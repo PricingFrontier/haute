@@ -1607,13 +1607,14 @@ class TestFilesChangedOutsideHaute:
         self._hand_edited(tmp_path)
         seen_on_disk: list[str] = []
 
-        def caught_up(root: Path) -> GitFastForwardResponse:
+        def caught_up(root: Path, _tips: object = None) -> GitFastForwardResponse:
             seen_on_disk.append((root / "rates.csv").read_text())
             return GitFastForwardResponse(
                 remote="upstream", working_branch=self._DEV, fast_forwarded=[], labels_added=[]
             )
 
         monkeypatch.setattr(_project_storage, "pull_upstream", caught_up)
+        monkeypatch.setattr(_project_storage, "prepare_pull_upstream", lambda _root: {})
         settle = {
             "choice": "put-back",
             "files": ["rates.csv"],

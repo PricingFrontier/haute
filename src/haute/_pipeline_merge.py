@@ -5,20 +5,22 @@ The pipelines are read at three versions, each a scratch folder holding that ver
 pipeline artifacts, and merged as one: every node by its module file and id, every
 connection, every node's position, each submodel's interface and each module file's parts.
 A part both sides changed differently is a conflict the analyst chooses yours or theirs for.
-A submodel shared by several pipelines is merged once, so one choice reaches them all. Pure
-over its inputs: no git subprocess, no ref, no file of the project.
+A submodel is merged once, by its project-relative module file, however many pipelines use
+it, so one choice reaches them all. Pure over its inputs: no git subprocess, no ref, no file
+of the project.
 """
 
 from __future__ import annotations
 
 import json
+import posixpath
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
 from haute._git_core import GitMergeUnloadableError
-from haute._types import GraphEdge, GraphNode, PipelineGraph, SubmodelDefinition
+from haute._types import GraphEdge, GraphNode, NodeType, PipelineGraph, SubmodelDefinition
 from haute.schemas import GitConflictSide, GitMergeConflict
 
 __all__ = ["PipelineSetMerge", "Take", "merge_pipelines", "pipeline_set_paths", "read_version"]
@@ -87,6 +89,20 @@ def pipeline_set_paths(folder: Path, graphs: Mapping[str, PipelineGraph]) -> set
     return {path for path in paths if (folder / path).is_file()}
 
 
+def module_path(pipeline: str, definition: SubmodelDefinition) -> str:
+    """A submodel's module file, project-relative: its ``file`` is its pipeline folder's."""
+    return posixpath.normpath(posixpath.join(posixpath.dirname(pipeline), definition.file))
+
+
+def _registry(version: Mapping[str, PipelineGraph]) -> dict[str, SubmodelDefinition]:
+    """Every submodel definition of a version, by its project-relative module file."""
+    found: dict[str, SubmodelDefinition] = {}
+    for pipeline, graph in sorted(version.items()):
+        for definition in (graph.submodels or {}).values():
+            found.setdefault(module_path(pipeline, definition), definition)
+    return found
+
+
 # ---------------------------------------------------------------------------
 # Values compared
 # ---------------------------------------------------------------------------
@@ -132,6 +148,12 @@ def _interface_value(definition: SubmodelDefinition | None) -> str | None:
             "output_ports": _dumped(definition.output_ports),
         }
     )
+
+
+def _graph_value(graph: PipelineGraph | None) -> str | None:
+    if graph is None:
+        return None
+    return _canonical(graph.model_dump(mode="json", exclude={"source_revision"}))
 
 
 def _definition_value(definition: SubmodelDefinition | None) -> str | None:
@@ -194,16 +216,34 @@ class _Choice:
 
 
 @dataclass
+class _Merged:
+    """One merged node, with the inputs its version's code takes."""
+
+    node: GraphNode | None
+    inputs: frozenset[str]
+
+
+@dataclass
 class _Scope:
     """One module file's merged nodes and connections, the conflicts' choices read late."""
 
-    nodes: dict[str, Callable[[], GraphNode | None]] = field(default_factory=dict)
+    module_file: str
+    nodes: dict[str, Callable[[], _Merged]] = field(default_factory=dict)
     edges: dict[EdgeKey, GraphEdge] = field(default_factory=dict)
 
     def built(self) -> tuple[list[GraphNode], list[GraphEdge]]:
-        nodes = [node for make in self.nodes.values() if (node := make()) is not None]
-        ids = {node.id for node in nodes}
-        edges = [e for e in self.edges.values() if e.source in ids and e.target in ids]
+        merged = {node_id: make() for node_id, make in self.nodes.items()}
+        kept = {node_id: m for node_id, m in merged.items() if m.node is not None}
+        for node_id, m in kept.items():
+            dropped = sorted(m.inputs - set(kept))
+            if dropped:
+                raise GitMergeUnloadableError(
+                    self.module_file,
+                    f"'{node_id}' takes '{dropped[0]}' as an input, which this merge drops. "
+                    f"Choose the other version of '{node_id}' or of '{dropped[0]}'.",
+                )
+        nodes = [m.node for m in kept.values() if m.node is not None]
+        edges = [e for e in self.edges.values() if e.source in kept and e.target in kept]
         return nodes, edges
 
 
@@ -214,6 +254,7 @@ class PipelineSetMerge:
     conflicts: list[GitMergeConflict]
     _choices: dict[str, _Choice]
     _builders: dict[str, Callable[[], PipelineGraph | None]]
+    _definitions: dict[str, Callable[[], SubmodelDefinition | None]]
 
     def graphs(self, choices: Mapping[str, Take]) -> dict[str, PipelineGraph | None]:
         """The merged graph of each pipeline path, None for one the merge deletes, with
@@ -222,11 +263,20 @@ class PipelineSetMerge:
             choice.take = choices[conflict_id]
         return {path: build() for path, build in self._builders.items()}
 
+    def dropped_modules(self) -> list[str]:
+        """The submodel module files the merge deletes, once *graphs* has applied the
+        choices: a module one side deleted and the other left as it was, or chosen so."""
+        return sorted(path for path, make in self._definitions.items() if make() is None)
+
+
+def _inputs(edges: list[GraphEdge], node_id: str) -> frozenset[str]:
+    return frozenset(e.source for e in edges if e.target == node_id)
+
 
 class _Merger:
     def __init__(self) -> None:
         self.choices: dict[str, _Choice] = {}
-        # Each submodel module merged once, however many pipelines use it.
+        # Each submodel module, by its project-relative file, merged once.
         self.definitions: dict[str, Callable[[], SubmodelDefinition | None]] = {}
 
     def conflict(self, wire: GitMergeConflict) -> _Choice:
@@ -237,13 +287,14 @@ class _Merger:
     def scope(
         self, module_file: str, base: PipelineGraph, ours: PipelineGraph, theirs: PipelineGraph
     ) -> _Scope:
-        merged = _Scope()
+        merged = _Scope(module_file)
         b_nodes = {n.id: n for n in base.nodes}
         o_nodes = {n.id: n for n in ours.nodes}
         t_nodes = {n.id: n for n in theirs.nodes}
         for node_id in sorted(set(b_nodes) | set(o_nodes) | set(t_nodes)):
             b, o, t = b_nodes.get(node_id), o_nodes.get(node_id), t_nodes.get(node_id)
             value = _three_way(_node_value(b), _node_value(o), _node_value(t))
+            o_in, t_in = _inputs(ours.edges, node_id), _inputs(theirs.edges, node_id)
             if value == _CONFLICT:
                 choice = self.conflict(
                     GitMergeConflict(
@@ -256,9 +307,12 @@ class _Merger:
                         theirs=_node_side(t, b),
                     )
                 )
-                merged.nodes[node_id] = _chosen_node(choice, b, o, t)
+                merged.nodes[node_id] = _chosen_node(choice, b, o, t, o_in, t_in)
             elif value is not None:
-                merged.nodes[node_id] = _fixed_node(o if _node_value(o) == value else t, b, o, t)
+                from_ours = _node_value(o) == value
+                merged.nodes[node_id] = _fixed_node(
+                    o if from_ours else t, b, o, t, o_in if from_ours else t_in
+                )
         b_edges = {_edge_key(e): e for e in base.edges}
         o_edges = {_edge_key(e): e for e in ours.edges}
         t_edges = {_edge_key(e): e for e in theirs.edges}
@@ -308,17 +362,15 @@ class _Merger:
 
     def definition(
         self,
+        file: str,
         b: SubmodelDefinition | None,
         o: SubmodelDefinition | None,
         t: SubmodelDefinition | None,
-    ) -> Callable[[], SubmodelDefinition | None]:
-        file = next(d.file for d in (o, t, b) if d is not None)
-        if file not in self.definitions:
-            if o is None or t is None:
-                self.definitions[file] = self._present_on_one_side(file, b, o, t)
-            else:
-                self.definitions[file] = self._on_both_sides(file, b, o, t)
-        return self.definitions[file]
+    ) -> None:
+        if o is None or t is None:
+            self.definitions[file] = self._present_on_one_side(file, b, o, t)
+        else:
+            self.definitions[file] = self._on_both_sides(file, b, o, t)
 
     def _present_on_one_side(
         self,
@@ -358,7 +410,9 @@ class _Merger:
         o: SubmodelDefinition,
         t: SubmodelDefinition,
     ) -> Callable[[], SubmodelDefinition | None]:
-        scope = self.scope(file, b.graph if b else PipelineGraph(), o.graph, t.graph)
+        base_graph = b.graph if b else PipelineGraph()
+        scope = self.scope(file, base_graph, o.graph, t.graph)
+        module = self.module_parts(file, base_graph, o.graph, t.graph)
         interface = _three_way(_interface_value(b), _interface_value(o), _interface_value(t))
         choice: _Choice | None = None
         if interface == _CONFLICT:
@@ -377,6 +431,8 @@ class _Merger:
         def as_merged() -> SubmodelDefinition | None:
             ports = fixed if choice is None else (o if choice.side() == "yours" else t)
             graph = o.graph.model_copy(deep=True)
+            for part, value in module.items():
+                setattr(graph, part, value())
             graph.nodes, graph.edges = scope.built()
             return SubmodelDefinition.model_construct(
                 definition_id=o.definition_id,
@@ -397,57 +453,107 @@ class _Merger:
         ours: PipelineGraph | None,
         theirs: PipelineGraph | None,
     ) -> Callable[[], PipelineGraph | None]:
-        if ours is None and theirs is None:
-            return lambda: None
-        if base is None and (ours is None or theirs is None):
-            added = ours or theirs
-            return lambda: added  # added on one side only
-        empty = PipelineGraph(source_file=path)
-        b, o, t = base or empty, ours or empty, theirs or empty
-        deleted_on_one_side = ours is None or theirs is None
-        if deleted_on_one_side and _graph_value(ours or theirs) == _graph_value(b):  # type: ignore[arg-type]
-            return lambda: None  # deleted on one side, unchanged on the other
-        root = self.scope(path, b, o, t)
-        module = self.module_parts(path, b, o, t)
-        defs_b = {d.file: d for d in (b.submodels or {}).values()}
-        defs_o = {d.file: d for d in (o.submodels or {}).values()}
-        defs_t = {d.file: d for d in (t.submodels or {}).values()}
-        keys = {d.file: key for g in (b, t, o) for key, d in (g.submodels or {}).items()}
-        definitions = {
-            keys[file]: self.definition(defs_b.get(file), defs_o.get(file), defs_t.get(file))
-            for file in sorted(set(defs_b) | set(defs_o) | set(defs_t))
-        }
-        template = ours or theirs
-        assert template is not None
+        if ours is None or theirs is None:
+            survivor = ours if ours is not None else theirs
+            presence = _three_way(_graph_value(base), _graph_value(ours), _graph_value(theirs))
+            if presence != _CONFLICT:
+                # Added on one side, deleted on one side and unchanged on the other, or gone.
+                kept = None if presence is None else survivor
+                return self._with_definitions(_constant(kept))
+            # Deleted on one side and changed on the other: one choice, the changed pipeline
+            # kept as it is, or deleted.
+            choice = self.conflict(
+                GitMergeConflict(
+                    id=f"pipeline:{path}",
+                    kind="pipeline",
+                    module_file=path,
+                    label=path,
+                    yours=GitConflictSide(state="kept" if ours is not None else "deleted"),
+                    theirs=GitConflictSide(state="kept" if theirs is not None else "deleted"),
+                )
+            )
+            return self._with_definitions(_chosen_graph(choice, ours, theirs))
+        b = base or PipelineGraph(source_file=path)
+        root = self.scope(path, b, ours, theirs)
+        module = self.module_parts(path, b, ours, theirs)
+        template = ours
 
-        def build() -> PipelineGraph | None:
+        def merged() -> PipelineGraph | None:
             graph = template.model_copy(deep=True)
             for part, value in module.items():
                 setattr(graph, part, value())
             graph.nodes, graph.edges = root.built()
-            if deleted_on_one_side and not graph.nodes:
-                return None  # every node the other side changed was let go with the pipeline
-            merged = {key: made() for key, made in definitions.items()}
-            graph.submodels = {key: d for key, d in merged.items() if d is not None} or None
             return graph
 
-        return build
+        return self._with_definitions(merged)
+
+    def _with_definitions(
+        self, build: Callable[[], PipelineGraph | None]
+    ) -> Callable[[], PipelineGraph | None]:
+        """*build* with each submodel its nodes use taken from the project-wide merge."""
+
+        def built() -> PipelineGraph | None:
+            graph = build()
+            if graph is None:
+                return None
+            graph = graph.model_copy(deep=True)
+            used = {
+                str(node.data.config.get("definition_id"))
+                for node in graph.nodes
+                if node.data.nodeType == NodeType.SUBMODEL
+            }
+            definitions: dict[str, SubmodelDefinition] = {}
+            for make in self.definitions.values():
+                definition = make()
+                if definition is not None and definition.definition_id in used:
+                    definitions[definition.definition_id] = definition
+            graph.submodels = definitions or None
+            return graph
+
+        return built
+
+
+def _constant(graph: PipelineGraph | None) -> Callable[[], PipelineGraph | None]:
+    def made() -> PipelineGraph | None:
+        return graph
+
+    return made
+
+
+def _chosen_graph(
+    choice: _Choice, ours: PipelineGraph | None, theirs: PipelineGraph | None
+) -> Callable[[], PipelineGraph | None]:
+    def made() -> PipelineGraph | None:
+        return ours if choice.side() == "yours" else theirs
+
+    return made
 
 
 def _chosen_node(
-    choice: _Choice, b: GraphNode | None, o: GraphNode | None, t: GraphNode | None
-) -> Callable[[], GraphNode | None]:
-    def made() -> GraphNode | None:
-        return _positioned(o if choice.side() == "yours" else t, b, o, t)
+    choice: _Choice,
+    b: GraphNode | None,
+    o: GraphNode | None,
+    t: GraphNode | None,
+    o_in: frozenset[str],
+    t_in: frozenset[str],
+) -> Callable[[], _Merged]:
+    def made() -> _Merged:
+        if choice.side() == "yours":
+            return _Merged(_positioned(o, b, o, t), o_in)
+        return _Merged(_positioned(t, b, o, t), t_in)
 
     return made
 
 
 def _fixed_node(
-    node: GraphNode | None, b: GraphNode | None, o: GraphNode | None, t: GraphNode | None
-) -> Callable[[], GraphNode | None]:
-    def made() -> GraphNode | None:
-        return _positioned(node, b, o, t)
+    node: GraphNode | None,
+    b: GraphNode | None,
+    o: GraphNode | None,
+    t: GraphNode | None,
+    inputs: frozenset[str],
+) -> Callable[[], _Merged]:
+    def made() -> _Merged:
+        return _Merged(_positioned(node, b, o, t), inputs)
 
     return made
 
@@ -466,10 +572,6 @@ def _chosen_part(
         return getattr(ours if choice.side() == "yours" else theirs, part, None)
 
     return value
-
-
-def _graph_value(graph: PipelineGraph) -> str:
-    return _canonical(graph.model_dump(mode="json", exclude={"source_revision"}))
 
 
 def _positioned(
@@ -493,8 +595,12 @@ def merge_pipelines(
     ours: Mapping[str, PipelineGraph],
     theirs: Mapping[str, PipelineGraph],
 ) -> PipelineSetMerge:
-    """Merge every pipeline the three versions hold, node by node, as one."""
+    """Merge every pipeline the three versions hold, node by node, as one: each submodel
+    module first, once, then each pipeline with the submodels its nodes use."""
     merger = _Merger()
+    registries = [_registry(version) for version in (base, ours, theirs)]
+    for file in sorted(set().union(*registries)):
+        merger.definition(file, *(registry.get(file) for registry in registries))
     builders = {
         path: merger.pipeline(path, base.get(path), ours.get(path), theirs.get(path))
         for path in sorted(set(base) | set(ours) | set(theirs))
@@ -503,4 +609,5 @@ def merge_pipelines(
         conflicts=[choice.wire for _, choice in sorted(merger.choices.items())],
         _choices=merger.choices,
         _builders=builders,
+        _definitions=merger.definitions,
     )

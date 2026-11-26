@@ -506,8 +506,10 @@ def _fork_source_and_credit(
         return (None, None)  # no own commits — the branch sits AT the fork point
     anchor = spine[idx - 1]  # X: the fork's oldest own spine commit
     parents = _commit_parents(anchor, cwd=cwd)
-    if len(parents) < 2:
-        return (None, None)  # plain commit — nothing was folded at the spawn
+    if len(parents) != 2:
+        # A plain commit folded nothing at the spawn; a three-parent milestone is a
+        # bring-in, never a crystallised fork's anchoring milestone.
+        return (None, None)
     source = parents[1]
     in_parent_history = _is_ancestor(source, parent_spine[0], cwd=cwd) or (
         parent_ledger_tip is not None and _is_ancestor(source, parent_ledger_tip, cwd=cwd)

@@ -152,6 +152,19 @@ describe("BringInDialog", () => {
     await waitFor(() => expect(mockBringIn).toHaveBeenCalled())
   })
 
+  it("hands a Bring in refused over a save just made to the milestone dialog", async () => {
+    // Save first records the canvas's edits as a save: the milestone comes first.
+    mockCheck.mockResolvedValue(check())
+    mockBringIn.mockRejectedValue(refusal("Commit your saves as a milestone before bringing in main.", { error_code: "pending_saves" }))
+    useGraphStore.setState({ dirty: true })
+    const handlers = open({ onSave: vi.fn().mockResolvedValue(true) })
+    await waitFor(() => expect(screen.getByTestId("bring-in-go")).toBeEnabled())
+    fireEvent.click(screen.getByTestId("bring-in-go"))
+    fireEvent.click(screen.getByRole("button", { name: "Save first" }))
+    await waitFor(() => expect(handlers.onPendingSaves).toHaveBeenCalledOnce())
+    expect(handlers.onClose).not.toHaveBeenCalled()
+  })
+
   it("keeps the choices and shows a merge that does not load beside its pipeline", async () => {
     mockCheck.mockResolvedValue(check({ conflicts: [nodeConflict], pipelines_merged: true }))
     mockBringIn.mockRejectedValue(refusal("Node names must be unique: rates, Rates", { error_code: "git_merge_unloadable", path: "main.py" }))

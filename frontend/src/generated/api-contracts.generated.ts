@@ -2005,7 +2005,7 @@ export interface GitBringInCheck {
 }
 export interface GitMergeConflict {
   id: string;
-  kind: 'node' | 'module' | 'interface' | 'submodel' | 'file';
+  kind: 'node' | 'module' | 'interface' | 'submodel' | 'pipeline' | 'file';
   label: string;
   module_file: string | null;
   node: string | null;

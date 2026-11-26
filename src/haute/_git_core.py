@@ -75,6 +75,8 @@ _fetch_exec_lock = threading.Lock()
 # Set while Push runs: its publication holds the repository lock throughout and fetches inside
 # it, the one caller allowed to wait for the fetch lock under the repository lock.
 _publishing = threading.local()
+# Set while this thread holds the fetch lock: every `git fetch` must run under it.
+_fetching = threading.local()
 
 
 @contextlib.contextmanager
@@ -88,7 +90,11 @@ def fetch_lock() -> Iterator[None]:
     if holds_repository_lock() and not getattr(_publishing, "active", False):
         raise RuntimeError("The fetch lock is taken before the repository lock, never under it.")
     with _fetch_exec_lock:
-        yield
+        _fetching.held = True
+        try:
+            yield
+        finally:
+            _fetching.held = False
 
 
 @contextlib.contextmanager
@@ -484,7 +490,11 @@ def _save_commit() -> Iterator[None]:
 
 def _git_argv(args: Sequence[str]) -> list[str]:
     """The argument list for git *args*, refused when it would move a ref outside a
-    recorded operation's step or a save's one commit. Every runner builds with it."""
+    recorded operation's step or a save's one commit, or when it is a fetch run outside the
+    fetch lock (``fetch_lock``), where a snapshot could read half of it. Every runner builds
+    with it."""
+    if _subcommand(tuple(args)) == "fetch" and not getattr(_fetching, "held", False):
+        raise GitError("git fetch runs under the fetch lock")
     if _moves_local_refs(args):
         permit = _REF_MOVE_PERMIT.get()
         subcommand = _subcommand(tuple(args))

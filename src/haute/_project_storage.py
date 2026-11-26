@@ -1048,22 +1048,43 @@ def check_upstream(project_root: Path) -> UpstreamStatus:
     )
 
 
-def pull_upstream(project_root: Path) -> GitFastForwardResponse:
+def prepare_pull_upstream(project_root: Path) -> dict[str, str | None]:
+    """The prepare half of catching up to the parent, run before the repository lock: the
+    check (the parent's bundle downloaded and fetched) and the working pair's tips there,
+    read in one snapshot under the fetch lock."""
+    from haute import _git
+    from haute._git_state import read_working_branch
+
+    check_upstream(project_root)
+    working = read_working_branch(project_root)
+    if working is None:
+        raise _git.GitDomainError("No working branch is set for this clone.")
+    return _git.tracking_snapshot(
+        UPSTREAM_NAMESPACE, [working, _git.ledger_name(working)], cwd=project_root
+    )
+
+
+def pull_upstream(
+    project_root: Path, tips: dict[str, str | None] | None = None
+) -> GitFastForwardResponse:
     """Catch this fork up to its parent's published tips, fast-forward only.
 
     One-directional by design: a fork's work is never written back to the
     parent, whose location another app holds the claim on. The check is
     re-run first so the decision is made on a fresh snapshot, exactly as
-    :func:`_git.fast_forward_pair` re-fetches before deciding.
+    :func:`_git.fast_forward_pair` re-fetches before deciding: by the route before
+    the repository lock (*tips*), else here.
     """
     from haute import _git
 
-    check_upstream(project_root)
+    if tips is None:
+        tips = prepare_pull_upstream(project_root)
     response = _git.fast_forward_pair_from_tracking(
         UPSTREAM_NAMESPACE,
         project_root,
         cwd=project_root,
         source_label="the parent project",
+        tips=tips,
     )
     # The caught-up state belongs in the FORK's own location, not the parent's.
     enqueue_push()

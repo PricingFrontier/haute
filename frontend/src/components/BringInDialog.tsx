@@ -134,6 +134,12 @@ export default function BringInDialog({
         }
       },
       failed: (err) => {
+        // Save first, or recording files changed outside Haute, made a save: the milestone
+        // comes first, then the Check again.
+        if (apiErrorCode(err) === "pending_saves") {
+          onPendingSaves()
+          return
+        }
         if (apiErrorCode(err) === "git_merge_unloadable") {
           const path = apiErrorRawDetail(err)?.path
           setProblem({ path: typeof path === "string" ? path : "", message: apiErrorMessage(err, "") })
@@ -301,7 +307,12 @@ function ConflictRow({
   onChoose: (take: Take) => void
 }) {
   const [open, setOpen] = useState(false)
-  const label = conflict.kind === "module" ? "Module code" : conflict.kind === "interface" ? `${conflict.label} inputs and outputs` : conflict.label
+  const label =
+    conflict.kind === "module"
+      ? "Module code"
+      : conflict.kind === "interface"
+        ? `${conflict.label} inputs and outputs`
+        : conflict.label
   return (
     <div data-testid="bring-in-conflict" className="flex flex-col gap-1 rounded-md px-2 py-1.5" style={{ border: "1px solid var(--border)" }}>
       <div className="flex items-center gap-2">

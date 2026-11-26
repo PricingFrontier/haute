@@ -333,6 +333,9 @@ def _materialised(tree_ish: str, cwd: Path | None) -> Iterator[Path]:
     folder = Path(tempfile.mkdtemp(prefix="haute-merge-"))
     try:
         archive_commit(tree_ish, folder, cwd=cwd)
+        # A project is a folder in a git repository: the parser finds a submodel's
+        # project by it. An empty one, which a save there records nothing in.
+        _run_git("init", "-q", str(folder), cwd=cwd)
         yield folder
     finally:
         shutil.rmtree(folder, ignore_errors=True)
@@ -563,6 +566,9 @@ def _rendered(
                 raise
             except Exception as exc:  # the save's own refusal names the node
                 raise GitMergeUnloadableError(path, str(exc)) from exc
+        for module in plan.pipelines.dropped_modules() if plan.pipelines else []:
+            (folder / module).unlink(missing_ok=True)
+            (folder / module).with_suffix(".haute.json").unlink(missing_ok=True)
         now = pipeline_set_paths(folder, {p: g for p, g in graphs.items() if g is not None})
         entries: dict[str, tuple[str, str] | None] = {}
         for path in plan.set_paths | now:

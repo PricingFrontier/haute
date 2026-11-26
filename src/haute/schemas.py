@@ -6683,7 +6683,7 @@ class GitConflictSide(BaseModel):
 
 class GitMergeConflict(BaseModel):
     id: str
-    kind: Literal["node", "module", "interface", "submodel", "file"]
+    kind: Literal["node", "module", "interface", "submodel", "pipeline", "file"]
     # The module file a node, module, interface or submodel conflict is in; null for a file.
     module_file: str | None = None
     node: str | None = None

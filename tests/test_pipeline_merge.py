@@ -232,3 +232,144 @@ class TestNodeByNode:
         codes = _codes(mine)
         assert "[2]" in codes["quotes"] and "1.5" in codes["priced"]
         assert (mine / "utility" / "rates.py").read_text() == "BASE = 1.1\n"
+
+
+FACTORS = """import haute
+import polars as pl
+
+RATE = {rate}
+
+submodel = haute.Submodel(
+    "factors",
+    definition_id="definition_factors",
+    input_ports=[{{"name": "rows", "targets": [{{"node_id": "scaled"}}]}}],
+    output_ports=[{{"name": "factored", "source": {{"node_id": "factor"}}}}],
+    pipeline_dir="..",
+)
+
+
+@submodel.polars
+def scaled(rows: pl.LazyFrame) -> pl.LazyFrame:
+    return rows.with_columns(y=pl.col("x") * {scale})
+
+
+@submodel.polars
+def factor(scaled: pl.LazyFrame) -> pl.LazyFrame:
+    return scaled.with_columns(factor=pl.lit(RATE))
+
+
+submodel.connect("scaled", "factor")
+"""
+
+
+def _with_factors(name: str, report: str = "factored") -> str:
+    return (
+        "import polars as pl\n\nimport haute\n\nfrom modules import factors\n\n"
+        f'pipeline = haute.Pipeline("{name}", description="merge")\n'
+        + QUOTES
+        + _node("report", report, ("factored",))
+        + '\n\npipeline.submodel(factors.submodel, "factors")\n'
+        'pipeline.connect("quotes", "factors", target_port="rows")\n'
+        'pipeline.connect("factors", "report", source_port="factored")\n'
+    )
+
+
+class TestSubmodelsAndPipelines:
+    @pytest.fixture
+    def shared(self, team: tuple[Path, Path]) -> tuple[Path, Path]:
+        """Two pipelines beside each other share one submodel module."""
+        mine, other = team
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": _with_factors("main"),
+                "second.py": _with_factors("second"),
+                "modules/__init__.py": "",
+                "modules/factors.py": FACTORS.format(rate="1.0", scale="3"),
+            },
+            "submodel",
+        )
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        return mine, other
+
+    def test_a_shared_submodel_is_merged_once_and_its_module_code_kept(
+        self, shared: tuple[Path, Path]
+    ) -> None:
+        mine, other = shared
+        # Both sides change the first pipeline's `report` (a conflict, so the pipelines are
+        # merged node by node), and main also changes the shared submodel's module code and
+        # one of its nodes. Nothing of main's submodel change is lost.
+        mine_report = _with_factors("main", "factored.with_columns(z=pl.lit(1))")
+        theirs_report = _with_factors("main", "factored.with_columns(z=pl.lit(2))")
+        _commit_on_branch(mine, {"main.py": mine_report})
+        _on_main(
+            other,
+            {"main.py": theirs_report, "modules/factors.py": FACTORS.format(rate="2.0", scale="4")},
+            "pr",
+        )
+        check = _check(mine)
+        assert check.pipelines_merged
+        (conflict,) = check.conflicts
+        assert conflict.id == "node:main.py:report"
+        _bring_in(mine, check, {conflict.id: "yours"})
+        module = (mine / "modules" / "factors.py").read_text()
+        assert "RATE = 2.0" in module and "* 4" in module
+        assert "z=pl.lit(1)" in (mine / "main.py").read_text()
+        for pipeline in ("main.py", "second.py"):
+            graph = parse_pipeline_to_graph(mine / pipeline, project_root=mine)
+            (definition,) = (graph.submodels or {}).values()
+            assert definition.graph.preamble == "RATE = 2.0"
+
+    def test_a_shared_submodel_changed_on_both_sides_is_one_conflict(
+        self, shared: tuple[Path, Path]
+    ) -> None:
+        mine, other = shared
+        _commit_on_branch(mine, {"modules/factors.py": FACTORS.format(rate="1.5", scale="3")})
+        _on_main(other, {"modules/factors.py": FACTORS.format(rate="2.0", scale="3")}, "pr")
+        check = _check(mine)
+        (conflict,) = check.conflicts
+        assert (conflict.kind, conflict.id) == ("module", "module:modules/factors.py")
+        _bring_in(mine, check, {conflict.id: "theirs"})
+        assert "RATE = 2.0" in (mine / "modules" / "factors.py").read_text()
+
+    def test_a_pipeline_deleted_on_one_side_and_changed_on_the_other_is_one_choice(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        second = _pipeline(QUOTES).replace('"main"', '"second"')
+        _commit_on_branch(mine, {"second.py": second}, "second pipeline")
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        changed = second.replace('description="merge"', 'description="changed"')
+        _commit_on_branch(mine, {"second.py": changed}, "describe second")
+        _on_main(other, {"second.py": None}, "pr deletes second")
+        check = _check(mine)
+        (conflict,) = check.conflicts
+        assert (conflict.kind, conflict.yours.state, conflict.theirs.state) == (
+            "pipeline",
+            "kept",
+            "deleted",
+        )
+        _bring_in(mine, check, {conflict.id: "yours"})
+        assert 'description="changed"' in (mine / "second.py").read_text()
+
+    def test_a_node_that_takes_an_input_the_merge_drops_is_refused(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        # Main renames `quotes` and points `priced` at the new name; mine changes `priced`
+        # but still reads `quotes`. Keeping mine would take an input the merge drops.
+        mine_priced = _node("priced", "quotes.with_columns(rate=pl.lit(1.1))", ("quotes",))
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, mine_priced)})
+        renamed = _node("quotes_in", 'pl.DataFrame({"x": [1]}).lazy()')
+        theirs_priced = _node("priced", "quotes_in.with_columns(rate=pl.lit(1.0))", ("quotes_in",))
+        _on_main(other, {"main.py": _pipeline(renamed, theirs_priced)}, "pr renames quotes")
+        check = _check(mine)
+        (conflict,) = check.conflicts
+        before = git_run(mine, "rev-parse", W)
+        with pytest.raises(GitMergeUnloadableError, match="'priced' takes 'quotes' as an input"):
+            _bring_in(mine, check, {conflict.id: "yours"})
+        assert git_run(mine, "rev-parse", W) == before
+        _bring_in(mine, check, {conflict.id: "theirs"})
+        assert set(_codes(mine)) == {"quotes_in", "priced"}

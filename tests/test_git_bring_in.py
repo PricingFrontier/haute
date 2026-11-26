@@ -380,3 +380,25 @@ class TestRoutes:
         assert "changed since you checked" in res.json()["detail"]
         assert (mine / "c.txt").read_text() == "edited in Excel\n"  # nothing was settled
         assert len(_parents(mine, git_run(mine, "rev-parse", "twin"))) == 2
+
+
+def test_a_three_parent_milestone_is_never_a_forks_anchor(team: tuple[Path, Path]) -> None:
+    """A fork whose first own milestone is a bring-in has no spawn source, even when that
+    milestone's second parent lies in its parent branch's history."""
+    from haute._git_history import _fork_source_and_credit
+
+    mine, other = team
+    parent_tip = git_run(mine, "rev-parse", W)
+    in_parent = git_run(mine, "rev-parse", L)
+    x = _on_main(other, {"b.txt": "b2\n"}, "pr")
+    git_run(mine, "fetch", "-q", "origin")
+    tree = git_run(mine, "rev-parse", f"{parent_tip}^{{tree}}")
+    bring_in_milestone = git_run(
+        mine, "commit-tree", tree, "-p", parent_tip, "-p", in_parent, "-p", x, "-m", "bring in"
+    )
+    spine = [bring_in_milestone, parent_tip]
+    parent_spine = git_run(mine, "rev-list", "--first-parent", W).split()
+    assert _fork_source_and_credit(spine, parent_tip, parent_spine, in_parent, cwd=mine) == (
+        None,
+        None,
+    )

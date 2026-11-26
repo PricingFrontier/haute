@@ -888,7 +888,8 @@ def test_a_fetch_adds_no_label_and_catch_up_brings_the_colleagues_as_a_step(
     root, call = _arrange_catch_up_labelled(tmp_path)
     label = "refs/tags/version/2.0"
     with git_core._fetch_exec_lock:
-        assert git_core._fetch_refs("origin", cwd=root)
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", cwd=root)
     assert _git(root, "for-each-ref", "refs/tags/") == ""
     held = f"{git_core.LABELS_NAMESPACE}/origin/version/2.0"
     assert _git(root, "rev-parse", "--verify", held)
@@ -913,7 +914,8 @@ def test_a_fetch_writes_no_ref_a_configured_mapping_names(
     _git(root, "config", "--add", "remote.origin.fetch", "+refs/tags/*:refs/tags/*")
 
     with git_core._fetch_exec_lock:
-        assert git_core._fetch_refs("origin", *named, cwd=root)
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", *named, cwd=root)
 
     assert _git(root, "branch", "--list", "mapped") == ""
     assert _git(root, "for-each-ref", "refs/tags/") == ""

@@ -83,13 +83,14 @@ conversion in the routes).
       which names the node; HTTP 400.
 
 **Bring-in wire types** (`src/haute/schemas.py`). `GitMergeConflict {id, kind, module_file,
-node, label, yours, theirs}`: *kind* is `"node" | "module" | "interface" | "submodel" | "file"`;
+node, label, yours, theirs}`: *kind* is `"node" | "module" | "interface" | "submodel" | "pipeline" | "file"`;
 *module_file* is the project-relative module file a node, module, interface or submodel
 conflict is in (a pipeline's `.py` or a submodel's module), null for a file conflict; *node* the
 node id for a node conflict, else null; *label* what the editor names it by (the node id, the
 module file, the submodel's file, or the file conflict's paths joined with ", "). *yours* and
 *theirs* are `GitConflictSide {state, code, settings, text, files}`: *state* is `"changed" |
-"added" | "deleted" | "kept"` (`kept` only for a submodel conflict's surviving side); *code* and
+"added" | "deleted" | "kept"` (`kept` only for a submodel or pipeline conflict's surviving
+side); *code* and
 *settings* the node's code and settings text for a node conflict, *text* the module code or the
 interface as text for a module or interface conflict, each null where it does not apply or above
 256 KiB, with `too_large` true then; *files* for a file conflict, one `GitConflictFile {path,
@@ -1068,7 +1069,12 @@ and `branch_away`, each split so; the routes call the prepare half before `_rewr
 starting from the latest default, and bringing in. No code path takes `_fetch_exec_lock` while
 holding the repository lock, except Push, which holds the repository lock for its whole
 publication as it always has and so may wait for a Refresh; a structural test fails a new
-caller. A fetch paused between its ref updates holds the lock, and no snapshot sees half of it.
+caller, and `_git_argv` refuses a `git fetch` run outside `fetch_lock()` (a thread-local the lock
+sets), so a fetch path that goes round the lock fails as it runs. `_fetch_expected_default`
+reads the commit it fetched under the same hold. The bundle fetch of hosted storage's parent
+check (`fetch_bundle_refs`) holds the lock too, and its catch-up is split as Catch up is: the
+route runs `_project_storage.prepare_pull_upstream` (the parent's bundle downloaded and fetched,
+then the snapshot) before `_rewriting_tree`, and `pull_upstream(root, tips)` under it. A fetch paused between its ref updates holds the lock, and no snapshot sees half of it.
 
 **Teammates' branches (`remote_branches(cwd)`).** One `for-each-ref` over `refs/remotes/`, under
 `_fetch_exec_lock`, with each ref's name, tip, and tip's author name and committer date. A ref
@@ -1199,10 +1205,23 @@ this is the merge base or a version changed outside Haute. Each version is parse
   placeholder's list for unfinished steps), *settings* the rest of its config as
   `_edited_parts.settings_text` writes it. A submodel occurrence in a pipeline is a node of that
   pipeline, its settings including `definition_id`, `alias` and `instance_of`.
-- A **submodel definition** by its module file. Its interface is `{input_ports, output_ports}`
+- A **submodel definition** by its module file, project-relative (`module_path`: its `file`,
+  which is its pipeline folder's, joined to that folder), from one registry per version built
+  over every pipeline before any pipeline is merged, so a module several pipelines use is merged
+  once and its presence decided once. Its nodes and connections merge as a pipeline's, its module
+  parts too (below, `module:<module file>`), and its interface is `{input_ports, output_ports}`
   as canonical JSON, one part. A definition present in one side only is added or deleted by the
   node rules; deleted on one side and changed (any node, connection or interface) on the other is
-  a `kind="submodel"` conflict, its sides `kept` and `deleted`.
+  a `kind="submodel"` conflict, its sides `kept` and `deleted`. Each merged pipeline carries the
+  merged definitions its nodes use (a `submodel` node's `definition_id`); a module the merge
+  deletes is removed from the scratch copy.
+- A **pipeline** present in one side only is added, or deleted when unchanged on the other; one
+  deleted on one side and changed on the other is a `kind="pipeline"` conflict, `pipeline:<path>`,
+  its sides `kept` and `deleted`, keeping the changed pipeline whole or deleting it.
+- **Inputs a node takes.** Each merged node carries the sources of its version's incoming
+  connections; a node one of whose sources the merge drops is
+  `GitMergeUnloadableError(<module file>, "'<node>' takes '<input>' as an input, which this merge
+  drops. Choose the other version of '<node>' or of '<input>'.")`, before anything is written.
 - A **connection** by source, target and handles: a key in the base kept unless one side lacks
   it; one not in the base kept when either side has it; then any whose source or target the merge
   dropped removed.
@@ -1228,14 +1247,16 @@ into a scratch copy of the project (`archive_commit` of the merged tree with eve
 as *ours* has it, which the saves then write over; the scratch folder is in no repository, so a
 save there captures nothing). A pipeline the merge deletes has its `.py` and sidecar removed
 there. The pipeline files are read back from the scratch folder into the merged tree, and the
-result, materialised again, must load, every pipeline with `parse_pipeline_to_graph`; a failure,
+result, materialised again, must load, every pipeline with `parse_pipeline_to_graph` (each scratch
+folder is made an empty git repository, `git init`, since the parser finds a submodel's project
+by its repository); a failure,
 or a save that refuses, is `GitMergeUnloadableError(<pipeline path>, <the message>)`. The whole
 choice (`whole_pipelines`) skips the merge and takes one side's pipeline set as it is, deleting
 the files of the set the other side has and it lacks.
 
 Conflict ids are stable strings: `file:<paths>` (a file conflict's paths, sorted, joined by
-NUL), `module:<module file>`, `node:<module file>:<node id>`, `interface:<module file>` and
-`submodel:<module file>`, *module file* a pipeline's `.py` or a submodel's module, so a node of a
+NUL), `module:<module file>`, `node:<module file>:<node id>`, `interface:<module file>`,
+`submodel:<module file>` and `pipeline:<path>`, *module file* a pipeline's `.py` or a submodel's module, so a node of a
 submodel several pipelines share has one id.
 
 **Bring in (`bring_in(request, project_root, cwd)`).** The route enters `_rewriting_tree` with a
@@ -1457,9 +1478,9 @@ without replacing a successfully parsed response with a cleanup error.
   placed above its first consumer) but not node by node: the pipeline merges with no conflict,
   since connections and imports are rendered from the merged graph.
 - **A pipeline added or deleted on one side.** A pipeline only one version lists is part of the
-  pipeline set and merges node by node like the rest: one added on one side comes in whole, one
-  deleted on one side and unchanged on the other goes, and one deleted on one side and changed
-  on the other is a node conflict for each node the other side changed.
+  pipeline set and merges with the rest: one added on one side comes in whole, one deleted on
+  one side and unchanged on the other goes, and one deleted on one side and changed on the other
+  is one pipeline conflict, kept whole or deleted.
 - **A bring-in on a branch with no ledger yet.** The Check reads the working tip in its place and
   opens nothing; the Bring in's ref transaction creates the ledger at the save, whose parent is
   the working tip, and checks it out, so the milestone's first two parents are the previous

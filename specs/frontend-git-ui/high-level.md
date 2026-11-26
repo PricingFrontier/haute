@@ -206,8 +206,8 @@ and works the merge out the dialog shows that it is checking. The check's answer
 Conflicts are grouped by the module file they are in (a pipeline, or a submodel shared by
 several), then the other files. Each reads by what it is, with **Yours** and **<default>** to
 choose between: a node conflict as the node's name; a module conflict as the file's module code;
-an interface conflict as the submodel's inputs and outputs; a submodel conflict as the submodel,
-kept or deleted; a file conflict as its files' paths. Each conflict opens to show both versions
+an interface conflict as the submodel's inputs and outputs; a submodel or pipeline conflict as
+the submodel or the pipeline, kept or deleted; a file conflict as its files' paths. Each conflict opens to show both versions
 side by side: a node's code and settings, the module code, the interface, or each file's text (a
 file shown as text only when the server sent it; otherwise its name and whether that side
 changed, added or deleted it). When the pipelines were merged node by node, **Keep all your
@@ -220,7 +220,9 @@ or-put-back question as Catch up does, and on success closes the dialog, toasts 
 latest <default>", drops the edits chosen over, and reads the readiness, the branch list and
 the history again; the merged files arrive on the canvas over live sync. A merged pipeline that
 would not load keeps the dialog open with the server's message beside the pipeline, so the
-analyst chooses again; a branch that changed since the check runs the check again.
+analyst chooses again; a branch that changed since the check runs the check again; and a Bring
+in refused over saves since the last milestone (Save first, or recording files changed outside
+Haute, made one) closes the dialog for the milestone dialog, as the Check's refusal does.
 
 **Broken branches.** A branch a crash left in two parts (the readiness's `broken_pairs`,
 [git-integration](../git-integration/high-level.md)) reads as "Branch '<name>' is missing,

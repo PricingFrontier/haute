@@ -357,19 +357,24 @@ keyed by the module file it is in (a pipeline's `.py` or a submodel's module) an
   node or the default's, code and settings together.
 
 Connections merge the same way: one either side added is kept, one either side removed is
-dropped, and one into or out of a node the merge drops goes with it. Node positions take each
+dropped, and one into or out of a node the merge drops goes with it. A node whose version's code
+takes an input the merge drops is refused, naming the node and the input, so the analyst
+chooses the other version of one of them; codegen would otherwise write the node a signature
+its code does not match. Node positions take each
 side's moves, the analyst's where both moved the same node, and never conflict. The code outside
 the nodes (imports, the module preamble, preserved blocks) merges part by part; a part both
 sides changed differently is one **module conflict** for that module file.
 
-A submodel is merged once, however many pipelines use it, as its module file: its nodes and
-connections by the rules above, and its interface, its input and output ports with the nodes
-each reaches, as one part compared across the three versions. An interface one side changed
+A submodel is merged once, however many pipelines use it, as its module file named from the
+project's folder: its nodes and connections by the rules above, its module code part by part as
+a pipeline's is, and its interface, its input and output ports with the nodes each reaches, as
+one part compared across the three versions. An interface one side changed
 takes that side's; both changed differently is an **interface conflict** for the submodel. A
 submodel added on one side is added; one deleted on one side and unchanged on the other is
 deleted; one deleted on one side and changed on the other is a **submodel conflict**, keeping
 the changed one or deleting it. Where a submodel is used in a pipeline is a node of that
-pipeline, merged as any node is.
+pipeline, merged as any node is. A whole pipeline one side deleted and the other changed is one
+**pipeline conflict**, keeping the changed pipeline as it is or deleting it.
 
 The analyst can also keep all their pipelines or take all of the default's, which settles every
 conflict above at once and always loads, since each side's pipelines loaded as they were. It is

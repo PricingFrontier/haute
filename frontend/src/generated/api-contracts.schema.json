@@ -11860,6 +11860,7 @@
             "module",
             "interface",
             "submodel",
+            "pipeline",
             "file"
           ],
           "title": "Kind",

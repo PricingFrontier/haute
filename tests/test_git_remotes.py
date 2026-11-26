@@ -68,7 +68,8 @@ class TestFetchHardening:
         # A remote pointing nowhere must fail fast and return False — never raise
         # or prompt (F1: a background fetch must not hang the UI).
         _git(repo, "remote", "add", "origin", str(repo / "nonexistent.git"))
-        assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
 
     def test_fetch_refs_times_out_to_false_with_prompt_proof_env(
         self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -87,7 +88,8 @@ class TestFetchHardening:
             raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))  # type: ignore[arg-type]
 
         monkeypatch.setattr(git_core, "_run_process_group", fake_run)
-        assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
         env = captured["env"]
         assert isinstance(env, dict)
         assert env["GIT_TERMINAL_PROMPT"] == "0"
@@ -103,7 +105,8 @@ class TestFetchHardening:
 
         _answer_remote(monkeypatch, 0, b"\xff\xfe not utf-8\n")
 
-        assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
         assert git_mod._ls_remote_version_tags("origin", cwd=repo) == {}
 
 

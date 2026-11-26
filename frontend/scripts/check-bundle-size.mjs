@@ -324,8 +324,11 @@ const indexHtmlPath = path.join(staticDir, "index.html")
 // validation (Mark final checking every rule, validations, the Validation button and
 // quote_details' validation_passed on the sheets and the Quotes page) brings it to
 // 1,843.1 KiB (initial 309.1 KiB); 1,845 KiB (approved, 25 November 2026) restores about
-// 1.9 KiB headroom.
-const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1845
+// 1.9 KiB headroom. Teammates' branches, starting from the latest default and bringing it
+// in (the lazy BringInDialog and the conflict types' generated validators) bring it to
+// 1,851.0 KiB (initial 309.3 KiB); 1,855 KiB (approved, 26 November 2026) restores about
+// 4.0 KiB headroom.
+const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1855
 const DEFAULT_MAX_SINGLE_JS_GZIP_KIB = 650
 const DEFAULT_MAX_CHART_VENDOR_JS_GZIP_KIB = 205
 // Initial JS is ~240 KiB gzip after the version-control feature merged in. All

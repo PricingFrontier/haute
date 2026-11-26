@@ -52,6 +52,7 @@ from haute._git_core import (
     git_binary_available,
     is_eligible_working_branch,
     ledger_name,
+    tracking_snapshot,
     working_name,
 )
 from haute._git_history import (
@@ -218,6 +219,7 @@ __all__ = [
     "ignore_rule",
     "is_eligible_working_branch",
     "ledger_name",
+    "tracking_snapshot",
     "list_remotes",
     "merge_to_working",
     "milestone_saves",

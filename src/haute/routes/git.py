@@ -810,9 +810,11 @@ def git_pull_upstream(
     One-directional by design (parent → fork). The watcher is paused for
     the wholesale tree replacement, exactly as the remote catch-up does, and files off
     version history are settled first as the analyst chose (*settle*)."""
+    root = current_project().root
     try:
+        tips = _project_storage.prepare_pull_upstream(root)  # the download, before the lock
         with _rewriting_tree(background, body.settle):
-            response = _project_storage.pull_upstream(current_project().root)
+            response = _project_storage.pull_upstream(root, tips)
         return response
     except _project_storage.StorageConfigError as e:
         raise InvalidRequestError(str(e))

@@ -270,16 +270,17 @@ def fetch_bundle_refs(bundle: Path, namespace: str, cwd: Path | None = None) -> 
     if not bundle.exists():
         raise GitDomainError("The stored project bundle to compare against is missing.")
     try:
-        result = _run_git_process(
-            "fetch",
-            *SAFE_FETCH,
-            str(bundle),
-            f"+refs/heads/*:refs/remotes/{namespace}/*",
-            label_refspec(namespace),
-            cwd=cwd or current_project().root,
-            env=_remote_env(cwd),
-            timeout=_CLONE_TIMEOUT_SECONDS,
-        )
+        with fetch_lock():
+            result = _run_git_process(
+                "fetch",
+                *SAFE_FETCH,
+                str(bundle),
+                f"+refs/heads/*:refs/remotes/{namespace}/*",
+                label_refspec(namespace),
+                cwd=cwd or current_project().root,
+                env=_remote_env(cwd),
+                timeout=_CLONE_TIMEOUT_SECONDS,
+            )
     except _GitProcessTimeoutError as exc:
         logger.warning("git_bundle_fetch_timeout", seconds=_CLONE_TIMEOUT_SECONDS)
         raise GitError(
@@ -773,9 +774,11 @@ def _resolve_push_default(
 
 
 def _fetch_expected_default(remote: str, branch: str, cwd: Path | None = None) -> str:
+    """Fetch *remote*'s *branch* into its tracking ref and answer the commit fetched, both
+    under one hold of the fetch lock, so a Refresh in between cannot move what is read."""
     destination = f"refs/remotes/{remote}/{branch}"
-    try:
-        with fetch_lock():
+    with fetch_lock():
+        try:
             result = _run_git_process(
                 "fetch",
                 *SAFE_FETCH,
@@ -787,18 +790,21 @@ def _fetch_expected_default(remote: str, branch: str, cwd: Path | None = None) -
                 env=_remote_env(cwd),
                 timeout=_FETCH_TIMEOUT_SECONDS,
             )
-    except _GitProcessTimeoutError as exc:
-        logger.warning("git_default_fetch_timed_out", remote=remote, branch=branch)
-        raise _refresh_failed(remote) from exc
-    except OSError as exc:
-        logger.warning("git_default_fetch_failed", remote=remote, branch=branch, error=str(exc))
-        raise _refresh_failed(remote) from exc
-    if result.returncode != 0:
-        logger.warning(
-            "git_default_fetch_failed", remote=remote, branch=branch, stderr=result.stderr.strip()
-        )
-        raise _refresh_failed(remote)
-    sha = _rev_parse(destination, cwd=cwd)
+        except _GitProcessTimeoutError as exc:
+            logger.warning("git_default_fetch_timed_out", remote=remote, branch=branch)
+            raise _refresh_failed(remote) from exc
+        except OSError as exc:
+            logger.warning("git_default_fetch_failed", remote=remote, branch=branch, error=str(exc))
+            raise _refresh_failed(remote) from exc
+        if result.returncode != 0:
+            logger.warning(
+                "git_default_fetch_failed",
+                remote=remote,
+                branch=branch,
+                stderr=result.stderr.strip(),
+            )
+            raise _refresh_failed(remote)
+        sha = _rev_parse(destination, cwd=cwd)
     if sha is None:
         raise GitError("fetched default branch did not resolve")
     return sha
@@ -1083,7 +1089,7 @@ def fast_forward_pair_from_tracking(
     cwd: Path | None = None,
     *,
     source_label: str | None = None,
-    tips: dict[str, str | None] | None = None,
+    tips: dict[str, str | None],
 ) -> GitFastForwardResponse:
     """Apply a fast-forward from ALREADY-REFRESHED ``refs/remotes/<namespace>/*``.
 
@@ -1092,10 +1098,9 @@ def fast_forward_pair_from_tracking(
     remote's: HEAD-on-ledger, dirty-tree refusal, both legs present and
     neither ahead/diverged, the volatile-cache wipe, and the rollback. The
     caller owns how the namespace was freshened — a fetch from a configured
-    remote, or from a downloaded bundle. *tips* are the namespace's tips as a
-    snapshot read them; without them they are read here, which only the bundle
-    namespace, fetched by its own caller and no remote fetch, may do. *source_label*
-    names that source in user-facing messages when it is not the namespace itself.
+    remote, or from a downloaded bundle — and reads *tips*, the namespace's tips, in one
+    snapshot under the fetch lock before the repository lock. *source_label* names that
+    source in user-facing messages when it is not the namespace itself.
     """
     from haute._git_state import read_working_branch
 
@@ -1111,8 +1116,6 @@ def fast_forward_pair_from_tracking(
     if _rev_parse(working, cwd=cwd) is None:
         raise GitDomainError(f"Working branch '{working}' does not exist.")
     ledger = ledger_name(working)
-    if tips is None:
-        tips = _read_tracking(remote, [working, ledger], cwd)
 
     # Normal operating posture only: HEAD must be on the ledger. While viewing
     # history / detached (a move state) the on-disk tree isn't this branch, so a
