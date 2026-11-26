@@ -1208,18 +1208,21 @@ this is the merge base or a version changed outside Haute. Each version is parse
   placeholder's list for unfinished steps), *settings* the rest of its config as
   `_edited_parts.settings_text` writes it. A submodel occurrence in a pipeline is a node of that
   pipeline, its settings including `definition_id`, `alias` and `instance_of`.
-- A **submodel definition** by its module file, project-relative (`module_path`: its `file`,
-  which is its pipeline folder's, joined to that folder), from one registry per version built
-  over every pipeline before any pipeline is merged, so a module several pipelines use is merged
-  once and its presence decided once. Its nodes and connections merge as a pipeline's, its module
+- A **submodel definition** by its identity, `(pipeline folder, definition_id)`, from one
+  registry per version built over every pipeline before any pipeline is merged, so a module
+  several pipelines or nodes use is merged once and its presence decided once. Its content is
+  compared without its `file`; its module file, project-relative (`module_path`: its `file`,
+  which is its pipeline folder's, joined to that folder), merges as one more part, so a rename on
+  one side takes the new file with the other side's changes, the old file removed from the
+  scratch copy, and two different renames are a `kind="submodel"` conflict whose sides carry the
+  two files in `text`. Its nodes and connections merge as a pipeline's, its module
   parts too (below, `module:<module file>`), and its interface is `{input_ports, output_ports}`
   as canonical JSON, one part. A definition present in one side only is added or deleted by the
   node rules; deleted on one side and changed (any node, connection or interface) on the other is
   a `kind="submodel"` conflict, its sides `kept` and `deleted`. Each merged pipeline carries the
-  merged definitions its nodes use: a `submodel` node's `definition_id` resolved to the module
-  file the version that node was taken from names for it, never by id alone and never by
-  whichever version is read last, since two pipelines in different folders may each have a
-  module of their own under one id and a side that renamed a module names another file; a module the merge deletes is
+  merged definitions its nodes use: a `submodel` node's `definition_id` with the pipeline's
+  folder is the identity, so every node using a definition shares one merged definition, and two
+  pipelines in different folders keep their own modules under one id; a module the merge deletes is
   removed from the scratch copy.
 - A **pipeline** present in one side only is added, or deleted when unchanged on the other; one
   deleted on one side and changed on the other is a `kind="pipeline"` conflict, `pipeline:<path>`,

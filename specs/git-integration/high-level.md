@@ -366,10 +366,12 @@ side's moves, the analyst's where both moved the same node, and never conflict. 
 the nodes (imports, the module preamble, preserved blocks) merges part by part; a part both
 sides changed differently is one **module conflict** for that module file.
 
-A submodel is merged once, however many pipelines use it, as its module file named from the
-project's folder: its nodes and connections by the rules above, its module code part by part as
-a pipeline's is, and its interface, its input and output ports with the nodes each reaches, as
-one part compared across the three versions. An interface one side changed
+A submodel is merged once, however many pipelines and nodes use it, by its identity: the
+folder of the pipelines using it and its definition id. Its nodes and connections merge by the
+rules above, its module code part by part as a pipeline's is, its interface (its input and
+output ports with the nodes each reaches) as one part, and its module file as one more part: a
+module one side renamed keeps the other side's changes, in the renamed file, and two different
+renames are one choice between the two files. An interface one side changed
 takes that side's; both changed differently is an **interface conflict** for the submodel. A
 submodel added on one side is added; one deleted on one side and unchanged on the other is
 deleted; one deleted on one side and changed on the other is a **submodel conflict**, keeping

@@ -472,14 +472,27 @@ class TestIdentityAndBindings:
         (conflict,) = _check(mine).conflicts
         assert (conflict.yours.inputs, conflict.theirs.inputs) == (["other_rows"], ["quotes"])
 
-    def test_a_module_renamed_on_one_side_takes_the_version_chosen(
-        self, team: tuple[Path, Path]
-    ) -> None:
+    @staticmethod
+    def _uses(module: str, report: str, *, twice: bool = False, rewired: bool = False) -> str:
+        """The root pipeline using the `factors` definition from *module*, once or twice."""
+        source = _with_factors("main", report)
+        source = source.replace("from modules import factors", f"from modules import {module}")
+        source = source.replace("factors.submodel", f"{module}.submodel")
+        if twice:
+            source += (
+                f'pipeline.submodel({module}.submodel, "again", instance_of="factors")\n'
+                f'pipeline.connect("{"factors" if rewired else "quotes"}", "again", '
+                f"{'source_port=' + chr(34) + 'factored' + chr(34) + ', ' if rewired else ''}"
+                'target_port="rows")\n'
+            )
+        return source
+
+    def _rename_setup(self, team: tuple[Path, Path], *, twice: bool) -> tuple[Path, Path]:
         mine, other = team
         _commit_on_branch(
             mine,
             {
-                "main.py": _with_factors("main"),
+                "main.py": self._uses("factors", "factored", twice=twice),
                 "modules/__init__.py": "",
                 "modules/factors.py": FACTORS.format(rate="1.0", scale="3"),
             },
@@ -487,33 +500,52 @@ class TestIdentityAndBindings:
         )
         push_working_pair("origin", mine, cwd=mine)
         git_run(mine, "push", "-q", "origin", f"{W}:main")
-        # Mine changes the module's rate; main renames the module, keeping the rate. Both
+        # Mine changes the module's rate; main renames the module, keeping its content. Both
         # change `report`, so the pipelines are merged node by node.
         _commit_on_branch(
             mine,
             {
-                "main.py": _with_factors("main", "factored.select('x')"),
+                "main.py": self._uses("factors", "factored.select('x')", twice=twice),
                 "modules/factors.py": FACTORS.format(rate="2.0", scale="3"),
             },
-        )
-        renamed_pipeline = (
-            _with_factors("main", "factored.select('y')")
-            .replace("from modules import factors", "from modules import renamed")
-            .replace("factors.submodel", "renamed.submodel")
         )
         _on_main(
             other,
             {
-                "main.py": renamed_pipeline,
+                "main.py": self._uses(
+                    "renamed", "factored.select('y')", twice=twice, rewired=twice
+                ),
                 "modules/factors.py": None,
                 "modules/renamed.py": FACTORS.format(rate="1.0", scale="3"),
             },
             "pr renames the module",
         )
+        return mine, other
+
+    def test_a_module_renamed_on_one_side_keeps_the_other_sides_change(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, _other = self._rename_setup(team, twice=False)
         check = _check(mine)
-        (conflict,) = [c for c in check.conflicts if c.kind == "submodel"]
-        assert conflict.id == "submodel:modules/factors.py"
+        assert [c.kind for c in check.conflicts] == ["node"]  # the rename is no conflict
         _bring_in(mine, check, {c.id: "yours" for c in check.conflicts})
+        assert not (mine / "modules" / "factors.py").exists()
+        assert "RATE = 2.0" in (mine / "modules" / "renamed.py").read_text()
         graph = parse_pipeline_to_graph(mine / "main.py", project_root=mine)
         (definition,) = (graph.submodels or {}).values()
         assert definition.graph.preamble == "RATE = 2.0"
+
+    def test_every_use_of_a_renamed_definition_shares_one_merged_definition(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, _other = self._rename_setup(team, twice=True)
+        check = _check(mine)
+        _bring_in(
+            mine, check, {c.id: "yours" if c.kind == "node" else "theirs" for c in check.conflicts}
+        )
+        graph = parse_pipeline_to_graph(mine / "main.py", project_root=mine)
+        occurrences = [n for n in graph.nodes if n.data.nodeType == "submodel"]
+        assert len(occurrences) == 2
+        (definition,) = (graph.submodels or {}).values()
+        assert definition.graph.preamble == "RATE = 2.0"
+        assert definition.file == "modules/renamed.py"
