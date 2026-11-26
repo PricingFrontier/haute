@@ -12,7 +12,9 @@
 | `src/haute/_lint_refusal.py` | `explain_lint_refusal`: a milestone refused by the scaffolded pre-commit hook, said node by node from ruff's concise diagnostics (`lint_problems`, `LintProblem`), each line quoted, with the fix-or-`noqa` instruction and `REFUSAL_GUIDE_URL`; nothing for output holding no diagnostic. |
 | `src/haute/_git_read_models.py` | Immutable panel read models for repository/working-branch readiness and managed working-branch listings, and the project-file reads behind the Pipeline files panel: `pipeline_file_states` (how each file in a folder stands against version history: `new`, `changed` or `ignored`) and `ignore_rule` (the `.gitignore` rule that ignores a path). It performs no mutation or fetch. |
 | `src/haute/_git_history.py` | Immutable history projection and safe historical materialisation: milestones, ledger saves, commit context, forest topology, use of the core's object-addressed log cache, and bounded archive extraction. |
-| `src/haute/_git_remote.py` | Deliberate remote synchronization and transport: remote configuration/listing, clone/bundle flows, pair divergence, fetch, push/bootstrap, fast-forward, and branch-away resolution. It uses the core command boundary and never owns clone-state files. |
+| `src/haute/_git_remote.py` | Deliberate remote synchronization and transport: remote configuration/listing, clone/bundle flows, pair divergence, fetch, push/bootstrap, fast-forward, branch-away resolution, the remote's default (`remote_default`, the one resolution Push, starting from the latest default and bringing it in share), teammates' branches (`remote_branches`, `refresh_remotes`) and opening one (`open_remote_branch`, which hosted storage's restore of a cloned project calls). It uses the core command boundary and never owns clone-state files. |
+| `src/haute/_git_merge.py` | Bringing in a remote's default: `check_bring_in` (the authoritative fetch, the refusals, the merge worked out without changing the project) and `bring_in` (the choices applied, the merged tree built in a scratch index, the one-parent save and three-parent milestone made with `commit-tree`, the `bring-in` recorded operation). Merges with `merge-tree --write-tree`; never runs `git merge`, never touches the real index before the operation's file write. |
+| `src/haute/_pipeline_merge.py` | The node-by-node three-way merge of one pipeline: its files read at the merge base, yours and the default's, each version parsed with the strict parser in a scratch folder, nodes, connections, positions and module parts compared, conflicts named (`MergeConflict`), choices applied, and the merged pipeline rendered through codegen and loaded before it is accepted. Pure over its three inputs; no git subprocess, no ref or project file. |
 | `src/haute/_git_archive.py` | Local branch-pair archive lifecycle: archive, delete/tombstone, undelete, un-archive and repair, each a recorded operation. |
 | `src/haute/_git_lock.py` | Reentrant per-repository mutation-lock registry shared by the engine and clone-state helpers. Uses a bounded marker-aware identity cache, a stable project-path key across `git init`, a common-Git-directory key for linked worktrees, and weak lock values so idle repositories are evicted. It never invokes Git. |
 | `src/haute/_git_state.py` | Per-clone, untracked JSON state under `<project_root>/.haute/`: working-branch association (`state.json`), UI preferences (`prefs.json`), last-pushed SHAs (`pushed.json`), delete tombstones (`trash.json`), and the record of a git operation in progress (`operation.json`, read by `read_operation`, worded by `operation_words`). Fail-soft parsing plus lock-scoped atomic replace; no git subprocess calls. |
@@ -74,6 +76,28 @@ conversion in the routes).
       only by `_push_rejection()`.
     - `GitMilestoneForkError(GitDomainError)` — carries a `GitMilestoneFork`; constructed
       only by `commit_milestone()`.
+    - `GitPendingSavesError(GitDomainError)` — a bring-in refused over saves since the last
+      milestone; HTTP 409 `pending_saves`.
+    - `GitMergeUnloadableError(GitDomainError)` — a Bring in whose merged pipeline does not
+      load with the choices given, carrying the pipeline's path and the loader's message,
+      which names the node; HTTP 400.
+
+**Bring-in wire types** (`src/haute/schemas.py`). `GitMergeConflict {id, kind, module_file,
+node, label, yours, theirs}`: *kind* is `"node" | "module" | "interface" | "submodel" | "file"`;
+*module_file* is the project-relative module file a node, module, interface or submodel
+conflict is in (a pipeline's `.py` or a submodel's module), null for a file conflict; *node* the
+node id for a node conflict, else null; *label* what the editor names it by (the node id, the
+module file, the submodel's file, or the file conflict's paths joined with ", "). *yours* and
+*theirs* are `GitConflictSide {state, code, settings, text, files}`: *state* is `"changed" |
+"added" | "deleted" | "kept"` (`kept` only for a submodel conflict's surviving side); *code* and
+*settings* the node's code and settings text for a node conflict, *text* the module code or the
+interface as text for a module or interface conflict, each null where it does not apply or above
+256 KiB, with `too_large` true then; *files* for a file conflict, one `GitConflictFile {path,
+state, text, binary, too_large}` per path, else empty. `GitConflictChoice {id, take}`, *take*
+`"yours" | "theirs"`, at most one per id. `GitBringInCheck.pipelines_merged` is true when the
+pipeline set was merged node by node, and so whether `whole_pipelines` may be sent, conflicts or
+not; `GitBringInCheck.unloadable` is a `GitMergeProblem {path, message}` when the rules' merge
+left no conflict of any kind but does not load, else null.
 
 **Branch-pair naming** (`_git_core.py`, re-exported by `_git.py`):
 `LEDGER_SUFFIX = "-save"`. `ledger_name(working)` /
@@ -197,12 +221,14 @@ with no `branch` field. It is read with that name as its branch and its pins at
 record of a git operation in progress (`_git_operation.py`): `{operation, at, initial,
 steps: [{kind, sets}], commit_point, files, wipes_caches}`. *operation* is one of `restore`, `catch-up`,
 `select-branch`, `open-ledger`, `seed`, `create-branch`, `spin-off`, `archive`, `delete`,
-`undelete`, `unarchive`, `repair`, `milestone`, `milestone-hooks` and `adopt-clone`, which
+`undelete`, `unarchive`, `repair`, `milestone`, `milestone-hooks`, `open-remote-branch` and
+`bring-in`, which
 `operation_words` says as "Restoring a version", "Catching up", "Choosing a branch",
 "Opening the working branch", "Making the first version", "Creating a branch", "Spinning
 off a copy", "Archiving a branch", "Deleting a branch", "Restoring a deleted branch",
 "Restoring an archived branch", "Repairing a branch", "Committing a milestone", "Running
-the project's commit hooks" and "Opening the stored project". *initial* maps every slot the
+the project's commit hooks", "Opening a teammate's branch" and "Bringing in the latest
+default". *initial* maps every slot the
 operation changes, and HEAD and every branch HEAD names in any of its states whether the
 operation changes them or not, to its value before the first step. Each entry of *steps*
 gives its *kind* (`refs`, `checkout`, `fast-forward`, `files`, `head`, `branch`, `trash`
@@ -272,12 +298,12 @@ have (protected names and names git cannot use are left out).
 **HTTP contracts.** Every handler is synchronous `def`, so FastAPI runs git subprocess work
 in its thread pool. Request bodies are the named Pydantic models; omitted fields take the
 defaults shown. Query bounds are enforced by FastAPI and invalid input uses its standard 422
-validation envelope. The `/api/git/storage/*` endpoints hosted in this router and the post-commit push enqueue on `POST /api/git/commit` are owned by [hosted-project-storage](../hosted-project-storage/low-level.md). Every route that holds `pause_watcher()` does so through `_rewriting_tree(background)`, which lists the pipelines on disk first and publishes `git.tree.changed` on `default_bus`, with that list as `pipelines_before`, as a background task once the route has answered successfully. A listing that fails (the configured pipeline missing or damaged, which a restore or a switch may be repairing) is logged and sent empty, and the action goes ahead. These are working-branch selection, branch creation, restore-version, archive, delete, fast-forward and branch-away. The server then broadcasts what is on disk ([server-api](../server-api/low-level.md)).
+validation envelope. The `/api/git/storage/*` endpoints hosted in this router and the post-commit push enqueue on `POST /api/git/commit` are owned by [hosted-project-storage](../hosted-project-storage/low-level.md). Every route that holds `pause_watcher()` does so through `_rewriting_tree(background)`, which lists the pipelines on disk first and publishes `git.tree.changed` on `default_bus`, with that list as `pipelines_before`, as a background task once the route has answered successfully. A listing that fails (the configured pipeline missing or damaged, which a restore or a switch may be repairing) is logged and sent empty, and the action goes ahead. These are working-branch selection (opening a teammate's branch included), branch creation, restore-version, archive, delete, fast-forward, branch-away and bring-in. The server then broadcasts what is on disk ([server-api](../server-api/low-level.md)).
 
 | Method and path | Input | Success response |
 |---|---|---|
 | `GET /api/git/working-branch` | None | `GitWorkingBranchResponse` (nine-state readiness contract above, including `head_sha` when resolvable; augmented via `_with_storage_state` with durable-storage fields `storage`, `storage_remote`, `storage_forked_from`, `sync`, and `storage_bind` owned by [hosted-project-storage](../hosted-project-storage/low-level.md)) |
-| `POST /api/git/working-branch` | `GitSetWorkingBranchRequest {branch,create=false,settle=null}`; files off version history are 409 `unrecorded_files`, and *settle* is the choice for them ("Files changed outside Haute" above), as for the archive, branch creation, fast-forward and branch-away requests | `GitSetWorkingBranchResponse {working_branch,state,last_save_sha?}` |
+| `POST /api/git/working-branch` | `GitSetWorkingBranchRequest {branch,create=false,remote=null,settle=null}`; *remote* opens a teammate's branch, the one that remote holds under *branch* (`open_remote_branch`), and with `create` is 400; files off version history are 409 `unrecorded_files`, and *settle* is the choice for them ("Files changed outside Haute" above), as for the archive, branch creation, fast-forward and branch-away requests | `GitSetWorkingBranchResponse {working_branch,state,last_save_sha?}` |
 | `POST /api/git/interrupted/retry` | None | `GitWorkingBranchResponse`, the readiness once `retry_interrupted` has finished the stopped operation or put it back and removed its record; files still held are 400 `GitFilesInUseError`, a file changed since it stopped is 400 naming it, and refs no step leaves are 400 `GitTransactionError`, the record kept in each case |
 | `POST /api/git/restore-version` | `GitRestoreVersionRequest {sha}` | `GitRestoreVersionResponse {sha,short_sha,restored_from,working_branch}`: `sha` is the new save on the ledger, `restored_from` the full SHA of the version restored |
 | `POST /api/git/identity` | `GitSetIdentityRequest {user_name,user_email,set_global=false}` | `GitSetIdentityResponse {user_name,user_email,scope}` |
@@ -290,19 +316,22 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `POST /api/git/archive` | `GitArchiveRequest {branch,settle=null}` | `GitArchiveResponse {archived_as}` |
 | `DELETE /api/git/branches` | `GitDeleteBranchRequest {branch,confirm=false,seen}`: *seen* is `GitBranchSeen {tip,ledger_tip,is_current,is_checked_out}`, the branch as the confirmation showed it | `GitDeleteBranchResponse {status="deleted",branch,trash_id}` |
 | `POST /api/git/undelete` | `GitUndeleteRequest {id,as_name=null}`: a trash entry, rebuilt under its branch name or *as_name* | `GitUndeleteResponse {status="restored",branch}`, the name it was rebuilt under |
-| `GET /api/git/working-branches` | None | `GitWorkingBranchesResponse {current?,branches:[GitManagedBranch {name,is_current,is_archived,has_unmerged_saves,has_uncommitted_changes,tip,ledger_tip,is_checked_out}...],deleted:[GitDeletedBranch {id,branch,deleted_at,was_archived}...]}`, `deleted` newest first |
+| `GET /api/git/working-branches` | None | `GitWorkingBranchesResponse {current?,branches:[GitManagedBranch {name,is_current,is_archived,has_unmerged_saves,has_uncommitted_changes,tip,ledger_tip,is_checked_out}...],deleted:[GitDeletedBranch {id,branch,deleted_at,was_archived}...],remote_branches:[GitRemoteBranch {remote,name,tip,ledger_tip?,recorded_by,recorded_at}...]}`, `deleted` newest first, `remote_branches` the teammates' branches from the remote-tracking refs (no fetch), by remote then name |
+| `POST /api/git/remote-branches/refresh` | None | `GitRemoteRefreshResponse {remote_branches:[GitRemoteBranch...],unreachable:[GitUnreachableRemote {remote,message}...]}`: every configured remote fetched in turn; one that could not be reached is listed with the refresh message and the others are read as fetched |
 | `POST /api/git/restore` | `GitRestoreRequest {branch}` | `GitRestoreResponse {restored_as}` |
 | `POST /api/git/repair-pair` | `GitRepairPairRequest {ledger}`: a ledger readiness lists in `broken_pairs` | `GitRepairPairResponse {working,ledger}`, the whole pair's names; a ledger that is no longer part of a broken pair is 400, nothing changed |
-| `POST /api/git/working-branches` | `GitCreateWorkingBranchRequest {name,at=null,move=false,switch=false,settle=null}` | `GitCreateWorkingBranchResponse {working_branch,moved,switched,last_save_sha?}`; `move` and `switch` together are 400 |
+| `POST /api/git/working-branches` | `GitCreateWorkingBranchRequest {name,at=null,move=false,switch=false,from_default=null,settle=null}`: *from_default* names a remote whose latest default the branch starts at | `GitCreateWorkingBranchResponse {working_branch,moved,switched,last_save_sha?}`; `move` and `switch` together are 400, and so is *from_default* with `at` or `move` |
 | `GET /api/git/prefs` | None | `GitPrefs {skip_switch_confirm=false}` |
 | `POST /api/git/prefs` | `GitPrefs {skip_switch_confirm=false}` | The persisted `GitPrefs` |
-| `GET /api/git/remotes` | None | `GitRemotesResponse {remotes:[GitRemote {name,url,working,ledger}...],working_branch?}`; `working` and `ledger` are the sole per-leg divergence records and URL userinfo is redacted |
+| `GET /api/git/remotes` | None | `GitRemotesResponse {remotes:[GitRemote {name,url,working,ledger,default_branch?}...],working_branch?}`; `working` and `ledger` are the sole per-leg divergence records and URL userinfo is redacted; `default_branch` is the remote's default as the project last knew it, for the UI's words only: `refs/remotes/<remote>/HEAD`'s target, else `main` then `master` when the remote's tracking refs hold it, else null. Actions resolve it again from the remote (`remote_default`) |
 | `GET /api/git/show/{sha}` | Commit SHA path; required query `source_file` (project-relative pipeline file) | Read-only `PipelineGraph` of that file at the commit |
 | `GET /api/git/commit-context/{sha}` | Commit SHA path; query `base=null` | `GitCommitContext`, with `delta_from_base` only when `base` is supplied |
 | `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository ([cli](../cli/low-level.md)), and working/ledger non-fast-forward is 409 |
 | `POST /api/git/ci-secrets` | `GitCiSecretsRequest {remote}` | `GitCiSecrets {repository,state,missing=[],newly_set=[],problem=null}` once the deploy's secrets the repository lacked are set from `.env`; 400 naming why when they do not apply or cannot be set ([cli](../cli/low-level.md)) |
 | `POST /api/git/fast-forward` | `GitFastForwardRequest {remote,settle=null}` | `GitFastForwardResponse {remote,working_branch,fast_forwarded,labels_added}`: the branches that moved and the version labels (`2.0`, without `version/`) now held too |
 | `POST /api/git/branch-away` | `GitBranchAwayRequest {remote,settle=null}` | `GitBranchAwayResponse {working_branch,set_aside_as}` |
+| `POST /api/git/bring-in/check` | `GitBringInCheckRequest {remote}` | `GitBringInCheck {remote,default_branch,working_branch,default_sha,working_sha,up_to_date,incoming:[GitIncomingCommit {sha,short_sha,subject,author,timestamp}...],incoming_more,conflicts:[GitMergeConflict...],pipelines_merged,unloadable}`; saves since the last milestone are 409 `pending_saves` |
+| `POST /api/git/bring-in` | `GitBringInRequest {remote,working_branch,default_sha,working_sha,choices:[GitConflictChoice {id,take}...],whole_pipelines=null,settle=null}`, *take* and *whole_pipelines* `"yours" \| "theirs"` | `GitBringInResponse {sha,short_sha,working_branch,default_branch,labels_added}`: the milestone; a merged pipeline that does not load is 400 `GitMergeUnloadableError`, saves since the last milestone 409 `pending_saves` |
 
 ## Control flow
 
@@ -788,9 +817,10 @@ deliberately permanent, whatever the pair creation after it does.
 Adopting an existing pair is the `select-branch` operation: the ledger created at the
 working branch's tip when there is none, the checkout of the ledger, and the recorded
 working branch, each a step only when it changes something. Adopting a cloned project
-(`adopt_cloned_lineage`) is the `adopt-clone` operation: one ref transaction setting the
-working branch and, when the remote has one, its ledger to their remote-tracking tips, then
-the checkout of the ledger, else of the working branch.
+(`adopt_cloned_lineage`) is opening a teammate's branch, the `open-remote-branch` operation
+(below): one ref transaction setting the working branch and, when the remote has one, its
+ledger to their remote-tracking tips, then the checkout of the ledger, else of the working
+branch, and the recorded working branch.
 
 **Milestone metadata and commit context.** Log rows use NUL-delimited fields, so tabs in
 external commit subjects cannot shift the SHA/message/timestamp columns. Version labels are
@@ -1014,6 +1044,241 @@ point (for the branch manager's back-link). If the remote has no ledger (`X2`), 
 ledger moves to the adopted working tip rather than adopting one. Any failure puts the pair,
 the aside names and HEAD back from the record.
 
+**The remote's default (`remote_default(remote, cwd)`).** The one resolution of a remote's
+default branch: the strict advertisement read (`_read_advertisement`) and
+`_resolve_push_default` over it, as Push's preflight makes them, with the recorded working pair
+excluded when there is one. Push, starting from the latest default and bringing it in call it,
+so the three can never name different branches. A remote with no object ref has no default to
+start from or bring in ("'<remote>' is empty, so it has no default branch yet. Push first."), and
+an inspection failure is `GitRemoteUnavailableError` with the refresh message. It is a network
+read and is called before the repository lock is taken.
+
+**The fetch lock and tracking snapshots (`_fetch_exec_lock`, `_tracking_snapshot`).** Every
+`git fetch` Haute runs passes `--atomic` (`SAFE_FETCH`), so its tracking-ref updates and prunes
+are one ref transaction and a fetch that fails moves none, and holds `_fetch_exec_lock` for its
+whole run: `_fetch_refs`, `_fetch_expected_default` and `_push_rejection`'s fetch.
+`_tracking_snapshot(remote, branches, cwd)` reads `refs/remotes/<remote>/<b>` for each branch in
+one `for-each-ref` call while holding it, and answers `{branch: sha | None}`. Each action that
+acts on a remote's tips has a prepare half, run before the repository lock, that fetches when the
+action fetches and then takes its snapshot, both under one hold of the fetch lock, and an apply
+half, run under the repository lock, that takes the snapshot's SHAs as arguments, checks its
+local preconditions there, and creates or moves every ref from them by compare-and-swap. They are
+opening a teammate's branch (snapshot only), Catch up and Spin off a copy (`fast_forward_pair`
+and `branch_away`, each split so; the routes call the prepare half before `_rewriting_tree`),
+starting from the latest default, and bringing in. No code path takes `_fetch_exec_lock` while
+holding the repository lock, except Push, which holds the repository lock for its whole
+publication as it always has and so may wait for a Refresh; a structural test fails a new
+caller. A fetch paused between its ref updates holds the lock, and no snapshot sees half of it.
+
+**Teammates' branches (`remote_branches(cwd)`).** One `for-each-ref` over `refs/remotes/`, under
+`_fetch_exec_lock`, with each ref's name, tip, and tip's author name and committer date. A ref
+belongs to the longest configured remote name it starts with (`_remote_names`; a remote may hold
+`/`), and its rest is the branch. Left out: `HEAD`; a name `branch_category` reads as protected,
+the remote's symbolic `HEAD` target among them; a name ending in `LEDGER_SUFFIX`; one under
+`archive/`; and one the clone has as `refs/heads/<name>` or `refs/heads/<name>-save`. A branch's
+`ledger_tip` is its remote ledger's tip when `refs/remotes/<remote>/<name>-save` exists, and
+`recorded_by` and `recorded_at` are the ledger tip's author and time, else the branch tip's. It
+runs no fetch. `working_branches` returns it as `remote_branches`.
+
+**Refresh (`refresh_remotes(cwd)`).** For each configured remote in `_remote_names` order,
+`_fetch_refs(remote)` in its namespace form (branches and version labels, pruned), holding
+`_fetch_exec_lock` and not the repository lock, since it moves only `refs/remotes/*` and
+`LABELS_NAMESPACE`. A fetch that fails is that remote's `GitUnreachableRemote` with
+`_refresh_failed`'s message, and the others go on. It then reads `remote_branches`.
+
+**Opening a teammate's branch (`open_remote_branch(name, remote, snapshot, project_root,
+cwd)`).** The route takes `_tracking_snapshot(remote, [name, name-save])` first, refusing a
+missing branch ("'<name>' is no longer on '<remote>'. Refresh the list."). Then, under the
+repository lock: refuses an interrupted clone, a git operation in progress, and a name the
+working-branch guardrails refuse; then refuses a local
+`refs/heads/<name>` or `refs/heads/<name>-save` at a commit other than the snapshot's for it, or a
+local ledger where the remote has none ("'<name>' is already a branch here. Choose it from your
+branches."). A local ref at exactly the snapshot's commit, as a cloned bundle leaves the branch
+that was checked out, is kept. It installs the project's hook (`_install_project_hook`), then
+`_assert_way_clear("opening '<name>'", destination, leaving=True)` with *destination* the
+snapshot's ledger tip, else its branch tip. The `open-remote-branch` operation: one ref
+transaction creating each pair ref the clone lacks at the snapshot's commit, with the version
+labels the remote has on that history that the clone lacks (`labels_to_adopt(remote, <ledger or
+branch tip>)`); the checkout of the ledger when there is one, else of the branch; and the
+recorded working branch. Its commit point is its last step. With no remote ledger the first save
+spawns one at the branch's tip (`resolve_ledger`). After the run, `record_pushed_shas` records the
+snapshot's tips for that remote, so `_is_rewrite` reads a later rewrite of the teammate's branch
+as one. Hosted storage's restore of a cloned project calls it for the branch its binding names
+and no longer writes the working branch itself; it was `adopt_cloned_lineage`, which is removed.
+
+**Starting from the latest default (`from_default`).** The route splits it in two.
+`prepare_from_default(remote)`, before `_rewriting_tree` and so before the repository lock:
+`remote_default(remote)`, then `_fetch_expected_default(remote, default)`, answering the default's
+name and the commit fetched. Then, inside `_rewriting_tree`, `create_working_branch(name, ...,
+start=<that commit>)` (and `set_working_branch(..., create=True, start=...)` through it when no
+working branch is recorded) runs the name checks, the `_assert_way_clear` of a switch
+(destination that commit) and the `create-branch` operation with that commit as both tips, the
+ledger checked out and the working branch recorded when the branch is opened. The commit is
+pinned: a fetch in between changes nothing. No fork point is recorded and nothing is
+crystallised: the start is a commit of the default's history, which no working branch owns. In an
+unborn repository the seed is skipped, since the start exists.
+
+**Bring in: the check.** The route calls `prepare_bring_in(remote)` before taking the repository
+lock: `remote_default(remote)`, then `_fetch_refs(remote)` in its namespace form; a failed fetch
+is `GitRemoteUnavailableError` with the refresh message; then, under the same hold of the fetch
+lock, `_tracking_snapshot(remote, [default, W, W-save])` for the recorded working branch *W*.
+Then `check_bring_in(remote, default, snapshot, project_root, cwd)` under the repository lock,
+which changes no ref but what the fetch moved, and no HEAD, index or file. In order, refusing:
+1. `git version` below 2.40 (read once per process): "Bringing in <default> needs git 2.40 or
+   later. Update git, then try again."
+2. An interrupted clone, a git operation in progress (`_assert_no_git_op_in_progress`), no
+   recorded working branch *W*, or HEAD on neither *W* nor its ledger (the save's refusal words).
+3. Saves since the last milestone, read from the refs without opening the ledger: the ledger tip
+   (or *W*'s tip with no ledger) not an ancestor of *W*'s tip: `GitPendingSavesError`, "Commit your
+   saves as a milestone before bringing in <default>."
+4. A snapshot taken for another working branch than the one now recorded is "'<W>' changed since
+   you checked. Check again."; *X* is the snapshot's default commit. Each of *W*'s legs against
+   its snapshot tip (`_leg_state` over those SHAs): one `behind` with none `ahead` or
+   `diverged` refuses "'<remote>' has changes to '<W>' that this project does not have. Catch up
+   first."; one `diverged`, or one behind and the other ahead, refuses with "... Spin off a copy
+   first."; `untracked`, `synced` and `ahead` legs go on.
+5. `merge-base <W tip> X`; none: "<default> on '<remote>' shares no history with '<W>'." *X* an
+   ancestor of *W*'s tip answers `up_to_date` with no conflicts.
+
+Otherwise `_plan_merge(W tip, X)` gives the conflicts. When the pipeline set was merged node by
+node and the plan has no conflict at all, of the pipeline set or of other files, the merged
+pipelines are rendered and loaded as the Bring in would; one that does not load is the answer's
+`unloadable` (`GitMergeProblem {path, message}`, the loader's message naming the node or port),
+which the whole choice answers. With any conflict still to choose the Check reports no
+`unloadable`, since the load depends on the choices: the Bring in loads the completed tree. And
+`incoming` is `rev-list --first-parent
+<X> ^<W tip>`, newest first, at most 200 (the rest counted in `incoming_more`), with subject,
+author name and author time. The answer names `working_branch` (*W*), `working_sha` (*W*'s tip)
+and `default_sha` (*X*), which the Bring in sends back.
+
+**The merge plan (`_plan_merge(ours, theirs)`).** *ours* is *W*'s tip, a milestone whose tree is
+the ledger tip's (no saves are pending; `check_invariants`), *theirs* the default's commit.
+Merging *W*'s tip, not the ledger's, keeps the previous bring-in's default commit in *ours*'
+history, so `merge-base` is the commit brought in last.
+1. `git merge-tree --write-tree --messages -z <ours> <theirs>`: exit 0 is a clean merge, 1 a merge
+   with conflicts, anything else a `GitError`. Its output, NUL-separated: the merged tree's OID;
+   for exit 1, each unmerged entry (`<mode> <oid> <stage>\t<path>`, stages 1 base, 2 ours, 3
+   theirs), then an empty field, then the informational records, each `<n>`, *n* paths, the
+   conflict type and the message. Records whose type does not begin `CONFLICT` (`Auto-merging`)
+   are logged only. The merged tree holds conflicted text files with conflict markers; it is only
+   ever a starting point for the result and is never written to disk.
+2. The pipeline set: every pipeline `discover_pipelines` finds in *ours*' tree or *theirs*' (each
+   materialised by `archive_commit` into a scratch folder), and the files their loads read: each
+   pipeline's `.py`, its `.haute.json`, each node's config file (`config_path_for_node`), and each
+   submodel's module and sidecar, once however many pipelines use it.
+3. The pipelines are merged node by node (`_pipeline_merge.merge_pipelines`) when a `CONFLICT`
+   record names a path in the pipeline set, an unmerged entry is in it, or the merged tree's
+   pipelines do not all load with `parse_pipeline_to_graph`. That load, and every load the plan
+   makes, materialises the merged tree with each path of a file conflict (below) taken from
+   *ours*, never the provisional blob with git's conflict markers, since a pipeline's load reads
+   files outside the pipeline set too (a utility module its code imports). The pipeline set then
+   leaves the file conflicts.
+4. Each other `CONFLICT` record is one file conflict (`kind="file"`) over the paths it names, its
+   *id* `file:` and those paths sorted and joined by NUL; records naming an overlapping path are
+   one conflict. An unmerged entry no record names is its own file conflict. A record naming no
+   path, or a path neither in the pipeline set nor in either side's tree nor the base's, refuses
+   the bring-in with `GitError` (logged with git's record), never read as merged. Each path's
+   side is its blob in that side's tree: `deleted` when absent, `added` when the base lacks it,
+   else `changed`, with its text when the blob is text (no NUL in its first 8,000 bytes, git's
+   own test) and at most 256 KiB, else `binary` or `too_large`.
+
+The plan is a pure function of the two commits: the Bring in computes it again from the pinned
+commits and gets the same conflicts with the same ids.
+
+**Node by node (`_pipeline_merge.merge_pipelines(base, ours, theirs)`).** Each argument is a
+scratch folder holding one version's pipeline set (`archive_commit` of the merge base, *ours* and
+*theirs*). A version without a pipeline reads it as absent. A version whose pipelines do not load
+is a `GitMergeUnloadableError` naming that version and its message, since only loading versions
+can be merged by node; *ours* and *theirs* are milestones, which loaded when they were made, so
+this is the merge base or a version changed outside Haute. Each version is parsed with
+`parse_pipeline_to_graph`, submodel definitions included. The merge is keyed:
+- A **node** by its module file (the pipeline's `.py`, or the submodel's module) and id, and
+  compared as `{type, code, settings}`: *code* the node's code as the load holds it
+  (`config["code"]` for a code node, the steps' saved form for a stepped one, the raising
+  placeholder's list for unfinished steps), *settings* the rest of its config as
+  `_edited_parts.settings_text` writes it. A submodel occurrence in a pipeline is a node of that
+  pipeline, its settings including `definition_id`, `alias` and `instance_of`.
+- A **submodel definition** by its module file. Its interface is `{input_ports, output_ports}`
+  as canonical JSON, one part. A definition present in one side only is added or deleted by the
+  node rules; deleted on one side and changed (any node, connection or interface) on the other is
+  a `kind="submodel"` conflict, its sides `kept` and `deleted`.
+- A **connection** by source, target and handles: a key in the base kept unless one side lacks
+  it; one not in the base kept when either side has it; then any whose source or target the merge
+  dropped removed.
+- **Positions** (`.haute.json` `positions`): per node, the side that moved it from the base,
+  *ours* when both did. `unfinished_steps` travels with its node. The sidecar's other keys
+  (`sources`, `active_source`, `managed_parent`) are compared per key, a key both sides changed
+  differently making part of that module file's module conflict.
+- **Module parts** (`_ast_helpers._module_boundaries`) per module file: the docstring, the
+  analyst's imports, the preamble and each preserved block, each compared as text across the
+  three versions; the generated parts (`import polars as pl`, the submodel import, connect calls,
+  registrations, the constructor) are never compared, since they are rendered from the merged
+  graph. Parts both sides changed differently make one `kind="module"` conflict per module file.
+
+With every conflict chosen (`take` per conflict id), the merged graphs are each conflict's chosen
+side and the merged rest, rendered together with `graph_to_code_multi` over graphs whose every
+node is built from its version's saved forms (the code-authority path,
+[codegen](../codegen/low-level.md) "Which parts a request reads"), so each node's code and its
+settings file are its version's bytes; sidecars through `save_sidecar`'s printer, node config
+files through `node_config_json`; a submodel module once. The rendered files replace the pipeline
+set's files in a scratch folder with the merged tree's other files, and every pipeline is loaded
+with `parse_pipeline_to_graph`; a failure is `GitMergeUnloadableError(<pipeline path>, <the
+loader's message>)`. The whole choice (`whole_pipelines`) skips the merge and takes one side's
+pipeline set as it is, deleting the files of the set the other side has and it lacks.
+
+**Bring in (`bring_in(request, project_root, cwd)`).** The route enters `_rewriting_tree` with a
+`before_settle` check, run under the repository lock before *settle* records or puts back any
+file: the recorded working branch must be the request's `working_branch` and its tip the
+request's `working_sha` ("'<W>' changed since you checked. Check again."). Then, under the same
+lock, `bring_in` repeats checks 1 to 5 against a snapshot the route took before the lock,
+without fetching, with *X* the request's `default_sha`, which must resolve to a commit; then:
+1. No git identity: "Bringing in <default> needs a git identity. Set your name and email first."
+2. `_plan_merge(W tip, X)`. Every conflict must have exactly one choice, by its id or, for a
+   conflict of the pipeline set, through `whole_pipelines`: one without is "Choose a version for
+   <n> conflicts first."; an id the plan does not have, an id chosen twice, a choice for a
+   pipeline-set conflict beside `whole_pipelines`, or `whole_pipelines` when the pipeline set was
+   not merged node by node, is a `GitDomainError` naming it. `whole_pipelines` is accepted
+   whenever it was, with or without pipeline-set conflicts.
+3. The merged tree: a scratch index (`GIT_INDEX_FILE` in the git dir, removed in a `finally`)
+   holding `read-tree` of the plan's tree; each file conflict's paths set from the chosen side's
+   tree (`update-index --index-info` with that side's mode and OID, a path the side lacks a
+   removal); the pipeline set's rendered files written with `hash-object -w` and its files no
+   longer rendered removed; then `write-tree`: *T*. *T* materialised into a scratch folder must
+   load, every pipeline with `parse_pipeline_to_graph`, the file conflicts' chosen files among
+   what they read; a failure is `GitMergeUnloadableError` naming the pipeline and the loader's
+   message, nothing recorded. Before `write-tree` the index must hold no
+   stage-1/2/3 entry, and each path of every conflict must hold exactly what its choice gives:
+   the chosen side's mode and OID, or no entry where that side lacks the path, or the rendered
+   blob. A choice whose side git's provisional tree already holds is set all the same, and the
+   check is of the result against the choice, never of a change from the plan's tree.
+4. The save *S*: `commit-tree T -p <ledger tip>`, the ledger tip being *W*'s tip when *W* has no
+   ledger yet; the milestone *M*: `commit-tree T -p <W tip> -p S -p X`, both with the message
+   "Brought in the latest <default> from <remote>" and a `Brought-in: <X>` trailer, through
+   `_commit_tree`, which signs when git is set to.
+5. `_assert_way_clear("bringing in <default>", S, leaving=False)`: anything the route's *settle*
+   took care of is gone; anything still there refuses.
+6. The `bring-in` operation: one ref transaction moving (or, with none, creating) the ledger at *S*
+   and moving *W* to *M*, each expecting its tip, its commit point; with HEAD on *W*,
+   `head(refs/heads/<W>-save)`, which moves HEAD to the ledger and writes no file; then
+   `write_files()`, which writes the record's files from HEAD's commit, *S*, whose tree is *T*.
+   A checkout is never used: *M* and *S* have one tree, so a checkout from one to the other would
+   carry the old files forward as changes. Then one transaction creating the labels
+   `labels_to_adopt(remote, M)` gives. A failure writing the files, or a stop after the commit
+   point, leaves the record, and Retry writes them.
+7. `_wipe_volatile_artefacts()`, then the route calls `_project_storage.enqueue_push()` as a
+   restore's does.
+
+**A milestone with three parents.** Only a bring-in makes one. Its first parent is the previous
+milestone and its second the ledger save, so `milestone_saves` (`M^1..M^2`), `check_invariants`
+(`merge-base(M, S)` is *S*, whose tree is *M*'s) and the ledger's first-parent chain read it as
+any milestone. Readers that count parents read the second, never "the last": `milestone_saves`,
+`_fork_source_and_credit` (a three-parent commit is never a crystallised fork's anchoring
+milestone, which has two) and the milestone list's parent column. The default's commits brought
+in are ancestors of the working tip off its first-parent spine; the panel lists none of them, and
+`commit_context` classifies one as folded into the bring-in milestone. A branch's ahead/behind
+against its remote copy (`_leg_state`) counts each side's first-parent commits the other side's
+tip does not reach, so the default's commits are not counted as the analyst's.
+
 **Archive/delete active pair.** HEAD detaches at the working branch's tip, its last
 milestone, through the tree fence. A confirmed delete forces it over a dirty tree; an archive
 or an unconfirmed delete refuses files off version history first (`_leave_if_active` through
@@ -1171,6 +1436,24 @@ without replacing a successfully parsed response with a cleanup error.
 - **A version-label tag reused for a different release** — `_tag_collisions` compares the
   underlying COMMIT each tag (local vs. remote peeled) resolves to, not the tag object
   SHA, so an idempotent re-push of an already-published label is not a false collision.
+- **A teammate's branch named like one the clone has.** The clone's own branch wins: the
+  remote one is not listed, so it is never opened over it. The clone's branch is the remote
+  one's when they share history, and Catch up or Push reconciles them; when they do not, the
+  first Push is refused as a fork, as for any two lines of one name.
+- **A bring-in that conflicts only in generated parts.** Two branches that each add a node, or
+  each add a connection, conflict in git's view of the `.py` (the connect block, the node
+  placed above its first consumer) but not node by node: the pipeline merges with no conflict,
+  since connections and imports are rendered from the merged graph.
+- **A pipeline added or deleted on one side.** A pipeline only one version lists is part of the
+  pipeline set and merges node by node like the rest: one added on one side comes in whole, one
+  deleted on one side and unchanged on the other goes, and one deleted on one side and changed
+  on the other is a node conflict for each node the other side changed.
+- **A bring-in on a branch with no ledger yet.** The Check reads the working tip in its place and
+  opens nothing; the Bring in's ref transaction creates the ledger at the save, whose parent is
+  the working tip, and checks it out, so the milestone's first two parents are the previous
+  milestone and that save, as for any milestone.
+- **Conflict text in the answer.** A side's text is capped at 256 KiB and never holds git's
+  conflict markers: it is the side's own blob, or the node's code and settings at that side.
 
 ## Error handling
 
@@ -1446,6 +1729,90 @@ process failures, and precise ref-movement races deterministic.
   bodies don't re-wrap what `_git` already returns, and that the wire shape of responses is
   pinned, including the two required default-bootstrap response members and their false-
   by-default semantics.
+- **`tests/test_git_teammates.py`** — teammates' branches and starting from the latest default,
+  over a bare remote with two clones. Listing: a branch another clone pushed listed with its
+  remote, ledger tip, who saved it and when, and its ledger never listed on its own; the
+  default, a protected name, an `archive/` name and a name the clone has (as a branch or a
+  ledger) left out; a remote whose name holds `/`; a fresh clone listing every pushed branch
+  with no fetch; the listing running no fetch (subprocess spy). Refresh: a branch pushed since
+  appearing, one deleted on the remote leaving, one remote unreachable named with the refresh
+  message while another remote's list updates. Opening: the pair created at the remote's tips,
+  the ledger checked out, the branch recorded, the project's hook installed, the remote's labels
+  on that history added, the tips recorded as pushed; then a save and Push publishing as a
+  fast-forward, Catch up taking the other clone's later saves, and both clones saving giving the
+  fork Spin off a copy answers; a remote branch without a ledger opened and its first save
+  spawning one; a clone of a bundle holding the ledger at the remote's commit opened, and one at
+  another commit refused; the refusals (a name the clone has at another commit, a tracking ref
+  gone, files changed outside Haute settled by record and by put back, an interrupted clone, a
+  merge in progress), each with refs, HEAD and files unchanged; a failure injected at each step
+  put back whole; and hosted restore of a cloned project, and of a bundle, going through the same
+  operation and publishing again (`tests/test_project_storage.py`'s restore-and-publish case
+  kept). Latest default: a branch started at the remote default's tip after a teammate's pull
+  request moved it, the clone's own default branch not moved, with and without a recorded
+  working branch, opened and left as a parallel line; an unreachable remote and an empty remote
+  refused with nothing changed; `from_default` with `at` or `move` refused.
+- **`tests/test_git_fetch_snapshot.py`** — the fetch lock and snapshots, with a fetch held
+  between two of its ref updates (a seam in the fetch runner that blocks after the first tracking
+  ref moves): Open, Catch up, Spin off a copy and the bring-in's check wait for it and then read
+  both legs from after it, never one from before; a fetch that fails after git began updating
+  refs moving no tracking ref, and an Open after it creating the pair from the tips before it; and,
+  through the HTTP routes, a save answered while a Refresh, a Catch up, a Spin off, a create from
+  the latest default and a bring-in's check each hold a fetch, and while an Open waits for a
+  Refresh's fetch (Refresh + waiting Open + Save); a structural test failing any code that takes
+  `_fetch_exec_lock` under the repository lock outside Push.
+- **`tests/test_git_bring_in.py`** — bringing in the default, over a bare remote whose default
+  moves by pull requests merged in another clone as a merge commit, a squash and a rebase. A
+  clean merge: one milestone with three parents (previous milestone, the save, the default's
+  commit), one save with one parent holding the merged tree, the files on disk the merged tree's,
+  `check_invariants` healthy, the milestone's saves just that save, the pending saves empty, the
+  working leg ahead by one milestone, the remote's labels on the brought-in history added. A
+  second bring-in after the first settled a conflict and the default then changed another file
+  merging from the first's default commit with no conflict, for each host merge style. The Check
+  changing no ref but tracking refs, and not HEAD, the index or a file, including with HEAD on the
+  working branch and the ledger holding saves (409 `pending_saves`, nothing checked out) and with
+  no ledger; `up_to_date` when the default is already in; `incoming` listing the default's
+  first-parent commits. The refusals, each with nothing changed: a working leg behind (Catch up)
+  and diverged (Spin off), unrelated history, git older than 2.40 (version seam), no identity, a
+  merge in progress, an interrupted clone, the working tip moved since the Check, a missing
+  choice, an unknown id, an id chosen twice, and files changed outside Haute settled first; and
+  two branches at one milestone, the project switched from one to the other after the Check,
+  refused before any file is settled. File conflicts, from real `merge-tree` output: a CSV changed
+  on both sides, a file deleted on one side and changed on the other, a file added on both, a
+  binary file, a rename/rename of one file and a rename/delete, each one conflict over all its
+  paths resolved yours and theirs, including the side whose blob git's provisional tree already
+  holds; a conflict record naming no path refusing the bring-in; no
+  file in the result holding conflict markers. Pinned commits: a fetch between Check and Bring in
+  that moves the tracking ref does not change what is brought in. A failure writing the files
+  leaves the record and Retry writes them; a failure before the commit point leaves refs, HEAD
+  and files as they were. From a clean project with HEAD on the working branch, with a ledger and
+  without one, the Bring in leaves HEAD on the ledger and the index and every file equal to the
+  merged tree. A signed bring-in signs both commits. The readers: a three-parent
+  milestone read by the milestone list, the graph topology (never a crystallised fork's anchor),
+  commit context, restore of a version before it and after it, Start a branch from it, Create &
+  Move of the saves after it, and repair of a ledger whose working branch went missing after it.
+- **`tests/test_pipeline_merge.py`** — `merge_pipelines` over three versions written by the
+  editor's save: two nodes changed one on each side merged with both kept; the same node changed
+  on both sides a node conflict whose sides carry code and settings, resolved each way; a node
+  added on each side (different names) both kept and their connections kept; the same name added
+  on both sides with different content a conflict; a node deleted on one side and changed on the
+  other a conflict, resolved to keep and to delete; a connection into a dropped node removed;
+  positions taking each side's moves with no conflict; unfinished steps travelling with their
+  node; a module preamble changed on both sides one module conflict; two pipelines sharing a
+  submodel module, its nodes changed on both sides, one conflict for the module that both
+  pipelines load with whichever side is chosen; the shared module deleted on one side and changed
+  on the other a submodel conflict; a submodel's interface changed on one side taken, changed on
+  both an interface conflict, and a surviving port reaching a node the merge dropped refused
+  naming the port; one side deleting a node the other side's port now reaches, with no conflict,
+  answered by the Check as `unloadable` naming the port and brought in with the whole choice,
+  through the route; two node changes, one on each side, beside a utility module the pipeline
+  star-imports changed on both sides, answered by the Check with one file conflict and no
+  `unloadable`, and brought in with either version of the utility keeping both node changes and
+  no whole choice; the whole choice taking each side's pipeline set exactly; every node's code
+  in the result byte-identical to its version's; a merge git reports clean whose result does not
+  load (a node's code taking an input the other side renamed) merged node by node; a choice whose
+  result does not load refused with `GitMergeUnloadableError` naming the node; and a version that
+  does not load refused naming it. The conflict ids are the same for the same three versions on
+  every run.
 - **Known gaps**: provider control-plane behaviour is intentionally outside this suite;
   tests assert git refs only and do not claim that GitHub/GitLab/another host changes its
   repository-level default-branch setting after the bootstrap push. GitHub's response to the

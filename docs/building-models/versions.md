@@ -77,6 +77,82 @@ version outside Haute, for example with `git checkout` in a terminal. Click it t
 branch. Choosing an existing branch opens its latest save, so the version open now is kept
 only by a new branch, which is what the chooser starts on.
 
+## Working with your team
+
+A team shares a project through a remote on GitHub, GitLab or Azure DevOps. Each analyst
+works on a branch of their own, pushes it, and gets it into `main` with a pull request on the
+host, where it is reviewed and merged. Cloning the project and adding the remote are done
+once, in a terminal (`git clone <url>`). Everything after that happens in Haute.
+
+### Opening a teammate's branch
+
+The branch manager lists the branches your teammates have pushed under the remote's name,
+with who saved each one last and when. The list is what the remote held the last time Haute
+asked it. Choose **Refresh** to ask again. A branch deleted on the remote leaves the list at
+the next Refresh.
+
+Choose **Open** on a branch to make it your working branch. Its saves and milestones come
+with it, and from then on it works like any branch you push:
+
+- **Push** sends your saves to the remote.
+- **Catch up** brings in saves your teammate has pushed since.
+- If you have both saved since you last shared, Push is refused. **Spin off a copy** keeps
+  your saves on a copy of the branch. Push the copy and open a pull request from it into the
+  shared branch.
+
+A fresh clone lists the same branches in the branch chooser when the project first opens.
+
+### Starting from the latest main
+
+Once your teammates' pull requests are merged, start your next piece of work from the latest
+`main`: in the branch manager, type the branch's name and choose **Create from latest main**.
+Haute asks the remote for its latest `main` and opens your new branch there. With more than
+one remote, there is one choice per remote.
+
+### Bringing in the latest main
+
+While you work, teammates' pull requests change `main`. **Bring in main**, beside Push,
+brings those changes into your branch, so your pull request shows only your own changes and
+is checked against the latest `main`.
+
+Haute first asks the remote and shows what would come in: the milestones merged into `main`
+since your branch last had them. Nothing in your project changes until you choose **Bring
+in**. It is then recorded as one milestone, "Brought in the latest main from origin".
+
+Commit your saves as a milestone first. If you have saves not yet in a milestone, Haute opens
+the milestone dialog, then checks again. If your teammate has pushed to your branch since you
+last shared it, catch up first.
+
+### When you and main changed the same thing
+
+Usually your changes and `main`'s come together without a question: different nodes,
+different files, or the same node changed the same way. When both changed the same thing
+differently, Bring in lists each one and you choose whose version to keep:
+
+- **A node** that you and `main` both changed. You keep **Yours** or take **main**'s, its
+  code and its settings together. Open the node to see both versions side by side.
+- **A node deleted on one side and changed on the other.** You keep the changed node or
+  delete it.
+- **Module code**, the imports and set-up code above the nodes, when both sides changed it.
+- **A submodel's inputs and outputs**, when both sides changed them. A submodel used by several
+  pipelines is asked about once.
+- **A submodel deleted on one side and changed on the other.** You keep it or delete it.
+- **A file** outside a pipeline, such as a rate table or a workbook. You keep one whole
+  version, or the deletion when one side deleted it. A file renamed differently on each side is
+  one choice between the two versions.
+
+**Keep all your pipelines** and **Take all of main's pipelines** settle every pipeline choice at
+once.
+
+Connections and positions never need a choice. A connection either side added is kept, and
+one either side removed goes. Positions take each side's moves, and yours where both moved
+the same node.
+
+If what you chose would leave a pipeline that does not load, for example a node whose code
+uses an input the other version removed, Haute says which node and keeps your choices. Choose
+the other version for it. To combine both versions of a node, keep one, then edit the node in
+the editor and save. Your next milestone records the edit.
+
 ## Archiving and deleting branches
 
 The branch manager at the top of the Git panel archives and deletes branches. An archived

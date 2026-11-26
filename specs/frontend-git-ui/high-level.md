@@ -25,15 +25,19 @@ In scope:
   expandable folded saves, the graph rail (lanes, spawn stubs, magnifiers), right-click
   context menus for forking/viewing/restoring/switching, and the fork-naming dialog.
 - The branch manager (`BranchManager`), embedded in the panel: list/create/switch/archive/
-  delete/restore of working branches, with their confirmation dialogs.
+  delete/restore of working branches, with their confirmation dialogs, and the teammates'
+  branches each remote holds, with Refresh and Open; creating a branch from a remote's latest
+  default.
+- `BringInDialog`: bringing a remote's latest default into the working branch, with what comes
+  in and the analyst's choice for each conflict.
 - The five git modals: `WorkingBranchModal` (branch selection at startup / save-gate),
   `MilestoneCommitModal` (commit a milestone, including the fork-warning override),
   `DivergenceModal` (recover when the recorded working branch and HEAD disagree),
   `RestoreConfirmModal` (the save/discard/confirm prompt before a restore — see
   Behaviour), and the
   push surface `RemotePushControl` (remote selection, ahead/behind, explicit publication
-  including empty-remote default-branch bootstrap, fast-forward catch-up, and the non-fast-
-  forward rejection recovery flow).
+  including empty-remote default-branch bootstrap, fast-forward catch-up, the non-fast-
+  forward rejection recovery flow, and the Bring in <default> button).
 - `CommitBreadcrumb`, the small version-relative label used on comparison canvases.
 - Client-side state for this surface: `useGitStore` (readiness plus retryable load errors,
   shared branch metadata, modal routing, peek/compare/restore targets, refresh nonces) and the
@@ -170,6 +174,54 @@ the save fails; Discard drops them once the switch has succeeded, as an in-panel
 Known gap: the startup chooser adopting an existing branch from an unset project also
 checks out that branch's files, and a Save queued behind it meets them.
 
+**Teammates' branches.** Below the archived branches, the manager lists the branches each
+remote holds that the project does not, under the remote's name: each row the branch name and
+who saved it last and when, as the history's rows read time, with **Open**. The list is the
+one the last fetch left, read with the branch list, so opening the panel never touches the
+network; **Refresh** on the section's header fetches every remote, toasts a remote it could
+not reach with the server's message, and shows the lists it read. Open is a switch: it passes
+the same unsaved-edits guard and, for files changed outside Haute, the same record-or-put-back
+question, then opens the branch as a switch does, with no page reload. A refusal (the name now
+a branch here, the branch gone from the remote) toasts and reads the list again. The branch
+chooser lists the same branches under their remote beside the project's own, so a fresh clone
+opens a teammate's branch at startup.
+
+**Creating from the latest default.** The manager's create control also offers, for each
+remote, creating the new branch from the remote's latest default, named as the remote last
+told the project (`Create from latest main`; with several remotes the remote's name follows),
+which opens it. While it fetches, the control is busy; a refusal is said inside the control as
+any refused create is.
+
+**Bringing in the latest default.** The remote control's **Bring in <default>** opens
+`BringInDialog` for the selected remote. It first asks the server to check: while it fetches
+and works the merge out the dialog shows that it is checking. The check's answer is one of:
+- the branch already has the latest default: said, with nothing to bring in;
+- saves since the last milestone: the dialog closes and the milestone dialog opens, and once
+  the milestone is committed the check runs again;
+- a refusal (catch up first, spin off a copy first, no shared history, git too old): said in
+  the dialog;
+- what comes in: the default's milestones listed newest first (subject, who, when), then the
+  conflicts.
+
+Conflicts are grouped by the module file they are in (a pipeline, or a submodel shared by
+several), then the other files. Each reads by what it is, with **Yours** and **<default>** to
+choose between: a node conflict as the node's name; a module conflict as the file's module code;
+an interface conflict as the submodel's inputs and outputs; a submodel conflict as the submodel,
+kept or deleted; a file conflict as its files' paths. Each conflict opens to show both versions
+side by side: a node's code and settings, the module code, the interface, or each file's text (a
+file shown as text only when the server sent it; otherwise its name and whether that side
+changed, added or deleted it). When the pipelines were merged node by node, **Keep all your
+pipelines** and **Take all of <default>'s pipelines** settle every pipeline conflict at once; when
+the merge left no conflict of any kind but would not load, the dialog shows the server's message
+and these two are the choice to make. **Bring in** stays disabled until every conflict has a choice, and, when the
+Check said the merged pipelines would not load, until one of the two is chosen. It
+then passes the unsaved-edits guard ("Save them before bringing in <default>?") and the record-
+or-put-back question as Catch up does, and on success closes the dialog, toasts "Brought in the
+latest <default>", drops the edits chosen over, and reads the readiness, the branch list and
+the history again; the merged files arrive on the canvas over live sync. A merged pipeline that
+would not load keeps the dialog open with the server's message beside the pipeline, so the
+analyst chooses again; a branch that changed since the check runs the check again.
+
 **Broken branches.** A branch a crash left in two parts (the readiness's `broken_pairs`,
 [git-integration](../git-integration/high-level.md)) reads as "Branch '<name>' is missing,
 though its saves are kept." or "Archiving '<name>' stopped part way: its saves were not
@@ -277,9 +329,10 @@ nothing: the secrets may be managed by someone without the editor.
 - A plain save never changes the panel's selection; a milestone commit does (selects the
   new milestone), but only when viewing the current branch's own history.
 - Peeking a branch never mutates working-tree state; only "switch" (branch manager /
-  lane context menu, and the toolbar's undo or redo of one), "Start a branch from this
-  version" and Create & Move perform a real checkout, and only "restore this version",
-  Catch up and Spin off a copy rewrite the files on the current branch. Each of them asks
+  lane context menu, and the toolbar's undo or redo of one), opening a teammate's branch,
+  "Start a branch from this version", creating from the latest default and Create & Move
+  perform a real checkout, and only "restore this version", Catch up, Spin off a copy and
+  Bring in rewrite the files on the current branch. Each of them asks
   first when the canvas or the workbench's form holds unsaved edits.
 - The rail's row list and the graph payload are fetched independently and may transiently
   disagree; the rail withholds rendering rather than mislabel rows during that window
@@ -352,9 +405,16 @@ next action (commit-anyway, catch-up, spin-off-a-copy) rather than leaving the u
 dead end. A parse failure (unexpected body shape) falls back to a plain toast rather than
 crashing the modal.
 
-**Never a local merge.** Every divergence-recovery path (branch-away, spin-off-a-copy,
-catch-up) either fast-forwards or forks off a new branch; there is no code path in this UI
-that could trigger a three-way merge, matching the underlying engine's guarantee.
+**One merge, asked for and shown first.** Every divergence-recovery path (branch-away,
+spin-off-a-copy, catch-up) either fast-forwards or forks off a new branch. The one merge is
+Bring in, which the analyst starts, which shows what comes in and every conflict before
+anything changes, and which records nothing until each conflict has a choice. Combining two
+analysts' lines of one branch, and a branch with the default, is the host's pull request.
+
+**Choices between whole versions.** A conflict is settled by choosing a version of the node,
+the module code or the file, not by editing in the dialog: the analyst edits the merged
+pipeline afterwards in the editor they already use, before its next milestone, so the dialog
+needs no editor of its own and stays in a lazy chunk.
 
 **Bootstrap uses the existing explicit Push.** A separate automatic onboarding push would
 make `init`, `serve`, or branch selection depend on remote availability and credentials.

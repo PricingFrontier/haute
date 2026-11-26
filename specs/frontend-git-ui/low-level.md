@@ -25,10 +25,12 @@
 | `frontend/src/components/BrokenPairs.tsx` | The readiness's `broken_pairs`, one row each (`git-broken-pair`) in `brokenPairText`'s words, with a `type="button"` Repair (`git-broken-pair-repair`) that runs `repairBrokenPair` and hands `onRepaired` the readiness read after it; nothing while every pair is whole. The branch manager renders it above the current branch; the branch chooser renders it below its invalid reasons and confirms itself (`onConfirmed`) on a ready readiness. |
 | `frontend/src/utils/brokenPairs.ts` | `brokenPairText(pair)`, a broken pair in the analyst's words; `repairBrokenPair(pair)`, which calls `repairBranchPair(ledger)` (`POST /api/git/repair-pair`), toasts "Repaired <working>" or the refusal, then reads the readiness with a fresh request and bumps the history nonce; `reportBrokenPairs(pairs)`, startup's error toast for each, whose action is its Repair. The startup readiness effect in `frontend/src/App.tsx` reports them when no chooser opens (ready, interrupted, divergent, and the states without a repository). |
 | `frontend/src/components/WorkingBranchModal.tsx` | Startup / save-gate branch-selection modal, with an inline git-identity sub-form. Its default choice is the checked-out branch when eligible, else the first eligible branch, else "Create new branch…"; on a `detached` status it is always "Create new branch…", with a line saying that an existing branch opens its latest save. On an `invalid` status it lists every one of the status's `errors` (`working-branch-invalid`). |
-| `frontend/src/components/RemotePushControl.tsx` | Remote dropdown, ahead/behind + ledger-divergence display, explicit push (including empty-remote default-bootstrap tooltip/toast and the pending-save integrity confirm), the deploy's-secrets toasts and `CiSecretsMissing` line with its Set from .env button, catch-up, the non-fast-forward `PushRejectedModal`, `AheadBehind`/`LedgerStatus`/`RejectedLeg` sub-components. Catch up (`doCatchUp`) and Spin off a copy (`doBranchAway`), from the standalone button or the rejection dialog, pass its `useDirtyNavigation` guard (the panel's `onSave` for Save first) with a question naming the remote whose files replace the project's; on success they drop the edits chosen over (`discardCanvasEdits`, `discardFormEdits`) and read the readiness, branch list and history again. |
+| `frontend/src/components/RemotePushControl.tsx` | Remote dropdown, ahead/behind + ledger-divergence display, the Bring in <default> button that opens `BringInDialog` for the selected remote (labelled with the remote's `default_branch`, else "the default"; disabled while a push, a catch-up, a spin-off or a bring-in runs), explicit push (including empty-remote default-bootstrap tooltip/toast and the pending-save integrity confirm), the deploy's-secrets toasts and `CiSecretsMissing` line with its Set from .env button, catch-up, the non-fast-forward `PushRejectedModal`, `AheadBehind`/`LedgerStatus`/`RejectedLeg` sub-components. Catch up (`doCatchUp`) and Spin off a copy (`doBranchAway`), from the standalone button or the rejection dialog, pass its `useDirtyNavigation` guard (the panel's `onSave` for Save first) with a question naming the remote whose files replace the project's; on success they drop the edits chosen over (`discardCanvasEdits`, `discardFormEdits`) and read the readiness, branch list and history again. |
+| `frontend/src/components/BringInDialog.tsx` | Bringing a remote's latest default into the working branch: runs `checkBringIn(remote)` on open and shows its answer (checking, up to date, a refusal, or the incoming milestones and the conflicts grouped by `module_file`, then the file conflicts); one Yours / <default> choice per conflict (`ConflictRow`, labelled by `label`, which opens `ConflictSides`: both sides' `code` and `settings`, `text`, or `files`, each `too_large` or `binary` side named instead of shown) and, when `pipelines_merged`, the whole choice for every pipeline conflict, required when `unloadable` is set, whose message the dialog shows; Bring in, disabled until every conflict has a choice, through the push control's `useDirtyNavigation` guard and `clearingTheWay`, sending `bringIn(remote, {working_branch, default_sha, working_sha, choices, whole_pipelines})` with the Check's branch and commits. A 409 `pending_saves` closes it and opens `MilestoneCommitModal`, whose commit reopens it; a 400 `GitMergeUnloadableError` is shown beside its pipeline with the choices kept. Lazy, loaded with the push control. |
+| `frontend/src/components/TeammateBranches.tsx` | The branch manager's teammates' section: `remote_branches` from the shared branch list grouped by remote, each row the name, `recorded_by` and `recorded_at` (by `relativeTime`) and Open; the header's Refresh (`refreshRemoteBranches()`, which publishes its `remote_branches` into the shared branch list and toasts each `unreachable` remote's message). Open runs the branch manager's switch path with `setWorkingBranch(name, false, {remote})`. |
 | `frontend/src/components/DivergenceModal.tsx` | Recorded-branch-vs-HEAD divergence recovery modal (go home / stay here / open branch manager). |
 | `frontend/src/components/ModalForm.tsx` | The form blocks the working-branch, divergence and save-time identity modals share inside `ModalShell`: the heading with its line of context, the modal text input, the git identity fields (name, email, global-config checkbox) and the cancel/submit row. |
-| `frontend/src/utils/clearingTheWay.ts` | `clearingTheWay(operation)`, the one answer to an operation that replaces the project's files refused over files changed outside Haute (409 `unrecorded_files`): it asks the page's question (`useQuestionStore`), titled "Files changed outside Haute", with the server's message and the files listed, Record or Put back, and asks for the operation again with `{settle: {choice, files, token}}`, the refusal's token, so the server settles none of the files that changed while the question was open; Cancel leaves the refusal standing for the caller, and any other failure passes through unasked. Every call of `setWorkingBranch`, `createWorkingBranch`, `gitArchiveBranch`, `gitFastForward`, `gitBranchAway` and `pullGitUpstream` (the hosted parent catch-up, through the git store's pullUpstream) outside the API client goes through it, the first ask with the caller's own arguments. |
+| `frontend/src/utils/clearingTheWay.ts` | `clearingTheWay(operation)`, the one answer to an operation that replaces the project's files refused over files changed outside Haute (409 `unrecorded_files`): it asks the page's question (`useQuestionStore`), titled "Files changed outside Haute", with the server's message and the files listed, Record or Put back, and asks for the operation again with `{settle: {choice, files, token}}`, the refusal's token, so the server settles none of the files that changed while the question was open; Cancel leaves the refusal standing for the caller, and any other failure passes through unasked. Every call of `setWorkingBranch`, `createWorkingBranch`, `gitArchiveBranch`, `gitFastForward`, `gitBranchAway`, `bringIn` and `pullGitUpstream` (the hosted parent catch-up, through the git store's pullUpstream) outside the API client goes through it, the first ask with the caller's own arguments. |
 | `frontend/src/utils/vcHistory.ts` | Records switch/archive/restore/delete as undoable entries on `useGraphStore`'s VC history stacks; each entry's undo/redo leg re-syncs git status + the panel's history nonce. A switch's legs (`switchLeg`) ask `leaveUnsavedEdits` first and drop the edits chosen over once the checkout succeeds, unless an edit was made while it ran (`chosenOverParts`); a document replaced while the question was open puts the entry back, as Cancel does. A leg is the history's, run after the panel that pushed it may be gone: what it did is said either way. |
 
 ## Key types and data structures
@@ -330,6 +332,36 @@ after the action (`loadStatus({ refresh: true })`), calls `notifyHistoryChanged`
 branch list and history refetch, and reloads the remotes; a failure toasts and reads the
 readiness as before, and keeps the edits.
 
+**Teammates' branches flow.** `gitBranchLoader` publishes `remote_branches` with the rest of
+`GitWorkingBranchesResponse`, so the list costs no request of its own and never fetches.
+`TeammateBranches`' Refresh calls `refreshRemoteBranches()` (`POST
+/api/git/remote-branches/refresh`, `UNBOUNDED_BY_THE_BROWSER`, a fetch of every remote taking
+as long as its deadlines), disabled while it runs, then replaces `remote_branches` in the store
+and toasts each unreachable remote. Open is `BranchManager.switchNow` with the remote: the same
+switch confirmation, dirty-navigation guard, `clearingTheWay`, `discardFormEdits`,
+`recordSwitch` and readiness/branch-list/history refresh; a refusal toasts and reloads the
+branch list. `WorkingBranchModal` lists the shared list's `remote_branches` under each remote's
+name after the eligible branches (`<optgroup>`), and its confirm of one calls
+`setWorkingBranch(name, false, {remote})` through `clearingTheWay`.
+
+**Creating from the latest default.** `BranchManager`'s create split control lists, under
+Create and Create & Move, one item per remote from `getGitRemotes()`: "Create from latest
+<default_branch>", with " (<remote>)" when there are several remotes, where *default_branch* is
+null "the default". It calls `createWorkingBranch(name, {from_default: remote, switch: true})`
+through `run()` and `clearingTheWay`, behind the dirty-navigation guard; on success it is an
+in-app switch, as opening a branch is.
+
+**Bring in flow.** The push control's Bring in sets the dialog's remote to the one selected at
+the click. `BringInDialog` calls `checkBringIn(remote)` (`UNBOUNDED_BY_THE_BROWSER`) once per
+opening, and again after a `pending_saves` milestone or a "changed since you checked" refusal.
+Choices are kept per conflict id; the whole choice settles every conflict with a `module_file`
+and clears their per-conflict choices, so the request never names both. Bring in sends the
+Check's `working_branch`, `default_sha` and `working_sha`. On success it drops the edits chosen over (`chosenOverParts`,
+`discardCanvasEdits`, `discardFormEdits`), toasts "Brought in the latest <default>", reads the
+readiness with `loadStatus({ refresh: true })`, calls `notifyHistoryChanged`, and reloads the
+remotes; a failure reads the readiness again (an interrupted bring-in shows at once) and keeps
+the dialog with the server's message.
+
 ## Edge cases and invariants
 
 - **A save must never move the selection; a commit must, but only on the user's own
@@ -478,7 +510,7 @@ readiness as before, and keeps the edits.
 Tests live alongside the source: `frontend/src/panels/__tests__/`,
 `frontend/src/panels/gitgraph/__tests__/`, `frontend/src/components/__tests__/`, and
 `frontend/src/stores/__tests__/useGitStore.test.ts`. All are Vitest + React Testing
-Library component/unit tests (no e2e for this surface).
+Library component/unit tests, with the Playwright journeys named below.
 
 - **`frontend/src/stores/__tests__/saveCapture.test.ts`** — the save-capture report: the
   indicator's SHA (and left as it is without the field), the history nonce, each warning's
@@ -566,10 +598,16 @@ Library component/unit tests (no e2e for this surface).
   **`frontend/e2e/git-open-tabs.spec.ts`** two tabs, a switch in one moving the other's toolbar
   without a reload, a save from a tab that has not heard of the switch refused naming both
   with nothing written, and a `git switch -c` in a terminal opening the branch dialog.
+- **`frontend/e2e/git-teammates.spec.ts`** drives the team journey against a bare remote
+  whose other clone the test drives with git: a teammate's pushed branch listed after
+  Refresh, opened, saved to and pushed; a new branch created from the latest default after
+  the teammate's branch was merged into it; and Bring in with a node changed on both sides,
+  the conflict shown with both versions, Yours chosen, the milestone in the history and the
+  canvas showing the merged pipeline.
 - **`frontend/src/utils/__tests__/clearingTheWay.test.ts`** — a refusal over files changed
   outside Haute asking with the message and the files and, answered Record or Put back,
   asking for the operation again with that choice; Cancel leaving the refusal standing; any
-  other failure passing through with no question; and every call of the five operations
+  other failure passing through with no question; and every call of those operations
   outside the API client going through it (a call that goes round it fails).
 - **`frontend/src/components/__tests__/BranchManager.test.tsx`** — the `reloadOnDone` matrix:
   which mutations reload the page and which don't, keyed on `switched`/`is_current`, plus
@@ -613,6 +651,20 @@ Library component/unit tests (no e2e for this surface).
   presence, visible validation above the 500-character maximum, successful commit
   with/without a version label, the 409 fork-warning → commit-anyway override flow, and
   backing out of that warning.
+- **`frontend/src/components/__tests__/BringInDialog.test.tsx`** — the check's states
+  (checking, up to date, each refusal said, incoming milestones listed), a `pending_saves`
+  answer opening the milestone dialog and its commit running the check again, conflicts grouped
+  by pipeline then file, each conflict's two versions opened, Bring in disabled until every
+  conflict has a choice and enabled by the whole choice for the pipeline conflicts, the request
+  carrying the Check's branch and commits and every choice, conflicts of each kind labelled and
+  their sides shown (a too-large or binary side named, not shown), the unsaved-edits guard and the record-or-put-back question before
+  it, success dropping the edits chosen over and reading the readiness, history and remotes
+  again, an unloadable merge shown beside its pipeline with the choices kept, and a changed
+  branch running the check again.
+- **`frontend/src/components/__tests__/TeammateBranches.test.tsx`** — rows grouped by remote with
+  who and when, no request on render, Refresh replacing the list and toasting an unreachable
+  remote, Open through the switch guard and `clearingTheWay` with the remote, and a refusal
+  reloading the list.
 - **`frontend/src/components/__tests__/WorkingBranchModal.test.tsx`** — eligible-branch listing plus
   create option, adopting an existing branch, creating a new one, submit gating, the
   inline identity sub-form, a detached project starting on "Create new branch…" with

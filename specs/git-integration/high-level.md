@@ -4,8 +4,13 @@
 
 Haute is used by pricing analysts who are not git-fluent. This component gives them a
 version-control workflow — "save my work", "commit a milestone", "go back to an earlier
-version", "push to share" — without exposing branches, merges, rebases, or conflict
-resolution as raw git concepts. Every git CLI interaction in the product goes through this
+version", "push to share", "open a teammate's branch", "bring in the latest main" — in the
+analyst's words rather than git's: a merge is a milestone that brings the default branch in,
+and a conflict is a choice between the analyst's version of a node or file and the default
+branch's, never conflict markers, a rebase or a merge state left in the repository. A team
+works the way a git team does: each analyst on a branch, shared through a remote, and every
+branch reaching the default branch through a pull request on the host (GitHub, GitLab, Azure
+DevOps), which Haute leaves to the host. Every git CLI interaction in the product goes through this
 one layer, so guardrails (no writing to protected branches, no force-push, no silent
 merges), user-friendly error translation, and safety nets (trash tombstones, transactional
 rollback paths) are enforced in exactly one place rather than scattered across call sites.
@@ -49,6 +54,12 @@ In scope:
   publication of the resolved local default branch on its own (only when bootstrapping an
   advertised-empty remote) followed by the atomic working+ledger pair, fast-forward catch-up, and
   "branch away" fork resolution — never an automatic push, fetch-and-merge, or force-push.
+- Working with teammates: listing the branches a remote holds that the clone does not, from
+  the remote-tracking refs (no fetch), a deliberate Refresh of them, and opening one as the
+  clone's working branch; starting a working branch at the remote default branch's latest
+  commit; and bringing that commit into the working branch as a milestone, through a
+  pipeline-aware three-way merge whose conflicts the analyst resolves node by node or file by
+  file.
 - Per-clone local state: which working branch this clone serves, local UI preferences,
   the fork-point map, trash tombstones, and last-pushed SHAs (all untracked, all living
   under `.haute/`).
@@ -65,6 +76,12 @@ Out of scope (owned by neighbouring components):
 - Configuring a hosting provider's repository-level default-branch setting (for example,
   changing which branch GitHub selects for new pull requests). Haute publishes git refs;
   provider control-plane configuration remains outside this component.
+- Merging a working branch into the default branch. That is a pull request on the host
+  (GitHub, GitLab, Azure DevOps), reviewed and merged there; Haute never writes the default
+  branch and opens no pull request.
+- Cloning a project and adding or changing a remote, which analysts do in a terminal
+  (`git clone`, `git remote add`); hosted mode's storage binding is owned by
+  [hosted-project-storage](../hosted-project-storage/high-level.md).
 
 ## Behaviour
 
@@ -144,8 +161,10 @@ So is a name Windows keeps for a device (`con`), on every platform. Restoring an
 or deleted branch into such a name is refused in the same words, and a deleted branch is
 then offered another name.
 While a merge, rebase, cherry-pick or revert started outside Haute is in progress, a save's
-capture, a milestone, a restore, Catch up and Spin off each refuse with that reason rather
-than git's own; the save itself still lands on disk, its capture warning saying why.
+capture, a milestone, a restore, Catch up, Spin off, opening a teammate's branch and
+bringing in the default each refuse with that reason rather than git's own; the save itself
+still lands on disk, its capture warning saying why. Haute itself never leaves such a state:
+its one merge, bringing in the default, is made without the index or the working tree.
 
 **Deliberate remote interaction.** No remote mutation or publication happens during `haute
 init`, `haute serve`, or working-branch creation. Those stages may scaffold files, establish
@@ -197,9 +216,179 @@ explain (which leg diverged, by how much) rather than a dead-end error. No path 
 A remote fast-forward catch-up only ever advances refs when every leg is a clean fast-
 forward; anything else is refused so the user spins off a copy instead of triggering a
 silent merge. Routine listing and readiness requests never fetch. They report divergence
-from locally-known remote-tracking refs; only deliberate Push, Catch up, or Spin off a copy
-operations perform prompt-proof, time-bounded network refreshes. Remote URLs returned to the browser strip URL userinfo
+from locally-known remote-tracking refs; only deliberate Push, Catch up, Spin off a copy,
+Refresh, starting a branch from the latest default and bringing in the default perform
+prompt-proof, time-bounded network refreshes. Remote URLs returned to the browser strip URL userinfo
 (`user:password@`) while leaving scp-style `git@host:path` and local paths unchanged.
+
+**The default branch.** Wherever this component speaks of "the default" for a remote, it is
+the branch Push resolves as that remote's default: the advertised symbolic `HEAD`, else the
+conventional and unmanaged-intersection rules below, never the working branch, a ledger or a
+guess between several. The UI names it as it is called (`main`, `master`, `develop`), never a
+hard-coded `main`. Haute reads it from the remote-tracking ref a fetch leaves and never moves
+the clone's own default branch.
+
+**Teammates' branches.** The branches a remote holds that the clone has no branch of the same
+name for are listed beside the clone's own, read from the remote-tracking refs the last fetch
+left, so a listing never touches the network; a fresh `git clone` already holds them all. A
+name is listed when it could be a working branch: not protected, not a save ledger, not under
+`archive/`. Its save ledger travels with it and is never listed on its own. Each entry names
+the remote, the branch, and its latest save or milestone (the ledger's tip when the remote has
+a ledger, else the branch's): who recorded it and when. A branch on several remotes is listed
+once per remote. **Refresh** is the deliberate network boundary for the list: it fetches and
+prunes each configured remote's branches and version labels (the fetch Catch up makes), one
+remote after another, each under its own deadline. A remote that cannot be reached is named in
+the answer with the refresh message and keeps the list its last fetch left; the others are
+read as fetched. A branch deleted on the remote leaves the list at the next Refresh. Refresh
+never holds the repository lock, so a save waits for it only behind a Push, which holds that lock
+for its whole publication as it always has.
+
+**One picture of a remote.** A fetch moves several tracking refs, so an action that reads a
+branch and its ledger on a remote while a fetch runs could see one before it and one after it,
+and a fetch that failed part-way could leave one moved and not the other. Every fetch Haute runs
+is atomic, so a failed one moves no tracking ref, and every fetch, and every read of a remote's
+tips that an action then acts on (opening a teammate's branch, Catch up, Spin off a copy,
+starting from the latest default, bringing in), is serialised by one fetch lock: the action
+reads the tips it needs in one snapshot under that lock, before it takes the repository lock,
+and acts on those commits only, never on the refs again. No action waits for the fetch lock, or
+for the network, while it holds the repository lock, except Push, whose publication holds it
+throughout.
+
+**Opening a teammate's branch** makes it the clone's working branch: the branch and its save
+ledger are created at the remote's tips, the ledger is checked out, the version labels the
+remote has on that history are added, and the branch is recorded, as one recorded operation
+put back whole on failure. Hosted storage's restore of a cloned project is the same operation,
+for the branch its binding names. It installs the project's hook as choosing any working branch
+does. A branch or ledger the clone already holds at exactly the commit the remote has, as cloning
+a stored project's bundle leaves the branch that was checked out, is taken as it is. It refuses,
+before anything changes: a name the clone has as a branch or ledger at another commit
+("'<name>' is already a branch here. Choose it from your branches."); a remote-tracking ref
+that has gone ("'<name>' is no longer on '<remote>'. Refresh the list."); and, as a switch
+does, files changed outside Haute. A branch the remote holds without a ledger (one made outside
+Haute) opens with a ledger spawned at its tip, as choosing any branch does. The tips it opened
+at are recorded as last pushed to that remote, so from then on the branch is one this clone
+shares: the analyst's next Push is a fast-forward, a teammate's new saves arrive with Catch up,
+and when both have saved since, the Push is refused as a fork and Spin off a copy keeps the
+analyst's saves on a copy beside the teammate's line. Those two lines come together through a
+pull request on the host, as any two branches do.
+
+**Starting a branch from the latest default.** A new working branch can start at the latest
+commit of a remote's default. Haute resolves the default from the remote's advertisement and
+fetches it (the refresh Push's preflight makes), before taking the repository lock, then, under
+it, creates the branch and its ledger at the commit it fetched and opens it; the clone's own
+default branch does not move. A remote that cannot be
+reached, or a default Push could not resolve, refuses in Push's words before anything changes,
+and files changed outside Haute are settled first as for any switch. With no remote configured
+there is no latest default to fetch, so the choice is not offered; the startup chooser's create,
+from the commit the project is on, is unchanged.
+
+**Bringing in the latest default.** Bringing in merges the latest commit of a remote's default
+into the working branch, so the branch carries the teammates' work the host has merged and its
+pull request shows only the analyst's own changes. It takes two deliberate steps:
+
+1. **Check** fetches the remote's branches and labels (the authoritative fetch Catch up makes),
+   resolves the default, and works out the merge without changing the project: no ref but the
+   remote's tracking refs moves, and HEAD, the index and every file stay as they are. It answers
+   that the branch already has the latest default; or what would come in (the default's
+   first-parent commits since the branch last had it, each with its subject, author and time)
+   and the conflicts, each with both versions so the analyst can choose.
+2. **Bring in**, with a choice for every conflict, records the merge as one milestone, writes the
+   merged files and wipes the volatile caches, as a restore does.
+
+The milestone, "Brought in the latest <default> from <remote>", has three parents: the working
+branch's last milestone, one new save on the ledger holding the merged files, and the default's
+commit. The save is the ledger's next commit and has one parent, so saves keep one parent, the
+ledger stays a straight line, and the milestone's saves are still its second parent's. The
+default's commit as a parent is what tells git, and the host's pull request, that the default's
+changes are already on the branch, so the next bring-in starts from it and the pull request does
+not show them. The merged files reach disk only after the milestone and its save are recorded,
+in the restore's way: a failure writing them leaves the clone interrupted until Retry writes
+them. A bring-in runs none of the project's hooks, since the files it records are not on disk
+while it is being made; the next milestone runs the pre-commit hook over what it records, and
+the host's checks run on the pull request. It is signed as every commit is when git is set to
+sign. A colleague's version labels on the history brought in are added, as Catch up adds them.
+
+It refuses, before anything changes: saves since the last milestone ("Commit your saves as a
+milestone before bringing in <default>."), which the editor answers by offering the milestone
+first; a working branch whose copy on that remote has saves or milestones the clone lacks
+("'<remote>' has changes to '<branch>' that this project does not have. Catch up first." when
+the clone has nothing the remote lacks, else "... Spin off a copy first."); a default sharing no
+history with the branch ("<default> on '<remote>' shares no history with '<branch>'."); git older
+than 2.40 ("Bringing in <default> needs git 2.40 or later. Update git, then try again."); no git
+identity; a git operation in progress or an interrupted clone; and files changed outside Haute,
+settled first as for Catch up. The Bring in request names the branch, its tip and the default's
+commit the Check showed. The default's commit is brought in as checked, whatever a later fetch
+moved the tracking ref to. A project whose working branch is now another one, or whose branch tip
+moved since, refuses before any file is settled ("'<branch>' changed since you checked. Check
+again."), so two branches at one commit cannot stand in for each other; so does a conflict left
+without a choice ("Choose a version for <n> conflicts first."), a choice for a conflict the merge
+does not have, and two choices for one conflict.
+
+**The merge.** Git's three-way merge of the working branch's last milestone and the default's
+commit from their merge base (`merge-tree`), made in git's object store without the index or the
+working tree. With no saves pending the milestone's files are the ledger tip's, and merging the
+milestone, not the ledger, is what keeps each bring-in's default commit in the next one's
+history: the next bring-in merges from the commit brought in last, so a conflict settled once is
+never asked again, whichever way the host merged the pull requests in between (a merge commit,
+a squash or a rebase). A file git merges cleanly takes the merged content.
+
+The project's pipelines are then checked together, as one: every pipeline's `.py`, `.haute.json`
+and nodes' config files, and every submodel's module and sidecar, a module several pipelines
+share counted once. When any of those files is in a conflict git reports, or the merged files do
+not load, the pipelines are merged node by node instead (below). Every other conflict git
+reports is a **file conflict**, one per conflict git names, with all the paths it names: the
+analyst takes their version of those paths or the default's, whole, a path the chosen side does
+not have being deleted. So a file changed on both sides, a file one side deleted and the other
+changed, a file both sides added, a file git cannot merge as text (a spreadsheet, a model file),
+and a rename git could not settle (both sides renaming one file, or one renaming what the other
+deleted) are each one choice between two whole versions. Git's own record of the merge decides
+what is a conflict: a conflict it reports that names no file this rule can place, or a file it
+leaves unmerged that no conflict names, refuses the bring-in as a failure of Haute's rather than
+being taken as merged. No file ever holds conflict markers.
+
+**Node by node.** The pipelines are read at their three versions, the merge base, the branch and
+the default, and every node, its code and its settings together, is compared across the three,
+keyed by the module file it is in (a pipeline's `.py` or a submodel's module) and its name:
+- changed on one side only: that side's version;
+- changed identically on both: that version;
+- added on one side: added; deleted on one side and unchanged on the other: deleted;
+- changed differently on both sides, deleted on one side and changed on the other, or added on
+  both with different content: a **node conflict**, the analyst choosing their version of the
+  node or the default's, code and settings together.
+
+Connections merge the same way: one either side added is kept, one either side removed is
+dropped, and one into or out of a node the merge drops goes with it. Node positions take each
+side's moves, the analyst's where both moved the same node, and never conflict. The code outside
+the nodes (imports, the module preamble, preserved blocks) merges part by part; a part both
+sides changed differently is one **module conflict** for that module file.
+
+A submodel is merged once, however many pipelines use it, as its module file: its nodes and
+connections by the rules above, and its interface, its input and output ports with the nodes
+each reaches, as one part compared across the three versions. An interface one side changed
+takes that side's; both changed differently is an **interface conflict** for the submodel. A
+submodel added on one side is added; one deleted on one side and unchanged on the other is
+deleted; one deleted on one side and changed on the other is a **submodel conflict**, keeping
+the changed one or deleting it. Where a submodel is used in a pipeline is a node of that
+pipeline, merged as any node is.
+
+The analyst can also keep all their pipelines or take all of the default's, which settles every
+conflict above at once and always loads, since each side's pipelines loaded as they were. It is
+offered whenever the pipelines were merged node by node, conflicts or not: changes the rules
+take from each side can still fail to load together (one side deleting a node the other side's
+submodel port now reaches), and the Check then says so, naming the node or port, so this is the
+way through. The
+merged pipelines are written as a Haute save writes them: each node's code byte for byte from
+the version it came from, its settings file from that version, and the connections and imports
+Haute generates rendered from the merged graph. Together they must load: when they do not (a node
+whose code takes an input the merge dropped, a submodel port reaching a node the merge dropped)
+the Bring in is refused with the loader's message naming the node or port, so the analyst chooses
+the other version for it. Merged pipelines are never recorded unless they load.
+
+**Merging into the default.** A branch reaches the default through a pull request on the host
+after a Push, reviewed and merged there under the host's rules. Haute never writes the default
+branch; bringing in the latest default first keeps the pull request to the analyst's own
+changes, and once the host has merged it the analyst starts the next piece of work from the
+latest default.
 
 **History as read-only.** Viewing a historical commit's pipeline (`GET /show/{sha}`) never
 touches HEAD or the working tree. The request names the pipeline file being compared, and
@@ -402,7 +591,52 @@ complete old or new document, never torn JSON.
   than forcing; fast-forward refuses on anything but a clean fast-forward; a remote rewrite
   is detected and reported distinctly from ordinary divergence (`_is_rewrite`) using a
   locally-recorded last-pushed SHA, because gc can prune the reflog that would otherwise
-  answer "was this rewritten".
+  answer "was this rewritten". Bringing in the default is the one merge Haute makes: on the
+  analyst's own branch, after a Check that shows what comes in, with every conflict the
+  analyst's choice. Two analysts' lines of one branch, and a branch and the default, come
+  together through the host's pull requests.
+- **Bring in as a three-parent milestone over a one-parent save.** Every reader of the pair
+  rests on two facts: saves have one parent, and a merge on the ledger's first-parent chain is a
+  milestone. A two-parent save (ledger tip and default) would break both, so repair's search for
+  the ledger's last milestone, Create & Move's replay, the save listings and the ledger's
+  ahead/behind counts would all change meaning. A two-parent milestone (last milestone and
+  default) cannot keep the ledger: either the ledger keeps its tip, whose tree is not the
+  milestone's, or it moves onto the milestone and its first-parent chain runs into the milestone
+  spine. A squash, the merged files as a save with no default parent, keeps the pair simple but
+  leaves git unaware of the merge: the next bring-in would merge from the old base again, raising
+  conflicts already settled, and the host's pull request would show the teammates' changes as
+  the analyst's. The milestone that holds the one save and the default's commit keeps both facts
+  and records the merge.
+- **`merge-tree`, not `git merge`.** A merge in the working tree leaves conflict markers in
+  files, a `MERGE_HEAD` and a half-merged index in front of the analyst, and a server that stops
+  mid-merge leaves them for git to explain. Merging in the object store, as milestones are built,
+  keeps the project's files unchanged until the recorded operation writes the result, so a
+  bring-in is a restore-shaped operation: put back whole before its commit point, finished by
+  Retry after it.
+- **The project's pipelines merged as one.** Pipelines share submodel modules, so merging them
+  one at a time would let two pipelines choose different versions of one module, or one take a
+  whole version that drops a module the other still uses. Merging them together resolves each
+  module once and loads the result as a whole.
+- **Node by node for pipelines.** A pipeline with conflict markers no longer loads, so the
+  analyst could not resolve it in Haute; and a node's change spans its function in the `.py` and
+  its config file, so git's file-by-file view splits one decision in two and raises conflicts
+  where Haute's own generated parts (connections, imports, signatures) differ. The node, code and
+  settings together, is the unit the analyst edits and the unit they choose. Choosing between
+  whole versions of a node rather than editing one in the merge keeps the merge a choice; the
+  analyst edits the merged pipeline afterwards as any other, before its next milestone.
+- **Commit before bringing in.** A milestone is the analyst's named record. Folding saves made
+  since the last milestone into a milestone named after the bring-in would hide them under a name
+  the analyst did not write, so they commit their own milestone first, as git asks a commit
+  before a merge.
+- **No rebase.** Rebasing the branch onto the default rewrites saves and milestones that may
+  already be published, which the never-force rule forbids, and repeats each conflict once per
+  save.
+- **Teammates' branches from tracking refs.** The list is the remote as the last fetch saw it, so
+  opening the branch manager stays offline and free of credential prompts; Refresh is the one
+  deliberate step that asks the remote, as Catch up is for the branch the analyst is on.
+- **One adopt operation.** Opening a teammate's branch and hosted storage's restore of a cloned
+  project both turn remote-tracking refs into the clone's working pair, so they are one operation;
+  two would drift in how they check the way, record the branch and add labels.
 - **Bootstrap at explicit Push, not project setup.** The local root/default commit is an
   input to branch creation, but publishing it is a remote side effect. Folding an empty-
   remote bootstrap into the already-deliberate Push gives a new project a merge
@@ -467,6 +701,14 @@ complete old or new document, never torn JSON.
   changed, and reports it in the editor through the same save-capture report; a
   milestone's sweep takes the form's tracked files and, the folder being in the pipeline
   folder, its new ones.
+- **[codegen](../codegen/high-level.md)** and the parser: the node-by-node merge reads each
+  pipeline version with the strict parser (`parse_pipeline_source`, over the version's files in
+  a scratch folder, as `GET /show/{sha}` does) and writes the merged pipeline through codegen's
+  module renderer with every node built from its chosen version's saved code and settings, the
+  code-authority path a save takes for parts its editor did not edit, so a node's code is
+  written byte for byte and only the generated parts are rendered.
+- **[pipeline-config](../pipeline-config/high-level.md)** defines which files belong to a
+  pipeline (its sidecar, its nodes' config files, its submodels), the unit the merge checks.
 - `haute._gitignore_guard.ensure_gitignore_guards` is shared with the CLI initializer and
   asserted again by `set_working_branch`'s unborn-repo seed path, as defence-in-depth
   against a foreign `git init` repo that lacks haute's guard entries.
@@ -514,6 +756,13 @@ subclass of the project-wide `HauteError`):
   or push that could not reach the remote: a timeout, an authentication or network failure,
   or a transport that would not start. Its message names the remote and the remedy; git's
   stderr stays in the log. Hosted publishing retries it like any transport failure.
+- **`GitPendingSavesError`** — a `GitDomainError` subtype for a bring-in refused over saves
+  since the last milestone. HTTP 409 `pending_saves` with its message, so the editor offers
+  the milestone first and then checks again.
+- **`GitMergeUnloadableError`** — a `GitDomainError` subtype for a Bring in whose merged
+  pipeline does not load with the choices given. HTTP 400 with the loader's message, naming
+  the pipeline and the node, so the analyst chooses the other version for it; nothing is
+  recorded.
 - **`GitFilesInUseError`** — a `GitDomainError` subtype carrying the files a tree-rewriting
   command could not write because another program holds them open. HTTP 400 with its
   message, which names at most five of them.
