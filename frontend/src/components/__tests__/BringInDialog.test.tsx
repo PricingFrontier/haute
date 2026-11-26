@@ -14,7 +14,7 @@ vi.mock("../../api/client", () => ({
 }))
 
 const side = (over: Record<string, unknown> = {}) => ({
-  state: "changed", code: null, settings: null, text: null, too_large: false, files: [], ...over,
+  state: "changed", code: null, settings: null, text: null, inputs: [], too_large: false, files: [], ...over,
 })
 const nodeConflict = {
   id: "node:main.py:priced",
@@ -22,8 +22,8 @@ const nodeConflict = {
   module_file: "main.py",
   node: "priced",
   label: "priced",
-  yours: side({ code: "rate=1.1", settings: "{}" }),
-  theirs: side({ code: "rate=1.2", settings: "{}" }),
+  yours: side({ code: "rate=1.1", settings: "{}", inputs: ["other_rows"] }),
+  theirs: side({ code: "rate=1.2", settings: "{}", inputs: ["quotes"] }),
 }
 const fileConflict = {
   id: "file:utility/rates.py",
@@ -109,6 +109,8 @@ describe("BringInDialog", () => {
     const sides = within(groups[0]).getAllByTestId("bring-in-side")
     expect(sides[0]).toHaveTextContent("rate=1.1")
     expect(sides[1]).toHaveTextContent("rate=1.2")
+    expect(within(sides[0]).getByTestId("bring-in-side-inputs")).toHaveTextContent("other_rows")
+    expect(within(sides[1]).getByTestId("bring-in-side-inputs")).toHaveTextContent("quotes")
     fireEvent.click(within(groups[1]).getByTestId("bring-in-conflict-toggle"))
     expect(within(groups[1]).getAllByTestId("bring-in-side")[1]).toHaveTextContent("not text")
 

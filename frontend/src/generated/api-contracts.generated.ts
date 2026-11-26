@@ -2018,6 +2018,7 @@ export interface GitMergeConflict {
 export interface GitConflictSide {
   code: string | null;
   files: GitConflictFile[];
+  inputs: string[];
   settings: string | null;
   state: 'changed' | 'added' | 'deleted' | 'kept';
   text: string | null;

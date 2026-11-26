@@ -347,8 +347,9 @@ leaves unmerged that no conflict names, refuses the bring-in as a failure of Hau
 being taken as merged. No file ever holds conflict markers.
 
 **Node by node.** The pipelines are read at their three versions, the merge base, the branch and
-the default, and every node, its code and its settings together, is compared across the three,
-keyed by the module file it is in (a pipeline's `.py` or a submodel's module) and its name:
+the default, and every node, its code, its settings and the connections into it together (its
+code's inputs), is compared across the three, keyed by the module file it is in (a pipeline's
+`.py` or a submodel's module) and its name:
 - changed on one side only: that side's version;
 - changed identically on both: that version;
 - added on one side: added; deleted on one side and unchanged on the other: deleted;
@@ -356,11 +357,11 @@ keyed by the module file it is in (a pipeline's `.py` or a submodel's module) an
   both with different content: a **node conflict**, the analyst choosing their version of the
   node or the default's, code and settings together.
 
-Connections merge the same way: one either side added is kept, one either side removed is
-dropped, and one into or out of a node the merge drops goes with it. A node whose version's code
-takes an input the merge drops is refused, naming the node and the input, so the analyst
-chooses the other version of one of them; codegen would otherwise write the node a signature
-its code does not match. Node positions take each
+So a node keeps the connections into it that its version has: a side that rewired a node's
+inputs changed the node, and one that changed its code with the old inputs changed it too, which
+is one node conflict. A node whose version takes an input from a node the merge drops is
+refused, naming the node and the input, so the analyst chooses the other version of one of them;
+codegen would otherwise write the node a signature its code does not match. Node positions take each
 side's moves, the analyst's where both moved the same node, and never conflict. The code outside
 the nodes (imports, the module preamble, preserved blocks) merges part by part; a part both
 sides changed differently is one **module conflict** for that module file.

@@ -11244,6 +11244,13 @@
           "title": "Files",
           "type": "array"
         },
+        "inputs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
         "settings": {
           "anyOf": [
             {
@@ -11288,6 +11295,7 @@
         "state",
         "code",
         "settings",
+        "inputs",
         "text",
         "too_large",
         "files"

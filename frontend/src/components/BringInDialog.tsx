@@ -374,6 +374,11 @@ function ConflictSides({ side, heading }: { side: GitConflictSide; heading: stri
         {heading} · {side.state}
       </span>
       {side.too_large && unshown("too large to show")}
+      {side.inputs.length > 0 && (
+        <span data-testid="bring-in-side-inputs" className="text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
+          {side.inputs.join(", ")}
+        </span>
+      )}
       {side.code != null && <Text text={side.code} />}
       {side.settings != null && <Text text={side.settings} />}
       {side.text != null && <Text text={side.text} />}

@@ -6674,6 +6674,8 @@ class GitConflictSide(BaseModel):
     # A node conflict's code and settings text.
     code: str | None = None
     settings: str | None = None
+    # A node conflict's inputs, in the order its code binds them.
+    inputs: list[str] = Field(default_factory=list)
     # A module conflict's module code, or an interface conflict's interface.
     text: str | None = None
     too_large: bool = False

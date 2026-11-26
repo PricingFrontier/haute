@@ -373,3 +373,147 @@ class TestSubmodelsAndPipelines:
         assert git_run(mine, "rev-parse", W) == before
         _bring_in(mine, check, {conflict.id: "theirs"})
         assert set(_codes(mine)) == {"quotes_in", "priced"}
+
+
+class TestIdentityAndBindings:
+    def test_two_folders_with_one_definition_id_keep_their_own_modules(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        _commit_on_branch(
+            mine,
+            {
+                "haute.toml": '[project]\npipeline = "rating/main.py"\n',
+                "main.py": _with_factors("main"),
+                "modules/__init__.py": "",
+                "modules/factors.py": FACTORS.format(rate="1.0", scale="3"),
+                "rating/main.py": _with_factors("rating"),
+                "rating/modules/__init__.py": "",
+                "rating/modules/factors.py": FACTORS.format(rate="5.0", scale="3"),
+            },
+            "two folders",
+        )
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        # A conflict in the root pipeline merges the pipelines node by node; main also
+        # changes the rating folder's own module.
+        _commit_on_branch(mine, {"main.py": _with_factors("main", "factored.select('x')")})
+        _on_main(
+            other,
+            {
+                "main.py": _with_factors("main", "factored.select('y')"),
+                "rating/modules/factors.py": FACTORS.format(rate="9.0", scale="3"),
+            },
+            "pr",
+        )
+        check = _check(mine)
+        assert check.pipelines_merged
+        _bring_in(mine, check, {c.id: "yours" for c in check.conflicts})
+        assert "RATE = 1.0" in (mine / "modules" / "factors.py").read_text()
+        assert "RATE = 9.0" in (mine / "rating" / "modules" / "factors.py").read_text()
+
+    def test_a_node_keeps_the_connections_of_the_version_chosen(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        extra = _node("other_rows", 'pl.DataFrame({"x": [9]}).lazy()')
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, PRICED, extra)}, "add other_rows")
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        # Mine rewires `priced` to `other_rows`, keeping `quotes`; main changes `priced`'s
+        # code, still reading `quotes`. The node and its inputs are one choice.
+        rewired = _node("priced", "other_rows.with_columns(rate=pl.lit(1.0))", ("other_rows",))
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, rewired, extra)})
+        changed = _node("priced", "quotes.with_columns(rate=pl.lit(2.0))", ("quotes",))
+        _on_main(other, {"main.py": _pipeline(QUOTES, changed, extra)}, "pr")
+        check = _check(mine)
+        (conflict,) = check.conflicts
+        assert conflict.id == "node:main.py:priced"
+        _bring_in(mine, check, {conflict.id: "theirs"})
+        graph = parse_pipeline_to_graph(mine / "main.py", project_root=mine)
+        assert {(e.source, e.target) for e in graph.edges} == {("quotes", "priced")}
+        assert "pl.lit(2.0)" in _codes(mine)["priced"]
+
+    def test_a_node_keeps_its_inputs_in_their_order(self, team: tuple[Path, Path]) -> None:
+        mine, other = team
+        lookup = _node("a_lookup", 'pl.DataFrame({"x": [2]}).lazy()')
+        joined = _node("joined", "z_quotes.join(a_lookup, on='x')", ("z_quotes", "a_lookup"))
+        z_quotes = _node("z_quotes", 'pl.DataFrame({"x": [1]}).lazy()')
+        start = _pipeline(z_quotes, lookup, joined, PRICED.replace("quotes", "z_quotes"))
+        _commit_on_branch(mine, {"main.py": start}, "joined")
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        # A conflict on `priced` merges the pipeline node by node; `joined` is untouched.
+        mine_priced = _node("priced", "z_quotes.with_columns(rate=pl.lit(1.1))", ("z_quotes",))
+        theirs_priced = _node("priced", "z_quotes.with_columns(rate=pl.lit(1.2))", ("z_quotes",))
+        _commit_on_branch(mine, {"main.py": _pipeline(z_quotes, lookup, joined, mine_priced)})
+        _on_main(other, {"main.py": _pipeline(z_quotes, lookup, joined, theirs_priced)}, "pr")
+        check = _check(mine)
+        (conflict,) = check.conflicts
+        _bring_in(mine, check, {conflict.id: "yours"})
+        graph = parse_pipeline_to_graph(mine / "main.py", project_root=mine)
+        into_joined = [e.source for e in graph.edges if e.target == "joined"]
+        assert into_joined == ["z_quotes", "a_lookup"]
+        assert (
+            "def joined(z_quotes: pl.LazyFrame, a_lookup: pl.LazyFrame)"
+            in (mine / "main.py").read_text()
+        )
+
+    def test_a_conflict_names_each_sides_inputs(self, team: tuple[Path, Path]) -> None:
+        mine, other = team
+        extra = _node("other_rows", 'pl.DataFrame({"x": [9]}).lazy()')
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, PRICED, extra)}, "add other_rows")
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        rewired = _node("priced", "other_rows.with_columns(rate=pl.lit(1.0))", ("other_rows",))
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, rewired, extra)})
+        changed = _node("priced", "quotes.with_columns(rate=pl.lit(2.0))", ("quotes",))
+        _on_main(other, {"main.py": _pipeline(QUOTES, changed, extra)}, "pr")
+        (conflict,) = _check(mine).conflicts
+        assert (conflict.yours.inputs, conflict.theirs.inputs) == (["other_rows"], ["quotes"])
+
+    def test_a_module_renamed_on_one_side_takes_the_version_chosen(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": _with_factors("main"),
+                "modules/__init__.py": "",
+                "modules/factors.py": FACTORS.format(rate="1.0", scale="3"),
+            },
+            "submodel",
+        )
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        # Mine changes the module's rate; main renames the module, keeping the rate. Both
+        # change `report`, so the pipelines are merged node by node.
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": _with_factors("main", "factored.select('x')"),
+                "modules/factors.py": FACTORS.format(rate="2.0", scale="3"),
+            },
+        )
+        renamed_pipeline = (
+            _with_factors("main", "factored.select('y')")
+            .replace("from modules import factors", "from modules import renamed")
+            .replace("factors.submodel", "renamed.submodel")
+        )
+        _on_main(
+            other,
+            {
+                "main.py": renamed_pipeline,
+                "modules/factors.py": None,
+                "modules/renamed.py": FACTORS.format(rate="1.0", scale="3"),
+            },
+            "pr renames the module",
+        )
+        check = _check(mine)
+        (conflict,) = [c for c in check.conflicts if c.kind == "submodel"]
+        assert conflict.id == "submodel:modules/factors.py"
+        _bring_in(mine, check, {c.id: "yours" for c in check.conflicts})
+        graph = parse_pipeline_to_graph(mine / "main.py", project_root=mine)
+        (definition,) = (graph.submodels or {}).values()
+        assert definition.graph.preamble == "RATE = 2.0"

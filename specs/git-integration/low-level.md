@@ -91,7 +91,8 @@ module file, the submodel's file, or the file conflict's paths joined with ", ")
 *theirs* are `GitConflictSide {state, code, settings, text, files}`: *state* is `"changed" |
 "added" | "deleted" | "kept"` (`kept` only for a submodel or pipeline conflict's surviving
 side); *code* and
-*settings* the node's code and settings text for a node conflict, *text* the module code or the
+*settings* the node's code and settings text for a node conflict, *inputs* its incoming
+connections in order (each the source, with its ports when it has them), *text* the module code or the
 interface as text for a module or interface conflict, each null where it does not apply or above
 256 KiB, with `too_large` true then; *files* for a file conflict, one `GitConflictFile {path,
 state, text, binary, too_large}` per path, else empty. `GitConflictChoice {id, take}`, *take*
@@ -1200,7 +1201,9 @@ can be merged by node; *ours* and *theirs* are milestones, which loaded when the
 this is the merge base or a version changed outside Haute. Each version is parsed with
 `parse_pipeline_to_graph`, submodel definitions included. The merge is keyed:
 - A **node** by its module file (the pipeline's `.py`, or the submodel's module) and id, and
-  compared as `{type, code, settings}`: *code* the node's code as the load holds it
+  compared as `{type, code, settings, incoming}`, *incoming* the keys of the connections into
+  it at that version in that version's order, the order its code binds them (an External File
+  hook's first input is its `df`), so a reorder is a change: *code* the node's code as the load holds it
   (`config["code"]` for a code node, the steps' saved form for a stepped one, the raising
   placeholder's list for unfinished steps), *settings* the rest of its config as
   `_edited_parts.settings_text` writes it. A submodel occurrence in a pipeline is a node of that
@@ -1213,18 +1216,20 @@ this is the merge base or a version changed outside Haute. Each version is parse
   as canonical JSON, one part. A definition present in one side only is added or deleted by the
   node rules; deleted on one side and changed (any node, connection or interface) on the other is
   a `kind="submodel"` conflict, its sides `kept` and `deleted`. Each merged pipeline carries the
-  merged definitions its nodes use (a `submodel` node's `definition_id`); a module the merge
-  deletes is removed from the scratch copy.
+  merged definitions its nodes use: a `submodel` node's `definition_id` resolved to the module
+  file the version that node was taken from names for it, never by id alone and never by
+  whichever version is read last, since two pipelines in different folders may each have a
+  module of their own under one id and a side that renamed a module names another file; a module the merge deletes is
+  removed from the scratch copy.
 - A **pipeline** present in one side only is added, or deleted when unchanged on the other; one
   deleted on one side and changed on the other is a `kind="pipeline"` conflict, `pipeline:<path>`,
   its sides `kept` and `deleted`, keeping the changed pipeline whole or deleting it.
-- **Inputs a node takes.** Each merged node carries the sources of its version's incoming
-  connections; a node one of whose sources the merge drops is
+- **Inputs a node takes.** A kept node one of whose incoming connections comes from a node
+  the merge drops is
   `GitMergeUnloadableError(<module file>, "'<node>' takes '<input>' as an input, which this merge
   drops. Choose the other version of '<node>' or of '<input>'.")`, before anything is written.
-- A **connection** by source, target and handles: a key in the base kept unless one side lacks
-  it; one not in the base kept when either side has it; then any whose source or target the merge
-  dropped removed.
+- A **connection** by source, target and handles, and belongs to its target node: the merged
+  connections are each kept node's *incoming* at the version it was taken from, in that order.
 - **Positions** (`.haute.json` `positions`): per node, the side that moved it from the base,
   *ours* when both did. `unfinished_steps` travels with its node. The sidecar's other keys
   (`sources`, `active_source`, `managed_parent`) are compared per key, a key both sides changed
