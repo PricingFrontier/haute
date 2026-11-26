@@ -669,3 +669,66 @@ class TestRenames:
         assert "RATE_ALPHA_DEF = 2.0" in (mine / "modules" / "renamed.py").read_text()
         assert "definition_beta_def" in (mine / "modules" / "first.py").read_text()
         assert not (mine / "modules" / "second.py").exists()
+
+
+def _reads(name: str) -> str:
+    return (
+        "import polars as pl\n\nimport haute\n\n"
+        f'pipeline = haute.Pipeline("{name}", description="merge")\n\n\n'
+        '@pipeline.data_input(config="config/data_input/quotes.json")\n'
+        "def quotes(): ...\n" + PRICED
+    )
+
+
+def _quotes_config(path: str) -> str:
+    return (
+        '{\n  "format": "parquet",\n  "input_type": "file",\n  "mode": "scan",\n'
+        f'  "path": "{path}"\n}}\n'
+    )
+
+
+class TestSharedConfig:
+    @pytest.fixture
+    def shared_config(self, team: tuple[Path, Path]) -> Path:
+        mine, other = team
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": _reads("main"),
+                "second.py": _reads("second"),
+                "config/data_input/quotes.json": _quotes_config("data/base.parquet"),
+            },
+            "shared config",
+        )
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        _commit_on_branch(
+            mine, {"config/data_input/quotes.json": _quotes_config("data/mine.parquet")}
+        )
+        _on_main(
+            other,
+            {"config/data_input/quotes.json": _quotes_config("data/theirs.parquet")},
+            "pr",
+        )
+        return mine
+
+    def test_one_choice_for_both_pipelines_writes_the_shared_file(
+        self, shared_config: Path
+    ) -> None:
+        check = _check(shared_config)
+        assert sorted(c.id for c in check.conflicts) == [
+            "node:main.py:quotes",
+            "node:second.py:quotes",
+        ]
+        _bring_in(shared_config, check, {c.id: "yours" for c in check.conflicts})
+        config = (shared_config / "config" / "data_input" / "quotes.json").read_text()
+        assert "data/mine.parquet" in config
+
+    def test_different_choices_for_a_shared_file_refuse(self, shared_config: Path) -> None:
+        check = _check(shared_config)
+        before = git_run(shared_config, "rev-parse", W)
+        # Yours for main.py is the scratch copy's own bytes: still its output, still compared.
+        choices = {"node:main.py:quotes": "yours", "node:second.py:quotes": "theirs"}
+        with pytest.raises(GitMergeUnloadableError, match="Choose the same version"):
+            _bring_in(shared_config, check, choices)
+        assert git_run(shared_config, "rev-parse", W) == before

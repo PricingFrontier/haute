@@ -750,9 +750,11 @@ def _extract_history_tars(payloads: list[bytes], dest: Path) -> None:
         ) from exc
 
 
-def archive_commit(sha: str, dest: Path, cwd: Path | None = None) -> None:
+def archive_commit(sha: str, dest: Path, cwd: Path | None = None, *, raw: bool = False) -> None:
     """Extract only pipeline artifacts from *sha*, a commit or a tree (a merge's result
-    before it is recorded), without changing HEAD."""
+    before it is recorded), without changing HEAD. *raw* extracts the bytes the tree holds,
+    without the line-ending conversion ``core.autocrlf`` makes, as a merge compares and
+    records them."""
     _assert_git_repo(cwd)
     _validate_ref_name(sha)
     ok, _ = _run_git_ok("rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}", cwd=cwd)
@@ -761,7 +763,14 @@ def archive_commit(sha: str, dest: Path, cwd: Path | None = None) -> None:
     payloads: list[bytes] = []
     for batch in _path_batches(_historical_artifact_paths(sha, cwd=cwd)):
         proc = _run_git_process(
-            "archive", "--format=tar", sha, "--", *batch, binary=True, cwd=cwd, env=_git_env()
+            "archive",
+            "--format=tar",
+            sha,
+            "--",
+            *batch,
+            binary=True,
+            cwd=cwd,
+            env=_git_env(_RAW_BYTES if raw else None),
         )
         if proc.returncode != 0:
             stderr = proc.stderr.decode(errors="replace").strip()
@@ -769,6 +778,14 @@ def archive_commit(sha: str, dest: Path, cwd: Path | None = None) -> None:
             raise GitError(stderr or "git archive failed")
         payloads.append(proc.stdout)
     _extract_history_tars(payloads, dest)
+
+
+#: Git configuration, as environment, that turns off the line-ending conversion.
+_RAW_BYTES = {
+    "GIT_CONFIG_COUNT": "1",
+    "GIT_CONFIG_KEY_0": "core.autocrlf",
+    "GIT_CONFIG_VALUE_0": "false",
+}
 
 
 def _path_batches(paths: list[str]) -> Iterator[list[str]]:

@@ -1253,12 +1253,17 @@ graph, so every node part is read from its saved form: the code-authority path,
 file its version's bytes, the sidecar, config files and submodel modules as a save writes them,
 each pipeline into a scratch copy of the project of its own (`archive_commit` of the merged
 tree with every pipeline file as *ours* has it, which the save then writes over; an empty
-repository with no working branch, so a save there captures nothing), so a module several
-pipelines share, written by each, is never one save's clobber of another's. What each save
-changed (every file written or removed, against its starting copy) is combined: a write wins
+repository with no working branch, so a save there captures nothing; the copy holds the
+tree's own bytes, `archive_commit(raw=True)`, with no `core.autocrlf` conversion), so a module
+several pipelines share, written by each, is never one save's clobber of another's. What each
+save outputs is combined: every file it wrote, as `SavePipelineService.outputs` names them,
+with its bytes whether or not the copy held them already (a pipeline's choice that keeps ours'
+bytes is still its output), every file it removed, and any other file its copy changed. A write wins
 over a removal (another pipeline still has the file), two writes of one file must be the same
 bytes, except a shared module's sidecar whose writes differ only in `managed_parent`, where the
-first pipeline in path order stays its parent; any other difference refuses. A pipeline the
+first pipeline in path order stays its parent; any other difference refuses
+(`GitMergeUnloadableError` naming the file, telling the analyst to choose the same version for
+the nodes that use it), before any ref moves. A pipeline the
 merge deletes has its `.py` and sidecar removed. The module files the merge leaves behind
 (`PipelineSetMerge.dropped_modules`: every definition's files at any version less the files
 the merged definitions live in, so a rename onto another definition's old path keeps it) are

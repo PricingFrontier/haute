@@ -334,7 +334,7 @@ def _tree_with(
 def _materialised(tree_ish: str, cwd: Path | None) -> Iterator[Path]:
     folder = Path(tempfile.mkdtemp(prefix="haute-merge-"))
     try:
-        archive_commit(tree_ish, folder, cwd=cwd)
+        archive_commit(tree_ish, folder, cwd=cwd, raw=True)
         # A project is a folder in a git repository: the parser finds a submodel's
         # project by it. An empty one, which a save there records nothing in.
         _run_git("init", "-q", str(folder), cwd=cwd)
@@ -545,15 +545,18 @@ def _files_of(folder: Path) -> dict[str, bytes]:
 def _saved_alone(
     start: str, path: str, graph: PipelineGraph | None, cwd: Path | None
 ) -> dict[str, bytes | None]:
-    """What saving *graph* as pipeline *path* changes, in a scratch copy of its own: each
-    path it wrote (its content) or removed (None). Each pipeline saves alone, so a module
-    several pipelines share, written by each, is never one save's clobber of another's."""
+    """What saving *graph* as pipeline *path* outputs, in a scratch copy of its own: each
+    file it wrote, with its content whether or not the copy held those bytes already, and
+    each it removed (None). Each pipeline saves alone, so a module several pipelines share,
+    written by each, is never one save's clobber of another's, and a file two pipelines
+    both write is compared even where one wrote the bytes the copy started with."""
     from haute.routes._helpers import load_pipeline_editor_document
     from haute.routes._save_pipeline import SavePipelineService
 
     with _materialised(start, cwd) as folder:
         before = _files_of(folder)
         py = folder / path
+        declared: tuple[tuple[str, ...], tuple[str, ...]] = ((), ())
         if graph is None:
             py.unlink(missing_ok=True)
             py.with_suffix(".haute.json").unlink(missing_ok=True)
@@ -562,8 +565,9 @@ def _saved_alone(
             if py.is_file():
                 revision = load_pipeline_editor_document(py, project_root=folder).source_revision
             py.parent.mkdir(parents=True, exist_ok=True)
+            service = SavePipelineService(folder, py.parent)
             try:
-                SavePipelineService(folder, py.parent).save_graph_transactionally(
+                service.save_graph_transactionally(
                     graph=graph,
                     name=graph.pipeline_name or py.stem,
                     description=graph.pipeline_description or "",
@@ -575,11 +579,15 @@ def _saved_alone(
                 raise
             except Exception as exc:  # the save's own refusal names the node
                 raise GitMergeUnloadableError(path, str(exc)) from exc
+            declared = service.outputs or ((), ())
         after = _files_of(folder)
     changes: dict[str, bytes | None] = {
         name: content for name, content in after.items() if before.get(name) != content
     }
     changes.update({name: None for name in before.keys() - after.keys()})
+    written, removed = declared
+    changes.update({name: after[name] for name in written if name in after})
+    changes.update({name: None for name in removed if name not in after})
     return changes
 
 
@@ -617,7 +625,9 @@ def _rendered(
             elif content is not None and content != changes[name]:
                 if not _differ_only_in_parent(name, changes[name], content):
                     raise GitMergeUnloadableError(
-                        name, "Two pipelines' merged versions write this file differently."
+                        name,
+                        "Two pipelines use this file and the versions chosen for them write "
+                        "it differently. Choose the same version for the nodes that use it.",
                     )
                 # A shared module's sidecar names the pipeline that saved it; the first
                 # pipeline, in path order, stays its parent.
