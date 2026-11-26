@@ -1117,9 +1117,10 @@ describe("git endpoints", () => {
           url: "git@example.com:x.git",
           working: { status: "ahead", ahead: 2, behind: 0 },
           ledger: { status: "behind", ahead: 0, behind: 1 },
+          default_branch: "main",
         },
         // A remote with no leg detail has null legs.
-        { name: "backup", url: null, working: null, ledger: null },
+        { name: "backup", url: null, working: null, ledger: null, default_branch: null },
       ],
       working_branch: "dev",
     }
@@ -1130,6 +1131,7 @@ describe("git endpoints", () => {
     expect(result.remotes[0].ledger).toEqual({ status: "behind", ahead: 0, behind: 1 })
     expect(result.remotes[1].working).toBeNull()
     expect(result.remotes[1].ledger).toBeNull()
+    expect(result.remotes.map((r) => r.default_branch)).toEqual(["main", null])
   })
 
   it("gitPush POSTs /api/git/push with the remote", async () => {
@@ -1188,7 +1190,7 @@ describe("git endpoints", () => {
   })
 
   it("getWorkingBranches GETs /api/git/working-branches", async () => {
-    const data = { current: "demo", deleted: [], branches: [] }
+    const data = { current: "demo", deleted: [], remote_branches: [], remotes: [], branches: [] }
     mockFetch.mockReturnValue(jsonResponse(data))
     const result = await getWorkingBranches()
     expect(mockFetch.mock.calls[0][0]).toBe("/api/git/working-branches")

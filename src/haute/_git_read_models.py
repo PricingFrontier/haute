@@ -21,6 +21,7 @@ from haute._git_core import (
     _ledger_or_branch_sha,
     _list_branches_with_tips,
     _merge_base,
+    _remote_names,
     _rev_parse,
     _run_git,
     _run_git_ok,
@@ -37,6 +38,7 @@ from haute.schemas import (
     GitBranchListResponse,
     GitBrokenPair,
     GitDeletedBranch,
+    GitKnownRemote,
     GitManagedBranch,
     GitWorkingBranchesResponse,
     GitWorkingBranchResponse,
@@ -352,4 +354,15 @@ def working_branches(project_root: Path, cwd: Path | None = None) -> GitWorkingB
                 was_archived=bool(entry.get("was_archived")),
             )
         )
-    return GitWorkingBranchesResponse(current=current, branches=entries, deleted=deleted)
+    from haute._git_remote import _known_default, remote_branches
+
+    return GitWorkingBranchesResponse(
+        current=current,
+        branches=entries,
+        deleted=deleted,
+        remote_branches=remote_branches(cwd),
+        remotes=[
+            GitKnownRemote(name=name, default_branch=_known_default(name, cwd))
+            for name in _remote_names(cwd)
+        ],
+    )

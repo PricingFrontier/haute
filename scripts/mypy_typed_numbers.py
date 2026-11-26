@@ -92,8 +92,12 @@ NOT_TYPED: dict[str, str] = {
     "haute._execute_lazy._extract_error_line::int(match.group(1))": (
         "a line number in Python's own error text, matched by its pattern"
     ),
-    "haute._git_core._leg_state::int(parts[0])": "a count in git's own output",
-    "haute._git_core._leg_state::int(parts[1])": "a count in git's own output",
+    "haute._git_core._leg_between::int(parts[0])": "a count in git's own output",
+    "haute._git_merge._merge_tree::int(fields[at])": "a count in git's own output",
+    "haute._git_merge._merge_tree::int(stage)": "a stage number in git's own output",
+    "haute._git_merge._git_version::int(found.group(1))": "git's own version number",
+    "haute._git_merge._git_version::int(found.group(2))": "git's own version number",
+    "haute._git_core._leg_between::int(parts[1])": "a count in git's own output",
     "haute._git_history.commit_context::int(count_raw.strip())": "a count in git's own output",
     "haute._git_history.commit_context::int(delta_raw.strip())": "a count in git's own output",
     "haute._host_memory._level_headroom::int(raw_current)": (

@@ -12,15 +12,10 @@ from pathlib import Path
 
 import pytest
 
-import haute._git_core as git_core
-import haute._git_remote as git_remote
 from haute._git import (
     GitDomainError,
-    GitError,
     branch_away,
-    commit_milestone,
     commit_save,
-    fast_forward_pair,
     push_working_pair,
     resolve_ledger,
 )
@@ -113,53 +108,3 @@ class TestPushAndFastForwardRaises:
         assert str(exc.value) == (
             "Could not refresh 'origin'. Check your connection or credentials and try again."
         )
-
-    def test_fast_forward_ref_resolve_failure_raises(
-        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from haute._git_state import write_working_branch
-
-        # Set up a clone that is strictly behind the remote on the working leg so
-        # fast_forward_pair reaches the working-ref CAS branch, then break the
-        # ref resolution so the resolve-failure raise fires.
-        self._setup_pair(repo)
-        bare = tmp_path / "origin.git"
-        _git(repo, "init", "--bare", str(bare))
-        _git(repo, "remote", "add", "origin", str(bare))
-        push_working_pair("origin", repo, cwd=repo)
-
-        other = tmp_path / "other"
-        _git(repo, "clone", str(bare), str(other))
-        _git(other, "config", "user.name", "Other")
-        _git(other, "config", "user.email", "other@example.com")
-        _git(other, "checkout", WORKING)
-        write_working_branch(other, WORKING)
-        resolve_ledger(WORKING, cwd=other)
-        (other / "rating.py").write_text("# remote advance\n")
-        commit_save(["rating.py"], WORKING, cwd=other)
-        commit_milestone("remote m", other, cwd=other)
-        push_working_pair("origin", other, cwd=other)
-
-        # Catch-up first verifies the freshly fetched remote leg exists, then the
-        # leg-state read resolves it again to classify the working branch as
-        # "behind". Break only the THIRD resolution inside the working-ref CAS
-        # block, so the CAS branch is entered and its resolve-failure raise fires.
-        real_rev = git_core._rev_parse
-        tracking = f"refs/remotes/origin/{WORKING}"
-        seen = {"n": 0}
-
-        def fake_rev(ref: str, cwd: Path | None = None) -> str | None:
-            if ref == tracking:
-                seen["n"] += 1
-                if seen["n"] >= 3:
-                    return None
-            return real_rev(ref, cwd=cwd)
-
-        # The split remote domain performs the initial/CAS probes, while the
-        # shared leg-state helper performs the classification probe in core.
-        # Patch both lookup sites so the injected failure remains the third
-        # resolution across the complete operation.
-        monkeypatch.setattr(git_remote, "_rev_parse", fake_rev)
-        monkeypatch.setattr(git_core, "_rev_parse", fake_rev)
-        with pytest.raises(GitError, match="could not resolve refs"):
-            fast_forward_pair("origin", repo, cwd=repo)

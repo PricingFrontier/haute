@@ -358,14 +358,15 @@ def _arrange_milestone_hooks(base: Path) -> tuple[Path, _Call]:
     return root, _Call("commit_milestone", ("With hooks", ROOT), {"cwd": ROOT})
 
 
-def _arrange_adopt_clone(base: Path) -> tuple[Path, _Call]:
+def _arrange_open_remote_branch(base: Path) -> tuple[Path, _Call]:
     root = _new_repo(base)
     _pair(root)
     _milestone(root)
     bare = _remote(root, base)
     clone = base / "clone"
     _git(base, "clone", "-q", str(bare), str(clone))
-    return clone, _Call("adopt_cloned_lineage", (WORKING, "origin"), {"cwd": ROOT})
+    snapshot = haute_git.prepare_open_remote_branch(WORKING, "origin", cwd=clone)
+    return clone, _Call("open_remote_branch", (snapshot, ROOT), {"cwd": ROOT})
 
 
 @dataclass(frozen=True)
@@ -408,7 +409,7 @@ OPERATIONS = [
     _Operation("repair", "repair", 1, 1, _arrange_repair),
     _Operation("milestone", "milestone", 1, 1, _arrange_milestone),
     _Operation("milestone-hooks", "milestone-hooks", 3, 3, _arrange_milestone_hooks),
-    _Operation("adopt-clone", "adopt-clone", 2, 2, _arrange_adopt_clone),
+    _Operation("open-remote-branch", "open-remote-branch", 3, 3, _arrange_open_remote_branch),
 ]
 _BY_ID = {row.id: row for row in OPERATIONS}
 

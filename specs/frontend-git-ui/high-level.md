@@ -174,8 +174,8 @@ the save fails; Discard drops them once the switch has succeeded, as an in-panel
 Known gap: the startup chooser adopting an existing branch from an unset project also
 checks out that branch's files, and a Save queued behind it meets them.
 
-**Teammates' branches.** Below the archived branches, the manager lists the branches each
-remote holds that the project does not, under the remote's name: each row the branch name and
+**Teammates' branches.** Below the archived branches, in a project with a remote, the manager
+lists the branches each remote holds that the project does not, under the remote's name: each row the branch name and
 who saved it last and when, as the history's rows read time, with **Open**. The list is the
 one the last fetch left, read with the branch list, so opening the panel never touches the
 network; **Refresh** on the section's header fetches every remote, toasts a remote it could

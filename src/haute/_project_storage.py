@@ -870,13 +870,13 @@ def restore_if_bound(project_dir: Path) -> RestoreOutcome:
     else:
         _git.clone_project(remote_url, project_dir, branch=None)
     if binding.branch:
-        from haute._git_state import write_working_branch
-
         # A plain clone materialises only the remote's default branch, so the
         # managed lineage has to be recreated locally before the session can
-        # show the user's saves or publish again.
+        # show the user's saves or publish again: opened as a teammate's branch is,
+        # which records the working branch too.
         try:
-            _git.adopt_cloned_lineage(binding.branch, REMOTE_NAME, cwd=project_dir)
+            snapshot = _git.prepare_open_remote_branch(binding.branch, REMOTE_NAME, cwd=project_dir)
+            _git.open_remote_branch(snapshot, project_dir, cwd=project_dir)
         except _git.GitDomainError as exc:
             # The recorded branch is not in the stored project — it was
             # deleted, or the record predates a change of branch. The project
@@ -884,11 +884,6 @@ def restore_if_bound(project_dir: Path) -> RestoreOutcome:
             # working branch; failing the boot here would strand the app with
             # no route back, since rebinding needs a running app.
             logger.warning("restored_branch_missing", branch=binding.branch, error=str(exc))
-        else:
-            # `.haute/` is per-clone and untracked by design, so the working
-            # branch does not travel in the repository — the binding carries it
-            # so a restored container resumes on the same lineage.
-            write_working_branch(project_dir, binding.branch)
     _session.binding = binding
     _session.queue.start(project_dir)
     logger.info("project_restored", scope=_scope_name())

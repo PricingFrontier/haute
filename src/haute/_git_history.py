@@ -749,10 +749,12 @@ def _extract_history_tars(payloads: list[bytes], dest: Path) -> None:
 
 
 def archive_commit(sha: str, dest: Path, cwd: Path | None = None) -> None:
-    """Extract only pipeline artifacts from *sha* without changing HEAD."""
+    """Extract only pipeline artifacts from *sha*, a commit or a tree (a merge's result
+    before it is recorded), without changing HEAD."""
     _assert_git_repo(cwd)
     _validate_ref_name(sha)
-    if _rev_parse(sha, cwd=cwd) is None:
+    ok, _ = _run_git_ok("rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}", cwd=cwd)
+    if not ok:
         raise GitDomainError(f"No commit found for '{sha}'.")
     payloads: list[bytes] = []
     for batch in _path_batches(_historical_artifact_paths(sha, cwd=cwd)):

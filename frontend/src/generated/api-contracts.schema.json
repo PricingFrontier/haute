@@ -11441,6 +11441,32 @@
       "title": "GitGraphResponse",
       "type": "object"
     },
+    "GitKnownRemote": {
+      "properties": {
+        "default_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Branch"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "default_branch"
+      ],
+      "title": "GitKnownRemote",
+      "type": "object"
+    },
     "GitLedgerSave": {
       "properties": {
         "files": {
@@ -11773,6 +11799,18 @@
     },
     "GitRemote": {
       "properties": {
+        "default_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Branch"
+        },
         "ledger": {
           "anyOf": [
             {
@@ -11816,9 +11854,73 @@
         "name",
         "url",
         "working",
-        "ledger"
+        "ledger",
+        "default_branch"
       ],
       "title": "GitRemote",
+      "type": "object"
+    },
+    "GitRemoteBranch": {
+      "description": "A branch a remote holds that the clone has none of the same name for (a\nteammate's), as the last fetch left it.",
+      "properties": {
+        "ledger_tip": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ledger Tip"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "recorded_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recorded At"
+        },
+        "recorded_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recorded By"
+        },
+        "remote": {
+          "title": "Remote",
+          "type": "string"
+        },
+        "tip": {
+          "title": "Tip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remote",
+        "name",
+        "tip",
+        "ledger_tip",
+        "recorded_by",
+        "recorded_at"
+      ],
+      "title": "GitRemoteBranch",
       "type": "object"
     },
     "GitRemoteLeg": {
@@ -11866,6 +11968,30 @@
         "behind"
       ],
       "title": "GitRemoteLeg",
+      "type": "object"
+    },
+    "GitRemoteRefreshResponse": {
+      "properties": {
+        "remote_branches": {
+          "items": {
+            "$ref": "#/$defs/GitRemoteBranch"
+          },
+          "title": "Remote Branches",
+          "type": "array"
+        },
+        "unreachable": {
+          "items": {
+            "$ref": "#/$defs/GitUnreachableRemote"
+          },
+          "title": "Unreachable",
+          "type": "array"
+        }
+      },
+      "required": [
+        "remote_branches",
+        "unreachable"
+      ],
+      "title": "GitRemoteRefreshResponse",
       "type": "object"
     },
     "GitRemotesResponse": {
@@ -12222,6 +12348,24 @@
       "title": "GitUndeleteResponse",
       "type": "object"
     },
+    "GitUnreachableRemote": {
+      "properties": {
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "remote": {
+          "title": "Remote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remote",
+        "message"
+      ],
+      "title": "GitUnreachableRemote",
+      "type": "object"
+    },
     "GitUpstreamStatusResponse": {
       "properties": {
         "can_fast_forward": {
@@ -12477,12 +12621,28 @@
           },
           "title": "Deleted",
           "type": "array"
+        },
+        "remote_branches": {
+          "items": {
+            "$ref": "#/$defs/GitRemoteBranch"
+          },
+          "title": "Remote Branches",
+          "type": "array"
+        },
+        "remotes": {
+          "items": {
+            "$ref": "#/$defs/GitKnownRemote"
+          },
+          "title": "Remotes",
+          "type": "array"
         }
       },
       "required": [
         "current",
         "branches",
-        "deleted"
+        "deleted",
+        "remote_branches",
+        "remotes"
       ],
       "title": "GitWorkingBranchesResponse",
       "type": "object"
@@ -30953,6 +31113,9 @@
     "GitPushResponse": {
       "$ref": "#/$defs/GitPushResponse"
     },
+    "GitRemoteRefreshResponse": {
+      "$ref": "#/$defs/GitRemoteRefreshResponse"
+    },
     "GitRemotesResponse": {
       "$ref": "#/$defs/GitRemotesResponse"
     },
@@ -31408,6 +31571,7 @@
     "GitCiSecrets",
     "GitFastForwardResponse",
     "GitBranchAwayResponse",
+    "GitRemoteRefreshResponse",
     "GitBindStorageResponse",
     "GitForkStorageResponse",
     "GitUpstreamStatusResponse",
@@ -31685,6 +31849,7 @@
       "GitCiSecrets",
       "GitFastForwardResponse",
       "GitBranchAwayResponse",
+      "GitRemoteRefreshResponse",
       "GitBindStorageResponse",
       "GitForkStorageResponse",
       "GitUpstreamStatusResponse",

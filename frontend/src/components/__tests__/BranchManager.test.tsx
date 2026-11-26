@@ -55,6 +55,8 @@ const seenAs = (over: Partial<Record<string, unknown>> = {}) => {
 const listing = {
   current: "demo",
   deleted: [],
+  remote_branches: [],
+  remotes: [],
   branches: [
     branch({ name: "demo", is_current: true }),
     branch({ name: "experiment", has_unmerged_saves: true }),
@@ -365,6 +367,8 @@ describe("BranchManager", () => {
     mockGetWorkingBranches.mockResolvedValue({
       current: "demo",
       deleted: [],
+      remote_branches: [],
+      remotes: [],
       branches: [branch({ name: "demo", is_current: true, has_uncommitted_changes: true })],
     })
     render(<BranchManager />)
@@ -404,7 +408,7 @@ describe("BranchManager", () => {
       "Delete demo? It goes to Deleted and can be restored from there. The project's changes since the last save are lost. You'll be returned to the branch chooser.",
     ],
   ])("the delete dialog for %s says what can be restored and what is lost", async (_name, current, said) => {
-    mockGetWorkingBranches.mockResolvedValue({ current: "demo", deleted: [], branches: [current] })
+    mockGetWorkingBranches.mockResolvedValue({ current: "demo", deleted: [], remote_branches: [], remotes: [], branches: [current] })
     render(<BranchManager />)
     fireEvent.click(await screen.findByTestId("branch-manager-delete"))
     expect(await screen.findByTestId("branch-manager-confirm")).toHaveTextContent(said)
@@ -416,6 +420,8 @@ describe("BranchManager", () => {
       deleted: [
         { id: "gone@20261027T131400Z", branch: "gone", deleted_at: "2026-10-27T13:14:00+00:00", was_archived: false },
       ],
+      remote_branches: [],
+      remotes: [],
     })
     mockUndelete.mockResolvedValue({ status: "restored", branch: "gone" })
     render(<BranchManager />)
@@ -436,6 +442,8 @@ describe("BranchManager", () => {
       deleted: [
         { id: "experiment@20261027T131400Z", branch: "experiment", deleted_at: null, was_archived: false },
       ],
+      remote_branches: [],
+      remotes: [],
     })
     mockUndelete.mockResolvedValue({ status: "restored", branch: "experiment-old" })
     render(<BranchManager />)
@@ -458,6 +466,8 @@ describe("BranchManager", () => {
     mockGetWorkingBranches.mockResolvedValue({
       ...listing,
       deleted: [{ id: "gone@20261027T131400Z", branch: "gone", deleted_at: null, was_archived: false }],
+      remote_branches: [],
+      remotes: [],
     })
     mockUndelete.mockRejectedValue(
       new Error("A branch named 'gone-save' already exists. Restore it under another name."),
@@ -511,6 +521,8 @@ describe("BranchManager", () => {
     mockGetWorkingBranches.mockResolvedValue({
       current: "demo",
       deleted: [],
+      remote_branches: [],
+      remotes: [],
       branches: [branch({ name: "demo", is_current: true, has_uncommitted_changes: true, has_unmerged_saves: true })],
     })
     render(<BranchManager />)
@@ -523,6 +535,8 @@ describe("BranchManager", () => {
       .mockResolvedValueOnce({
         current: "demo",
         deleted: [],
+        remote_branches: [],
+        remotes: [],
         branches: [branch({
           name: "demo",
           is_current: true,
@@ -533,6 +547,8 @@ describe("BranchManager", () => {
       .mockResolvedValue({
         current: "demo",
         deleted: [],
+        remote_branches: [],
+        remotes: [],
         branches: [branch({ name: "demo", is_current: true })],
       })
 
@@ -555,6 +571,8 @@ describe("BranchManager", () => {
       .mockResolvedValue({
         current: "demo",
         deleted: [],
+        remote_branches: [],
+        remotes: [],
         branches: [branch({ name: "demo", is_current: true })],
       })
 
@@ -567,6 +585,8 @@ describe("BranchManager", () => {
       resolveInitial({
         current: "demo",
         deleted: [],
+        remote_branches: [],
+        remotes: [],
         branches: [branch({
           name: "demo",
           is_current: true,
@@ -587,6 +607,8 @@ describe("BranchManager", () => {
     mockGetWorkingBranches.mockResolvedValue({
       current: "demo",
       deleted: [],
+      remote_branches: [],
+      remotes: [],
       branches: [branch({ name: "demo", is_current: true, has_uncommitted_changes: true })],
     })
     render(<BranchManager />)
@@ -738,6 +760,8 @@ describe("BranchManager reload-on-state-change navigation", () => {
     mockGetWorkingBranches.mockResolvedValue({
       current: "demo",
       deleted: [],
+      remote_branches: [],
+      remotes: [],
       branches: [branch({ name: "demo", is_current: true })],
     })
     mockSetWorkingBranch.mockResolvedValue({})

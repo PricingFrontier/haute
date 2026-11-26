@@ -30,17 +30,21 @@ from haute._git import (
     GitMilestoneForkError,
     GitPushRejectedError,
     archive_working_pair,
-    branch_away,
+    catch_up_from_snapshot,
     commit_context,
     commit_milestone,
     create_working_branch,
     delete_working_pair,
-    fast_forward_pair,
     get_prefs,
     graph_topology,
     list_remotes,
     milestone_saves,
+    open_remote_branch,
     pending_ledger_saves,
+    prepare_from_default,
+    prepare_open_remote_branch,
+    prepare_remote_pair,
+    refresh_remotes,
     repair_working_pair,
     restore_version,
     restore_working_pair,
@@ -49,6 +53,7 @@ from haute._git import (
     set_prefs,
     set_working_branch,
     settle_unrecorded,
+    spin_off_from_snapshot,
     undelete_working_pair,
     working_branch_status,
     working_branches,
@@ -101,6 +106,7 @@ from haute.schemas import (
     GitPushRejection,
     GitPushRequest,
     GitPushResponse,
+    GitRemoteRefreshResponse,
     GitRemotesResponse,
     GitRepairPairRequest,
     GitRepairPairResponse,
@@ -261,9 +267,16 @@ def git_set_working_branch(
     body: GitSetWorkingBranchRequest, background: BackgroundTasks
 ) -> GitSetWorkingBranchResponse:
     """Adopt a working branch for this clone, spawning its ledger and recording
-    the association. Confirms both the startup modal and the save-gate."""
+    the association. Confirms both the startup modal and the save-gate. With *remote*,
+    open the teammate's branch that remote holds: its tips are read before the
+    repository lock is taken, and the pair is created at them under it."""
+    root = current_project().root
+    if body.remote is not None:
+        snapshot = prepare_open_remote_branch(body.branch, body.remote)
+        with _rewriting_tree(background, body.settle):  # M4: opening checks out its ledger
+            return open_remote_branch(snapshot, root)
     with _rewriting_tree(background, body.settle):  # M4: adopting a branch checks out its ledger
-        response = set_working_branch(body.branch, current_project().root, create=body.create)
+        response = set_working_branch(body.branch, root, create=body.create)
     return response
 
 
@@ -458,8 +471,16 @@ def git_undelete(body: GitUndeleteRequest) -> GitUndeleteResponse:
 
 @router.get("/working-branches", response_model=GitWorkingBranchesResponse)
 def git_working_branches() -> GitWorkingBranchesResponse:
-    """List working branches (active + archived) for the branch manager."""
+    """List working branches (active + archived) for the branch manager, and the
+    teammates' branches the remotes held at the last fetch (no fetch)."""
     return working_branches(current_project().root)
+
+
+@router.post("/remote-branches/refresh", response_model=GitRemoteRefreshResponse)
+def git_refresh_remote_branches() -> GitRemoteRefreshResponse:
+    """Fetch every configured remote, never under the repository lock, and list the
+    teammates' branches again; a remote that cannot be reached is named."""
+    return refresh_remotes()
 
 
 @router.post("/restore", response_model=GitRestoreResponse)
@@ -493,9 +514,13 @@ def git_create_working_branch(
     """Fork a new working branch off the current one. ``at`` selects the fork
     point, ``move`` whether in-progress work is relocated onto it, and ``switch``
     whether the new branch is opened (S38)."""
+    root = current_project().root
+    start: str | None = None
+    if body.from_default is not None:
+        _, start = prepare_from_default(body.from_default, root)  # the fetch, before the lock
     with _rewriting_tree(background, body.settle):  # M4: move and switch check out the new ledger
         response = create_working_branch(
-            body.name, current_project().root, at=body.at, move=body.move, switch=body.switch
+            body.name, root, at=body.at, move=body.move, switch=body.switch, start=start
         )
     return response
 
@@ -805,8 +830,10 @@ def git_fast_forward(
     a pure ref advance, never a merge. Refuses anything that isn't a clean
     fast-forward (the user spins off a copy instead). The watcher is paused for
     the wholesale tree replacement (S30/M4)."""
+    root = current_project().root
+    snapshot = prepare_remote_pair(body.remote, root)  # the fetch, before the lock
     with _rewriting_tree(background, body.settle):
-        response = fast_forward_pair(body.remote, current_project().root)
+        response = catch_up_from_snapshot(snapshot, root)
     return response
 
 
@@ -823,6 +850,8 @@ def git_branch_away(
     repointing the canonical name to the remote's tips (M3) — both lineages kept,
     nothing rewritten, never a merge. The watcher is paused for the tree
     replacement (S30/M4)."""
+    root = current_project().root
+    snapshot = prepare_remote_pair(body.remote, root)  # the fetch, before the lock
     with _rewriting_tree(background, body.settle):
-        response = branch_away(body.remote, current_project().root)
+        response = spin_off_from_snapshot(snapshot, root)
     return response

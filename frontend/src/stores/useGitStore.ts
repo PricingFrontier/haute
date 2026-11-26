@@ -20,7 +20,7 @@ import {
   pullGitUpstream,
   retryGitStorageSync,
 } from "../api/client"
-import type { GitBindStorageResponse, GitDeletedBranch, GitFastForwardResponse, GitForkStorageResponse, GitManagedBranch, GitUpstreamStatus, GitWorkingBranchResponse } from "../api/types"
+import type { GitBindStorageResponse, GitDeletedBranch, GitFastForwardResponse, GitForkStorageResponse, GitKnownRemote, GitManagedBranch, GitRemoteBranch, GitUpstreamStatus, GitWorkingBranchResponse } from "../api/types"
 import type { ReplacingFilesOptions } from "../api/client"
 import { answer, newest, requestKind, under, type Part, type Settled } from "../utils/answers"
 import { createSingleFlight } from "./singleFlight"
@@ -91,6 +91,10 @@ interface GitData {
   branches: GitManagedBranch[]
   /** The trash: deleted branches, newest first, each restorable. */
   deletedBranches: GitDeletedBranch[]
+  /** Teammates' branches, by remote then name, as the last fetch left them. */
+  remoteBranches: GitRemoteBranch[]
+  /** The configured remotes, each with its default as the project last knew it. */
+  remotes: GitKnownRemote[]
   branchesLoaded: boolean
   branchesLoading: boolean
   branchesError: string | null
@@ -156,6 +160,8 @@ interface GitActions {
   closeRestore: () => void
   /** Update just the last-save SHA after a save (cheaper than a full reload). */
   setLastSaveSha: (sha: string | null) => void
+  /** Teammates' branches as a Refresh read them. */
+  setRemoteBranches: (branches: GitRemoteBranch[]) => void
   /** Bind the state volume to a remote for durable storage, then refresh readiness. */
   bindStorage: (remoteUrl: string) => Promise<GitBindStorageResponse>
   /** Fork a held uc:// location's published state into an empty location. */
@@ -203,6 +209,8 @@ const freshGitData = (): GitData => ({
   statusError: null,
   branches: [],
   deletedBranches: [],
+  remoteBranches: [],
+  remotes: [],
   branchesLoaded: false,
   branchesLoading: false,
   branchesError: null,
@@ -297,6 +305,7 @@ const useGitStore = create<GitState>()((set, get) => ({
   requestRestore: (target) => set({ restoreTarget: target }),
   closeRestore: () => set({ restoreTarget: null }),
 
+  setRemoteBranches: (remoteBranches) => set({ remoteBranches }),
   setLastSaveSha: (sha) =>
     set((s) => (s.status ? { status: { ...s.status, last_save_sha: sha } } : s)),
 

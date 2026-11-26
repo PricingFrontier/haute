@@ -45,11 +45,12 @@ GIT_SERIALIZED_MUTATORS = {
         "retry_interrupted",
     },
     "haute._git_remote": {
-        "branch_away",
         "bundle_create",
-        "fast_forward_pair",
+        "catch_up_from_snapshot",
         "fast_forward_pair_from_tracking",
+        "open_remote_branch",
         "push_working_pair",
+        "spin_off_from_snapshot",
     },
     "haute._git_archive": {
         "archive_working_pair",
@@ -161,7 +162,6 @@ def test_git_facade_is_declaration_only_and_public_imports_stay_stable() -> None
         "GitPushRejectedError",
         "GitRemoteUnavailableError",
         "GitTransactionError",
-        "adopt_cloned_lineage",
         "archive_commit",
         "archive_working_pair",
         "branch_away",
@@ -176,6 +176,11 @@ def test_git_facade_is_declaration_only_and_public_imports_stay_stable() -> None
         "delete_working_pair",
         "ensure_remote",
         "fast_forward_pair",
+        "open_remote_branch",
+        "prepare_open_remote_branch",
+        "prepare_remote_pair",
+        "refresh_remotes",
+        "remote_branches",
         "fast_forward_pair_from_tracking",
         "fetch_bundle_refs",
         "get_identity",
@@ -296,3 +301,32 @@ def test_only_the_http_edge_imports_http_exceptions() -> None:
                 importers.add(module)
 
     assert importers - HTTP_EDGE_MODULES == set()
+
+
+def test_only_fetch_lock_takes_the_fetch_exec_lock() -> None:
+    """Every fetch and tracking read goes through ``fetch_lock()``, whose guard refuses to
+    be taken under the repository lock outside Push: a direct ``_fetch_exec_lock`` would go
+    round it."""
+    users = [
+        module_name
+        for module_name in (*GIT_MODULES, "haute._project_storage", "haute._uc_transport")
+        if any(
+            isinstance(node, ast.Name | ast.alias)
+            and getattr(node, "id", getattr(node, "name", None)) == "_fetch_exec_lock"
+            for node in ast.walk(_tree(module_name))
+        )
+    ]
+    assert users == ["haute._git_core"]
+    core = _tree("haute._git_core")
+    holders = {
+        node.name
+        for node in ast.walk(core)
+        if isinstance(node, ast.FunctionDef)
+        and any(
+            isinstance(item.context_expr, ast.Name) and item.context_expr.id == "_fetch_exec_lock"
+            for with_node in ast.walk(node)
+            if isinstance(with_node, ast.With)
+            for item in with_node.items
+        )
+    }
+    assert holders == {"fetch_lock"}

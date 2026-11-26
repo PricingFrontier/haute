@@ -581,6 +581,43 @@ def _replay_onto(base: str, commits: list[str], cwd: Path | None = None) -> str:
 
 
 @_serialized_mutation
+def _create_at_start(
+    name: str,
+    start: str,
+    project_root: Path,
+    current: str | None,
+    switch: bool,
+    cwd: Path | None,
+) -> GitCreateWorkingBranchResponse:
+    """A new pair at *start*, a commit of a remote default's history that no working
+    branch owns: no fork point is recorded and nothing is crystallised."""
+    if current is None:
+        res = set_working_branch(name, project_root, create=True, cwd=cwd, start=start)
+        return GitCreateWorkingBranchResponse(
+            working_branch=name, moved=False, switched=True, last_save_sha=res.last_save_sha
+        )
+    if _rev_parse(name, cwd=cwd) is not None:
+        raise GitDomainError(f"Branch '{name}' already exists.")
+    if _rev_parse(ledger_name(name), cwd=cwd) is not None:
+        raise GitDomainError(f"A branch named '{ledger_name(name)}' already exists.")
+    if switch:
+        _assert_no_git_op_in_progress(cwd)
+        _assert_way_clear(f"opening '{name}'", start, cwd, leaving=True)
+    creation = Operation("create-branch", project_root, cwd)
+    creation.refs({f"refs/heads/{name}": start, f"refs/heads/{ledger_name(name)}": start})
+    if switch:
+        creation.checkout(ledger_name(name))
+        creation.working_branch(name)
+    creation.run()
+    logger.info("working_branch_created_at_default", name=name, at=start[:8], switched=switch)
+    return GitCreateWorkingBranchResponse(
+        working_branch=name,
+        moved=False,
+        switched=switch,
+        last_save_sha=_ledger_or_branch_sha(name, cwd=cwd),
+    )
+
+
 def create_working_branch(
     name: str,
     project_root: Path,
@@ -588,8 +625,11 @@ def create_working_branch(
     move: bool = False,
     cwd: Path | None = None,
     switch: bool = False,
+    start: str | None = None,
 ) -> GitCreateWorkingBranchResponse:
-    """Create a new working branch as a fork of the current one (P5d/S38).
+    """Create a new working branch as a fork of the current one (P5d/S38), or, with
+    *start*, at that commit: a remote default's latest commit, which the route fetched
+    before the repository lock (``prepare_from_default``).
 
     Fork point: ``at=None`` → the current branch's latest milestone; ``at=<sha>``
     → that milestone, or a pending save or a save folded into a milestone (either
@@ -610,8 +650,14 @@ def create_working_branch(
     _assert_eligible_working(name)
     if move and switch:
         raise GitDomainError("Create & Move already opens the new branch; choose one or the other.")
+    if start is not None and (at is not None or move):
+        raise GitDomainError(
+            "A branch from the latest default starts there, not at a version of this branch."
+        )
 
     current = read_working_branch(project_root)
+    if start is not None:
+        return _create_at_start(name, start, project_root, current, switch, cwd)
     if current is None:
         # No working branch yet — an adopt-create off real HEAD; no fork model.
         if at is not None or move or switch:

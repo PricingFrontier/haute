@@ -13,6 +13,7 @@ from haute._git_core import (
     _assert_eligible_working,
     _assert_git_repo,
     _assert_new_branch_name,
+    _assert_no_git_op_in_progress,
     _assert_way_clear,
     _clear_content_caches,
     _commit_tree,
@@ -244,6 +245,7 @@ def set_working_branch(
     project_root: Path,
     create: bool = False,
     cwd: Path | None = None,
+    start: str | None = None,
 ) -> GitSetWorkingBranchResponse:
     """Adopt *branch* as this clone's working branch.
 
@@ -257,6 +259,8 @@ def set_working_branch(
     created restores HEAD and deletes the half-created branch.
     """
     _assert_git_repo(cwd)
+    if start is not None and not create:
+        raise GitDomainError("A start commit is only for a branch being created.")
     if create:
         _assert_new_branch_name(branch, cwd=cwd)
     _validate_ref_name(branch)
@@ -277,7 +281,7 @@ def set_working_branch(
         # left by a prior failed attempt), rename it to "main" first so the root
         # commit lands on the default, never on the branch we are about to create.
         # Protected branches (main/master/etc.) are kept as-is.
-        if _rev_parse("HEAD", cwd=cwd) is None:
+        if start is None and _rev_parse("HEAD", cwd=cwd) is None:
             current_unborn = _get_current_branch(cwd)
             default = current_unborn
             if branch_category(current_unborn) != "protected":
@@ -358,7 +362,12 @@ def set_working_branch(
         # the checkout changes no file and carries uncommitted edits across). The
         # pair is one operation, put back whole on any failure, so a retry is not
         # blocked by a half-created branch or an orphaned ledger.
-        start = _branch_start(branch, cwd=cwd) or _run_git("rev-parse", "HEAD", cwd=cwd)
+        if start is None:
+            start = _branch_start(branch, cwd=cwd) or _run_git("rev-parse", "HEAD", cwd=cwd)
+        else:
+            # The latest default (``from_default``): its checkout replaces the files.
+            _assert_no_git_op_in_progress(cwd)
+            _assert_way_clear(f"opening '{branch}'", start, cwd, leaving=True)
         creation = Operation("create-branch", project_root, cwd)
         creation.refs({f"refs/heads/{branch}": start, f"refs/heads/{ledger_name(branch)}": start})
         creation.checkout(ledger_name(branch))

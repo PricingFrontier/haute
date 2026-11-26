@@ -1788,6 +1788,8 @@ export interface GitWorkingBranchesResponse {
   branches: GitManagedBranch[];
   current: string | null;
   deleted: GitDeletedBranch[];
+  remote_branches: GitRemoteBranch[];
+  remotes: GitKnownRemote[];
 }
 export interface GitManagedBranch {
   has_uncommitted_changes: boolean;
@@ -1804,6 +1806,22 @@ export interface GitDeletedBranch {
   deleted_at: string | null;
   id: string;
   was_archived: boolean;
+}
+/**
+ * A branch a remote holds that the clone has none of the same name for (a
+ * teammate's), as the last fetch left it.
+ */
+export interface GitRemoteBranch {
+  ledger_tip: string | null;
+  name: string;
+  recorded_at: string | null;
+  recorded_by: string | null;
+  remote: string;
+  tip: string;
+}
+export interface GitKnownRemote {
+  default_branch: string | null;
+  name: string;
 }
 export interface GitCreateWorkingBranchResponse {
   last_save_sha: string | null;
@@ -1927,6 +1945,7 @@ export interface GitRemotesResponse {
   working_branch: string | null;
 }
 export interface GitRemote {
+  default_branch: string | null;
   ledger: GitRemoteLeg | null;
   name: string;
   url: string | null;
@@ -1962,6 +1981,14 @@ export interface GitFastForwardResponse {
 export interface GitBranchAwayResponse {
   set_aside_as: string;
   working_branch: string;
+}
+export interface GitRemoteRefreshResponse {
+  remote_branches: GitRemoteBranch[];
+  unreachable: GitUnreachableRemote[];
+}
+export interface GitUnreachableRemote {
+  message: string;
+  remote: string;
 }
 export interface GitBindStorageResponse {
   message: string;

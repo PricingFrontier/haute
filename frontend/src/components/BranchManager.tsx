@@ -14,7 +14,7 @@ import {
   setWorkingBranch,
   undeleteBranch,
 } from "../api/client"
-import type { GitDeletedBranch, GitManagedBranch } from "../api/types"
+import type { GitDeletedBranch, GitManagedBranch, GitRemoteBranch } from "../api/types"
 import useGitStore, { gitStorePart } from "../stores/useGitStore"
 import useDirtyNavigation from "../hooks/useDirtyNavigation"
 import { chosenOverParts, discardCanvasEdits, discardFormEdits } from "../hooks/useProjectDirty"
@@ -27,7 +27,14 @@ import BrokenPairs from "./BrokenPairs"
 import Tooltip from "./Tooltip"
 import BackdropMenu, { MenuItem } from "./BackdropMenu"
 import GitNavigationConfirm from "./GitNavigationConfirm"
+import TeammateBranches from "./TeammateBranches"
 import { clearingTheWay } from "../utils/clearingTheWay"
+
+/** What a switch opens: a branch of this project, or a teammate's on a remote. */
+interface SwitchTarget {
+  name: string
+  remote?: string
+}
 
 interface BranchManagerProps {
   /** Branch whose history is currently shown in the panel (peek/current). */
@@ -50,6 +57,7 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
   const loadStatus = useGitStore((s) => s.loadStatus)
   const branches = useGitStore((s) => s.branches)
   const deletedBranches = useGitStore((s) => s.deletedBranches)
+  const remotes = useGitStore((s) => s.remotes)
   const loadBranches = useGitStore((s) => s.loadBranches)
   const branchesExpandNonce = useGitStore((s) => s.branchesExpandNonce)
   // Undo/redo of a VC operation changes the branch forest from outside this
@@ -70,7 +78,7 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
 
   // Dialog state (one open at a time).
   const [confirmDelete, setConfirmDelete] = useState<GitManagedBranch | null>(null)
-  const [confirmSwitch, setConfirmSwitch] = useState<GitManagedBranch | null>(null)
+  const [confirmSwitch, setConfirmSwitch] = useState<SwitchTarget | null>(null)
   const [confirmMove, setConfirmMove] = useState<string | null>(null)
   const [dontAskSwitch, setDontAskSwitch] = useState(false)
 
@@ -171,6 +179,22 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
   }
 
   // -- create -----------------------------------------------------------------
+  // From a remote's latest default: an in-app switch, as opening a branch is, so it goes
+  // through the unsaved-edits guard and drops the edits chosen over.
+  const doCreateFromDefault = (name: string, remote: string) =>
+    navigation.guard(() => {
+      setCreateMenuOpen(false)
+      const chosenOver = ask(chosenOverParts())
+      void run(name, "create branch", clearingTheWay((...settled) => createWorkingBranch(name, { fromDefault: remote, switch: true }, ...settled)), (_, here, asked) => {
+        const drop = chosenOver.current()
+        if (drop) discardCanvasEdits()
+        here.apply(() => setNewBranch(""))
+        return asked.answer(drop ? discardFormEdits() : Promise.resolve(), {
+          ok: () => addToast("success", `Created ${name} from ${remote}`),
+        })
+      }).finally(() => chosenOver.release())
+    })
+
   const doCreate = (name: string, move: boolean) =>
     run(name, move ? "create & move" : "create branch", clearingTheWay((...settled) => createWorkingBranch(name, { move }, ...settled)), (_, here) => {
       addToast("success", move ? `Created ${name} and moved your work` : `Created ${name}`)
@@ -195,7 +219,7 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
   // In-app (feedback round 2): no page reload — the checkout lands on the
   // canvas via the websocket sync, and the completed switch is recorded as an
   // undoable history entry.
-  const switchNow = (b: GitManagedBranch, dontAsk: boolean) => {
+  const switchNow = (b: SwitchTarget, dontAsk: boolean) => {
     navigation.guard(() => {
       if (dontAsk) {
         setSkipSwitchConfirm(true)
@@ -210,23 +234,31 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
       // What is dropped is what was chosen over when the switch was asked: an edit made while
       // it ran keeps every unsaved edit.
       const chosenOver = ask(chosenOverParts())
-      void run(b.name, "switch", clearingTheWay((...settled) => setWorkingBranch(b.name, false, ...settled)), (_, _here, asked) => {
+      const remote = b.remote
+      const request = clearingTheWay((...settled) => remote === undefined
+        ? setWorkingBranch(b.name, false, ...settled)
+        : setWorkingBranch(b.name, false, { ...settled[0], remote }))
+      void run(b.name, remote === undefined ? "switch" : "open", request, (_, _here, asked) => {
         const drop = chosenOver.current()
         if (drop) discardCanvasEdits()
         return asked.answer(drop ? discardFormEdits() : Promise.resolve(), {
           ok: () => {
-            addToast("success", `Switched to ${b.name}`)
+            addToast("success", b.remote === undefined ? `Switched to ${b.name}` : `Opened ${b.name}`)
             if (from !== null) recordSwitch(from, b.name, onSave)
           },
         })
+      }, {
+        // A teammate's branch made here since, or gone from the remote: list them again.
+        refused: () => { if (b.remote !== undefined) useGitStore.getState().notifyHistoryChanged() },
       }).finally(() => chosenOver.release())
     })
   }
 
-  const onSwitchClick = (b: GitManagedBranch) => {
+  const onSwitchClick = (b: SwitchTarget) => {
     if (skipSwitchConfirm) switchNow(b, false)
     else setConfirmSwitch(b)
   }
+  const onOpenTeammate = (b: GitRemoteBranch) => onSwitchClick({ name: b.name, remote: b.remote })
 
   // -- archive / delete / restore --------------------------------------------
   const onArchiveClick = (b: GitManagedBranch) => {
@@ -304,7 +336,7 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
     anyBusy,
     selected: (selectedBranch ?? null) === b.name,
     onPeek: () => onPeek?.(b.name),
-    onSwitch: () => onSwitchClick(b),
+    onSwitch: () => onSwitchClick({ name: b.name }),
     onArchive: () => onArchiveClick(b),
     onRestore: () => restore(b),
     onDelete: () => setConfirmDelete(b),
@@ -422,6 +454,19 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
                 >
                   <ArrowRightLeft size={12} style={{ color: "var(--accent)" }} /> Create &amp; Move
                 </button>
+                {remotes.map((r) => (
+                  <button
+                    key={r.name}
+                    type="button"
+                    data-testid="branch-manager-create-from-default"
+                    onClick={() => doCreateFromDefault(newBranch.trim(), r.name)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] w-full text-left hover:bg-[var(--bg-hover)]"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <GitBranch size={12} style={{ color: "var(--accent)" }} />
+                    Create from latest {r.default_branch ?? "default"}{remotes.length > 1 ? ` (${r.name})` : ""}
+                  </button>
+                ))}
               </div>
             )}
           </div>
@@ -439,6 +484,9 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
               ))}
             </div>
           )}
+
+          {/* Teammates' branches: each remote's, as the last fetch left them */}
+          {remotes.length > 0 && <TeammateBranches anyBusy={anyBusy} onOpen={onOpenTeammate} />}
 
           {/* Deleted: the trash, newest first, collapsed until asked for */}
           {deletedBranches.length > 0 && (

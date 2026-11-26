@@ -2,6 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("../../api/client", () => ({
+  getWorkingBranches: vi.fn(() =>
+    Promise.resolve({ current: null, deleted: [], branches: [], remote_branches: [], remotes: [] }),
+  ),
   repairBranchPair: vi.fn(() => Promise.resolve({ working: "pricing", ledger: "pricing-save" })),
   setWorkingBranch: vi.fn(() =>
     Promise.resolve({ working_branch: "dev", state: "ready", last_save_sha: "sha" }),
@@ -26,7 +29,7 @@ vi.mock("../../api/client", () => ({
 
 import WorkingBranchModal from "../WorkingBranchModal"
 import useGitStore, { resetGitStatusRequestForTests } from "../../stores/useGitStore"
-import { getWorkingBranch, repairBranchPair, setGitIdentity, setWorkingBranch } from "../../api/client"
+import { getWorkingBranch, getWorkingBranches, repairBranchPair, setGitIdentity, setWorkingBranch } from "../../api/client"
 import type { GitWorkingBranchResponse } from "../../api/types"
 import { makeGitWorkingBranch } from "../../test-utils/factories"
 
@@ -136,6 +139,28 @@ describe("WorkingBranchModal", () => {
     fireEvent.click(screen.getByTestId("working-branch-confirm"))
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce())
     expect(setWorkingBranch).toHaveBeenCalledWith("dev", false)
+  })
+
+  it("lists the teammates' branches under their remote and opens the one chosen", async () => {
+    vi.mocked(getWorkingBranches).mockResolvedValue({
+      current: null,
+      deleted: [],
+      branches: [],
+      remotes: [{ name: "origin", default_branch: "main" }],
+      remote_branches: [{
+        remote: "origin", name: "alice-rates", tip: "c".repeat(40), ledger_tip: "d".repeat(40),
+        recorded_by: "Alice", recorded_at: null,
+      }],
+    })
+    const onConfirmed = vi.fn()
+    render(<WorkingBranchModal onConfirmed={onConfirmed} onClose={vi.fn()} />)
+    const group = await screen.findByTestId("working-branch-teammates")
+    expect(group).toHaveAttribute("label", "origin")
+    const option = screen.getByRole("option", { name: "alice-rates" }) as HTMLOptionElement
+    fireEvent.change(screen.getByTestId("working-branch-select"), { target: { value: option.value } })
+    fireEvent.click(screen.getByTestId("working-branch-confirm"))
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce())
+    expect(setWorkingBranch).toHaveBeenCalledWith("alice-rates", false, { remote: "origin" })
   })
 
   it("reads the status the new branch left, not an older read still under way", async () => {

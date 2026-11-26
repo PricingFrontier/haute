@@ -11,7 +11,7 @@ import itertools
 import math
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal, Self, cast
 
 from pydantic import (
     BaseModel,
@@ -6171,7 +6171,15 @@ class GitSetWorkingBranchRequest(BaseModel):
     branch: BoundedName
     # Create the branch off current HEAD before adopting it.
     create: bool = False
+    # Open the branch this remote holds under *branch*: a teammate's branch.
+    remote: BoundedName | None = None
     settle: GitSettleUnrecorded | None = None
+
+    @model_validator(mode="after")
+    def _create_or_open(self) -> Self:
+        if self.create and self.remote is not None:
+            raise ValueError("A branch is either created or opened from a remote, not both.")
+        return self
 
 
 class GitSetWorkingBranchResponse(BaseModel):
@@ -6419,11 +6427,45 @@ class GitDeletedBranch(BaseModel):
     was_archived: bool = False
 
 
+class GitRemoteBranch(BaseModel):
+    """A branch a remote holds that the clone has none of the same name for (a
+    teammate's), as the last fetch left it."""
+
+    remote: str
+    name: str
+    tip: str
+    # Its save ledger's tip on the remote, when the remote has one.
+    ledger_tip: str | None = None
+    # Who recorded its latest save (the ledger's tip, else the branch's) and when.
+    recorded_by: str | None = None
+    recorded_at: str | None = None
+
+
+class GitKnownRemote(BaseModel):
+    name: str
+    # Its default as the project last knew it, for the editor's words only.
+    default_branch: str | None = None
+
+
+class GitUnreachableRemote(BaseModel):
+    remote: str
+    message: str
+
+
+class GitRemoteRefreshResponse(BaseModel):
+    remote_branches: list[GitRemoteBranch] = Field(default_factory=list)
+    unreachable: list[GitUnreachableRemote] = Field(default_factory=list)
+
+
 class GitWorkingBranchesResponse(BaseModel):
     current: str | None = None
     branches: list[GitManagedBranch] = Field(default_factory=list)
     # The trash, newest deletion first.
     deleted: list[GitDeletedBranch] = Field(default_factory=list)
+    # Teammates' branches from the remote-tracking refs, by remote then name.
+    remote_branches: list[GitRemoteBranch] = Field(default_factory=list)
+    # The configured remotes: Refresh and Create from latest are offered only where there is one.
+    remotes: list[GitKnownRemote] = Field(default_factory=list)
 
 
 class GitRestoreRequest(BaseModel):
@@ -6447,7 +6489,15 @@ class GitCreateWorkingBranchRequest(BaseModel):
     # Open the new branch at once, leaving the current branch's refs as they
     # were. Not with ``move``, which already opens it.
     switch: bool = False
+    # A remote whose latest default the branch starts at; not with ``at`` or ``move``.
+    from_default: BoundedName | None = None
     settle: GitSettleUnrecorded | None = None
+
+    @model_validator(mode="after")
+    def _start(self) -> Self:
+        if self.from_default is not None and (self.at is not None or self.move):
+            raise ValueError("A branch from the latest default is started there, alone.")
+        return self
 
 
 class GitCreateWorkingBranchResponse(BaseModel):
@@ -6544,6 +6594,8 @@ class GitRemote(BaseModel):
     url: str | None = None
     working: GitRemoteLeg | None = None
     ledger: GitRemoteLeg | None = None
+    # The remote's default as the project last knew it, for the editor's words only.
+    default_branch: str | None = None
 
 
 class GitRemotesResponse(BaseModel):
@@ -6588,6 +6640,109 @@ class GitPushResponse(BaseModel):
 class GitBranchAwayRequest(BaseModel):
     remote: BoundedName
     settle: GitSettleUnrecorded | None = None
+
+
+class GitBringInCheckRequest(BaseModel):
+    remote: BoundedName
+
+
+class GitIncomingCommit(BaseModel):
+    """One of the default's first-parent commits a bring-in would bring in."""
+
+    sha: str
+    short_sha: str
+    subject: str
+    author: str
+    timestamp: str
+
+
+class GitConflictFile(BaseModel):
+    """One path of a file conflict, at one side."""
+
+    path: str
+    state: Literal["changed", "added", "deleted"]
+    # Its content when the blob is text and at most 256 KiB.
+    text: str | None = None
+    binary: bool = False
+    too_large: bool = False
+
+
+class GitConflictSide(BaseModel):
+    """One side of a conflict: the analyst's branch ("yours") or the default's ("theirs")."""
+
+    state: Literal["changed", "added", "deleted", "kept"]
+    # A node conflict's code and settings text.
+    code: str | None = None
+    settings: str | None = None
+    # A module conflict's module code, or an interface conflict's interface.
+    text: str | None = None
+    too_large: bool = False
+    # A file conflict's paths.
+    files: list[GitConflictFile] = Field(default_factory=list)
+
+
+class GitMergeConflict(BaseModel):
+    id: str
+    kind: Literal["node", "module", "interface", "submodel", "file"]
+    # The module file a node, module, interface or submodel conflict is in; null for a file.
+    module_file: str | None = None
+    node: str | None = None
+    label: str
+    yours: GitConflictSide
+    theirs: GitConflictSide
+
+
+class GitMergeProblem(BaseModel):
+    """A merged pipeline that does not load: its path and the loader's message."""
+
+    path: str
+    message: str
+
+
+class GitBringInCheck(BaseModel):
+    remote: str
+    default_branch: str
+    working_branch: str
+    default_sha: str
+    working_sha: str
+    up_to_date: bool
+    incoming: list[GitIncomingCommit] = Field(default_factory=list)
+    # How many more incoming commits there are than `incoming` lists.
+    incoming_more: int = 0
+    conflicts: list[GitMergeConflict] = Field(default_factory=list)
+    # The pipelines were merged node by node, so `whole_pipelines` may be sent.
+    pipelines_merged: bool = False
+    # The rules' merge left no conflict of any kind but does not load.
+    unloadable: GitMergeProblem | None = None
+
+
+class GitConflictChoice(BaseModel):
+    id: BoundedPath
+    take: Literal["yours", "theirs"]
+
+
+class GitBringInRequest(BaseModel):
+    remote: BoundedName
+    # The branch, its tip and the default's commit the Check showed.
+    working_branch: BoundedName
+    default_branch: BoundedName
+    default_sha: BoundedName
+    working_sha: BoundedName
+    choices: list[GitConflictChoice] = Field(default_factory=list, max_length=10_000)
+    # Keep all the analyst's pipelines or take all of the default's.
+    whole_pipelines: Literal["yours", "theirs"] | None = None
+    settle: GitSettleUnrecorded | None = None
+
+
+class GitBringInResponse(BaseModel):
+    """The milestone a bring-in recorded."""
+
+    sha: str
+    short_sha: str
+    working_branch: str
+    default_branch: str
+    # The version labels (without `version/`) the clone now holds too.
+    labels_added: list[str] = Field(default_factory=list)
 
 
 class GitBranchAwayResponse(BaseModel):

@@ -50,6 +50,7 @@ import type {
   GitCreateWorkingBranchResponse,
   GitPrefs,
   GitRemotesResponse,
+  GitRemoteRefreshResponse,
   GitPushResponse,
   GitCiSecrets,
   GitFastForwardResponse,
@@ -2338,6 +2339,12 @@ export function retryInterruptedGit(
   return post<unknown>("/api/git/interrupted/retry", {}, options).then(async (data) => expectGeneratedContract("GitWorkingBranchResponse", (await gitValidators()).validateGitWorkingBranchResponse, data))
 }
 
+// The server bounds each step of a Push, Set from .env, Catch up, Spin off and every fetch (git's, gh's
+// and Databricks' own timeouts; a fetch may wait out a credential helper's sign-in for up
+// to 60 seconds), and a first publication runs several: a browser deadline would report a
+// failure while the push, the secrets or the moved branches still land.
+const UNBOUNDED_BY_THE_BROWSER = { timeout: null }
+
 /** What the analyst chose for the files an operation that replaces the project's files was
  *  refused over (409 `unrecorded_files`): the operation asked again with it records them as
  *  a save or puts them back first (`clearingTheWay` asks). */
@@ -2361,9 +2368,15 @@ function settled(settle: GitSettleUnrecorded | undefined): { settle?: GitSettleU
 export function setWorkingBranch(
   branch: string,
   create: boolean,
-  { settle, ...options }: ReplacingFilesOptions = {},
+  { settle, remote, ...options }: ReplacingFilesOptions & { remote?: string } = {},
 ): Promise<GitSetWorkingBranchResponse> {
-  return post<unknown>("/api/git/working-branch", { branch, create, ...settled(settle) }, options).then(async (data) => expectGeneratedContract("GitSetWorkingBranchResponse", (await gitValidators()).validateGitSetWorkingBranchResponse, data))
+  // Opening a teammate's branch reads the remote's tips first, behind any fetch running.
+  const opening = remote === undefined ? {} : { remote }
+  return post<unknown>(
+    "/api/git/working-branch",
+    { branch, create, ...opening, ...settled(settle) },
+    remote === undefined ? options : { ...UNBOUNDED_BY_THE_BROWSER, ...options },
+  ).then(async (data) => expectGeneratedContract("GitSetWorkingBranchResponse", (await gitValidators()).validateGitSetWorkingBranchResponse, data))
 }
 
 /** Bind this clone's state volume to a remote for durable storage (hosted mode only). */
@@ -2531,6 +2544,14 @@ export function getWorkingBranches(
   return request<unknown>("/api/git/working-branches", options).then(async (data) => expectGeneratedContract("GitWorkingBranchesResponse", (await gitValidators()).validateGitWorkingBranchesResponse, data))
 }
 
+/** Refresh: fetch every remote and list the teammates' branches again; a remote that
+ *  could not be reached is named in `unreachable`. */
+export function refreshRemoteBranches(
+  options?: { signal?: AbortSignal },
+): Promise<GitRemoteRefreshResponse> {
+  return post<unknown>("/api/git/remote-branches/refresh", {}, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemoteRefreshResponse", (await gitValidators()).validateGitRemoteRefreshResponse, data))
+}
+
 export function restoreBranch(
   branch: string,
   options?: { signal?: AbortSignal },
@@ -2559,13 +2580,15 @@ export function repairBranchPair(
 
 export function createWorkingBranch(
   name: string,
-  opts: { at?: string | null; move?: boolean; switch?: boolean } = {},
+  opts: { at?: string | null; move?: boolean; switch?: boolean; fromDefault?: string } = {},
   { settle, ...options }: ReplacingFilesOptions = {},
 ): Promise<GitCreateWorkingBranchResponse> {
+  // From a remote's latest default: the server fetches it first.
+  const fromDefault = opts.fromDefault === undefined ? {} : { from_default: opts.fromDefault }
   return post<unknown>(
     "/api/git/working-branches",
-    { name, at: opts.at ?? null, move: opts.move ?? false, switch: opts.switch ?? false, ...settled(settle) },
-    options,
+    { name, at: opts.at ?? null, move: opts.move ?? false, switch: opts.switch ?? false, ...fromDefault, ...settled(settle) },
+    opts.fromDefault === undefined ? options : { ...UNBOUNDED_BY_THE_BROWSER, ...options },
   ).then(async (data) => expectGeneratedContract("GitCreateWorkingBranchResponse", (await gitValidators()).validateGitCreateWorkingBranchResponse, data))
 }
 
@@ -2601,11 +2624,6 @@ export async function parseGitMilestoneFork(detail: unknown): Promise<GitMilesto
   return expectGeneratedContract("GitMilestoneFork", (await gitValidators()).validateGitMilestoneFork, detail)
 }
 
-// The server bounds each step of a Push, Set from .env, Catch up and Spin off (git's, gh's
-// and Databricks' own timeouts; a fetch may wait out a credential helper's sign-in for up
-// to 60 seconds), and a first publication runs several: a browser deadline would report a
-// failure while the push, the secrets or the moved branches still land.
-const UNBOUNDED_BY_THE_BROWSER = { timeout: null }
 
 /** Deliberately publish branch history to a remote, bootstrapping its default branch when needed (S16/S33). */
 export function gitPush(

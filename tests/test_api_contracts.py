@@ -417,6 +417,12 @@ EXPECTED_API_CONTRACT_FINGERPRINT = {
             "success_schema": {"$ref": "#/components/schemas/GitCiSecrets"},
         },
     },
+    "/api/git/remote-branches/refresh": {
+        "POST": {
+            "request_ref": None,
+            "success_schema": {"$ref": "#/components/schemas/GitRemoteRefreshResponse"},
+        },
+    },
     "/api/git/remotes": {
         "GET": {
             "request_ref": None,

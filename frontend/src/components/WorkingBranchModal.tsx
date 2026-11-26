@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { setGitIdentity, setWorkingBranch } from "../api/client"
 import { useRequestKind } from "../hooks/useRequestKind"
@@ -18,6 +18,8 @@ interface WorkingBranchModalProps {
 }
 
 const CREATE_SENTINEL = "__create__"
+// A teammate's branch is chosen by its place in the list: names can repeat across remotes.
+const TEAMMATE_PREFIX = "__teammate__:"
 
 /**
  * Startup / save-gate modal (S5, S13, S27): choose the working branch for this
@@ -32,6 +34,12 @@ export default function WorkingBranchModal({ onConfirmed, onClose }: WorkingBran
   const addToast = useToastStore((s) => s.addToast)
 
   const eligible = status?.eligible_branches ?? []
+  const remoteBranches = useGitStore((s) => s.remoteBranches)
+  const loadBranches = useGitStore((s) => s.loadBranches)
+  // The teammates' branches come with the shared branch list, read without a fetch.
+  useEffect(() => {
+    void loadBranches().catch(() => {})
+  }, [loadBranches])
   const identityNeeded = status ? !status.identity_set : false
 
   // Default selection (S5/S27): the currently checked-out branch when it's
@@ -54,7 +62,10 @@ export default function WorkingBranchModal({ onConfirmed, onClose }: WorkingBran
   const life = useRequestKind()
 
   const creating = choice === CREATE_SENTINEL
-  const branchName = creating ? newBranch.trim() : choice
+  const teammate = choice.startsWith(TEAMMATE_PREFIX)
+    ? remoteBranches[Number(choice.slice(TEAMMATE_PREFIX.length))]
+    : undefined
+  const branchName = creating ? newBranch.trim() : (teammate?.name ?? choice)
   const identityOk = !identityNeeded || (userName.trim() !== "" && userEmail.trim() !== "")
   const canSubmit = branchName !== "" && identityOk && !busy
 
@@ -71,7 +82,9 @@ export default function WorkingBranchModal({ onConfirmed, onClose }: WorkingBran
     try {
       const identity = identityNeeded ? setGitIdentity(userName.trim(), userEmail.trim(), setGlobal) : Promise.resolve(null)
       await answer([gitStorePart()], identity, {
-        ok: (_, asked) => asked.answer(clearingTheWay((...settled) => setWorkingBranch(branchName, creating, ...settled)), {
+        ok: (_, asked) => asked.answer(clearingTheWay((...settled) => teammate === undefined
+          ? setWorkingBranch(branchName, creating, ...settled)
+          : setWorkingBranch(branchName, false, { ...settled[0], remote: teammate.remote })), {
           ok: () => asked.answer(loadStatus({ refresh: true }), { // not a read begun before the action
             ok: () => {
               addToast("success", `Working branch set to ${branchName}`)
@@ -147,6 +160,15 @@ export default function WorkingBranchModal({ onConfirmed, onClose }: WorkingBran
               <option key={b} value={b}>
                 {b}
               </option>
+            ))}
+            {[...new Set(remoteBranches.map((b) => b.remote))].map((remote) => (
+              <optgroup key={remote} label={remote} data-testid="working-branch-teammates">
+                {remoteBranches.map((b, index) => b.remote === remote && (
+                  <option key={`${remote}/${b.name}`} value={`${TEAMMATE_PREFIX}${index}`}>
+                    {b.name}
+                  </option>
+                ))}
+              </optgroup>
             ))}
             <option value={CREATE_SENTINEL}>+ Create new branch…</option>
           </select>
