@@ -73,6 +73,7 @@ const REPLACING_FILES = new Set([
   "gitArchiveBranch",
   "gitFastForward",
   "gitBranchAway",
+  "bringIn",
   "pullGitUpstream",
   // The git store's catch-up, which forwards the choice to pullGitUpstream.
   "pullUpstream",

@@ -358,6 +358,38 @@ def _arrange_milestone_hooks(base: Path) -> tuple[Path, _Call]:
     return root, _Call("commit_milestone", ("With hooks", ROOT), {"cwd": ROOT})
 
 
+def _arrange_bring_in(base: Path) -> tuple[Path, _Call]:
+    """A teammate's pull request moved the default: the branch brings it in."""
+    from haute.schemas import GitBringInRequest
+
+    root = _new_repo(base)
+    _pair(root)
+    _milestone(root)
+    bare = _remote(root, base)
+    teammate = base / "teammate"
+    _git(base, "clone", "-q", str(bare), str(teammate))
+    _git(teammate, "config", "user.name", "Teammate")
+    _git(teammate, "config", "user.email", "teammate@example.com")
+    _git(teammate, "checkout", "-q", "main")
+    (teammate / "utility" / "old_rates.py").write_text("RATE = 2\n")
+    (teammate / "merged.txt").write_text("from main\n")
+    _git(teammate, "add", "-A")
+    _git(teammate, "commit", "-q", "-m", "Merge pull request")
+    _git(teammate, "push", "-q", "origin", "main")
+    check = haute_git.check_bring_in(
+        haute_git.prepare_bring_in("origin", root, cwd=root), root, cwd=root
+    )
+    request = GitBringInRequest(
+        remote="origin",
+        working_branch=WORKING,
+        default_branch=check.default_branch,
+        default_sha=check.default_sha,
+        working_sha=check.working_sha,
+    )
+    snapshot = haute_git.snapshot_for_bring_in("origin", check.default_branch, WORKING, cwd=root)
+    return root, _Call("bring_in", (request, snapshot, ROOT), {"cwd": ROOT})
+
+
 def _arrange_open_remote_branch(base: Path) -> tuple[Path, _Call]:
     root = _new_repo(base)
     _pair(root)
@@ -410,6 +442,7 @@ OPERATIONS = [
     _Operation("milestone", "milestone", 1, 1, _arrange_milestone),
     _Operation("milestone-hooks", "milestone-hooks", 3, 3, _arrange_milestone_hooks),
     _Operation("open-remote-branch", "open-remote-branch", 3, 3, _arrange_open_remote_branch),
+    _Operation("bring-in", "bring-in", 2, 1, _arrange_bring_in),
 ]
 _BY_ID = {row.id: row for row in OPERATIONS}
 

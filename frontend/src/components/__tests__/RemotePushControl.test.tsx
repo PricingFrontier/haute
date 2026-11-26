@@ -15,6 +15,7 @@ const mockBranchAway = vi.fn()
 const mockSetCiSecrets = vi.fn()
 const mockGetWorkingBranch = vi.fn()
 const mockAddToast = vi.fn()
+const mockCheckBringIn = vi.fn()
 
 // Spread the real module so `ApiError` (used for the 409 rejection path) stays
 // the genuine class — only the network calls are stubbed.
@@ -27,6 +28,7 @@ vi.mock("../../api/client", async () => {
     gitFastForward: (...a: unknown[]) => mockFastForward(...a),
     gitBranchAway: (...a: unknown[]) => mockBranchAway(...a),
     gitSetCiSecrets: (...a: unknown[]) => mockSetCiSecrets(...a),
+    checkBringIn: (...a: unknown[]) => mockCheckBringIn(...a),
     // The readiness a catch-up or a spin-off reads again once it succeeded.
     getWorkingBranch: (...a: unknown[]) => mockGetWorkingBranch(...a),
   }
@@ -1264,5 +1266,40 @@ describe("RemotePushControl - error paths and catch-up matrix", () => {
     render(<RemotePushControl pendingSaveCount={0} />)
     await waitFor(() => expect(screen.getByTestId("git-push-aheadbehind")).toBeInTheDocument())
     expect(screen.queryByTestId("git-catch-up-button")).not.toBeInTheDocument()
+  })
+
+  describe("Bring in", () => {
+    it("is named after the remote's default and opens the dialog for the selected remote", async () => {
+      mockGetGitRemotes.mockResolvedValue({ remotes: [remote({ default_branch: "develop" })], working_branch: "dev" })
+      mockCheckBringIn.mockReturnValue(new Promise(() => {}))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      const button = await screen.findByTestId("git-bring-in-button")
+      expect(button).toHaveTextContent("Bring in develop")
+      fireEvent.click(button)
+      expect(await screen.findByTestId("bring-in-dialog")).toHaveTextContent("Bring in develop from origin")
+      expect(mockCheckBringIn).toHaveBeenCalledWith("origin")
+      // Push and Catch up wait while the dialog is open.
+      expect(screen.getByTestId("git-push-button")).toBeDisabled()
+    })
+
+    it("asks for the milestone first and checks again once it is committed", async () => {
+      const useGitStore = (await import("../../stores/useGitStore")).default
+      mockGetGitRemotes.mockResolvedValue({ remotes: [remote({ default_branch: "main" })], working_branch: "dev" })
+      mockCheckBringIn
+        .mockRejectedValueOnce(Object.assign(new Error("Commit your saves as a milestone before bringing in main."), {
+          rawDetail: { error_code: "pending_saves", message: "Commit your saves as a milestone before bringing in main." },
+        }))
+        .mockReturnValue(new Promise(() => {}))
+      render(<RemotePushControl pendingSaveCount={2} />)
+      fireEvent.click(await screen.findByTestId("git-bring-in-button"))
+      await waitFor(() => expect(useGitStore.getState().modal).toBe("milestone"))
+      expect(screen.queryByTestId("bring-in-dialog")).toBeNull()
+      act(() => {
+        useGitStore.getState().notifyMilestoneCommitted()
+        useGitStore.getState().closeModal()
+      })
+      expect(await screen.findByTestId("bring-in-dialog")).toBeInTheDocument()
+      expect(mockCheckBringIn).toHaveBeenCalledTimes(2)
+    })
   })
 })

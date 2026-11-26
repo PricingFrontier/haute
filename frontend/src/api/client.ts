@@ -55,6 +55,8 @@ import type {
   GitCiSecrets,
   GitFastForwardResponse,
   GitBranchAwayResponse,
+  GitBringInCheck,
+  GitBringInResponse,
   GitBindStorageResponse,
   GitForkStorageResponse,
   GitUpstreamStatus,
@@ -2649,6 +2651,37 @@ export function gitFastForward(
   { settle, ...options }: ReplacingFilesOptions = {},
 ): Promise<GitFastForwardResponse> {
   return post<unknown>("/api/git/fast-forward", { remote, ...settled(settle) }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitFastForwardResponse", (await gitValidators()).validateGitFastForwardResponse, data))
+}
+
+/** What bringing in *remote*'s latest default would do: the server fetches, then works the
+ *  merge out without changing the project. Saves since the last milestone are 409
+ *  `pending_saves`. */
+export function checkBringIn(
+  remote: string,
+  options?: { signal?: AbortSignal },
+): Promise<GitBringInCheck> {
+  return post<unknown>("/api/git/bring-in/check", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitBringInCheck", (await gitValidators()).validateGitBringInCheck, data))
+}
+
+/** What a Bring in sends back: the branch, its tip and the default's commit the Check
+ *  showed, and the choice for every conflict. */
+export interface BringInChoices {
+  working_branch: string
+  default_branch: string
+  default_sha: string
+  working_sha: string
+  choices: { id: string; take: "yours" | "theirs" }[]
+  whole_pipelines: "yours" | "theirs" | null
+}
+
+/** Bring the checked default's commit into the working branch as one milestone. A merged
+ *  pipeline that does not load is 400 `git_merge_unloadable`. */
+export function bringIn(
+  remote: string,
+  body: BringInChoices,
+  { settle, ...options }: ReplacingFilesOptions = {},
+): Promise<GitBringInResponse> {
+  return post<unknown>("/api/git/bring-in", { remote, ...body, ...settled(settle) }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitBringInResponse", (await gitValidators()).validateGitBringInResponse, data))
 }
 
 /** Set the local fork aside under a dated name and adopt the remote (P7 M3) —

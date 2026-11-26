@@ -1990,6 +1990,76 @@ export interface GitUnreachableRemote {
   message: string;
   remote: string;
 }
+export interface GitBringInCheck {
+  conflicts: GitMergeConflict[];
+  default_branch: string;
+  default_sha: string;
+  incoming: GitIncomingCommit[];
+  incoming_more: number;
+  pipelines_merged: boolean;
+  remote: string;
+  unloadable: GitMergeProblem | null;
+  up_to_date: boolean;
+  working_branch: string;
+  working_sha: string;
+}
+export interface GitMergeConflict {
+  id: string;
+  kind: 'node' | 'module' | 'interface' | 'submodel' | 'file';
+  label: string;
+  module_file: string | null;
+  node: string | null;
+  theirs: GitConflictSide;
+  yours: GitConflictSide;
+}
+/**
+ * One side of a conflict: the analyst's branch ("yours") or the default's ("theirs").
+ */
+export interface GitConflictSide {
+  code: string | null;
+  files: GitConflictFile[];
+  settings: string | null;
+  state: 'changed' | 'added' | 'deleted' | 'kept';
+  text: string | null;
+  too_large: boolean;
+}
+/**
+ * One path of a file conflict, at one side.
+ */
+export interface GitConflictFile {
+  binary: boolean;
+  path: string;
+  state: 'changed' | 'added' | 'deleted';
+  text: string | null;
+  too_large: boolean;
+}
+/**
+ * One of the default's first-parent commits a bring-in would bring in.
+ */
+export interface GitIncomingCommit {
+  author: string;
+  sha: string;
+  short_sha: string;
+  subject: string;
+  timestamp: string;
+}
+/**
+ * A merged pipeline that does not load: its path and the loader's message.
+ */
+export interface GitMergeProblem {
+  message: string;
+  path: string;
+}
+/**
+ * The milestone a bring-in recorded.
+ */
+export interface GitBringInResponse {
+  default_branch: string;
+  labels_added: string[];
+  sha: string;
+  short_sha: string;
+  working_branch: string;
+}
 export interface GitBindStorageResponse {
   message: string;
   outcome: 'pending';

@@ -1980,10 +1980,14 @@ def _leg_state(branch: str, remote: str, cwd: Path | None = None) -> GitRemoteLe
 def _leg_between(local: str | None, remote: str | None, cwd: Path | None = None) -> GitRemoteLeg:
     """Divergence of commit *local* against commit *remote*, a leg's two tips as an action
     read them (from the refs, or from a tracking snapshot); "untracked" when either is
-    missing."""
+    missing. Each side counts its first-parent commits the other's tip does not reach: the
+    milestones on a working branch, the saves on a ledger, never the default's commits a
+    bring-in milestone brought in."""
     if local is None or remote is None:
         return GitRemoteLeg(status="untracked")
-    ok, out = _run_git_ok("rev-list", "--left-right", "--count", f"{remote}...{local}", cwd=cwd)
+    ok, out = _run_git_ok(
+        "rev-list", "--left-right", "--count", "--first-parent", f"{remote}...{local}", cwd=cwd
+    )
     parts = out.split()
     if not ok or len(parts) != 2:
         return GitRemoteLeg(status="unknown")

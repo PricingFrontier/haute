@@ -14,7 +14,7 @@
 | `src/haute/_git_history.py` | Immutable history projection and safe historical materialisation: milestones, ledger saves, commit context, forest topology, use of the core's object-addressed log cache, and bounded archive extraction. |
 | `src/haute/_git_remote.py` | Deliberate remote synchronization and transport: remote configuration/listing, clone/bundle flows, pair divergence, fetch, push/bootstrap, fast-forward, branch-away resolution, the remote's default (`remote_default`, the one resolution Push, starting from the latest default and bringing it in share), teammates' branches (`remote_branches`, `refresh_remotes`) and opening one (`open_remote_branch`, which hosted storage's restore of a cloned project calls). It uses the core command boundary and never owns clone-state files. |
 | `src/haute/_git_merge.py` | Bringing in a remote's default: `check_bring_in` (the authoritative fetch, the refusals, the merge worked out without changing the project) and `bring_in` (the choices applied, the merged tree built in a scratch index, the one-parent save and three-parent milestone made with `commit-tree`, the `bring-in` recorded operation). Merges with `merge-tree --write-tree`; never runs `git merge`, never touches the real index before the operation's file write. |
-| `src/haute/_pipeline_merge.py` | The node-by-node three-way merge of one pipeline: its files read at the merge base, yours and the default's, each version parsed with the strict parser in a scratch folder, nodes, connections, positions and module parts compared, conflicts named (`MergeConflict`), choices applied, and the merged pipeline rendered through codegen and loaded before it is accepted. Pure over its three inputs; no git subprocess, no ref or project file. |
+| `src/haute/_pipeline_merge.py` | The node-by-node three-way merge of the project's pipelines as one: each version read with the strict parser from a scratch folder (`read_version`), the files the save owns for them (`pipeline_set_paths`), nodes, connections, positions, submodel interfaces and module parts compared, conflicts named (`GitMergeConflict`), and, once chosen, the merged graphs (`PipelineSetMerge`), which the bring-in writes through the save. Pure over its three inputs; no git subprocess, no ref or project file. |
 | `src/haute/_git_archive.py` | Local branch-pair archive lifecycle: archive, delete/tombstone, undelete, un-archive and repair, each a recorded operation. |
 | `src/haute/_git_lock.py` | Reentrant per-repository mutation-lock registry shared by the engine and clone-state helpers. Uses a bounded marker-aware identity cache, a stable project-path key across `git init`, a common-Git-directory key for linked worktrees, and weak lock values so idle repositories are evicted. It never invokes Git. |
 | `src/haute/_git_state.py` | Per-clone, untracked JSON state under `<project_root>/.haute/`: working-branch association (`state.json`), UI preferences (`prefs.json`), last-pushed SHAs (`pushed.json`), delete tombstones (`trash.json`), and the record of a git operation in progress (`operation.json`, read by `read_operation`, worded by `operation_words`). Fail-soft parsing plus lock-scoped atomic replace; no git subprocess calls. |
@@ -331,7 +331,7 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `POST /api/git/fast-forward` | `GitFastForwardRequest {remote,settle=null}` | `GitFastForwardResponse {remote,working_branch,fast_forwarded,labels_added}`: the branches that moved and the version labels (`2.0`, without `version/`) now held too |
 | `POST /api/git/branch-away` | `GitBranchAwayRequest {remote,settle=null}` | `GitBranchAwayResponse {working_branch,set_aside_as}` |
 | `POST /api/git/bring-in/check` | `GitBringInCheckRequest {remote}` | `GitBringInCheck {remote,default_branch,working_branch,default_sha,working_sha,up_to_date,incoming:[GitIncomingCommit {sha,short_sha,subject,author,timestamp}...],incoming_more,conflicts:[GitMergeConflict...],pipelines_merged,unloadable}`; saves since the last milestone are 409 `pending_saves` |
-| `POST /api/git/bring-in` | `GitBringInRequest {remote,working_branch,default_sha,working_sha,choices:[GitConflictChoice {id,take}...],whole_pipelines=null,settle=null}`, *take* and *whole_pipelines* `"yours" \| "theirs"` | `GitBringInResponse {sha,short_sha,working_branch,default_branch,labels_added}`: the milestone; a merged pipeline that does not load is 400 `GitMergeUnloadableError`, saves since the last milestone 409 `pending_saves` |
+| `POST /api/git/bring-in` | `GitBringInRequest {remote,working_branch,default_branch,default_sha,working_sha,choices:[GitConflictChoice {id,take}...],whole_pipelines=null,settle=null}`, *take* and *whole_pipelines* `"yours" \| "theirs"` | `GitBringInResponse {sha,short_sha,working_branch,default_branch,labels_added}`: the milestone; a merged pipeline that does not load is 400 `GitMergeUnloadableError`, saves since the last milestone 409 `pending_saves` |
 
 ## Control flow
 
@@ -1162,10 +1162,11 @@ history, so `merge-base` is the commit brought in last.
    conflict type and the message. Records whose type does not begin `CONFLICT` (`Auto-merging`)
    are logged only. The merged tree holds conflicted text files with conflict markers; it is only
    ever a starting point for the result and is never written to disk.
-2. The pipeline set: every pipeline `discover_pipelines` finds in *ours*' tree or *theirs*' (each
-   materialised by `archive_commit` into a scratch folder), and the files their loads read: each
-   pipeline's `.py`, its `.haute.json`, each node's config file (`config_path_for_node`), and each
-   submodel's module and sidecar, once however many pipelines use it.
+2. The pipeline set: every pipeline `discover_pipelines` finds in the merge base's tree, *ours*'
+   or *theirs*' (each materialised by `archive_commit` into a scratch folder), and the files the
+   save owns for them: each pipeline's `.py` and `.haute.json`, and everything under its folder's
+   `modules/` and `config/` (node config files, global constants, submodel modules and sidecars),
+   once however many pipelines share them (`_pipeline_merge.pipeline_set_paths`).
 3. The pipelines are merged node by node (`_pipeline_merge.merge_pipelines`) when a `CONFLICT`
    record names a path in the pipeline set, an unmerged entry is in it, or the merged tree's
    pipelines do not all load with `parse_pipeline_to_graph`. That load, and every load the plan
@@ -1209,22 +1210,33 @@ this is the merge base or a version changed outside Haute. Each version is parse
   *ours* when both did. `unfinished_steps` travels with its node. The sidecar's other keys
   (`sources`, `active_source`, `managed_parent`) are compared per key, a key both sides changed
   differently making part of that module file's module conflict.
-- **Module parts** (`_ast_helpers._module_boundaries`) per module file: the docstring, the
-  analyst's imports, the preamble and each preserved block, each compared as text across the
-  three versions; the generated parts (`import polars as pl`, the submodel import, connect calls,
-  registrations, the constructor) are never compared, since they are rendered from the merged
-  graph. Parts both sides changed differently make one `kind="module"` conflict per module file.
+- **Module parts** per module file, the parsed graph's own values: `pipeline_name` (the
+  constructor's name), `pipeline_description` (the docstring), `preamble` (the analyst's imports
+  and module code), `preserved_blocks`, `global_constants`, `sources` and `active_source`, each
+  compared as one value across the three versions; the generated parts (`import polars as pl`,
+  the submodel import, connect calls, registrations) are not graph values and are never compared,
+  since the save renders them from the merged graph. Parts both sides changed differently make
+  one `kind="module"` conflict per module file, its sides the clashing parts as text.
 
 With every conflict chosen (`take` per conflict id), the merged graphs are each conflict's chosen
-side and the merged rest, rendered together with `graph_to_code_multi` over graphs whose every
-node is built from its version's saved forms (the code-authority path,
-[codegen](../codegen/low-level.md) "Which parts a request reads"), so each node's code and its
-settings file are its version's bytes; sidecars through `save_sidecar`'s printer, node config
-files through `node_config_json`; a submodel module once. The rendered files replace the pipeline
-set's files in a scratch folder with the merged tree's other files, and every pipeline is loaded
-with `parse_pipeline_to_graph`; a failure is `GitMergeUnloadableError(<pipeline path>, <the
-loader's message>)`. The whole choice (`whole_pipelines`) skips the merge and takes one side's
-pipeline set as it is, deleting the files of the set the other side has and it lacks.
+side and the merged rest. They are written by the save itself
+(`routes._save_pipeline.SavePipelineService.save_graph_transactionally`, with no *before*
+graph, so every node part is read from its saved form: the code-authority path,
+[codegen](../codegen/low-level.md) "Which parts a request reads"), each node's code and settings
+file its version's bytes, the sidecar, config files and submodel modules as a save writes them,
+into a scratch copy of the project (`archive_commit` of the merged tree with every pipeline file
+as *ours* has it, which the saves then write over; the scratch folder is in no repository, so a
+save there captures nothing). A pipeline the merge deletes has its `.py` and sidecar removed
+there. The pipeline files are read back from the scratch folder into the merged tree, and the
+result, materialised again, must load, every pipeline with `parse_pipeline_to_graph`; a failure,
+or a save that refuses, is `GitMergeUnloadableError(<pipeline path>, <the message>)`. The whole
+choice (`whole_pipelines`) skips the merge and takes one side's pipeline set as it is, deleting
+the files of the set the other side has and it lacks.
+
+Conflict ids are stable strings: `file:<paths>` (a file conflict's paths, sorted, joined by
+NUL), `module:<module file>`, `node:<module file>:<node id>`, `interface:<module file>` and
+`submodel:<module file>`, *module file* a pipeline's `.py` or a submodel's module, so a node of a
+submodel several pipelines share has one id.
 
 **Bring in (`bring_in(request, project_root, cwd)`).** The route enters `_rewriting_tree` with a
 `before_settle` check, run under the repository lock before *settle* records or puts back any

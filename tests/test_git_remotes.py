@@ -317,14 +317,14 @@ class TestRemotesAndPush:
         synced = next(x for x in list_remotes(repo, cwd=repo).remotes if x.name == "origin")
         assert synced.working is not None
         assert synced.working.ahead == 0 and synced.working.behind == 0
-        # A local milestone advances the working branch beyond the remote. It is a
-        # merge commit, so raw commit-count ahead is 2 (the folded ledger save +
-        # the merge commit itself) — ahead/behind are honest git commit counts.
+        # A local milestone advances the working branch beyond the remote. The working
+        # leg counts the branch's own first-parent commits, its milestones: one, never the
+        # folded ledger save (nor a default's commits a bring-in milestone brought in).
         _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
         commit_milestone("local milestone", repo, cwd=repo)
         r = next(x for x in list_remotes(repo, cwd=repo).remotes if x.name == "origin")
         assert r.working is not None
-        assert r.working.ahead == 2 and r.working.behind == 0
+        assert r.working.ahead == 1 and r.working.behind == 0
 
     def test_legs_untracked_before_any_push(self, repo: Path, tmp_path: Path) -> None:
         # F2 honesty: never pushed ⇒ both legs "untracked", NOT "synced" — the

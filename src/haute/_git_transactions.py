@@ -580,7 +580,6 @@ def _replay_onto(base: str, commits: list[str], cwd: Path | None = None) -> str:
     return tip
 
 
-@_serialized_mutation
 def _create_at_start(
     name: str,
     start: str,
@@ -618,6 +617,7 @@ def _create_at_start(
     )
 
 
+@_serialized_mutation
 def create_working_branch(
     name: str,
     project_root: Path,

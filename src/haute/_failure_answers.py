@@ -616,6 +616,16 @@ def _domain_answer(exc: BaseException) -> FailureAnswer | None:
         token = getattr(exc, "token", "")
         detail = _structured("unrecorded_files", message, files=files, token=token)
         return FailureAnswer(409, "unrecorded_files", message, "contract_error", detail)
+    if isinstance(exc, _loaded("haute._git_core", "GitPendingSavesError")):
+        # The editor offers the milestone first, then checks again: the code is in the detail.
+        message = str(exc)
+        detail = _structured("pending_saves", message)
+        return FailureAnswer(409, "pending_saves", message, "contract_error", detail)
+    if isinstance(exc, _loaded("haute._git_core", "GitMergeUnloadableError")):
+        # The editor shows the loader's message beside the pipeline, the choices kept.
+        message = str(getattr(exc, "problem", exc))
+        detail = _structured("git_merge_unloadable", message, path=getattr(exc, "path", ""))
+        return FailureAnswer(400, "git_merge_unloadable", message, "contract_error", detail)
     if isinstance(exc, _loaded("haute._git_core", "GitGuardrailError")):
         return _plain(403, "git_guardrail", str(exc))
     if isinstance(exc, _loaded("haute._git_core", "GitDomainError")):

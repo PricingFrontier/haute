@@ -21,6 +21,7 @@ GIT_MODULES = (
     "haute._git_history",
     "haute._git_remote",
     "haute._git_archive",
+    "haute._git_merge",
 )
 TRAINING_LEAF_MODULES = (
     "haute.routes._training_preparation",
@@ -51,6 +52,10 @@ GIT_SERIALIZED_MUTATORS = {
         "open_remote_branch",
         "push_working_pair",
         "spin_off_from_snapshot",
+    },
+    "haute._git_merge": {
+        "bring_in",
+        "check_bring_in",
     },
     "haute._git_archive": {
         "archive_working_pair",
@@ -176,6 +181,8 @@ def test_git_facade_is_declaration_only_and_public_imports_stay_stable() -> None
         "delete_working_pair",
         "ensure_remote",
         "fast_forward_pair",
+        "bring_in",
+        "check_bring_in",
         "open_remote_branch",
         "prepare_open_remote_branch",
         "prepare_remote_pair",

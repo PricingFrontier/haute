@@ -17,7 +17,7 @@ git's own refusal 400 with an incident under which its message is recorded.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
@@ -30,7 +30,9 @@ from haute._git import (
     GitMilestoneForkError,
     GitPushRejectedError,
     archive_working_pair,
+    bring_in,
     catch_up_from_snapshot,
+    check_bring_in,
     commit_context,
     commit_milestone,
     create_working_branch,
@@ -41,6 +43,7 @@ from haute._git import (
     milestone_saves,
     open_remote_branch,
     pending_ledger_saves,
+    prepare_bring_in,
     prepare_from_default,
     prepare_open_remote_branch,
     prepare_remote_pair,
@@ -49,10 +52,12 @@ from haute._git import (
     restore_version,
     restore_working_pair,
     retry_interrupted,
+    same_as_checked,
     set_identity,
     set_prefs,
     set_working_branch,
     settle_unrecorded,
+    snapshot_for_bring_in,
     spin_off_from_snapshot,
     undelete_working_pair,
     working_branch_status,
@@ -84,6 +89,10 @@ from haute.schemas import (
     GitBindStorageResponse,
     GitBranchAwayRequest,
     GitBranchAwayResponse,
+    GitBringInCheck,
+    GitBringInCheckRequest,
+    GitBringInRequest,
+    GitBringInResponse,
     GitCaptureRequest,
     GitCiSecrets,
     GitCiSecretsRequest,
@@ -219,7 +228,9 @@ def git_retry_interrupted(background: BackgroundTasks) -> GitWorkingBranchRespon
 
 @contextmanager
 def _rewriting_tree(
-    background: BackgroundTasks, settle: GitSettleUnrecorded | None = None
+    background: BackgroundTasks,
+    settle: GitSettleUnrecorded | None = None,
+    before_settle: Callable[[], None] | None = None,
 ) -> Iterator[None]:
     """Run a git action that may rewrite the files, with the watcher paused through
     it; once the response is sent, the server broadcasts what is on disk
@@ -230,7 +241,9 @@ def _rewriting_tree(
 
     *settle* is what the analyst chose for the files the action was refused over
     (409 ``unrecorded_files``): they are recorded or put back first, under the
-    repository lock the action then takes, so nothing lands between the two."""
+    repository lock the action then takes, so nothing lands between the two.
+    *before_settle* runs under that lock first: a check that refuses before any file is
+    settled (a bring-in's, that the project is still on the branch it checked)."""
     root = current_project().root
     if settle is not None:
         for path in settle.files:
@@ -247,6 +260,8 @@ def _rewriting_tree(
     settled = False
     try:
         with pause_watcher(), repository_mutation(root):
+            if before_settle is not None:
+                before_settle()
             if settle is not None:
                 settle_unrecorded(
                     settle.choice, list(dict.fromkeys(settle.files)), settle.token, root
@@ -834,6 +849,33 @@ def git_fast_forward(
     snapshot = prepare_remote_pair(body.remote, root)  # the fetch, before the lock
     with _rewriting_tree(background, body.settle):
         response = catch_up_from_snapshot(snapshot, root)
+    return response
+
+
+# ---------------------------------------------------------------------------
+# POST /api/git/bring-in/check and /api/git/bring-in — the latest default into the branch
+# ---------------------------------------------------------------------------
+
+
+@router.post("/bring-in/check", response_model=GitBringInCheck)
+def git_check_bring_in(body: GitBringInCheckRequest) -> GitBringInCheck:
+    """What bringing in the remote's latest default would do: the fetch, before the
+    repository lock, then the merge worked out without changing the project."""
+    root = current_project().root
+    snapshot = prepare_bring_in(body.remote, root)
+    return check_bring_in(snapshot, root)
+
+
+@router.post("/bring-in", response_model=GitBringInResponse)
+def git_bring_in(body: GitBringInRequest, background: BackgroundTasks) -> GitBringInResponse:
+    """Bring in the default's commit the Check showed, with a choice for every conflict:
+    one save and one milestone, then the merged files. The project must still be on the
+    branch and tip the Check showed, before any file is settled."""
+    root = current_project().root
+    snapshot = snapshot_for_bring_in(body.remote, body.default_branch, body.working_branch)
+    with _rewriting_tree(background, body.settle, lambda: same_as_checked(body, root)):
+        response = bring_in(body, snapshot, root)
+    _project_storage.enqueue_push()
     return response
 
 

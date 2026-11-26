@@ -1,0 +1,234 @@
+"""The node-by-node merge of a project's pipelines, through a real bring-in (specs/git-
+integration "Node by node", low-level "Node by node"): git's own conflicts in a pipeline
+become node choices, Haute's generated parts never conflict, and a merged pipeline is only
+recorded when it loads."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from haute._git import (
+    GitMergeUnloadableError,
+    bring_in,
+    check_bring_in,
+    commit_milestone,
+    commit_save,
+    prepare_bring_in,
+    push_working_pair,
+    set_working_branch,
+    snapshot_for_bring_in,
+)
+from haute.routes._helpers import parse_pipeline_to_graph
+from haute.schemas import GitBringInCheck, GitBringInRequest, GitConflictChoice
+from tests._git_helpers import git_run, init_repo
+from tests._project import use_project
+
+W = "mine-rates"
+HEADER = (
+    "import polars as pl\n\nimport haute\n\n"
+    'pipeline = haute.Pipeline("main", description="merge")\n'
+)
+
+
+def _node(name: str, body: str, inputs: tuple[str, ...] = ()) -> str:
+    params = ", ".join(f"{i}: pl.LazyFrame" for i in inputs)
+    return f"\n\n@pipeline.polars\ndef {name}({params}) -> pl.LazyFrame:\n    return {body}\n"
+
+
+def _pipeline(*nodes: str) -> str:
+    return HEADER + "".join(nodes)
+
+
+QUOTES = _node("quotes", 'pl.DataFrame({"x": [1]}).lazy()')
+PRICED = _node("priced", "quotes.with_columns(rate=pl.lit(1.0))", ("quotes",))
+
+
+def _commit_on_branch(repo: Path, files: dict[str, str | None], message: str = "m") -> None:
+    for name, text in files.items():
+        path = repo / name
+        if text is None:
+            path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+    assert commit_save(sorted(files), W, cwd=repo) is not None
+    commit_milestone(message, repo, cwd=repo)
+
+
+def _on_main(other: Path, files: dict[str, str | None], message: str) -> str:
+    git_run(other, "checkout", "-q", "main")
+    git_run(other, "pull", "-q", "--ff-only", "origin", "main")
+    for name, text in files.items():
+        path = other / name
+        if text is None:
+            path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8", newline="\n")
+    git_run(other, "add", "-A")
+    git_run(other, "commit", "-q", "-m", message)
+    git_run(other, "push", "-q", "origin", "main")
+    return git_run(other, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def team(tmp_path: Path) -> tuple[Path, Path]:
+    bare = tmp_path / "origin.git"
+    git_run(tmp_path, "init", "--bare", "-b", "main", str(bare))
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    init_repo(mine, user="Me")
+    (mine / "haute.toml").write_text("[project]\n", encoding="utf-8")
+    (mine / ".gitignore").write_text(".haute/\n", encoding="utf-8")
+    (mine / "main.py").write_text(_pipeline(QUOTES, PRICED), encoding="utf-8", newline="\n")
+    (mine / "utility").mkdir()
+    (mine / "utility" / "rates.py").write_text("BASE = 1.0\n", encoding="utf-8", newline="\n")
+    git_run(mine, "add", "-A")
+    git_run(mine, "commit", "-q", "-m", "pipeline")
+    git_run(mine, "remote", "add", "origin", str(bare))
+    git_run(mine, "push", "-q", "origin", "main")
+    use_project(mine)
+    set_working_branch(W, mine, create=True, cwd=mine)
+    other = tmp_path / "other"
+    git_run(tmp_path, "clone", "-q", str(bare), str(other))
+    git_run(other, "config", "user.name", "Teammate")
+    git_run(other, "config", "user.email", "teammate@example.com")
+    return mine, other
+
+
+def _check(mine: Path) -> GitBringInCheck:
+    return check_bring_in(prepare_bring_in("origin", mine, cwd=mine), mine, cwd=mine)
+
+
+def _bring_in(
+    mine: Path, check: GitBringInCheck, choices: dict[str, str], whole: str | None = None
+):  # type: ignore[no-untyped-def]
+    request = GitBringInRequest(
+        remote="origin",
+        working_branch=check.working_branch,
+        default_branch=check.default_branch,
+        default_sha=check.default_sha,
+        working_sha=check.working_sha,
+        choices=[GitConflictChoice(id=cid, take=take) for cid, take in choices.items()],  # type: ignore[arg-type]
+        whole_pipelines=whole,  # type: ignore[arg-type]
+    )
+    snapshot = snapshot_for_bring_in("origin", check.default_branch, check.working_branch, cwd=mine)
+    return bring_in(request, snapshot, mine, cwd=mine)
+
+
+def _codes(mine: Path) -> dict[str, str]:
+    graph = parse_pipeline_to_graph(mine / "main.py", project_root=mine)
+    return {node.id: str(node.data.config.get("code", "")) for node in graph.nodes}
+
+
+class TestNodeByNode:
+    def test_the_same_node_changed_on_both_sides_is_a_node_conflict(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        mine_priced = _node("priced", "quotes.with_columns(rate=pl.lit(1.1))", ("quotes",))
+        theirs_priced = _node("priced", "quotes.with_columns(rate=pl.lit(1.2))", ("quotes",))
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, mine_priced)})
+        push_working_pair("origin", mine, cwd=mine)
+        _on_main(other, {"main.py": _pipeline(QUOTES, theirs_priced)}, "pr")
+        check = _check(mine)
+        assert check.pipelines_merged
+        (conflict,) = check.conflicts
+        assert (conflict.kind, conflict.node, conflict.module_file) == ("node", "priced", "main.py")
+        assert "1.1" in (conflict.yours.code or "") and "1.2" in (conflict.theirs.code or "")
+
+        _bring_in(mine, check, {conflict.id: "theirs"})
+        assert "1.2" in _codes(mine)["priced"]
+        assert "<<<<<<<" not in (mine / "main.py").read_text()
+
+    def test_two_nodes_added_on_each_side_merge_with_no_conflict(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        mine_node = _node("discounted", "priced.with_columns(d=pl.lit(0.9))", ("priced",))
+        theirs_node = _node("loaded", "priced.with_columns(l=pl.lit(1.1))", ("priced",))
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, PRICED, mine_node)})
+        push_working_pair("origin", mine, cwd=mine)
+        _on_main(other, {"main.py": _pipeline(QUOTES, PRICED, theirs_node)}, "pr")
+        check = _check(mine)
+        assert check.pipelines_merged and check.conflicts == [] and check.unloadable is None
+        _bring_in(mine, check, {})
+        assert set(_codes(mine)) == {"quotes", "priced", "discounted", "loaded"}
+
+    def test_deleted_on_one_side_and_changed_on_the_other(self, team: tuple[Path, Path]) -> None:
+        mine, other = team
+        extra = _node("extra", "quotes.with_columns(e=pl.lit(1))", ("quotes",))
+        changed = _node("extra", "quotes.with_columns(e=pl.lit(2))", ("quotes",))
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, PRICED, extra)})
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")  # main holds extra too
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, PRICED, changed)}, "change extra")
+        push_working_pair("origin", mine, cwd=mine)
+        _on_main(other, {"main.py": _pipeline(QUOTES, PRICED)}, "pr deletes extra")
+        check = _check(mine)
+        (conflict,) = check.conflicts
+        assert (conflict.node, conflict.theirs.state, conflict.yours.state) == (
+            "extra",
+            "deleted",
+            "changed",
+        )
+        _bring_in(mine, check, {conflict.id: "theirs"})
+        assert "extra" not in _codes(mine)
+
+    def test_the_whole_choice_takes_one_side_exactly(self, team: tuple[Path, Path]) -> None:
+        mine, other = team
+        mine_priced = _node("priced", "quotes.with_columns(rate=pl.lit(1.1))", ("quotes",))
+        theirs_text = _pipeline(
+            QUOTES, _node("priced", "quotes.with_columns(rate=pl.lit(1.2))", ("quotes",))
+        )
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, mine_priced)})
+        push_working_pair("origin", mine, cwd=mine)
+        _on_main(other, {"main.py": theirs_text}, "pr")
+        check = _check(mine)
+        _bring_in(mine, check, {}, whole="theirs")
+        assert (mine / "main.py").read_text() == theirs_text
+
+    def test_a_merge_that_does_not_load_is_offered_the_whole_choice(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        # Each side adds a node; their names differ only in letter case, which a pipeline
+        # cannot hold. No part conflicts, and the merge cannot load.
+        mine_node = _node("rates", "priced.with_columns(r=pl.lit(1))", ("priced",))
+        theirs_node = _node("Rates", "priced.with_columns(r=pl.lit(2))", ("priced",))
+        _commit_on_branch(mine, {"main.py": _pipeline(QUOTES, PRICED, mine_node)})
+        push_working_pair("origin", mine, cwd=mine)
+        _on_main(other, {"main.py": _pipeline(QUOTES, PRICED, theirs_node)}, "pr")
+        check = _check(mine)
+        assert check.conflicts == [] and check.pipelines_merged
+        assert check.unloadable is not None and check.unloadable.path == "main.py"
+        with pytest.raises(GitMergeUnloadableError):
+            _bring_in(mine, check, {})
+        _bring_in(mine, check, {}, whole="yours")
+        assert set(_codes(mine)) == {"quotes", "priced", "rates"}
+
+    def test_a_utility_conflict_beside_node_changes_keeps_both_node_changes(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        mine_quotes = _node("quotes", 'pl.DataFrame({"x": [2]}).lazy()')
+        theirs_priced = _node("priced", "quotes.with_columns(rate=pl.lit(1.5))", ("quotes",))
+        _commit_on_branch(
+            mine, {"main.py": _pipeline(mine_quotes, PRICED), "utility/rates.py": "BASE = 1.1\n"}
+        )
+        push_working_pair("origin", mine, cwd=mine)
+        _on_main(
+            other,
+            {"main.py": _pipeline(QUOTES, theirs_priced), "utility/rates.py": "BASE = 1.2\n"},
+            "pr",
+        )
+        check = _check(mine)
+        assert check.unloadable is None
+        (conflict,) = [c for c in check.conflicts if c.kind == "file"]
+        assert conflict.label == "utility/rates.py"
+        _bring_in(mine, check, {c.id: "yours" for c in check.conflicts})
+        codes = _codes(mine)
+        assert "[2]" in codes["quotes"] and "1.5" in codes["priced"]
+        assert (mine / "utility" / "rates.py").read_text() == "BASE = 1.1\n"
