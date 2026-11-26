@@ -763,6 +763,7 @@ def archive_commit(sha: str, dest: Path, cwd: Path | None = None, *, raw: bool =
     payloads: list[bytes] = []
     for batch in _path_batches(_historical_artifact_paths(sha, cwd=cwd)):
         proc = _run_git_process(
+            *(_RAW_BYTES if raw else ()),
             "archive",
             "--format=tar",
             sha,
@@ -770,7 +771,7 @@ def archive_commit(sha: str, dest: Path, cwd: Path | None = None, *, raw: bool =
             *batch,
             binary=True,
             cwd=cwd,
-            env=_git_env(_RAW_BYTES if raw else None),
+            env=_git_env(),
         )
         if proc.returncode != 0:
             stderr = proc.stderr.decode(errors="replace").strip()
@@ -780,12 +781,10 @@ def archive_commit(sha: str, dest: Path, cwd: Path | None = None, *, raw: bool =
     _extract_history_tars(payloads, dest)
 
 
-#: Git configuration, as environment, that turns off the line-ending conversion.
-_RAW_BYTES = {
-    "GIT_CONFIG_COUNT": "1",
-    "GIT_CONFIG_KEY_0": "core.autocrlf",
-    "GIT_CONFIG_VALUE_0": "false",
-}
+#: The command's own setting that turns off the line-ending conversion: on the command
+#: line, so configuration the environment supplies (``GIT_CONFIG_*``, a ``safe.directory``
+#: trusting the repository) still applies.
+_RAW_BYTES = ("-c", "core.autocrlf=false")
 
 
 def _path_batches(paths: list[str]) -> Iterator[list[str]]:

@@ -1254,7 +1254,7 @@ file its version's bytes, the sidecar, config files and submodel modules as a sa
 each pipeline into a scratch copy of the project of its own (`archive_commit` of the merged
 tree with every pipeline file as *ours* has it, which the save then writes over; an empty
 repository with no working branch, so a save there captures nothing; the copy holds the
-tree's own bytes, `archive_commit(raw=True)`, with no `core.autocrlf` conversion), so a module
+tree's own bytes, `archive_commit(raw=True)`, `git -c core.autocrlf=false archive`, the setting the command's own so configuration the environment supplies still applies), so a module
 several pipelines share, written by each, is never one save's clobber of another's. What each
 save outputs is combined: every file it wrote, as `SavePipelineService.outputs` names them,
 with its bytes whether or not the copy held them already (a pipeline's choice that keeps ours'

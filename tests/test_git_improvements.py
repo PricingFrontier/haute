@@ -37,6 +37,7 @@ from haute._git_state import (
     write_working_branch,
 )
 from haute.routes._helpers import commit_pipeline_graph
+from tests._git_helpers import git_run, init_repo
 from tests._project import use_project
 
 WORKING = "pricing-dev"
@@ -664,3 +665,54 @@ class TestHistoricalPipelineReads:
         assert result.nodes == []
         assert result.source_file == "rating.py"
         assert attempts == 3
+
+
+class TestRawArchive:
+    """A merge's scratch copy holds the tree's own bytes (specs/git-integration low-level
+    "Node by node"), and the setting that keeps them is the command's own, so configuration
+    the environment supplies still applies."""
+
+    @staticmethod
+    def _repo(tmp_path: Path) -> tuple[Path, str]:
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        git_run(repo, "config", "core.autocrlf", "true")
+        (repo / "main.py").write_bytes(b"import haute\n\npipeline = 1\n")
+        git_run(repo, "add", "main.py")
+        git_run(repo, "commit", "-q", "-m", "pipeline")
+        return repo, git_run(repo, "rev-parse", "HEAD")
+
+    def test_raw_extraction_keeps_the_trees_line_endings(self, tmp_path: Path) -> None:
+        repo, sha = self._repo(tmp_path)
+        converted, raw = tmp_path / "converted", tmp_path / "raw"
+        git_history.archive_commit(sha, converted, cwd=repo)
+        git_history.archive_commit(sha, raw, cwd=repo, raw=True)
+        assert (converted / "main.py").read_bytes() == b"import haute\r\n\r\npipeline = 1\r\n"
+        assert (raw / "main.py").read_bytes() == b"import haute\n\npipeline = 1\n"
+
+    def test_raw_extraction_keeps_configuration_the_environment_supplies(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        repo, sha = self._repo(tmp_path)
+        # A repository trusted through the environment, as a hosted checkout is.
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "safe.directory")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "*")
+        seen: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+        run = git_history._run_git_process
+
+        def recording(*args, **kwargs):  # type: ignore[no-untyped-def]
+            seen.append((args, kwargs.get("env")))
+            return run(*args, **kwargs)
+
+        monkeypatch.setattr(git_history, "_run_git_process", recording)
+        git_history.archive_commit(sha, tmp_path / "raw", cwd=repo, raw=True)
+        (args, env), *_ = [call for call in seen if "archive" in call[0]]
+        assert args[:3] == ("-c", "core.autocrlf=false", "archive")
+        assert env is not None
+        assert (env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]) == (
+            "1",
+            "safe.directory",
+            "*",
+        )
