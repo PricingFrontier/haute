@@ -549,3 +549,123 @@ class TestIdentityAndBindings:
         (definition,) = (graph.submodels or {}).values()
         assert definition.graph.preamble == "RATE = 2.0"
         assert definition.file == "modules/renamed.py"
+
+
+def _module(definition: str, first: str, second: str, rate: str) -> str:
+    """A submodel module whose definition id and node names are its own."""
+    return (
+        FACTORS.format(rate=rate, scale="3")
+        .replace("RATE", f"RATE_{definition.upper()}")
+        .replace('"factors"', f'"{definition}"')
+        .replace("definition_factors", f"definition_{definition}")
+        .replace("scaled", first)
+        .replace("def factor(", f"def {second}(")
+        .replace('"factor"', f'"{second}"')
+        .replace(f'connect("{first}", "factor")', f'connect("{first}", "{second}")')
+    )
+
+
+def _two_submodels(first_module: str, second_module: str, report: str) -> str:
+    return (
+        "import polars as pl\n\nimport haute\n\n"
+        f"from modules import {first_module}, {second_module}\n\n"
+        'pipeline = haute.Pipeline("main", description="merge")\n'
+        + QUOTES
+        + _node("report", report, ("factored",))
+        + f'\n\npipeline.submodel({first_module}.submodel, "alpha")\n'
+        f'pipeline.submodel({second_module}.submodel, "beta")\n'
+        'pipeline.connect("quotes", "alpha", target_port="rows")\n'
+        'pipeline.connect("alpha", "beta", source_port="factored", target_port="rows")\n'
+        'pipeline.connect("beta", "report", source_port="factored")\n'
+    )
+
+
+class TestRenames:
+    def test_a_shared_module_renamed_on_one_side_saves_for_every_pipeline(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        uses = TestIdentityAndBindings._uses
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": uses("factors", "factored"),
+                "second.py": uses("factors", "factored").replace('"main"', '"second"'),
+                "modules/__init__.py": "",
+                "modules/factors.py": FACTORS.format(rate="1.0", scale="3"),
+            },
+            "shared submodel",
+        )
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": uses("factors", "factored.select('x')"),
+                "modules/factors.py": FACTORS.format(rate="2.0", scale="3"),
+            },
+        )
+        _on_main(
+            other,
+            {
+                "main.py": uses("renamed", "factored.select('y')"),
+                "second.py": uses("renamed", "factored").replace('"main"', '"second"'),
+                "modules/factors.py": None,
+                "modules/renamed.py": FACTORS.format(rate="1.0", scale="3"),
+            },
+            "pr renames the shared module",
+        )
+        check = _check(mine)
+        _bring_in(mine, check, {c.id: "yours" for c in check.conflicts})
+        assert not (mine / "modules" / "factors.py").exists()
+        assert "RATE = 2.0" in (mine / "modules" / "renamed.py").read_text()
+        for pipeline in ("main.py", "second.py"):
+            graph = parse_pipeline_to_graph(mine / pipeline, project_root=mine)
+            (definition,) = (graph.submodels or {}).values()
+            assert (definition.file, definition.graph.preamble) == (
+                "modules/renamed.py",
+                "RATE = 2.0",
+            )
+
+    def test_a_rename_onto_another_modules_old_path_keeps_both(
+        self, team: tuple[Path, Path]
+    ) -> None:
+        mine, other = team
+        alpha = _module("alpha_def", "alpha_in", "alpha_out", "1.0")
+        beta = _module("beta_def", "beta_in", "beta_out", "5.0")
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": _two_submodels("first", "second", "factored"),
+                "modules/__init__.py": "",
+                "modules/first.py": alpha,
+                "modules/second.py": beta,
+            },
+            "two submodels",
+        )
+        push_working_pair("origin", mine, cwd=mine)
+        git_run(mine, "push", "-q", "origin", f"{W}:main")
+        # Mine renames alpha first -> renamed and beta second -> first; main changes alpha's
+        # rate and `report`, so the pipelines are merged node by node.
+        _commit_on_branch(
+            mine,
+            {
+                "main.py": _two_submodels("renamed", "first", "factored.select('x')"),
+                "modules/renamed.py": alpha,
+                "modules/first.py": beta,
+                "modules/second.py": None,
+            },
+        )
+        _on_main(
+            other,
+            {
+                "main.py": _two_submodels("first", "second", "factored.select('y')"),
+                "modules/first.py": _module("alpha_def", "alpha_in", "alpha_out", "2.0"),
+            },
+            "pr",
+        )
+        check = _check(mine)
+        _bring_in(mine, check, {c.id: "yours" for c in check.conflicts})
+        assert "RATE_ALPHA_DEF = 2.0" in (mine / "modules" / "renamed.py").read_text()
+        assert "definition_beta_def" in (mine / "modules" / "first.py").read_text()
+        assert not (mine / "modules" / "second.py").exists()

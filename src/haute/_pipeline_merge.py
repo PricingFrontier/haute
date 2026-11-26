@@ -295,11 +295,15 @@ class PipelineSetMerge:
     def dropped_modules(self) -> list[str]:
         """The submodel module files the merge leaves behind, once *graphs* has applied the
         choices: a module the merge deletes, and the old file of one it renames."""
-        dropped: set[str] = set()
+        every: set[str] = set()
+        surviving: set[str] = set()
         for merged in self._definitions.values():
+            every |= merged.files
             kept = merged.make()
-            dropped |= merged.files - ({merged.file_of(kept)} if kept is not None else set())
-        return sorted(dropped)
+            if kept is not None:
+                surviving.add(merged.file_of(kept))
+        # A file another definition now lives in stays: one rename can take another's old path.
+        return sorted(every - surviving)
 
 
 @dataclass

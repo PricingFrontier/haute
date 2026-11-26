@@ -1251,10 +1251,18 @@ side and the merged rest. They are written by the save itself
 graph, so every node part is read from its saved form: the code-authority path,
 [codegen](../codegen/low-level.md) "Which parts a request reads"), each node's code and settings
 file its version's bytes, the sidecar, config files and submodel modules as a save writes them,
-into a scratch copy of the project (`archive_commit` of the merged tree with every pipeline file
-as *ours* has it, which the saves then write over; the scratch folder is in no repository, so a
-save there captures nothing). A pipeline the merge deletes has its `.py` and sidecar removed
-there. The pipeline files are read back from the scratch folder into the merged tree, and the
+each pipeline into a scratch copy of the project of its own (`archive_commit` of the merged
+tree with every pipeline file as *ours* has it, which the save then writes over; an empty
+repository with no working branch, so a save there captures nothing), so a module several
+pipelines share, written by each, is never one save's clobber of another's. What each save
+changed (every file written or removed, against its starting copy) is combined: a write wins
+over a removal (another pipeline still has the file), two writes of one file must be the same
+bytes, except a shared module's sidecar whose writes differ only in `managed_parent`, where the
+first pipeline in path order stays its parent; any other difference refuses. A pipeline the
+merge deletes has its `.py` and sidecar removed. The module files the merge leaves behind
+(`PipelineSetMerge.dropped_modules`: every definition's files at any version less the files
+the merged definitions live in, so a rename onto another definition's old path keeps it) are
+removed. The pipeline files are read back from the scratch folder into the merged tree, and the
 result, materialised again, must load, every pipeline with `parse_pipeline_to_graph` (each scratch
 folder is made an empty git repository, `git init`, since the parser finds a submodel's project
 by its repository); a failure,

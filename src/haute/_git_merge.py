@@ -12,6 +12,8 @@ them, by the save, in a scratch copy of the project.
 from __future__ import annotations
 
 import functools
+import json
+import posixpath
 import re
 import shutil
 import tempfile
@@ -531,24 +533,31 @@ def _merged_tree(
     return tree
 
 
-def _rendered(
-    tree: str, plan: _Plan, graphs: Mapping[str, PipelineGraph | None], cwd: Path | None
-) -> str:
-    """*tree* with the pipelines written by the save: each merged graph saved over ours'
-    pipeline files in a scratch copy of the project, then the pipeline files read back."""
+def _files_of(folder: Path) -> dict[str, bytes]:
+    """Every file of a scratch project but git's and Haute's own state, by its path."""
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        for path in folder.rglob("*")
+        if path.is_file() and path.relative_to(folder).parts[0] not in (".git", ".haute")
+    }
+
+
+def _saved_alone(
+    start: str, path: str, graph: PipelineGraph | None, cwd: Path | None
+) -> dict[str, bytes | None]:
+    """What saving *graph* as pipeline *path* changes, in a scratch copy of its own: each
+    path it wrote (its content) or removed (None). Each pipeline saves alone, so a module
+    several pipelines share, written by each, is never one save's clobber of another's."""
     from haute.routes._helpers import load_pipeline_editor_document
     from haute.routes._save_pipeline import SavePipelineService
 
-    start = _with_ours(
-        tree, [], plan.ours_entries, plan.set_paths, cwd, pipeline_set_from_ours=True
-    )
     with _materialised(start, cwd) as folder:
-        for path, graph in graphs.items():
-            py = folder / path
-            if graph is None:
-                py.unlink(missing_ok=True)
-                py.with_suffix(".haute.json").unlink(missing_ok=True)
-                continue
+        before = _files_of(folder)
+        py = folder / path
+        if graph is None:
+            py.unlink(missing_ok=True)
+            py.with_suffix(".haute.json").unlink(missing_ok=True)
+        else:
             revision = None
             if py.is_file():
                 revision = load_pipeline_editor_document(py, project_root=folder).source_revision
@@ -566,21 +575,65 @@ def _rendered(
                 raise
             except Exception as exc:  # the save's own refusal names the node
                 raise GitMergeUnloadableError(path, str(exc)) from exc
-        for module in plan.pipelines.dropped_modules() if plan.pipelines else []:
-            (folder / module).unlink(missing_ok=True)
-            (folder / module).with_suffix(".haute.json").unlink(missing_ok=True)
-        now = pipeline_set_paths(folder, {p: g for p, g in graphs.items() if g is not None})
-        entries: dict[str, tuple[str, str] | None] = {}
-        for path in plan.set_paths | now:
-            on_disk = folder / path
-            if on_disk.is_file():
-                oid = _run_git(
-                    "hash-object", "-w", "--no-filters", "--", str(on_disk), cwd=cwd
-                ).strip()
-                mode = plan.ours_entries.get(path, ("100644", ""))[0]
-                entries[path] = (mode, oid)
-            else:
-                entries[path] = None
+        after = _files_of(folder)
+    changes: dict[str, bytes | None] = {
+        name: content for name, content in after.items() if before.get(name) != content
+    }
+    changes.update({name: None for name in before.keys() - after.keys()})
+    return changes
+
+
+def _differ_only_in_parent(name: str, one: bytes | None, other: bytes) -> bool:
+    """Whether two writes of a module's sidecar differ only in the pipeline each names as
+    its parent (``managed_parent``), as two pipelines sharing the module each write it."""
+    if one is None or not name.endswith(".haute.json"):
+        return False
+    try:
+        first, second = json.loads(one), json.loads(other)
+    except ValueError:
+        return False
+    if not isinstance(first, dict) or not isinstance(second, dict):
+        return False
+    first.pop("managed_parent", None)
+    second.pop("managed_parent", None)
+    return bool(first == second)
+
+
+def _rendered(
+    tree: str, plan: _Plan, graphs: Mapping[str, PipelineGraph | None], cwd: Path | None
+) -> str:
+    """*tree* with the pipelines written by the save: each merged graph saved over ours'
+    pipeline files in a scratch copy of the project of its own, the changes combined, and
+    the module files the merge leaves behind removed."""
+    start = _with_ours(
+        tree, [], plan.ours_entries, plan.set_paths, cwd, pipeline_set_from_ours=True
+    )
+    changes: dict[str, bytes | None] = {}
+    for path, graph in graphs.items():
+        for name, content in _saved_alone(start, path, graph, cwd).items():
+            if name not in changes or changes[name] is None:
+                # A write wins over a removal: another pipeline still has the file.
+                changes[name] = content if content is not None else changes.get(name)
+            elif content is not None and content != changes[name]:
+                if not _differ_only_in_parent(name, changes[name], content):
+                    raise GitMergeUnloadableError(
+                        name, "Two pipelines' merged versions write this file differently."
+                    )
+                # A shared module's sidecar names the pipeline that saved it; the first
+                # pipeline, in path order, stays its parent.
+    for module in plan.pipelines.dropped_modules() if plan.pipelines else []:
+        changes[module] = None
+        changes[posixpath.splitext(module)[0] + ".haute.json"] = None
+    entries: dict[str, tuple[str, str] | None] = {}
+    with tempfile.TemporaryDirectory(prefix="haute-merge-blob-") as scratch:
+        blob = Path(scratch) / "blob"
+        for name, content in sorted(changes.items()):
+            if content is None:
+                entries[name] = None
+                continue
+            blob.write_bytes(content)
+            oid = _run_git("hash-object", "-w", "--no-filters", "--", str(blob), cwd=cwd).strip()
+            entries[name] = (plan.ours_entries.get(name, ("100644", ""))[0], oid)
     return _tree_with(start, entries, cwd)
 
 
