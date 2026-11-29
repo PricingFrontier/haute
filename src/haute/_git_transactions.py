@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from haute._file_ops import is_staging_name
 from haute._git_core import (
@@ -67,6 +67,9 @@ from haute.schemas import (
     GitRestoreVersionResponse,
 )
 
+if TYPE_CHECKING:
+    from haute._git_remote import DefaultStart
+
 logger = get_logger(component="git")
 
 __all__ = [
@@ -74,6 +77,7 @@ __all__ = [
     "check_invariants",
     "merge_to_working",
     "create_working_branch",
+    "start_from_default",
     "commit_milestone",
     "restore_version",
     "retry_interrupted",
@@ -580,6 +584,65 @@ def _replay_onto(base: str, commits: list[str], cwd: Path | None = None) -> str:
     return tip
 
 
+def _create_at_start(
+    name: str,
+    start: DefaultStart,
+    project_root: Path,
+    current: str | None,
+    switch: bool,
+    cwd: Path | None,
+) -> GitCreateWorkingBranchResponse:
+    """A new pair at *start*'s commit, a remote default's, which no working branch owns: no
+    fork point is recorded and nothing is crystallised. The version labels the remote has
+    on that line come with it, and a default with no history in common with the project
+    starts nothing."""
+    from haute._git_remote import labels_to_adopt
+
+    here = _rev_parse("HEAD", cwd=cwd)
+    if here is not None and _merge_base(start.tip, here, cwd=cwd) is None:
+        raise GitDomainError("The remote default and local working history are unrelated.")
+    labels = labels_to_adopt(start.remote, start.tip, cwd)
+    if current is None:
+        res = set_working_branch(
+            name, project_root, create=True, cwd=cwd, start=start.tip, labels=labels
+        )
+        return GitCreateWorkingBranchResponse(
+            working_branch=name, moved=False, switched=True, last_save_sha=res.last_save_sha
+        )
+    if _rev_parse(name, cwd=cwd) is not None:
+        raise GitDomainError(f"Branch '{name}' already exists.")
+    if _rev_parse(ledger_name(name), cwd=cwd) is not None:
+        raise GitDomainError(f"A branch named '{ledger_name(name)}' already exists.")
+    if switch:
+        _assert_no_git_op_in_progress(cwd)
+        _assert_way_clear(f"opening '{name}'", start.tip, cwd, leaving=True)
+    creation = Operation("create-branch", project_root, cwd)
+    creation.refs(
+        {
+            f"refs/heads/{name}": start.tip,
+            f"refs/heads/{ledger_name(name)}": start.tip,
+            **labels,
+        }
+    )
+    if switch:
+        creation.checkout(ledger_name(name))
+        creation.working_branch(name)
+    creation.run()
+    logger.info(
+        "working_branch_created_at_default",
+        name=name,
+        remote=start.remote,
+        at=start.tip[:8],
+        switched=switch,
+    )
+    return GitCreateWorkingBranchResponse(
+        working_branch=name,
+        moved=False,
+        switched=switch,
+        last_save_sha=_ledger_or_branch_sha(name, cwd=cwd),
+    )
+
+
 @_serialized_mutation
 def create_working_branch(
     name: str,
@@ -588,8 +651,11 @@ def create_working_branch(
     move: bool = False,
     cwd: Path | None = None,
     switch: bool = False,
+    start: DefaultStart | None = None,
 ) -> GitCreateWorkingBranchResponse:
-    """Create a new working branch as a fork of the current one (P5d/S38).
+    """Create a new working branch as a fork of the current one (P5d/S38), or, with
+    *start*, at that commit: a remote default's latest commit, which the route fetched
+    before the repository lock (``prepare_from_default``).
 
     Fork point: ``at=None`` → the current branch's latest milestone; ``at=<sha>``
     → that milestone, or a pending save or a save folded into a milestone (either
@@ -610,8 +676,14 @@ def create_working_branch(
     _assert_eligible_working(name)
     if move and switch:
         raise GitDomainError("Create & Move already opens the new branch; choose one or the other.")
+    if start is not None and (at is not None or move):
+        raise GitDomainError(
+            "A branch from the latest default starts there, not at a version of this branch."
+        )
 
     current = read_working_branch(project_root)
+    if start is not None:
+        return _create_at_start(name, start, project_root, current, switch, cwd)
     if current is None:
         # No working branch yet — an adopt-create off real HEAD; no fork model.
         if at is not None or move or switch:
@@ -1093,3 +1165,43 @@ def settle_unrecorded(
         _run_git("rm", "--cached", "-q", "--ignore-unmatch", "--", _literal(path), cwd=cwd)
         (root / path).unlink(missing_ok=True)
     logger.info("unrecorded_files_put_back", files=len(files))
+
+
+def start_from_default(
+    name: str,
+    remote: str,
+    project_root: Path,
+    cwd: Path | None = None,
+    *,
+    prepared: DefaultStart | None = None,
+) -> GitCreateWorkingBranchResponse:
+    """Start the working branch *name* where *remote*'s default branch is now, and open it.
+
+    The way to the next change once a pull request has merged: the new branch holds what the
+    remote's default holds, however the pull request was completed (a squash and a rebase
+    leave the branch it came from behind, and a merge commit leaves out a colleague's), so a
+    pull request from it merges cleanly. A fork of the current branch cannot reach that
+    commit, which is on no local branch's history.
+
+    *prepared* is the prepare half (:func:`prepare_from_default`) the route ran before the
+    repository lock; without it the remote is read here, so this is never called under that
+    lock without it. The name is checked before the remote is read. The new pair and the
+    labels on its line are then one recorded operation with the checkout
+    (:func:`create_working_branch` with *start*); the branch left and
+    the local default are not touched, a default with no history in common with the project
+    starts nothing, and files changed outside Haute are named before any is replaced."""
+    from haute._git_remote import prepare_from_default
+
+    _assert_git_repo(cwd)
+    _assert_new_branch_name(name, cwd=cwd)
+    _validate_ref_name(name)
+    _assert_eligible_working(name)
+    for taken in (name, ledger_name(name)):
+        if _rev_parse(f"refs/heads/{taken}", cwd=cwd) is not None:
+            raise GitDomainError(f"Branch '{taken}' already exists.")
+    _assert_no_git_op_in_progress(cwd)
+    if prepared is None:
+        prepared = prepare_from_default(remote, project_root, cwd)
+    elif prepared.remote != remote:
+        raise GitError("the prepared start is for another remote")
+    return create_working_branch(name, project_root, cwd=cwd, switch=True, start=prepared)

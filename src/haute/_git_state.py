@@ -239,7 +239,8 @@ _OPERATION_WORDS = {
     "repair": "Repairing a branch",
     "milestone": "Committing a milestone",
     "milestone-hooks": "Running the project's commit hooks",
-    "adopt-clone": "Opening the stored project",
+    "open-remote-branch": "Opening a teammate's branch",
+    "bring-in": "Bringing in the latest default",
 }
 
 #: The operations a record can name.

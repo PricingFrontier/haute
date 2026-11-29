@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from haute._failure_answers import record_incident
@@ -19,12 +20,9 @@ from haute._git_core import (
     GitError,
     GitPushRejectedError,
     GitRemoteUnavailableError,
-    _assert_eligible_working,
     _assert_git_repo,
-    _assert_new_branch_name,
     _assert_no_git_op_in_progress,
     _assert_way_clear,
-    _fetch_exec_lock,
     _fetch_refs,
     _free_pair_name,
     _get_current_branch,
@@ -32,8 +30,10 @@ from haute._git_core import (
     _GitProcessTimeoutError,
     _is_ancestor,
     _is_valid_full_ref_name,
+    _leg_between,
     _leg_state,
     _merge_base,
+    _read_tracking,
     _remote_env,
     _remote_names,
     _rev_parse,
@@ -43,10 +43,15 @@ from haute._git_core import (
     _serialized_mutation,
     _validate_managed_working_branch,
     _validate_ref_name,
+    branch_category,
+    fetch_lock,
     label_refspec,
     ledger_name,
+    publishing,
+    tracking_snapshot,
 )
 from haute._git_operation import Operation
+from haute._git_setup import _install_project_hook
 from haute._logging import get_logger
 
 # The command core is the sole process boundary.  Its helpers are imported
@@ -55,13 +60,16 @@ from haute._logging import get_logger
 from haute._project_context import current_project
 from haute.schemas import (
     GitBranchAwayResponse,
-    GitCreateWorkingBranchResponse,
     GitFastForwardResponse,
     GitPushRejection,
     GitPushResponse,
     GitRemote,
+    GitRemoteBranch,
     GitRemoteLeg,
+    GitRemoteRefreshResponse,
     GitRemotesResponse,
+    GitSetWorkingBranchResponse,
+    GitUnreachableRemote,
 )
 
 logger = get_logger(component="git")
@@ -70,7 +78,6 @@ __all__ = [
     "ensure_remote",
     "remote_url",
     "remote_push_urls",
-    "adopt_cloned_lineage",
     "remote_is_empty",
     "remote_holds_other_history",
     "clone_project",
@@ -81,10 +88,20 @@ __all__ = [
     "commit_exists",
     "list_remotes",
     "push_working_pair",
-    "start_from_default",
+    "RemoteSnapshot",
+    "prepare_remote_pair",
+    "DefaultStart",
     "fast_forward_pair",
+    "catch_up_from_snapshot",
     "fast_forward_pair_from_tracking",
     "branch_away",
+    "spin_off_from_snapshot",
+    "remote_branches",
+    "refresh_remotes",
+    "remote_default",
+    "prepare_from_default",
+    "prepare_open_remote_branch",
+    "open_remote_branch",
 ]
 
 
@@ -121,42 +138,6 @@ def remote_push_urls(name: str, cwd: Path | None = None) -> list[str]:
     _validate_ref_name(name)
     ok, urls = _run_git_ok("remote", "get-url", "--push", "--all", name, cwd=cwd)
     return [url.strip() for url in urls.splitlines() if url.strip()] if ok else []
-
-
-def adopt_cloned_lineage(working: str, remote: str = "origin", cwd: Path | None = None) -> None:
-    """Materialise a cloned project's managed lineage as local branches.
-
-    ``git clone`` checks out only the remote's default branch, so a restored
-    hosted project would hold the working branch and its ledger solely as
-    remote-tracking refs — which ``_rev_parse`` does not resolve. The session
-    would then report an invalid repository, show the default branch's file
-    contents rather than the user's latest saves, and fail every publish with
-    "working branch does not exist".
-
-    Creates local ``working`` and (when the remote has one) its ledger, then
-    checks out the ledger — the same shape :func:`set_working_branch` leaves
-    behind, so a restored session is indistinguishable from an adopted one.
-    """
-    _validate_ref_name(working)
-    _validate_ref_name(remote)
-    tracking = f"refs/remotes/{remote}/{working}"
-    if _rev_parse(tracking, cwd=cwd) is None:
-        raise GitDomainError(
-            f"The stored project does not contain branch '{working}'. "
-            "Its storage binding names a branch the remote no longer has."
-        )
-    ledger = ledger_name(working)
-    ledger_tip = _rev_parse(f"refs/remotes/{remote}/{ledger}", cwd=cwd)
-    adoption = Operation("adopt-clone", cwd or current_project().root, cwd)
-    updates: dict[str, str | None] = {f"refs/heads/{working}": _rev_parse(tracking, cwd=cwd)}
-    if ledger_tip is not None:
-        updates[f"refs/heads/{ledger}"] = ledger_tip
-    adoption.refs(updates)
-    # Check out the ledger: saves commit there, and a ledger re-spawned from the
-    # working tip would diverge from the published one.
-    adoption.checkout(ledger if ledger_tip is not None else working)
-    adoption.run()
-    logger.info("cloned_lineage_adopted", working=working)
 
 
 def remote_is_empty(remote: str, cwd: Path | None = None) -> bool:
@@ -290,16 +271,17 @@ def fetch_bundle_refs(bundle: Path, namespace: str, cwd: Path | None = None) -> 
     if not bundle.exists():
         raise GitDomainError("The stored project bundle to compare against is missing.")
     try:
-        result = _run_git_process(
-            "fetch",
-            *SAFE_FETCH,
-            str(bundle),
-            f"+refs/heads/*:refs/remotes/{namespace}/*",
-            label_refspec(namespace),
-            cwd=cwd or current_project().root,
-            env=_remote_env(cwd),
-            timeout=_CLONE_TIMEOUT_SECONDS,
-        )
+        with fetch_lock():
+            result = _run_git_process(
+                "fetch",
+                *SAFE_FETCH,
+                str(bundle),
+                f"+refs/heads/*:refs/remotes/{namespace}/*",
+                label_refspec(namespace),
+                cwd=cwd or current_project().root,
+                env=_remote_env(cwd),
+                timeout=_CLONE_TIMEOUT_SECONDS,
+            )
     except _GitProcessTimeoutError as exc:
         logger.warning("git_bundle_fetch_timeout", seconds=_CLONE_TIMEOUT_SECONDS)
         raise GitError(
@@ -405,9 +387,67 @@ def list_remotes(project_root: Path, cwd: Path | None = None) -> GitRemotesRespo
                 url=_redact_remote_url(url) if ok_url and url.strip() else None,
                 working=working_leg,
                 ledger=ledger_leg,
+                default_branch=_known_default(name, cwd),
             )
         )
     return GitRemotesResponse(remotes=remotes, working_branch=working)
+
+
+def _known_default(remote: str, cwd: Path | None) -> str | None:
+    """The remote's default as the project last knew it, for the editor's words only:
+    ``refs/remotes/<remote>/HEAD``'s target, else ``main`` then ``master`` when the
+    remote's tracking refs hold one. An action resolves it again from the remote
+    (:func:`remote_default`)."""
+    ok, target = _run_git_ok("symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD", cwd=cwd)
+    prefix = f"refs/remotes/{remote}/"
+    if ok and target.strip().startswith(prefix):
+        return target.strip().removeprefix(prefix)
+    for name in ("main", "master"):
+        if _rev_parse(f"{prefix}{name}", cwd=cwd) is not None:
+            return name
+    return None
+
+
+def remote_default(remote: str, project_root: Path, cwd: Path | None = None) -> str:
+    """The one resolution of *remote*'s default branch, from its strict advertisement,
+    as Push's preflight makes it (``_resolve_push_default``), the recorded working pair
+    excluded. A network read: called before the repository lock is taken."""
+    from haute._git_state import read_working_branch
+
+    _configured(remote, cwd)
+    heads, symbolic_head, has_object_refs = _inspect_remote(remote, cwd=cwd)
+    if not has_object_refs:
+        raise GitDomainError(f"'{remote}' is empty, so it has no default branch yet. Push first.")
+    working = read_working_branch(project_root) or ""
+    ledger = ledger_name(working) if working else ""
+    return _resolve_push_default(heads, symbolic_head, True, working, ledger, remote, cwd=cwd)
+
+
+@dataclass(frozen=True, slots=True)
+class DefaultStart:
+    """Where a branch started from a remote's default begins, read before the repository
+    lock: the remote, its default's name and the commit the fetch left for it."""
+
+    remote: str
+    default: str
+    tip: str
+
+
+def prepare_from_default(remote: str, project_root: Path, cwd: Path | None = None) -> DefaultStart:
+    """The prepare half of starting a branch where *remote*'s default branch is now, run
+    before the repository lock: the default resolved as Push resolves it, then the remote's
+    namespace fetched (its branches and version labels, so the labels on the default's line
+    come with the branch) and the default's commit read, under one hold of the fetch lock."""
+    _assert_git_repo(cwd)
+    _configured(remote, cwd)
+    default = remote_default(remote, project_root, cwd)
+    with fetch_lock():
+        if not _fetch_refs(remote, cwd=cwd):
+            raise _refresh_failed(remote)
+        tip = _rev_parse(f"refs/remotes/{remote}/{default}", cwd=cwd)
+    if tip is None:
+        raise GitError("the remote's default branch did not resolve after the fetch")
+    return DefaultStart(remote=remote, default=default, tip=tip)
 
 
 def _is_rewrite(remote: str, branch: str, project_root: Path, cwd: Path | None = None) -> bool:
@@ -443,7 +483,7 @@ def _push_rejection(
     a commit we published (X3), the message says so distinctly and points at the
     person-reconciles off-ramp. A failed fetch degrades to the last-known tracking
     refs — still honest, never a hang (F1)."""
-    with _fetch_exec_lock:
+    with fetch_lock():
         _fetch_refs(remote, cwd=cwd)
     working_leg = _leg_state(working, remote, cwd=cwd)
     ledger_leg = (
@@ -867,9 +907,11 @@ def _resolve_push_default(
 
 
 def _fetch_expected_default(remote: str, branch: str, cwd: Path | None = None) -> str:
+    """Fetch *remote*'s *branch* into its tracking ref and answer the commit fetched, both
+    under one hold of the fetch lock, so a Refresh in between cannot move what is read."""
     destination = f"refs/remotes/{remote}/{branch}"
-    try:
-        with _fetch_exec_lock:
+    with fetch_lock():
+        try:
             result = _run_git_process(
                 "fetch",
                 *SAFE_FETCH,
@@ -881,18 +923,21 @@ def _fetch_expected_default(remote: str, branch: str, cwd: Path | None = None) -
                 env=_remote_env(cwd),
                 timeout=_FETCH_TIMEOUT_SECONDS,
             )
-    except _GitProcessTimeoutError as exc:
-        logger.warning("git_default_fetch_timed_out", remote=remote, branch=branch)
-        raise _refresh_failed(remote) from exc
-    except OSError as exc:
-        logger.warning("git_default_fetch_failed", remote=remote, branch=branch, error=str(exc))
-        raise _refresh_failed(remote) from exc
-    if result.returncode != 0:
-        logger.warning(
-            "git_default_fetch_failed", remote=remote, branch=branch, stderr=result.stderr.strip()
-        )
-        raise _refresh_failed(remote)
-    sha = _rev_parse(destination, cwd=cwd)
+        except _GitProcessTimeoutError as exc:
+            logger.warning("git_default_fetch_timed_out", remote=remote, branch=branch)
+            raise _refresh_failed(remote) from exc
+        except OSError as exc:
+            logger.warning("git_default_fetch_failed", remote=remote, branch=branch, error=str(exc))
+            raise _refresh_failed(remote) from exc
+        if result.returncode != 0:
+            logger.warning(
+                "git_default_fetch_failed",
+                remote=remote,
+                branch=branch,
+                stderr=result.stderr.strip(),
+            )
+            raise _refresh_failed(remote)
+        sha = _rev_parse(destination, cwd=cwd)
     if sha is None:
         raise GitError("fetched default branch did not resolve")
     return sha
@@ -993,8 +1038,14 @@ def push_working_pair(remote: str, project_root: Path, cwd: Path | None = None) 
     successfully inspected empty remote first receives the resolved default branch
     on its own, in a single-ref create-only push (:func:`_create_remote_default`).
     An established remote receives only the pair after its default has been
-    validated. No existing remote ref is ever force-updated.
+    validated. No existing remote ref is ever force-updated. The publication holds the
+    repository lock throughout, so its fetches are the ones run under it (``publishing``).
     """
+    with publishing():
+        return _publish_pair(remote, project_root, cwd)
+
+
+def _publish_pair(remote: str, project_root: Path, cwd: Path | None) -> GitPushResponse:
     from haute._git_state import read_working_branch
 
     _assert_git_repo(cwd)
@@ -1130,40 +1181,81 @@ def push_working_pair(remote: str, project_root: Path, cwd: Path | None = None) 
     )
 
 
-@_serialized_mutation
-def fast_forward_pair(
-    remote: str, project_root: Path, cwd: Path | None = None
-) -> GitFastForwardResponse:
-    """Catch up the working pair to *remote*'s tips by FAST-FORWARD only (D1/D2).
+@dataclass(frozen=True)
+class RemoteSnapshot:
+    """A remote's tips for one working pair, read in one picture under the fetch lock
+    (``tracking_snapshot``) before the repository lock is taken. The apply half of an
+    action acts on these commits only, never on the tracking refs again."""
 
-    A pure ref advance, never a merge — conflict-free by construction. Refuses
-    anything that isn't a clean fast-forward: it re-fetches so the decision is on
-    fresh tips, then requires every leg to be behind-or-synced. If any leg is
-    ahead/diverged a save landed since detection — the user resolves by spinning
-    off a copy, never a silent merge (never-merge-locally). The ledger is the
-    checked-out branch (HEAD-on-ledger), so it advances with ``merge --ff-only``
-    (which also updates the working tree); the working ref advances with a CAS
-    ``update-ref``. Volatile caches are wiped first (S12); the caller pauses the
-    watcher for the tree replacement (M4).
+    remote: str
+    working: str
+    tips: dict[str, str | None]
 
-    This half is only "refresh the namespace": the configured-remote check
-    and the fetch. Every safety check and the transaction itself live in
-    :func:`fast_forward_pair_from_tracking`, which the upstream catch-up
-    path shares."""
-    _assert_git_repo(cwd)
-    _assert_no_git_op_in_progress(cwd)
+    @property
+    def working_tip(self) -> str | None:
+        return self.tips.get(self.working)
+
+    @property
+    def ledger_tip(self) -> str | None:
+        return self.tips.get(ledger_name(self.working))
+
+
+def _configured(remote: str, cwd: Path | None) -> None:
     _validate_ref_name(remote)
     if remote not in _remote_names(cwd):
         raise GitDomainError(f"No remote named '{remote}' is configured.")
 
-    # Fetch + prune the configured namespace so the catch-up decision is on an
-    # authoritative snapshot. A missing remote leg is a distinct domain state,
-    # not a transport failure, and a deleted tracking ref cannot remain stale.
-    with _fetch_exec_lock:
-        refreshed = _fetch_refs(remote, cwd=cwd)
-    if not refreshed:
-        raise _refresh_failed(remote)
-    return fast_forward_pair_from_tracking(remote, project_root, cwd=cwd)
+
+def prepare_remote_pair(remote: str, project_root: Path, cwd: Path | None = None) -> RemoteSnapshot:
+    """The prepare half of Catch up and Spin off a copy, run before the repository lock:
+    fetch and prune *remote*'s branches and labels, then read the working pair's tips
+    there, both under one hold of the fetch lock. A fetch that fails is the refresh
+    message and reads nothing."""
+    from haute._git_state import read_working_branch
+
+    _assert_git_repo(cwd)
+    _configured(remote, cwd)
+    working = read_working_branch(project_root)
+    if working is None:
+        raise GitDomainError("No working branch is set for this clone.")
+    with fetch_lock():
+        if not _fetch_refs(remote, cwd=cwd):
+            raise _refresh_failed(remote)
+        tips = _read_tracking(remote, [working, ledger_name(working)], cwd)
+    return RemoteSnapshot(remote=remote, working=working, tips=tips)
+
+
+def _same_working_branch(snapshot: RemoteSnapshot, project_root: Path) -> None:
+    from haute._git_state import read_working_branch
+
+    if read_working_branch(project_root) != snapshot.working:
+        raise GitDomainError(
+            f"The project changed branch while Haute asked '{snapshot.remote}'. Try again."
+        )
+
+
+def fast_forward_pair(
+    remote: str, project_root: Path, cwd: Path | None = None
+) -> GitFastForwardResponse:
+    """Catch up the working pair to *remote*'s tips by FAST-FORWARD only (D1/D2): the
+    prepare half (the fetch and the snapshot, outside the repository lock), then the
+    apply half under it. The route calls the two halves itself, around
+    ``_rewriting_tree``."""
+    snapshot = prepare_remote_pair(remote, project_root, cwd)
+    return catch_up_from_snapshot(snapshot, project_root, cwd)
+
+
+@_serialized_mutation
+def catch_up_from_snapshot(
+    snapshot: RemoteSnapshot, project_root: Path, cwd: Path | None = None
+) -> GitFastForwardResponse:
+    """The apply half of Catch up: a pure ref advance to the snapshot's tips, never a
+    merge (:func:`fast_forward_pair_from_tracking`)."""
+    _assert_no_git_op_in_progress(cwd)
+    _same_working_branch(snapshot, project_root)
+    return fast_forward_pair_from_tracking(
+        snapshot.remote, project_root, cwd=cwd, tips=snapshot.tips
+    )
 
 
 @_serialized_mutation
@@ -1173,6 +1265,7 @@ def fast_forward_pair_from_tracking(
     cwd: Path | None = None,
     *,
     source_label: str | None = None,
+    tips: dict[str, str | None],
 ) -> GitFastForwardResponse:
     """Apply a fast-forward from ALREADY-REFRESHED ``refs/remotes/<namespace>/*``.
 
@@ -1181,8 +1274,9 @@ def fast_forward_pair_from_tracking(
     remote's: HEAD-on-ledger, dirty-tree refusal, both legs present and
     neither ahead/diverged, the volatile-cache wipe, and the rollback. The
     caller owns how the namespace was freshened — a fetch from a configured
-    remote, or from a downloaded bundle. *source_label* names that source
-    in user-facing messages when it is not the namespace itself.
+    remote, or from a downloaded bundle — and reads *tips*, the namespace's tips, in one
+    snapshot under the fetch lock before the repository lock. *source_label* names that
+    source in user-facing messages when it is not the namespace itself.
     """
     from haute._git_state import read_working_branch
 
@@ -1205,14 +1299,18 @@ def fast_forward_pair_from_tracking(
     if _get_current_branch(cwd) != ledger:
         raise GitDomainError("Return to your branch before catching up — you're viewing history.")
 
-    for branch, kind in ((working, "working branch"), (ledger, "save ledger")):
-        tracking = f"refs/remotes/{remote}/{branch}"
-        if _rev_parse(tracking, cwd=cwd) is None:
-            raise GitDomainError(
-                f"Can't catch up from '{label}': {kind} '{branch}' is missing on the remote."
-            )
-    w_leg = _leg_state(working, remote, cwd=cwd)
-    l_leg = _leg_state(ledger, remote, cwd=cwd)
+    remote_working, remote_ledger = tips.get(working), tips.get(ledger)
+    if remote_working is None:
+        raise GitDomainError(
+            f"Can't catch up from '{label}': working branch '{working}' is missing on the remote."
+        )
+    if remote_ledger is None:
+        raise GitDomainError(
+            f"Can't catch up from '{label}': save ledger '{ledger}' is missing on the remote."
+        )
+    targets = {working: remote_working, ledger: remote_ledger}
+    w_leg = _leg_between(_rev_parse(working, cwd=cwd), remote_working, cwd)
+    l_leg = _leg_between(_rev_parse(ledger, cwd=cwd), remote_ledger, cwd)
 
     if any(leg.status in ("ahead", "diverged") for leg in (w_leg, l_leg)):
         # A fork's dead end reads differently from a remote's: nothing is
@@ -1231,15 +1329,13 @@ def fast_forward_pair_from_tracking(
     # The version labels the remote has on the milestones caught up to, as a colleague
     # sees them after their own Catch up: also when they are all the remote has new,
     # a label published for a milestone this clone already holds.
-    remote_working = _rev_parse(f"refs/remotes/{remote}/{working}", cwd=cwd)
-    labels = labels_to_adopt(remote, remote_working, cwd) if remote_working is not None else {}
+    labels = labels_to_adopt(remote, remote_working, cwd)
     behind = [
         branch for branch, leg in ((ledger, l_leg), (working, w_leg)) if leg.status == "behind"
     ]
     if not behind and not labels:
         raise GitDomainError(f"Already up to date with '{label}'.")
-    remote_ledger = _rev_parse(f"refs/remotes/{remote}/{ledger}", cwd=cwd)
-    if ledger in behind and remote_ledger is not None:
+    if ledger in behind:
         # The fast-forward of the checked-out ledger replaces the files; a catch-up of the
         # working ref or of labels alone writes none.
         _assert_way_clear("catching up", remote_ledger, cwd, leaving=False)
@@ -1252,13 +1348,10 @@ def fast_forward_pair_from_tracking(
     # deletes nothing, and a catch-up of labels alone writes no file and keeps them.
     catch_up = Operation("catch-up", project_root, cwd, wipes_caches=bool(behind))
     for branch in behind:
-        target = _rev_parse(f"refs/remotes/{remote}/{branch}", cwd=cwd)
-        if target is None:
-            raise GitError("could not resolve refs for the fast-forward")
         if branch == ledger:
-            catch_up.fast_forward(target)
+            catch_up.fast_forward(targets[branch])
         else:
-            catch_up.refs({f"refs/heads/{working}": target})
+            catch_up.refs({f"refs/heads/{working}": targets[branch]})
     catch_up.refs(labels)
     catch_up.run()
 
@@ -1271,8 +1364,18 @@ def fast_forward_pair_from_tracking(
     )
 
 
-@_serialized_mutation
 def branch_away(remote: str, project_root: Path, cwd: Path | None = None) -> GitBranchAwayResponse:
+    """Spin off a copy: the prepare half (the fetch and the snapshot, outside the
+    repository lock), then :func:`spin_off_from_snapshot` under it. The route calls the
+    two halves itself, around ``_rewriting_tree``."""
+    snapshot = prepare_remote_pair(remote, project_root, cwd)
+    return spin_off_from_snapshot(snapshot, project_root, cwd)
+
+
+@_serialized_mutation
+def spin_off_from_snapshot(
+    snapshot: RemoteSnapshot, project_root: Path, cwd: Path | None = None
+) -> GitBranchAwayResponse:
     """M3: resolve a remote fork by setting the local pair aside under a dated name
     and repointing the canonical name to the remote's tips — both lineages
     preserved, the baton intact, zero rewrites (the never-merge-locally escape).
@@ -1282,17 +1385,11 @@ def branch_away(remote: str, project_root: Path, cwd: Path | None = None) -> Git
     (S35: surfaced, never silent). NOT the move-mode rewind — no ref is ever wound
     back. ``oL`` absent (X2) → repoint only ``W`` and let the ledger respawn at the
     refreshed tip. Atomic with rollback; the caller pauses the watcher (M4)."""
-    from haute._git_state import read_working_branch
-
     _assert_git_repo(cwd)
     _assert_no_git_op_in_progress(cwd)
-    _validate_ref_name(remote)
-    if remote not in _remote_names(cwd):
-        raise GitDomainError(f"No remote named '{remote}' is configured.")
-
-    working = read_working_branch(project_root)
-    if working is None:
-        raise GitDomainError("No working branch is set for this clone.")
+    _same_working_branch(snapshot, project_root)
+    remote = snapshot.remote
+    working = snapshot.working
     old_w = _rev_parse(working, cwd=cwd)
     if old_w is None:
         raise GitDomainError(f"Working branch '{working}' does not exist.")
@@ -1302,17 +1399,12 @@ def branch_away(remote: str, project_root: Path, cwd: Path | None = None) -> Git
         raise GitDomainError(
             "Return to your branch before spinning off a copy — you're viewing history."
         )
-    # Fresh tips so we adopt the current shared line (deliberate action).
-    with _fetch_exec_lock:
-        refreshed = _fetch_refs(remote, cwd=cwd)
-    if not refreshed:
-        raise _refresh_failed(remote)
-    remote_w = _rev_parse(f"refs/remotes/{remote}/{working}", cwd=cwd)
+    remote_w = snapshot.working_tip
     if remote_w is None:
         raise GitDomainError(
             f"'{remote}' has no '{working}' to adopt — push first, or pick another remote."
         )
-    remote_l = _rev_parse(f"refs/remotes/{remote}/{ledger}", cwd=cwd)
+    remote_l = snapshot.ledger_tip
     old_l = _rev_parse(ledger, cwd=cwd)
     if old_l is None:  # HEAD is on the ledger, so it exists — defensive narrowing
         raise GitDomainError(f"Save ledger '{ledger}' does not exist.")
@@ -1350,79 +1442,173 @@ def branch_away(remote: str, project_root: Path, cwd: Path | None = None) -> Git
     return GitBranchAwayResponse(working_branch=working, set_aside_as=aside)
 
 
+# ---------------------------------------------------------------------------
+# Teammates' branches
+# ---------------------------------------------------------------------------
+
+
+def _remote_of(ref: str, remotes: list[str]) -> tuple[str, str] | None:
+    """``(remote, branch)`` for a ``refs/remotes/`` ref: the longest configured remote
+    name it starts with, since a remote's name may hold ``/``."""
+    rest = ref.removeprefix("refs/remotes/")
+    for remote in sorted(remotes, key=len, reverse=True):
+        if rest.startswith(f"{remote}/"):
+            return remote, rest[len(remote) + 1 :]
+    return None
+
+
+def remote_branches(
+    cwd: Path | None = None,
+    *,
+    remotes: list[str] | None = None,
+    local: set[str] | None = None,
+) -> list[GitRemoteBranch]:
+    """The branches each remote holds that the clone has none of the same name for, from
+    the tracking refs the last fetch left (no fetch), by remote then name. Ledgers travel
+    with their branch; protected names, the remote's default, ledgers and ``archive/``
+    names are left out. *remotes* and *local* (the clone's branch names) are what a caller
+    that has read them already passes, so the listing reads each once."""
+    if remotes is None:
+        remotes = _remote_names(cwd)
+    if not remotes:
+        return []
+    with fetch_lock():
+        raw = _run_git(
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname)%09%(symref)%09%(authorname)%09"
+            "%(committerdate:iso-strict)",
+            "refs/remotes/",
+            cwd=cwd,
+        )
+    if local is None:
+        local = set(_local_heads(cwd))
+    entries: dict[tuple[str, str], tuple[str, str, str]] = {}
+    defaults: set[tuple[str, str]] = set()
+    for line in raw.splitlines():
+        ref, sha, symref, author, when = (line.split("\t") + ["", "", "", ""])[:5]
+        placed = _remote_of(ref, remotes)
+        if placed is None:
+            continue
+        remote, branch = placed
+        if branch == "HEAD":
+            target = _remote_of(symref, remotes) if symref else None
+            if target is not None:
+                defaults.add(target)
+            continue
+        entries[(remote, branch)] = (sha, author, when)
+    listed: list[GitRemoteBranch] = []
+    for (remote, branch), (sha, author, when) in sorted(entries.items()):
+        if (
+            branch_category(branch) != "working"
+            or branch.startswith(f"{_ARCHIVE_PREFIX}/")
+            or (remote, branch) in defaults
+            or branch in local
+            or ledger_name(branch) in local
+        ):
+            continue
+        ledger = entries.get((remote, ledger_name(branch)))
+        recorded_by, recorded_at = (ledger[1], ledger[2]) if ledger is not None else (author, when)
+        listed.append(
+            GitRemoteBranch(
+                remote=remote,
+                name=branch,
+                tip=sha,
+                ledger_tip=ledger[0] if ledger is not None else None,
+                recorded_by=recorded_by or None,
+                recorded_at=recorded_at or None,
+            )
+        )
+    return listed
+
+
+def _local_heads(cwd: Path | None) -> list[str]:
+    ok, raw = _run_git_ok("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/", cwd=cwd)
+    return raw.splitlines() if ok else []
+
+
+def refresh_remotes(cwd: Path | None = None) -> GitRemoteRefreshResponse:
+    """Refresh: fetch and prune every configured remote's branches and version labels,
+    one after another, each under its own deadline and the fetch lock, never the
+    repository lock. A remote that cannot be reached is named with the refresh message;
+    the others are read as fetched."""
+    _assert_git_repo(cwd)
+    unreachable: list[GitUnreachableRemote] = []
+    for remote in _remote_names(cwd):
+        with fetch_lock():
+            fetched = _fetch_refs(remote, cwd=cwd)
+        if not fetched:
+            unreachable.append(
+                GitUnreachableRemote(remote=remote, message=str(_refresh_failed(remote)))
+            )
+    return GitRemoteRefreshResponse(remote_branches=remote_branches(cwd), unreachable=unreachable)
+
+
+def prepare_open_remote_branch(name: str, remote: str, cwd: Path | None = None) -> RemoteSnapshot:
+    """The prepare half of opening a teammate's branch: its tips on *remote* in one
+    snapshot, before the repository lock. A branch the remote no longer has refuses."""
+    _assert_git_repo(cwd)
+    _configured(remote, cwd)
+    _validate_ref_name(name)
+    snapshot = RemoteSnapshot(
+        remote=remote, working=name, tips=tracking_snapshot(remote, [name, ledger_name(name)], cwd)
+    )
+    if snapshot.working_tip is None:
+        raise GitDomainError(f"'{name}' is no longer on '{remote}'. Refresh the list.")
+    return snapshot
+
+
 @_serialized_mutation
-def start_from_default(
-    name: str, remote: str, project_root: Path, cwd: Path | None = None
-) -> GitCreateWorkingBranchResponse:
-    """Start the working branch *name* where *remote*'s default branch is now, and open it.
-
-    The way to the next change once a pull request has merged: the new branch holds what the
-    remote's default holds, however the pull request was completed (a squash and a rebase
-    leave the branch it came from behind, and a merge commit leaves out a colleague's), so a
-    pull request from it merges cleanly. A fork of the current branch
-    (:func:`haute._git_transactions.create_working_branch`) cannot reach that commit, which
-    is on no local branch's history.
-
-    The remote is read afresh, as Catch up and Spin off read it, and one that cannot be read
-    starts nothing. The default is the one Push would publish beside, and must share history
-    with the project. The new pair and the labels on its line are one recorded operation
-    with the checkout; the branch left and the local default are not touched, and files
-    changed outside Haute are named before any is replaced."""
-    from haute._git_state import read_working_branch
+def open_remote_branch(
+    snapshot: RemoteSnapshot, project_root: Path, cwd: Path | None = None
+) -> GitSetWorkingBranchResponse:
+    """Make a teammate's branch the clone's working branch: the pair created at the
+    snapshot's tips, the ledger checked out, the remote's version labels on that
+    history added and the branch recorded, as one recorded operation put back whole on
+    failure. A pair ref the clone already holds at the snapshot's commit (a cloned
+    bundle leaves the branch that was checked out) is kept; one at another commit is
+    refused. Hosted storage's restore of a cloned project opens its branch here too."""
+    from haute._git_state import record_pushed_shas
 
     _assert_git_repo(cwd)
-    _assert_new_branch_name(name, cwd=cwd)
-    _validate_ref_name(name)
-    _assert_eligible_working(name)
-    _validate_ref_name(remote)
-    if remote not in _remote_names(cwd):
-        raise GitDomainError(f"No remote named '{remote}' is configured.")
-    ledger = ledger_name(name)
-    for taken in (name, ledger):
-        if _rev_parse(f"refs/heads/{taken}", cwd=cwd) is not None:
-            raise GitDomainError(f"Branch '{taken}' already exists.")
     _assert_no_git_op_in_progress(cwd)
-
-    with _fetch_exec_lock:
-        refreshed = _fetch_refs(remote, cwd=cwd)
-    if not refreshed:
-        raise _refresh_failed(remote)
-    heads, symbolic_head, has_object_refs = _inspect_remote(remote, cwd=cwd)
-    if not has_object_refs:
-        raise GitDomainError(
-            f"'{remote}' holds no branch yet, so there is no default branch to start from."
-        )
-    current = read_working_branch(project_root)
-    default = _resolve_push_default(
-        heads,
-        symbolic_head,
-        has_object_refs,
-        current or name,
-        ledger_name(current or name),
-        remote,
-        cwd=cwd,
+    name, remote = snapshot.working, snapshot.remote
+    _validate_managed_working_branch(name)
+    ledger = ledger_name(name)
+    branch_tip, ledger_tip = snapshot.working_tip, snapshot.ledger_tip
+    if branch_tip is None:
+        raise GitDomainError(f"'{name}' is no longer on '{remote}'. Refresh the list.")
+    local_branch, local_ledger = (
+        _rev_parse(f"refs/heads/{name}", cwd),
+        _rev_parse(f"refs/heads/{ledger}", cwd),
     )
-    tip = _rev_parse(f"refs/remotes/{remote}/{default}", cwd=cwd)
-    if tip is None:
-        raise GitError("the remote's default branch did not resolve after the fetch")
-    here = _rev_parse("HEAD", cwd=cwd)
-    if here is None or _merge_base(tip, here, cwd=cwd) is None:
-        raise GitDomainError("The remote default and local working history are unrelated.")
-    # Opening the new branch replaces the files: none may be off version history.
-    _assert_way_clear(f"opening '{name}'", tip, cwd, leaving=True)
+    if (local_branch is not None and local_branch != branch_tip) or (
+        local_ledger is not None and local_ledger != ledger_tip
+    ):
+        raise GitDomainError(f"'{name}' is already a branch here. Choose it from your branches.")
 
-    start = Operation("create-branch", project_root, cwd)
-    start.refs(
-        {
-            f"refs/heads/{name}": tip,
-            f"refs/heads/{ledger}": tip,
-            **labels_to_adopt(remote, tip, cwd),
-        }
-    )
-    start.checkout(ledger)
-    start.working_branch(name)
-    start.run()
-    logger.info("working_branch_started_from_default", name=name, remote=remote, at=tip[:8])
-    return GitCreateWorkingBranchResponse(
-        working_branch=name, moved=False, switched=True, last_save_sha=tip
+    _install_project_hook(project_root, cwd)
+    destination = ledger_tip if ledger_tip is not None else branch_tip
+    checked_out = ledger if ledger_tip is not None else name
+    leaving = _get_current_branch(cwd) not in (name, ledger)
+    _assert_way_clear(f"opening '{name}'", destination, cwd, leaving=leaving)
+
+    opening = Operation("open-remote-branch", project_root, cwd)
+    creates: dict[str, str | None] = {}
+    if local_branch is None:
+        creates[f"refs/heads/{name}"] = branch_tip
+    if ledger_tip is not None and local_ledger is None:
+        creates[f"refs/heads/{ledger}"] = ledger_tip
+    creates.update(labels_to_adopt(remote, branch_tip, cwd))
+    opening.refs(creates)
+    opening.checkout(checked_out)
+    opening.working_branch(name)
+    opening.run()
+
+    pushed = {f"{remote}/{name}": branch_tip}
+    if ledger_tip is not None:
+        pushed[f"{remote}/{ledger}"] = ledger_tip
+    record_pushed_shas(project_root, pushed)
+    logger.info("remote_branch_opened", branch=name, remote=remote)
+    return GitSetWorkingBranchResponse(
+        working_branch=name, state="ready", last_save_sha=destination
     )

@@ -68,7 +68,8 @@ class TestFetchHardening:
         # A remote pointing nowhere must fail fast and return False — never raise
         # or prompt (F1: a background fetch must not hang the UI).
         _git(repo, "remote", "add", "origin", str(repo / "nonexistent.git"))
-        assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
 
     def test_fetch_refs_times_out_to_false_with_prompt_proof_env(
         self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -87,7 +88,8 @@ class TestFetchHardening:
             raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))  # type: ignore[arg-type]
 
         monkeypatch.setattr(git_core, "_run_process_group", fake_run)
-        assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
         env = captured["env"]
         assert isinstance(env, dict)
         assert env["GIT_TERMINAL_PROMPT"] == "0"
@@ -103,7 +105,8 @@ class TestFetchHardening:
 
         _answer_remote(monkeypatch, 0, b"\xff\xfe not utf-8\n")
 
-        assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+        with git_core.fetch_lock():
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
         assert git_mod._ls_remote_version_tags("origin", cwd=repo) == {}
 
 
@@ -317,14 +320,14 @@ class TestRemotesAndPush:
         synced = next(x for x in list_remotes(repo, cwd=repo).remotes if x.name == "origin")
         assert synced.working is not None
         assert synced.working.ahead == 0 and synced.working.behind == 0
-        # A local milestone advances the working branch beyond the remote. It is a
-        # merge commit, so raw commit-count ahead is 2 (the folded ledger save +
-        # the merge commit itself) — ahead/behind are honest git commit counts.
+        # A local milestone advances the working branch beyond the remote. The working
+        # leg counts the branch's own first-parent commits, its milestones: one, never the
+        # folded ledger save (nor a default's commits a bring-in milestone brought in).
         _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
         commit_milestone("local milestone", repo, cwd=repo)
         r = next(x for x in list_remotes(repo, cwd=repo).remotes if x.name == "origin")
         assert r.working is not None
-        assert r.working.ahead == 2 and r.working.behind == 0
+        assert r.working.ahead == 1 and r.working.behind == 0
 
     def test_legs_untracked_before_any_push(self, repo: Path, tmp_path: Path) -> None:
         # F2 honesty: never pushed ⇒ both legs "untracked", NOT "synced" — the

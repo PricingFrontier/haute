@@ -1,5 +1,5 @@
 import { getWorkingBranches } from "../api/client"
-import type { GitDeletedBranch, GitManagedBranch } from "../api/types"
+import type { GitDeletedBranch, GitKnownRemote, GitManagedBranch, GitRemoteBranch } from "../api/types"
 import { apiErrorMessage } from "../api/errors"
 import { answer, newest, requestKind } from "../utils/answers"
 import { createSingleFlight } from "./singleFlight"
@@ -7,6 +7,8 @@ import { createSingleFlight } from "./singleFlight"
 interface GitBranchState {
   branches: GitManagedBranch[]
   deletedBranches: GitDeletedBranch[]
+  remoteBranches: GitRemoteBranch[]
+  remotes: GitKnownRemote[]
   branchesLoaded: boolean
   branchesLoading: boolean
   branchesError: string | null
@@ -51,6 +53,8 @@ export function loadGitBranches(
           set({
             branches: result.branches,
             deletedBranches: result.deleted,
+            remoteBranches: result.remote_branches,
+            remotes: result.remotes,
             branchesLoaded: true,
             branchesLoading: false,
             branchesError: null,

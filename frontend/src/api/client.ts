@@ -50,10 +50,13 @@ import type {
   GitCreateWorkingBranchResponse,
   GitPrefs,
   GitRemotesResponse,
+  GitRemoteRefreshResponse,
   GitPushResponse,
   GitCiSecrets,
   GitFastForwardResponse,
   GitBranchAwayResponse,
+  GitBringInCheck,
+  GitBringInResponse,
   GitBindStorageResponse,
   GitForkStorageResponse,
   GitUpstreamStatus,
@@ -2338,6 +2341,12 @@ export function retryInterruptedGit(
   return post<unknown>("/api/git/interrupted/retry", {}, options).then(async (data) => expectGeneratedContract("GitWorkingBranchResponse", (await gitValidators()).validateGitWorkingBranchResponse, data))
 }
 
+// The server bounds each step of a Push, Set from .env, Catch up, Spin off and every fetch (git's, gh's
+// and Databricks' own timeouts; a fetch may wait out a credential helper's sign-in for up
+// to 60 seconds), and a first publication runs several: a browser deadline would report a
+// failure while the push, the secrets or the moved branches still land.
+const UNBOUNDED_BY_THE_BROWSER = { timeout: null }
+
 /** What the analyst chose for the files an operation that replaces the project's files was
  *  refused over (409 `unrecorded_files`): the operation asked again with it records them as
  *  a save or puts them back first (`clearingTheWay` asks). */
@@ -2361,9 +2370,15 @@ function settled(settle: GitSettleUnrecorded | undefined): { settle?: GitSettleU
 export function setWorkingBranch(
   branch: string,
   create: boolean,
-  { settle, ...options }: ReplacingFilesOptions = {},
+  { settle, remote, ...options }: ReplacingFilesOptions & { remote?: string } = {},
 ): Promise<GitSetWorkingBranchResponse> {
-  return post<unknown>("/api/git/working-branch", { branch, create, ...settled(settle) }, options).then(async (data) => expectGeneratedContract("GitSetWorkingBranchResponse", (await gitValidators()).validateGitSetWorkingBranchResponse, data))
+  // Opening a teammate's branch reads the remote's tips first, behind any fetch running.
+  const opening = remote === undefined ? {} : { remote }
+  return post<unknown>(
+    "/api/git/working-branch",
+    { branch, create, ...opening, ...settled(settle) },
+    remote === undefined ? options : { ...UNBOUNDED_BY_THE_BROWSER, ...options },
+  ).then(async (data) => expectGeneratedContract("GitSetWorkingBranchResponse", (await gitValidators()).validateGitSetWorkingBranchResponse, data))
 }
 
 /** Bind this clone's state volume to a remote for durable storage (hosted mode only). */
@@ -2531,6 +2546,14 @@ export function getWorkingBranches(
   return request<unknown>("/api/git/working-branches", options).then(async (data) => expectGeneratedContract("GitWorkingBranchesResponse", (await gitValidators()).validateGitWorkingBranchesResponse, data))
 }
 
+/** Refresh: fetch every remote and list the teammates' branches again; a remote that
+ *  could not be reached is named in `unreachable`. */
+export function refreshRemoteBranches(
+  options?: { signal?: AbortSignal },
+): Promise<GitRemoteRefreshResponse> {
+  return post<unknown>("/api/git/remote-branches/refresh", {}, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemoteRefreshResponse", (await gitValidators()).validateGitRemoteRefreshResponse, data))
+}
+
 export function restoreBranch(
   branch: string,
   options?: { signal?: AbortSignal },
@@ -2602,11 +2625,6 @@ export async function parseGitMilestoneFork(detail: unknown): Promise<GitMilesto
   return expectGeneratedContract("GitMilestoneFork", (await gitValidators()).validateGitMilestoneFork, detail)
 }
 
-// The server bounds each step of a Push, Set from .env, Catch up and Spin off (git's, gh's
-// and Databricks' own timeouts; a fetch may wait out a credential helper's sign-in for up
-// to 60 seconds), and a first publication runs several: a browser deadline would report a
-// failure while the push, the secrets or the moved branches still land.
-const UNBOUNDED_BY_THE_BROWSER = { timeout: null }
 
 /** Deliberately publish branch history to a remote, bootstrapping its default branch when needed (S16/S33). */
 export function gitPush(
@@ -2632,6 +2650,37 @@ export function gitFastForward(
   { settle, ...options }: ReplacingFilesOptions = {},
 ): Promise<GitFastForwardResponse> {
   return post<unknown>("/api/git/fast-forward", { remote, ...settled(settle) }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitFastForwardResponse", (await gitValidators()).validateGitFastForwardResponse, data))
+}
+
+/** What bringing in *remote*'s latest default would do: the server fetches, then works the
+ *  merge out without changing the project. Saves since the last milestone are 409
+ *  `pending_saves`. */
+export function checkBringIn(
+  remote: string,
+  options?: { signal?: AbortSignal },
+): Promise<GitBringInCheck> {
+  return post<unknown>("/api/git/bring-in/check", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitBringInCheck", (await gitValidators()).validateGitBringInCheck, data))
+}
+
+/** What a Bring in sends back: the branch, its tip and the default's commit the Check
+ *  showed, and the choice for every conflict. */
+export interface BringInChoices {
+  working_branch: string
+  default_branch: string
+  default_sha: string
+  working_sha: string
+  choices: { id: string; take: "yours" | "theirs" }[]
+  whole_pipelines: "yours" | "theirs" | null
+}
+
+/** Bring the checked default's commit into the working branch as one milestone. A merged
+ *  pipeline that does not load is 400 `git_merge_unloadable`. */
+export function bringIn(
+  remote: string,
+  body: BringInChoices,
+  { settle, ...options }: ReplacingFilesOptions = {},
+): Promise<GitBringInResponse> {
+  return post<unknown>("/api/git/bring-in", { remote, ...body, ...settled(settle) }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitBringInResponse", (await gitValidators()).validateGitBringInResponse, data))
 }
 
 /** Set the local fork aside under a dated name and adopt the remote (P7 M3) —

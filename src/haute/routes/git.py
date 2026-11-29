@@ -17,7 +17,7 @@ git's own refusal 400 with an incident under which its message is recorded.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
@@ -30,25 +30,35 @@ from haute._git import (
     GitMilestoneForkError,
     GitPushRejectedError,
     archive_working_pair,
-    branch_away,
+    bring_in,
+    catch_up_from_snapshot,
+    check_bring_in,
     commit_context,
     commit_milestone,
     create_working_branch,
     delete_working_pair,
-    fast_forward_pair,
     get_prefs,
     graph_topology,
     list_remotes,
     milestone_saves,
+    open_remote_branch,
     pending_ledger_saves,
+    prepare_bring_in,
+    prepare_from_default,
+    prepare_open_remote_branch,
+    prepare_remote_pair,
+    refresh_remotes,
     repair_working_pair,
     restore_version,
     restore_working_pair,
     retry_interrupted,
+    same_as_checked,
     set_identity,
     set_prefs,
     set_working_branch,
     settle_unrecorded,
+    snapshot_for_bring_in,
+    spin_off_from_snapshot,
     start_from_default,
     undelete_working_pair,
     working_branch_status,
@@ -80,6 +90,10 @@ from haute.schemas import (
     GitBindStorageResponse,
     GitBranchAwayRequest,
     GitBranchAwayResponse,
+    GitBringInCheck,
+    GitBringInCheckRequest,
+    GitBringInRequest,
+    GitBringInResponse,
     GitCaptureRequest,
     GitCiSecrets,
     GitCiSecretsRequest,
@@ -102,6 +116,7 @@ from haute.schemas import (
     GitPushRejection,
     GitPushRequest,
     GitPushResponse,
+    GitRemoteRefreshResponse,
     GitRemotesResponse,
     GitRepairPairRequest,
     GitRepairPairResponse,
@@ -214,7 +229,9 @@ def git_retry_interrupted(background: BackgroundTasks) -> GitWorkingBranchRespon
 
 @contextmanager
 def _rewriting_tree(
-    background: BackgroundTasks, settle: GitSettleUnrecorded | None = None
+    background: BackgroundTasks,
+    settle: GitSettleUnrecorded | None = None,
+    before_settle: Callable[[], None] | None = None,
 ) -> Iterator[None]:
     """Run a git action that may rewrite the files, with the watcher paused through
     it; once the response is sent, the server broadcasts what is on disk
@@ -225,7 +242,9 @@ def _rewriting_tree(
 
     *settle* is what the analyst chose for the files the action was refused over
     (409 ``unrecorded_files``): they are recorded or put back first, under the
-    repository lock the action then takes, so nothing lands between the two."""
+    repository lock the action then takes, so nothing lands between the two.
+    *before_settle* runs under that lock first: a check that refuses before any file is
+    settled (a bring-in's, that the project is still on the branch it checked)."""
     root = current_project().root
     if settle is not None:
         for path in settle.files:
@@ -242,6 +261,8 @@ def _rewriting_tree(
     settled = False
     try:
         with pause_watcher(), repository_mutation(root):
+            if before_settle is not None:
+                before_settle()
             if settle is not None:
                 settle_unrecorded(
                     settle.choice, list(dict.fromkeys(settle.files)), settle.token, root
@@ -262,9 +283,16 @@ def git_set_working_branch(
     body: GitSetWorkingBranchRequest, background: BackgroundTasks
 ) -> GitSetWorkingBranchResponse:
     """Adopt a working branch for this clone, spawning its ledger and recording
-    the association. Confirms both the startup modal and the save-gate."""
+    the association. Confirms both the startup modal and the save-gate. With *remote*,
+    open the teammate's branch that remote holds: its tips are read before the
+    repository lock is taken, and the pair is created at them under it."""
+    root = current_project().root
+    if body.remote is not None:
+        snapshot = prepare_open_remote_branch(body.branch, body.remote)
+        with _rewriting_tree(background, body.settle):  # M4: opening checks out its ledger
+            return open_remote_branch(snapshot, root)
     with _rewriting_tree(background, body.settle):  # M4: adopting a branch checks out its ledger
-        response = set_working_branch(body.branch, current_project().root, create=body.create)
+        response = set_working_branch(body.branch, root, create=body.create)
     return response
 
 
@@ -459,8 +487,16 @@ def git_undelete(body: GitUndeleteRequest) -> GitUndeleteResponse:
 
 @router.get("/working-branches", response_model=GitWorkingBranchesResponse)
 def git_working_branches() -> GitWorkingBranchesResponse:
-    """List working branches (active + archived) for the branch manager."""
+    """List working branches (active + archived) for the branch manager, and the
+    teammates' branches the remotes held at the last fetch (no fetch)."""
     return working_branches(current_project().root)
+
+
+@router.post("/remote-branches/refresh", response_model=GitRemoteRefreshResponse)
+def git_refresh_remote_branches() -> GitRemoteRefreshResponse:
+    """Fetch every configured remote, never under the repository lock, and list the
+    teammates' branches again; a remote that cannot be reached is named."""
+    return refresh_remotes()
 
 
 @router.post("/restore", response_model=GitRestoreResponse)
@@ -494,16 +530,19 @@ def git_create_working_branch(
     """Fork a new working branch off the current one. ``at`` selects the fork
     point, ``move`` whether in-progress work is relocated onto it, and ``switch``
     whether the new branch is opened (S38). With ``from_remote`` the branch starts
-    instead where that remote's default branch is now, and is opened."""
+    instead where that remote's default branch is now, and is opened: the remote is read
+    first, before the repository lock (``prepare_from_default``)."""
+    root = current_project().root
     if body.from_remote is not None and (body.at is not None or body.move):
         raise InvalidRequestError(
             "A branch started from a remote's default branch takes no fork point and moves no work."
         )
+    prepared = None if body.from_remote is None else prepare_from_default(body.from_remote, root)
     with _rewriting_tree(background, body.settle):  # M4: move and switch check out the new ledger
         if body.from_remote is not None:
-            return start_from_default(body.name, body.from_remote, current_project().root)
+            return start_from_default(body.name, body.from_remote, root, prepared=prepared)
         response = create_working_branch(
-            body.name, current_project().root, at=body.at, move=body.move, switch=body.switch
+            body.name, root, at=body.at, move=body.move, switch=body.switch
         )
     return response
 
@@ -778,9 +817,11 @@ def git_pull_upstream(
     One-directional by design (parent → fork). The watcher is paused for
     the wholesale tree replacement, exactly as the remote catch-up does, and files off
     version history are settled first as the analyst chose (*settle*)."""
+    root = current_project().root
     try:
+        tips = _project_storage.prepare_pull_upstream(root)  # the download, before the lock
         with _rewriting_tree(background, body.settle):
-            response = _project_storage.pull_upstream(current_project().root)
+            response = _project_storage.pull_upstream(root, tips)
         return response
     except _project_storage.StorageConfigError as e:
         raise InvalidRequestError(str(e))
@@ -813,8 +854,37 @@ def git_fast_forward(
     a pure ref advance, never a merge. Refuses anything that isn't a clean
     fast-forward (the user spins off a copy instead). The watcher is paused for
     the wholesale tree replacement (S30/M4)."""
+    root = current_project().root
+    snapshot = prepare_remote_pair(body.remote, root)  # the fetch, before the lock
     with _rewriting_tree(background, body.settle):
-        response = fast_forward_pair(body.remote, current_project().root)
+        response = catch_up_from_snapshot(snapshot, root)
+    return response
+
+
+# ---------------------------------------------------------------------------
+# POST /api/git/bring-in/check and /api/git/bring-in — the latest default into the branch
+# ---------------------------------------------------------------------------
+
+
+@router.post("/bring-in/check", response_model=GitBringInCheck)
+def git_check_bring_in(body: GitBringInCheckRequest) -> GitBringInCheck:
+    """What bringing in the remote's latest default would do: the fetch, before the
+    repository lock, then the merge worked out without changing the project."""
+    root = current_project().root
+    snapshot = prepare_bring_in(body.remote, root)
+    return check_bring_in(snapshot, root)
+
+
+@router.post("/bring-in", response_model=GitBringInResponse)
+def git_bring_in(body: GitBringInRequest, background: BackgroundTasks) -> GitBringInResponse:
+    """Bring in the default's commit the Check showed, with a choice for every conflict:
+    one save and one milestone, then the merged files. The project must still be on the
+    branch and tip the Check showed, before any file is settled."""
+    root = current_project().root
+    snapshot = snapshot_for_bring_in(body.remote, body.default_branch, body.working_branch)
+    with _rewriting_tree(background, body.settle, lambda: same_as_checked(body, root)):
+        response = bring_in(body, snapshot, root)
+    _project_storage.enqueue_push()
     return response
 
 
@@ -831,6 +901,8 @@ def git_branch_away(
     repointing the canonical name to the remote's tips (M3) — both lineages kept,
     nothing rewritten, never a merge. The watcher is paused for the tree
     replacement (S30/M4)."""
+    root = current_project().root
+    snapshot = prepare_remote_pair(body.remote, root)  # the fetch, before the lock
     with _rewriting_tree(background, body.settle):
-        response = branch_away(body.remote, current_project().root)
+        response = spin_off_from_snapshot(snapshot, root)
     return response

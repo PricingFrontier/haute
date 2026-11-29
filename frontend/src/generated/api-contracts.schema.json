@@ -10825,6 +10825,121 @@
       "title": "GitBranchAwayResponse",
       "type": "object"
     },
+    "GitBringInCheck": {
+      "properties": {
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/GitMergeConflict"
+          },
+          "title": "Conflicts",
+          "type": "array"
+        },
+        "default_branch": {
+          "title": "Default Branch",
+          "type": "string"
+        },
+        "default_sha": {
+          "title": "Default Sha",
+          "type": "string"
+        },
+        "incoming": {
+          "items": {
+            "$ref": "#/$defs/GitIncomingCommit"
+          },
+          "title": "Incoming",
+          "type": "array"
+        },
+        "incoming_more": {
+          "default": 0,
+          "title": "Incoming More",
+          "type": "integer"
+        },
+        "pipelines_merged": {
+          "default": false,
+          "title": "Pipelines Merged",
+          "type": "boolean"
+        },
+        "remote": {
+          "title": "Remote",
+          "type": "string"
+        },
+        "unloadable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitMergeProblem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "up_to_date": {
+          "title": "Up To Date",
+          "type": "boolean"
+        },
+        "working_branch": {
+          "title": "Working Branch",
+          "type": "string"
+        },
+        "working_sha": {
+          "title": "Working Sha",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remote",
+        "default_branch",
+        "working_branch",
+        "default_sha",
+        "working_sha",
+        "up_to_date",
+        "incoming",
+        "incoming_more",
+        "conflicts",
+        "pipelines_merged",
+        "unloadable"
+      ],
+      "title": "GitBringInCheck",
+      "type": "object"
+    },
+    "GitBringInResponse": {
+      "description": "The milestone a bring-in recorded.",
+      "properties": {
+        "default_branch": {
+          "title": "Default Branch",
+          "type": "string"
+        },
+        "labels_added": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Labels Added",
+          "type": "array"
+        },
+        "sha": {
+          "title": "Sha",
+          "type": "string"
+        },
+        "short_sha": {
+          "title": "Short Sha",
+          "type": "string"
+        },
+        "working_branch": {
+          "title": "Working Branch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha",
+        "short_sha",
+        "working_branch",
+        "default_branch",
+        "labels_added"
+      ],
+      "title": "GitBringInResponse",
+      "type": "object"
+    },
     "GitBrokenPair": {
       "properties": {
         "kind": {
@@ -11056,6 +11171,136 @@
         "version_label"
       ],
       "title": "GitCommitResponse",
+      "type": "object"
+    },
+    "GitConflictFile": {
+      "description": "One path of a file conflict, at one side.",
+      "properties": {
+        "binary": {
+          "default": false,
+          "title": "Binary",
+          "type": "boolean"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "changed",
+            "added",
+            "deleted"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "too_large": {
+          "default": false,
+          "title": "Too Large",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "state",
+        "text",
+        "binary",
+        "too_large"
+      ],
+      "title": "GitConflictFile",
+      "type": "object"
+    },
+    "GitConflictSide": {
+      "description": "One side of a conflict: the analyst's branch (\"yours\") or the default's (\"theirs\").",
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/GitConflictFile"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "inputs": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Inputs",
+          "type": "array"
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Settings"
+        },
+        "state": {
+          "enum": [
+            "changed",
+            "added",
+            "deleted",
+            "kept"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "too_large": {
+          "default": false,
+          "title": "Too Large",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "code",
+        "settings",
+        "inputs",
+        "text",
+        "too_large",
+        "files"
+      ],
+      "title": "GitConflictSide",
       "type": "object"
     },
     "GitCreateWorkingBranchResponse": {
@@ -11441,6 +11686,66 @@
       "title": "GitGraphResponse",
       "type": "object"
     },
+    "GitIncomingCommit": {
+      "description": "One of the default's first-parent commits a bring-in would bring in.",
+      "properties": {
+        "author": {
+          "title": "Author",
+          "type": "string"
+        },
+        "sha": {
+          "title": "Sha",
+          "type": "string"
+        },
+        "short_sha": {
+          "title": "Short Sha",
+          "type": "string"
+        },
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha",
+        "short_sha",
+        "subject",
+        "author",
+        "timestamp"
+      ],
+      "title": "GitIncomingCommit",
+      "type": "object"
+    },
+    "GitKnownRemote": {
+      "properties": {
+        "default_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Branch"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "default_branch"
+      ],
+      "title": "GitKnownRemote",
+      "type": "object"
+    },
     "GitLedgerSave": {
       "properties": {
         "files": {
@@ -11549,6 +11854,90 @@
         "is_checked_out"
       ],
       "title": "GitManagedBranch",
+      "type": "object"
+    },
+    "GitMergeConflict": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "node",
+            "module",
+            "interface",
+            "submodel",
+            "pipeline",
+            "file"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "module_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Module File"
+        },
+        "node": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Node"
+        },
+        "theirs": {
+          "$ref": "#/$defs/GitConflictSide"
+        },
+        "yours": {
+          "$ref": "#/$defs/GitConflictSide"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "module_file",
+        "node",
+        "label",
+        "yours",
+        "theirs"
+      ],
+      "title": "GitMergeConflict",
+      "type": "object"
+    },
+    "GitMergeProblem": {
+      "description": "A merged pipeline that does not load: its path and the loader's message.",
+      "properties": {
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "message"
+      ],
+      "title": "GitMergeProblem",
       "type": "object"
     },
     "GitMilestoneEntry": {
@@ -11773,6 +12162,18 @@
     },
     "GitRemote": {
       "properties": {
+        "default_branch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default Branch"
+        },
         "ledger": {
           "anyOf": [
             {
@@ -11816,9 +12217,73 @@
         "name",
         "url",
         "working",
-        "ledger"
+        "ledger",
+        "default_branch"
       ],
       "title": "GitRemote",
+      "type": "object"
+    },
+    "GitRemoteBranch": {
+      "description": "A branch a remote holds that the clone has none of the same name for (a\nteammate's), as the last fetch left it.",
+      "properties": {
+        "ledger_tip": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ledger Tip"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "recorded_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recorded At"
+        },
+        "recorded_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recorded By"
+        },
+        "remote": {
+          "title": "Remote",
+          "type": "string"
+        },
+        "tip": {
+          "title": "Tip",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remote",
+        "name",
+        "tip",
+        "ledger_tip",
+        "recorded_by",
+        "recorded_at"
+      ],
+      "title": "GitRemoteBranch",
       "type": "object"
     },
     "GitRemoteLeg": {
@@ -11866,6 +12331,30 @@
         "behind"
       ],
       "title": "GitRemoteLeg",
+      "type": "object"
+    },
+    "GitRemoteRefreshResponse": {
+      "properties": {
+        "remote_branches": {
+          "items": {
+            "$ref": "#/$defs/GitRemoteBranch"
+          },
+          "title": "Remote Branches",
+          "type": "array"
+        },
+        "unreachable": {
+          "items": {
+            "$ref": "#/$defs/GitUnreachableRemote"
+          },
+          "title": "Unreachable",
+          "type": "array"
+        }
+      },
+      "required": [
+        "remote_branches",
+        "unreachable"
+      ],
+      "title": "GitRemoteRefreshResponse",
       "type": "object"
     },
     "GitRemotesResponse": {
@@ -12222,6 +12711,24 @@
       "title": "GitUndeleteResponse",
       "type": "object"
     },
+    "GitUnreachableRemote": {
+      "properties": {
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "remote": {
+          "title": "Remote",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remote",
+        "message"
+      ],
+      "title": "GitUnreachableRemote",
+      "type": "object"
+    },
     "GitUpstreamStatusResponse": {
       "properties": {
         "can_fast_forward": {
@@ -12477,12 +12984,28 @@
           },
           "title": "Deleted",
           "type": "array"
+        },
+        "remote_branches": {
+          "items": {
+            "$ref": "#/$defs/GitRemoteBranch"
+          },
+          "title": "Remote Branches",
+          "type": "array"
+        },
+        "remotes": {
+          "items": {
+            "$ref": "#/$defs/GitKnownRemote"
+          },
+          "title": "Remotes",
+          "type": "array"
         }
       },
       "required": [
         "current",
         "branches",
-        "deleted"
+        "deleted",
+        "remote_branches",
+        "remotes"
       ],
       "title": "GitWorkingBranchesResponse",
       "type": "object"
@@ -30911,6 +31434,12 @@
     "GitBranchAwayResponse": {
       "$ref": "#/$defs/GitBranchAwayResponse"
     },
+    "GitBringInCheck": {
+      "$ref": "#/$defs/GitBringInCheck"
+    },
+    "GitBringInResponse": {
+      "$ref": "#/$defs/GitBringInResponse"
+    },
     "GitCiSecrets": {
       "$ref": "#/$defs/GitCiSecrets"
     },
@@ -30952,6 +31481,9 @@
     },
     "GitPushResponse": {
       "$ref": "#/$defs/GitPushResponse"
+    },
+    "GitRemoteRefreshResponse": {
+      "$ref": "#/$defs/GitRemoteRefreshResponse"
     },
     "GitRemotesResponse": {
       "$ref": "#/$defs/GitRemotesResponse"
@@ -31408,6 +31940,9 @@
     "GitCiSecrets",
     "GitFastForwardResponse",
     "GitBranchAwayResponse",
+    "GitRemoteRefreshResponse",
+    "GitBringInCheck",
+    "GitBringInResponse",
     "GitBindStorageResponse",
     "GitForkStorageResponse",
     "GitUpstreamStatusResponse",
@@ -31685,6 +32220,9 @@
       "GitCiSecrets",
       "GitFastForwardResponse",
       "GitBranchAwayResponse",
+      "GitRemoteRefreshResponse",
+      "GitBringInCheck",
+      "GitBringInResponse",
       "GitBindStorageResponse",
       "GitForkStorageResponse",
       "GitUpstreamStatusResponse",

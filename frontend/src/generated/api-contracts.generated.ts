@@ -1788,6 +1788,8 @@ export interface GitWorkingBranchesResponse {
   branches: GitManagedBranch[];
   current: string | null;
   deleted: GitDeletedBranch[];
+  remote_branches: GitRemoteBranch[];
+  remotes: GitKnownRemote[];
 }
 export interface GitManagedBranch {
   has_uncommitted_changes: boolean;
@@ -1804,6 +1806,22 @@ export interface GitDeletedBranch {
   deleted_at: string | null;
   id: string;
   was_archived: boolean;
+}
+/**
+ * A branch a remote holds that the clone has none of the same name for (a
+ * teammate's), as the last fetch left it.
+ */
+export interface GitRemoteBranch {
+  ledger_tip: string | null;
+  name: string;
+  recorded_at: string | null;
+  recorded_by: string | null;
+  remote: string;
+  tip: string;
+}
+export interface GitKnownRemote {
+  default_branch: string | null;
+  name: string;
 }
 export interface GitCreateWorkingBranchResponse {
   last_save_sha: string | null;
@@ -1927,6 +1945,7 @@ export interface GitRemotesResponse {
   working_branch: string | null;
 }
 export interface GitRemote {
+  default_branch: string | null;
   ledger: GitRemoteLeg | null;
   name: string;
   url: string | null;
@@ -1961,6 +1980,85 @@ export interface GitFastForwardResponse {
 }
 export interface GitBranchAwayResponse {
   set_aside_as: string;
+  working_branch: string;
+}
+export interface GitRemoteRefreshResponse {
+  remote_branches: GitRemoteBranch[];
+  unreachable: GitUnreachableRemote[];
+}
+export interface GitUnreachableRemote {
+  message: string;
+  remote: string;
+}
+export interface GitBringInCheck {
+  conflicts: GitMergeConflict[];
+  default_branch: string;
+  default_sha: string;
+  incoming: GitIncomingCommit[];
+  incoming_more: number;
+  pipelines_merged: boolean;
+  remote: string;
+  unloadable: GitMergeProblem | null;
+  up_to_date: boolean;
+  working_branch: string;
+  working_sha: string;
+}
+export interface GitMergeConflict {
+  id: string;
+  kind: 'node' | 'module' | 'interface' | 'submodel' | 'pipeline' | 'file';
+  label: string;
+  module_file: string | null;
+  node: string | null;
+  theirs: GitConflictSide;
+  yours: GitConflictSide;
+}
+/**
+ * One side of a conflict: the analyst's branch ("yours") or the default's ("theirs").
+ */
+export interface GitConflictSide {
+  code: string | null;
+  files: GitConflictFile[];
+  inputs: string[];
+  settings: string | null;
+  state: 'changed' | 'added' | 'deleted' | 'kept';
+  text: string | null;
+  too_large: boolean;
+}
+/**
+ * One path of a file conflict, at one side.
+ */
+export interface GitConflictFile {
+  binary: boolean;
+  path: string;
+  state: 'changed' | 'added' | 'deleted';
+  text: string | null;
+  too_large: boolean;
+}
+/**
+ * One of the default's first-parent commits a bring-in would bring in.
+ */
+export interface GitIncomingCommit {
+  author: string;
+  sha: string;
+  short_sha: string;
+  subject: string;
+  timestamp: string;
+}
+/**
+ * A merged pipeline that does not load: its path and the loader's message.
+ */
+export interface GitMergeProblem {
+  message: string;
+  path: string;
+}
+/**
+ * The milestone a bring-in recorded.
+ */
+export interface GitBringInResponse {
+  default_branch: string;
+  labels_added: string[];
+  sha: string;
+  short_sha: string;
   working_branch: string;
 }
 export interface GitBindStorageResponse {

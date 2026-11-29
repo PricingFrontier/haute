@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react"
+import { Suspense, lazy, useCallback, useEffect, useState } from "react"
 import {
   AlertTriangle,
   ArrowDown,
   ArrowDownToLine,
+  GitMerge,
   ArrowUp,
   Check,
   GitFork,
@@ -31,6 +32,8 @@ import GitNavigationConfirm from "./GitNavigationConfirm"
 import ModalShell from "./ModalShell"
 import Tooltip from "./Tooltip"
 import { clearingTheWay } from "../utils/clearingTheWay"
+
+const BringInDialog = lazy(() => import("./BringInDialog"))
 
 interface RemotePushControlProps {
   /** Out-of-version saves on the ledger — drives the pre-push integrity prompt
@@ -91,6 +94,8 @@ export default function RemotePushControl({
   const [confirming, setConfirming] = useState(false)
   const [catchingUp, setCatchingUp] = useState(false)
   const [branchingAway, setBranchingAway] = useState(false)
+  // The remote Bring in's dialog is open for.
+  const [bringingIn, setBringingIn] = useState<string | null>(null)
   // A non-FF rejection (409) parsed from the push — drives the honest fork modal
   // instead of a dead-end toast (P7 M7). Null when there's no pending rejection.
   const [rejection, setRejection] = useState<GitPushRejection | null>(null)
@@ -342,8 +347,25 @@ export default function RemotePushControl({
       `Save them before spinning off a copy? Spinning off sets your version aside and replaces the project's files with ${target}'s.`,
     )
 
-  // Push, Catch up and Spin off all move the branch: none starts while another runs.
-  const busy = pushing || catchingUp || branchingAway
+  // Push, Catch up, Spin off and Bring in all move the branch: none starts while another runs.
+  const busy = pushing || catchingUp || branchingAway || bringingIn !== null
+
+  // Saves since the last milestone: the milestone dialog opens, and once its milestone is
+  // committed Bring in's dialog opens again, its Check run anew; closed without one, not.
+  const onPendingSaves = useCallback(() => {
+    const remote = bringingIn
+    setBringingIn(null)
+    const before = useGitStore.getState().commitNonce
+    const unsubscribe = useGitStore.subscribe((state) => {
+      if (state.commitNonce !== before) {
+        unsubscribe()
+        setBringingIn(remote)
+      } else if (state.modal === null) {
+        unsubscribe()
+      }
+    })
+    useGitStore.getState().openModal("milestone")
+  }, [bringingIn])
 
   // Closing the rejection dialog drops a question open in it, so it never runs later.
   const closeRejection = () => {
@@ -429,6 +451,18 @@ export default function RemotePushControl({
         </Tooltip>
       )}
 
+      {selectedRemote && (
+        <button
+          data-testid="git-bring-in-button"
+          onClick={() => setBringingIn(selected)}
+          disabled={busy}
+          className="shrink-0 inline-flex items-center gap-1 text-[11px] font-medium rounded-md px-2 py-1 transition-colors disabled:opacity-40"
+          style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}
+        >
+          <GitMerge size={12} /> Bring in {selectedRemote.default_branch ?? "the default"}
+        </button>
+      )}
+
       <Tooltip
         label="Push your branch and save history. If the remote is empty, Haute also publishes the default branch as your merge target."
         side="bottom"
@@ -457,6 +491,19 @@ export default function RemotePushControl({
           onCancel={() => setConfirming(false)}
           onConfirm={() => void doPush()}
         />
+      )}
+
+      {bringingIn !== null && (
+        <Suspense fallback={null}>
+          <BringInDialog
+            remote={bringingIn}
+            defaultLabel={remotes.find((r) => r.name === bringingIn)?.default_branch ?? "the default"}
+            onSave={onSave}
+            onPendingSaves={onPendingSaves}
+            onBroughtIn={reloadAfterTreeChange}
+            onClose={() => setBringingIn(null)}
+          />
+        </Suspense>
       )}
 
       {rejection && (

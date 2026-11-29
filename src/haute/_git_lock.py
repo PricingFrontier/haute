@@ -136,11 +136,26 @@ def _locks_for(path: Path) -> tuple[threading.RLock, ...]:
 def repository_mutation(path: Path) -> Iterator[None]:
     """Serialize a transaction with every other transaction of the repository."""
     acquired: list[threading.RLock] = []
+    counted = False
     try:
         for lock in _locks_for(path):
             lock.acquire()
             acquired.append(lock)
+        _held.depth = getattr(_held, "depth", 0) + 1
+        counted = True
         yield
     finally:
+        if counted:
+            _held.depth -= 1
         for lock in reversed(acquired):
             lock.release()
+
+
+#: How many repository locks this thread holds, so the fetch lock can refuse to be
+#: taken under one (``_git_core.fetch_lock``).
+_held = threading.local()
+
+
+def holds_repository_lock() -> bool:
+    """Whether the calling thread holds any repository's mutation lock."""
+    return getattr(_held, "depth", 0) > 0

@@ -20,7 +20,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 from typing import Generic, Literal, ParamSpec, TypeVar, overload
 
-from haute._git_lock import repository_mutation
+from haute._git_lock import holds_repository_lock, repository_mutation
 from haute._git_state import OperationRecord, name_files, read_operation
 from haute._logging import get_logger
 from haute._project_context import current_project
@@ -72,6 +72,41 @@ _CLONE_TIMEOUT_SECONDS: float = 300.0
 # process-global on purpose: git worktrees share one object store, so the exec lock must
 # span them all.
 _fetch_exec_lock = threading.Lock()
+# Set while Push runs: its publication holds the repository lock throughout and fetches inside
+# it, the one caller allowed to wait for the fetch lock under the repository lock.
+_publishing = threading.local()
+# Set while this thread holds the fetch lock: every `git fetch` must run under it.
+_fetching = threading.local()
+
+
+@contextlib.contextmanager
+def fetch_lock() -> Iterator[None]:
+    """Hold the fetch lock: every remote fetch runs under it, and so does every read of a
+    remote's tips an action acts on (``_read_tracking``), so no read sees half a fetch.
+
+    It is never taken under the repository lock, except during Push (``publishing``): a
+    fetch can wait a minute on the network, and a repository-lock holder waiting for it
+    would hold every save behind it."""
+    if holds_repository_lock() and not getattr(_publishing, "active", False):
+        raise RuntimeError("The fetch lock is taken before the repository lock, never under it.")
+    with _fetch_exec_lock:
+        _fetching.held = True
+        try:
+            yield
+        finally:
+            _fetching.held = False
+
+
+@contextlib.contextmanager
+def publishing() -> Iterator[None]:
+    """Mark the thread as running Push, whose fetches run under the repository lock."""
+    previous = getattr(_publishing, "active", False)
+    _publishing.active = True
+    try:
+        yield
+    finally:
+        _publishing.active = previous
+
 
 # Characters that have no business in a branch name or SHA — used by
 # ``_validate_ref_name`` to block argument injection.
@@ -158,6 +193,21 @@ class GitMilestoneForkError(GitDomainError):
     def __init__(self, fork: GitMilestoneFork) -> None:
         super().__init__(fork.message)
         self.fork = fork
+
+
+class GitPendingSavesError(GitDomainError):
+    """A bring-in refused over saves since the last milestone: the analyst commits their
+    own milestone first. The HTTP layer answers 409 ``pending_saves``."""
+
+
+class GitMergeUnloadableError(GitDomainError):
+    """A Bring in whose merged pipelines do not load with the choices given, carrying the
+    pipeline's path; the message is the loader's, naming the node or port."""
+
+    def __init__(self, path: str, message: str) -> None:
+        super().__init__(f"{path}: {message}")
+        self.path = path
+        self.problem = message
 
 
 GitBlockedCause = Literal["lock", "untrusted-folder", "damaged-config", "signing"]
@@ -330,6 +380,7 @@ _MOVES_NO_REF = frozenset(
         "ls-remote",
         "ls-tree",
         "merge-base",
+        "merge-tree",
         "push",
         "read-tree",
         "remote",
@@ -341,6 +392,7 @@ _MOVES_NO_REF = frozenset(
         "status",
         "update-index",
         "var",
+        "version",
         "write-tree",
     }
 )
@@ -438,7 +490,11 @@ def _save_commit() -> Iterator[None]:
 
 def _git_argv(args: Sequence[str]) -> list[str]:
     """The argument list for git *args*, refused when it would move a ref outside a
-    recorded operation's step or a save's one commit. Every runner builds with it."""
+    recorded operation's step or a save's one commit, or when it is a fetch run outside the
+    fetch lock (``fetch_lock``), where a snapshot could read half of it. Every runner builds
+    with it."""
+    if _subcommand(tuple(args)) == "fetch" and not getattr(_fetching, "held", False):
+        raise GitError("git fetch runs under the fetch lock")
     if _moves_local_refs(args):
         permit = _REF_MOVE_PERMIT.get()
         subcommand = _subcommand(tuple(args))
@@ -899,7 +955,9 @@ LABELS_NAMESPACE = "refs/remotes/haute-labels"
 
 #: Every fetch the core runs: no tag followed, no configured mapping applied, so only
 #: the refspecs it names, all under ``refs/remotes/``, are written.
-SAFE_FETCH = ("--no-tags", "--refmap=")
+# --atomic: a fetch updates and prunes its tracking refs in one transaction, so one that fails
+# moves none, and a branch and its ledger are never left from two different fetches.
+SAFE_FETCH = ("--no-tags", "--refmap=", "--atomic")
 
 
 def label_refspec(namespace: str) -> str:
@@ -1924,10 +1982,22 @@ def _leg_state(branch: str, remote: str, cwd: Path | None = None) -> GitRemoteLe
     remote, or the branch doesn't exist locally yet — e.g. a ledger not spawned)
     from "unknown" (the count couldn't be read) from the measured states, so the
     UI never renders "can't tell" as "in sync"."""
-    tracking = f"refs/remotes/{remote}/{branch}"
-    if _rev_parse(branch, cwd=cwd) is None or _rev_parse(tracking, cwd=cwd) is None:
+    return _leg_between(
+        _rev_parse(branch, cwd=cwd), _rev_parse(f"refs/remotes/{remote}/{branch}", cwd=cwd), cwd
+    )
+
+
+def _leg_between(local: str | None, remote: str | None, cwd: Path | None = None) -> GitRemoteLeg:
+    """Divergence of commit *local* against commit *remote*, a leg's two tips as an action
+    read them (from the refs, or from a tracking snapshot); "untracked" when either is
+    missing. Each side counts its first-parent commits the other's tip does not reach: the
+    milestones on a working branch, the saves on a ledger, never the default's commits a
+    bring-in milestone brought in."""
+    if local is None or remote is None:
         return GitRemoteLeg(status="untracked")
-    ok, out = _run_git_ok("rev-list", "--left-right", "--count", f"{tracking}...{branch}", cwd=cwd)
+    ok, out = _run_git_ok(
+        "rev-list", "--left-right", "--count", "--first-parent", f"{remote}...{local}", cwd=cwd
+    )
     parts = out.split()
     if not ok or len(parts) != 2:
         return GitRemoteLeg(status="unknown")
@@ -1942,6 +2012,38 @@ def _leg_state(branch: str, remote: str, cwd: Path | None = None) -> GitRemoteLe
     if behind:
         return GitRemoteLeg(status="behind", ahead=ahead, behind=behind)
     return GitRemoteLeg(status="synced", ahead=ahead, behind=behind)
+
+
+def _read_tracking(
+    remote: str, branches: Sequence[str], cwd: Path | None = None
+) -> dict[str, str | None]:
+    """The tips of ``refs/remotes/<remote>/<branch>`` for each of *branches*, one
+    ``for-each-ref`` call, None for one the remote does not have. The caller holds
+    ``fetch_lock()`` (``tracking_snapshot``), or reads a namespace only it fetches into."""
+    _validate_ref_name(remote)
+    for branch in branches:
+        _validate_ref_name(branch)
+    prefix = f"refs/remotes/{remote}/"
+    raw = _run_git(
+        "for-each-ref",
+        "--format=%(refname) %(objectname)",
+        *(f"{prefix}{branch}" for branch in branches),
+        cwd=cwd,
+    )
+    found: dict[str, str] = {}
+    for line in raw.splitlines():
+        name, _, sha = line.partition(" ")
+        found[name.removeprefix(prefix)] = sha
+    return {branch: found.get(branch) for branch in branches}
+
+
+def tracking_snapshot(
+    remote: str, branches: Sequence[str], cwd: Path | None = None
+) -> dict[str, str | None]:
+    """``_read_tracking`` under the fetch lock: the tips one picture of *remote* holds,
+    never half of a fetch. Taken before the repository lock."""
+    with fetch_lock():
+        return _read_tracking(remote, branches, cwd)
 
 
 def divergence_state(working: str, cwd: Path | None = None) -> GitRemoteLeg | None:

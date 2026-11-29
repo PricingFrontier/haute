@@ -506,8 +506,10 @@ def _fork_source_and_credit(
         return (None, None)  # no own commits — the branch sits AT the fork point
     anchor = spine[idx - 1]  # X: the fork's oldest own spine commit
     parents = _commit_parents(anchor, cwd=cwd)
-    if len(parents) < 2:
-        return (None, None)  # plain commit — nothing was folded at the spawn
+    if len(parents) != 2:
+        # A plain commit folded nothing at the spawn; a three-parent milestone is a
+        # bring-in, never a crystallised fork's anchoring milestone.
+        return (None, None)
     source = parents[1]
     in_parent_history = _is_ancestor(source, parent_spine[0], cwd=cwd) or (
         parent_ledger_tip is not None and _is_ancestor(source, parent_ledger_tip, cwd=cwd)
@@ -748,16 +750,28 @@ def _extract_history_tars(payloads: list[bytes], dest: Path) -> None:
         ) from exc
 
 
-def archive_commit(sha: str, dest: Path, cwd: Path | None = None) -> None:
-    """Extract only pipeline artifacts from *sha* without changing HEAD."""
+def archive_commit(sha: str, dest: Path, cwd: Path | None = None, *, raw: bool = False) -> None:
+    """Extract only pipeline artifacts from *sha*, a commit or a tree (a merge's result
+    before it is recorded), without changing HEAD. *raw* extracts the bytes the tree holds,
+    without the line-ending conversion ``core.autocrlf`` makes, as a merge compares and
+    records them."""
     _assert_git_repo(cwd)
     _validate_ref_name(sha)
-    if _rev_parse(sha, cwd=cwd) is None:
+    ok, _ = _run_git_ok("rev-parse", "--verify", "--quiet", f"{sha}^{{tree}}", cwd=cwd)
+    if not ok:
         raise GitDomainError(f"No commit found for '{sha}'.")
     payloads: list[bytes] = []
     for batch in _path_batches(_historical_artifact_paths(sha, cwd=cwd)):
         proc = _run_git_process(
-            "archive", "--format=tar", sha, "--", *batch, binary=True, cwd=cwd, env=_git_env()
+            *(_RAW_BYTES if raw else ()),
+            "archive",
+            "--format=tar",
+            sha,
+            "--",
+            *batch,
+            binary=True,
+            cwd=cwd,
+            env=_git_env(),
         )
         if proc.returncode != 0:
             stderr = proc.stderr.decode(errors="replace").strip()
@@ -765,6 +779,12 @@ def archive_commit(sha: str, dest: Path, cwd: Path | None = None) -> None:
             raise GitError(stderr or "git archive failed")
         payloads.append(proc.stdout)
     _extract_history_tars(payloads, dest)
+
+
+#: The command's own setting that turns off the line-ending conversion: on the command
+#: line, so configuration the environment supplies (``GIT_CONFIG_*``, a ``safe.directory``
+#: trusting the repository) still applies.
+_RAW_BYTES = ("-c", "core.autocrlf=false")
 
 
 def _path_batches(paths: list[str]) -> Iterator[list[str]]:

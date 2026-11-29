@@ -1176,6 +1176,8 @@ describe("client runtime contracts", () => {
     mockFetch.mockReturnValue(jsonResponse({
       current: "demo",
       deleted: [],
+      remote_branches: [],
+      remotes: [],
       branches: [{ name: 123, is_current: true, is_archived: false, has_unmerged_saves: false, has_uncommitted_changes: false, tip: "a".repeat(40), ledger_tip: null, is_checked_out: false }],
     }))
     await expect(getWorkingBranches()).rejects.toThrow("GitWorkingBranchesResponse: invalid contract at /branches/0/name: type")

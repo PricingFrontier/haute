@@ -754,6 +754,9 @@ class SavePipelineService:
         self._identity_roots: tuple[Path, ...] = ()
         # What the last successful save committed, for the route to publish.
         self.committed: CommittedDocument | None = None
+        # The files the last committed save wrote, whatever their bytes were before, and
+        # those it removed (project-relative): what a merge's save of one pipeline outputs.
+        self.outputs: tuple[tuple[str, ...], tuple[str, ...]] | None = None
         # True when the last save was a repeat answered from its receipt: nothing written.
         self.replayed = False
         # A save a server stopped in, or that raised, after it committed, which this save's
@@ -1125,6 +1128,17 @@ class SavePipelineService:
             if committed_document.load_status != "ready" or not source_revision:
                 raise RuntimeError("Committed pipeline did not produce a ready editor revision.")
             committed_payload = committed_document.model_dump(mode="json", by_alias=True)
+            self.outputs = (
+                tuple(dict.fromkeys(self._project_file(path) for path in planned)),
+                tuple(
+                    dict.fromkeys(
+                        [
+                            *(self._project_file(path) for path in deletes),
+                            *(removal.file for removal in removes.values()),
+                        ]
+                    )
+                ),
+            )
             # Committed: from here the save answers as saved, whatever its removals and its
             # capture do, and a server that dies before they are made leaves them for a settle.
             answer = SavePipelineResponse(

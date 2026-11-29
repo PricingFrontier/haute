@@ -1398,6 +1398,9 @@ class TestRefMoversPauseWatcher:
             yield
 
         monkeypatch.setattr(git_route, "pause_watcher", spy)
+        # Catch up's and Spin off's fetch runs before the wrap: answered here, so the wrap
+        # is reached and the engine call inside it fails.
+        monkeypatch.setattr(git_route, "prepare_remote_pair", lambda *_a, **_k: None)
         # The response status is irrelevant — the wrap is entered before the engine
         # call, so even an erroring op must record an entry.
         client.request(method.upper(), path, json=body)
@@ -1523,7 +1526,7 @@ class TestTreeChangesAreAnnounced:
                 "post",
                 "/api/git/fast-forward",
                 {"remote": "origin"},
-                "fast_forward_pair",
+                "catch_up_from_snapshot",
                 {
                     "remote": "origin",
                     "working_branch": "b",
@@ -1535,7 +1538,7 @@ class TestTreeChangesAreAnnounced:
                 "post",
                 "/api/git/branch-away",
                 {"remote": "origin"},
-                "branch_away",
+                "spin_off_from_snapshot",
                 {"working_branch": "b", "set_aside_as": "b-local"},
             ),
         ],
@@ -1560,6 +1563,7 @@ class TestTreeChangesAreAnnounced:
             if route.path == path and method.upper() in route.methods  # type: ignore[attr-defined]
         )
         monkeypatch.setattr(git_route, engine, lambda *_a, **_k: response_model(**answer))
+        monkeypatch.setattr(git_route, "prepare_remote_pair", lambda *_a, **_k: None)
         announced: list[object] = []
         unsubscribe = default_bus.subscribe("git.tree.changed", announced.append)
         try:
@@ -1612,12 +1616,15 @@ class TestFilesChangedOutsideHaute:
     def test_files_put_back_are_announced_although_the_operation_after_them_fails(
         self, client: TestClient, tmp_path: Path
     ) -> None:
-        """Put back lands, then Catch up fails (no such remote): the files changed with the
-        watcher paused, so the tree change is announced all the same."""
+        """Put back lands, then Catch up fails (the remote has no such branch): the files
+        changed with the watcher paused, so the tree change is announced all the same."""
         from haute._event_bus import default_bus
         from haute._git_core import _unrecorded_token
 
         self._hand_edited(tmp_path)
+        nowhere = tmp_path.parent / "nowhere.git"
+        _git(tmp_path.parent, "init", "--bare", str(nowhere))
+        _git(tmp_path, "remote", "add", "nowhere", str(nowhere))
         settle = {
             "choice": "put-back",
             "files": ["rates.csv"],
@@ -1646,13 +1653,14 @@ class TestFilesChangedOutsideHaute:
         self._hand_edited(tmp_path)
         seen_on_disk: list[str] = []
 
-        def caught_up(root: Path) -> GitFastForwardResponse:
+        def caught_up(root: Path, _tips: object = None) -> GitFastForwardResponse:
             seen_on_disk.append((root / "rates.csv").read_text())
             return GitFastForwardResponse(
                 remote="upstream", working_branch=self._DEV, fast_forwarded=[], labels_added=[]
             )
 
         monkeypatch.setattr(_project_storage, "pull_upstream", caught_up)
+        monkeypatch.setattr(_project_storage, "prepare_pull_upstream", lambda _root: {})
         settle = {
             "choice": "put-back",
             "files": ["rates.csv"],

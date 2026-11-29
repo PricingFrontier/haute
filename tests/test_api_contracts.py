@@ -417,6 +417,24 @@ EXPECTED_API_CONTRACT_FINGERPRINT = {
             "success_schema": {"$ref": "#/components/schemas/GitCiSecrets"},
         },
     },
+    "/api/git/bring-in": {
+        "POST": {
+            "request_ref": "#/components/schemas/GitBringInRequest",
+            "success_schema": {"$ref": "#/components/schemas/GitBringInResponse"},
+        },
+    },
+    "/api/git/bring-in/check": {
+        "POST": {
+            "request_ref": "#/components/schemas/GitBringInCheckRequest",
+            "success_schema": {"$ref": "#/components/schemas/GitBringInCheck"},
+        },
+    },
+    "/api/git/remote-branches/refresh": {
+        "POST": {
+            "request_ref": None,
+            "success_schema": {"$ref": "#/components/schemas/GitRemoteRefreshResponse"},
+        },
+    },
     "/api/git/remotes": {
         "GET": {
             "request_ref": None,

@@ -20,7 +20,7 @@ vi.mock("../api/client", async (importOriginal) => ({
   getPendingSaves: vi.fn(() => Promise.resolve({ saves: [] })),
   getMilestoneSaves: vi.fn(() => Promise.resolve({ saves: [] })),
   getGitGraph: vi.fn(() => Promise.resolve({ working_branch: null, order: [], branches: [] })),
-  getWorkingBranches: vi.fn(() => Promise.resolve({ current: "dev", deleted: [], branches: [] })),
+  getWorkingBranches: vi.fn(() => Promise.resolve({ current: "dev", deleted: [], remote_branches: [], remotes: [], branches: [] })),
   getGitPrefs: vi.fn(() => Promise.resolve({ skip_switch_confirm: false })),
   getGitRemotes: vi.fn(() => Promise.resolve({ remotes: [], working_branch: null })),
 }))

@@ -35,6 +35,8 @@ SETTINGS_PATH_USERS: dict[str, str] = {
     "src/haute/assistant/_ops.py": "the file's bytes in a snapshot's content identity",
     "src/haute/assistant/_project_knowledge.py": "the file's digest as a project fact",
     "src/haute/deploy/_config.py": "names the missing file in a refusal",
+    "src/haute/_pipeline_merge.py": "names the file in a merge's refusal when the merged "
+    "version's pipelines cannot be found",
 }
 
 _TOML_MODULES = {"tomllib", "tomlkit", "toml", "tomli"}

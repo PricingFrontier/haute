@@ -358,14 +358,47 @@ def _arrange_milestone_hooks(base: Path) -> tuple[Path, _Call]:
     return root, _Call("commit_milestone", ("With hooks", ROOT), {"cwd": ROOT})
 
 
-def _arrange_adopt_clone(base: Path) -> tuple[Path, _Call]:
+def _arrange_bring_in(base: Path) -> tuple[Path, _Call]:
+    """A teammate's pull request moved the default: the branch brings it in."""
+    from haute.schemas import GitBringInRequest
+
+    root = _new_repo(base)
+    _pair(root)
+    _milestone(root)
+    bare = _remote(root, base)
+    teammate = base / "teammate"
+    _git(base, "clone", "-q", str(bare), str(teammate))
+    _git(teammate, "config", "user.name", "Teammate")
+    _git(teammate, "config", "user.email", "teammate@example.com")
+    _git(teammate, "checkout", "-q", "main")
+    (teammate / "utility" / "old_rates.py").write_text("RATE = 2\n")
+    (teammate / "merged.txt").write_text("from main\n")
+    _git(teammate, "add", "-A")
+    _git(teammate, "commit", "-q", "-m", "Merge pull request")
+    _git(teammate, "push", "-q", "origin", "main")
+    check = haute_git.check_bring_in(
+        haute_git.prepare_bring_in("origin", root, cwd=root), root, cwd=root
+    )
+    request = GitBringInRequest(
+        remote="origin",
+        working_branch=WORKING,
+        default_branch=check.default_branch,
+        default_sha=check.default_sha,
+        working_sha=check.working_sha,
+    )
+    snapshot = haute_git.snapshot_for_bring_in("origin", check.default_branch, WORKING, cwd=root)
+    return root, _Call("bring_in", (request, snapshot, ROOT), {"cwd": ROOT})
+
+
+def _arrange_open_remote_branch(base: Path) -> tuple[Path, _Call]:
     root = _new_repo(base)
     _pair(root)
     _milestone(root)
     bare = _remote(root, base)
     clone = base / "clone"
     _git(base, "clone", "-q", str(bare), str(clone))
-    return clone, _Call("adopt_cloned_lineage", (WORKING, "origin"), {"cwd": ROOT})
+    snapshot = haute_git.prepare_open_remote_branch(WORKING, "origin", cwd=clone)
+    return clone, _Call("open_remote_branch", (snapshot, ROOT), {"cwd": ROOT})
 
 
 @dataclass(frozen=True)
@@ -408,7 +441,8 @@ OPERATIONS = [
     _Operation("repair", "repair", 1, 1, _arrange_repair),
     _Operation("milestone", "milestone", 1, 1, _arrange_milestone),
     _Operation("milestone-hooks", "milestone-hooks", 3, 3, _arrange_milestone_hooks),
-    _Operation("adopt-clone", "adopt-clone", 2, 2, _arrange_adopt_clone),
+    _Operation("open-remote-branch", "open-remote-branch", 3, 3, _arrange_open_remote_branch),
+    _Operation("bring-in", "bring-in", 2, 1, _arrange_bring_in),
 ]
 _BY_ID = {row.id: row for row in OPERATIONS}
 
@@ -853,7 +887,7 @@ def test_a_fetch_adds_no_label_and_catch_up_brings_the_colleagues_as_a_step(
 ) -> None:
     root, call = _arrange_catch_up_labelled(tmp_path)
     label = "refs/tags/version/2.0"
-    with git_core._fetch_exec_lock:
+    with git_core.fetch_lock():
         assert git_core._fetch_refs("origin", cwd=root)
     assert _git(root, "for-each-ref", "refs/tags/") == ""
     held = f"{git_core.LABELS_NAMESPACE}/origin/version/2.0"
@@ -878,7 +912,7 @@ def test_a_fetch_writes_no_ref_a_configured_mapping_names(
     _git(root, "config", "--add", "remote.origin.fetch", f"+refs/heads/{WORKING}:refs/heads/mapped")
     _git(root, "config", "--add", "remote.origin.fetch", "+refs/tags/*:refs/tags/*")
 
-    with git_core._fetch_exec_lock:
+    with git_core.fetch_lock():
         assert git_core._fetch_refs("origin", *named, cwd=root)
 
     assert _git(root, "branch", "--list", "mapped") == ""
