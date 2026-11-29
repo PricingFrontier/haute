@@ -1301,5 +1301,33 @@ describe("RemotePushControl - error paths and catch-up matrix", () => {
       expect(await screen.findByTestId("bring-in-dialog")).toBeInTheDocument()
       expect(mockCheckBringIn).toHaveBeenCalledTimes(2)
     })
+
+    it("does not open again when the milestone dialog closes without a milestone", async () => {
+      const useGitStore = (await import("../../stores/useGitStore")).default
+      mockGetGitRemotes.mockResolvedValue({ remotes: [remote({ default_branch: "main" })], working_branch: "dev" })
+      mockCheckBringIn.mockRejectedValueOnce(Object.assign(new Error("Commit your saves as a milestone before bringing in main."), {
+        rawDetail: { error_code: "pending_saves", message: "Commit your saves as a milestone before bringing in main." },
+      }))
+      render(<RemotePushControl pendingSaveCount={2} />)
+      fireEvent.click(await screen.findByTestId("git-bring-in-button"))
+      await waitFor(() => expect(useGitStore.getState().modal).toBe("milestone"))
+      act(() => useGitStore.getState().closeModal())
+      // A milestone made later, from elsewhere, does not bring the dialog back.
+      act(() => useGitStore.getState().notifyMilestoneCommitted())
+      await waitFor(() => expect(screen.getByTestId("git-push-button")).not.toBeDisabled())
+      expect(screen.queryByTestId("bring-in-dialog")).toBeNull()
+      expect(mockCheckBringIn).toHaveBeenCalledTimes(1)
+    })
+
+    it("Cancel closes the dialog and frees Push", async () => {
+      mockGetGitRemotes.mockResolvedValue({ remotes: [remote({ default_branch: "main" })], working_branch: "dev" })
+      mockCheckBringIn.mockReturnValue(new Promise(() => {}))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      fireEvent.click(await screen.findByTestId("git-bring-in-button"))
+      const dialog = await screen.findByTestId("bring-in-dialog")
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }))
+      await waitFor(() => expect(screen.queryByTestId("bring-in-dialog")).toBeNull())
+      expect(screen.getByTestId("git-push-button")).not.toBeDisabled()
+    })
   })
 })
