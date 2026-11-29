@@ -106,7 +106,7 @@ your IT team, who manage the instance:
 
 - **No firewall rules.** The instance sits in a subnet of your network, so the Container
   Apps environment must be on a network that reaches it: the same network, one peered with
-  it, or a private endpoint into it. An environment's network is chosen when the
+  it or joined to it by a VPN gateway, or a private endpoint into it. An environment's network is chosen when the
   environment is made. The subnet's network security group must let the environment in on
   port 1433.
 - **Its address.** `HAUTE_STORE_SERVER` names the instance as SQL Server's own clients do,
