@@ -156,6 +156,7 @@ nav:
       - Azure DevOps: deployment/ci/azure-devops.md
   - Workbench Deployment:
     - Overview: workbench-deployment/index.md
+    - Setting Up on Azure: workbench-deployment/setting-up-on-azure.md
     - Hosting: workbench-deployment/hosting.md
     - Quote Store: workbench-deployment/quote-store.md
     - Releasing: workbench-deployment/releasing.md

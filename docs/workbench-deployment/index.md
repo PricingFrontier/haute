@@ -11,6 +11,7 @@ builder on screen. With a quote store it is where they manage their quotes too.
 
 | Page | What it covers |
 |---|---|
+| [Setting Up on Azure](setting-up-on-azure.md) | Every step on Azure DevOps, Azure Container Apps and Azure SQL before the first release, in order |
 | [Hosting](hosting.md) | Where the app runs, how underwriters sign in to it, its image, and what your IT team sets up |
 | [Quote Store](quote-store.md) | The databases the app keeps quotes in, how the app and your team sign in to them, and reading quotes with SQL |
 | [Releasing](releasing.md) | How a merged change reaches staging and production, the impact report, and changing an environment's tables |

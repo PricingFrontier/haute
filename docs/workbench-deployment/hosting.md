@@ -54,14 +54,18 @@ base_image = "python:3.11.9-slim"
 
 ## What your IT team sets up
 
-Your IT team sets up, once, for each app:
+Your IT team sets up, once, for each app, in the order
+[Setting Up on Azure](setting-up-on-azure.md) gives:
 
 | What | Why |
 |---|---|
 | An identity for CI. On GitHub and GitLab, one service principal: its tenant, client ID, secret and subscription in the CI secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and `AZURE_SUBSCRIPTION_ID`. On Azure DevOps, a service connection, so the pipeline holds no secret ([Signing in to Azure](../deployment/ci/azure-devops.md#signing-in-to-azure)) | CI pushes the image, rolls the apps out and compares them as it |
 | AcrPush on the registry, and Container Apps Contributor on both apps, for that identity; for a service connection's, Reader on the registry too | to push the image, and to change and tag the apps |
 | Single revision mode and external ingress on each app: an address outside its Container Apps environment, which need not be open to the internet as long as the CI jobs can reach it, and each release's own address beside it under the environment's domain | one release at a time, and addresses the check can reach: it asks the new release at its own address, then the app's |
-| Azure's built-in authentication with Microsoft Entra ID on each app, letting that identity sign in | underwriters sign in through it, and so do the check and the comparison |
+| Azure's built-in authentication with Microsoft Entra ID on each app, letting that identity sign in ([Underwriters' sign-in](setting-up-on-azure.md#5-underwriters-sign-in)) | underwriters sign in through it, and so do the check and the comparison |
+| A managed identity on each app, with AcrPull on the registry, and the registry set on the app to pull with it | the app pulls each release's image as itself: without it a new release never starts |
+| The ingress target port of each app, the `port` in `[deploy.container]` | the image serves the app on that port |
+| `HAUTE_ENVIRONMENT`, `HAUTE_STORE_SERVER` and `HAUTE_STORE_DATABASE` on each app | which environment the app is and where its database is ([Where the database is](quote-store.md#where-the-database-is)) |
 
 And looks after, from then on:
 
