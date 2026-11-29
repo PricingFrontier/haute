@@ -36,24 +36,8 @@ Pull request → Validation → Merge → Staging → Smoke test → Impact anal
 
 ### Workbench projects
 
-A [workbench project](../../building-models/workbench.md) hosts no API: what it releases is
-the [underwriter app](../../building-models/workbench.md#the-underwriter-app). Its
-`azure-pipelines.yml` has three stages instead: **Validate**, which lints, type-checks and
-runs tests, then builds the app's release, which checks your pipeline and schema and scores
-your test quotes, and tests the packaged app (`haute app test`) on SQLite and, in a job of
-its own, on your production store's database engine in a throwaway container, on every pull
-request and on main; **Publish**, on main only, a deployment
-to the `staging` environment that builds the app's image once, pushes it to the registry
-`[deploy.container]` names, rolls the staging app out to it and compares staging with
-production on saved quotes, publishing `impact_report.md` as the `impact-report`
-artifact; and **DeployProduction**, a
-deployment to the `production` environment that you run by hand, which rolls the production
-app out to the release staging runs. Each rollout checks the app and puts the previous
-release back when the new one fails
-([The underwriter app](../../building-models/workbench.md#the-underwriter-app)). The stages
-hold no secret: they sign in to Azure through a service connection ([Signing in to
-Azure](#signing-in-to-azure)). [Setting up a workbench project](#setting-up-a-workbench-project)
-lists what your IT team creates.
+A [workbench project](../../building-models/workbench.md) releases the underwriter app, not an API:
+its workflows are on [Azure DevOps Pipelines](../../workbench-deployment/ci/azure-devops.md) under Workbench Deployment.
 
 ---
 
@@ -223,7 +207,7 @@ Two more settings, if your code is in **Azure Repos Git**:
 
 ## Signing in to Azure
 
-A pipeline that reaches Azure holds no secret: a [workbench project's](#workbench-projects), and an automated project's that deploys to Azure Container Apps. It signs in through an **Azure Resource Manager service connection**, which your IT team creates once.
+A pipeline that reaches Azure holds no secret: a [workbench project's](../../workbench-deployment/ci/azure-devops.md), and an automated project's that deploys to Azure Container Apps. It signs in through an **Azure Resource Manager service connection**, which your IT team creates once.
 
 1. Go to **Project settings** → **Service connections** → **New service connection** → **Azure Resource Manager**
 2. Choose how the connection signs in. **Workload identity federation** keeps no secret anywhere, so nothing in it expires; a connection that holds a service principal's secret works too, until that secret expires and has to be renewed. Haute does not need to know which
@@ -247,27 +231,9 @@ Then give the connection's identity (the service principal or managed identity b
 | Reader | The container registry | The login looks the registry up in Azure to find its address |
 | Container Apps Contributor | Each hosted app, in a workbench project | The rollout changes the app's image and records the release on it |
 
-In a workbench project, also let that identity sign in to each app through the app's built-in authentication ([The underwriter app](../../building-models/workbench.md#the-underwriter-app)).
+In a workbench project, also let that identity sign in to each app through the app's built-in authentication ([What your IT team sets up](../../workbench-deployment/hosting.md#what-your-it-team-sets-up)).
 
 Each step that reaches Azure signs in afresh, and each Haute command takes the tokens it needs as it starts, so the short sign-in of a federated connection is enough.
-
----
-
-## Setting up a workbench project
-
-What your IT team creates in Azure DevOps for a [workbench project](#workbench-projects), once:
-
-- **The service connection**, with its roles ([Signing in to Azure](#signing-in-to-azure)). A workbench project needs no variable group.
-- **Two environments**, `staging` and `production`, under **Pipelines** → **Environments** → **New environment**, each with Resource **None**. Create both before the first run on main: a run that a push starts cannot create them.
-- **An Exclusive lock on each environment**, under the environment's **Approvals and checks**, so one rollout of an environment runs at a time.
-- **An Approvals check on `production`**, if someone other than whoever starts the stage must approve it.
-- **The pipeline**, from `azure-pipelines.yml` ([Step 3](#step-3-create-the-pipeline)). On Azure Repos, add the build validation branch policy that step describes, or pull requests are not checked. The release-tag permission there is not needed: a workbench release is recorded on the app, not as a Git tag.
-
-In `haute.toml`, fill in what `haute init` left empty: the registry in `[deploy.container]`, and each app's resource group and Container App name in `[workbench.app.staging]` and `[workbench.app.prod]`.
-
-The production stage is started by hand, which needs Azure DevOps Services: Azure DevOps Server does not offer stages started by hand.
-
-To release: merge to main, read the `impact-report` artifact of the **Publish → Staging** stage, then start the **Staging → Production** stage from the run's page. The run itself finishes once staging is rolled out, and the production stage waits there until someone starts it. It can only release from a run of main: started from a pull request's run, it is skipped, and it refuses a commit that staging is not running.
 
 ---
 

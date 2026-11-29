@@ -1574,7 +1574,7 @@ class TestInitWorkbench:
         monkeypatch.setattr(haute.cli._init_cmd, "_at_terminal", lambda: True)
         # A workbench, GitHub and the one host by Enter; Microsoft Entra ID picked.
         result = runner.invoke(
-            cli, ["init", "--store", "postgresql"], input="\n\n\n2\n", catch_exceptions=False
+            cli, ["init", "--store", "postgresql"], input="\n\n\n1\n", catch_exceptions=False
         )
 
         assert result.exit_code == 0, result.output
@@ -1696,7 +1696,7 @@ class TestInitQuestions:
         use_project(tmp_path)
         # Workbench, Azure DevOps, the one host (Enter), then Enter on the database, which has
         # no default and so is asked again, PostgreSQL, and Microsoft Entra ID.
-        result = runner.invoke(cli, ["init"], input="2\n3\n\n\n2\n2\n", catch_exceptions=False)
+        result = runner.invoke(cli, ["init"], input="2\n3\n\n\n2\n1\n", catch_exceptions=False)
 
         assert result.exit_code == 0, result.output
         asked = [
@@ -1739,7 +1739,7 @@ class TestInitQuestions:
         result = runner.invoke(
             cli,
             ["init", "--workbench", "--store", "sqlserver", "--ci", "gitlab"],
-            input="\n3\n",
+            input="\n2\n",
             catch_exceptions=False,
         )
 
@@ -1836,8 +1836,9 @@ class TestInitQuestions:
         assert STORE_CHOICES == WORKBENCH_STORES == tuple(_STORE_LABELS)
         assert set(STORE_CHOICES) <= STORE_PROVIDERS
         assert set(SIGN_IN_CHOICES) == set(CONNECTION_SIGN_INS) == set(_SIGN_IN_LABELS)
-        # The question lists them in this order.
-        assert SIGN_IN_CHOICES == ("password", "entra", "service-principal")
+        # The question lists them in this order: the analyst's own sign-in first, and a
+        # password last, which a server allowing only Entra ID sign-ins refuses.
+        assert SIGN_IN_CHOICES == ("entra", "service-principal", "password")
         assert TARGET_CHOICES == tuple(TARGETS) == tuple(_TARGET_LABELS)
 
 

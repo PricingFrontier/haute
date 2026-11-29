@@ -468,8 +468,10 @@ HOST_CHOICES = ("azure-container-apps",)
 #: ``haute._scaffold.WORKBENCH_STORES`` (a test keeps them equal).
 STORE_CHOICES = ("sqlserver", "postgresql")
 #: How the analyst signs in to a workbench project's database, in the order the question
-#: lists them: ``haute._connections.CONNECTION_SIGN_INS`` (a test keeps them equal).
-SIGN_IN_CHOICES = ("password", "entra", "service-principal")
+#: lists them: ``haute._connections.CONNECTION_SIGN_INS`` (a test keeps them equal). The
+#: analyst's own Entra ID sign-in comes first and a password last: a server that allows only
+#: Entra ID sign-ins, as corporate Azure SQL servers usually do, refuses a password.
+SIGN_IN_CHOICES = ("entra", "service-principal", "password")
 
 # Each question's options: the answer, as its flag takes it, and the label the list shows.
 _PRICING_OPTIONS = (
@@ -492,9 +494,9 @@ _TARGET_LABELS = {
 _HOST_LABELS = {"azure-container-apps": "Azure Container Apps"}
 _STORE_LABELS = {"sqlserver": "SQL Server", "postgresql": "PostgreSQL"}
 _SIGN_IN_LABELS = {
-    "password": "Password",
     "entra": "Microsoft Entra ID",
     "service-principal": "Service principal",
+    "password": "Password",
 }
 
 

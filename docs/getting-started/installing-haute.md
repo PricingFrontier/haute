@@ -117,4 +117,4 @@ Run `.venv\Scripts\activate`. You need to do this every time you open a new term
 You've got Haute running locally. From here:
 
 - **Build a pipeline** - see the [Building Models](../building-models/index.md) guide to create your pricing pipeline
-- **Deploy it** - when you're ready to go live, head to the [Deployment](../deployment/index.md) docs. If you're new to Git, CI/CD, and other deployment concepts, read [Before You Start](../deployment/before-you-start.md) first - it explains everything in plain English.
+- **Deploy it** - when you're ready to go live, head to [API Deployment](../deployment/index.md), or for a workbench project [Workbench Deployment](../workbench-deployment/index.md). If you're new to Git, CI/CD, and other deployment concepts, read [Before You Start](../deployment/before-you-start.md) first - it explains everything in plain English.

@@ -142,7 +142,7 @@ nav:
         - Submodel: building-models/nodes/submodel.md
         - Reusing a node: building-models/nodes/instances.md
     - Filesystem Portability: building-models/filesystem-portability.md
-  - Deployment:
+  - API Deployment:
     - Overview: deployment/index.md
     - Before You Start: deployment/before-you-start.md
     - Targets:
@@ -154,3 +154,13 @@ nav:
       - GitHub Actions: deployment/ci/github-actions.md
       - GitLab CI/CD: deployment/ci/gitlab.md
       - Azure DevOps: deployment/ci/azure-devops.md
+  - Workbench Deployment:
+    - Overview: workbench-deployment/index.md
+    - Setting Up on Azure: workbench-deployment/setting-up-on-azure.md
+    - Hosting: workbench-deployment/hosting.md
+    - Quote Store: workbench-deployment/quote-store.md
+    - Releasing: workbench-deployment/releasing.md
+    - CI/CD:
+      - GitHub Actions: workbench-deployment/ci/github-actions.md
+      - GitLab CI/CD: workbench-deployment/ci/gitlab.md
+      - Azure DevOps: workbench-deployment/ci/azure-devops.md

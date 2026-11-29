@@ -59,7 +59,12 @@ EDGE_JOIN_RUNTIME_SPEC = ROOT / "specs" / "json-shredding" / "low-level.md"
 EDGE_JOIN_EDITOR_SPEC = ROOT / "specs" / "frontend-node-editors" / "low-level.md"
 SPECS_README = ROOT / "specs" / "README.md"
 PIPELINE_CONFIG_SPEC = ROOT / "specs" / "pipeline-config" / "low-level.md"
-DEPLOYMENT_DOCS = sorted((ROOT / "docs" / "deployment").rglob("*.md"))
+DEPLOYMENT_DOCS = sorted(
+    [
+        *(ROOT / "docs" / "deployment").rglob("*.md"),
+        *(ROOT / "docs" / "workbench-deployment").rglob("*.md"),
+    ]
+)
 LOW_LEVEL_SPECS = tuple(sorted((ROOT / "specs").rglob("low-level.md")))
 BACKEND_SOURCE_ROOT = ROOT / "src" / "haute"
 FRONTEND_SOURCE_ROOT = ROOT / "frontend" / "src"

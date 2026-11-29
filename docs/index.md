@@ -31,7 +31,7 @@ hide:
     - [Execution strategy](building-models/execution-strategy.md)
     - [Filesystem portability](building-models/filesystem-portability.md)
 
--   :material-cloud-upload-outline:{ .lg .middle } __Deployment__
+-   :material-cloud-upload-outline:{ .lg .middle } __API Deployment__
 
     ---
 
@@ -41,6 +41,16 @@ hide:
     - [Before you start](deployment/before-you-start.md)
     - Targets: [Databricks](deployment/targets/databricks.md), [Docker](deployment/targets/docker.md), [AWS ECS](deployment/targets/aws.md), [Azure Container Apps](deployment/targets/azure.md)
     - CI/CD: [GitHub Actions](deployment/ci/github-actions.md), [GitLab](deployment/ci/gitlab.md), [Azure DevOps](deployment/ci/azure-devops.md)
+
+-   :material-application-outline:{ .lg .middle } __Workbench Deployment__
+
+    ---
+
+    Release a workbench project as the underwriter app, with its quote store.
+
+    - [Overview](workbench-deployment/index.md), [Setting up on Azure](workbench-deployment/setting-up-on-azure.md)
+    - [Hosting](workbench-deployment/hosting.md), [Quote store](workbench-deployment/quote-store.md), [Releasing](workbench-deployment/releasing.md)
+    - CI/CD: [GitHub Actions](workbench-deployment/ci/github-actions.md), [GitLab](workbench-deployment/ci/gitlab.md), [Azure DevOps](workbench-deployment/ci/azure-devops.md)
 
 </div>
 
