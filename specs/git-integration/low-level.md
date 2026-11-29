@@ -322,7 +322,7 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `POST /api/git/remote-branches/refresh` | None | `GitRemoteRefreshResponse {remote_branches:[GitRemoteBranch...],unreachable:[GitUnreachableRemote {remote,message}...]}`: every configured remote fetched in turn; one that could not be reached is listed with the refresh message and the others are read as fetched |
 | `POST /api/git/restore` | `GitRestoreRequest {branch}` | `GitRestoreResponse {restored_as}` |
 | `POST /api/git/repair-pair` | `GitRepairPairRequest {ledger}`: a ledger readiness lists in `broken_pairs` | `GitRepairPairResponse {working,ledger}`, the whole pair's names; a ledger that is no longer part of a broken pair is 400, nothing changed |
-| `POST /api/git/working-branches` | `GitCreateWorkingBranchRequest {name,at=null,move=false,switch=false,from_default=null,settle=null}`: *from_default* names a remote whose latest default the branch starts at | `GitCreateWorkingBranchResponse {working_branch,moved,switched,last_save_sha?}`; `move` and `switch` together are 400, and so is *from_default* with `at` or `move` |
+| `POST /api/git/working-branches` | `GitCreateWorkingBranchRequest {name,at=null,move=false,switch=false,from_remote=null,settle=null}` | `GitCreateWorkingBranchResponse {working_branch,moved,switched,last_save_sha?}`; `move` and `switch` together are 400. With `from_remote` the route runs `prepare_from_default` before the repository lock, then calls `start_from_default` (below) with it in place of `create_working_branch`, and `at` or `move` beside it is 400 |
 | `GET /api/git/prefs` | None | `GitPrefs {skip_switch_confirm=false}` |
 | `POST /api/git/prefs` | `GitPrefs {skip_switch_confirm=false}` | The persisted `GitPrefs` |
 | `GET /api/git/remotes` | None | `GitRemotesResponse {remotes:[GitRemote {name,url,working,ledger,default_branch?}...],working_branch?}`; `working` and `ledger` are the sole per-leg divergence records and URL userinfo is redacted; `default_branch` is the remote's default as the project last knew it, for the UI's words only: `refs/remotes/<remote>/HEAD`'s target, else `main` then `master` when the remote's tracking refs hold it, else null. Actions resolve it again from the remote (`remote_default`) |
@@ -940,6 +940,28 @@ default, an unrelated history, or an inspection/fetch failure raises a domain or
 git error before either pair ref is published. Haute does not configure the remote host's
 repository-level default-branch setting.
 
+`start_from_default(name, remote, project_root, *, prepared=None)` (`_git_transactions.py`)
+starts the working branch *name* where *remote*'s default branch is now and opens it. It
+applies the new-branch name checks `create_working_branch` applies
+(`_assert_new_branch_name`, `_validate_ref_name`, `_assert_eligible_working`, neither the
+name nor its ledger existing) and refuses a git operation in progress, before the remote is
+read. The read is `prepare_from_default(remote)`, the route's prepare half run before the
+repository lock (called here when *prepared* is not given, so never under that lock): an
+unknown remote refuses; `remote_default` resolves the default with `_resolve_push_default`,
+the rule Push uses, from the remote's advertisement (no object ref is a domain error); then,
+under one hold of the fetch lock, `_fetch_refs(remote)` (a failure is `_refresh_failed`)
+fetches its branches and version labels and the default's tracking ref is read, answering a
+`DefaultStart(remote, default, tip)`. It then calls `create_working_branch(name, ...,
+switch=True, start=<that DefaultStart>)`, a serialized mutation. That commit must share
+history with `HEAD` ("The remote default and local working history are unrelated."
+otherwise). `_assert_way_clear(..., leaving=True)` then names files changed outside Haute,
+and one `Operation("create-branch")` writes `refs/heads/<name>` and its ledger at the commit
+with `labels_to_adopt(remote, tip)`, checks the ledger out and records the working branch; an
+interruption is put back or finished like any other recorded operation. The commit is pinned:
+a fetch in between changes nothing. The local default branch and the pair left are never
+written. It answers a `GitCreateWorkingBranchResponse` with `switched=true`, `moved=false` and
+the commit as `last_save_sha`.
+
 After preflight, `_tag_collisions` still checks `version/*` labels (best-effort — git's tag
 rejection remains the backstop). Then, after the bootstrap's default push when there is one,
 the pinned-SHA pair refspecs `<working_sha>:refs/heads/<working>
@@ -952,10 +974,46 @@ ceiling; `TimeoutExpired` and process-launch `OSError` become `GitRemoteUnavaila
 bootstrap's pair push, `GitBootstrapIncompleteError`), after which the repository mutation
 lock is released. A push's other non-zero exit, outside the structured rejection below, goes
 through `_push_failed`: `[remote rejected]` (a hook or branch rule) answers "'<remote>'
-refused the push, so nothing was published and your work is unchanged. The Haute server log
-has its reason, for example a branch rule or missing write access.", the lease's `(stale
-info)` the message above, and anything else the could-not-push message. The working/ledger pair is always atomic, so one pair
-ref never lands without the other. A bootstrap default-push rejection, including a
+refused the push, so nothing was published and your work is unchanged. Its reason, for
+example a branch rule or missing write access, is recorded under incident <id>.", the
+lease's `(stale info)` the message above, and anything else the could-not-push message
+followed by "Git's own message is recorded under incident <id>." (`record_incident`, event
+`git_push_unrecognised`, with the stderr; a refusal's event is `git_push_rejected`). On a
+host that takes an atomic push the working/ledger pair is atomic, so one pair ref never
+lands without the other.
+
+A host that takes none makes git end the atomic push itself, before it sends a ref, with
+`the receiving end does not support --atomic push` (`_NOT_ATOMIC`; git's messages are in
+English under `_GIT_LOCALE_ENV`). `_push_pair_in_order` then publishes the same pinned
+commits through `_run_push`, each push naming exactly the refs it sends
+(`--no-follow-tags`, since without atomicity a tag that followed a branch could land, or be
+refused, apart from it): the ledger's branch when there is one, the working branch only
+after it succeeded, and last, in one push of their own, the version labels on the working
+branch's history that the remote does not hold at their commit (`_labels_to_send`: the
+annotated `refs/tags/version/*` tags merged into its commit, less those
+`_ls_remote_version_tags` finds on the remote at the same commit, whatever their tag
+object; `--follow-tags` skips a tag the remote has, and a push naming one would ask to
+replace it, which git refuses on every Push after). It stops at the first push that
+fails and answers that push's result; each branch is added to the caller's `landed` list,
+and its tip recorded (`record_pushed_shas`), as it lands, so what is published is known
+even when a later push raises. A ledger push that fails is handled as a failed atomic
+push is, since nothing landed. A labels push that fails leaves the pair published and
+recorded, and says so (`_labels_failed`): a refusal, "Your branch and save history are on
+'<remote>', but '<remote>' did not take its version labels. Its reason, for example a
+label of that name already there, is recorded under incident <id>."; anything else, a
+timeout or launch failure included, "Your branch and save history are on '<remote>', but
+its version labels could not be pushed. Check your connection or credentials and push
+again to finish.", with the incident sentence when git ended it. The next Push sends them.
+A working push that fails after the ledger landed is
+`_push_rejection` for a non-fast-forward, as ever; for `[remote rejected]`, "'<remote>' took
+your save history but refused the branch '<working>', so the branch is not published yet
+and your work is unchanged. Its reason, for example a branch rule or missing write access,
+is recorded under incident <id>."; and for anything else, a timeout or launch failure
+included, "Your save history is on '<remote>', but the branch '<working>' could not be
+pushed. Check your connection or credentials and push again to finish.", with the incident
+sentence when git ended it. During a bootstrap those two take the default's opening, "'<default>'
+is now on '<remote>' as your merge target and your save history is published, but ...",
+as a `GitBootstrapIncompleteError`. A bootstrap default-push rejection, including a
 different-SHA default winning the create-only race, follows a safe non-409 push-failure path
 and is never misreported as working/ledger divergence. A
 working/ledger non-fast-forward failure (`non-fast-forward` / `fetch first` / `[rejected]`
@@ -1112,18 +1170,6 @@ spawns one at the branch's tip (`resolve_ledger`). After the run, `record_pushed
 snapshot's tips for that remote, so `_is_rewrite` reads a later rewrite of the teammate's branch
 as one. Hosted storage's restore of a cloned project calls it for the branch its binding names
 and no longer writes the working branch itself; it was `adopt_cloned_lineage`, which is removed.
-
-**Starting from the latest default (`from_default`).** The route splits it in two.
-`prepare_from_default(remote)`, before `_rewriting_tree` and so before the repository lock:
-`remote_default(remote)`, then `_fetch_expected_default(remote, default)`, answering the default's
-name and the commit fetched. Then, inside `_rewriting_tree`, `create_working_branch(name, ...,
-start=<that commit>)` (and `set_working_branch(..., create=True, start=...)` through it when no
-working branch is recorded) runs the name checks, the `_assert_way_clear` of a switch
-(destination that commit) and the `create-branch` operation with that commit as both tips, the
-ledger checked out and the working branch recorded when the branch is opened. The commit is
-pinned: a fetch in between changes nothing. No fork point is recorded and nothing is
-crystallised: the start is a commit of the default's history, which no working branch owns. In an
-unborn repository the seed is skipped, since the start exists.
 
 **Bring in: the check.** The route calls `prepare_bring_in(remote)` before taking the repository
 lock: `remote_default(remote)`, then `_fetch_refs(remote)` in its namespace form; a failed fetch
@@ -1470,7 +1516,8 @@ without replacing a successfully parsed response with a cleanup error.
   up-to-date no-op and safely coexist with successful pair publication. The initialising push
   carries the default alone; the pair push's atomicity prevents a failure from creating one
   pair ref without the other, and a bootstrap whose pair push fails leaves only the validated
-  default, which the next Push treats as an established remote.
+  default, which the next Push treats as an established remote. A host without atomic pushes
+  can also be left holding the ledger, never the working branch alone.
 - **Rename detection in ledger-save history** — `_parse_ledger_saves` runs `git log -M
   --name-status` so a renamed config file shows as one rename entry, not a delete+add pair.
 - **Unicode / space-containing paths in log output** — `core.quotepath=false` is passed
@@ -1804,7 +1851,7 @@ process failures, and precise ref-movement races deterministic.
   kept). Latest default: a branch started at the remote default's tip after a teammate's pull
   request moved it, the clone's own default branch not moved, with and without a recorded
   working branch, opened and left as a parallel line; an unreachable remote and an empty remote
-  refused with nothing changed; `from_default` with `at` or `move` refused.
+  refused with nothing changed.
 - **`tests/test_git_fetch_snapshot.py`** — the fetch lock and snapshots, with a fetch held
   between two of its ref updates (a seam in the fetch runner that blocks after the first tracking
   ref moves): Open, Catch up, Spin off a copy and the bring-in's check wait for it and then read

@@ -133,6 +133,7 @@ from haute._git_transactions import (
     restore_version,
     retry_interrupted,
     settle_unrecorded,
+    start_from_default,
 )
 from haute.schemas import GitPrefs
 
@@ -210,6 +211,7 @@ __all__ = [
     "ensure_remote",
     "ensure_repo",
     "fast_forward_pair",
+    "start_from_default",
     "fast_forward_pair_from_tracking",
     "fetch_bundle_refs",
     "get_identity",

@@ -159,21 +159,4 @@ describe("Teammates' branches", () => {
     ))
     await waitFor(() => expect(mockGetWorkingBranches.mock.calls.length).toBeGreaterThan(listed))
   })
-
-  it("creates a branch from each remote's latest default and opens it", async () => {
-    mockGetWorkingBranches.mockResolvedValue(listing([], ["origin", "upstream"]))
-    mockCreateWorkingBranch.mockResolvedValue({ working_branch: "bob-next", moved: false, switched: true, last_save_sha: "e".repeat(40) })
-    render(<BranchManager />)
-    await waitFor(() => expect(screen.getByTestId("branch-manager-current")).toBeInTheDocument())
-    fireEvent.change(screen.getByTestId("branch-manager-create-input"), { target: { value: "bob-next" } })
-    fireEvent.click(screen.getByTestId("branch-manager-create-menu"))
-    const items = screen.getAllByTestId("branch-manager-create-from-default")
-    expect(items.map((item) => item.textContent)).toEqual([
-      "Create from latest main (origin)",
-      "Create from latest main (upstream)",
-    ])
-    fireEvent.click(items[1])
-    await waitFor(() => expect(mockCreateWorkingBranch).toHaveBeenCalledWith("bob-next", { fromDefault: "upstream", switch: true }))
-    await waitFor(() => expect(useToastStore.getState().toasts.map((t) => t.text)).toContain("Created bob-next from upstream"))
-  })
 })

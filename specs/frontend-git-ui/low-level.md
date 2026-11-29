@@ -344,13 +344,6 @@ branch list. `WorkingBranchModal` lists the shared list's `remote_branches` unde
 name after the eligible branches (`<optgroup>`), and its confirm of one calls
 `setWorkingBranch(name, false, {remote})` through `clearingTheWay`.
 
-**Creating from the latest default.** `BranchManager`'s create split control lists, under
-Create and Create & Move, one item per remote from `getGitRemotes()`: "Create from latest
-<default_branch>", with " (<remote>)" when there are several remotes, where *default_branch* is
-null "the default". It calls `createWorkingBranch(name, {from_default: remote, switch: true})`
-through `run()` and `clearingTheWay`, behind the dirty-navigation guard; on success it is an
-in-app switch, as opening a branch is.
-
 **Bring in flow.** The push control's Bring in sets the dialog's remote to the one selected at
 the click. `BringInDialog` calls `checkBringIn(remote)` (`UNBOUNDED_BY_THE_BROWSER`) once per
 opening, and again after a `pending_saves` milestone or a "changed since you checked" refusal.
@@ -600,7 +593,7 @@ Library component/unit tests, with the Playwright journeys named below.
   with nothing written, and a `git switch -c` in a terminal opening the branch dialog.
 - **`frontend/e2e/git-teammates.spec.ts`** drives the team journey against a bare remote
   whose other clone the test drives with git: a teammate's pushed branch listed after
-  Refresh, opened, saved to and pushed; a new branch created from the latest default after
+  Refresh, opened, saved to and pushed; a new branch created from origin's default branch after
   the teammate's branch was merged into it; and Bring in with a node changed on both sides,
   the conflict shown with both versions, Yours chosen, the milestone in the history and the
   canvas showing the merged pipeline.

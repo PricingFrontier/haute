@@ -284,8 +284,8 @@ class TestFromTheLatestDefault:
         _open(bob)
         local_main = _tip(bob, "main")
         merged = _merge_into_main(alice, bare)
-        default, start = prepare_from_default("origin", bob, cwd=bob)
-        assert (default, start) == ("main", merged)
+        start = prepare_from_default("origin", bob, cwd=bob)
+        assert (start.remote, start.default, start.tip) == ("origin", "main", merged)
         created = create_working_branch("bob-next", bob, cwd=bob, switch=True, start=start)
         assert created.switched
         assert _tip(bob, "bob-next") == _tip(bob, "bob-next-save") == merged
@@ -297,7 +297,7 @@ class TestFromTheLatestDefault:
         bare, alice, bob = team
         _open(bob)
         merged = _merge_into_main(alice, bare)
-        _, start = prepare_from_default("origin", bob, cwd=bob)
+        start = prepare_from_default("origin", bob, cwd=bob)
         create_working_branch("bob-later", bob, cwd=bob, start=start)
         assert _tip(bob, "bob-later") == merged
         assert git_run(bob, "symbolic-ref", "--short", "HEAD") == LEDGER
@@ -306,7 +306,7 @@ class TestFromTheLatestDefault:
     def test_a_fresh_clone_with_no_working_branch(self, team: tuple[Path, Path, Path]) -> None:
         bare, alice, bob = team
         merged = _merge_into_main(alice, bare)
-        _, start = prepare_from_default("origin", bob, cwd=bob)
+        start = prepare_from_default("origin", bob, cwd=bob)
         create_working_branch("bob-first", bob, cwd=bob, start=start)
         assert _tip(bob, "bob-first") == merged
         assert read_working_branch(bob) == "bob-first"
@@ -318,7 +318,7 @@ class TestFromTheLatestDefault:
         bare, alice, bob = team
         _open(bob)
         _merge_into_main(alice, bare)
-        _, start = prepare_from_default("origin", bob, cwd=bob)
+        start = prepare_from_default("origin", bob, cwd=bob)
         (bob / "rates.csv").write_text("edited in Excel\n", encoding="utf-8")
         with pytest.raises(GitUnrecordedFilesError):
             create_working_branch("bob-next", bob, cwd=bob, switch=True, start=start)
@@ -336,15 +336,6 @@ class TestFromTheLatestDefault:
         git_run(bob, "remote", "add", "empty", str(empty))
         with pytest.raises(GitDomainError, match="'empty' is empty, so it has no default branch"):
             prepare_from_default("empty", bob, cwd=bob)
-
-    def test_from_default_is_alone(self) -> None:
-        from pydantic import ValidationError
-
-        from haute.schemas import GitCreateWorkingBranchRequest
-
-        for extra in ({"at": "a" * 40}, {"move": True}):
-            with pytest.raises(ValidationError):
-                GitCreateWorkingBranchRequest(name="x", from_default="origin", **extra)
 
 
 def test_each_remote_is_listed_with_its_default_as_last_known(

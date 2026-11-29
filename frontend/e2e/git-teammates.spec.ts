@@ -101,7 +101,7 @@ test.describe("working with a teammate through a remote", () => {
     await openGitPanel(page)
     await page.getByTestId("branch-manager-create-input").fill("next-work")
     await page.getByTestId("branch-manager-create-menu").click()
-    await page.getByTestId("branch-manager-create-from-default").click()
+    await page.getByTestId("branch-manager-create-from-origin").click()
     await expectOnBranch(page, "next-work")
     expect(readFileSync(resolve(e2eProjectRoot, pipelineFile), "utf8")).toContain(theirsLine)
   })

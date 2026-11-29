@@ -327,6 +327,42 @@ def test_the_health_check_answers_without_sign_in(release: Any) -> None:
     assert answered.json() == {"status": "ok", "release": read_release(directory)[0].id}
 
 
+def test_the_health_check_names_the_revision_azure_runs_the_app_as(
+    release: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rollout asks the app's health until the revision it made answers, since the revision
+    before it answers until Azure's switch: on Azure Container Apps the app says which one
+    it runs as, read once as the app is made."""
+    directory = release()
+    monkeypatch.setenv("CONTAINER_APP_REVISION", " motor--h261101120000000001 ")
+    client = _client(directory)
+    # A revision's name never changes while it runs: what is read later is not asked.
+    monkeypatch.setenv("CONTAINER_APP_REVISION", "motor--another")
+
+    assert client.get("/health").json() == {
+        "status": "ok",
+        "release": read_release(directory)[0].id,
+        "revision": "motor--h261101120000000001",
+    }
+
+
+@pytest.mark.parametrize("host", ["azure-container-apps", None])
+def test_the_health_check_names_no_revision_where_the_host_gives_none(
+    release: Any, monkeypatch: pytest.MonkeyPatch, host: str | None
+) -> None:
+    directory = release(host=host)
+    if host is None:
+        # Another host's variable is not this app's revision.
+        monkeypatch.setenv("CONTAINER_APP_REVISION", "motor--elsewhere")
+    else:
+        monkeypatch.delenv("CONTAINER_APP_REVISION", raising=False)
+
+    assert _client(directory).get("/health").json() == {
+        "status": "ok",
+        "release": read_release(directory)[0].id,
+    }
+
+
 def test_the_rollouts_forged_principal_is_one_the_app_accepts(release: Any) -> None:
     """``haute app rollout``'s check sends a whole principal, unsigned, which a host's sign-in
     must refuse: the app itself accepts it when it reaches it unchanged, its roles read under
@@ -689,6 +725,52 @@ def test_the_page_is_the_apps_own_built_page(release: Any, tmp_path: Path) -> No
     assert client.get("/", headers=SIGNED_IN).text == "<div id=app></div>"
     assert client.get("/assets/app.js", headers=SIGNED_IN).text == "export {}"
     assert client.get("/assets/app.js").status_code == 401
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "/quotes/new",
+        "/quotes/new?from=Q-1&option=1&as=renewal",
+        "/quotes/Q-1/1",
+        "/quotes/Q-1/1/edit",
+        "/quotes/Q%2F1/2/edit",
+        "/quotes",
+        "/somewhere/the/page/does/not/know",
+    ],
+)
+def test_every_address_but_the_apis_opens_the_page(
+    release: Any, tmp_path: Path, address: str
+) -> None:
+    """The page moved to `/quotes/{reference}/{option}/edit` while a quote was edited, and
+    the app kept a list of pages without it: a reload there answered a JSON 404. No list is
+    kept now, so an address the page moves to cannot be one the app does not serve."""
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "app.html").write_text("<div id=app></div>", encoding="utf-8")
+    client = _client(release(), static_dir=static)
+
+    opened = client.get(address, headers=SIGNED_IN)
+
+    assert opened.status_code == 200, opened.text
+    assert opened.text == "<div id=app></div>"
+    assert client.get(address).status_code == 401
+
+
+@pytest.mark.parametrize("address", ["/api/app/no-such-route", "/api/elsewhere", "/api"])
+def test_an_api_address_no_route_takes_is_not_the_page(
+    release: Any, tmp_path: Path, address: str
+) -> None:
+    static = tmp_path / "static"
+    (static / "assets").mkdir(parents=True)
+    (static / "app.html").write_text("<div id=app></div>", encoding="utf-8")
+    client = _client(release(), static_dir=static)
+
+    missing = client.get(address, headers=SIGNED_IN)
+
+    assert missing.status_code == 404
+    assert missing.headers["content-type"].startswith("application/json")
+    assert client.get("/assets/no-such-file.js", headers=SIGNED_IN).status_code == 404
 
 
 # ── Building a project's release ──────────────────────────────────────────

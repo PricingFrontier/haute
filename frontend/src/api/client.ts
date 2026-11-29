@@ -2582,15 +2582,14 @@ export function repairBranchPair(
 
 export function createWorkingBranch(
   name: string,
-  opts: { at?: string | null; move?: boolean; switch?: boolean; fromDefault?: string } = {},
+  opts: { at?: string | null; move?: boolean; switch?: boolean; fromRemote?: string | null } = {},
   { settle, ...options }: ReplacingFilesOptions = {},
 ): Promise<GitCreateWorkingBranchResponse> {
-  // From a remote's latest default: the server fetches it first.
-  const fromDefault = opts.fromDefault === undefined ? {} : { from_default: opts.fromDefault }
   return post<unknown>(
     "/api/git/working-branches",
-    { name, at: opts.at ?? null, move: opts.move ?? false, switch: opts.switch ?? false, ...fromDefault, ...settled(settle) },
-    opts.fromDefault === undefined ? options : { ...UNBOUNDED_BY_THE_BROWSER, ...options },
+    { name, at: opts.at ?? null, move: opts.move ?? false, switch: opts.switch ?? false, from_remote: opts.fromRemote ?? null, ...settled(settle) },
+    // From a remote it fetches, which the server bounds, as it does Catch up's.
+    opts.fromRemote ? { ...UNBOUNDED_BY_THE_BROWSER, ...options } : options,
   ).then(async (data) => expectGeneratedContract("GitCreateWorkingBranchResponse", (await gitValidators()).validateGitCreateWorkingBranchResponse, data))
 }
 

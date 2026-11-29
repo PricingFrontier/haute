@@ -126,7 +126,16 @@ still renders the row list without it, silently.
 archived branches, then the 20 most recent deletions, collapsed until opened. Each deletion
 carries a Restore, and a name box when its name is taken again, including by a ledger the
 list doesn't show (the server's refusal opens it). The manager has a "Create" / "Create & Move" split
-control. Peeking (viewing
+control, whose menu also lists, for each remote the project has, "Create from <remote>'s
+default branch": the new branch starts where that remote's default branch is now and is
+opened, the way to the next change once a pull request has merged. It is opened as a
+switch is, in the app, with no page reload: it asks about unsaved edits first, the
+checkout lands on the canvas through live sync, and since reading the remote takes time,
+what is dropped is what was chosen over when it was asked, so an edit made while it ran
+keeps every unsaved edit. The request carries no browser deadline, as Catch up's does not:
+the server bounds the fetch. Files changed outside Haute are asked about as for every
+operation that replaces the files. The remotes are read when the menu opens; a read that
+fails lists none. Peeking (viewing
 another branch's history) never switches the working branch; switching, archiving,
 deleting, and restoring do, each behind role-appropriate confirmation (switch has a
 persistable "don't ask again", and a preference that cannot be saved is reported in an
@@ -185,12 +194,6 @@ question, then opens the branch as a switch does, with no page reload. A refusal
 a branch here, the branch gone from the remote) toasts and reads the list again. The branch
 chooser lists the same branches under their remote beside the project's own, so a fresh clone
 opens a teammate's branch at startup.
-
-**Creating from the latest default.** The manager's create control also offers, for each
-remote, creating the new branch from the remote's latest default, named as the remote last
-told the project (`Create from latest main`; with several remotes the remote's name follows),
-which opens it. While it fetches, the control is busy; a refusal is said inside the control as
-any refused create is.
 
 **Bringing in the latest default.** The remote control's **Bring in <default>** opens
 `BringInDialog` for the selected remote. It first asks the server to check: while it fetches
@@ -332,7 +335,7 @@ nothing: the secrets may be managed by someone without the editor.
   new milestone), but only when viewing the current branch's own history.
 - Peeking a branch never mutates working-tree state; only "switch" (branch manager /
   lane context menu, and the toolbar's undo or redo of one), opening a teammate's branch,
-  "Start a branch from this version", creating from the latest default and Create & Move
+  "Start a branch from this version", "Create from <remote>'s default branch" and Create & Move
   perform a real checkout, and only "restore this version", Catch up, Spin off a copy and
   Bring in rewrite the files on the current branch. Each of them asks
   first when the canvas or the workbench's form holds unsaved edits.

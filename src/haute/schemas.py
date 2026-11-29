@@ -6489,15 +6489,11 @@ class GitCreateWorkingBranchRequest(BaseModel):
     # Open the new branch at once, leaving the current branch's refs as they
     # were. Not with ``move``, which already opens it.
     switch: bool = False
-    # A remote whose latest default the branch starts at; not with ``at`` or ``move``.
-    from_default: BoundedName | None = None
+    # Start the branch where this remote's default branch is now, read afresh, and
+    # open it: the next change after a pull request merged. Not with ``at`` or
+    # ``move``: it forks no local branch.
+    from_remote: BoundedName | None = None
     settle: GitSettleUnrecorded | None = None
-
-    @model_validator(mode="after")
-    def _start(self) -> Self:
-        if self.from_default is not None and (self.at is not None or self.move):
-            raise ValueError("A branch from the latest default is started there, alone.")
-        return self
 
 
 class GitCreateWorkingBranchResponse(BaseModel):

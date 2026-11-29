@@ -59,6 +59,7 @@ from haute._git import (
     settle_unrecorded,
     snapshot_for_bring_in,
     spin_off_from_snapshot,
+    start_from_default,
     undelete_working_pair,
     working_branch_status,
     working_branches,
@@ -528,14 +529,20 @@ def git_create_working_branch(
 ) -> GitCreateWorkingBranchResponse:
     """Fork a new working branch off the current one. ``at`` selects the fork
     point, ``move`` whether in-progress work is relocated onto it, and ``switch``
-    whether the new branch is opened (S38)."""
+    whether the new branch is opened (S38). With ``from_remote`` the branch starts
+    instead where that remote's default branch is now, and is opened: the remote is read
+    first, before the repository lock (``prepare_from_default``)."""
     root = current_project().root
-    start: str | None = None
-    if body.from_default is not None:
-        _, start = prepare_from_default(body.from_default, root)  # the fetch, before the lock
+    if body.from_remote is not None and (body.at is not None or body.move):
+        raise InvalidRequestError(
+            "A branch started from a remote's default branch takes no fork point and moves no work."
+        )
+    prepared = None if body.from_remote is None else prepare_from_default(body.from_remote, root)
     with _rewriting_tree(background, body.settle):  # M4: move and switch check out the new ledger
+        if body.from_remote is not None:
+            return start_from_default(body.name, body.from_remote, root, prepared=prepared)
         response = create_working_branch(
-            body.name, root, at=body.at, move=body.move, switch=body.switch, start=start
+            body.name, root, at=body.at, move=body.move, switch=body.switch
         )
     return response
 
