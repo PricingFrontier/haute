@@ -66,8 +66,8 @@ One app registration in Microsoft Entra ID signs underwriters in to both apps:
 
 - a redirect URI for each app, `https://<the app's address>/.auth/login/aad/callback`, with
   ID tokens issued
-- version 2 access tokens (`requestedAccessTokenVersion` 2 in its manifest), so that a token
-  CI asks for names the registration's client ID as its audience
+- version 2 access tokens (`api.requestedAccessTokenVersion` 2 in its manifest), so that a
+  token CI asks for names the registration's client ID as its audience
 - a client secret, which the apps' built-in authentication holds. It expires: note the date
   ([What your IT team sets up](hosting.md#what-your-it-team-sets-up))
 - if you set `edit_role`, that app role, for users and groups, given to the underwriters
@@ -80,24 +80,11 @@ On each app, built-in authentication with Microsoft as its identity provider:
 - allowed token audiences: the client ID and `api://<client ID>`
 - authentication required, a request without it sent to the sign-in page, and HTTPS only
 
-If the registration's enterprise application requires users to be assigned, CI's identity
-(step 7) must be assigned too, through an app role for applications, or it cannot sign in
-to check the app.
+If the registration's enterprise application requires assignment, CI's identity (step 6)
+must be assigned to it too, or it gets no token to check the app. A service principal is
+assigned through Microsoft Graph or PowerShell, with the default access role.
 
-## 6. The databases' users and tables
-
-- In each hosted database, a user for its app's identity, with the privileges the app
-  checks for as it starts
-  ([What the database's owners set up](quote-store.md#what-the-databases-owners-set-up)).
-- Your team's access, best given to a Microsoft Entra ID group
-  ([Signing in on Azure](quote-store.md#signing-in-on-azure)).
-- The tables, before the first release. Open **Schema**, choose `dev` in **Database**,
-  press **Export SQL** and download the script, and have the database's owners run it on
-  `dev`, staging and production ([Changing an environment's tables](releasing.md#changing-an-environments-tables)).
-  A release whose database lacks its tables opens no quote, and its run fails
-  ([When the tables don't fit the release](releasing.md#when-the-tables-dont-fit-the-release)).
-
-## 7. Azure DevOps
+## 6. Azure DevOps
 
 - The service connection `haute-azure`, signing in by workload identity federation and
   scoped to the subscription the registry and the apps are in. Its identity has AcrPush and
@@ -114,11 +101,24 @@ to check the app.
 - The pipeline's permission to use the service connection, both environments and the agent
   pool: the first run asks for each, or allow it under each one's **Security** settings.
 
-## 8. Your machine
+## 7. The databases' users
+
+- In each hosted database, a user for its app's identity, with the privileges the app
+  checks for as it starts
+  ([What the database's owners set up](quote-store.md#what-the-databases-owners-set-up)).
+- Your team's access, best given to a Microsoft Entra ID group
+  ([Signing in on Azure](quote-store.md#signing-in-on-azure)).
+
+## 8. Your machine and the tables
 
 - Fill in each server and database in `connections.toml`, `dev` first, and the staging and
   production databases if you compare your schema with them
   ([On your machine](quote-store.md#on-your-machine)).
+- The tables, before the first release. Open **Schema**, choose `dev` in **Database**,
+  press **Export SQL** and download the script, and have the database's owners run it on
+  `dev`, staging and production ([Changing an environment's tables](releasing.md#changing-an-environments-tables)).
+  A release whose database lacks its tables opens no quote, and its run fails
+  ([When the tables don't fit the release](releasing.md#when-the-tables-dont-fit-the-release)).
 - `haute app serve` then opens the app on `dev`'s database, signed in as you
   ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
 
