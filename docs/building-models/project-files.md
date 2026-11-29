@@ -28,7 +28,7 @@ in `files/data/`, or log the model to MLflow.
 Data the quote output reads must be in the pipeline folder: a deploy refuses a Data Input
 on the way to the quote output that reads from `files/data/`. Anything else, such as model
 training or optimisation, can read from `files/data/`: a deploy drops every node the quote output
-doesn't depend on ([Deployment](../deployment/index.md)).
+doesn't depend on ([API Deployment](../deployment/index.md)).
 
 `files/` stays on your machine. Moving to another version, catching up or branching away
 leaves it as it is, so `files/outputs/` can hold what another version's runs wrote.

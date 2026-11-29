@@ -104,4 +104,4 @@ The API response then holds only the quote ID, the final premium, and the area f
 
 - [Data Output](data-output.md)  - save results to a file for batch scoring
 - [Workbench Output](workbench-output.md)  - the response whose tables a workbench defines
-- [Deployment guide](../../deployment/index.md)  - how the Quote Response node maps to your live API response
+- [API Deployment](../../deployment/index.md)  - how the Quote Response node maps to your live API response
