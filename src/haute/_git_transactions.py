@@ -601,8 +601,11 @@ def _create_at_start(
     here = _rev_parse("HEAD", cwd=cwd)
     if here is not None and _merge_base(start.tip, here, cwd=cwd) is None:
         raise GitDomainError("The remote default and local working history are unrelated.")
+    labels = labels_to_adopt(start.remote, start.tip, cwd)
     if current is None:
-        res = set_working_branch(name, project_root, create=True, cwd=cwd, start=start.tip)
+        res = set_working_branch(
+            name, project_root, create=True, cwd=cwd, start=start.tip, labels=labels
+        )
         return GitCreateWorkingBranchResponse(
             working_branch=name, moved=False, switched=True, last_save_sha=res.last_save_sha
         )
@@ -618,7 +621,7 @@ def _create_at_start(
         {
             f"refs/heads/{name}": start.tip,
             f"refs/heads/{ledger_name(name)}": start.tip,
-            **labels_to_adopt(start.remote, start.tip, cwd),
+            **labels,
         }
     )
     if switch:

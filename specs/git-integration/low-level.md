@@ -956,8 +956,10 @@ switch=True, start=<that DefaultStart>)`, a serialized mutation. That commit mus
 history with `HEAD` ("The remote default and local working history are unrelated."
 otherwise). `_assert_way_clear(..., leaving=True)` then names files changed outside Haute,
 and one `Operation("create-branch")` writes `refs/heads/<name>` and its ledger at the commit
-with `labels_to_adopt(remote, tip)`, checks the ledger out and records the working branch; an
-interruption is put back or finished like any other recorded operation. The commit is pinned:
+with `labels_to_adopt(remote, tip)`, checks the ledger out and records the working branch (with
+no working branch recorded yet, through `set_working_branch(..., create=True, start, labels)`,
+the labels in the same operation); an interruption is put back or finished like any other
+recorded operation. The commit is pinned:
 a fetch in between changes nothing. The local default branch and the pair left are never
 written. It answers a `GitCreateWorkingBranchResponse` with `switched=true`, `moved=false` and
 the commit as `last_save_sha`.

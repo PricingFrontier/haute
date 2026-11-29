@@ -306,11 +306,15 @@ class TestFromTheLatestDefault:
     def test_a_fresh_clone_with_no_working_branch(self, team: tuple[Path, Path, Path]) -> None:
         bare, alice, bob = team
         merged = _merge_into_main(alice, bare)
+        # A label published after Bob cloned comes with the branch, as for any start.
+        git_run(alice, "tag", "-a", "version/2.0", "-m", "2.0", merged)
+        git_run(alice, "push", "-q", "origin", "version/2.0")
         start = prepare_from_default("origin", bob, cwd=bob)
         create_working_branch("bob-first", bob, cwd=bob, start=start)
         assert _tip(bob, "bob-first") == merged
         assert read_working_branch(bob) == "bob-first"
         assert git_run(bob, "symbolic-ref", "--short", "HEAD") == "bob-first-save"
+        assert git_run(bob, "rev-parse", "version/2.0^{commit}") == merged
 
     def test_files_changed_outside_haute_refuse_the_switch(
         self, team: tuple[Path, Path, Path]

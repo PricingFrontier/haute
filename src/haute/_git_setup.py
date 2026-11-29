@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 
 from haute._git_core import (
@@ -246,8 +247,12 @@ def set_working_branch(
     create: bool = False,
     cwd: Path | None = None,
     start: str | None = None,
+    labels: Mapping[str, str | None] | None = None,
 ) -> GitSetWorkingBranchResponse:
     """Adopt *branch* as this clone's working branch.
+
+    *start* is a commit a created branch starts at (a remote's default), and *labels* the
+    version-label ref updates that come with it, made in the same recorded operation.
 
     Validates eligibility, optionally creates the branch off current HEAD,
     spawns + checks out its ledger (HEAD-on-ledger, S10), and records the
@@ -259,7 +264,7 @@ def set_working_branch(
     created restores HEAD and deletes the half-created branch.
     """
     _assert_git_repo(cwd)
-    if start is not None and not create:
+    if (start is not None or labels) and not create:
         raise GitDomainError("A start commit is only for a branch being created.")
     if create:
         _assert_new_branch_name(branch, cwd=cwd)
@@ -365,11 +370,17 @@ def set_working_branch(
         if start is None:
             start = _branch_start(branch, cwd=cwd) or _run_git("rev-parse", "HEAD", cwd=cwd)
         else:
-            # The latest default (``from_default``): its checkout replaces the files.
+            # A remote's default (``from_remote``): its checkout replaces the files.
             _assert_no_git_op_in_progress(cwd)
             _assert_way_clear(f"opening '{branch}'", start, cwd, leaving=True)
         creation = Operation("create-branch", project_root, cwd)
-        creation.refs({f"refs/heads/{branch}": start, f"refs/heads/{ledger_name(branch)}": start})
+        creation.refs(
+            {
+                f"refs/heads/{branch}": start,
+                f"refs/heads/{ledger_name(branch)}": start,
+                **(labels or {}),
+            }
+        )
         creation.checkout(ledger_name(branch))
         creation.working_branch(branch)
         creation.run()
