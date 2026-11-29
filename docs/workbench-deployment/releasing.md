@@ -133,7 +133,10 @@ Download the script and keep the file before anyone runs it: once a database hol
 column, Compare has nothing left to add for it, and the script for that database is
 gone. The script names no database, so one exported against staging also runs on a
 database your computer cannot reach, such as production, when the two hold the same
-tables.
+tables in the same SQL schema. It names each table in the schema of the environment it
+was exported against, so an environment whose tables are in a schema of its own, such as
+one sharing a database with another, needs a script exported against it, or the
+database's owners change the schema the script names.
 
 ## A new field without closed quotes
 
@@ -144,7 +147,8 @@ this order and underwriters never see quotes close:
 2. Choose an environment in **Database**, press **Export SQL** and download the script.
    For an added field it is one `ALTER TABLE ... ADD`, and the new column allows blanks.
 3. Have the database's owners run the script on every environment's database: `dev`,
-   staging and production.
+   staging and production. An environment whose tables are in a SQL schema of its own
+   needs its own script ([Changing an environment's tables](#changing-an-environments-tables)).
 4. Commit, push and merge as usual.
 
 The release that is running takes no notice of a column it doesn't know, so it keeps

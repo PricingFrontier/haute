@@ -80,10 +80,6 @@ On each app, built-in authentication with Microsoft as its identity provider:
 - allowed token audiences: the client ID and `api://<client ID>`
 - authentication required, a request without it sent to the sign-in page, and HTTPS only
 
-If the registration's enterprise application requires assignment, CI's identity (step 6)
-must be assigned to it too, or it gets no token to check the app. A service principal is
-assigned through Microsoft Graph or PowerShell, with the default access role.
-
 ## 6. Azure DevOps
 
 - The service connection `haute-azure`, signing in by workload identity federation and
@@ -91,6 +87,11 @@ assigned through Microsoft Graph or PowerShell, with the default access role.
   Reader on the registry and Container Apps Contributor on each app, and signs in to each
   app through its built-in authentication
   ([Signing in to Azure](../deployment/ci/azure-devops.md#signing-in-to-azure)).
+- If the sign-in registration's enterprise application (step 5) requires assignment, the
+  connection's identity assigned to it too, through Microsoft Graph or PowerShell: without
+  it CI gets no token to check the app. A registration without app roles assigns it the
+  default access role. One with app roles, such as `edit_role`'s, needs a role for
+  applications to assign it, not `edit_role`: CI only prices and reads quotes.
 - The environments `staging` and `production`, each with an Exclusive lock, and an
   Approvals check on `production` if someone must approve it
   ([Setting up](ci/azure-devops.md#setting-up)).
@@ -116,7 +117,9 @@ assigned through Microsoft Graph or PowerShell, with the default access role.
   ([On your machine](quote-store.md#on-your-machine)).
 - The tables, before the first release. Open **Schema**, choose `dev` in **Database**,
   press **Export SQL** and download the script, and have the database's owners run it on
-  `dev`, staging and production ([Changing an environment's tables](releasing.md#changing-an-environments-tables)).
+  `dev`, staging and production. The one script serves all three when their tables are in
+  the same SQL schema; an environment with a schema of its own needs its own script
+  ([Changing an environment's tables](releasing.md#changing-an-environments-tables)).
   A release whose database lacks its tables opens no quote, and its run fails
   ([When the tables don't fit the release](releasing.md#when-the-tables-dont-fit-the-release)).
 - `haute app serve` then opens the app on `dev`'s database, signed in as you
