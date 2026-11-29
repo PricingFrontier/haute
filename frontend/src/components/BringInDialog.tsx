@@ -120,12 +120,15 @@ export default function BringInDialog({
       whole_pipelines: whole,
     }
     void answer(chosenOverParts(), clearingTheWay((...settledFiles) => bringIn(remote, body, ...settledFiles)), {
-      ok: async () => {
+      ok: () => {
         discardCanvasEdits()
-        await discardFormEdits()
-        addToast("success", `Brought in the latest ${checked.default_branch}`)
-        await onBroughtIn()
-        onClose()
+        return answer([under(life)], discardFormEdits(), {
+          ok: () => {
+            addToast("success", `Brought in the latest ${checked.default_branch}`)
+            onClose()
+            return onBroughtIn()
+          },
+        })
       },
       stale: async (outcome) => {
         if ("value" in outcome) {

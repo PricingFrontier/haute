@@ -20,6 +20,8 @@ interface WorkingBranchModalProps {
 const CREATE_SENTINEL = "__create__"
 // A teammate's branch is chosen by its place in the list: names can repeat across remotes.
 const TEAMMATE_PREFIX = "__teammate__:"
+/** A teammate's branch as a choice: its remote and name, which a remote's listing holds once. */
+const teammateChoice = (b: { remote: string; name: string }) => TEAMMATE_PREFIX + JSON.stringify([b.remote, b.name])
 
 /**
  * Startup / save-gate modal (S5, S13, S27): choose the working branch for this
@@ -63,7 +65,7 @@ export default function WorkingBranchModal({ onConfirmed, onClose }: WorkingBran
 
   const creating = choice === CREATE_SENTINEL
   const teammate = choice.startsWith(TEAMMATE_PREFIX)
-    ? remoteBranches[Number(choice.slice(TEAMMATE_PREFIX.length))]
+    ? remoteBranches.find((b) => teammateChoice(b) === choice)
     : undefined
   const branchName = creating ? newBranch.trim() : (teammate?.name ?? choice)
   const identityOk = !identityNeeded || (userName.trim() !== "" && userEmail.trim() !== "")
@@ -163,8 +165,8 @@ export default function WorkingBranchModal({ onConfirmed, onClose }: WorkingBran
             ))}
             {[...new Set(remoteBranches.map((b) => b.remote))].map((remote) => (
               <optgroup key={remote} label={remote} data-testid="working-branch-teammates">
-                {remoteBranches.map((b, index) => b.remote === remote && (
-                  <option key={`${remote}/${b.name}`} value={`${TEAMMATE_PREFIX}${index}`}>
+                {remoteBranches.map((b) => b.remote === remote && (
+                  <option key={`${remote}/${b.name}`} value={teammateChoice(b)}>
                     {b.name}
                   </option>
                 ))}

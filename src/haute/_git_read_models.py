@@ -356,13 +356,13 @@ def working_branches(project_root: Path, cwd: Path | None = None) -> GitWorkingB
         )
     from haute._git_remote import _known_default, remote_branches
 
+    remotes = _remote_names(cwd)
     return GitWorkingBranchesResponse(
         current=current,
         branches=entries,
         deleted=deleted,
-        remote_branches=remote_branches(cwd),
+        remote_branches=remote_branches(cwd, remotes=remotes, local=set(tips)),
         remotes=[
-            GitKnownRemote(name=name, default_branch=_known_default(name, cwd))
-            for name in _remote_names(cwd)
+            GitKnownRemote(name=name, default_branch=_known_default(name, cwd)) for name in remotes
         ],
     )

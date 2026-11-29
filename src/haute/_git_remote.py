@@ -1457,12 +1457,19 @@ def _remote_of(ref: str, remotes: list[str]) -> tuple[str, str] | None:
     return None
 
 
-def remote_branches(cwd: Path | None = None) -> list[GitRemoteBranch]:
+def remote_branches(
+    cwd: Path | None = None,
+    *,
+    remotes: list[str] | None = None,
+    local: set[str] | None = None,
+) -> list[GitRemoteBranch]:
     """The branches each remote holds that the clone has none of the same name for, from
     the tracking refs the last fetch left (no fetch), by remote then name. Ledgers travel
     with their branch; protected names, the remote's default, ledgers and ``archive/``
-    names are left out."""
-    remotes = _remote_names(cwd)
+    names are left out. *remotes* and *local* (the clone's branch names) are what a caller
+    that has read them already passes, so the listing reads each once."""
+    if remotes is None:
+        remotes = _remote_names(cwd)
     if not remotes:
         return []
     with fetch_lock():
@@ -1473,7 +1480,8 @@ def remote_branches(cwd: Path | None = None) -> list[GitRemoteBranch]:
             "refs/remotes/",
             cwd=cwd,
         )
-    local = set(_local_heads(cwd))
+    if local is None:
+        local = set(_local_heads(cwd))
     entries: dict[tuple[str, str], tuple[str, str, str]] = {}
     defaults: set[tuple[str, str]] = set()
     for line in raw.splitlines():

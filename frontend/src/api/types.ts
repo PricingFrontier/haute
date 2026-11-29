@@ -909,9 +909,7 @@ export type {
   GitSetIdentityResponse,
   GitSetWorkingBranchResponse,
   GitStorageBind,
-  
   GitUndeleteResponse,
-  GitUnreachableRemote,
   GitWorkingBranchesResponse,
   GitWorkingBranchResponse,
   GitUpstreamStatusResponse as GitUpstreamStatus,

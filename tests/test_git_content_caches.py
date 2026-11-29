@@ -302,9 +302,10 @@ class TestSubprocessCounts:
         # Second call: zero per-branch subprocesses (tips come from the single
         # for-each-ref; every unmerged-saves merge-base is cache-served) — the
         # count is the fixed request overhead, i.e. O(1) amortized per branch.
-        # The two live default-branch probes are intentionally not cached.
+        # The two live default-branch probes are intentionally not cached, nor is the
+        # one read of the configured remotes (teammates' branches and the remotes list).
         assert second_count <= first_count - len(second.branches) + 2
-        assert second_count <= 8  # measured: 8 (first call: 10)
+        assert second_count <= 9  # measured: 9 (first call: 11)
 
 
 class TestTreeOfCache:

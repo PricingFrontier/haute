@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from haute._git_core import GitMergeUnloadableError
-from haute._types import GraphEdge, GraphNode, NodeType, PipelineGraph, SubmodelDefinition
+from haute._node_specs import node_spec
+from haute._types import GraphEdge, GraphNode, PipelineGraph, SubmodelDefinition
 from haute.schemas import GitConflictSide, GitMergeConflict
 
 __all__ = ["PipelineSetMerge", "Take", "merge_pipelines", "pipeline_set_paths", "read_version"]
@@ -55,15 +56,16 @@ def read_version(folder: Path) -> dict[str, PipelineGraph]:
     """Every pipeline of the project in *folder*, by its project-relative path, as the
     strict parser reads it (submodel definitions included); none without a ``haute.toml``.
     A version that does not load is a :class:`GitMergeUnloadableError` naming the file."""
+    from haute._project_settings import has_settings, settings_path
     from haute.discovery import discover_pipelines
     from haute.routes._helpers import parse_pipeline_to_graph
 
-    if not (folder / "haute.toml").is_file():
+    if not has_settings(folder):
         return {}
     try:
         paths = discover_pipelines(folder)
     except Exception as exc:  # the loader's own refusal, said as it is
-        raise GitMergeUnloadableError("haute.toml", str(exc)) from exc
+        raise GitMergeUnloadableError(_relative(settings_path(folder), folder), str(exc)) from exc
     graphs: dict[str, PipelineGraph] = {}
     for path in paths:
         rel = _relative(path, folder)
@@ -581,7 +583,7 @@ class _Merger:
             graph = graph.model_copy(deep=True)
             definitions: dict[str, SubmodelDefinition] = {}
             for node in graph.nodes:
-                if node.data.nodeType != NodeType.SUBMODEL:
+                if node_spec(node.data.nodeType).structural_role != "occurrence":
                     continue
                 definition_id = str(node.data.config.get("definition_id"))
                 merged = self.definitions.get((folder, definition_id))
