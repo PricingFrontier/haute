@@ -771,9 +771,12 @@ class TestSetWorkingBranchUnbornNonDefault:
         head = _git(unborn_repo, "symbolic-ref", "--short", "HEAD")
         assert head == "wb-save"
 
-    def test_unborn_master_default_not_renamed_to_main(self, tmp_path: Path) -> None:
-        """HEAD on unborn master (protected): seed lands on master; no new main branch."""
+    def test_unborn_master_is_seeded_on_main(self, tmp_path: Path) -> None:
+        """HEAD on unborn master (Git for Windows' default, and a clone of an empty
+        repository): the seed lands on main, the branch Haute's CI publishes from, and
+        no master is left for a first Push to publish."""
         from haute._git_state import read_working_branch
+        from haute._scaffold import CI_PUBLISH_BRANCH
 
         root = tmp_path / "master_repo"
         root.mkdir()
@@ -785,9 +788,10 @@ class TestSetWorkingBranchUnbornNonDefault:
         result = set_working_branch("feature-x", root, create=True, cwd=root)
 
         assert result.state == "ready"
-        # Seed landed on master, not renamed to main.
-        assert _parents(root, "master") == []
-        assert _git(root, "branch", "--list", "main") == ""
+        assert CI_PUBLISH_BRANCH == "main"
+        assert _parents(root, "main") == []
+        assert _git(root, "branch", "--list", "master") == ""
+        assert _git(root, "rev-parse", "feature-x") == _git(root, "rev-parse", "main")
         assert read_working_branch(root) == "feature-x"
         head = _git(root, "symbolic-ref", "--short", "HEAD")
         assert head == "feature-x-save"
@@ -1785,7 +1789,9 @@ class TestBranchAway:
         self._add_bare_remote(repo, tmp_path)
         working_tip = _git(repo, "rev-parse", WORKING)
         ledger_tip = _git(repo, "rev-parse", LEDGER)
-        monkeypatch.setattr(git_remote, "_fetch_refs", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(
+            git_remote, "_fetch_refs", lambda *_args, **_kwargs: git_core.refresh_failed("origin")
+        )
 
         with pytest.raises(GitDomainError, match="Could not refresh 'origin'"):
             branch_away("origin", repo, cwd=repo)

@@ -65,16 +65,16 @@ class TestFetchHardening:
 
     def test_fetch_refs_degrades_on_bad_remote(self, repo: Path) -> None:
 
-        # A remote pointing nowhere must fail fast and return False — never raise
+        # A remote pointing nowhere must fail fast and answer its failure — never raise
         # or prompt (F1: a background fetch must not hang the UI).
         _git(repo, "remote", "add", "origin", str(repo / "nonexistent.git"))
         with git_core.fetch_lock():
-            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is not None
 
     def test_fetch_refs_times_out_to_false_with_prompt_proof_env(
         self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # F1: a hung fetch is killed by the timeout and degrades to False — never
+        # F1: a hung fetch is killed by the timeout and answers its failure — never
         # raises, never blocks the UI — and the invocation is prompt-proof:
         # GIT_TERMINAL_PROMPT=0, no OpenSSH askpass, and with no transport of the
         # analyst's own, SSH BatchMode, so it can't sit on a credential or host-key
@@ -89,7 +89,7 @@ class TestFetchHardening:
 
         monkeypatch.setattr(git_core, "_run_process_group", fake_run)
         with git_core.fetch_lock():
-            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is not None
         env = captured["env"]
         assert isinstance(env, dict)
         assert env["GIT_TERMINAL_PROMPT"] == "0"
@@ -106,7 +106,7 @@ class TestFetchHardening:
         _answer_remote(monkeypatch, 0, b"\xff\xfe not utf-8\n")
 
         with git_core.fetch_lock():
-            assert git_core._fetch_refs("origin", "main", cwd=repo) is False
+            assert git_core._fetch_refs("origin", "main", cwd=repo) is not None
         assert git_mod._ls_remote_version_tags("origin", cwd=repo) == {}
 
 
@@ -2115,7 +2115,9 @@ class TestFastForwardPair:
         self._add_bare_remote(repo, tmp_path)
         working_tip = _git(repo, "rev-parse", WORKING)
         ledger_tip = _git(repo, "rev-parse", LEDGER)
-        monkeypatch.setattr(git_remote, "_fetch_refs", lambda *_args, **_kwargs: False)
+        monkeypatch.setattr(
+            git_remote, "_fetch_refs", lambda *_args, **_kwargs: git_core.refresh_failed("origin")
+        )
 
         with pytest.raises(GitDomainError, match="Could not refresh 'origin'"):
             fast_forward_pair("origin", repo, cwd=repo)

@@ -49,6 +49,7 @@ import type {
   GitUndeleteResponse,
   GitCreateWorkingBranchResponse,
   GitPrefs,
+  GitRemoteAccess,
   GitRemotesResponse,
   GitRemoteRefreshResponse,
   GitPushResponse,
@@ -2342,8 +2343,8 @@ export function retryInterruptedGit(
 }
 
 // The server bounds each step of a Push, Set from .env, Catch up, Spin off and every fetch (git's, gh's
-// and Databricks' own timeouts; a fetch may wait out a credential helper's sign-in for up
-// to 60 seconds), and a first publication runs several: a browser deadline would report a
+// and Databricks' own timeouts; a fetch may wait out a credential helper renewing what it
+// holds for up to 60 seconds), and a first publication runs several: a browser deadline would report a
 // failure while the push, the secrets or the moved branches still land.
 const UNBOUNDED_BY_THE_BROWSER = { timeout: null }
 
@@ -2611,6 +2612,24 @@ export function getGitRemotes(
   options?: { signal?: AbortSignal },
 ): Promise<GitRemotesResponse> {
   return request<unknown>("/api/git/remotes", options).then(async (data) => expectGeneratedContract("GitRemotesResponse", (await gitValidators()).validateGitRemotesResponse, data))
+}
+
+/** Whether *remote* answers, needs the analyst to sign in, or could not be reached: the
+ *  server's prompt-free check, which fetches nothing and answers within its own deadline. */
+export function getGitRemoteAccess(
+  remote: string,
+  options?: { signal?: AbortSignal },
+): Promise<GitRemoteAccess> {
+  return request<unknown>(`/api/git/remote-access?remote=${encodeURIComponent(remote)}`, options).then(async (data) => expectGeneratedContract("GitRemoteAccess", (await gitValidators()).validateGitRemoteAccess, data))
+}
+
+/** Sign in to *remote*: the server's credential helper may open its sign-in window, and the
+ *  server waits up to five minutes for the analyst to finish there. */
+export function gitSignIn(
+  remote: string,
+  options?: { signal?: AbortSignal },
+): Promise<GitRemoteAccess> {
+  return post<unknown>("/api/git/sign-in", { remote }, { ...UNBOUNDED_BY_THE_BROWSER, ...options }).then(async (data) => expectGeneratedContract("GitRemoteAccess", (await gitValidators()).validateGitRemoteAccess, data))
 }
 
 /** Read a 409 push-rejection body; a body with another discriminator reads as null. */

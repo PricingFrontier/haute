@@ -22,6 +22,7 @@ GIT_MODULES = (
     "haute._git_remote",
     "haute._git_archive",
     "haute._git_merge",
+    "haute._git_sign_in",
 )
 TRAINING_LEAF_MODULES = (
     "haute.routes._training_preparation",
@@ -166,6 +167,7 @@ def test_git_facade_is_declaration_only_and_public_imports_stay_stable() -> None
         "GitPrefs",
         "GitPushRejectedError",
         "GitRemoteUnavailableError",
+        "GitSignInRequiredError",
         "GitTransactionError",
         "archive_commit",
         "archive_working_pair",
@@ -187,6 +189,7 @@ def test_git_facade_is_declaration_only_and_public_imports_stay_stable() -> None
         "prepare_open_remote_branch",
         "prepare_remote_pair",
         "refresh_remotes",
+        "remote_access",
         "remote_branches",
         "fast_forward_pair_from_tracking",
         "fetch_bundle_refs",
@@ -209,6 +212,7 @@ def test_git_facade_is_declaration_only_and_public_imports_stay_stable() -> None
         "set_identity",
         "set_prefs",
         "set_working_branch",
+        "sign_in",
         "undelete_working_pair",
         "working_branch_status",
         "working_branches",

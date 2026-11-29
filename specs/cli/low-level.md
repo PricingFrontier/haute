@@ -377,9 +377,11 @@ or `.env`, or a value `DeployConfig.from_settings`, the workbench's table or the
 refuses, an unknown target, an unpinned container image or a workbench naming no host, say)
 are the response's `unknown` with that
 `problem`, and the push goes ahead. Where
-they apply, the remote is inspected first (`remote_is_empty`, the strict advertisement read
-the Push itself makes, whose failure fails the Push as the Push's own would). A remote with no
-object refs is a first publication: before `push_working_pair` creates the default branch,
+they apply, the remote is inspected first (`bootstrap_default`, the strict advertisement read
+the Push itself makes and the default it would bootstrap, whose failure fails the Push as the
+Push's own would). A remote with no object refs is a first publication, unless the Push will
+refuse it for its default (below), which sets nothing: before `push_working_pair` creates the
+default branch,
 the repository's secrets are listed and the ones it lacks are set from `.env`, so the
 workflow runs the default's creation starts already have them. Every one of the deploy's
 secrets must be readable from `.env` or the environment and not a placeholder, and each
@@ -396,7 +398,12 @@ the list could not be read (no `gh`, not logged in, no access to the repository'
 timeout). None of these stops the push. After any other Push the repository's secrets are
 listed once the push has landed and reported `ready`, `missing` (with no `problem`) or
 `unknown`; nothing is set. A push that fails raises as before, and secrets a first
-publication set before it stay set.
+publication set before it stay set. Whatever the remote, the Push asks `push_working_pair` for
+`required_default=CI_PUBLISH_BRANCH` when `holds_haute_ci(project_dir)` finds a file Haute wrote
+at one of `GENERATED_CI_FILES` ([git-integration](../git-integration/low-level.md)). Every
+generated CI file publishes from `CI_PUBLISH_BRANCH` (`main`, in `haute._scaffold`), the one
+name its triggers and conditions are written from, so a first publication can never make
+another branch the remote's default.
 
 `POST /api/git/ci-secrets {remote}` (`set_missing_ci_secrets`) sets the secrets the
 repository lacks the same way, never overwriting one it lists, and answers `ready` with

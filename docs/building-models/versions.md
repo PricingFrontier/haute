@@ -62,6 +62,37 @@ far ahead or behind it is. If the remote has changes you don't, **Catch up**
 brings them in when it can do so without a merge; when it cannot, Haute offers **Spin off a
 copy**, which keeps your work on a branch beside the shared one.
 
+### Signing in to your remote
+
+When you open the Git panel, Haute checks whether it can reach the remote. If you need to
+sign in first, as on a new computer or the first time you use Azure DevOps, the panel says
+**Not signed in to** and the site's name, with a **Sign in** button.
+
+Press **Sign in**, and a sign-in window opens from Git Credential Manager, the sign-in helper
+that comes with Git for Windows. It can open behind your browser: look for it in the taskbar.
+Sign in with your work account. The line goes once the site accepts you, and Haute remembers
+the sign-in, so you won't be asked again on that computer. Push, Catch up and the other
+actions never open a sign-in window themselves. If you need to sign in, they say so.
+
+If no window opens, your computer has no helper that can show one. Sign in once from a
+terminal in the project folder, then come back to Haute:
+
+```bash
+git ls-remote origin
+```
+
+### Your project's first Push
+
+The first Push to an empty repository also publishes the branch your team merges into,
+`main`, which becomes the repository's default. Haute's CI runs when work reaches `main`, so a
+new project's first version is always made on `main`. A project whose first version was made
+outside Haute may have its branch named `master` instead, which Git for Windows uses. Push then
+stops before sending anything and asks you to rename the branch first:
+
+```bash
+git branch -m master main
+```
+
 ## Starting your next change
 
 Once your pull request has merged, start the next change from what the team's main branch

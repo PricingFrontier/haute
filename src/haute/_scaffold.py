@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from haute._workbench_config import StoreEnvironment
 
+from haute._io import read_user_text
 from haute._project_python import DEFAULT_PYTHON, container_base_image
 from haute._workbench_folder import folder_files
 from haute._workbench_form import blank_form
@@ -203,6 +204,15 @@ BUILD_AND_PUSH_ONLY_TARGETS = ("azure-container-apps", "aws-ecs", "gcp-run")
 # Targets whose deploy builds a container image. ``haute status`` reads the
 # MLflow registry, so these have no registered version to tag a release with.
 _CONTAINER_BASED_TARGETS = ("container", *BUILD_AND_PUSH_ONLY_TARGETS)
+
+
+#: The branch every CI file Haute writes publishes from, the one name its triggers and
+#: conditions are written with. A new repository's first commit is made on it
+#: (``haute._git_setup``), and the editor's Push refuses to bootstrap an empty remote with
+#: another default while the project holds Haute's CI (``holds_haute_ci``).
+CI_PUBLISH_BRANCH = "main"
+# An Azure DevOps condition that holds on a run of the publish branch alone.
+_AZURE_ON_PUBLISH_BRANCH = f"eq(variables['Build.SourceBranch'], 'refs/heads/{CI_PUBLISH_BRANCH}')"
 
 
 # What a release is built from: a push to main that changes none of these deploys
@@ -1140,7 +1150,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [{CI_PUBLISH_BRANCH}]
   workflow_call:
 
 permissions:
@@ -1252,7 +1262,7 @@ name: Deploy
 
 on:
   push:
-    branches: [main]
+    branches: [{CI_PUBLISH_BRANCH}]
     paths:
 {_github_trigger_paths()}
   workflow_dispatch:
@@ -1640,14 +1650,14 @@ resources:
     return f"""\
 trigger:
   branches:
-    include: [main]
+    include: [{CI_PUBLISH_BRANCH}]
   paths:
     include:
 {_azure_devops_trigger_paths()}
 {resources}
 pr:
   branches:
-    include: [main]
+    include: [{CI_PUBLISH_BRANCH}]
 
 variables:
   CI: "true"
@@ -1892,7 +1902,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
   - stage: DeployStaging
     displayName: Deploy → Staging
     dependsOn: Validate
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    condition: and(succeeded(), {_AZURE_ON_PUBLISH_BRANCH})
 {group}    jobs:
       - job: deploy_staging
         displayName: Deploy to staging
@@ -1959,6 +1969,32 @@ def _marked(files: dict[str, str]) -> dict[str, str]:
 def is_haute_ci_file(text: str) -> bool:
     """Whether a CI file's *text* is one Haute generated: it holds :data:`CI_FILE_MARK`."""
     return CI_FILE_MARK in text
+
+
+#: Every path Haute writes a CI file at, relative to the project root: both kinds of
+#: project's, for every provider. A re-run of ``haute init`` and ``haute ci update`` remove
+#: each one the set they write does not hold when Haute wrote it, so a switch of provider
+#: (github -> gitlab, say) or of the kind of project leaves no orphaned workflow behind.
+GENERATED_CI_FILES: tuple[str, ...] = (
+    ".github/workflows/ci.yml",
+    ".github/workflows/deploy-staging.yml",
+    ".github/workflows/deploy-production.yml",
+    ".github/workflows/release.yml",
+    ".github/workflows/release-production.yml",
+    ".github/actions/setup/action.yml",
+    ".gitlab-ci.yml",
+    "azure-pipelines.yml",
+)
+
+
+def holds_haute_ci(project_dir: Path) -> bool:
+    """Whether *project_dir* holds a CI file Haute wrote, at one of :data:`GENERATED_CI_FILES`:
+    a project whose releases run from :data:`CI_PUBLISH_BRANCH`."""
+    for rel in GENERATED_CI_FILES:
+        path = project_dir / rel
+        if path.is_file() and is_haute_ci_file(read_user_text(path)):
+            return True
+    return False
 
 
 def ci_files(
@@ -2091,7 +2127,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [{CI_PUBLISH_BRANCH}]
     paths:
 {_github_trigger_paths()}
   workflow_dispatch:
@@ -2107,7 +2143,7 @@ jobs:
     name: Publish → Staging
     needs: validate
     # A manual run may pick any branch: only main's commits are published.
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/{CI_PUBLISH_BRANCH}'
     runs-on: ubuntu-latest
     timeout-minutes: {_PUBLISH_TIMEOUT_MINUTES}
     # One staging rollout at a time.
@@ -2160,7 +2196,7 @@ concurrency:
 jobs:
   production:
     name: Staging → Production
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/{CI_PUBLISH_BRANCH}'
     runs-on: ubuntu-latest
     timeout-minutes: {_PRODUCTION_TIMEOUT_MINUTES}
 {job_env}
@@ -2337,7 +2373,7 @@ def _azure_devops_app_yml(host: str, store: str | None, connection: str) -> str:
   - stage: Publish
     displayName: Publish → Staging
     dependsOn: Validate
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    condition: and(succeeded(), {_AZURE_ON_PUBLISH_BRANCH})
     jobs:
       - deployment: publish
         displayName: Publish the app's image and roll staging out
@@ -2366,7 +2402,7 @@ def _azure_devops_app_yml(host: str, store: str | None, connection: str) -> str:
   - stage: DeployProduction
     displayName: Staging → Production
     trigger: manual
-    condition: eq(variables['Build.SourceBranch'], 'refs/heads/main')
+    condition: {_AZURE_ON_PUBLISH_BRANCH}
     jobs:
       - deployment: production
         displayName: Roll production out to the release staging runs

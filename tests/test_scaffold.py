@@ -2405,7 +2405,7 @@ class TestCiFiles:
 
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
     def test_each_provider_writes_files_the_pruning_knows(self, ci: str) -> None:
-        from haute.cli._init_cmd import GENERATED_CI_FILES
+        from haute._scaffold import GENERATED_CI_FILES
 
         for files in (
             ci_files("databricks", ci, python_version="3.13"),

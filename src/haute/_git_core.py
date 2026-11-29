@@ -56,8 +56,9 @@ _VOLATILE_ARTEFACTS = (
 # Hard ceiling on a single remote read (ls-remote or fetch) so a slow / unreachable /
 # auth-walled remote can never wedge the request thread (F1). Every read held to it is one
 # the analyst started and waits on (Push, Catch up, Spin off a copy), as the publication
-# is, so it is the publication's: a credential helper may sign in first, and Git Credential
-# Manager's first sign-in after a quiet spell takes longer than ten seconds.
+# is, so it is the publication's: a credential helper may renew a credential it holds
+# first, and Git Credential Manager's first sign-in after a quiet spell takes longer than
+# ten seconds. No read waits on the analyst: only Sign in does (``_git_sign_in``).
 _FETCH_TIMEOUT_SECONDS: float = 60.0
 # Publication can legitimately take longer than a ref advertisement/fetch, but
 # it must still release the repository mutation lock on a wedged transport.
@@ -248,6 +249,18 @@ class GitRemoteUnavailableError(GitDomainError):
     lease, with git's stderr kept in the log. The message is hand-written, so the
     HTTP layer keeps it verbatim; hosted publishing retries it like any other
     transport failure rather than stopping for the analyst."""
+
+
+class GitSignInRequiredError(GitRemoteUnavailableError):
+    """*remote* needs the analyst to sign in to *host* (``None`` when its URL names none):
+    git could not read a username or password, or the remote refused the one it was given.
+    The HTTP layer answers it as ``sign_in_required``, so the editor offers Sign in."""
+
+    def __init__(self, remote: str, host: str | None) -> None:
+        self.remote = remote
+        self.host = host
+        where = f" to {host}" if host else ""
+        super().__init__(f"Sign in{where} to reach '{remote}', then try again.")
 
 
 class GitHistoryReadError(GitDomainError):
@@ -933,18 +946,87 @@ def _ssh_command_configured(cwd: Path | None = None) -> bool:
     return configured
 
 
-def _remote_env(cwd: Path | None = None) -> dict[str, str]:
+# The askpass program Haute installed itself (hosted storage's token helper), the one a
+# remote command runs; empty while Haute has installed none.
+_own_askpass = ""
+
+
+def use_askpass(path: Path) -> None:
+    """Make *path*, an askpass program Haute wrote, the one every remote command runs."""
+    global _own_askpass
+    _own_askpass = str(path)
+
+
+def _remote_env(cwd: Path | None = None, *, interactive: bool = False) -> dict[str, str]:
     """Environment for remote Git commands that must never prompt interactively.
+
+    No terminal prompt, no OpenSSH askpass, and no askpass program of Git's but the one
+    Haute installed (:func:`use_askpass`): Git reads an empty ``GIT_ASKPASS`` as set, so it
+    consults neither ``core.askPass`` nor ``SSH_ASKPASS``, and one inherited from the
+    program that started Haute (an editor's, waiting on its own window) never runs. Unless
+    *interactive*, which only Sign in is, Git Credential Manager may not open its sign-in
+    window: it answers with a credential it holds, renewing it silently, or fails at once.
 
     A transport the analyst configured reaches Git unchanged, in Git's own order of
     precedence: OpenSSH takes the first value of an option, and a wrapper or Plink may
     not take OpenSSH options at all, so nothing is appended to it. It must not prompt,
     which no terminal, no stdin and the caller's deadline enforce whatever it is.
     Haute's batch-mode OpenSSH command applies only when none is configured."""
-    overrides = {"GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never"}
+    overrides = {
+        "GIT_TERMINAL_PROMPT": "0",
+        "SSH_ASKPASS_REQUIRE": "never",
+        "GIT_ASKPASS": _own_askpass,
+    }
+    if not interactive:
+        overrides["GCM_INTERACTIVE"] = "never"
     if not _ssh_command_configured(cwd):
         overrides["GIT_SSH_COMMAND"] = _DEFAULT_SSH_COMMAND
     return _git_env(overrides)
+
+
+# Git's own words, under ``_GIT_LOCALE_ENV``, when the remote needs the analyst to sign in:
+# no credential could be read (a terminal prompt or a helper's window refused), or the
+# remote refused the one it was given.
+_SIGN_IN_NEEDED = re.compile(r"could not read (?:Username|Password) for|Authentication failed for")
+
+
+def remote_host(remote: str, cwd: Path | None = None) -> str | None:
+    """The host *remote*'s URL names, without its userinfo or port: ``None`` for a URL that
+    names none (a local path) or a remote with no URL."""
+    from urllib.parse import urlsplit
+
+    ok, url = _run_git_ok("remote", "get-url", remote, cwd=cwd)
+    url = url.strip()
+    if not ok or not url:
+        return None
+    if "://" in url:
+        return urlsplit(url).hostname or None
+    # scp-like ``user@host:path``; a Windows drive (``C:\\``) or a path is no host.
+    host, colon, _path = url.partition(":")
+    if not colon or "/" in host or "\\" in host or len(host) <= 1:
+        return None
+    return host.rpartition("@")[2] or None
+
+
+def remote_failure(
+    remote: str, stderr: str, said: GitRemoteUnavailableError, cwd: Path | None = None
+) -> GitRemoteUnavailableError:
+    """What a remote command's non-zero exit says: :class:`GitSignInRequiredError` when Git
+    could not sign in to *remote*, else *said*, the caller's own words."""
+    if _SIGN_IN_NEEDED.search(stderr):
+        return GitSignInRequiredError(remote, remote_host(remote, cwd))
+    return said
+
+
+def refresh_failed(
+    remote: str, stderr: str = "", cwd: Path | None = None
+) -> GitRemoteUnavailableError:
+    """A deliberate read of *remote* that failed: the words Push, Catch up and Spin off share,
+    or the sign-in it needs when *stderr*, the failing command's, says so."""
+    said = GitRemoteUnavailableError(
+        f"Could not refresh '{remote}'. Check your connection or credentials and try again."
+    )
+    return remote_failure(remote, stderr, said, cwd)
 
 
 #: Where a fetch keeps a remote's version labels: beside its branches and outside
@@ -965,20 +1047,22 @@ def label_refspec(namespace: str) -> str:
     return f"+refs/tags/version/*:{LABELS_NAMESPACE}/{namespace}/version/*"
 
 
-def _fetch_refs(remote: str, *refs: str, cwd: Path | None = None) -> bool:
-    """Run a prompt-proof, time-bounded ``git fetch``; return success.
+def _fetch_refs(
+    remote: str, *refs: str, cwd: Path | None = None
+) -> GitRemoteUnavailableError | None:
+    """Run a prompt-proof, time-bounded ``git fetch``: ``None`` once it has fetched, else
+    what its failure says (:func:`refresh_failed`), for the caller to raise or report.
 
     A fetch must never block the UI on a credential prompt or a hung connection
-    (F1): terminal and SSH prompts are disabled and the subprocess is killed after
-    ``_FETCH_TIMEOUT_SECONDS``. Any failure — including timeout —
-    degrades silently to the locally-known remote-tracking refs; a fetch only
-    ever updates ``refs/remotes/*``, so failing to fetch breaks no local
-    invariant. Callers serialise via ``_fetch_exec_lock`` (shared object store).
+    (F1): every prompt is disabled (:func:`_remote_env`) and the subprocess is killed after
+    ``_FETCH_TIMEOUT_SECONDS``. A failure, a timeout included, leaves the locally-known
+    remote-tracking refs as they were; a fetch only ever updates ``refs/remotes/*``, so
+    failing to fetch breaks no local invariant. Callers serialise via
+    ``_fetch_exec_lock`` (shared object store).
 
-    ``credential.helper`` is deliberately left intact: ``GIT_TERMINAL_PROMPT=0``
-    + SSH ``BatchMode`` already stop interactive prompts, and the timeout bounds
-    any hang, so a legitimately-configured non-interactive helper (token cache)
-    keeps working rather than being forced off.
+    ``credential.helper`` is deliberately left intact, so a helper holding a credential
+    (a token cache, Git Credential Manager's store) keeps answering; one that would have
+    to ask the analyst fails at once, which the failure says as a sign-in.
 
     With no explicit *refs*, fetch and prune the remote's branches into
     ``refs/remotes/<remote>/`` and its version labels into ``LABELS_NAMESPACE``.
@@ -1002,11 +1086,11 @@ def _fetch_refs(remote: str, *refs: str, cwd: Path | None = None) -> bool:
         )
     except (_GitProcessTimeoutError, OSError, UnicodeError) as exc:
         logger.warning("git_fetch_degraded", remote=remote, error=str(exc))
-        return False
+        return refresh_failed(remote)
     if result.returncode != 0:
         logger.debug("git_fetch_failed", remote=remote, stderr=result.stderr.strip())
-        return False
-    return True
+        return refresh_failed(remote, result.stderr, cwd)
+    return None
 
 
 def git_binary_available() -> bool:

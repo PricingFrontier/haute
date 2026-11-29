@@ -20,6 +20,7 @@ from haute._git_core import (
     GitError,
     GitPushRejectedError,
     GitRemoteUnavailableError,
+    GitSignInRequiredError,
     _assert_git_repo,
     _assert_no_git_op_in_progress,
     _assert_way_clear,
@@ -48,6 +49,8 @@ from haute._git_core import (
     label_refspec,
     ledger_name,
     publishing,
+    refresh_failed,
+    remote_failure,
     tracking_snapshot,
 )
 from haute._git_operation import Operation
@@ -149,6 +152,26 @@ def remote_is_empty(remote: str, cwd: Path | None = None) -> bool:
     _validate_ref_name(remote)
     _, _, has_object_refs = _inspect_remote(remote, cwd=cwd)
     return not has_object_refs
+
+
+def bootstrap_default(remote: str, project_root: Path, cwd: Path | None = None) -> str | None:
+    """The default a Push would bootstrap *remote* with, resolved as the Push resolves it
+    (``_resolve_push_default``), or ``None`` for a remote that advertises a ref, which a Push
+    does not bootstrap, or a clone with no working branch, which a Push refuses.
+
+    The strict advertisement read :func:`push_working_pair` makes, for a step that must come
+    before an empty remote's first publication only when that publication will go ahead. The
+    Push itself inspects again and owns the decision."""
+    from haute._git_state import read_working_branch
+
+    _validate_ref_name(remote)
+    heads, head_target, has_object_refs = _inspect_remote(remote, cwd=cwd)
+    working = read_working_branch(project_root)
+    if has_object_refs or working is None:
+        return None
+    return _resolve_push_default(
+        heads, head_target, False, working, ledger_name(working), remote, cwd=cwd
+    )
 
 
 def remote_holds_other_history(remote: str, project_root: Path, cwd: Path | None = None) -> bool:
@@ -442,8 +465,8 @@ def prepare_from_default(remote: str, project_root: Path, cwd: Path | None = Non
     _configured(remote, cwd)
     default = remote_default(remote, project_root, cwd)
     with fetch_lock():
-        if not _fetch_refs(remote, cwd=cwd):
-            raise _refresh_failed(remote)
+        if (failure := _fetch_refs(remote, cwd=cwd)) is not None:
+            raise failure
         tip = _rev_parse(f"refs/remotes/{remote}/{default}", cwd=cwd)
     if tip is None:
         raise GitError("the remote's default branch did not resolve after the fetch")
@@ -592,13 +615,6 @@ def _tag_collisions(remote: str, working: str, cwd: Path | None = None) -> list[
     return collisions
 
 
-def _refresh_failed(remote: str) -> GitRemoteUnavailableError:
-    """A deliberate read of *remote* that failed: the words Push, Catch up and Spin off share."""
-    return GitRemoteUnavailableError(
-        f"Could not refresh '{remote}'. Check your connection or credentials and try again."
-    )
-
-
 #: What git's own client answers, before it sends a ref, when a host takes no atomic push
 #: (Azure Repos): in English, since every git command runs under ``_GIT_LOCALE_ENV``.
 _NOT_ATOMIC = "the receiving end does not support --atomic push"
@@ -702,13 +718,16 @@ def _push_pair_in_order(
     return result
 
 
-def _push_failed(remote: str, stderr: str, *, unpublished: str | None = None) -> GitDomainError:
+def _push_failed(
+    remote: str, stderr: str, cwd: Path | None, *, unpublished: str | None = None
+) -> GitDomainError:
     """Why a push failed for something other than diverged history, in the analyst's words.
 
     *unpublished* is the working branch when its ledger landed in this Push before it, on a
-    host without atomic pushes: nothing then says that nothing was published. A failure
-    recognised by none of git's words is not put down to the connection alone: its incident
-    holds what git said."""
+    host without atomic pushes: nothing then says that nothing was published. A remote that
+    needs the analyst to sign in says so (:func:`remote_failure`). A failure recognised by
+    none of git's words is not put down to the connection alone: its incident holds what
+    git said."""
     if "(stale info)" in stderr:
         # The bootstrap's create-only lease: the default appeared since inspection. The
         # next push finds an established remote, so this passes like a transport failure.
@@ -728,6 +747,10 @@ def _push_failed(remote: str, stderr: str, *, unpublished: str | None = None) ->
             f"{refused} and your work is unchanged. Its reason, for example a branch rule or "
             f"missing write access, is recorded under incident {incident}."
         )
+    if unpublished is None:
+        signing_in = remote_failure(remote, stderr, _could_not_push(remote), cwd)
+        if isinstance(signing_in, GitSignInRequiredError):
+            return signing_in
     incident = record_incident(event="git_push_unrecognised", remote=remote, stderr=stderr)
     said = (
         str(_could_not_push(remote))
@@ -760,15 +783,15 @@ def _read_advertisement(
         )
     except _GitProcessTimeoutError as exc:
         logger.warning("git_remote_inspection_timed_out", remote=remote)
-        raise _refresh_failed(remote) from exc
+        raise refresh_failed(remote) from exc
     except OSError as exc:
         logger.warning("git_remote_inspection_failed", remote=remote, error=str(exc))
-        raise _refresh_failed(remote) from exc
+        raise refresh_failed(remote) from exc
     except UnicodeError as exc:
         raise GitError("unreadable git ls-remote advertisement") from exc
     if result.returncode != 0:
         logger.warning("git_remote_inspection_failed", remote=remote, stderr=result.stderr.strip())
-        raise _refresh_failed(remote)
+        raise refresh_failed(remote, result.stderr, cwd)
     heads: set[str] = set()
     head_target: str | None = None
     object_refs: dict[str, str] = {}
@@ -925,10 +948,10 @@ def _fetch_expected_default(remote: str, branch: str, cwd: Path | None = None) -
             )
         except _GitProcessTimeoutError as exc:
             logger.warning("git_default_fetch_timed_out", remote=remote, branch=branch)
-            raise _refresh_failed(remote) from exc
+            raise refresh_failed(remote) from exc
         except OSError as exc:
             logger.warning("git_default_fetch_failed", remote=remote, branch=branch, error=str(exc))
-            raise _refresh_failed(remote) from exc
+            raise refresh_failed(remote) from exc
         if result.returncode != 0:
             logger.warning(
                 "git_default_fetch_failed",
@@ -936,7 +959,7 @@ def _fetch_expected_default(remote: str, branch: str, cwd: Path | None = None) -
                 branch=branch,
                 stderr=result.stderr.strip(),
             )
-            raise _refresh_failed(remote)
+            raise refresh_failed(remote, result.stderr, cwd)
         sha = _rev_parse(destination, cwd=cwd)
     if sha is None:
         raise GitError("fetched default branch did not resolve")
@@ -986,7 +1009,7 @@ def _create_remote_default(
     if result.returncode != 0:
         stderr = result.stderr.strip()
         logger.warning("git_push_failed", remote=remote, refs=[refspec], stderr=stderr)
-        raise _push_failed(remote, stderr)
+        raise _push_failed(remote, stderr, cwd)
 
 
 def _bootstrap_incomplete(
@@ -1030,7 +1053,13 @@ def _bootstrap_incomplete(
 
 
 @_serialized_mutation
-def push_working_pair(remote: str, project_root: Path, cwd: Path | None = None) -> GitPushResponse:
+def push_working_pair(
+    remote: str,
+    project_root: Path,
+    cwd: Path | None = None,
+    *,
+    required_default: str | None = None,
+) -> GitPushResponse:
     """Deliberately publish managed history to an existing *remote*.
 
     The working branch and optional ledger travel in one atomic push, or on a host that
@@ -1040,12 +1069,18 @@ def push_working_pair(remote: str, project_root: Path, cwd: Path | None = None) 
     An established remote receives only the pair after its default has been
     validated. No existing remote ref is ever force-updated. The publication holds the
     repository lock throughout, so its fetches are the ones run under it (``publishing``).
+
+    *required_default* is the only default an empty remote may be bootstrapped with: the
+    branch the project's CI publishes from. Another is refused before anything is sent,
+    since a remote's first push decides its default and no later Push may change it.
     """
     with publishing():
-        return _publish_pair(remote, project_root, cwd)
+        return _publish_pair(remote, project_root, cwd, required_default)
 
 
-def _publish_pair(remote: str, project_root: Path, cwd: Path | None) -> GitPushResponse:
+def _publish_pair(
+    remote: str, project_root: Path, cwd: Path | None, required_default: str | None
+) -> GitPushResponse:
     from haute._git_state import read_working_branch
 
     _assert_git_repo(cwd)
@@ -1070,6 +1105,12 @@ def _publish_pair(remote: str, project_root: Path, cwd: Path | None) -> GitPushR
     bootstrapping = not has_object_refs
     default_sha: str | None = None
 
+    if bootstrapping and required_default is not None and default != required_default:
+        raise GitDomainError(
+            f"'{remote}' is empty, and pushing would make '{default}' its default branch, but "
+            f"this project's CI runs on '{required_default}'. Rename the branch, then push: "
+            f"git branch -m {default} {required_default}"
+        )
     if bootstrapping:
         default_sha = _rev_parse(f"refs/heads/{default}", cwd=cwd)
         if default_sha is None:
@@ -1160,7 +1201,7 @@ def _publish_pair(remote: str, project_root: Path, cwd: Path | None) -> GitPushR
             # non-zero when the connection drops after the remote applied the refs.
             refused = "[remote rejected]" in stderr
             raise _bootstrap_incomplete(remote, default, refused=refused, unpublished=unpublished())
-        raise _push_failed(remote, stderr, unpublished=unpublished())
+        raise _push_failed(remote, stderr, cwd, unpublished=unpublished())
 
     pushed = ([default] if bootstrapping else []) + [working] + ([ledger] if ledger_exists else [])
     # X3 robustness (§6.8): record the tips we just published so rewrite detection
@@ -1219,8 +1260,8 @@ def prepare_remote_pair(remote: str, project_root: Path, cwd: Path | None = None
     if working is None:
         raise GitDomainError("No working branch is set for this clone.")
     with fetch_lock():
-        if not _fetch_refs(remote, cwd=cwd):
-            raise _refresh_failed(remote)
+        if (failure := _fetch_refs(remote, cwd=cwd)) is not None:
+            raise failure
         tips = _read_tracking(remote, [working, ledger_name(working)], cwd)
     return RemoteSnapshot(remote=remote, working=working, tips=tips)
 
@@ -1535,11 +1576,9 @@ def refresh_remotes(cwd: Path | None = None) -> GitRemoteRefreshResponse:
     unreachable: list[GitUnreachableRemote] = []
     for remote in _remote_names(cwd):
         with fetch_lock():
-            fetched = _fetch_refs(remote, cwd=cwd)
-        if not fetched:
-            unreachable.append(
-                GitUnreachableRemote(remote=remote, message=str(_refresh_failed(remote)))
-            )
+            failure = _fetch_refs(remote, cwd=cwd)
+        if failure is not None:
+            unreachable.append(GitUnreachableRemote(remote=remote, message=str(failure)))
     return GitRemoteRefreshResponse(remote_branches=remote_branches(cwd), unreachable=unreachable)
 
 

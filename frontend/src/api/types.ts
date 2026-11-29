@@ -899,6 +899,7 @@ export type {
   GitPrefs,
   GitPushResponse,
   GitRemote,
+  GitRemoteAccess,
   GitRemoteBranch,
   GitRemoteLeg,
   GitRemoteRefreshResponse,

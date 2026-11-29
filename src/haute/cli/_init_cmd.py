@@ -173,22 +173,6 @@ def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str =
     return True
 
 
-#: Every path Haute writes a CI file at, relative to the project root: both kinds of
-#: project's, for every provider. A re-run of ``haute init`` and ``haute ci update`` remove
-#: each one the set they write does not hold when Haute wrote it, so a switch of provider
-#: (github -> gitlab, say) or of the kind of project leaves no orphaned workflow behind.
-GENERATED_CI_FILES: tuple[str, ...] = (
-    ".github/workflows/ci.yml",
-    ".github/workflows/deploy-staging.yml",
-    ".github/workflows/deploy-production.yml",
-    ".github/workflows/release.yml",
-    ".github/workflows/release-production.yml",
-    ".github/actions/setup/action.yml",
-    ".gitlab-ci.yml",
-    "azure-pipelines.yml",
-)
-
-
 def _prune_stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]:
     """Remove each of :data:`GENERATED_CI_FILES` that *keep*, the set about to be written,
     does not hold, and Haute wrote; return those removed.
@@ -200,7 +184,7 @@ def _prune_stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]
     ``.github`` itself, are cleaned up (but only if empty, so a user's other GitHub config is
     left untouched).
     """
-    from haute._scaffold import is_haute_ci_file
+    from haute._scaffold import GENERATED_CI_FILES, is_haute_ci_file
 
     removed: list[str] = []
     for rel in GENERATED_CI_FILES:

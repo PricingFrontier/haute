@@ -1956,6 +1956,12 @@ export interface GitRemoteLeg {
   behind: number | null;
   status: 'untracked' | 'unknown' | 'synced' | 'ahead' | 'behind' | 'diverged';
 }
+export interface GitRemoteAccess {
+  host: string | null;
+  message: string | null;
+  remote: string;
+  state: 'ready' | 'sign_in' | 'unreachable';
+}
 export interface GitPushResponse {
   bootstrapped_default: boolean;
   ci_secrets: GitCiSecrets | null;

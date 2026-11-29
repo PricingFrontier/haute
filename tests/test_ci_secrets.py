@@ -598,3 +598,65 @@ def test_remote_secrets_need_haute_toml(tmp_path: Path) -> None:
     _git(tmp_path, "remote", "add", "origin", "https://github.com/acme/motor.git")
 
     assert _ci_secrets.remote_secrets("origin", tmp_path) is None
+
+
+# ---------------------------------------------------------------------------
+# The default a first publication may give the remote
+# ---------------------------------------------------------------------------
+
+
+def test_a_first_push_on_master_is_refused_before_anything_reaches_the_remote(
+    project: Path, log: Path, client: TestClient
+) -> None:
+    """Haute's CI publishes from main, and a remote's first push decides its default, so a
+    project whose default is master is told to rename it and the remote stays empty."""
+    _git(project, "branch", "-m", "main", "master")
+
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 400, res.text
+    assert res.json()["detail"] == (
+        "'origin' is empty, and pushing would make 'master' its default branch, but this "
+        "project's CI runs on 'main'. Rename the branch, then push: git branch -m master main"
+    )
+    assert not log.exists()
+    assert _git(project, "ls-remote", "origin") == ""
+
+
+def test_a_first_push_on_main_publishes_main(project: Path, log: Path, client: TestClient) -> None:
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["default_branch"] == "main"
+    assert res.json()["bootstrapped_default"] is True
+
+
+def test_a_project_without_haute_s_ci_bootstraps_the_default_it_has(
+    project: Path, log: Path, client: TestClient
+) -> None:
+    from haute._scaffold import GENERATED_CI_FILES
+
+    for rel in GENERATED_CI_FILES:
+        (project / rel).unlink(missing_ok=True)
+    _git(project, "branch", "-m", "main", "master")
+
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["default_branch"] == "master"
+
+
+@pytest.mark.usefixtures("on_github")
+def test_a_first_push_refused_for_its_default_sets_no_secret(
+    client: TestClient, project: Path, log: Path
+) -> None:
+    _env_file(project, _VALUES)
+    gh = _Gh(log)
+    _git(project, "branch", "-m", "main", "master")
+
+    res = _post(client, "/api/git/push", gh)
+
+    assert res.status_code == 400, res.text
+    assert "Rename the branch, then push: git branch -m master main" in res.json()["detail"]
+    assert gh.sets == []
+    assert not log.exists()

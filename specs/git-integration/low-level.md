@@ -13,6 +13,7 @@
 | `src/haute/_git_read_models.py` | Immutable panel read models for repository/working-branch readiness and managed working-branch listings, and the project-file reads behind the Pipeline files panel: `pipeline_file_states` (how each file in a folder stands against version history: `new`, `changed` or `ignored`) and `ignore_rule` (the `.gitignore` rule that ignores a path). It performs no mutation or fetch. |
 | `src/haute/_git_history.py` | Immutable history projection and safe historical materialisation: milestones, ledger saves, commit context, forest topology, use of the core's object-addressed log cache, and bounded archive extraction. |
 | `src/haute/_git_remote.py` | Deliberate remote synchronization and transport: remote configuration/listing, clone/bundle flows, pair divergence, fetch, push/bootstrap, fast-forward, branch-away resolution, the remote's default (`remote_default`, the one resolution Push, starting from the latest default and bringing it in share), teammates' branches (`remote_branches`, `refresh_remotes`) and opening one (`open_remote_branch`, which hosted storage's restore of a cloned project calls). It uses the core command boundary and never owns clone-state files. |
+| `src/haute/_git_sign_in.py` | A remote's access and the one remote command that may ask the analyst anything: `remote_access` (the git panel's prompt-free ls-remote of the remote's HEAD under `_ACCESS_TIMEOUT_SECONDS`, answered as a `GitRemoteAccess`) and `sign_in` (the same read with the credential helper's interaction allowed, one at a time, under `_SIGN_IN_TIMEOUT_SECONDS`, refused in hosted mode). It holds no lock and moves no ref. |
 | `src/haute/_git_merge.py` | Bringing in a remote's default: `check_bring_in` (the authoritative fetch, the refusals, the merge worked out without changing the project) and `bring_in` (the choices applied, the merged tree built in a scratch index, the one-parent save and three-parent milestone made with `commit-tree`, the `bring-in` recorded operation). Merges with `merge-tree --write-tree`; never runs `git merge`, never touches the real index before the operation's file write. |
 | `src/haute/_pipeline_merge.py` | The node-by-node three-way merge of the project's pipelines as one: each version read with the strict parser from a scratch folder (`read_version`), the files the save owns for them (`pipeline_set_paths`), nodes, connections, positions, submodel interfaces and module parts compared, conflicts named (`GitMergeConflict`), and, once chosen, the merged graphs (`PipelineSetMerge`), which the bring-in writes through the save. Pure over its three inputs; no git subprocess, no ref or project file. |
 | `src/haute/_git_archive.py` | Local branch-pair archive lifecycle: archive, delete/tombstone, undelete, un-archive and repair, each a recorded operation. |
@@ -72,6 +73,13 @@ conversion in the routes).
     - `GitRemoteUnavailableError(GitDomainError)` — a deliberate remote read (inspection, the
       expected default's fetch, Catch up's and Spin off's refresh) or push could not reach
       the remote: a timeout, a launch failure, or a non-zero exit that is not a refusal.
+      - `GitSignInRequiredError(GitRemoteUnavailableError)` — the non-zero exit was Git
+        unable to read a username or password, or authentication failed (`_SIGN_IN_NEEDED`
+        over stderr, in `remote_failure`). It carries `remote` and `host` (`remote_host`: the
+        URL's host without userinfo, `None` for a URL with none). Message: "Sign in to
+        <host> to reach '<remote>', then try again.", or with no host "Sign in to reach
+        '<remote>', then try again.". HTTP 400 `sign_in_required`, its detail holding
+        `remote` and `host`.
     - `GitPushRejectedError(GitDomainError)` — carries a `GitPushRejection`; constructed
       only by `_push_rejection()`.
     - `GitMilestoneForkError(GitDomainError)` — carries a `GitMilestoneFork`; constructed
@@ -203,12 +211,32 @@ inside `_ref_moves_permitted()`, which only `_git_operation`'s steps and `recove
 is the one `commit` inside `_save_commit()`, which only `commit_save` enters. A structural
 test holds both uses, and that `"git"` heads an argument list only in `_git_argv`.
 
-**Remote environment (`_remote_env(cwd)`).** Every deliberate remote command, best-effort
-or strict, runs with `GIT_TERMINAL_PROMPT=0` and `SSH_ASKPASS_REQUIRE=never`. When the
-analyst has configured no ssh transport (`_ssh_command_configured`: `GIT_SSH_COMMAND` or
+**Remote environment (`_remote_env(cwd, *, interactive=False)`).** Every deliberate remote
+command, best-effort or strict, runs with `GIT_TERMINAL_PROMPT=0`,
+`SSH_ASKPASS_REQUIRE=never`, and `GIT_ASKPASS` set to the askpass Haute installed or to the
+empty string. Hosted storage's `configure_git_credentials` installs its token helper with
+`use_askpass(path)`. Git reads an empty `GIT_ASKPASS` as set, so it consults neither
+`core.askPass` nor `SSH_ASKPASS` and runs no askpass program at all. One inherited from the
+program that started Haute (VS Code's) is never run. Unless *interactive*, the environment
+also sets `GCM_INTERACTIVE=never`. Git Credential Manager then answers with a credential it
+holds, renewing it silently, or fails at once ("Cannot prompt because user interactivity has
+been disabled.") instead of opening its sign-in window. Only `sign_in` passes
+`interactive=True`, which leaves the helper's interaction as the analyst configured it. When
+the analyst has configured no ssh transport (`_ssh_command_configured`: `GIT_SSH_COMMAND` or
 `GIT_SSH` in the environment, or `git config --get core.sshCommand` at the command's working
 directory), it sets `GIT_SSH_COMMAND` to `ssh -oBatchMode=yes -oConnectTimeout=10`. A
 configured transport is left as Git would run it, in Git's precedence, with nothing appended.
+
+**A remote's failure (`remote_failure(remote, stderr, said, cwd)`).** This is the one reading
+of a remote command's non-zero exit, in `_git_core`. Stderr matching `_SIGN_IN_NEEDED` is a
+`GitSignInRequiredError` for the remote's host: `could not read (Username|Password) for` or
+`Authentication failed for`, Git's words under `_GIT_LOCALE_ENV`. Anything else is *said*,
+the caller's own `GitRemoteUnavailableError`. Every strict remote read and push hands its
+failing stderr through it: `_read_advertisement` and `_fetch_expected_default` through
+`_refresh_failed(remote, stderr)`, the pushes through `_push_failed`, and every `_fetch_refs`
+caller. `_fetch_refs` answers `None` on success and the failure itself otherwise, so a caller
+raises or reports what the fetch said. A timeout or a launch failure has no stderr and is
+never a sign-in.
 
 **Per-clone state files** (`_git_state.py`), all siblings under `<project_root>/.haute/`:
 `state.json` (`{"workingBranch": str}`), `prefs.json` (flat dict, currently one key:
@@ -326,9 +354,11 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `GET /api/git/prefs` | None | `GitPrefs {skip_switch_confirm=false}` |
 | `POST /api/git/prefs` | `GitPrefs {skip_switch_confirm=false}` | The persisted `GitPrefs` |
 | `GET /api/git/remotes` | None | `GitRemotesResponse {remotes:[GitRemote {name,url,working,ledger,default_branch?}...],working_branch?}`; `working` and `ledger` are the sole per-leg divergence records and URL userinfo is redacted; `default_branch` is the remote's default as the project last knew it, for the UI's words only: `refs/remotes/<remote>/HEAD`'s target, else `main` then `master` when the remote's tracking refs hold it, else null. Actions resolve it again from the remote (`remote_default`) |
+| `GET /api/git/remote-access` | Required query `remote` | `GitRemoteAccess {remote,host?,state,message?}`: *state* `ready` (the remote answered), `sign_in` (it needs the analyst to sign in to *host*) or `unreachable` (it could not be reached, *message* the refresh words); a prompt-free `ls-remote` of `HEAD` under `_ACCESS_TIMEOUT_SECONDS` that writes nothing |
+| `POST /api/git/sign-in` | `GitSignInRequest {remote}` | `GitRemoteAccess` after the one remote command allowed to ask the analyst: `ready` once the remote answered, else `sign_in` with *message* saying the sign-in did not finish; 400 `git_refused` while another sign-in runs and in hosted mode |
 | `GET /api/git/show/{sha}` | Commit SHA path; required query `source_file` (project-relative pipeline file) | Read-only `PipelineGraph` of that file at the commit |
 | `GET /api/git/commit-context/{sha}` | Commit SHA path; query `base=null` | `GitCommitContext`, with `delta_from_base` only when `base` is supplied |
-| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository ([cli](../cli/low-level.md)), and working/ledger non-fast-forward is 409 |
+| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's CI is refused before anything is published |
 | `POST /api/git/ci-secrets` | `GitCiSecretsRequest {remote}` | `GitCiSecrets {repository,state,missing=[],newly_set=[],problem=null}` once the deploy's secrets the repository lacked are set from `.env`; 400 naming why when they do not apply or cannot be set ([cli](../cli/low-level.md)) |
 | `POST /api/git/fast-forward` | `GitFastForwardRequest {remote,settle=null}` | `GitFastForwardResponse {remote,working_branch,fast_forwarded,labels_added}`: the branches that moved and the version labels (`2.0`, without `version/`) now held too |
 | `POST /api/git/branch-away` | `GitBranchAwayRequest {remote,settle=null}` | `GitBranchAwayResponse {working_branch,set_aside_as}` |
@@ -778,9 +808,10 @@ transaction creating the branch and its ledger at the start, the checkout of the
 the recorded working branch set to the new branch.
 
 **Unborn-repo seeding (inside `set_working_branch`, `create=True`).** Only triggers when
-`HEAD` has no commits. If the current unborn branch is not itself protected, it is renamed
-to `main` first (so the seed root commit lands on the default branch, never on the branch
-about to be created) — refusing with a domain error if a born `main` already exists
+`HEAD` has no commits. If the current unborn branch is not `main`, it is renamed to `main`
+first, so the seed root commit lands on `main`, the branch every CI file Haute writes publishes
+from (`CI_PUBLISH_BRANCH`), never on the branch about to be created or on the `master` that Git
+for Windows' `init.defaultBranch` and a clone of an empty repository give — refusing with a domain error if a born `main` already exists
 alongside an unborn HEAD (only reachable via `checkout --orphan` outside haute).
 `ensure_gitignore_guards` is asserted against the repo toplevel (defence-in-depth for a
 foreign `git init` repo). The index is cleared (`git rm -r -f -q --cached --ignore-unmatch
@@ -808,7 +839,7 @@ The staged index becomes the root commit's tree (`write-tree`), possibly the emp
 project's hooks, as a save does not. A `commit-tree` failure whose stderr mentions missing
 author identity is translated to a `GitDomainError` steering the user to set identity first;
 anything else re-raises as a plain `GitError`. The `seed` operation then renames the unborn
-branch (`head("refs/heads/main")`) when it is not protected, and creates the default branch
+branch (`head("refs/heads/main")`) when it is not `main`, and creates the default branch
 at the root commit, its commit point its last step. The *post-seed pair creation* is the
 `create-branch` operation above, taken next.
 
@@ -857,8 +888,9 @@ tag, or another revision expression as a branch. Push then performs a strict `gi
 --symref` inspection of the selected
 remote using the noninteractive remote environment (`_remote_env`) and process launcher, with
 `_FETCH_TIMEOUT_SECONDS` (60 seconds, the publication's own) as its deadline: a credential
-helper may sign in before the remote answers, and Git Credential Manager's first sign-in
-after a quiet spell takes longer than ten seconds. Unlike a best-effort poll, this helper must
+helper may renew a credential it holds before the remote answers, and Git Credential
+Manager's first sign-in after a quiet spell takes longer than ten seconds. A helper that
+would have to ask the analyst fails at once instead (`GCM_INTERACTIVE=never`). Unlike a best-effort poll, this helper must
 preserve three outcomes: a successful advertisement with object refs, a successful
 advertisement with zero object refs, and failure. An unborn symbolic `HEAD` without an
 object SHA does not make the remote non-empty; any advertised branch or tag does. A timeout,
@@ -900,7 +932,14 @@ come from another canonical remote by accident.
 
 For a zero-object-ref remote, the local default, working, and optional ledger refs are first
 resolved to commit-SHA snapshots and must share history; a missing ref or missing merge base
-refuses before mutation. Bootstrap then publishes in two pushes, in order, with nothing else
+refuses before mutation. `push_working_pair(remote, project_root, cwd, *,
+required_default=None)` then refuses a bootstrap whose resolved default is not
+*required_default*, before either push, with a `GitDomainError`: "'<remote>' is empty, and
+pushing would make '<default>' its default branch, but this project's CI runs on 'main'.
+Rename the branch, then push: git branch -m <default> main". The editor's Push
+(`push_with_ci_secrets`) passes `CI_PUBLISH_BRANCH` when `holds_haute_ci(project_dir)`, that is
+when a file at one of `GENERATED_CI_FILES` is one `is_haute_ci_file` reads as Haute's; hosted
+publishing passes none. Bootstrap then publishes in two pushes, in order, with nothing else
 touching the network between them:
 
 1. The default alone, through `_create_remote_default`: `git push --no-follow-tags
@@ -1504,8 +1543,12 @@ without replacing a successfully parsed response with a cleanup error.
   of the analyst's own run as configured. Fetch/inspection subprocesses use
   `_FETCH_TIMEOUT_SECONDS`; the publication subprocess uses `_PUSH_TIMEOUT_SECONDS`; both are
   60 seconds, since each is an action the analyst started and is waiting on (Push, Catch up,
-  Spin off a copy) and a credential helper may sign in first; at either deadline the whole
-  process tree goes.
+  Spin off a copy) and a credential helper may renew a credential it holds first; at either
+  deadline the whole process tree goes. The panel's access check has `_ACCESS_TIMEOUT_SECONDS`
+  (20 seconds) and Sign in `_SIGN_IN_TIMEOUT_SECONDS` (300 seconds, an analyst finding a
+  sign-in window behind the browser and completing multi-factor sign-in). A remote that needs
+  the analyst to sign in fails within a second under the prompt-free environment, so no
+  deadline is spent waiting on a window.
   Explicit Push inspection/publication, expected-default fetch, Catch up, and Spin off a
   copy are strict: timeout, launch failure, non-zero exit, or unreadable output refuses the
   operation and must never be reclassified as a zero-ref remote or successful refresh.
@@ -1615,6 +1658,26 @@ temporary directories via the shared helpers in `tests/_git_helpers.py` (`git_ru
 `init_repo`); narrow subprocess seams are mocked only to make malformed advertisements,
 process failures, and precise ref-movement races deterministic.
 
+- **`tests/test_git_sign_in.py`** — signing in, against a local HTTP server that asks for
+  Basic credentials (`WWW-Authenticate`) and serves a bare repository through
+  `git http-backend` once they are given. A credential helper and an askpass program are
+  stand-in scripts that record each run. Under the prompt-free environment, a remote that
+  asks for credentials fails within a second as `GitSignInRequiredError`, naming the host
+  without userinfo, while no askpass program runs (an inherited `GIT_ASKPASS`, `core.askPass`
+  or `SSH_ASKPASS`) and `GCM_INTERACTIVE` reaches the helper as `never`. The askpass Haute
+  installed (`use_askpass`) still answers, so hosted storage's token works as before. A
+  helper holding the credential answers every command. `remote_access` answers `ready`,
+  `sign_in` and `unreachable` (a remote nobody listens on). `sign_in` runs the helper with
+  its interaction allowed and answers `ready` once it supplies the credential, `sign_in`
+  with the did-not-finish message when it cannot, refuses a second sign-in while one runs,
+  and refuses in hosted mode. Push answers `sign_in_required` through its route; the strict
+  inspection, a fetch, Refresh and Catch up's prepare say the sign-in; and an ssh key refusal
+  stays the caller's own words.
+- **`tests/test_ci_secrets.py`** also holds the bootstrap's required default, through
+  `POST /api/git/push` on a project `haute init` made: a local `master` refused before
+  anything reaches the empty remote, which stays empty; the same project on `main`
+  bootstrapping `main`; and a project without Haute's CI files bootstrapping `master` as
+  before.
 - **`tests/test_service_domain_boundaries.py`** — structural contracts keep the
   Git facade explicit, the domain-module import graph acyclic, subprocess
   execution in `_git_core.py`, and the shared repository lock on every
@@ -1644,7 +1707,8 @@ process failures, and precise ref-movement races deterministic.
   capture of a save made with no working branch chosen (warned and left uncaptured) and
   in a project with no repository (nothing owed), the unborn-repo seed path and its
   gitignore-guard
-  interaction (`TestSeedGitignoreGuards`, `TestSetWorkingBranchUnbornNonDefault`; a venv,
+  interaction (`TestSeedGitignoreGuards`, `TestSetWorkingBranchUnbornNonDefault`; an unborn
+  `master` seeded on `main` with no `master` left; a venv,
   an env and a conda environment left out of the root commit whatever their names, a
   seed over the limit refused naming its folder, and a seed holding a file too large to
   version refused naming it while a large file outside the pathspecs is left out), version

@@ -16,6 +16,8 @@ const mockSetCiSecrets = vi.fn()
 const mockGetWorkingBranch = vi.fn()
 const mockAddToast = vi.fn()
 const mockCheckBringIn = vi.fn()
+const mockGetRemoteAccess = vi.fn()
+const mockSignIn = vi.fn()
 
 // Spread the real module so `ApiError` (used for the 409 rejection path) stays
 // the genuine class — only the network calls are stubbed.
@@ -29,6 +31,8 @@ vi.mock("../../api/client", async () => {
     gitBranchAway: (...a: unknown[]) => mockBranchAway(...a),
     gitSetCiSecrets: (...a: unknown[]) => mockSetCiSecrets(...a),
     checkBringIn: (...a: unknown[]) => mockCheckBringIn(...a),
+    getGitRemoteAccess: (...a: unknown[]) => mockGetRemoteAccess(...a),
+    gitSignIn: (...a: unknown[]) => mockSignIn(...a),
     // The readiness a catch-up or a spin-off reads again once it succeeded.
     getWorkingBranch: (...a: unknown[]) => mockGetWorkingBranch(...a),
   }
@@ -45,6 +49,123 @@ const remote = (over: Partial<Record<string, unknown>> = {}) => ({
   working: null,
   ledger: null,
   ...over,
+})
+
+const access = (name: string, state: "ready" | "sign_in" | "unreachable", message: string | null = null) => ({
+  remote: name,
+  host: "dev.azure.com",
+  state,
+  message,
+})
+
+/** A remote action refused because the remote needs the analyst to sign in. */
+const signInRequired = () =>
+  Object.assign(new Error("Sign in to dev.azure.com to reach 'origin', then try again."), {
+    rawDetail: {
+      error_code: "sign_in_required",
+      message: "Sign in to dev.azure.com to reach 'origin', then try again.",
+      remote: "origin",
+      host: "dev.azure.com",
+    },
+  })
+
+describe("RemotePushControl remote access", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockGetGitRemotes.mockResolvedValue({ remotes: [remote()], working_branch: "dev" })
+    mockGetRemoteAccess.mockImplementation(async (name: string) => access(name, "ready"))
+  })
+
+  afterEach(cleanup)
+
+  it.each(["ready", "unreachable"] as const)("checks the selected remote once and shows nothing when it is %s", async (state) => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", state, state === "ready" ? null : "Could not refresh 'origin'."))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    await waitFor(() => expect(mockGetRemoteAccess).toHaveBeenCalledTimes(1))
+    expect(mockGetRemoteAccess.mock.calls[0][0]).toBe("origin")
+    await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+    expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
+    expect(mockSignIn).not.toHaveBeenCalled()
+  })
+
+  it("names the host to sign in to, only while that remote is selected", async () => {
+    mockGetGitRemotes.mockResolvedValue({
+      remotes: [remote(), remote({ name: "github", url: "https://github.com/x.git" })],
+      working_branch: "dev",
+    })
+    mockGetRemoteAccess.mockImplementation(async (name: string) =>
+      name === "origin" ? access(name, "sign_in", "Sign in to dev.azure.com to reach 'origin', then try again.") : access(name, "ready"),
+    )
+    render(<RemotePushControl pendingSaveCount={0} />)
+    await waitFor(() => expect(screen.getByTestId("git-push-remote")).toBeInTheDocument())
+    expect(mockGetRemoteAccess).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByTestId("git-push-remote"), { target: { value: "origin" } })
+    const line = await screen.findByTestId("git-remote-sign-in")
+    expect(line).toHaveTextContent("Not signed in to dev.azure.com")
+
+    fireEvent.change(screen.getByTestId("git-push-remote"), { target: { value: "github" } })
+    await waitFor(() => expect(mockGetRemoteAccess).toHaveBeenCalledWith("github", expect.anything()))
+    expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
+  })
+
+  it("signs in to the selected remote, saying what it waits on, and clears the line", async () => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
+    let finish: (value: unknown) => void = () => undefined
+    mockSignIn.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-remote-sign-in-button"))
+
+    expect(mockSignIn).toHaveBeenCalledWith("origin")
+    await waitFor(() =>
+      expect(screen.getByTestId("git-remote-sign-in")).toHaveTextContent("Finish signing in in the window that opened"),
+    )
+    expect(screen.getByTestId("git-remote-sign-in-button")).toBeDisabled()
+
+    await act(async () => finish(access("origin", "ready")))
+    await waitFor(() => expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument())
+    expect(mockAddToast).toHaveBeenCalledWith("success", "Signed in to dev.azure.com")
+  })
+
+  it("keeps the line with the server's words when the sign-in did not finish", async () => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
+    const unfinished = "Signing in to dev.azure.com did not finish. If no sign-in window opened, sign in once from a terminal in the project folder: git ls-remote origin"
+    mockSignIn.mockResolvedValue(access("origin", "sign_in", unfinished))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-remote-sign-in-button"))
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("error", unfinished))
+    expect(screen.getByTestId("git-remote-sign-in")).toHaveTextContent("Not signed in to dev.azure.com")
+    expect(screen.getByTestId("git-remote-sign-in-button")).toBeEnabled()
+  })
+
+  it("shows the line beside the toast when a push or a catch-up needs a sign-in", async () => {
+    mockGitPush.mockRejectedValue(signInRequired())
+    render(<RemotePushControl pendingSaveCount={0} />)
+    await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+    expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId("git-push-button"))
+
+    const line = await screen.findByTestId("git-remote-sign-in")
+    expect(line).toHaveTextContent("Not signed in to dev.azure.com")
+    expect(mockAddToast).toHaveBeenCalledWith(
+      "error",
+      expect.stringContaining("Sign in to dev.azure.com to reach 'origin'"),
+    )
+  })
+
+  it("shows the line when a catch-up needs a sign-in", async () => {
+    mockGetGitRemotes.mockResolvedValue({
+      remotes: [remote({ working: { status: "behind", ahead: 0, behind: 1 } })],
+      working_branch: "dev",
+    })
+    mockFastForward.mockRejectedValue(signInRequired())
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-catch-up-button"))
+
+    expect(await screen.findByTestId("git-remote-sign-in")).toHaveTextContent("Not signed in to dev.azure.com")
+  })
 })
 
 describe("RemotePushControl", () => {
@@ -70,6 +191,7 @@ describe("RemotePushControl", () => {
       set_aside_as: "dev-local-20260621",
     })
     mockGetWorkingBranch.mockResolvedValue(makeGitWorkingBranch({ working_branch: "dev", state: "ready" }))
+    mockGetRemoteAccess.mockImplementation(async (name: string) => access(name, "ready"))
   })
 
   afterEach(cleanup)

@@ -177,13 +177,43 @@ Push only reports them, and the push panel's Set from .env is the other explicit
 sets them ([cli](../cli/high-level.md)).
 
 Every deliberate remote command runs its transport noninteractively and against a deadline:
-no stdin, no terminal (POSIX), no OpenSSH askpass or Git terminal prompt, and at the deadline
+no stdin, no terminal (POSIX), no OpenSSH askpass or Git terminal prompt, no askpass program
+of Git's (`GIT_ASKPASS`, `core.askPass`, `SSH_ASKPASS`) other than the one Haute itself
+installs for hosted storage's token, and no sign-in window from a credential helper (Git
+Credential Manager's included): a helper still answers with a credential it holds, renewing
+it silently, but one it would have to ask the analyst for fails at once. At the deadline
 the whole process tree it started is ended, the transport's children included, on Windows
 too. A transport the analyst configured (`GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`,
 in Git's order) runs exactly as configured, so an ssh remote that works in the shell works
 in Haute; Haute's batch-mode OpenSSH command applies only when none is configured, and it
 never appends OpenSSH options to another command, which OpenSSH would ignore (the first value
-of an option wins) and a wrapper or Plink may not understand.
+of an option wins) and a wrapper or Plink may not understand. An askpass program of the
+analyst's own is not run, whatever it would answer: one inherited from the program Haute was
+started from (an editor's) asks on a screen the analyst is not looking at. A credential
+helper is how a token reaches a local editor's remote commands.
+
+**Signing in to a remote.** Sign in is the one remote command that may ask the analyst
+anything. When a remote needs the analyst to sign in, every deliberate remote action answers
+`GitSignInRequiredError`: "Sign in to <host> to reach '<remote>', then try again." It is
+recognised from Git's own words, which say Git could not read a username or password, or
+that authentication failed. The host is read from the remote's URL with its userinfo left
+out. A remote whose ssh key is refused is not a sign-in: no window can fix it, so it keeps
+the could-not-refresh and could-not-push words.
+
+Opening the git panel checks the selected remote's access, as the push control shows it. The
+check reads the remote's `HEAD` advertisement under the prompt-free environment and a deadline
+of its own. It answers that the remote is reachable, that the analyst must sign in to its
+host, or that it could not be reached. It runs no fetch, writes nothing and takes no lock.
+
+Sign in runs the same read with the credential helper's interaction allowed. Git Credential
+Manager opens its sign-in window, and the helper keeps the credential the remote takes, so
+every later command finds it. A sign-in window opened by the editor's server can open behind
+the browser, so Sign in waits minutes rather than the remote reads' one: it holds neither
+the repository lock nor the fetch lock while it waits. One sign-in runs at a time, and a
+second is refused while it does. Hosted Haute has its deployment's token and no one at the
+server's screen, so it refuses Sign in. A sign-in that does not finish answers that the
+sign-in did not finish, with the remedy for a helper that has no window to open: sign in once
+from a terminal with `git ls-remote <remote>`.
 
 Before that push, Haute strictly inspects the selected remote. Only a successful
 advertisement containing zero object refs means "empty"; an unborn symbolic `HEAD` alone is
@@ -236,7 +266,9 @@ forward; anything else is refused so the user spins off a copy instead of trigge
 silent merge. Routine listing and readiness requests never fetch. They report divergence
 from locally-known remote-tracking refs; only deliberate Push, Catch up, Spin off a copy,
 Refresh, starting a branch from a remote's default branch and bringing in the default perform
-prompt-proof, time-bounded network refreshes. Remote URLs returned to the browser strip URL userinfo
+prompt-proof, time-bounded network refreshes. The git panel's access check is the one remote
+read no action starts: it reads only the advertisement, without prompting, and moves no ref.
+Remote URLs returned to the browser strip URL userinfo
 (`user:password@`) while leaving scp-style `git@host:path` and local paths unchanged.
 
 **The default branch.** Wherever this component speaks of "the default" for a remote, it is
@@ -245,6 +277,21 @@ conventional and unmanaged-intersection rules below, never the working branch, a
 guess between several. The UI names it as it is called (`main`, `master`, `develop`), never a
 hard-coded `main`. Haute reads it from the remote-tracking ref a fetch leaves and never moves
 the clone's own default branch.
+
+**A new project's default is `main`.** Every CI file Haute writes publishes from `main`
+([cli](../cli/high-level.md)), so the seed plants a new repository's first commit on `main`,
+whatever its unborn `HEAD` is called. Git names it from `init.defaultBranch`, which Git for
+Windows sets to `master`, and a clone of an empty repository is on that name too. The first
+Push then publishes `main`, and the remote takes it as its default.
+
+A remote's default is decided by the push that bootstraps it, and Haute can never change it
+afterwards: it never forces and never deletes a remote branch. So a Push from the editor
+refuses to bootstrap an empty remote with any other default while the project holds a CI file
+Haute wrote, before anything is published: "'<remote>' is empty, and pushing would make
+'<default>' its default branch, but this project's CI runs on 'main'. Rename the branch, then
+push: git branch -m <default> main". This catches a project whose first commit was made
+outside Haute, or seeded before this rule. Haute never renames a branch that has commits
+itself. A project without Haute's CI files bootstraps whatever default it resolves, as before.
 
 **Teammates' branches.** The branches a remote holds that the clone has no branch of the same
 name for are listed beside the clone's own, read from the remote-tracking refs the last fetch
@@ -502,8 +549,8 @@ branch: the analyst stays on the work they had committed. Its later saves stay w
 archived ledger or the trash entry, and the branch chooser opens at the next startup. Files
 changed since the last save refuse an archive, and a delete unless it is confirmed: only a
 confirmed delete discards them with the branch. The seed is an operation of its own,
-taken before the branch pair's: it may rename an unborn branch to `main`, append protective
-`.gitignore` entries, clear/rebuild the index, and create a permanent root commit before
+taken before the branch pair's: it renames an unborn branch of any other name to `main`, appends protective
+`.gitignore` entries, clears and rebuilds the index, and creates a permanent root commit before
 pair creation begins. A failure after the seed has finished leaves those safe preparatory
 changes behind, although it does not deliberately remove working-tree files. Because the
 root commit is permanent, it never takes a Python
@@ -665,6 +712,23 @@ complete old or new document, never torn JSON.
 - **Teammates' branches from tracking refs.** The list is the remote as the last fetch saw it, so
   opening the branch manager stays offline and free of credential prompts; Refresh is the one
   deliberate step that asks the remote, as Catch up is for the branch the analyst is on.
+- **Only Sign in asks.** A credential helper's sign-in window, opened from the editor's
+  server, opens behind the browser, and Push ended it at its deadline, so the analyst read
+  "Could not refresh 'origin'" with no window in sight. This was observed on 29 November 2026
+  with Azure Repos and Git Credential Manager. An askpass program inherited from VS Code's
+  terminal waits on VS Code instead. So every other remote command fails within a second
+  when the analyst must sign in, and names Sign in. Sign in is the one place that waits, says
+  what it waits on and allows minutes for it. A helper may still renew a credential it holds
+  without asking, on every command, so the remote reads keep the 60 seconds they were given
+  for Git Credential Manager's slow first sign-in after a quiet spell (2 November 2026).
+- **The access check on opening the panel.** Without it, an analyst learns that they must
+  sign in only when a Push fails. The check is one advertisement read that cannot prompt,
+  so an offline or slow remote costs the panel nothing but the check's own answer.
+- **Seed on `main`, refuse the rest at bootstrap.** Haute's CI publishes from `main`, so a
+  default with any other name runs no release, and a remote's default cannot be renamed
+  without a remote deletion. Choosing the name where Haute makes the first commit removes
+  the mismatch for every new project. The bootstrap refusal covers repositories whose
+  first commit Haute did not make, where renaming the analyst's branch is theirs to do.
 - **One adopt operation.** Opening a teammate's branch and hosted storage's restore of a cloned
   project both turn remote-tracking refs into the clone's working pair, so they are one operation;
   two would drift in how they check the way, record the branch and add labels.
@@ -787,6 +851,10 @@ subclass of the project-wide `HauteError`):
   or push that could not reach the remote: a timeout, an authentication or network failure,
   or a transport that would not start. Its message names the remote and the remedy; git's
   stderr stays in the log. Hosted publishing retries it like any transport failure.
+- **`GitSignInRequiredError`** — a `GitRemoteUnavailableError` subtype for a remote that needs
+  the analyst to sign in to its host, carrying the remote and the host. The HTTP layer answers
+  it with the code `sign_in_required`, so the editor offers Sign in without reading the
+  message. Hosted publishing retries it as it does its parent.
 - **`GitPendingSavesError`** — a `GitDomainError` subtype for a bring-in refused over saves
   since the last milestone. HTTP 409 `pending_saves` with its message, so the editor offers
   the milestone first and then checks again.

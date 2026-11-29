@@ -13,19 +13,27 @@ import {
 
 import {
   ApiError,
+  getGitRemoteAccess,
   getGitRemotes,
   gitBranchAway,
   gitFastForward,
   gitPush,
   gitSetCiSecrets,
+  gitSignIn,
   parseGitPushRejection,
 } from "../api/client"
-import type { GitCiSecrets, GitPushRejection, GitRemote, GitRemoteLeg } from "../api/types"
+import type {
+  GitCiSecrets,
+  GitPushRejection,
+  GitRemote,
+  GitRemoteAccess,
+  GitRemoteLeg,
+} from "../api/types"
 import useDirtyNavigation, { type DirtyNavigationQuestion } from "../hooks/useDirtyNavigation"
 import { chosenOverParts, discardCanvasEdits, discardFormEdits } from "../hooks/useProjectDirty"
 import useGitStore from "../stores/useGitStore"
 import useToastStore from "../stores/useToastStore"
-import { apiErrorMessage } from "../api/errors"
+import { apiErrorCode, apiErrorMessage, apiErrorRawDetail } from "../api/errors"
 import { useRequestKind } from "../hooks/useRequestKind"
 import { answer, newest, under, type Asked, type Settled } from "../utils/answers"
 import GitNavigationConfirm from "./GitNavigationConfirm"
@@ -69,6 +77,14 @@ function deploySecrets(n: number): string {
   return `${n} deploy secret${n === 1 ? "" : "s"}`
 }
 
+/** What a remote action's failure says of the remote's access: a sign-in when the server
+ *  answered `sign_in_required`, else nothing. */
+function signInFrom(remote: string, err: unknown): GitRemoteAccess | null {
+  if (apiErrorCode(err) !== "sign_in_required") return null
+  const host = apiErrorRawDetail(err)?.host
+  return { remote, host: typeof host === "string" ? host : null, state: "sign_in", message: null }
+}
+
 /** The missing-secrets reports with *remote*'s left out. */
 function withoutRemote(
   reports: Record<string, GitCiSecrets>,
@@ -103,9 +119,15 @@ export default function RemotePushControl({
   // .env sets them or a later Push to that remote reports otherwise.
   const [missingSecrets, setMissingSecrets] = useState<Record<string, GitCiSecrets>>({})
   const [settingSecrets, setSettingSecrets] = useState(false)
+  // Each remote's access as the server last answered it (a check, a sign-in, or a remote
+  // action refused `sign_in_required`), and the remote a sign-in runs for.
+  const [access, setAccess] = useState<Record<string, GitRemoteAccess>>({})
+  const [signingIn, setSigningIn] = useState<string | null>(null)
   // The newest read of the remotes wins: a slower one must not clobber a newer one (e.g. a
   // post-push reload landing after the user has already changed selection).
   const remotesAsked = useRequestKind()
+  // The newest access check wins: one for a remote no longer selected is dropped.
+  const accessAsked = useRequestKind()
   // The control's own state is written while it shows; what a write did is said either way.
   const life = useRequestKind()
 
@@ -138,6 +160,23 @@ export default function RemotePushControl({
   }, [load, refreshNonce])
 
   const selectedRemote = remotes.find((r) => r.name === selected) ?? null
+
+  // The selected remote's access, checked once: a read that cannot prompt and fetches nothing.
+  // A failed check records nothing, since the control's actions say their own failures.
+  const knownAccess = selected ? access[selected] : undefined
+  useEffect(() => {
+    if (!selected || knownAccess) return
+    void answer([newest(accessAsked)], (signal) => getGitRemoteAccess(selected, { signal }), {
+      ok: (res) => setAccess((all) => ({ ...all, [res.remote]: res })),
+      failed: () => undefined,
+    })
+  }, [selected, knownAccess, accessAsked])
+
+  /** A remote action's failure: a sign-in it names shows the Sign in line for its remote. */
+  const markSignIn = useCallback((remote: string, err: unknown) => {
+    const needed = signInFrom(remote, err)
+    if (needed) setAccess((all) => ({ ...all, [remote]: needed }))
+  }, [])
 
   // Catch up and Spin off move the branch: the readiness is read with a request issued
   // after them, the branch list and history refetch, and the remotes' divergence reloads.
@@ -186,6 +225,10 @@ export default function RemotePushControl({
     await answer([under(life)], gitPush(selected), {
       ok: async (res) => {
         pushed(res)
+        setAccess((all) => ({
+          ...all,
+          [res.remote]: { remote: res.remote, host: all[res.remote]?.host ?? null, state: "ready", message: null },
+        }))
         const secrets = res.ci_secrets
         setMissingSecrets((reports) =>
           secrets?.state === "missing"
@@ -200,6 +243,7 @@ export default function RemotePushControl({
         // (offline, auth, server) stays a toast.
         if (!(err instanceof ApiError && err.status === 409)) {
           refused(err)
+          markSignIn(selected, err)
           return
         }
         const body = (err.body as { detail?: unknown } | undefined)?.detail
@@ -226,7 +270,7 @@ export default function RemotePushControl({
         else refused(settled.error)
       },
     }, { inFlight: setPushing })
-  }, [selected, addToast, life, load])
+  }, [selected, addToast, life, load, markSignIn])
 
   // The push panel's Set from .env: only the secrets the repository lacks are set.
   const doSetSecrets = useCallback(async () => {
@@ -252,6 +296,25 @@ export default function RemotePushControl({
     }, { inFlight: setSettingSecrets })
   }, [selected, addToast, life])
 
+  // Sign in: the server's credential helper may open its sign-in window, and the request
+  // waits for the analyst there. What it found is recorded whether or not the control shows.
+  const doSignIn = useCallback(async (target: string) => {
+    const said = (res: GitRemoteAccess) => {
+      if (res.state === "ready") addToast("success", `Signed in to ${res.host ?? res.remote}`)
+      else addToast("error", res.message ?? `Couldn't sign in to ${res.remote}`)
+    }
+    await answer([under(life)], gitSignIn(target), {
+      ok: (res) => {
+        setAccess((all) => ({ ...all, [res.remote]: res }))
+        said(res)
+      },
+      failed: (err) => addToast("error", `Couldn't sign in: ${apiErrorMessage(err, "unknown error")}`),
+      stale: (settled) => {
+        if ("value" in settled) said(settled.value)
+      },
+    }, { inFlight: (on) => setSigningIn(on ? target : null) })
+  }, [addToast, life])
+
   const onPushClick = () => {
     if (!selected) return
     if (pendingSaveCount > 0) setConfirming(true)
@@ -267,11 +330,12 @@ export default function RemotePushControl({
     setRejection(null)
     await reloadAfterTreeChange()
   }, [addToast, reloadAfterTreeChange])
-  /** A failed catch-up or spin-off: a held file can interrupt the clone. */
-  const notMoved = useCallback((what: string, err: unknown) => {
+  /** A failed catch-up or spin-off from *target*: a held file can interrupt the clone. */
+  const notMoved = useCallback((what: string, target: string, err: unknown) => {
     addToast("error", `Couldn't ${what}: ${apiErrorMessage(err, "unknown error")}`)
+    markSignIn(target, err)
     void useGitStore.getState().loadStatus({ refresh: true })
-  }, [addToast])
+  }, [addToast, markSignIn])
   /**
    * The files are the remote's now: the edits chosen over them go, as after a switch. Git has
    * moved them whatever an edit made during the form's reload does to *asked*, so what it did
@@ -294,7 +358,7 @@ export default function RemotePushControl({
     }
     const settle = (settled: Settled<Awaited<ReturnType<typeof gitFastForward>>>) => {
       if ("value" in settled) void treeMoved(said(settled.value))
-      else notMoved("catch up", settled.error)
+      else notMoved("catch up", target, settled.error)
     }
     await answer(chosenOverParts(), clearingTheWay((...settled) => gitFastForward(target, ...settled)), {
       ok: async (res, asked) => {
@@ -303,7 +367,7 @@ export default function RemotePushControl({
         if (res.fast_forwarded.length === 0) await treeMoved(said(res))
         else await dropChosenOver(asked, said(res))
       },
-      failed: (err) => notMoved("catch up", err),
+      failed: (err) => notMoved("catch up", target, err),
       stale: settle,
     }, { inFlight: setCatchingUp })
   }, [dropChosenOver, notMoved, treeMoved])
@@ -323,10 +387,10 @@ export default function RemotePushControl({
       `Set your version aside as ${res.set_aside_as} - you're now on the shared copy`
     await answer(chosenOverParts(), clearingTheWay((...settled) => gitBranchAway(target, ...settled)), {
       ok: (res, asked) => dropChosenOver(asked, said(res)),
-      failed: (err) => notMoved("spin off a copy", err),
+      failed: (err) => notMoved("spin off a copy", target, err),
       stale: (settled) => {
         if ("value" in settled) void treeMoved(said(settled.value))
-        else notMoved("spin off a copy", settled.error)
+        else notMoved("spin off a copy", target, settled.error)
       },
     }, { inFlight: setBranchingAway })
   }, [dropChosenOver, notMoved, treeMoved])
@@ -518,6 +582,15 @@ export default function RemotePushControl({
         />
       )}
 
+      {selected && knownAccess?.state === "sign_in" && (
+        <RemoteSignIn
+          host={knownAccess.host}
+          waiting={signingIn === selected}
+          disabled={signingIn !== null}
+          onSignIn={() => void doSignIn(selected)}
+        />
+      )}
+
       {missing && (
         <CiSecretsMissing
           report={missing}
@@ -525,6 +598,47 @@ export default function RemotePushControl({
           onSet={() => void doSetSecrets()}
         />
       )}
+    </div>
+  )
+}
+
+/** The selected remote needs the analyst to sign in to its host: the line and its Sign in. */
+function RemoteSignIn({
+  host,
+  waiting,
+  disabled,
+  onSignIn,
+}: {
+  host: string | null
+  waiting: boolean
+  disabled: boolean
+  onSignIn: () => void
+}) {
+  return (
+    <div
+      data-testid="git-remote-sign-in"
+      className="basis-full flex items-center gap-2 text-[11px]"
+      style={{ color: "var(--warning)" }}
+    >
+      <span className="inline-flex items-center gap-1 min-w-0">
+        <KeyRound size={11} className="shrink-0" />
+        <span className="truncate">
+          {waiting
+            ? "Finish signing in in the window that opened"
+            : host
+              ? `Not signed in to ${host}`
+              : "Not signed in"}
+        </span>
+      </span>
+      <button
+        data-testid="git-remote-sign-in-button"
+        onClick={onSignIn}
+        disabled={disabled}
+        className="shrink-0 ml-auto text-[11px] font-medium rounded-md px-2 py-0.5 transition-colors disabled:opacity-40"
+        style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}
+      >
+        {waiting ? "Signing in…" : "Sign in"}
+      </button>
     </div>
   )
 }
