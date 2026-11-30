@@ -1014,10 +1014,13 @@ def _front_window() -> int | None:
     """The handle of the window at the front of the desktop Haute runs on: the browser, as
     an analyst presses Sign in in it. ``None`` off Windows, and where no window is at the
     front (a session with no desktop, a locked screen)."""
-    if sys.platform != "win32":
-        return None
-    handle: int | None = _user32.GetForegroundWindow()
-    return handle or None
+    # The Windows branch, not an early return off it: mypy leaves a block under this test
+    # unread on another platform, where `_user32` is not defined, but still reads the names
+    # in code after a return.
+    if sys.platform == "win32":
+        handle: int | None = _user32.GetForegroundWindow()
+        return handle or None
+    return None
 
 
 def _remote_env(
