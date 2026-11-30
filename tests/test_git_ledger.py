@@ -1052,19 +1052,72 @@ class TestTheProjectsOwnFiles:
     def _held(repo: Path, commit: str) -> set[str]:
         return set(_git(repo, "ls-tree", "-r", "--name-only", commit).splitlines())
 
-    def test_the_first_save_records_them_before_its_own_file(self, repo: Path) -> None:
+    def test_the_first_save_records_them_with_its_own_file(self, repo: Path) -> None:
         self._project(repo)
 
         save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
 
         assert save is not None
-        assert _git(repo, "log", "-1", "--format=%s", f"{save}^") == "Added project files"
-        assert self._held(repo, f"{save}^") == {"rating.py", *self.PROJECT}
+        # One commit, so no save between holds part of the project: its own file and theirs.
+        assert _parents(repo, save) == [_git(repo, "rev-parse", "main")]
+        assert _git(repo, "log", "-1", "--format=%s", save) == "Added project files"
+        assert _git(repo, "show", f"{save}:rating.py") == "# v2"
+        assert self._held(repo, save) == {"rating.py", *self.PROJECT}
         hook = _git(repo, "ls-tree", save, "--", ".githooks/pre-commit")
         assert hook.split()[0] == "100755"
-        # The save itself is still of its own file alone, and the default branch untouched.
-        assert _git(repo, "show", "--name-only", "--format=", save) == "rating.py"
         assert self._held(repo, "main") == {"rating.py"}
+
+    def test_a_save_given_its_message_keeps_it(self, repo: Path) -> None:
+        self._project(repo)
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"}, message="Banded the ages")
+
+        assert save is not None
+        assert _git(repo, "log", "-1", "--format=%s", save) == "Banded the ages"
+        assert self._held(repo, save) == {"rating.py", *self.PROJECT}
+
+    def test_every_save_holds_the_whole_of_them(self, repo: Path) -> None:
+        """A save of one of them, as a re-run of ``haute init`` makes, takes the rest in the
+        same commit, and each save after it holds them all."""
+        self._project(repo)
+
+        commit_save(["haute.toml"], WORKING, cwd=repo)
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        saves = _git(repo, "rev-list", f"main..{LEDGER}").split()
+        assert len(saves) == 2
+        for save in saves:
+            assert set(self.PROJECT) <= self._held(repo, save)
+
+    def test_the_form_folder_is_taken_under_the_pipeline_folders_rule(self, repo: Path) -> None:
+        """Taken whole, so by the names the Files panels show: never a dot-name or the
+        staging file a writer killed before its rename leaves behind."""
+        self._project(repo)
+        form = repo / "rating" / "workbench"
+        (form / "schema").mkdir()
+        (form / "schema" / "perils.json").write_text("{}\n")
+        (form / ".env.local").write_text("SECRET=1\n")
+        (form / "form.json.0a1b2c3d.tmp").write_text("{}\n")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        held = self._held(repo, save)
+        assert "rating/workbench/schema/perils.json" in held
+        assert not held & {"rating/workbench/.env.local", "rating/workbench/form.json.0a1b2c3d.tmp"}
+
+    def test_one_too_large_for_version_history_refuses_the_save(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._project(repo)
+        monkeypatch.setattr(git_core, "VERSIONED_FILE_LIMIT_BYTES", 1024 * 1024)
+        (repo / "rating" / "workbench" / "sample.json").write_bytes(b"0" * (2 * 1024 * 1024))
+        ledger = _git(repo, "rev-parse", LEDGER)
+
+        with pytest.raises(GitDomainError, match="too large for version history"):
+            _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert _git(repo, "rev-parse", LEDGER) == ledger
 
     def test_a_commit_with_no_save_before_it_records_them(self, repo: Path) -> None:
         self._project(repo)

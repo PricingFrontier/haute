@@ -706,15 +706,24 @@ def test_a_save_is_one_commit_on_the_ledger_which_commit_sweeps_from_then_on(
     write_form(project, form(POLICY))
     body = served()
 
-    renamed = {**body["form"], "name": "renamed"}
-    saved = save(renamed, body["revision"])
+    saved = save({**body["form"], "name": "named"}, body["revision"])
 
     assert saved.status_code == 200, saved.text
     result = saved.json()
     assert result["warnings"] == []
     assert result["identity_required"] is False
     assert result["git_sha"] == git(project, "rev-parse", LEDGER)
-    # Only the file that changed is in the save, and its message names it.
+    # The project's first save also holds its own files that no save held yet, the rest of
+    # the form folder among them, and is named for them: no save is without the project.
+    in_first = git(project, "show", "--name-only", "--format=", result["git_sha"]).splitlines()
+    assert {f"rating/workbench/{path}" for path in files_of(project)} <= set(in_first)
+    assert git(project, "log", "-1", "--format=%s", LEDGER) == "Added project files"
+
+    # From then on only the file that changed is in a save, and its message names it.
+    renamed = {**body["form"], "name": "renamed"}
+    saved = save(renamed, result["revision"])
+    assert saved.status_code == 200, saved.text
+    result = saved.json()
     assert git(project, "show", "--name-only", "--format=", result["git_sha"]).splitlines() == [
         "rating/workbench/form.json"
     ]

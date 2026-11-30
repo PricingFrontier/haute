@@ -445,9 +445,9 @@ folder>` pathspecs gives the tracked names, and a path takes the tracked name of
 or a new file the spelling of its nearest tracked folder, when both spellings name one place
 on disk (`os.path.samefile`; for a deleted file, its folders), which on a disk that keeps case
 apart they never do, so two names differing only in case stay two files → unless
-`project_files=False`, `_record_project_files(working, cwd, apart_from=<the paths>)` first
-records the project's own files that no save holds yet, as a save of their own (The
-project's own files, below) → *paths* kept to those on disk or in the index (`git ls-files -z -- <paths>`), which `git add` takes, and those staged against HEAD (`git diff --cached --name-only -z HEAD -- <paths>`), a deletion or a rename's old name already staged (`git rm`, `git mv`, an editor's git panel, or an earlier `git add` before the process stopped), which the path-scoped commit records as staged: one in none of them has nothing to record, as a file a save's record names that a stopped save never created, and is left out → `git status --porcelain -- <paths>` to check anything in *paths* actually
+`project_files=False`, the project's own files that no save holds yet
+(`_new_project_files`; The project's own files, below) join *paths*, so one commit records
+both → *paths* kept to those on disk or in the index (`git ls-files -z -- <paths>`), which `git add` takes, and those staged against HEAD (`git diff --cached --name-only -z HEAD -- <paths>`), a deletion or a rename's old name already staged (`git rm`, `git mv`, an editor's git panel, or an earlier `git add` before the process stopped), which the path-scoped commit records as staged: one in none of them has nothing to record, as a file a save's record names that a stopped save never created, and is left out → `git status --porcelain -- <paths>` to check anything in *paths* actually
 changed (idempotent no-op returns `None`; a status git cannot answer raises `GitError`,
 never reads as no change) → `stage_paths` (`git add -- <the paths git add takes>`, the
 project's executable files among them, the pre-commit hook, `git add --chmod=+x`:
@@ -466,8 +466,7 @@ git's: each path's file on disk (`hash-object`, with its filters) is compared wi
 ledger's copy (`ls-tree HEAD`), and any that differ raise `GitDomainError` ("Version history
 did not take the change to <files>; the next save tries again.", at most five named), which
 the capture answers as a failed capture, with the warning and the files `uncaptured` → returns
-the SHA of the last commit made (the save's, or the project's own files' when none of
-*paths* changed), or `None` when nothing was recorded. The `git commit` passes
+the new SHA, or `None` when nothing changed. The `git commit` passes
 `-c core.hooksPath=/dev/null` (`_git_core.NO_HOOKS`): a save runs none of the project's
 hooks, `prepare-commit-msg` and `post-commit` included (which `--no-verify` would still
 run); they run at a milestone over every save it records. `git commit` signs a save when git
@@ -482,7 +481,8 @@ analyst's own identity (`git var GIT_COMMITTER_IDENT`, read before the copy's) a
 `tests/test_git_signing.py` fails any `commit-tree` named outside the git core. Every path reaches Git as a
 `:(literal)` pathspec, so a filename holding `*`, `?` or `[` names only itself, as in the
 unborn-repo seed. A canvas save passes no
-message, so the default names the changed files; an assistant apply passes its change
+message, so the default names the changed files, or is `PROJECT_FILES_SAVE` ("Added project
+files") when the commit records the project's own; an assistant apply passes its change
 headline and an assistant undo `Undo: ` and that headline, through
 `SavePipelineService.save_graph_transactionally(commit_message=...)`.
 
@@ -498,16 +498,19 @@ which is no Haute project; else `git ls-files --others --exclude-standard` (untr
 ignored) and `git diff --cached --name-only --relative --no-renames --diff-filter=A HEAD`
 (staged as an addition and never committed, as `haute init` leaves the hook it stages
 executable) on their `:(literal)` pathspecs, a folder's matching every file under it, less
-each CI file whose text lacks Haute's first line (`is_haute_ci_file`), a team's own workflow at
-one of Haute's paths. It keeps no record that a project is complete: a file is listed
-whenever it is new. `_record_project_files(working, cwd, apart_from=())` commits them, those
-in *apart_from* aside, as one save with the message `PROJECT_FILES_SAVE` ("Added project
-files") through `commit_save(..., project_files=False)`, and returns its SHA, or `None` when
-there are none. Its callers are `commit_save`, before its own commit, and `commit_milestone`,
-before its sweep, for a Commit no save preceded. `commit_save` takes `project_files=False`
-from two callers only, each of whose next step replaces the files on disk with a version
-that never held a file new now and would remove it: a restore's sweep and
-`settle_unrecorded`.
+each file under a folder that `_versioned_in_a_folder` refuses, the rule
+`_pipeline_folder_new_files` keeps (`versioned_name`, so no dot-name such as `.env.local`,
+and no `is_staging_name` file), and each CI file whose text lacks Haute's first line
+(`is_haute_ci_file`), a team's own workflow at one of Haute's paths. One of them larger than
+`VERSIONED_FILE_LIMIT_BYTES` raises `_refuse_too_large_for_history`'s `GitDomainError`
+("... and save again."), which a save's capture answers as a failed capture. It keeps no
+record that a project is complete: a file is listed whenever it is new. Its callers are
+`commit_save`, which adds them to its own paths so that one commit holds the save and the
+project's files (a save of their own made first would lack the save's files, and restoring
+it would remove them), and `commit_milestone`, which adds them to its sweep for a Commit no
+save preceded. `commit_save` takes `project_files=False` from two callers only, each of
+whose next step replaces the files on disk with a version that never held a file new now
+and would remove it: a restore's sweep and `settle_unrecorded`.
 
 An assistant apply and undo save through the same service and answer the same fields: the
 applied change's record (`AssistantChangeRecord`) and the undo's response
@@ -675,8 +678,8 @@ Any swept path inside the pipeline folder that is a file larger than
 `files/data/` as the place for it, before anything is committed. A non-empty sweep is recorded in
 one final ledger save with the fixed message `"Updated project files"`, without hooks; a new
 file outside the pipeline folder is never included, the project's own files apart, which
-`_record_project_files(working, cwd)` records before the sweep is read, for a Commit no save
-preceded (The project's own files, above) → `_run_commit_hooks` runs the project's
+join the sweep (`_new_project_files`) for a Commit no save preceded (The project's own
+files, above) → `_run_commit_hooks` runs the project's
 `pre-commit` and `commit-msg` hooks, the ones a `git commit` of the milestone would run, when
 either is installed where git looks for it (`git rev-parse --git-path hooks/<name>`, which
 follows `core.hooksPath`). The milestone's saves are already on the ledger, so for the hooks
@@ -1857,20 +1860,24 @@ process failures, and precise ref-movement races deterministic.
   seed over the limit refused naming its folder, and a seed holding a file too large to
   version refused naming it while a large file outside the pathspecs is left out), the
   project's own files in a repository that already has history
-  (`TestTheProjectsOwnFiles`: the first save records them in a save of their own before its
-  own file, the hook `haute init` staged executable, and leaves out `.env`, data, notes and
-  the analyst's own script and test; the default branch is not written; a Commit no save
-  preceded records them; one recorded on its own does not end the taking of the rest; one
-  that appears later is taken with the next save; a CI file is taken only when Haute wrote
-  it; one an ignore rule covers is left; a folder with no `haute.toml` has none; restoring
-  an earlier save leaves them in place; a Restore and the files settled before a branch is
-  left record no new one; a project below the repository's root records its own files
-  alone) and, read from a real `haute init` of each kind of project so no list is kept
-  beside it (`tests/test_cli_init.py::TestAFirstInitsFilesReachVersionHistory`): nothing
-  init wrote left out of the root commit of a new repository, of the first save of one with
-  history (by name, before any Commit sweeps the pipeline folder) or of its first Commit, a
-  re-run of `haute init` before the first Commit leaving nothing out, and an early save
-  restored after it removing none of them, version
+  (`TestTheProjectsOwnFiles`: the first save records them with its own file in one commit,
+  named "Added project files" or by the message it was given, the hook `haute init` staged
+  executable, and leaves out `.env`, data, notes and the analyst's own script and test; the
+  default branch is not written; every save holds the whole of them, a save of one of them
+  included; a Commit no save preceded records them; one recorded on its own does not end
+  the taking of the rest; one that appears later is taken with the next save; a CI file is
+  taken only when Haute wrote it; one an ignore rule covers is left; the form folder's
+  dot-names and staging files are left; one too large refuses the save with nothing
+  recorded; a folder with no `haute.toml` has none; restoring an earlier save leaves them
+  in place; a Restore and the files settled before a branch is left record no new one; a
+  project below the repository's root records its own files alone) and, read from a real
+  `haute init` of each kind of project so no list is kept beside it
+  (`tests/test_cli_init.py::TestAFirstInitsFilesReachVersionHistory`): nothing init wrote
+  left out of the root commit of a new repository, of the first save of one with history
+  (by name, before any Commit sweeps the pipeline folder) or of its first Commit, a re-run
+  of `haute init` before the first Commit leaving nothing out, and every save on the
+  ledger holding every file init wrote, an early one restored after the first Commit
+  removing none of them, version
   restore (`TestRestoreVersion`: a pending save, a milestone and a folded save restored as
   one save on the same branch with later saves kept, files changed, deleted and added since
   put back, untracked files, `.haute/` and `files/outputs/` untouched and caches wiped,

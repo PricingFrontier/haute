@@ -87,7 +87,8 @@ Out of scope (owned by neighbouring components):
 
 **The branch-pair model.** Every working branch `<W>` the user creates is paired with a
 save ledger `<W>-save`. Ordinary "saves" are commits on the ledger — one commit per save,
-scoped to exactly the files that changed: the pipeline's files, the workbench's form folder's files, or a
+scoped to exactly the files that changed (and the project's own files no save held yet,
+below): the pipeline's files, the workbench's form folder's files, or a
 file added, replaced or deleted in the pipeline folder's `files/` through the Pipeline files
 panel ([server-api](../server-api/high-level.md)). A save names each file as git spells it, so a folder renamed
 to other letter case on Windows or macOS (`rating` to `Rating`, which git there keeps as
@@ -126,18 +127,22 @@ while every individual save remains reachable through each merge's second parent
 own beside the pipeline: `haute.toml`, `pyproject.toml` and uv's `uv.lock`,
 `.python-version`, `.gitignore`, `.gitattributes`, `.env.example`, `connections.toml`, the
 pre-commit hook, the starter pipeline, utility modules, test and test quote `haute init`
-writes, the workbench's form folder, and each CI file at one of Haute's paths that Haute
-wrote, which its first line records (a team's own workflow there is left). They are one
-list, the names `haute init` writes its starter files from, so a file it writes cannot be
-missing from it.
+writes, the workbench's form folder (taken whole, under the rule the pipeline folder's
+sweep keeps: no dot-name, no staging file), and each CI file at one of Haute's paths that
+Haute wrote, which its first line records (a team's own workflow there is left). They are
+one list, the names `haute init` writes its starter files from, so a file it writes cannot
+be missing from it.
 
 A first `haute init` records none of them. Version history takes each one that is new
 (untracked and not ignored, or staged as an addition, as `haute init` leaves the hook it
-stages executable) with the next save: a save of their own, "Added project files", made
-before the save's own commit. A Commit with no save before it takes them the same way. So:
+stages executable) with the next save, in that save's own commit, which is named "Added
+project files" unless the save came with a message of its own. A Commit with no save
+before it takes them in its sweep. One too large for version history (100 MiB) refuses the
+save before anything is recorded. So:
 
-- **Every save of a project holds its own files.** Restoring any save, or starting a branch
-  from one, leaves the project its settings, lock and CI file.
+- **Every save of a project holds its own files.** They are never a save apart, which
+  would lack the save's own files or hold part of the project. Restoring any save, or
+  starting a branch from one, leaves the project its settings, lock and CI file.
 - **A repository that already has history** (one made on GitHub, GitLab or Azure DevOps with
   a README and then cloned, or a team's own repository Haute is set up in) needs nothing
   added by hand: no root commit is seeded there, Haute never writes its default branch, and
@@ -859,8 +864,9 @@ complete old or new document, never torn JSON.
   them when the working branch is created: it reaches neither a branch adopted rather than
   created nor a file that appears later. Having `haute init` record them: a first run has
   no working branch to save on. Taking each file whenever it is new needs no record of
-  completion to go wrong, and taking them before a save's own commit means no save
-  predates them. The rule that a new file outside the pipeline folder is never included was
+  completion to go wrong, and taking them in the save's own commit means no save lacks
+  them: a save of their own made first would lack the save's files, and restoring it would
+  remove the pipeline it was made beside. The rule that a new file outside the pipeline folder is never included was
   written for the analyst's data beside the pipeline, which these files are not. One list
   names them for `haute init`, the saves and the seed, read from the starter files init
   writes: `.gitattributes`, which a list kept by hand beside init lacked, was left out of

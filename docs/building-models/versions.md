@@ -108,8 +108,8 @@ git branch -m master main
 
 A repository that already has commits, such as one made on the site with a README and then
 cloned, keeps the default branch it has. There your first save records the project's own
-files before your pipeline: `haute.toml`, `pyproject.toml`, `uv.lock`, the CI file and the
-rest of what `haute init` wrote, as a save called **Added project files**. Your first pull
+files along with your pipeline: `haute.toml`, `pyproject.toml`, `uv.lock`, the CI file and
+the rest of what `haute init` wrote. That save is called **Added project files**. Your first pull
 request then brings the whole project to the default branch, and there is nothing to
 `git add` yourself. Other files you keep beside the pipeline, such as data or notes, are
 still yours to add.

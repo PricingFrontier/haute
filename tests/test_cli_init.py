@@ -2136,6 +2136,10 @@ class TestAFirstInitsFilesReachVersionHistory:
         pipeline.write_text(pipeline.read_text(encoding="utf-8") + "# second\n", encoding="utf-8")
         assert commit_save(["rating/main.py"], "pricing-dev", cwd=tmp_path) is not None
         self._commit(tmp_path)
+        # Every save the panel offers to restore is the whole project, the first among them.
+        for save in git_run(tmp_path, "rev-list", "main..pricing-dev-save").split():
+            held = set(git_run(tmp_path, "ls-tree", "-r", "--name-only", save).splitlines())
+            assert set(written) <= held, save
 
         restore_version(first, tmp_path, cwd=tmp_path, pipeline_folder="rating")
 

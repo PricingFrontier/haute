@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
@@ -103,17 +102,19 @@ def commit_save(
     """Record one save as one commit on the ledger of *working*.
 
     Pathspec-scoped: only *paths* enter the commit, regardless of any content
-    the user may have staged in the meantime. Returns the SHA of the last commit
-    made, or None when none of *paths* changed (idempotent saves produce no empty
-    commits). A save runs none of the project's git hooks, so nothing they check
-    keeps a save out of version history: they run when a milestone is made
+    the user may have staged in the meantime, and with them the project's own
+    files that no save holds yet (:func:`_new_project_files`), in the same
+    commit: every save of a project then holds its own files, so restoring any
+    of them leaves its settings, lock and CI file in place. Returns the new
+    commit SHA, or None when none of them changed (idempotent saves produce no
+    empty commits). A save runs none of the project's git hooks, so nothing they
+    check keeps a save out of version history: they run when a milestone is made
     (:func:`commit_milestone`), over every save it records.
 
-    The project's own files that no save holds yet are recorded first, as a save
-    of their own (:func:`_record_project_files`). *project_files* is False only
-    for a caller whose next step replaces the files on disk with a version that
-    never held them, which would remove a file it had just recorded: a Restore's
-    sweep, and the files settled before a branch is left.
+    *project_files* is False only for a caller whose next step replaces the
+    files on disk with a version that never held a file new now, which would
+    remove a file just recorded: a Restore's sweep, and the files settled before
+    a switch or a catch-up.
     """
     if not paths:
         return None
@@ -124,16 +125,22 @@ def commit_save(
     # Every command below names a path as git spells it, which a folder renamed to other
     # letter case on Windows or macOS no longer matches.
     spelled = _git_spelling(paths, cwd)
-    sha = _record_project_files(working, cwd, apart_from=spelled) if project_files else None
-    changed = _stage_save(spelled, cwd)
+    owed = _new_project_files(cwd) if project_files else []
+    recorded = list(dict.fromkeys([*spelled, *owed]))
+    sha: str | None = None
+    changed = _stage_save(recorded, cwd)
     if changed is not None:
-        msg = message if message is not None else _generate_commit_message(changed)
+        if message is not None:
+            msg = message
+        else:
+            # A project's first save is named for what it adds; any other for its files.
+            msg = PROJECT_FILES_SAVE if owed else _generate_commit_message(changed)
         # The one ref move outside a recorded operation: one commit, all or nothing.
         with _save_commit():
             _commit_staged_paths(changed, msg, cwd)
         sha = _run_git("rev-parse", "HEAD", cwd=cwd).strip()
         logger.info("save_committed", ledger=ledger, sha=sha, files=len(changed))
-    _refuse_unrecorded(spelled, cwd)
+    _refuse_unrecorded(recorded, cwd)
     return sha
 
 
@@ -371,8 +378,15 @@ def _pipeline_folder_new_files(pipeline_folder: str | None, cwd: Path | None = N
     return [
         path
         for path in dict.fromkeys(untracked.split("\0") + staged.split("\0"))
-        if path and versioned_name(path) and not is_staging_name(PurePosixPath(path).name)
+        if path and _versioned_in_a_folder(path)
     ]
+
+
+def _versioned_in_a_folder(path: str) -> bool:
+    """Whether *path* is a file version history takes from a folder taken whole, the
+    pipeline folder or the workbench's form folder: a name the Files panels show
+    (``versioned_name``) that is no atomic write's staging file (``is_staging_name``)."""
+    return versioned_name(path) and not is_staging_name(PurePosixPath(path).name)
 
 
 def _refuse_unversionable(paths: list[str], pipeline_folder: str, project_root: Path) -> None:
@@ -451,12 +465,21 @@ def _new_project_files(cwd: Path | None = None) -> list[str]:
     lock, the workbench's form folder), and each CI file at one of Haute's paths that Haute
     wrote, which its first line records; a team's own workflow there is left.
 
+    ``haute init`` records none of what it writes, and the root commit that holds a new
+    repository's is never seeded in one that already had history (made on the host with a
+    README, then cloned): its first pull request held the pipeline folder and no settings,
+    lock or CI file. So every save takes them (:func:`commit_save`).
+
     "In no save yet" is untracked and not ignored, or staged as an addition and never
     committed, as ``haute init`` leaves the hook it stages executable. A folder with no
     ``haute.toml`` is no Haute project and has none. Nothing here says a project is
     complete: a file is taken whenever it is new, so recording one of them (a re-run of
     ``haute init`` records ``haute.toml``) never ends the taking of the others, and one that
     appears later (uv's lock, a workflow a newer Haute adds) is taken too.
+
+    The form folder is taken whole, under the rule the pipeline folder's sweep keeps
+    (``_versioned_in_a_folder``): no dot-name such as ``.env.local`` and no staging file. One
+    too large for version history refuses before anything is recorded.
     """
     root = cwd or current_project().root
     if not (root / SETTINGS_FILE).is_file():
@@ -488,30 +511,15 @@ def _new_project_files(cwd: Path | None = None) -> list[str]:
         cwd=cwd,
     )
     new = dict.fromkeys(path for path in (untracked + "\0" + staged).split("\0") if path)
-    return [
+    folders = tuple(f"{folder}/" for folder in PROJECT_FOLDERS)
+    files = [
         path
         for path in new
-        if path not in GENERATED_CI_FILES or is_haute_ci_file(read_user_text(root / path))
+        if (not path.startswith(folders) or _versioned_in_a_folder(path))
+        and (path not in GENERATED_CI_FILES or is_haute_ci_file(read_user_text(root / path)))
     ]
-
-
-def _record_project_files(
-    working: str, cwd: Path | None = None, *, apart_from: Sequence[str] = ()
-) -> str | None:
-    """Record the project's own files that no save holds yet (:func:`_new_project_files`),
-    those in *apart_from* aside, as one save on the ledger of *working*; its SHA, or None
-    when there are none.
-
-    ``haute init`` records none of what it writes, and the root commit that holds a new
-    repository's is never seeded in one that already had history (made on the host with a
-    README, then cloned): its first pull request held the pipeline folder and no settings,
-    lock or CI file. Every save takes them first, so no save of a project predates its
-    own files and restoring any of them leaves them in place.
-    """
-    owed = [path for path in _new_project_files(cwd) if path not in apart_from]
-    if not owed:
-        return None
-    return commit_save(owed, working, cwd=cwd, message=PROJECT_FILES_SAVE, project_files=False)
+    _refuse_too_large_for_history(files, root, "save again")
+    return files
 
 
 def check_invariants(working: str, cwd: Path | None = None) -> list[str]:
@@ -1064,10 +1072,10 @@ def commit_milestone(
     # and cannot ride into history implicitly, the project's own files apart:
     # every save takes those, and a Commit with no save before it takes them here.
     # The milestone's hook pass below covers them.
-    _record_project_files(working, cwd)
     residual = _unrecorded_project_files(project_root, pipeline_folder, cwd)
-    if residual:
-        commit_save(residual, working, cwd=cwd, message="Updated project files")
+    sweep = list(dict.fromkeys([*_new_project_files(cwd), *residual]))
+    if sweep:
+        commit_save(sweep, working, cwd=cwd, message="Updated project files")
 
     message = _run_commit_hooks(working, message, project_root, pipeline_folder, cwd)
     sha = merge_to_working(working, message, tag_label=version_label, cwd=cwd)
