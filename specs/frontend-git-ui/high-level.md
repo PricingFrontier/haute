@@ -286,6 +286,8 @@ last-known ahead/behind/diverged state per remote, and warns (overridably) befor
 out-of-version saves. Merely opening or refreshing the panel never fetches. Nothing remote
 is triggered by project initialization, server startup, working-branch creation, or a list
 request; Push, Catch up, and Spin off a copy are the deliberate freshness/network boundaries.
+The one exception is the access check described below, a prompt-free read of the selected
+remote that fetches nothing.
 An initial remote-listing failure is shown as an error, not as "No remotes configured"; a
 failed refresh retains the last good remote list and cannot hide an already-open push
 rejection modal.
@@ -329,6 +331,26 @@ tooltip, beside a **Set from .env** button that sets the missing ones and toasts
 The line goes once they are set, or when a later Push for that remote reports none missing,
 and shows only while that remote is selected. A later Push that cannot read the secrets says
 nothing: the secrets may be managed by someone without the editor.
+
+**Signing in to the remote.** When the control shows a selected remote (on opening the panel,
+and whenever the selection changes), it checks that remote's access once
+([git-integration](../git-integration/high-level.md)). Until the check answers, and after it
+answers that the remote is reachable or that it could not be reached, the control shows nothing
+more: an offline remote is said by the action that needs it. When the check answers that the
+analyst must sign in, the control shows `Not signed in to <host>` beside a **Sign in** button.
+A Push, a Catch up or a Spin off a copy that fails with `sign_in_required` shows the same line
+for that remote, beside its error toast. Bring in's dialog shows its own refusal. The line shows only while that remote is selected.
+
+**Sign in** asks the server to sign in to the remote, and the line says `Finish signing in in
+the window that opened` while it waits. A sign-in window can open behind the browser, which
+is why the line names it. Once the remote answers, the line goes and a success toast says
+`Signed in to <host>`. When the server adds that the host refused permission to push, the
+line still goes, since signing in again would change nothing, and a warning toast says the
+server's words in place of the success. A sign-in that did not finish keeps the line and
+toasts the server's message, which names the terminal command for a helper with no window.
+A remote that could not be reached, for its read or for a push, toasts the server's words as
+an error and shows no line, since there is nothing to sign in to. While a sign-in runs,
+Sign in cannot start again; Push, Catch up and Bring in can, and answer for themselves.
 
 **Invariants.**
 - A plain save never changes the panel's selection; a milestone commit does (selects the
@@ -420,6 +442,11 @@ analysts' lines of one branch, and a branch with the default, is the host's pull
 the module code or the file, not by editing in the dialog: the analyst edits the merged
 pipeline afterwards in the editor they already use, before its next milestone, so the dialog
 needs no editor of its own and stays in a lazy chunk.
+
+**Sign in is offered, never started.** A sign-in window the server opens unasked is one the
+analyst is not looking for, which is how a Push ended in "Could not refresh 'origin'" with a
+window still open behind the browser. So the panel only checks access, with a check that
+cannot prompt, and the analyst starts the sign-in, with the control saying what it waits on.
 
 **Bootstrap uses the existing explicit Push.** A separate automatic onboarding push would
 make `init`, `serve`, or branch selection depend on remote availability and credentials.

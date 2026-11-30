@@ -377,9 +377,11 @@ or `.env`, or a value `DeployConfig.from_settings`, the workbench's table or the
 refuses, an unknown target, an unpinned container image or a workbench naming no host, say)
 are the response's `unknown` with that
 `problem`, and the push goes ahead. Where
-they apply, the remote is inspected first (`remote_is_empty`, the strict advertisement read
-the Push itself makes, whose failure fails the Push as the Push's own would). A remote with no
-object refs is a first publication: before `push_working_pair` creates the default branch,
+they apply, the remote is inspected first (`bootstrap_default`, the strict advertisement read
+the Push itself makes and the default it would bootstrap, whose failure fails the Push as the
+Push's own would). A remote with no object refs is a first publication, unless the Push will
+refuse it for its default (below), which sets nothing: before `push_working_pair` creates the
+default branch,
 the repository's secrets are listed and the ones it lacks are set from `.env`, so the
 workflow runs the default's creation starts already have them. Every one of the deploy's
 secrets must be readable from `.env` or the environment and not a placeholder, and each
@@ -396,7 +398,17 @@ the list could not be read (no `gh`, not logged in, no access to the repository'
 timeout). None of these stops the push. After any other Push the repository's secrets are
 listed once the push has landed and reported `ready`, `missing` (with no `problem`) or
 `unknown`; nothing is set. A push that fails raises as before, and secrets a first
-publication set before it stay set.
+publication set before it stay set. Whatever the remote, the Push hands `push_working_pair`
+and `bootstrap_default` `default_needed=ci_default_branch`
+([git-integration](../git-integration/low-level.md)). `haute._scaffold.ci_default_branch(read)`
+answers `CI_PUBLISH_BRANCH` when *read*, a reader of one commit's files or of the folder's,
+finds a GitHub workflow or the Azure DevOps pipeline among `GENERATED_CI_FILES` that Haute
+wrote. Those files publish from `CI_PUBLISH_BRANCH` (`main`), the one name their triggers
+and conditions are written with, because neither provider lets a trigger follow the
+repository's default branch; so a first publication of a project that holds one can never
+make another branch the remote's default. It answers `None` for GitLab's file, which
+publishes from `$CI_DEFAULT_BRANCH` whatever that branch is called, for the setup action,
+which names no branch, and for a file of the team's own.
 
 `POST /api/git/ci-secrets {remote}` (`set_missing_ci_secrets`) sets the secrets the
 repository lacks the same way, never overwriting one it lists, and answers `ready` with
@@ -472,8 +484,12 @@ sample sat in the gitignored `data/`); dispatches to
 staging and production predictions and, when production was not compared, why. Databricks probes
 the production endpoint first and skips it only on the SDK's `NotFound`/`ResourceDoesNotExist`.
 HTTP first reads whether production has been released (`_production_released`:
-`git ls-remote --tags origin 'refs/tags/deploy/*'` through `_git_core._run_git_ok` in the project
-root, `RELEASE_TAG_PREFIX` from `haute._scaffold`; a failure to read exits 1); with no release it
+`git ls-remote --tags origin 'refs/tags/deploy/*'` through `_git_core._run_git_process` in the
+project root, under `_remote_env(project_root, inherit_askpass=True)` and
+`_FETCH_TIMEOUT_SECONDS`, so nothing can prompt a CI job and the askpass its runner set still
+answers; `RELEASE_TAG_PREFIX` from `haute._scaffold`; a failure to read, a timeout included,
+exits 1, and a cause outside Haute that git names, a folder it does not trust or damaged
+settings (`_blocked_by`), is printed in those words with what to do); with no release it
 scores staging alone and records the skip, and with one it requires
 `[ci.production] endpoint_url` (exit 1 naming the key) and scores production, any
 `ImpactEndpointError` propagating. Both then build an `ImpactReport` — a first-deploy

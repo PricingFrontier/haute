@@ -30,7 +30,6 @@ from haute._git_core import (
     _serialized_while_interrupted,
     _tree_of,
     _validate_ref_name,
-    branch_category,
     is_eligible_working_branch,
     ledger_name,
     stage_paths,
@@ -282,23 +281,24 @@ def set_working_branch(
         # real ref.  The root commit is a permanent, legitimate state — a retry
         # after a partial failure simply takes the normal (born) code path.
         #
-        # If HEAD is on an unborn working-category branch (e.g. "initial-branch"
-        # left by a prior failed attempt), rename it to "main" first so the root
-        # commit lands on the default, never on the branch we are about to create.
-        # Protected branches (main/master/etc.) are kept as-is.
+        # The root commit lands on the branch Haute's GitHub and Azure DevOps CI
+        # publish from, whatever the unborn HEAD is called: "master" from Git for
+        # Windows' init.defaultBranch or a clone of an empty repository, or
+        # "initial-branch" left by a prior failed attempt. Never on the branch about
+        # to be created.
         if start is None and _rev_parse("HEAD", cwd=cwd) is None:
+            from haute._scaffold import CI_PUBLISH_BRANCH
+
             current_unborn = _get_current_branch(cwd)
-            default = current_unborn
-            if branch_category(current_unborn) != "protected":
-                # A born 'main' can only coexist with an unborn non-protected HEAD
-                # via `git checkout --orphan` outside haute; the rename would then
-                # collide, so surface a clear domain error rather than a raw git one.
-                if _rev_parse("main", cwd=cwd) is not None:
-                    raise GitDomainError(
-                        "Cannot seed the initial commit: HEAD is on an unborn branch "
-                        "but 'main' already exists."
-                    )
-                default = "main"
+            default = CI_PUBLISH_BRANCH
+            # A born default can only coexist with an unborn HEAD of another name via
+            # `git checkout --orphan` outside haute; the rename would then collide, so
+            # surface a clear domain error rather than a raw git one.
+            if current_unborn != default and _rev_parse(default, cwd=cwd) is not None:
+                raise GitDomainError(
+                    "Cannot seed the initial commit: HEAD is on an unborn branch "
+                    f"but '{default}' already exists."
+                )
 
             # Seed staging is defence-in-depth: a file
             # enters the root commit only by matching a haute-owned pathspec

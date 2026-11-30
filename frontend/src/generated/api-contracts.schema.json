@@ -12223,6 +12223,55 @@
       "title": "GitRemote",
       "type": "object"
     },
+    "GitRemoteAccess": {
+      "properties": {
+        "host": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Host"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "remote": {
+          "title": "Remote",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "sign_in",
+            "unreachable"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "remote",
+        "host",
+        "state",
+        "message"
+      ],
+      "title": "GitRemoteAccess",
+      "type": "object"
+    },
     "GitRemoteBranch": {
       "description": "A branch a remote holds that the clone has none of the same name for (a\nteammate's), as the last fetch left it.",
       "properties": {
@@ -31482,6 +31531,9 @@
     "GitPushResponse": {
       "$ref": "#/$defs/GitPushResponse"
     },
+    "GitRemoteAccess": {
+      "$ref": "#/$defs/GitRemoteAccess"
+    },
     "GitRemoteRefreshResponse": {
       "$ref": "#/$defs/GitRemoteRefreshResponse"
     },
@@ -31936,6 +31988,7 @@
     "GitUndeleteResponse",
     "GitRepairPairResponse",
     "GitRemotesResponse",
+    "GitRemoteAccess",
     "GitPushResponse",
     "GitCiSecrets",
     "GitFastForwardResponse",
@@ -32216,6 +32269,7 @@
       "GitUndeleteResponse",
       "GitRepairPairResponse",
       "GitRemotesResponse",
+      "GitRemoteAccess",
       "GitPushResponse",
       "GitCiSecrets",
       "GitFastForwardResponse",

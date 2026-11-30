@@ -397,14 +397,18 @@ def configure_git_credentials(runtime_dir: Path) -> Path | None:
     Returns the helper path, or ``None`` when no token is set (an
     unauthenticated remote — a public repo or a ``file://`` path — still
     works). Sets ``GIT_ASKPASS`` process-wide: every git invocation in a
-    hosted container serves the one bound project.
+    hosted container serves the one bound project. A remote command runs only
+    the askpass Haute installed (``use_askpass``), so the helper is registered too.
     """
+    from haute._git_core import use_askpass
+
     if not os.environ.get(GIT_TOKEN_ENV, "").strip():
         return None
     runtime_dir.mkdir(parents=True, exist_ok=True)
     helper = runtime_dir / "git-askpass.sh"
     helper.write_text(_ASKPASS_SCRIPT, encoding="utf-8")
     helper.chmod(0o700)
+    use_askpass(helper)
     os.environ["GIT_ASKPASS"] = str(helper)
     os.environ.setdefault("GIT_TERMINAL_PROMPT", "0")
     logger.info("git_credentials_configured", helper=helper.name)

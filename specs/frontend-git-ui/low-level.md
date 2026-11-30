@@ -25,7 +25,7 @@
 | `frontend/src/components/BrokenPairs.tsx` | The readiness's `broken_pairs`, one row each (`git-broken-pair`) in `brokenPairText`'s words, with a `type="button"` Repair (`git-broken-pair-repair`) that runs `repairBrokenPair` and hands `onRepaired` the readiness read after it; nothing while every pair is whole. The branch manager renders it above the current branch; the branch chooser renders it below its invalid reasons and confirms itself (`onConfirmed`) on a ready readiness. |
 | `frontend/src/utils/brokenPairs.ts` | `brokenPairText(pair)`, a broken pair in the analyst's words; `repairBrokenPair(pair)`, which calls `repairBranchPair(ledger)` (`POST /api/git/repair-pair`), toasts "Repaired <working>" or the refusal, then reads the readiness with a fresh request and bumps the history nonce; `reportBrokenPairs(pairs)`, startup's error toast for each, whose action is its Repair. The startup readiness effect in `frontend/src/App.tsx` reports them when no chooser opens (ready, interrupted, divergent, and the states without a repository). |
 | `frontend/src/components/WorkingBranchModal.tsx` | Startup / save-gate branch-selection modal, with an inline git-identity sub-form. Its default choice is the checked-out branch when eligible, else the first eligible branch, else "Create new branch…"; on a `detached` status it is always "Create new branch…", with a line saying that an existing branch opens its latest save. On an `invalid` status it lists every one of the status's `errors` (`working-branch-invalid`). |
-| `frontend/src/components/RemotePushControl.tsx` | Remote dropdown, ahead/behind + ledger-divergence display, the Bring in <default> button that opens `BringInDialog` for the selected remote (labelled with the remote's `default_branch`, else "the default"; disabled while a push, a catch-up, a spin-off or a bring-in runs), explicit push (including empty-remote default-bootstrap tooltip/toast and the pending-save integrity confirm), the deploy's-secrets toasts and `CiSecretsMissing` line with its Set from .env button, catch-up, the non-fast-forward `PushRejectedModal`, `AheadBehind`/`LedgerStatus`/`RejectedLeg` sub-components. Catch up (`doCatchUp`) and Spin off a copy (`doBranchAway`), from the standalone button or the rejection dialog, pass its `useDirtyNavigation` guard (the panel's `onSave` for Save first) with a question naming the remote whose files replace the project's; on success they drop the edits chosen over (`discardCanvasEdits`, `discardFormEdits`) and read the readiness, branch list and history again. |
+| `frontend/src/components/RemotePushControl.tsx` | Remote dropdown, ahead/behind + ledger-divergence display, the Bring in <default> button that opens `BringInDialog` for the selected remote (labelled with the remote's `default_branch`, else "the default"; disabled while a push, a catch-up, a spin-off or a bring-in runs), explicit push (including empty-remote default-bootstrap tooltip/toast and the pending-save integrity confirm), the deploy's-secrets toasts and `CiSecretsMissing` line with its Set from .env button, the selected remote's access check and `RemoteSignIn` line with its Sign in button, catch-up, the non-fast-forward `PushRejectedModal`, `AheadBehind`/`LedgerStatus`/`RejectedLeg` sub-components. Catch up (`doCatchUp`) and Spin off a copy (`doBranchAway`), from the standalone button or the rejection dialog, pass its `useDirtyNavigation` guard (the panel's `onSave` for Save first) with a question naming the remote whose files replace the project's; on success they drop the edits chosen over (`discardCanvasEdits`, `discardFormEdits`) and read the readiness, branch list and history again. |
 | `frontend/src/components/BringInDialog.tsx` | Bringing a remote's latest default into the working branch: runs `checkBringIn(remote)` on open and shows its answer (checking, up to date, a refusal, or the incoming milestones and the conflicts grouped by `module_file`, then the file conflicts); one Yours / <default> choice per conflict (`ConflictRow`, labelled by `label`, which opens `ConflictSides`: both sides' `inputs`, `code` and `settings`, `text`, or `files`, each `too_large` or `binary` side named instead of shown) and, when `pipelines_merged`, the whole choice for every pipeline conflict, required when `unloadable` is set, whose message the dialog shows; Bring in, disabled until every conflict has a choice, through the push control's `useDirtyNavigation` guard and `clearingTheWay`, sending `bringIn(remote, {working_branch, default_sha, working_sha, choices, whole_pipelines})` with the Check's branch and commits. A 409 `pending_saves`, from the Check or from the Bring in, hands it to the push control (`onPendingSaves`), which opens the milestone dialog and, once the milestone is committed, this dialog again; a 400 `git_merge_unloadable` is shown beside its pipeline with the choices kept. Lazy, loaded with the push control. |
 | `frontend/src/components/TeammateBranches.tsx` | The branch manager's teammates' section: `remote_branches` from the shared branch list grouped by remote, each row the name, `recorded_by` and `recorded_at` (by `relativeTime`) and Open; the header's Refresh (`refreshRemoteBranches()`, which publishes its `remote_branches` into the shared branch list and toasts each `unreachable` remote's message). Open runs the branch manager's switch path with `setWorkingBranch(name, false, {remote})`. |
 | `frontend/src/components/DivergenceModal.tsx` | Recorded-branch-vs-HEAD divergence recovery modal (go home / stay here / open branch manager). |
@@ -64,8 +64,18 @@ bounds each of their steps (git's, `gh`'s and Databricks' own timeouts), and a f
 publication runs several, so a deadline would report a failure while the push or the
 secrets still land. `gitFastForward` (Catch up) and `gitBranchAway` (Spin off a copy) set
 none either: each fetches first, which the server allows its 60-second remote deadline, as
-a credential helper may sign in, so the browser's 30 seconds would report a failure while
+a credential helper may renew a credential it holds, so the browser's 30 seconds would report a failure while
 the branches still move.
+
+**`GitRemoteAccess`** (`frontend/src/api/types.ts`) — `{ remote, host, state, message }`, a
+remote's access ([git-integration](../git-integration/low-level.md)): `state` is `"ready" |
+"sign_in" | "unreachable"`, `host` the remote's host without userinfo or `null`, and `message`
+the server's words for a state other than `ready`; on `ready` it is `null`, or the caution of
+a host that refused permission to push. `getGitRemoteAccess(remote)`
+(`GET /api/git/remote-access`) and `gitSignIn(remote)` (`POST /api/git/sign-in`) return one
+through the generated validators. The check keeps the browser's default deadline, since the
+server answers it within its own 20 seconds. `gitSignIn` sets none (`UNBOUNDED_BY_THE_BROWSER`):
+the server waits up to five minutes for the analyst to finish in the sign-in window.
 
 **`GitRemote`** — `{ name, url, working, ledger }`. `working` and `ledger` are
 `GitRemoteLeg | null` and are the only divergence fields; the working leg is not duplicated
@@ -302,7 +312,28 @@ in its tooltip, and **Set from .env**, which calls `gitSetCiSecrets(remote)` wit
 disabled until it settles. Success clears the line and toasts `Set <n> deploy secret(s) on
 <repository> from .env`, or `<repository> already has the deploy's secrets` when `newly_set`
 is empty; a failure toasts the error `Couldn't set the deploy's secrets: <detail>` and keeps
-the line. The frontend neither infers emptiness nor hardcodes
+the line.
+
+**Remote access and Sign in.** The control keeps `access`, each remote's last answer
+(`GitRemoteAccess`), and `signingIn`, the remote a sign-in runs for. An effect on `selected`
+calls `getGitRemoteAccess(selected)` for a selected remote whose access it does not hold,
+under `newest(accessAsked)`, so the answer for a remote no longer selected is dropped. The
+check's answer fills only a remote with no recorded access: what a Push, a Catch up or a
+sign-in recorded while the check was out is newer than its question and is kept. A failed
+check records nothing and shows nothing: the control's actions report their own failures.
+`markSignIn(remote, err)` is the one reading of a remote action's failure: an
+`apiErrorCode(err)` of `sign_in_required` records `{ state: "sign_in", host: detail.host }` for
+that remote. `doPush`'s, `doCatchUp`'s and `doBranchAway`'s failed paths call it beside
+their toasts, and a Push that succeeds records the remote `ready`. While `access[selected]` is `sign_in`, `RemoteSignIn` renders one line
+(`git-remote-sign-in`): a `KeyRound` icon, `Not signed in to <host>` (`Not signed in` with no
+host) and a **Sign in** button (`git-remote-sign-in-button`), disabled while `signingIn` is
+set. While it is set for the selected remote, the text is `Finish signing in in the window that
+opened`. The button calls `gitSignIn(remote)` under `under(life)`. A `ready` answer records it,
+which removes the line, and toasts success `Signed in to <host>`, or, when it carries a
+`message` (the host refused permission to push), toasts that as a warning instead. A
+`sign_in` or an `unreachable` answer records it and toasts its `message` as an error; only
+`sign_in` keeps the line. A failed request toasts `Couldn't sign in:
+<detail>` and keeps the line. The frontend neither infers emptiness nor hardcodes
 `main`; strict inspection, related-history validation, refspec choice, atomicity, and remote-
 host default-branch configuration are backend/out-of-scope concerns. Any refusal follows
 the existing push error path and never emits a success toast or retries automatically.
@@ -693,7 +724,13 @@ Library component/unit tests, with the Playwright journeys named below.
   to another remote while the push was pending, the dialog's Catch up and Spin off a copy
   each ask about and send the remote that refused the push; selecting another remote drops
   the standalone Catch up's open question; and neither Push nor Catch up starts while the
-  other runs.
+  other runs. Remote access: opening the control checks the selected remote once and shows
+  nothing for `ready` and `unreachable`; a `sign_in` answer shows the line naming the host,
+  only while that remote is selected; Sign in sends the selected remote, shows the waiting text
+  and a disabled button while it runs, then clears the line with a success toast on `ready`
+  (a warning toast of the server's caution when `ready` carries one) or
+  keeps it with the server's message on `sign_in`; and a Push or Catch up failing with
+  `sign_in_required` shows the line beside its toast.
 - **`frontend/src/utils/__tests__/vcHistory.test.ts`** — each `record*` entry's legs call
   the right client function with the right side's branch name, toast and resync on
   success, toast, read the readiness and rethrow on failure. A switch's undo and redo with

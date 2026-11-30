@@ -48,6 +48,7 @@ from haute._git import (
     prepare_open_remote_branch,
     prepare_remote_pair,
     refresh_remotes,
+    remote_access,
     repair_working_pair,
     restore_version,
     restore_working_pair,
@@ -57,6 +58,7 @@ from haute._git import (
     set_prefs,
     set_working_branch,
     settle_unrecorded,
+    sign_in,
     snapshot_for_bring_in,
     spin_off_from_snapshot,
     start_from_default,
@@ -116,6 +118,7 @@ from haute.schemas import (
     GitPushRejection,
     GitPushRequest,
     GitPushResponse,
+    GitRemoteAccess,
     GitRemoteRefreshResponse,
     GitRemotesResponse,
     GitRepairPairRequest,
@@ -129,6 +132,7 @@ from haute.schemas import (
     GitSettleUnrecorded,
     GitSetWorkingBranchRequest,
     GitSetWorkingBranchResponse,
+    GitSignInRequest,
     GitStorageBind,
     GitStorageClaim,
     GitStorageSync,
@@ -573,6 +577,28 @@ def git_set_prefs(body: GitPrefs) -> GitPrefs:
 def git_remotes() -> GitRemotesResponse:
     """Configured remotes + the working branch's ahead/behind vs each (no fetch)."""
     return list_remotes(current_project().root)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/git/remote-access — the git panel's prompt-free check of one remote
+# POST /api/git/sign-in — the one remote command that may ask the analyst
+# ---------------------------------------------------------------------------
+
+
+@router.get("/remote-access", response_model=GitRemoteAccess)
+def git_remote_access(remote: str = Query(min_length=1, max_length=512)) -> GitRemoteAccess:
+    """Whether *remote* answers, needs the analyst to sign in, or could not be reached:
+    an advertisement read that cannot prompt, fetches nothing and moves no ref."""
+    root = current_project().root
+    return remote_access(remote, cwd=root)
+
+
+@router.post("/sign-in", response_model=GitRemoteAccess)
+def git_sign_in(body: GitSignInRequest) -> GitRemoteAccess:
+    """Sign in to *remote*: the credential helper may open its sign-in window, and the
+    request waits for the analyst to finish in it (``_SIGN_IN_TIMEOUT_SECONDS``)."""
+    root = current_project().root
+    return sign_in(body.remote, cwd=root)
 
 
 # ---------------------------------------------------------------------------

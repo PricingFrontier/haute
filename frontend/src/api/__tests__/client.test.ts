@@ -58,8 +58,10 @@ import {
   commitMilestone,
   getWorkingBranches,
   getGitRemotes,
+  getGitRemoteAccess,
   gitPush,
   gitSetCiSecrets,
+  gitSignIn,
   gitFastForward,
   gitBranchAway,
   restoreBranch,
@@ -1189,6 +1191,40 @@ describe("git endpoints", () => {
     await expect(gitSetCiSecrets("origin")).rejects.toThrow(/state/i)
   })
 
+  it("getGitRemoteAccess GETs /api/git/remote-access with the remote in the query", async () => {
+    const data = {
+      remote: "team/origin",
+      host: "dev.azure.com",
+      state: "sign_in",
+      message: "Sign in to dev.azure.com to reach 'team/origin', then try again.",
+    }
+    mockFetch.mockReturnValue(jsonResponse(data))
+    const result = await getGitRemoteAccess("team/origin")
+    const [url, opts] = mockFetch.mock.calls[0]
+    expect(url).toBe("/api/git/remote-access?remote=team%2Forigin")
+    expect(opts.method ?? "GET").toBe("GET")
+    expect(result).toEqual(data)
+  })
+
+  it("getGitRemoteAccess rejects a state outside ready, sign_in and unreachable", async () => {
+    mockFetch.mockReturnValue(
+      jsonResponse({ remote: "origin", host: null, state: "signed_out", message: null }),
+    )
+
+    await expect(getGitRemoteAccess("origin")).rejects.toThrow(/state/i)
+  })
+
+  it("gitSignIn POSTs /api/git/sign-in with the remote", async () => {
+    const data = { remote: "origin", host: "dev.azure.com", state: "ready", message: null }
+    mockFetch.mockReturnValue(jsonResponse(data))
+    const result = await gitSignIn("origin")
+    const [url, opts] = mockFetch.mock.calls[0]
+    expect(url).toBe("/api/git/sign-in")
+    expect(opts.method).toBe("POST")
+    expect(JSON.parse(opts.body)).toEqual({ remote: "origin" })
+    expect(result).toEqual(data)
+  })
+
   it("getWorkingBranches GETs /api/git/working-branches", async () => {
     const data = { current: "demo", deleted: [], remote_branches: [], remotes: [], branches: [] }
     mockFetch.mockReturnValue(jsonResponse(data))
@@ -1815,6 +1851,31 @@ describe("request() edge cases", () => {
 
       await expect(push).resolves.toEqual(pushBody)
       await expect(secrets).resolves.toEqual(secretsBody)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("lets a slow Sign in answer, and keeps the deadline on the access check", async () => {
+    // Sign in waits on the analyst in the helper's window, up to the server's five minutes;
+    // the access check answers within the server's own 20 seconds.
+    vi.useFakeTimers()
+    try {
+      const body = { remote: "origin", host: "dev.azure.com", state: "ready", message: null }
+      mockFetch.mockImplementation(
+        (_url: string, options?: RequestInit) =>
+          new Promise((resolve, reject) => {
+            const signal = options?.signal as AbortSignal | undefined
+            signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
+            setTimeout(() => resolve(jsonResponse(body)), 4 * 60 * 1000)
+          }),
+      )
+      const signIn = gitSignIn("origin")
+      const check = getGitRemoteAccess("origin")
+      const checkOutcome = check.then(() => "answered", () => "timed out")
+      await vi.advanceTimersByTimeAsync(4 * 60 * 1000)
+      await expect(signIn).resolves.toEqual(body)
+      await expect(checkOutcome).resolves.toBe("timed out")
     } finally {
       vi.useRealTimers()
     }

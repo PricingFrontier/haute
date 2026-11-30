@@ -598,3 +598,168 @@ def test_remote_secrets_need_haute_toml(tmp_path: Path) -> None:
     _git(tmp_path, "remote", "add", "origin", "https://github.com/acme/motor.git")
 
     assert _ci_secrets.remote_secrets("origin", tmp_path) is None
+
+
+# ---------------------------------------------------------------------------
+# The default a first publication may give the remote
+# ---------------------------------------------------------------------------
+
+
+def test_a_first_push_on_master_is_refused_before_anything_reaches_the_remote(
+    project: Path, log: Path, client: TestClient
+) -> None:
+    """Haute's CI publishes from main, and a remote's first push decides its default, so a
+    project whose default is master is told to rename it and the remote stays empty."""
+    _git(project, "branch", "-m", "main", "master")
+
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 400, res.text
+    assert res.json()["detail"] == (
+        "'origin' is empty, and pushing would make 'master' its default branch, but this "
+        "project's CI runs on 'main'. Rename the branch, then push: git branch -m master main"
+    )
+    assert not log.exists()
+    assert _git(project, "ls-remote", "origin") == ""
+    # What the refusal says to do lets the same Push through.
+    _git(project, "branch", "-m", "master", "main")
+    assert client.post("/api/git/push", json={"remote": "origin"}).status_code == 200
+
+
+def test_a_first_push_on_main_publishes_main(project: Path, log: Path, client: TestClient) -> None:
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["default_branch"] == "main"
+    assert res.json()["bootstrapped_default"] is True
+
+
+def _remove_ci(project: Path) -> None:
+    from haute._scaffold import GENERATED_CI_FILES
+
+    for rel in GENERATED_CI_FILES:
+        (project / rel).unlink(missing_ok=True)
+
+
+def _record_everywhere(project: Path) -> None:
+    """Record the folder as it stands (on the save ledger, the branch checked out) and bring
+    the default and the working branch to that commit, so every commit a first Push
+    publishes holds the folder's files."""
+    _git(project, "add", "-A")
+    _git(project, "commit", "-q", "-m", "Record the folder")
+    for branch in ("main", _WORKING):
+        _git(project, "branch", "-f", branch, "HEAD")
+
+
+_RENAME_FIRST = (
+    "'origin' is empty, and pushing would make 'master' its default branch, but this "
+    "project's CI runs on 'main'. Rename the branch, then push: git branch -m master main"
+)
+
+
+def test_a_project_without_haute_s_ci_bootstraps_the_default_it_has(
+    project: Path, log: Path, client: TestClient
+) -> None:
+    """Neither a commit the Push publishes nor the folder holds a CI file of Haute's."""
+    _remove_ci(project)
+    _record_everywhere(project)
+    _git(project, "branch", "-m", "main", "master")
+
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["default_branch"] == "master"
+
+
+def test_ci_deleted_from_the_folder_and_still_recorded_needs_main(
+    project: Path, log: Path, client: TestClient
+) -> None:
+    """The remote runs what is published to it: the commits still hold the workflows."""
+    _remove_ci(project)
+    _git(project, "branch", "-m", "main", "master")
+
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 400, res.text
+    assert res.json()["detail"] == _RENAME_FIRST
+    assert not log.exists()
+    assert _git(project, "ls-remote", "origin") == ""
+
+
+def test_ci_in_the_folder_and_not_yet_recorded_needs_main(
+    runner, project: Path, log: Path, client: TestClient
+) -> None:
+    """A first version made before ``haute init`` wrote the CI: the next milestone records
+    it, and by then the remote's default is decided."""
+    _remove_ci(project)
+    _record_everywhere(project)
+    again = runner.invoke(cli, ["init", "--target", "databricks", "--ci", "github"])
+    assert again.exit_code == 0, again.output
+    assert (project / ".github" / "workflows" / "ci.yml").is_file()
+    _git(project, "branch", "-m", "main", "master")
+
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 400, res.text
+    assert res.json()["detail"] == _RENAME_FIRST
+    assert _git(project, "ls-remote", "origin") == ""
+
+
+def test_a_gitlab_project_bootstraps_the_default_it_has(
+    runner, project: Path, log: Path, client: TestClient
+) -> None:
+    """GitLab's file publishes from the project's default branch, whatever it is called."""
+    again = runner.invoke(cli, ["init", "--target", "databricks", "--ci", "gitlab"])
+    assert again.exit_code == 0, again.output
+    assert (project / ".gitlab-ci.yml").is_file()
+    assert not (project / ".github" / "workflows").exists()
+    _record_everywhere(project)
+    _git(project, "branch", "-m", "main", "master")
+
+    res = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["default_branch"] == "master"
+    assert res.json()["bootstrapped_default"] is True
+
+
+@pytest.mark.parametrize(
+    ("held", "needed"),
+    [
+        ({".github/workflows/ci.yml": True}, "main"),
+        ({"azure-pipelines.yml": True}, "main"),
+        ({".gitlab-ci.yml": True}, None),
+        # The setup action runs only where a workflow calls it, and names no branch.
+        ({".github/actions/setup/action.yml": True}, None),
+        # A file of the team's own at one of Haute's paths.
+        ({".github/workflows/ci.yml": False}, None),
+        ({}, None),
+    ],
+)
+def test_only_haute_s_github_and_azure_devops_files_need_main(
+    held: dict[str, bool], needed: str | None
+) -> None:
+    from haute._scaffold import CI_FILE_MARK, ci_default_branch
+
+    def read(rel: str) -> str | None:
+        if rel not in held:
+            return None
+        return f"{CI_FILE_MARK}\non: push\n" if held[rel] else "on: push\n"
+
+    assert ci_default_branch(read) == needed
+
+
+@pytest.mark.usefixtures("on_github")
+def test_a_first_push_refused_for_its_default_sets_no_secret(
+    client: TestClient, project: Path, log: Path
+) -> None:
+    _env_file(project, _VALUES)
+    gh = _Gh(log)
+    _git(project, "branch", "-m", "main", "master")
+
+    res = _post(client, "/api/git/push", gh)
+
+    assert res.status_code == 400, res.text
+    assert "Rename the branch, then push: git branch -m master main" in res.json()["detail"]
+    assert gh.sets == []
+    assert not log.exists()

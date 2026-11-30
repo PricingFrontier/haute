@@ -48,7 +48,7 @@ from haute._git_core import (
 )
 from haute._git_history import archive_commit
 from haute._git_operation import Operation
-from haute._git_remote import _configured, _refresh_failed, labels_to_adopt, remote_default
+from haute._git_remote import _configured, labels_to_adopt, remote_default
 from haute._git_setup import _checkout_elsewhere, get_identity
 from haute._logging import get_logger
 from haute._pipeline_merge import (
@@ -137,8 +137,8 @@ def prepare_bring_in(remote: str, project_root: Path, cwd: Path | None = None) -
     default = remote_default(remote, project_root, cwd)
     _require_merge_tree(default)
     with fetch_lock():
-        if not _fetch_refs(remote, cwd=cwd):
-            raise _refresh_failed(remote)
+        if (failure := _fetch_refs(remote, cwd=cwd)) is not None:
+            raise failure
         tips = _read_tracking(remote, [default, working, ledger_name(working)], cwd)
     if tips[default] is None:
         raise GitDomainError(f"'{remote}' has no {default} any more. Check again.")

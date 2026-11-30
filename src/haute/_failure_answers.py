@@ -626,6 +626,12 @@ def _domain_answer(exc: BaseException) -> FailureAnswer | None:
         message = str(getattr(exc, "problem", exc))
         detail = _structured("git_merge_unloadable", message, path=getattr(exc, "path", ""))
         return FailureAnswer(400, "git_merge_unloadable", message, "contract_error", detail)
+    if isinstance(exc, _loaded("haute._git_core", "GitSignInRequiredError")):
+        # The editor offers Sign in for the remote: the code is in the detail.
+        message = str(exc)
+        remote, host = getattr(exc, "remote", ""), getattr(exc, "host", None)
+        detail = _structured("sign_in_required", message, remote=remote, host=host)
+        return FailureAnswer(400, "sign_in_required", message, "contract_error", detail)
     if isinstance(exc, _loaded("haute._git_core", "GitGuardrailError")):
         return _plain(403, "git_guardrail", str(exc))
     if isinstance(exc, _loaded("haute._git_core", "GitDomainError")):

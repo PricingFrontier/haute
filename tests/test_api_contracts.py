@@ -441,6 +441,18 @@ EXPECTED_API_CONTRACT_FINGERPRINT = {
             "success_schema": {"$ref": "#/components/schemas/GitRemotesResponse"},
         },
     },
+    "/api/git/remote-access": {
+        "GET": {
+            "request_ref": None,
+            "success_schema": {"$ref": "#/components/schemas/GitRemoteAccess"},
+        },
+    },
+    "/api/git/sign-in": {
+        "POST": {
+            "request_ref": "#/components/schemas/GitSignInRequest",
+            "success_schema": {"$ref": "#/components/schemas/GitRemoteAccess"},
+        },
+    },
     "/api/git/restore": {
         "POST": {
             "request_ref": "#/components/schemas/GitRestoreRequest",

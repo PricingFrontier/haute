@@ -271,6 +271,19 @@ def _watcher_unpaused(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _no_installed_askpass(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test with no askpass of Haute's installed, as a local server has none.
+
+    Hosted storage's ``configure_git_credentials`` installs its token helper process-wide
+    (``use_askpass``); without this, a test that calls it would hand that helper to every
+    later remote command on the same worker.
+    """
+    import haute._git_core as git_core
+
+    monkeypatch.setattr(git_core, "_own_askpass", "")
+
+
+@pytest.fixture(autouse=True)
 def _offline_dependency_resolver(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
