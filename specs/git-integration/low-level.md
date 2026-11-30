@@ -245,7 +245,8 @@ configured transport is left as Git would run it, in Git's precedence, with noth
 the one reading of a remote command's non-zero exit, in `_git_core`. Stderr matching
 `_SIGN_IN_NEEDED` is a `GitSignInRequiredError` for the host the command went to
 (`remote_host(remote, cwd, push=push)`: `git remote get-url`, with `--push` for a push, whose
-address `remote.<name>.pushurl` may set apart): `could not read (Username|Password) for`,
+address `remote.<name>.pushurl` may set apart; the first, when a remote has several push
+addresses): `could not read (Username|Password) for`,
 `unable to get password from user` (Git set never to ask, `credential.interactive=false`) or
 `Authentication failed for`, Git's words under `_GIT_LOCALE_ENV`. Anything else is *said*,
 the caller's own `GitRemoteUnavailableError`. Every strict remote read and push hands its
@@ -266,13 +267,19 @@ keeps the credential a 403 answered. `_push_failed` and the access check's dry r
 runs `_asks`, the read and with a commit the dry run, under one deadline, and stops at the
 first that fails or outlasts it (`_Stopped`). The read's failure is `refresh_failed`. The
 dry run's is, in order: a `GitSignInRequiredError` for the push address's host; a caution
-when `push_forbidden` reads a 403, which stops nothing; nothing at all when Git marked the
-offered ref `[rejected]` (`_REF_JUDGED`), since the push service answered for Git to judge
-it; and otherwise `_unreached`, a `GitRemoteUnavailableError` "Could not reach '<remote>'
-for a push. Check your connection or credentials and try again.", which a timeout or a
-launch failure of the dry run answers too. `_answer` turns what was found into the
-`GitRemoteAccess`, so a push service that did not answer is `unreachable` from the check and
-from Sign in, and never `ready`.
+when `push_forbidden` reads a 403, which stops nothing; nothing at all when Git ended with
+status 1 (`_SOME_REFS_NOT_SENT`) and marked the offered ref `[rejected]` (`_REF_JUDGED`),
+since Git then ran to the end and every push address answered for it to judge the ref; and
+otherwise `_unreached`, a `GitRemoteUnavailableError` "Could not reach '<remote>' for a
+push. Check your connection or credentials and try again." The status matters with several
+push addresses: one that does not answer ends Git with 128 after an earlier one's
+`[rejected]`, which is then no pass. A launch failure of the dry run answers `_unreached`
+too. `_answer` turns what was found into the `GitRemoteAccess`, so a push service that did
+not answer is `unreachable` from the check and from Sign in, and never `ready`. A command
+that outlasts the deadline stops the check with no failure, and each caller answers it:
+`remote_access` as `unreachable`, with the refresh words for the read and the for-a-push
+words for the dry run, and `sign_in` as `sign_in` with the took-longer message for either,
+so the analyst can press Sign in again.
 
 **What a remote command said (`_remote_said(stderr)`).** Git repeats the remote's URL in what
 it says of a failure, userinfo included, and a token often stands as the username ("could not
@@ -1747,7 +1754,9 @@ process failures, and precise ref-movement races deterministic.
   credential, and is refused by Push with the permission words and an incident. A push
   address nobody answers, behind a read that does, is `unreachable` with the for-a-push
   words from the check and from Sign in, which asks the helper for nothing; a branch of the
-  offered name already on the remote, which Git marks `[rejected]`, is still `ready`. Every runner
+  offered name already on the remote, which Git marks `[rejected]` and ends on status 1, is
+  still `ready`; and with two push addresses, that rejection at the first and a refused
+  connection at the second (status 128) is `unreachable` from both. Every runner
   refuses each of `_REMOTE_SUBCOMMANDS` outside a `_RemoteEnv` and a timeout, an environment
   that only sets the same variables included, and `haute impact`'s read of the release tags
   runs the askpass its environment holds while the editor's check runs none.

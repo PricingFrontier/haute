@@ -51,8 +51,11 @@ _signing_in = threading.Lock()
 # The branch the dry run of a push offers the remote. Nothing is sent, so none is ever made.
 _OFFERED_REF = "refs/heads/haute-sign-in-check"
 # Git's mark, under ``_GIT_LOCALE_ENV``, on a ref it would not send after comparing it with
-# what the push service advertised: the service answered, which is all the dry run asks.
+# what the push service advertised, and the status it ends with when that is all that went
+# wrong: it ran to the end and every push address answered. A push address that does not
+# answer ends git at once with another status (128), whatever an earlier address said.
 _REF_JUDGED = "[rejected]"
+_SOME_REFS_NOT_SENT = 1
 
 
 @dataclass(frozen=True)
@@ -115,8 +118,9 @@ def _check(remote: str, cwd: Path | None, *, interactive: bool, seconds: float) 
     The dry run's is a sign-in the push address needs, a host that refused permission to
     push, which is a caution and no failure, or a push service that did not answer
     (:func:`_unreached`): a connection, a certificate or an ssh key refused there is no
-    sign-in made. Only git's own refusal of the offered ref (``_REF_JUDGED``) passes, since
-    the service answered for git to judge it."""
+    sign-in made. Only git's own refusal of the offered ref passes, and only as the whole of
+    what went wrong (``_SOME_REFS_NOT_SENT`` with ``_REF_JUDGED``), since every push address
+    then answered for git to judge it."""
     deadline = time.monotonic() + seconds
     caution: str | None = None
     for ask in _asks(remote, cwd):
@@ -150,7 +154,8 @@ def _check(remote: str, cwd: Path | None, *, interactive: bool, seconds: float) 
         if isinstance(failure, GitSignInRequiredError):
             return _Found(_Stopped(ask, failure))
         caution = push_forbidden(remote, result.stderr, cwd)
-        if caution is None and _REF_JUDGED not in result.stderr:
+        judged = result.returncode == _SOME_REFS_NOT_SENT and _REF_JUDGED in result.stderr
+        if caution is None and not judged:
             return _Found(_Stopped(ask, failure))
     return _Found(caution=caution)
 

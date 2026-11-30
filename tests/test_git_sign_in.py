@@ -573,10 +573,39 @@ class TestTheCheckAsksThePushService:
             text=True,
             check=False,
         )
-        assert offered.returncode != 0
+        # Git ran to the end: its status for refs it did not send, and no fatal error.
+        assert offered.returncode == 1, offered.stderr
         assert "[rejected]" in offered.stderr
 
         assert remote_access("origin", cwd=repo).state == "ready"
+
+    def test_a_rejection_at_one_push_address_hides_no_other_that_does_not_answer(
+        self, repo: Path, helper: _Helper, server: _Server, served: str
+    ) -> None:
+        """Two push addresses: the first refuses the offered ref, the second refuses the
+        connection. Git says both and ends with a fatal error's status."""
+        helper.holds()
+        _git(server.root / "project.git", "branch", "haute-sign-in-check", "main")
+        _git(repo, "remote", "set-url", "--push", "origin", served)
+        absent = "http://127.0.0.1:9/absent.git"
+        _git(repo, "remote", "set-url", "--add", "--push", "origin", absent)
+        offered = subprocess.run(
+            ["git", "push", "--dry-run", "origin", "HEAD:refs/heads/haute-sign-in-check"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert offered.returncode == 128, offered.stderr
+        assert "[rejected]" in offered.stderr
+        assert "fatal: unable to access" in offered.stderr
+
+        checked = remote_access("origin", cwd=repo)
+
+        assert checked.state == "unreachable"
+        assert checked.message is not None
+        assert checked.message.startswith("Could not reach 'origin' for a push.")
+        assert sign_in("origin", cwd=repo) == checked
 
     def test_the_check_sends_nothing_and_runs_no_hook(
         self, repo: Path, helper: _Helper, server: _Server, tmp_path: Path

@@ -221,7 +221,8 @@ a remote reachable, and the Push after it would ask for a sign-in.
 
 The check answers that the remote is reachable, that the analyst must sign in to a host, or
 that it could not be reached. The host is the one the failing command went to: the push
-address's for the dry run. Reachable means the remote answered and nothing asked for a
+address's for the dry run (the first, when a remote has several push addresses, whichever
+of them asked). Reachable means the remote answered and nothing asked for a
 sign-in. It does not mean the remote will take a Push, since some hosts refuse one only as
 it is sent. The check runs no fetch, writes nothing and takes no lock.
 
@@ -239,8 +240,11 @@ the remote could not be reached, in words that say it was for a push ("Could not
 '<remote>' for a push. Check your connection or credentials and try again."), and Sign in
 answers the same and never that it signed in. One failure passes: Git's own refusal to send
 the offered branch after comparing it with what the service advertised, which only a branch
-of that name already on the remote causes. The service answered, and that is all the dry run
-asks.
+of that name already on the remote causes. It passes only as the whole of what went wrong,
+which Git's ending status says: Git then ran to the end and every push address answered,
+which is all the dry run asks. With several push addresses, one that does not answer ends
+Git at once with a fatal error, whatever an earlier address said, and the remote could not
+be reached.
 
 Sign in runs the same check with the credential helper's interaction allowed. Git Credential
 Manager opens its sign-in window, and the helper keeps the credential the remote takes, so
