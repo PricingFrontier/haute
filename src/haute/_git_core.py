@@ -502,16 +502,43 @@ def _save_commit() -> Iterator[None]:
         _REF_MOVE_PERMIT.reset(token)
 
 
-def _git_argv(args: Sequence[str]) -> list[str]:
-    """The argument list for git *args*, refused when it would move a ref outside a
-    recorded operation's step or a save's one commit, or when it is a fetch run outside the
-    fetch lock (``fetch_lock``), where a snapshot could read half of it. Every runner builds
-    with it."""
-    if _subcommand(tuple(args)) == "fetch" and not getattr(_fetching, "held", False):
+# The subcommands that talk to a remote. Each runs under the remote environment and a
+# deadline (``_git_argv``), and Git names the remote's URL in what it says of a failure
+# (``_remote_said``).
+_REMOTE_SUBCOMMANDS = frozenset({"clone", "fetch", "ls-remote", "pull", "push"})
+
+
+class _RemoteEnv(dict[str, str]):
+    """The environment of a remote command. Only :func:`_remote_env` builds one, so no
+    environment the process inherited passes for it, whatever it happens to set (hosted
+    mode sets ``GIT_TERMINAL_PROMPT`` for the whole process)."""
+
+
+def _git_argv(
+    args: Sequence[str], *, env: dict[str, str] | None = None, timeout: float | None = None
+) -> list[str]:
+    """The argument list for git *args*. Every runner builds with it, and it refuses:
+
+    - a command that would move a ref outside a recorded operation's step or a save's one
+      commit;
+    - a fetch run outside the fetch lock (``fetch_lock``), where a snapshot could read half
+      of it;
+    - a command that talks to a remote (``_REMOTE_SUBCOMMANDS``) without the remote
+      environment (*env*, from :func:`_remote_env`) and a deadline (*timeout*). Only
+      :func:`_run_git_process` takes both, so no other runner starts one, and a remote
+      command can neither ask the analyst anything nor wait without end."""
+    subcommand = _subcommand(tuple(args))
+    if subcommand in _REMOTE_SUBCOMMANDS and not (
+        isinstance(env, _RemoteEnv) and timeout is not None
+    ):
+        raise GitError(
+            f"git {subcommand} talks to a remote: it runs under the remote environment "
+            "and a deadline"
+        )
+    if subcommand == "fetch" and not getattr(_fetching, "held", False):
         raise GitError("git fetch runs under the fetch lock")
     if _moves_local_refs(args):
         permit = _REF_MOVE_PERMIT.get()
-        subcommand = _subcommand(tuple(args))
         allowed = permit is not None and (
             not permit.save or (subcommand == "commit" and permit.commits == 0)
         )
@@ -559,7 +586,10 @@ def _run_git_process(
     comes back with its credentials taken out (:func:`_remote_said`)."""
     try:
         completed = _run_process_group(
-            _git_argv(args), cwd=cwd or current_project().root, env=env, timeout=timeout
+            _git_argv(args, env=env, timeout=timeout),
+            cwd=cwd or current_project().root,
+            env=env,
+            timeout=timeout,
         )
     except subprocess.TimeoutExpired as exc:
         raise _GitProcessTimeoutError() from exc
@@ -575,10 +605,6 @@ def _run_git_process(
         _decoded(completed.stdout, errors),
         _remote_said(stderr) if remote else stderr,
     )
-
-
-# The subcommands that talk to a remote: Git names its URL in what it says of a failure.
-_REMOTE_SUBCOMMANDS = frozenset({"clone", "fetch", "ls-remote", "pull", "push"})
 
 
 def _remote_said(stderr: str) -> str:
@@ -980,8 +1006,11 @@ def use_askpass(path: Path) -> None:
     _own_askpass = str(path)
 
 
-def _remote_env(cwd: Path | None = None, *, interactive: bool = False) -> dict[str, str]:
-    """Environment for remote Git commands that must never prompt interactively.
+def _remote_env(
+    cwd: Path | None = None, *, interactive: bool = False, inherit_askpass: bool = False
+) -> _RemoteEnv:
+    """The environment every remote Git command runs under (``_git_argv`` refuses one
+    without it): Git itself asks nobody anything.
 
     No terminal prompt, no OpenSSH askpass, and no askpass program of Git's but the one
     Haute installed (:func:`use_askpass`): Git reads an empty ``GIT_ASKPASS`` as set, so it
@@ -990,21 +1019,27 @@ def _remote_env(cwd: Path | None = None, *, interactive: bool = False) -> dict[s
     *interactive*, which only Sign in is, Git Credential Manager may not open its sign-in
     window: it answers with a credential it holds, renewing it silently, or fails at once.
 
+    That is the whole of the promise. A credential helper is a program of the analyst's own,
+    and one other than Git Credential Manager that asks by itself (libsecret unlocking a
+    keyring, say) reads none of these settings: only the caller's deadline holds it.
+
+    *inherit_askpass* leaves the askpass the process was started with in place. A command a
+    CI job runs (``haute impact``) has no editor behind it, and the askpass its runner set
+    is how the job's credential reaches Git.
+
     A transport the analyst configured reaches Git unchanged, in Git's own order of
     precedence: OpenSSH takes the first value of an option, and a wrapper or Plink may
     not take OpenSSH options at all, so nothing is appended to it. It must not prompt,
     which no terminal, no stdin and the caller's deadline enforce whatever it is.
     Haute's batch-mode OpenSSH command applies only when none is configured."""
-    overrides = {
-        "GIT_TERMINAL_PROMPT": "0",
-        "SSH_ASKPASS_REQUIRE": "never",
-        "GIT_ASKPASS": _own_askpass,
-    }
+    overrides = {"GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never"}
+    if not inherit_askpass:
+        overrides["GIT_ASKPASS"] = _own_askpass
     if not interactive:
         overrides["GCM_INTERACTIVE"] = "never"
     if not _ssh_command_configured(cwd):
         overrides["GIT_SSH_COMMAND"] = _DEFAULT_SSH_COMMAND
-    return _git_env(overrides)
+    return _RemoteEnv(_git_env(overrides))
 
 
 # Git's own words, under ``_GIT_LOCALE_ENV``, when the remote needs the analyst to sign in:
@@ -1018,12 +1053,14 @@ _SIGN_IN_NEEDED = re.compile(
 )
 
 
-def remote_host(remote: str, cwd: Path | None = None) -> str | None:
+def remote_host(remote: str, cwd: Path | None = None, *, push: bool = False) -> str | None:
     """The host *remote*'s URL names, without its userinfo or port: ``None`` for a URL that
-    names none (a local path) or a remote with no URL."""
+    names none (a local path) or a remote with no URL. *push* reads the URL a push goes to,
+    which ``remote.<name>.pushurl`` may set apart from the one a fetch reads."""
     from urllib.parse import urlsplit
 
-    ok, url = _run_git_ok("remote", "get-url", remote, cwd=cwd)
+    which = ("--push",) if push else ()
+    ok, url = _run_git_ok("remote", "get-url", *which, remote, cwd=cwd)
     url = url.strip()
     if not ok or not url:
         return None
@@ -1037,13 +1074,38 @@ def remote_host(remote: str, cwd: Path | None = None) -> str | None:
 
 
 def remote_failure(
-    remote: str, stderr: str, said: GitRemoteUnavailableError, cwd: Path | None = None
+    remote: str,
+    stderr: str,
+    said: GitRemoteUnavailableError,
+    cwd: Path | None = None,
+    *,
+    push: bool = False,
 ) -> GitRemoteUnavailableError:
     """What a remote command's non-zero exit says: :class:`GitSignInRequiredError` when Git
-    could not sign in to *remote*, else *said*, the caller's own words."""
+    could not sign in to *remote*, else *said*, the caller's own words. The host is the one
+    the command went to: the push URL's for a *push*."""
     if _SIGN_IN_NEEDED.search(stderr):
-        return GitSignInRequiredError(remote, remote_host(remote, cwd))
+        return GitSignInRequiredError(remote, remote_host(remote, cwd, push=push))
     return said
+
+
+# Git's own words, under ``_GIT_LOCALE_ENV``, when the host answered a request 403: it
+# refused whoever asked. No sign-in changes that, and Git keeps the credential it sent, so
+# it is never read as one.
+_FORBIDDEN = re.compile(r"The requested URL returned error: 403\b")
+
+
+def push_forbidden(remote: str, stderr: str, cwd: Path | None = None) -> str | None:
+    """What a push's non-zero exit says when *remote*'s host refused permission to push
+    (HTTP 403), as a clause for the caller's sentence; ``None`` for any other failure. It
+    names the answer and not its cause: the account may lack write access, or an
+    organisation's single sign-on or a proxy may stand in the way."""
+    if not _FORBIDDEN.search(stderr):
+        return None
+    host = remote_host(remote, cwd, push=True)
+    if host is None:
+        return f"'{remote}' refused permission to push to it (HTTP 403)"
+    return f"{host} refused permission to push to '{remote}' (HTTP 403)"
 
 
 def refresh_failed(

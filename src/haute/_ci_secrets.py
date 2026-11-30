@@ -414,25 +414,25 @@ def push_with_ci_secrets(remote: str, project_dir: Path) -> GitPushResponse:
     the response's ``ci_secrets``; none of it stops the push. A remote they do not apply
     to gets no ``ci_secrets``.
 
-    Whatever the remote, a project holding Haute's CI may bootstrap an empty one only with
-    the branch that CI publishes from (``CI_PUBLISH_BRANCH``), since a remote's first push
-    decides its default; a first publication the Push will refuse sets no secret.
+    Whatever the remote, a project that holds Haute's GitHub or Azure DevOps CI, in the
+    default's or the working branch's commit or in its folder, may bootstrap an empty one
+    only with the branch that CI publishes from (``ci_default_branch``), since a remote's
+    first push decides its default; a first publication the Push will refuse sets no secret.
     """
-    from haute._scaffold import CI_PUBLISH_BRANCH, holds_haute_ci
+    from haute._scaffold import ci_default_branch
 
     report: GitCiSecrets | None = None
     try:
         secrets = remote_secrets(remote, project_dir)
     except _SettingsUnreadableError as exc:
         secrets, report = None, _report(exc.repository, "unknown", problem=str(exc))
-    required = CI_PUBLISH_BRANCH if holds_haute_ci(project_dir) else None
-    if secrets is not None:
-        first = _git.bootstrap_default(remote, project_dir, cwd=project_dir)
-        # Only a first publication that will go ahead: one the Push refuses sets nothing.
-        if first is not None and required in (None, first):
-            report = _fill_before_first_publication(secrets)
+    # Only a first publication that will go ahead: one the Push refuses sets nothing.
+    if secrets is not None and _git.bootstrap_default(
+        remote, project_dir, cwd=project_dir, default_needed=ci_default_branch
+    ):
+        report = _fill_before_first_publication(secrets)
     response = _git.push_working_pair(
-        remote, project_dir, cwd=project_dir, required_default=required
+        remote, project_dir, cwd=project_dir, default_needed=ci_default_branch
     )
     if secrets is not None and report is None:
         report = _listed(secrets)

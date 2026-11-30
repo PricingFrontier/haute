@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from haute._workbench_config import StoreEnvironment
 
-from haute._io import read_user_text
 from haute._project_python import DEFAULT_PYTHON, container_base_image
 from haute._workbench_folder import folder_files
 from haute._workbench_form import blank_form
@@ -206,10 +205,13 @@ BUILD_AND_PUSH_ONLY_TARGETS = ("azure-container-apps", "aws-ecs", "gcp-run")
 _CONTAINER_BASED_TARGETS = ("container", *BUILD_AND_PUSH_ONLY_TARGETS)
 
 
-#: The branch every CI file Haute writes publishes from, the one name its triggers and
-#: conditions are written with. A new repository's first commit is made on it
-#: (``haute._git_setup``), and the editor's Push refuses to bootstrap an empty remote with
-#: another default while the project holds Haute's CI (``holds_haute_ci``).
+#: The branch the GitHub and Azure DevOps files Haute writes publish from, the one name
+#: their triggers and conditions are written with: neither provider lets a trigger follow
+#: the repository's default. GitLab's file names no branch (``$CI_DEFAULT_BRANCH``). A new
+#: repository's first commit is made on it (``haute._git_setup``), and the editor's Push
+#: refuses to bootstrap an empty remote with another default when the default's or the
+#: working branch's commit, or the project's folder, holds one of those files
+#: (``ci_default_branch``).
 CI_PUBLISH_BRANCH = "main"
 # An Azure DevOps condition that holds on a run of the publish branch alone.
 _AZURE_ON_PUBLISH_BRANCH = f"eq(variables['Build.SourceBranch'], 'refs/heads/{CI_PUBLISH_BRANCH}')"
@@ -1987,14 +1989,30 @@ GENERATED_CI_FILES: tuple[str, ...] = (
 )
 
 
-def holds_haute_ci(project_dir: Path) -> bool:
-    """Whether *project_dir* holds a CI file Haute wrote, at one of :data:`GENERATED_CI_FILES`:
-    a project whose releases run from :data:`CI_PUBLISH_BRANCH`."""
-    for rel in GENERATED_CI_FILES:
-        path = project_dir / rel
-        if path.is_file() and is_haute_ci_file(read_user_text(path)):
-            return True
-    return False
+# The generated files whose triggers and conditions name CI_PUBLISH_BRANCH: GitHub's
+# workflows and Azure DevOps's pipeline. GitLab's follows the project's default branch,
+# whatever it is called, and the setup action runs only where a workflow calls it.
+_PUBLISH_BRANCH_CI_FILES = tuple(
+    rel
+    for rel in GENERATED_CI_FILES
+    if rel.startswith(".github/workflows/") or rel == "azure-pipelines.yml"
+)
+
+
+def ci_default_branch(read: Callable[[str], str | None]) -> str | None:
+    """The default branch the CI files *read* finds need their repository to have:
+    :data:`CI_PUBLISH_BRANCH` when one Haute wrote names it, ``None`` when none does (no CI
+    of Haute's, the team's own files at those paths, or GitLab's, which runs from any
+    default).
+
+    *read* answers a path relative to the project root with the file's text, or ``None``
+    where there is none: the files of a commit about to be published or of the project's
+    folder, for the editor's Push (``haute._git_remote.DefaultNeeded``)."""
+    for rel in _PUBLISH_BRANCH_CI_FILES:
+        text = read(rel)
+        if text is not None and is_haute_ci_file(text):
+            return CI_PUBLISH_BRANCH
+    return None
 
 
 def ci_files(

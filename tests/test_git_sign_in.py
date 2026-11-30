@@ -1,7 +1,8 @@
 """Signing in to a remote (specs/git-integration, "Signing in to a remote").
 
 Against a local HTTP server that asks for Basic credentials and serves a bare repository
-through ``git http-backend`` once they are given. The credential helper and the askpass
+through ``git http-backend`` once they are given. It can also let anyone read and ask only
+for a push, or answer a push 403, as hosts do. The credential helper and the askpass
 programs are stand-ins that record each run: the helper answers as Git Credential Manager
 does, with a credential it holds, with one the analyst signs in for when it may ask
 (``GCM_INTERACTIVE`` other than ``never``), or by failing at once.
@@ -27,6 +28,7 @@ import haute._git_core as git_core
 import haute._git_sign_in as git_sign_in
 from haute._git_core import (
     GitDomainError,
+    GitError,
     GitRemoteUnavailableError,
     GitSignInRequiredError,
     remote_failure,
@@ -34,7 +36,7 @@ from haute._git_core import (
 from haute._git_sign_in import remote_access, sign_in
 from haute.hosted import DATABRICKS_APP_ENV_VARS
 from tests._git_helpers import git_run as _git
-from tests._git_helpers import init_repo
+from tests._git_helpers import init_repo, install_hook
 from tests._project import use_project
 
 if TYPE_CHECKING:
@@ -46,20 +48,30 @@ _AUTHORISED = "Basic " + base64.b64encode(f"{_USER}:{_TOKEN}".encode()).decode()
 
 
 class _GitOverHttp(BaseHTTPRequestHandler):
-    """Smart HTTP for the bare repositories under ``server.root``, behind Basic credentials."""
+    """Smart HTTP for the bare repositories under ``server.root``, behind Basic credentials:
+    for everything, or with ``server.anyone_reads`` for a push alone, which
+    ``server.refuses_pushes`` answers 403 whoever asks."""
 
     server: _Server
 
     def log_message(self, format: str, *args: object) -> None:
         return
 
-    def _serve(self) -> None:
-        if self.headers.get("Authorization") != _AUTHORISED:
-            self.send_response(401)
+    def _refuse(self, status: int) -> None:
+        self.send_response(status)
+        if status == 401:
             self.send_header("WWW-Authenticate", 'Basic realm="haute-test"')
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-            return
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def _serve(self) -> None:
+        self.server.seen.append(f"{self.command} {self.path}")
+        pushing = "git-receive-pack" in self.path
+        signed_in = self.headers.get("Authorization") == _AUTHORISED
+        if not signed_in and (pushing or not self.server.anyone_reads):
+            return self._refuse(401)
+        if pushing and self.server.refuses_pushes:
+            return self._refuse(403)
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         path, _, query = self.path.partition("?")
@@ -112,10 +124,13 @@ class _Server(ThreadingHTTPServer):
     def __init__(self, root: Path) -> None:
         super().__init__(("127.0.0.1", 0), _GitOverHttp)
         self.root = root
+        self.anyone_reads = False
+        self.refuses_pushes = False
+        self.seen: list[str] = []
 
 
 _HELPER = """\
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 
 # git appends the action after the helper's own arguments.
@@ -125,6 +140,8 @@ interactive = os.environ.get("GCM_INTERACTIVE")
 with (state / "helper.log").open("a", encoding="utf-8") as log:
     log.write(json.dumps({"action": action, "GCM_INTERACTIVE": interactive}) + "\\n")
 held = state / "held"
+if action == "get" and (state / "stalls").exists():
+    time.sleep(120)
 if action == "get":
     if held.exists() or (interactive != "never" and (state / "signs-in").exists()):
         print("username=%s\\npassword=%s" % (user, token))
@@ -158,6 +175,10 @@ class _Helper:
     def signs_in(self) -> None:
         (self.state / "signs-in").write_text("yes", encoding="utf-8")
 
+    def stalls(self) -> None:
+        """Wait on a sign-in nobody finishes, as a window left open does."""
+        (self.state / "stalls").write_text("yes", encoding="utf-8")
+
     def forget(self) -> None:
         """Hold nothing and forget every run, as before the analyst ever signed in."""
         for name in ("held", "helper.log"):
@@ -189,22 +210,30 @@ def _askpass(folder: Path, name: str) -> tuple[Path, Path]:
 
 
 @pytest.fixture
-def served(tmp_path: Path) -> Iterator[str]:
-    """The URL of a repository served over HTTP behind Basic credentials."""
+def server(tmp_path: Path) -> Iterator[_Server]:
+    """The HTTP server, with a repository that holds a commit (``project.git``) and one
+    that holds nothing (``empty.git``)."""
     root = tmp_path / "served"
     root.mkdir()
     source = tmp_path / "source"
     source.mkdir()
     init_repo(source)
     _git(tmp_path, "clone", "--bare", "-q", str(source), str(root / "project.git"))
+    _git(tmp_path, "init", "--bare", "-q", str(root / "empty.git"))
     server = _Server(root)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield f"http://127.0.0.1:{server.server_address[1]}/project.git"
+        yield server
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.fixture
+def served(server: _Server) -> str:
+    """The URL of a repository served over HTTP behind Basic credentials."""
+    return f"http://127.0.0.1:{server.server_address[1]}/project.git"
 
 
 @pytest.fixture
@@ -318,7 +347,8 @@ class TestPromptFreeRemoteCommands:
         assert remote_access("origin", cwd=repo).state == "ready"
         with git_core.fetch_lock():
             assert git_core._fetch_refs("origin", cwd=repo) is None
-        assert helper.runs() == ["never", "never"]
+        # The check's read and its dry run of a push, then the fetch.
+        assert helper.runs() == ["never", "never", "never"]
 
     def test_haute_s_own_askpass_still_answers_as_hosted_storage_s_token(
         self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -364,6 +394,190 @@ class TestPromptFreeRemoteCommands:
             prepare_remote_pair("origin", repo, cwd=repo)
 
 
+class TestEveryRemoteCommandIsPromptFreeAndBounded:
+    """``_git_argv``, which builds every git command, refuses one that talks to a remote
+    without the remote environment and a deadline."""
+
+    @pytest.mark.parametrize("subcommand", sorted(git_core._REMOTE_SUBCOMMANDS))
+    def test_no_runner_starts_one_outside_the_remote_environment(
+        self, repo: Path, subcommand: str
+    ) -> None:
+        refusal = f"git {subcommand} talks to a remote"
+        unbounded = (
+            git_core._run_git,
+            git_core._run_git_ok,
+            git_core._run_git_rc,
+            git_core._run_git_capture,
+            git_core._rewrite_tree,
+        )
+        for run in unbounded:
+            with pytest.raises(GitError, match=refusal):
+                run(subcommand, "origin", cwd=repo)
+        # An environment that only looks the part, as hosted mode's own does.
+        alike = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": ""}
+        alike["GCM_INTERACTIVE"] = "never"
+        with pytest.raises(GitError, match=refusal):
+            git_core._run_git_process(subcommand, "origin", cwd=repo, env=alike, timeout=5)
+        with pytest.raises(GitError, match=refusal):
+            git_core._run_git_process(subcommand, "origin", cwd=repo, env=git_core._remote_env())
+
+    def test_the_remote_environment_and_a_deadline_let_one_run(
+        self, repo: Path, helper: _Helper
+    ) -> None:
+        helper.holds()
+
+        listed = git_core._run_git_process(
+            "ls-remote", "origin", cwd=repo, env=git_core._remote_env(repo), timeout=30
+        )
+
+        assert listed.returncode == 0, listed.stderr
+        assert "refs/heads/main" in listed.stdout
+
+    def test_a_ci_command_keeps_the_askpass_its_runner_set(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``haute impact`` reads origin's release tags in a CI job, where the runner's
+        askpass is how the job's credential reaches Git. The editor's commands run none."""
+        from haute.cli._impact import _production_released
+
+        runner_s, asked = _askpass(tmp_path, "runner-askpass")
+        monkeypatch.setenv("GIT_ASKPASS", str(runner_s))
+
+        assert _production_released(repo) is False
+
+        assert asked.exists()
+        asked.unlink()
+        assert remote_access("origin", cwd=repo).state == "sign_in"
+        assert not asked.exists()
+
+
+class TestTheCheckAsksThePushService:
+    """A host may guard its push service apart from its reads, and at another address."""
+
+    def test_a_repository_anyone_may_read_needs_a_sign_in_to_push(
+        self, repo: Path, helper: _Helper, server: _Server
+    ) -> None:
+        server.anyone_reads = True
+
+        access = remote_access("origin", cwd=repo)
+
+        assert access.state == "sign_in"
+        assert access.host == "127.0.0.1"
+        # The read asked for no credential: the dry run of a push did.
+        assert helper.runs() == ["never"]
+
+    def test_sign_in_signs_in_for_the_push_and_the_push_then_lands(
+        self, repo: Path, helper: _Helper, server: _Server, served: str, client: TestClient
+    ) -> None:
+        from haute._git_setup import set_working_branch
+
+        server.anyone_reads = True
+        _git(repo, "remote", "set-url", "origin", served.replace("project.git", "empty.git"))
+        set_working_branch("pricing/dev", repo, create=True, cwd=repo)
+        refused = client.post("/api/git/push", json={"remote": "origin"})
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["detail"]["error_code"] == "sign_in_required"
+        helper.signs_in()
+
+        signed = client.post("/api/git/sign-in", json={"remote": "origin"})
+
+        assert signed.json()["state"] == "ready"
+        assert helper.held
+        pushed = client.post("/api/git/push", json={"remote": "origin"})
+        assert pushed.status_code == 200, pushed.text
+        assert "refs/heads/pricing/dev" in _git(server.root / "empty.git", "for-each-ref")
+
+    def test_a_sign_in_the_push_needs_names_the_command_that_asks_for_it(
+        self, repo: Path, helper: _Helper, server: _Server
+    ) -> None:
+        server.anyone_reads = True
+
+        access = sign_in("origin", cwd=repo)
+
+        assert access.state == "sign_in"
+        assert access.message == (
+            "Signing in to 127.0.0.1 did not finish. If no sign-in window opened, sign in "
+            "once from a terminal in the project folder: git push --dry-run origin HEAD"
+        )
+
+    def test_a_push_address_of_its_own_is_the_one_signed_in_to(
+        self, repo: Path, helper: _Helper, server: _Server, served: str
+    ) -> None:
+        """``remote.<name>.pushurl``: the read goes to a folder, a push to the server."""
+        _git(repo, "remote", "set-url", "origin", str(server.root / "project.git"))
+        _git(repo, "remote", "set-url", "--push", "origin", served)
+
+        access = remote_access("origin", cwd=repo)
+
+        assert access.state == "sign_in"
+        assert access.host == "127.0.0.1"
+        assert access.message == "Sign in to 127.0.0.1 to reach 'origin', then try again."
+        helper.signs_in()
+        assert sign_in("origin", cwd=repo).state == "ready"
+        assert helper.held
+        assert remote_access("origin", cwd=repo).state == "ready"
+
+    def test_the_check_sends_nothing_and_runs_no_hook(
+        self, repo: Path, helper: _Helper, server: _Server, tmp_path: Path
+    ) -> None:
+        helper.holds()
+        ran = tmp_path / "pre-push-ran"
+        install_hook(repo, "pre-push", f"#!/bin/sh\ntouch '{ran.as_posix()}'\n")
+        # Control: git's own dry run of a push runs the project's hook.
+        _git(repo, "push", "--dry-run", "origin", "HEAD:refs/heads/control")
+        assert ran.exists()
+        ran.unlink()
+        server.seen.clear()
+
+        assert remote_access("origin", cwd=repo).state == "ready"
+
+        assert not ran.exists()
+        assert any("service=git-receive-pack" in request for request in server.seen)
+        sent = [seen for seen in server.seen if seen.startswith("POST") and "receive" in seen]
+        assert sent == []
+        assert _git(server.root / "project.git", "for-each-ref", "refs/heads/haute-*") == ""
+
+    def test_a_clone_with_no_commit_is_checked_by_its_read_alone(
+        self, repo: Path, server: _Server, served: str, tmp_path: Path
+    ) -> None:
+        server.anyone_reads = True
+        unborn = tmp_path / "unborn"
+        unborn.mkdir()
+        _git(unborn, "init", "-q")
+        _git(unborn, "remote", "add", "origin", served)
+
+        assert remote_access("origin", cwd=unborn).state == "ready"
+
+        assert not any("receive-pack" in request for request in server.seen)
+
+    def test_a_host_that_refuses_permission_to_push_is_said_and_is_no_sign_in(
+        self, repo: Path, helper: _Helper, server: _Server, served: str, client: TestClient
+    ) -> None:
+        from haute._git_setup import set_working_branch
+
+        helper.holds()
+        server.refuses_pushes = True
+        _git(repo, "remote", "set-url", "origin", served.replace("project.git", "empty.git"))
+        refusal = "127.0.0.1 refused permission to push to 'origin' (HTTP 403)"
+
+        checked = remote_access("origin", cwd=repo)
+
+        assert checked.state == "ready"
+        assert checked.message == f"{refusal}, so a Push will be refused."
+        assert sign_in("origin", cwd=repo) == checked
+        # Git keeps the credential a 403 answered, so signing in again would change nothing.
+        assert helper.held
+        set_working_branch("pricing/dev", repo, create=True, cwd=repo)
+        pushed = client.post("/api/git/push", json={"remote": "origin"})
+        assert pushed.status_code == 400, pushed.text
+        detail = pushed.json()["detail"]
+        assert detail.startswith(
+            f"{refusal}, so nothing was published and your work is unchanged. Git's own "
+            "message is recorded under incident "
+        )
+        assert _git(server.root / "empty.git", "for-each-ref") == ""
+
+
 def test_an_ssh_key_refused_is_not_a_sign_in(tmp_path: Path) -> None:
     said = GitRemoteUnavailableError("Could not refresh 'origin'.")
     stderr = (
@@ -383,10 +597,11 @@ class TestSignIn:
 
         assert access.state == "ready"
         assert access.host == "127.0.0.1"
-        assert helper.runs() == [None]
+        assert access.message is None
+        assert helper.runs() == [None, None]
         assert helper.held
         assert remote_access("origin", cwd=repo).state == "ready"
-        assert helper.runs() == [None, "never"]
+        assert helper.runs() == [None, None, "never", "never"]
 
     def test_a_sign_in_that_does_not_finish_says_how_else_to_sign_in(
         self, repo: Path, helper: _Helper
@@ -399,6 +614,26 @@ class TestSignIn:
             "once from a terminal in the project folder: git ls-remote origin"
         )
         assert not helper.held
+
+    def test_a_sign_in_nobody_finishes_stops_at_its_deadline(
+        self, repo: Path, helper: _Helper, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        helper.stalls()
+        monkeypatch.setattr(git_sign_in, "_SIGN_IN_TIMEOUT_SECONDS", 3.0)
+
+        started = time.monotonic()
+        access = sign_in("origin", cwd=repo)
+
+        # The helper would have waited two minutes: its whole process tree was ended.
+        assert time.monotonic() - started < 60
+        assert access.state == "sign_in"
+        assert access.message is not None
+        assert access.message.startswith("Signing in to 127.0.0.1 took longer than ")
+        assert access.message.endswith("so Haute stopped waiting. Press Sign in to try again.")
+        assert not helper.held
+        # The next sign-in is free to run.
+        assert git_sign_in._signing_in.acquire(blocking=False)
+        git_sign_in._signing_in.release()
 
     def test_a_second_sign_in_is_refused_while_one_runs(self, repo: Path, helper: _Helper) -> None:
         with git_sign_in._signing_in, pytest.raises(GitDomainError, match="already signing in"):

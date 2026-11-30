@@ -281,10 +281,11 @@ def set_working_branch(
         # real ref.  The root commit is a permanent, legitimate state — a retry
         # after a partial failure simply takes the normal (born) code path.
         #
-        # The root commit lands on the branch every CI file Haute writes publishes
-        # from, whatever the unborn HEAD is called: "master" from Git for Windows'
-        # init.defaultBranch or a clone of an empty repository, or "initial-branch"
-        # left by a prior failed attempt. Never on the branch about to be created.
+        # The root commit lands on the branch Haute's GitHub and Azure DevOps CI
+        # publish from, whatever the unborn HEAD is called: "master" from Git for
+        # Windows' init.defaultBranch or a clone of an empty repository, or
+        # "initial-branch" left by a prior failed attempt. Never on the branch about
+        # to be created.
         if start is None and _rev_parse("HEAD", cwd=cwd) is None:
             from haute._scaffold import CI_PUBLISH_BRANCH
 

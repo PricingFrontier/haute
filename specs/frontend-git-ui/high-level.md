@@ -344,8 +344,10 @@ for that remote, beside its error toast. Bring in's dialog shows its own refusal
 **Sign in** asks the server to sign in to the remote, and the line says `Finish signing in in
 the window that opened` while it waits. A sign-in window can open behind the browser, which
 is why the line names it. Once the remote answers, the line goes and a success toast says
-`Signed in to <host>`. A sign-in that did not finish keeps the line and toasts the server's
-message, which names the terminal command for a helper with no window. While a sign-in runs,
+`Signed in to <host>`. When the server adds that the host refused permission to push, the
+line still goes, since signing in again would change nothing, and a warning toast says the
+server's words in place of the success. A sign-in that did not finish keeps the line and
+toasts the server's message, which names the terminal command for a helper with no window. While a sign-in runs,
 Sign in cannot start again; Push, Catch up and Bring in can, and answer for themselves.
 
 **Invariants.**

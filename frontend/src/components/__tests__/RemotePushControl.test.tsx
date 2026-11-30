@@ -127,6 +127,19 @@ describe("RemotePushControl remote access", () => {
     expect(mockAddToast).toHaveBeenCalledWith("success", "Signed in to dev.azure.com")
   })
 
+  it("says the caution of a remote that took the sign-in and refuses a push", async () => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
+    const caution = "dev.azure.com refused permission to push to 'origin' (HTTP 403), so a Push will be refused."
+    mockSignIn.mockResolvedValue(access("origin", "ready", caution))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-remote-sign-in-button"))
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("warning", caution))
+    expect(mockAddToast).not.toHaveBeenCalledWith("success", expect.anything())
+    // Signing in again would change nothing, so the line goes.
+    expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
+  })
+
   it("keeps the line with the server's words when the sign-in did not finish", async () => {
     mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
     const unfinished = "Signing in to dev.azure.com did not finish. If no sign-in window opened, sign in once from a terminal in the project folder: git ls-remote origin"

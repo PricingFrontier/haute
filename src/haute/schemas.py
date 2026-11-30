@@ -6458,9 +6458,11 @@ class GitRemoteRefreshResponse(BaseModel):
 
 
 class GitRemoteAccess(BaseModel):
-    # A remote's access (specs/git-integration): `ready` it answered, `sign_in` the analyst
-    # must sign in to `host` (the URL's host without userinfo, null when it names none),
-    # `unreachable` it could not be reached. `message` is the server's words for the last two.
+    # A remote's access (specs/git-integration): `ready` it answered and nothing asked for a
+    # sign-in, `sign_in` the analyst must sign in to `host` (the URL's host without userinfo,
+    # null when it names none), `unreachable` it could not be reached. `message` is the
+    # server's words for the last two, and on `ready` its caution when the host refused
+    # permission to push.
     remote: str
     host: str | None = None
     state: Literal["ready", "sign_in", "unreachable"]

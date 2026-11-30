@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,6 +50,7 @@ from haute._git_core import (
     label_refspec,
     ledger_name,
     publishing,
+    push_forbidden,
     refresh_failed,
     remote_failure,
     tracking_snapshot,
@@ -154,10 +156,80 @@ def remote_is_empty(remote: str, cwd: Path | None = None) -> bool:
     return not has_object_refs
 
 
-def bootstrap_default(remote: str, project_root: Path, cwd: Path | None = None) -> str | None:
+#: One of the project's files as a commit or the folder holds it, by its path from the
+#: project's root: its text, or ``None`` where there is no file.
+ProjectFile = Callable[[str], str | None]
+#: The default branch one such set of files needs the remote to have, or ``None`` when any
+#: will do: what a caller of a Push knows of the project and git does not.
+DefaultNeeded = Callable[[ProjectFile], str | None]
+
+
+def _committed_file(sha: str, project_root: Path) -> ProjectFile:
+    """Commit *sha*'s files, read by their path from *project_root*."""
+
+    def read(rel: str) -> str | None:
+        result = _run_git_process("show", f"{sha}:./{rel}", errors="replace", cwd=project_root)
+        return result.stdout if result.returncode == 0 else None
+
+    return read
+
+
+def _folder_file(project_root: Path) -> ProjectFile:
+    """The files in the project's folder, read by their path from *project_root*."""
+    from haute._io import read_user_text
+
+    def read(rel: str) -> str | None:
+        path = project_root / rel
+        return read_user_text(path) if path.is_file() else None
+
+    return read
+
+
+def _bootstrap_refused(
+    remote: str,
+    default: str,
+    tips: Sequence[str],
+    default_needed: DefaultNeeded | None,
+    project_root: Path,
+) -> GitDomainError | None:
+    """Why an empty *remote* may not be bootstrapped with *default*: files that need
+    another default (*default_needed*) are in a commit among *tips*, the default's and the
+    working branch's as its first publication sends them, or in the project's folder.
+    ``None`` when the bootstrap may go ahead.
+
+    A first push decides the remote's default and no later Push may change it, so all three
+    are read. The default's commit is what the remote runs from now on, and the working
+    branch's is what its first pull request brings there: a file deleted from the folder
+    and still recorded binds the default. The folder is what the next milestone records: a
+    project whose first version was made before ``haute init`` wrote its CI holds those
+    files nowhere else yet. The save ledger is not read: nothing merges it and no pull
+    request opens from it, so its files run nowhere, and its saves are of the folder."""
+    if default_needed is None:
+        return None
+    held = [_committed_file(sha, project_root) for sha in tips]
+    for files in (*held, _folder_file(project_root)):
+        needed = default_needed(files)
+        if needed is not None and needed != default:
+            return GitDomainError(
+                f"'{remote}' is empty, and pushing would make '{default}' its default branch, "
+                f"but this project's CI runs on '{needed}'. Rename the branch, then push: "
+                f"git branch -m {default} {needed}"
+            )
+    return None
+
+
+def bootstrap_default(
+    remote: str,
+    project_root: Path,
+    cwd: Path | None = None,
+    *,
+    default_needed: DefaultNeeded | None = None,
+) -> str | None:
     """The default a Push would bootstrap *remote* with, resolved as the Push resolves it
-    (``_resolve_push_default``), or ``None`` for a remote that advertises a ref, which a Push
-    does not bootstrap, or a clone with no working branch, which a Push refuses.
+    (``_resolve_push_default``), or ``None`` when no bootstrap will go ahead: a remote that
+    advertises a ref, which a Push does not bootstrap, a clone with no working branch, which
+    a Push refuses, or a default the Push refuses for *default_needed*
+    (:func:`_bootstrap_refused`, the Push's own decision).
 
     The strict advertisement read :func:`push_working_pair` makes, for a step that must come
     before an empty remote's first publication only when that publication will go ahead. The
@@ -169,9 +241,14 @@ def bootstrap_default(remote: str, project_root: Path, cwd: Path | None = None) 
     working = read_working_branch(project_root)
     if has_object_refs or working is None:
         return None
-    return _resolve_push_default(
+    default = _resolve_push_default(
         heads, head_target, False, working, ledger_name(working), remote, cwd=cwd
     )
+    resolved = (_rev_parse(f"refs/heads/{name}", cwd=cwd) for name in (default, working))
+    tips = [sha for sha in resolved if sha is not None]
+    if _bootstrap_refused(remote, default, tips, default_needed, project_root) is not None:
+        return None
+    return default
 
 
 def remote_holds_other_history(remote: str, project_root: Path, cwd: Path | None = None) -> bool:
@@ -725,9 +802,10 @@ def _push_failed(
 
     *unpublished* is the working branch when its ledger landed in this Push before it, on a
     host without atomic pushes: nothing then says that nothing was published. A remote that
-    needs the analyst to sign in says so (:func:`remote_failure`). A failure recognised by
-    none of git's words is not put down to the connection alone: its incident holds what
-    git said."""
+    needs the analyst to sign in says so (:func:`remote_failure`), and so does one whose
+    host refused permission to push (:func:`push_forbidden`). A failure recognised by none
+    of git's words is not put down to the connection alone: its incident holds what git
+    said."""
     if "(stale info)" in stderr:
         # The bootstrap's create-only lease: the default appeared since inspection. The
         # next push finds an established remote, so this passes like a transport failure.
@@ -748,9 +826,17 @@ def _push_failed(
             f"missing write access, is recorded under incident {incident}."
         )
     if unpublished is None:
-        signing_in = remote_failure(remote, stderr, _could_not_push(remote), cwd)
+        signing_in = remote_failure(remote, stderr, _could_not_push(remote), cwd, push=True)
         if isinstance(signing_in, GitSignInRequiredError):
             return signing_in
+        forbidden = push_forbidden(remote, stderr, cwd)
+        if forbidden is not None:
+            # No sign-in changes a 403, and no retry: it is the remote's answer to this account.
+            incident = record_incident(event="git_push_forbidden", remote=remote, stderr=stderr)
+            return GitDomainError(
+                f"{forbidden}, so nothing was published and your work is unchanged. Git's own "
+                f"message is recorded under incident {incident}."
+            )
     incident = record_incident(event="git_push_unrecognised", remote=remote, stderr=stderr)
     said = (
         str(_could_not_push(remote))
@@ -1058,7 +1144,7 @@ def push_working_pair(
     project_root: Path,
     cwd: Path | None = None,
     *,
-    required_default: str | None = None,
+    default_needed: DefaultNeeded | None = None,
 ) -> GitPushResponse:
     """Deliberately publish managed history to an existing *remote*.
 
@@ -1070,16 +1156,18 @@ def push_working_pair(
     validated. No existing remote ref is ever force-updated. The publication holds the
     repository lock throughout, so its fetches are the ones run under it (``publishing``).
 
-    *required_default* is the only default an empty remote may be bootstrapped with: the
-    branch the project's CI publishes from. Another is refused before anything is sent,
-    since a remote's first push decides its default and no later Push may change it.
+    *default_needed* says which default the project's files need the remote to have (the
+    branch its CI publishes from), asked of the default's and the working branch's commits
+    and of the folder. An empty remote is bootstrapped with no other: it is refused before
+    anything is sent (:func:`_bootstrap_refused`), since a remote's first push decides its
+    default and no later Push may change it.
     """
     with publishing():
-        return _publish_pair(remote, project_root, cwd, required_default)
+        return _publish_pair(remote, project_root, cwd, default_needed)
 
 
 def _publish_pair(
-    remote: str, project_root: Path, cwd: Path | None, required_default: str | None
+    remote: str, project_root: Path, cwd: Path | None, default_needed: DefaultNeeded | None
 ) -> GitPushResponse:
     from haute._git_state import read_working_branch
 
@@ -1105,16 +1193,15 @@ def _publish_pair(
     bootstrapping = not has_object_refs
     default_sha: str | None = None
 
-    if bootstrapping and required_default is not None and default != required_default:
-        raise GitDomainError(
-            f"'{remote}' is empty, and pushing would make '{default}' its default branch, but "
-            f"this project's CI runs on '{required_default}'. Rename the branch, then push: "
-            f"git branch -m {default} {required_default}"
-        )
     if bootstrapping:
         default_sha = _rev_parse(f"refs/heads/{default}", cwd=cwd)
         if default_sha is None:
             raise GitDomainError("The local default and working branches must resolve before push.")
+        other_default = _bootstrap_refused(
+            remote, default, [default_sha, working_sha], default_needed, project_root
+        )
+        if other_default is not None:
+            raise other_default
         related = [default_sha, working_sha] + ([ledger_sha] if ledger_sha is not None else [])
         if any(_merge_base(related[0], sha, cwd=cwd) is None for sha in related[1:]):
             raise GitDomainError("The local default and working history are unrelated.")

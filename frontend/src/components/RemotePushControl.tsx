@@ -301,9 +301,11 @@ export default function RemotePushControl({
   // Sign in: the server's credential helper may open its sign-in window, and the request
   // waits for the analyst there. What it found is recorded whether or not the control shows.
   const doSignIn = useCallback(async (target: string) => {
+    // A ready remote's message is its caution: the host refused permission to push.
     const said = (res: GitRemoteAccess) => {
-      if (res.state === "ready") addToast("success", `Signed in to ${res.host ?? res.remote}`)
-      else addToast("error", res.message ?? `Couldn't sign in to ${res.remote}`)
+      if (res.state !== "ready") addToast("error", res.message ?? `Couldn't sign in to ${res.remote}`)
+      else if (res.message) addToast("warning", res.message)
+      else addToast("success", `Signed in to ${res.host ?? res.remote}`)
     }
     await answer([under(life)], gitSignIn(target), {
       ok: (res) => {

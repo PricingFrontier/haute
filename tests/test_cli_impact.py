@@ -682,3 +682,48 @@ class TestImpactAgainstStandInEndpoints:
         assert result.exit_code == 0, result.output
         assert received == [{"VehPower": 5, "Area": "A", "start": "2026-11-01"}]
         assert (tmp_path / "impact_report.md").exists()
+
+
+class TestProductionReleased:
+    """Whether origin holds a ``deploy/`` release tag, read from a real origin."""
+
+    @staticmethod
+    def _project(tmp_path: Path) -> Path:
+        from tests._git_helpers import git_run, init_repo
+
+        project = tmp_path / "project"
+        project.mkdir()
+        init_repo(project)
+        git_run(project, "init", "--bare", "-q", str(tmp_path / "origin.git"))
+        git_run(project, "remote", "add", "origin", str(tmp_path / "origin.git"))
+        git_run(project, "push", "-q", "origin", "main")
+        return project
+
+    def test_production_is_released_once_origin_holds_a_release_tag(self, tmp_path: Path) -> None:
+        from haute.cli._impact import _production_released
+        from tests._git_helpers import git_run
+
+        project = self._project(tmp_path)
+        git_run(project, "tag", "v1")
+        git_run(project, "push", "-q", "origin", "v1")
+        assert _production_released(project) is False
+
+        git_run(project, "tag", "deploy/2026-11-30")
+        git_run(project, "push", "-q", "origin", "deploy/2026-11-30")
+
+        assert _production_released(project) is True
+
+    def test_release_tags_that_cannot_be_read_fail_the_step(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from haute.cli._impact import _production_released
+        from tests._git_helpers import git_run
+
+        project = self._project(tmp_path)
+        git_run(project, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+
+        with pytest.raises(SystemExit) as stopped:
+            _production_released(project)
+
+        assert stopped.value.code == 1
+        assert "Could not read the release tags on origin" in capsys.readouterr().err

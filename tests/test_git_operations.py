@@ -1223,6 +1223,33 @@ def test_every_git_command_the_source_runs_is_classified() -> None:
         git_core._moves_local_refs((subcommand,))  # raises for one nobody classified
 
 
+@pytest.mark.meta
+def test_a_remote_command_is_only_handed_to_the_runner_that_bounds_it() -> None:
+    """``_git_argv`` refuses a command that talks to a remote without the remote environment
+    and a deadline, which only ``_run_git_process`` takes: the source hands no other runner
+    one, and hands that one both, the environment straight from ``_remote_env``."""
+
+    def subcommand(call: ast.Call) -> object:
+        literal = [arg.value for arg in call.args if isinstance(arg, ast.Constant)]
+        while literal[:1] == ["-c"]:
+            literal = literal[2:]
+        return literal[0] if literal else None
+
+    bounded = 0
+    for name in _RUNNERS:
+        for path, call, _scope in _calls_to(name):
+            if subcommand(call) not in git_core._REMOTE_SUBCOMMANDS:
+                continue
+            where = f"{path.name}:{call.lineno}"
+            assert name == "_run_git_process", f"{where} hands git {subcommand(call)} to {name}"
+            given = {keyword.arg: keyword.value for keyword in call.keywords}
+            assert "timeout" in given, f"{where} runs git {subcommand(call)} with no deadline"
+            env = given.get("env")
+            assert isinstance(env, ast.Call) and getattr(env.func, "id", "") == "_remote_env", where
+            bounded += 1
+    assert bounded >= 5  # the reads, the fetches and the push
+
+
 def test_a_ref_move_outside_an_operation_is_refused(tmp_path: Path) -> None:
     root = _new_repo(tmp_path)
     with pytest.raises(GitError, match="git branch would move a ref outside a recorded operation"):

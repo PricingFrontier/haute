@@ -176,12 +176,16 @@ Push that first publishes a project to a GitHub repository sets the ones it lack
 Push only reports them, and the push panel's Set from .env is the other explicit action that
 sets them ([cli](../cli/high-level.md)).
 
-Every deliberate remote command runs its transport noninteractively and against a deadline:
+Every remote command runs its transport noninteractively and against a deadline, and the one
+place that builds a git command refuses a remote command given neither:
 no stdin, no terminal (POSIX), no OpenSSH askpass or Git terminal prompt, no askpass program
 of Git's (`GIT_ASKPASS`, `core.askPass`, `SSH_ASKPASS`) other than the one Haute itself
-installs for hosted storage's token, and no sign-in window from a credential helper (Git
-Credential Manager's included): a helper still answers with a credential it holds, renewing
-it silently, but one it would have to ask the analyst for fails at once. At the deadline
+installs for hosted storage's token, and no sign-in window from Git Credential Manager, which
+still answers with a credential it holds, renewing it silently, and fails at once when it
+would have to ask the analyst. That is as far as the promise goes. A credential helper is a
+program of the analyst's own, and one other than Git Credential Manager that asks by itself
+(one that unlocks a keyring, say) reads none of these settings. It is held by the deadline
+alone, and the command then fails as a remote that could not be reached. At the deadline
 the whole process tree it started is ended, the transport's children included, on Windows
 too. A transport the analyst configured (`GIT_SSH_COMMAND`, `core.sshCommand` or `GIT_SSH`,
 in Git's order) runs exactly as configured, so an ssh remote that works in the shell works
@@ -190,7 +194,10 @@ never appends OpenSSH options to another command, which OpenSSH would ignore (th
 of an option wins) and a wrapper or Plink may not understand. An askpass program of the
 analyst's own is not run, whatever it would answer: one inherited from the program Haute was
 started from (an editor's) asks on a screen the analyst is not looking at. A credential
-helper is how a token reaches a local editor's remote commands.
+helper is how a token reaches a local editor's remote commands. A command a CI job runs
+(`haute impact`'s read of origin's release tags) runs the same way, except that the askpass
+its runner set stays in place: no editor stands behind it, and that askpass is how the job's
+credential reaches Git.
 
 **Signing in to a remote.** Sign in is the one remote command that may ask the analyst
 anything. When a remote needs the analyst to sign in, every deliberate remote action answers
@@ -204,19 +211,39 @@ them. A remote whose ssh key is refused is not a sign-in: no window can fix it, 
 the could-not-refresh and could-not-push words.
 
 Opening the git panel checks the selected remote's access, as the push control shows it. The
-check reads the remote's `HEAD` advertisement under the prompt-free environment and a deadline
-of its own. It answers that the remote is reachable, that the analyst must sign in to its
-host, or that it could not be reached. It runs no fetch, writes nothing and takes no lock.
+check runs two commands under the prompt-free environment and one deadline of its own. It
+reads the remote's `HEAD` advertisement, which answers for everything that fetches. Then,
+when the clone has a commit, it runs the dry run of a push, which asks the remote's push
+service for the advertisement a push starts from, runs no hook, signs nothing and sends
+nothing. A host may guard its push service apart from its reads, as a repository anyone may
+read does, and at another address (`remote.<name>.pushurl`). The read alone would call such
+a remote reachable, and the Push after it would ask for a sign-in.
 
-Sign in runs the same read with the credential helper's interaction allowed. Git Credential
+The check answers that the remote is reachable, that the analyst must sign in to a host, or
+that it could not be reached. The host is the one the failing command went to: the push
+address's for the dry run. Reachable means the remote answered and nothing asked for a
+sign-in. It does not mean the remote will take a Push, since some hosts refuse one only as
+it is sent. The check runs no fetch, writes nothing and takes no lock.
+
+A host that answers the dry run 403 has refused permission to push. That is not a sign-in:
+Git keeps the credential it sent, so signing in again would open no window and change
+nothing. The check still answers reachable, with a caution that names the host and its
+answer: "<host> refused permission to push to '<remote>' (HTTP 403), so a Push will be
+refused." A Push refused the same way says so too. The words give the answer and not a
+cause, because missing write access, an organisation's single sign-on and a proxy all answer
+403. Any other failure of the dry run is the Push's own to say.
+
+Sign in runs the same check with the credential helper's interaction allowed. Git Credential
 Manager opens its sign-in window, and the helper keeps the credential the remote takes, so
 every later command finds it. A sign-in window opened by the editor's server can open behind
 the browser, so Sign in waits minutes rather than the remote reads' one: it holds neither
 the repository lock nor the fetch lock while it waits. One sign-in runs at a time, and a
 second is refused while it does. Hosted Haute has its deployment's token and no one at the
-server's screen, so it refuses Sign in. A sign-in that does not finish answers that the
-sign-in did not finish, with the remedy for a helper that has no window to open: sign in once
-from a terminal with `git ls-remote <remote>`.
+server's screen, so it refuses Sign in. Its two commands share the one wait. A sign-in that
+does not finish answers that the sign-in did not finish, with the remedy for a helper that has
+no window to open: sign in once from a terminal with the command that asks for the same
+credential, `git ls-remote <remote>` for the read and `git push --dry-run <remote> HEAD` for
+the push.
 
 Before that push, Haute strictly inspects the selected remote. Only a successful
 advertisement containing zero object refs means "empty"; an unborn symbolic `HEAD` alone is
@@ -243,7 +270,8 @@ later ref rejection cannot leave only part of the submitted set behind. The push
 itself is prompt-proof and time-bounded, so a wedged transport cannot retain the repository
 mutation lock indefinitely; a timeout or launch failure answers "Could not
 push to '<remote>'. Check your connection or credentials and try again.", and a remote that
-refuses the refs (a branch rule, missing write access) says it refused the push. A push git
+refuses the refs (a branch rule, missing write access) says it refused the push. A host
+that answers the push 403 says that it refused permission to push. A push git
 ends for a reason Haute does not recognise answers the could-not-push words too, and adds the
 incident git's own message is recorded under, so the cause can be found when the connection
 and the credentials are fine. A
@@ -270,7 +298,8 @@ silent merge. Routine listing and readiness requests never fetch. They report di
 from locally-known remote-tracking refs; only deliberate Push, Catch up, Spin off a copy,
 Refresh, starting a branch from a remote's default branch and bringing in the default perform
 prompt-proof, time-bounded network refreshes. The git panel's access check is the one remote
-read no action starts: it reads only the advertisement, without prompting, and moves no ref.
+read no action starts: it reads only advertisements, the remote's and its push service's,
+without prompting, and moves no ref.
 Remote URLs returned to the browser strip URL userinfo
 (`user:password@`) while leaving scp-style `git@host:path` and local paths unchanged.
 
@@ -281,20 +310,30 @@ guess between several. The UI names it as it is called (`main`, `master`, `devel
 hard-coded `main`. Haute reads it from the remote-tracking ref a fetch leaves and never moves
 the clone's own default branch.
 
-**A new project's default is `main`.** Every CI file Haute writes publishes from `main`
-([cli](../cli/high-level.md)), so the seed plants a new repository's first commit on `main`,
-whatever its unborn `HEAD` is called. Git names it from `init.defaultBranch`, which Git for
+**A new project's default is `main`.** The GitHub and Azure DevOps files Haute writes
+publish from `main`: neither provider lets a trigger follow the repository's default branch,
+so the name is written into them ([cli](../cli/high-level.md)). The seed therefore plants a
+new repository's first commit on `main`, whatever its unborn `HEAD` is called. Git names it from `init.defaultBranch`, which Git for
 Windows sets to `master`, and a clone of an empty repository is on that name too. The first
 Push then publishes `main`, and the remote takes it as its default.
 
 A remote's default is decided by the push that bootstraps it, and Haute can never change it
 afterwards: it never forces and never deletes a remote branch. So a Push from the editor
-refuses to bootstrap an empty remote with any other default while the project holds a CI file
-Haute wrote, before anything is published: "'<remote>' is empty, and pushing would make
+refuses to bootstrap an empty remote with any other default while the project holds one of
+those files, before anything is published: "'<remote>' is empty, and pushing would make
 '<default>' its default branch, but this project's CI runs on 'main'. Rename the branch, then
 push: git branch -m <default> main". This catches a project whose first commit was made
 outside Haute, or seeded before this rule. Haute never renames a branch that has commits
-itself. A project without Haute's CI files bootstraps whatever default it resolves, as before.
+itself.
+
+The files are looked for in three places. The default's commit is what the remote runs from
+then on. The working branch's commit is what its first pull request brings there. The
+project's folder is what the next milestone records. The folder alone would miss a file
+deleted there and still recorded. The commits alone would miss a project whose first version
+was made before `haute init` wrote its CI. The save ledger is not read: nothing merges it and
+no pull request opens from it. A project with none of those files bootstraps whatever
+default it resolves, as before. So does a GitLab project, since GitLab's file publishes from
+the project's default branch (`$CI_DEFAULT_BRANCH`), whatever it is called.
 
 **Teammates' branches.** The branches a remote holds that the clone has no branch of the same
 name for are listed beside the clone's own, read from the remote-tracking refs the last fetch
@@ -723,11 +762,26 @@ complete old or new document, never torn JSON.
   when the analyst must sign in, and names Sign in. Sign in is the one place that waits, says
   what it waits on and allows minutes for it. A helper may still renew a credential it holds
   without asking, on every command, so the remote reads keep the 60 seconds they were given
-  for Git Credential Manager's slow first sign-in after a quiet spell (2 November 2026).
+  for Git Credential Manager's slow first sign-in after a quiet spell (2 November 2026). The
+  promise covers Git's own prompts and Git Credential Manager. A helper of another kind that
+  asks by itself takes no setting Haute can give it, so only the deadline holds it.
+- **The refusal is where a git command is built.** A remote command that could prompt, or
+  wait without end, is refused by the builder every runner uses, so a new call cannot forget
+  the prompt-free environment or its deadline. `haute impact`'s read of origin's release
+  tags ran outside both and now runs inside them.
 - **The access check on opening the panel.** Without it, an analyst learns that they must
-  sign in only when a Push fails. The check is one advertisement read that cannot prompt,
+  sign in only when a Push fails. The check is two advertisement reads that cannot prompt,
   so an offline or slow remote costs the panel nothing but the check's own answer.
-- **Seed on `main`, refuse the rest at bootstrap.** Haute's CI publishes from `main`, so a
+- **The check asks the push service too.** A read proves nothing of a push. On a repository
+  anyone may read, a check and a Sign in made of the read alone both passed without a
+  credential, and the Push after them asked for a sign-in again. A dry run of a push asks
+  where a host asks for the push's credential and sends nothing; a real push of a scratch
+  branch would write to the remote and run its rules.
+- **A 403 is said, not offered as a sign-in.** Git keeps a credential a 403 answered, so
+  Sign in would open no window. The line goes and the answer is said once, with what to do
+  about it in the docs.
+- **Seed on `main`, refuse the rest at bootstrap.** Haute's GitHub and Azure DevOps CI
+  publishes from `main`, so a
   default with any other name runs no release, and a remote's default cannot be renamed
   without a remote deletion. Choosing the name where Haute makes the first commit removes
   the mismatch for every new project. The bootstrap refusal covers repositories whose

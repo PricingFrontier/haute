@@ -328,8 +328,9 @@ their toasts, and a Push that succeeds records the remote `ready`. While `access
 host) and a **Sign in** button (`git-remote-sign-in-button`), disabled while `signingIn` is
 set. While it is set for the selected remote, the text is `Finish signing in in the window that
 opened`. The button calls `gitSignIn(remote)` under `under(life)`. A `ready` answer records it,
-which removes the line, and toasts success `Signed in to <host>`. A `sign_in` answer records it
-and toasts its `message` as an error. A failed request toasts `Couldn't sign in:
+which removes the line, and toasts success `Signed in to <host>`, or, when it carries a
+`message` (the host refused permission to push), toasts that as a warning instead. A
+`sign_in` answer records it and toasts its `message` as an error. A failed request toasts `Couldn't sign in:
 <detail>` and keeps the line. The frontend neither infers emptiness nor hardcodes
 `main`; strict inspection, related-history validation, refspec choice, atomicity, and remote-
 host default-branch configuration are backend/out-of-scope concerns. Any refusal follows
@@ -724,7 +725,8 @@ Library component/unit tests, with the Playwright journeys named below.
   other runs. Remote access: opening the control checks the selected remote once and shows
   nothing for `ready` and `unreachable`; a `sign_in` answer shows the line naming the host,
   only while that remote is selected; Sign in sends the selected remote, shows the waiting text
-  and a disabled button while it runs, then clears the line with a success toast on `ready` or
+  and a disabled button while it runs, then clears the line with a success toast on `ready`
+  (a warning toast of the server's caution when `ready` carries one) or
   keeps it with the server's message on `sign_in`; and a Push or Catch up failing with
   `sign_in_required` shows the line beside its toast.
 - **`frontend/src/utils/__tests__/vcHistory.test.ts`** — each `record*` entry's legs call
