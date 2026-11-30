@@ -155,6 +155,23 @@ describe("RemotePushControl remote access", () => {
     )
   })
 
+  it("keeps what a push said when the check it overtook answers afterwards", async () => {
+    // A remote anyone may read answers the check, yet asks for a sign-in to push.
+    let checked: (value: unknown) => void = () => undefined
+    mockGetRemoteAccess.mockReturnValue(new Promise((resolve) => { checked = resolve }))
+    mockGitPush.mockRejectedValue(signInRequired())
+    render(<RemotePushControl pendingSaveCount={0} />)
+    await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+    await waitFor(() => expect(mockGetRemoteAccess).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(screen.getByTestId("git-push-button"))
+    expect(await screen.findByTestId("git-remote-sign-in")).toHaveTextContent("Not signed in to dev.azure.com")
+
+    await act(async () => checked(access("origin", "ready")))
+    expect(screen.getByTestId("git-remote-sign-in")).toHaveTextContent("Not signed in to dev.azure.com")
+    expect(mockGetRemoteAccess).toHaveBeenCalledTimes(1)
+  })
+
   it("shows the line when a catch-up needs a sign-in", async () => {
     mockGetGitRemotes.mockResolvedValue({
       remotes: [remote({ working: { status: "behind", ahead: 0, behind: 1 } })],

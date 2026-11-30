@@ -316,7 +316,9 @@ the line.
 **Remote access and Sign in.** The control keeps `access`, each remote's last answer
 (`GitRemoteAccess`), and `signingIn`, the remote a sign-in runs for. An effect on `selected`
 calls `getGitRemoteAccess(selected)` for a selected remote whose access it does not hold,
-under `newest(accessAsked)`, so the answer for a remote no longer selected is dropped. A failed
+under `newest(accessAsked)`, so the answer for a remote no longer selected is dropped. The
+check's answer fills only a remote with no recorded access: what a Push, a Catch up or a
+sign-in recorded while the check was out is newer than its question and is kept. A failed
 check records nothing and shows nothing: the control's actions report their own failures.
 `markSignIn(remote, err)` is the one reading of a remote action's failure: an
 `apiErrorCode(err)` of `sign_in_required` records `{ state: "sign_in", host: detail.host }` for

@@ -274,6 +274,42 @@ class TestPromptFreeRemoteCommands:
         assert not ssh_log.exists()
         assert helper.runs() == ["never"]
 
+    def test_a_token_in_the_remote_s_address_reaches_no_log_and_no_answer(
+        self, repo: Path, helper: _Helper, served: str
+    ) -> None:
+        import structlog.testing
+
+        from haute._git_remote import remote_is_empty
+
+        token = "ghp_FAKE0TOKEN0IN0THE0ADDRESS"
+        _git(repo, "remote", "set-url", "origin", served.replace("://", f"://{token}@"))
+
+        with structlog.testing.capture_logs() as logged:
+            access = remote_access("origin", cwd=repo)
+            with pytest.raises(GitSignInRequiredError) as refused:
+                remote_is_empty("origin", cwd=repo)
+
+        said = [str(entry["stderr"]) for entry in logged if "stderr" in entry]
+        # Git names the address it could not read a password for, its username included.
+        assert any("could not read Password for" in stderr for stderr in said), logged
+        assert token not in json.dumps(logged, default=str)
+        assert token not in access.model_dump_json()
+        assert token not in str(refused.value)
+        assert access.state == "sign_in"
+        assert access.host == "127.0.0.1"
+
+    def test_git_set_never_to_ask_is_a_sign_in_too(self, repo: Path, helper: _Helper) -> None:
+        """``credential.interactive=false`` is Git's own switch. With it Git says only that
+        it could not get a password, and names no address."""
+        _git(repo, "config", "credential.interactive", "false")
+
+        assert remote_access("origin", cwd=repo).state == "sign_in"
+        said = GitRemoteUnavailableError("Could not refresh 'origin'.")
+        failure = remote_failure(
+            "origin", "fatal: unable to get password from user\n", said, cwd=repo
+        )
+        assert isinstance(failure, GitSignInRequiredError)
+
     def test_a_credential_the_helper_holds_answers_every_command(
         self, repo: Path, helper: _Helper
     ) -> None:

@@ -229,14 +229,23 @@ configured transport is left as Git would run it, in Git's precedence, with noth
 
 **A remote's failure (`remote_failure(remote, stderr, said, cwd)`).** This is the one reading
 of a remote command's non-zero exit, in `_git_core`. Stderr matching `_SIGN_IN_NEEDED` is a
-`GitSignInRequiredError` for the remote's host: `could not read (Username|Password) for` or
+`GitSignInRequiredError` for the remote's host: `could not read (Username|Password) for`,
+`unable to get password from user` (Git set never to ask, `credential.interactive=false`) or
 `Authentication failed for`, Git's words under `_GIT_LOCALE_ENV`. Anything else is *said*,
 the caller's own `GitRemoteUnavailableError`. Every strict remote read and push hands its
 failing stderr through it: `_read_advertisement` and `_fetch_expected_default` through
-`_refresh_failed(remote, stderr)`, the pushes through `_push_failed`, and every `_fetch_refs`
+`refresh_failed(remote, stderr)`, the pushes through `_push_failed`, and every `_fetch_refs`
 caller. `_fetch_refs` answers `None` on success and the failure itself otherwise, so a caller
 raises or reports what the fetch said. A timeout or a launch failure has no stderr and is
 never a sign-in.
+
+**What a remote command said (`_remote_said(stderr)`).** Git repeats the remote's URL in what
+it says of a failure, userinfo included, and a token often stands as the username ("could not
+read Password for 'https://<token>@host'"). Every runner (`_run_git_process`, `_run_git`,
+`_run_git_rc`) passes the stderr of a remote subcommand (`_REMOTE_SUBCOMMANDS`: `clone`,
+`fetch`, `ls-remote`, `pull`, `push`) through `redact_sensitive_text` before it returns it,
+so no log, incident or message built from it holds the credential, and `_SIGN_IN_NEEDED`
+reads the same text.
 
 **Per-clone state files** (`_git_state.py`), all siblings under `<project_root>/.haute/`:
 `state.json` (`{"workingBranch": str}`), `prefs.json` (flat dict, currently one key:

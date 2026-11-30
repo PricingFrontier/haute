@@ -195,9 +195,12 @@ helper is how a token reaches a local editor's remote commands.
 **Signing in to a remote.** Sign in is the one remote command that may ask the analyst
 anything. When a remote needs the analyst to sign in, every deliberate remote action answers
 `GitSignInRequiredError`: "Sign in to <host> to reach '<remote>', then try again." It is
-recognised from Git's own words, which say Git could not read a username or password, or
-that authentication failed. The host is read from the remote's URL with its userinfo left
-out. A remote whose ssh key is refused is not a sign-in: no window can fix it, so it keeps
+recognised from Git's own words, which say Git could not read a username or password, that
+it is set never to ask for one, or that authentication failed. The host is read from the
+remote's URL with its userinfo left out. Git repeats that URL, userinfo included, in what it
+says of a failure, and a token often stands as the username: what a remote command said has
+its credentials taken out before anything reads it, so no log, incident or answer holds
+them. A remote whose ssh key is refused is not a sign-in: no window can fix it, so it keeps
 the could-not-refresh and could-not-push words.
 
 Opening the git panel checks the selected remote's access, as the push control shows it. The

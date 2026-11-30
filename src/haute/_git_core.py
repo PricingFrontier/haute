@@ -20,6 +20,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 from typing import Generic, Literal, ParamSpec, TypeVar, overload
 
+from haute._credential_security import redact_sensitive_text
 from haute._git_lock import holds_repository_lock, repository_mutation
 from haute._git_state import OperationRecord, name_files, read_operation
 from haute._logging import get_logger
@@ -554,20 +555,38 @@ def _run_git_process(
     """Run Git with captured output, translating only an expired timeout.
 
     Text output is decoded as UTF-8 with *errors* (strict by default) and universal
-    newlines, as a text-mode ``subprocess.run`` would."""
+    newlines, as a text-mode ``subprocess.run`` would. What a remote command says on stderr
+    comes back with its credentials taken out (:func:`_remote_said`)."""
     try:
         completed = _run_process_group(
             _git_argv(args), cwd=cwd or current_project().root, env=env, timeout=timeout
         )
     except subprocess.TimeoutExpired as exc:
         raise _GitProcessTimeoutError() from exc
+    remote = _subcommand(args) in _REMOTE_SUBCOMMANDS
     if binary:
-        return _GitProcessResult(completed.returncode, completed.stdout, completed.stderr)
+        said = completed.stderr
+        if remote:
+            said = _remote_said(said.decode("utf-8", "replace")).encode("utf-8")
+        return _GitProcessResult(completed.returncode, completed.stdout, said)
+    stderr = _decoded(completed.stderr, errors)
     return _GitProcessResult(
         completed.returncode,
         _decoded(completed.stdout, errors),
-        _decoded(completed.stderr, errors),
+        _remote_said(stderr) if remote else stderr,
     )
+
+
+# The subcommands that talk to a remote: Git names its URL in what it says of a failure.
+_REMOTE_SUBCOMMANDS = frozenset({"clone", "fetch", "ls-remote", "pull", "push"})
+
+
+def _remote_said(stderr: str) -> str:
+    """A remote command's stderr without the credentials Git repeats in it: a URL's
+    userinfo, where a token often stands as the username ("could not read Password for
+    'https://<token>@host'"). Every reader of it, the logs, the incidents and the words
+    read for a sign-in, gets this text and never the raw one."""
+    return redact_sensitive_text(stderr)
 
 
 def _decoded(output: bytes, errors: str | None) -> str:
@@ -842,6 +861,8 @@ def _run_git(
         returncode = byte_result.returncode
         stdout = byte_result.stdout.decode("utf-8", errors="replace")
         stderr = byte_result.stderr.decode("utf-8", errors="replace")
+    if _subcommand(tuple(args)) in _REMOTE_SUBCOMMANDS:
+        stderr = _remote_said(stderr)
     if check and returncode != 0:
         raise _refused(cmd, stderr.strip(), args, cwd)
     return stdout.strip()
@@ -876,11 +897,13 @@ def _run_git_rc(*args: str, cwd: Path | None = None) -> tuple[int, str]:
         env=_git_env(),
     )
     if result.returncode != 0:
-        blocked = _blocked_by(
-            result.stderr, cwd, committing=_subcommand(tuple(args)) in _COMMITTING
-        )
+        subcommand = _subcommand(tuple(args))
+        stderr = result.stderr
+        if subcommand in _REMOTE_SUBCOMMANDS:
+            stderr = _remote_said(stderr)
+        blocked = _blocked_by(stderr, cwd, committing=subcommand in _COMMITTING)
         if blocked is not None:
-            logger.warning("git_command_failed", cmd=cmd, stderr=result.stderr.strip())
+            logger.warning("git_command_failed", cmd=cmd, stderr=stderr.strip())
             raise blocked
     return result.returncode, result.stdout.strip()
 
@@ -985,9 +1008,14 @@ def _remote_env(cwd: Path | None = None, *, interactive: bool = False) -> dict[s
 
 
 # Git's own words, under ``_GIT_LOCALE_ENV``, when the remote needs the analyst to sign in:
-# no credential could be read (a terminal prompt or a helper's window refused), or the
-# remote refused the one it was given.
-_SIGN_IN_NEEDED = re.compile(r"could not read (?:Username|Password) for|Authentication failed for")
+# no credential could be read (a terminal prompt or a helper's window refused), Git is set
+# never to ask for one (``credential.interactive=false``), or the remote refused the one it
+# was given.
+_SIGN_IN_NEEDED = re.compile(
+    r"could not read (?:Username|Password) for"
+    r"|unable to get password from user"
+    r"|Authentication failed for"
+)
 
 
 def remote_host(remote: str, cwd: Path | None = None) -> str | None:

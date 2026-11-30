@@ -163,11 +163,13 @@ export default function RemotePushControl({
 
   // The selected remote's access, checked once: a read that cannot prompt and fetches nothing.
   // A failed check records nothing, since the control's actions say their own failures.
+  // Its answer fills only a remote nothing has answered for: what a Push, a Catch up or a
+  // sign-in said while it was out is newer than its question.
   const knownAccess = selected ? access[selected] : undefined
   useEffect(() => {
     if (!selected || knownAccess) return
     void answer([newest(accessAsked)], (signal) => getGitRemoteAccess(selected, { signal }), {
-      ok: (res) => setAccess((all) => ({ ...all, [res.remote]: res })),
+      ok: (res) => setAccess((all) => (all[res.remote] ? all : { ...all, [res.remote]: res })),
       failed: () => undefined,
     })
   }, [selected, knownAccess, accessAsked])
