@@ -262,6 +262,18 @@ with the push address's host, or "'<remote>' refused permission to push to it (H
 an address that names none; anything else answers `None`. It is never a sign-in, since Git
 keeps the credential a 403 answered. `_push_failed` and the access check's dry run read it.
 
+**The access check (`_check(remote, cwd, *, interactive, seconds)`, in `_git_sign_in`).** It
+runs `_asks`, the read and with a commit the dry run, under one deadline, and stops at the
+first that fails or outlasts it (`_Stopped`). The read's failure is `refresh_failed`. The
+dry run's is, in order: a `GitSignInRequiredError` for the push address's host; a caution
+when `push_forbidden` reads a 403, which stops nothing; nothing at all when Git marked the
+offered ref `[rejected]` (`_REF_JUDGED`), since the push service answered for Git to judge
+it; and otherwise `_unreached`, a `GitRemoteUnavailableError` "Could not reach '<remote>'
+for a push. Check your connection or credentials and try again.", which a timeout or a
+launch failure of the dry run answers too. `_answer` turns what was found into the
+`GitRemoteAccess`, so a push service that did not answer is `unreachable` from the check and
+from Sign in, and never `ready`.
+
 **What a remote command said (`_remote_said(stderr)`).** Git repeats the remote's URL in what
 it says of a failure, userinfo included, and a token often stands as the username ("could not
 read Password for 'https://<token>@host'"). Every runner (`_run_git_process`, `_run_git`,
@@ -386,11 +398,11 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `GET /api/git/prefs` | None | `GitPrefs {skip_switch_confirm=false}` |
 | `POST /api/git/prefs` | `GitPrefs {skip_switch_confirm=false}` | The persisted `GitPrefs` |
 | `GET /api/git/remotes` | None | `GitRemotesResponse {remotes:[GitRemote {name,url,working,ledger,default_branch?}...],working_branch?}`; `working` and `ledger` are the sole per-leg divergence records and URL userinfo is redacted; `default_branch` is the remote's default as the project last knew it, for the UI's words only: `refs/remotes/<remote>/HEAD`'s target, else `main` then `master` when the remote's tracking refs hold it, else null. Actions resolve it again from the remote (`remote_default`) |
-| `GET /api/git/remote-access` | Required query `remote` | `GitRemoteAccess {remote,host?,state,message?}`: *state* `ready` (the remote answered and nothing asked for a sign-in; *message* is then null, or the caution of a host that refused permission to push), `sign_in` (it needs the analyst to sign in to *host*, the push address's when the push asked) or `unreachable` (it could not be reached, *message* the refresh words); a prompt-free `ls-remote` of `HEAD` and dry run of a push under one `_ACCESS_TIMEOUT_SECONDS`, which write nothing |
-| `POST /api/git/sign-in` | `GitSignInRequest {remote}` | `GitRemoteAccess` after the one check allowed to ask the analyst: `ready` once the remote answered both commands (with the same caution), else `sign_in` with *message* saying the sign-in did not finish and the command that asks for the same credential in a terminal; 400 `git_refused` while another sign-in runs and in hosted mode |
+| `GET /api/git/remote-access` | Required query `remote` | `GitRemoteAccess {remote,host?,state,message?}`: *state* `ready` (the remote answered and nothing asked for a sign-in; *message* is then null, or the caution of a host that refused permission to push), `sign_in` (it needs the analyst to sign in to *host*, the push address's when the push asked) or `unreachable` (it could not be reached, *message* the refresh words, or "Could not reach '<remote>' for a push. Check your connection or credentials and try again." when the read answered and the push service did not); a prompt-free `ls-remote` of `HEAD` and dry run of a push under one `_ACCESS_TIMEOUT_SECONDS`, which write nothing |
+| `POST /api/git/sign-in` | `GitSignInRequest {remote}` | `GitRemoteAccess` after the one check allowed to ask the analyst: `ready` once the remote answered both commands (with the same caution), `sign_in` with *message* saying the sign-in did not finish and the command that asks for the same credential in a terminal, or `unreachable` as the check answers it; 400 `git_refused` while another sign-in runs and in hosted mode |
 | `GET /api/git/show/{sha}` | Commit SHA path; required query `source_file` (project-relative pipeline file) | Read-only `PipelineGraph` of that file at the commit |
 | `GET /api/git/commit-context/{sha}` | Commit SHA path; query `base=null` | `GitCommitContext`, with `delta_from_base` only when `base` is supplied |
-| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's CI is refused before anything is published |
+| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's GitHub or Azure DevOps CI (GitLab's follows the default branch) is refused before anything is published |
 | `POST /api/git/ci-secrets` | `GitCiSecretsRequest {remote}` | `GitCiSecrets {repository,state,missing=[],newly_set=[],problem=null}` once the deploy's secrets the repository lacked are set from `.env`; 400 naming why when they do not apply or cannot be set ([cli](../cli/low-level.md)) |
 | `POST /api/git/fast-forward` | `GitFastForwardRequest {remote,settle=null}` | `GitFastForwardResponse {remote,working_branch,fast_forwarded,labels_added}`: the branches that moved and the version labels (`2.0`, without `version/`) now held too |
 | `POST /api/git/branch-away` | `GitBranchAwayRequest {remote,settle=null}` | `GitBranchAwayResponse {working_branch,set_aside_as}` |
@@ -1732,7 +1744,10 @@ process failures, and precise ref-movement races deterministic.
   hook (a control shows git's own dry run does), posts nothing to the push service and
   leaves no branch; a clone with no commit is checked by its read alone. A push answered 403
   is `ready` with the caution from the check and from Sign in, keeps the helper's
-  credential, and is refused by Push with the permission words and an incident. Every runner
+  credential, and is refused by Push with the permission words and an incident. A push
+  address nobody answers, behind a read that does, is `unreachable` with the for-a-push
+  words from the check and from Sign in, which asks the helper for nothing; a branch of the
+  offered name already on the remote, which Git marks `[rejected]`, is still `ready`. Every runner
   refuses each of `_REMOTE_SUBCOMMANDS` outside a `_RemoteEnv` and a timeout, an environment
   that only sets the same variables included, and `haute impact`'s read of the release tags
   runs the askpass its environment holds while the editor's check runs none.

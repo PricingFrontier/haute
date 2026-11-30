@@ -541,6 +541,43 @@ class TestTheCheckAsksThePushService:
         assert helper.held
         assert remote_access("origin", cwd=repo).state == "ready"
 
+    def test_a_push_address_nobody_answers_is_unreachable_and_no_sign_in_made(
+        self, repo: Path, helper: _Helper, server: _Server
+    ) -> None:
+        """The read answers, from a folder, and the push address does not: a connection
+        refused there is no credential asked for, and no sign-in made."""
+        _git(repo, "remote", "set-url", "origin", str(server.root / "project.git"))
+        _git(repo, "remote", "set-url", "--push", "origin", "http://127.0.0.1:9/absent.git")
+        said = "Could not reach 'origin' for a push. Check your connection or credentials and"
+
+        checked = remote_access("origin", cwd=repo)
+
+        assert checked.state == "unreachable"
+        assert checked.message == f"{said} try again."
+        helper.signs_in()
+        assert sign_in("origin", cwd=repo) == checked
+        assert not helper.held
+        assert helper.runs() == []
+
+    def test_a_branch_of_the_offered_name_on_the_remote_is_still_an_answer(
+        self, repo: Path, helper: _Helper, server: _Server
+    ) -> None:
+        """Git refuses to send the offered ref once it has compared it with what the push
+        service advertised: the service answered, which is all the dry run asks."""
+        helper.holds()
+        _git(server.root / "project.git", "branch", "haute-sign-in-check", "main")
+        offered = subprocess.run(
+            ["git", "push", "--dry-run", "origin", "HEAD:refs/heads/haute-sign-in-check"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert offered.returncode != 0
+        assert "[rejected]" in offered.stderr
+
+        assert remote_access("origin", cwd=repo).state == "ready"
+
     def test_the_check_sends_nothing_and_runs_no_hook(
         self, repo: Path, helper: _Helper, server: _Server, tmp_path: Path
     ) -> None:

@@ -50,6 +50,9 @@ _signing_in = threading.Lock()
 
 # The branch the dry run of a push offers the remote. Nothing is sent, so none is ever made.
 _OFFERED_REF = "refs/heads/haute-sign-in-check"
+# Git's mark, under ``_GIT_LOCALE_ENV``, on a ref it would not send after comparing it with
+# what the push service advertised: the service answered, which is all the dry run asks.
+_REF_JUDGED = "[rejected]"
 
 
 @dataclass(frozen=True)
@@ -109,8 +112,11 @@ def _check(remote: str, cwd: Path | None, *, interactive: bool, seconds: float) 
     fails or outlasts it.
 
     The read's failure is said as every deliberate read says it (:func:`refresh_failed`).
-    The dry run's is read only for what this check is for: a sign-in the push address needs,
-    or a host that refused permission to push. Whatever else ends it is the Push's to say."""
+    The dry run's is a sign-in the push address needs, a host that refused permission to
+    push, which is a caution and no failure, or a push service that did not answer
+    (:func:`_unreached`): a connection, a certificate or an ssh key refused there is no
+    sign-in made. Only git's own refusal of the offered ref (``_REF_JUDGED``) passes, since
+    the service answered for git to judge it."""
     deadline = time.monotonic() + seconds
     caution: str | None = None
     for ask in _asks(remote, cwd):
@@ -132,7 +138,7 @@ def _check(remote: str, cwd: Path | None, *, interactive: bool, seconds: float) 
             return _Found(_Stopped(ask, None))
         except OSError as exc:
             logger.warning("git_remote_access_failed", remote=remote, push=ask.push, error=str(exc))
-            return _Found(_Stopped(ask, refresh_failed(remote)))
+            return _Found(_Stopped(ask, _unreached(remote, ask)))
         if result.returncode == 0:
             continue
         logger.info(
@@ -140,11 +146,24 @@ def _check(remote: str, cwd: Path | None, *, interactive: bool, seconds: float) 
         )
         if not ask.push:
             return _Found(_Stopped(ask, refresh_failed(remote, result.stderr, cwd)))
-        failure = remote_failure(remote, result.stderr, refresh_failed(remote), cwd, push=True)
+        failure = remote_failure(remote, result.stderr, _unreached(remote, ask), cwd, push=True)
         if isinstance(failure, GitSignInRequiredError):
             return _Found(_Stopped(ask, failure))
         caution = push_forbidden(remote, result.stderr, cwd)
+        if caution is None and _REF_JUDGED not in result.stderr:
+            return _Found(_Stopped(ask, failure))
     return _Found(caution=caution)
+
+
+def _unreached(remote: str, ask: _Ask) -> GitRemoteUnavailableError:
+    """*remote* could not be reached by *ask*: the words every deliberate read shares, or for
+    the dry run of a push, whose address may be another, words that say which."""
+    if not ask.push:
+        return refresh_failed(remote)
+    return GitRemoteUnavailableError(
+        f"Could not reach '{remote}' for a push. Check your connection or credentials and "
+        "try again."
+    )
 
 
 def _answer(remote: str, cwd: Path | None, found: _Found) -> GitRemoteAccess:
@@ -158,7 +177,7 @@ def _answer(remote: str, cwd: Path | None, found: _Found) -> GitRemoteAccess:
         )
     host = remote_host(remote, cwd)
     if stopped is not None:
-        said = stopped.failure or refresh_failed(remote)
+        said = stopped.failure or _unreached(remote, stopped.ask)
         return GitRemoteAccess(remote=remote, host=host, state="unreachable", message=str(said))
     caution = f"{found.caution}, so a Push will be refused." if found.caution else None
     return GitRemoteAccess(remote=remote, host=host, state="ready", message=caution)

@@ -70,7 +70,8 @@ the branches still move.
 **`GitRemoteAccess`** (`frontend/src/api/types.ts`) — `{ remote, host, state, message }`, a
 remote's access ([git-integration](../git-integration/low-level.md)): `state` is `"ready" |
 "sign_in" | "unreachable"`, `host` the remote's host without userinfo or `null`, and `message`
-the server's words for a state other than `ready`, else `null`. `getGitRemoteAccess(remote)`
+the server's words for a state other than `ready`; on `ready` it is `null`, or the caution of
+a host that refused permission to push. `getGitRemoteAccess(remote)`
 (`GET /api/git/remote-access`) and `gitSignIn(remote)` (`POST /api/git/sign-in`) return one
 through the generated validators. The check keeps the browser's default deadline, since the
 server answers it within its own 20 seconds. `gitSignIn` sets none (`UNBOUNDED_BY_THE_BROWSER`):
@@ -330,7 +331,8 @@ set. While it is set for the selected remote, the text is `Finish signing in in 
 opened`. The button calls `gitSignIn(remote)` under `under(life)`. A `ready` answer records it,
 which removes the line, and toasts success `Signed in to <host>`, or, when it carries a
 `message` (the host refused permission to push), toasts that as a warning instead. A
-`sign_in` answer records it and toasts its `message` as an error. A failed request toasts `Couldn't sign in:
+`sign_in` or an `unreachable` answer records it and toasts its `message` as an error; only
+`sign_in` keeps the line. A failed request toasts `Couldn't sign in:
 <detail>` and keeps the line. The frontend neither infers emptiness nor hardcodes
 `main`; strict inspection, related-history validation, refspec choice, atomicity, and remote-
 host default-branch configuration are backend/out-of-scope concerns. Any refusal follows

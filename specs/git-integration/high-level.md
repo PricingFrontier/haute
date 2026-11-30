@@ -231,7 +231,16 @@ nothing. The check still answers reachable, with a caution that names the host a
 answer: "<host> refused permission to push to '<remote>' (HTTP 403), so a Push will be
 refused." A Push refused the same way says so too. The words give the answer and not a
 cause, because missing write access, an organisation's single sign-on and a proxy all answer
-403. Any other failure of the dry run is the Push's own to say.
+403.
+
+A dry run that fails any other way is a push service that did not answer: a connection or a
+certificate refused, an ssh key the push address does not take. The check then answers that
+the remote could not be reached, in words that say it was for a push ("Could not reach
+'<remote>' for a push. Check your connection or credentials and try again."), and Sign in
+answers the same and never that it signed in. One failure passes: Git's own refusal to send
+the offered branch after comparing it with what the service advertised, which only a branch
+of that name already on the remote causes. The service answered, and that is all the dry run
+asks.
 
 Sign in runs the same check with the credential helper's interaction allowed. Git Credential
 Manager opens its sign-in window, and the helper keeps the credential the remote takes, so

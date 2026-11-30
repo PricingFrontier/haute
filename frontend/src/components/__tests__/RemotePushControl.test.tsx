@@ -140,6 +140,18 @@ describe("RemotePushControl remote access", () => {
     expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
   })
 
+  it("says a remote that could not be reached for a push, and offers no sign-in for it", async () => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
+    const unreached = "Could not reach 'origin' for a push. Check your connection or credentials and try again."
+    mockSignIn.mockResolvedValue(access("origin", "unreachable", unreached))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-remote-sign-in-button"))
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("error", unreached))
+    expect(mockAddToast).not.toHaveBeenCalledWith("success", expect.anything())
+    expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
+  })
+
   it("keeps the line with the server's words when the sign-in did not finish", async () => {
     mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
     const unfinished = "Signing in to dev.azure.com did not finish. If no sign-in window opened, sign in once from a terminal in the project folder: git ls-remote origin"
