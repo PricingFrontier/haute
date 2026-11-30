@@ -100,7 +100,8 @@ branch chosen, and at each Save. A project with no repository owes nothing.
 Haute's own generators capture what they add the same way: `haute ci update` and `haute init`
 run again record each file they generate that Git does not track yet (one they just wrote,
 or one an earlier run wrote and nobody committed), a workflow or `connections.toml`, as one
-save, since Commit takes a new file only in the pipeline folder and would never take theirs; what they change in files Git already tracks stays on disk, for review and the next
+save, since Commit takes a new file only in the pipeline folder once the project has its
+first version (below) and would never take theirs; what they change in files Git already tracks stays on disk, for review and the next
 Commit. A capture they cannot make names the new files as not yet in version history.
 HEAD lives on the ledger during normal use, so
 the user is always looking at their latest saved state. "Commit" (a milestone) first
@@ -118,6 +119,31 @@ ref transaction, so a rejected or failed label cannot leave an unlabelled milest
 The working
 branch's first-parent chain therefore reads as a clean sequence of deliberate milestones,
 while every individual save remains reachable through each merge's second parent.
+
+**The project's first version.** A first `haute init` records none of the files it writes:
+they enter version history as the project's first version, the files the first-version
+allow-list names (`haute.toml`, `pyproject.toml`, `uv.lock`, `.python-version`, `.gitignore`,
+`.gitattributes`, `.env.example`, `connections.toml`, the CI files, the pre-commit hook,
+`tests/`, and the pipeline's code, config and form folders) that `.gitignore` does not ignore
+and that sit in no Python environment. Where it is made depends on the repository:
+
+- **A repository with no commit** gets it as the root commit the first working branch seeds
+  on `main` (the seed, below).
+- **A repository that already has history** (one made on GitHub, GitLab or Azure DevOps with
+  a README and then cloned, or a team's own repository Haute is set up in) has no root commit
+  to seed, and Haute never writes its default branch. Its first Commit records the first
+  version: while the project's `haute.toml` is on disk and in no save yet, Commit's sweep
+  takes those files too, in the same ledger save as the rest of the sweep, so the working
+  branch's first pull request brings the whole project, its CI file included.
+
+Once `haute.toml` is in a save the project has its first version, and a new file outside the
+pipeline folder is again never included implicitly. Both ways apply the same refusals before
+anything is recorded: a first version of more than 1,000 files, or one holding a file larger
+than 100 MiB. A Restore's sweep never takes a first version: no version it could restore
+holds those files, so writing it would remove them from disk. The saves a branch made before
+its first Commit predate a first version recorded there, so restoring one of them afterwards
+removes the project's files from disk, as a Restore removes any file added since its target;
+restoring the save before that Restore brings them back.
 
 **The project's git hooks.** A save, and the root commit a first working branch makes, are
 Haute's own commits and run none of the project's hooks: a save is recorded as it was
@@ -558,10 +584,11 @@ before it. Its target is any commit in the current branch's history: a milestone
 save, or a save folded inside a milestone. A commit of another branch, or one outside both
 lines, is refused. A Restore runs in this order:
 
-1. It records everything on disk first, with the milestone's sweep: modified tracked files
+1. It records everything on disk first, as a Commit's sweep does: modified tracked files
    and new files in the pipeline folder become one save, "Updated project files". So nothing
    the Restore then replaces is lost, and a file too large for version history refuses the
-   Restore before anything is recorded.
+   Restore before anything is recorded. A project's first version (above) is a Commit's
+   alone to record.
 2. It writes the restore save into history, built from the target's tree with plumbing as a
    milestone is: one parent, the ledger tip, and a message the engine writes from the
    target's short SHA and subject. The ledger then advances under a compare-and-swap.
@@ -816,6 +843,16 @@ complete old or new document, never torn JSON.
   without a remote deletion. Choosing the name where Haute makes the first commit removes
   the mismatch for every new project. The bootstrap refusal covers repositories whose
   first commit Haute did not make, where renaming the analyst's branch is theirs to do.
+- **The first version at the first Commit, where history exists.** `haute init` relied on
+  the seed to record its files, and a repository that already had a commit (the usual one,
+  made on the host with a README) never seeds: its first pull request held the pipeline
+  folder and nothing else, with no CI file to run. Recording the first version when the
+  working branch is created was set aside: it would not reach a branch adopted rather than
+  created, nor a project whose branch already exists, while every route to a pull request
+  passes through Commit. Having `haute init` record its own files was set aside too: a first
+  run has no working branch to save on. The allow-list is the seed's, read through one
+  function, so the two cannot drift; `.gitattributes`, which `haute init` writes and the list
+  lacked, was left out of every root commit until a test read what a real init writes.
 - **One adopt operation.** Opening a teammate's branch and hosted storage's restore of a cloned
   project both turn remote-tracking refs into the clone's working pair, so they are one operation;
   two would drift in how they check the way, record the branch and add labels.
@@ -892,8 +929,9 @@ complete old or new document, never torn JSON.
 - **[pipeline-config](../pipeline-config/high-level.md)** defines which files belong to a
   pipeline (its sidecar, its nodes' config files, its submodels), the unit the merge checks.
 - `haute._gitignore_guard.ensure_gitignore_guards` is shared with the CLI initializer and
-  asserted again by `set_working_branch`'s unborn-repo seed path, as defence-in-depth
-  against a foreign `git init` repo that lacks haute's guard entries.
+  asserted again by `set_working_branch`'s unborn-repo seed path, and by a Commit that
+  records a first version, as defence-in-depth against a repository that lacks haute's guard
+  entries.
 
 ## Failure model
 

@@ -23,7 +23,7 @@ from haute._scaffold import (
 from haute._workbench_form import blank_form, render_form
 from haute.cli import cli
 from haute.cli._init_cmd import _ensure_haute_dependency
-from tests._git_helpers import git_run
+from tests._git_helpers import git_run, init_repo
 from tests._project import use_project
 
 if TYPE_CHECKING:
@@ -1997,6 +1997,74 @@ class TestTheHookReachesEveryCloneExecutable:
         # The newer hook is left for review: only the mode is staged.
         assert git_run(tmp_path, "ls-files", "-s", "--", self.HOOK).split()[1] == staged
         assert git_run(tmp_path, "diff", "--name-only", "--", self.HOOK) == self.HOOK
+
+
+class TestAFirstInitsFilesReachVersionHistory:
+    """Every file a first ``haute init`` writes that git takes is in the project's first
+    version, with nothing left for the analyst to ``git add``: the root commit the first
+    working branch makes in a new repository, and the first Commit in a repository that
+    already has history (one made on GitHub or Azure DevOps with a README, then cloned).
+
+    What init wrote is read from the folder, never from a list kept here, so a file a later
+    Haute starts writing cannot be left out of version history unnoticed."""
+
+    KINDS = (
+        pytest.param([], id="automated-github"),
+        pytest.param(["--ci", "gitlab"], id="automated-gitlab"),
+        pytest.param([*WORKBENCH, "--ci", "azure-devops"], id="workbench-azure-devops"),
+    )
+
+    @staticmethod
+    def _left_out(project: Path) -> list[str]:
+        """The files in *project* git would take that version history does not hold."""
+        listed = git_run(project, "status", "--porcelain", "--untracked-files=all")
+        return listed.splitlines()
+
+    @pytest.mark.parametrize("answers", KINDS)
+    def test_a_new_repository_holds_them_in_its_root_commit(
+        self, runner: CliRunner, tmp_path: Path, answers: list[str]
+    ) -> None:
+        from haute._git_setup import set_working_branch
+
+        git_run(tmp_path, "init", "-q", "-b", "main")
+        git_run(tmp_path, "config", "user.name", "Test Actuary")
+        git_run(tmp_path, "config", "user.email", "test@example.com")
+        use_project(tmp_path)
+        assert runner.invoke(cli, ["init", *answers], catch_exceptions=False).exit_code == 0
+
+        set_working_branch("pricing-dev", tmp_path, create=True, cwd=tmp_path)
+
+        assert self._left_out(tmp_path) == []
+        assert "haute.toml" in git_run(tmp_path, "ls-tree", "--name-only", "main").splitlines()
+
+    @pytest.mark.parametrize("answers", KINDS)
+    def test_a_repository_with_history_holds_them_from_its_first_commit(
+        self, runner: CliRunner, tmp_path: Path, answers: list[str]
+    ) -> None:
+        from haute._git_setup import set_working_branch
+        from haute._git_transactions import commit_milestone
+
+        # A repository made on the host with a README, then cloned: HEAD has a commit, so no
+        # root commit is seeded for the project's files.
+        init_repo(tmp_path)
+        git_run(tmp_path, "config", "core.fileMode", "false")
+        use_project(tmp_path)
+        assert runner.invoke(cli, ["init", *answers], catch_exceptions=False).exit_code == 0
+        set_working_branch("pricing-dev", tmp_path, create=True, cwd=tmp_path)
+        # The hook's own run (uv run ruff) is not what is tested here.
+        (tmp_path / ".git" / "hooks" / "pre-commit").unlink()
+
+        milestone = commit_milestone(
+            "The project", tmp_path, cwd=tmp_path, pipeline_folder="rating"
+        ).sha
+
+        assert self._left_out(tmp_path) == []
+        held = git_run(tmp_path, "ls-tree", "-r", "--name-only", milestone).splitlines()
+        assert {"haute.toml", "rating/main.py", ".githooks/pre-commit"} <= set(held)
+        hook = git_run(tmp_path, "ls-tree", milestone, "--", ".githooks/pre-commit")
+        assert hook.split()[0] == "100755"
+        # The default branch is the host's to write, through a pull request.
+        assert git_run(tmp_path, "ls-tree", "-r", "--name-only", "main") == "README.md"
 
 
 class TestAProjectBelowTheRepositorysRoot:

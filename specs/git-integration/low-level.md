@@ -7,7 +7,7 @@
 | `src/haute/_git.py` | Stable import facade. Re-exports the route/public Git API and exception taxonomy from the cohesive domain modules below; owns no subprocess, mutable state, cache, or branch transaction. |
 | `src/haute/_git_core.py` | Sole Git command and repository-mutation boundary: exception taxonomy, prompt-proof subprocess adapters, fetch serialization, ref validation and branch-pair naming (`_free_pair_name`), guardrails, the classification of every git command it runs as one that moves a local ref or not (`_moves_local_refs`, refusing one it does not know) and the refusal of a ref move outside a recorded operation's step or a save's one commit (`_ref_moves_permitted`, `_save_commit`), immutable object/ref queries, content-addressed primitive caches (including parsed graph-log rows), and the tree fence every working-tree-rewriting command runs through (`_rewrite_tree`, `_tracked_changes`, `GitFilesInUseError`). Domain modules depend on this layer; it depends on none of them but the clone-state leaf, whose operation record its lock decorator reads. |
 | `src/haute/_git_operation.py` | Recorded operations: `Operation`, the ordered steps of a git action that moves a ref (ref transactions, checkouts, a fast-forward, file writes, HEAD, the recorded working branch, trash entries), its record in `.haute/operation.json` written before the first step and removed after the last, the commit point, and `recover`, the one routine that finishes or puts back an operation from its record, for a caught failure and for Retry alike. It is the only module whose code runs a ref-moving git command. |
-| `src/haute/_git_setup.py` | Repository and clone setup: repository readiness, identity, default/working-branch association, unborn-repository seeding, and Git preferences. |
+| `src/haute/_git_setup.py` | Repository and clone setup: repository readiness, identity, default/working-branch association, the project's first version (its allow-list and file list, `_first_version_files`, and the unborn-repository seed), and Git preferences. |
 | `src/haute/_git_transactions.py` | Working/ledger branch-pair transactions: path-scoped saves, invariant checks, the sweep of unrecorded project files, milestone merge/ref transaction, version restore, and branch creation/fork replay, each a recorded operation, and Retry of an interrupted one. |
 | `src/haute/_lint_refusal.py` | `explain_lint_refusal`: a milestone refused by the scaffolded pre-commit hook, said node by node from ruff's concise diagnostics (`lint_problems`, `LintProblem`), each line quoted, with the fix-or-`noqa` instruction and `REFUSAL_GUIDE_URL`; nothing for output holding no diagnostic. |
 | `src/haute/_git_read_models.py` | Immutable panel read models for repository/working-branch readiness and managed working-branch listings, and the project-file reads behind the Pipeline files panel: `pipeline_file_states` (how each file in a folder stands against version history: `new`, `changed` or `ignored`) and `ignore_rule` (the `.gitignore` rule that ignores a path). It performs no mutation or fetch. |
@@ -645,8 +645,19 @@ which a writer killed before its rename leaves beside its target. The route pass
 `_project_layout.pipeline_folder`; `None` (no pipeline folder below the root) adds nothing.
 Any swept path inside the pipeline folder that is a file larger than
 `VERSIONED_FILE_LIMIT_BYTES` raises `GitDomainError` naming it, its size and the root's
-`files/data/` as the place for it, before anything is committed. A non-empty sweep is recorded in
-one final ledger save with the fixed message `"Updated project files"`, without hooks; a new
+`files/data/` as the place for it, before anything is committed. `_first_version_owed(project_root,
+cwd)` then adds the project's first version where version history holds none of it: when the
+project's `haute.toml` (`_project_settings.SETTINGS_FILE`) is new (untracked and not ignored,
+or staged as an addition: `??` or `A` from `git status --porcelain --untracked-files=all` on
+its literal pathspec, the untracked files asked for outright so `status.showUntrackedFiles`
+cannot hide it), it asserts the `.gitignore`
+guards at the project's root (`ensure_gitignore_guards`, where `haute init` writes them) and
+returns `_first_version_files(cwd, staged=True, retry="commit again")` (below), so a
+repository that already had history, which no seed runs in, records what a seed would
+have; otherwise it returns nothing and costs one git read. It is read before
+`_unrecorded_project_files`, since the guards it appends may change a tracked `.gitignore`. A non-empty sweep is recorded in
+one final ledger save with the fixed message `"Updated project files"`, without hooks; once
+`haute.toml` is in that save, a new
 file outside the pipeline folder is never included → `_run_commit_hooks` runs the project's
 `pre-commit` and `commit-msg` hooks, the ones a `git commit` of the milestone would run, when
 either is installed where git looks for it (`git rev-parse --git-path hooks/<name>`, which
@@ -842,7 +853,8 @@ ledger at the restore save, so it is not undone, and the record stays: readiness
 `GitFilesInUseError`. The route runs it inside
 `pause_watcher()`, then calls `_project_storage.enqueue_push()` as a save's
 capture does. `commit_milestone` takes its sweep from the same
-`_unrecorded_project_files`.
+`_unrecorded_project_files`, and alone adds `_first_version_owed`: a restore's target holds
+none of a first version's files, so recording them first would have step 8 remove them.
 
 **The project's hook in a clone.** `set_working_branch`, once its arguments are valid and
 before it changes anything, installs the project's `.githooks/pre-commit` (which `haute init`
@@ -875,12 +887,21 @@ for Windows' `init.defaultBranch` and a clone of an empty repository give — re
 alongside an unborn HEAD (only reachable via `checkout --orphan` outside haute).
 `ensure_gitignore_guards` is asserted against the repo toplevel (defence-in-depth for a
 foreign `git init` repo). The index is cleared (`git rm -r -f -q --cached --ignore-unmatch
--- .`) so pre-staged content can't bypass the seed gate, then `git ls-files --others
+-- .`) so pre-staged content can't bypass the seed gate, then `_first_version_files(cwd,
+staged=False, retry="try again")` lists the first version. It is the one list of a first
+version's files, the seed's and a first Commit's (Milestone, above): `git ls-files --others
 --exclude-standard -- <_SEED_PATHSPECS>` lists what's both permitted (the pathspec allow-
-list) and not `.gitignore`d (the deny gate). `_outside_environments` then drops every file
+list, which holds every file `haute init` writes outside the pipeline's folders,
+`.gitattributes` among them) and not `.gitignore`d (the deny gate); with *staged*, for a
+repository that has a HEAD, it adds the files staged as additions and never committed (`diff
+--cached --name-only --relative --diff-filter=A HEAD` on the same pathspecs), which is how
+`haute init` leaves the hook it stages executable, less those an ignore rule covers (`ls-files
+--cached --ignored --exclude-standard`), so a file staged by hand passes the deny gate
+too. `_outside_environments` then drops every file
 under a folder below the top level that holds a Python environment's marker
-(`_ENVIRONMENT_MARKERS`: `pyvenv.cfg`, `conda-meta/history`, listed with `ls-files --others`
-and no ignore rules, since a rule hiding the marker need not hide the environment's files),
+(`_ENVIRONMENT_MARKERS`: `pyvenv.cfg`, `conda-meta/history`, listed with `ls-files --others
+--cached` and no ignore rules, since a rule hiding the marker need not hide the environment's
+files and a first Commit can find the marker staged),
 whatever the folder is called; a marker at the top level is the project folder itself and
 drops nothing. More than `_SEED_FILE_LIMIT` (1,000)
 files left is refused with a `GitDomainError` before staging, naming the count and the
@@ -891,7 +912,7 @@ the project or add it to .gitignore, then try again." A file left larger than
 (`_git_core`), the check the sweep before a milestone or restore applies to the pipeline
 folder (`_refuse_unversionable`): "<path> (<size>) is too large for version history, which
 takes files up to 100 MiB. Move it to the project's files/data/ folder, which stays on this machine,
-and try again." A larger file the pathspecs leave out is never a candidate. The matched files are added through
+and try again." (*retry*: "commit again" from a Commit.) A larger file the pathspecs leave out is never a candidate. The seed's matched files are added through
 `stage_paths`, with `:(literal)` prefixes so a filename containing glob characters can't re-expand the pathspec, the
 pre-commit hook `--chmod=+x` so the root commit holds it executable on Windows too.
 The staged index becomes the root commit's tree (`write-tree`), possibly the empty one, and
@@ -1819,7 +1840,17 @@ process failures, and precise ref-movement races deterministic.
   `master` seeded on `main` with no `master` left; a venv,
   an env and a conda environment left out of the root commit whatever their names, a
   seed over the limit refused naming its folder, and a seed holding a file too large to
-  version refused naming it while a large file outside the pathspecs is left out), version
+  version refused naming it while a large file outside the pathspecs is left out), the
+  project's first version in a repository that already has history
+  (`TestTheProjectsFirstVersion`: the first Commit records the allow-listed files with the
+  hook `haute init` staged, executable, and leaves out `.env`, a Python environment and a
+  file the list does not name; the default branch is not written; a later Commit takes no
+  new file outside the pipeline folder; a folder with no `haute.toml` owes none; a Restore
+  records none and leaves the files on disk; over the limit it is refused with nothing
+  recorded; a project below the repository's root records its own files alone) and, read
+  from a real `haute init` of each kind of project so no list is kept beside it
+  (`tests/test_cli_init.py::TestAFirstInitsFilesReachVersionHistory`), nothing init wrote
+  left out of the root commit of a new repository or of the first Commit of one with history, version
   restore (`TestRestoreVersion`: a pending save, a milestone and a folded save restored as
   one save on the same branch with later saves kept, files changed, deleted and added since
   put back, untracked files, `.haute/` and `files/outputs/` untouched and caches wiped,

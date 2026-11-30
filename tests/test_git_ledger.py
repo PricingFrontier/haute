@@ -1001,6 +1001,162 @@ class TestCommitMilestone:
             commit_milestone("bad\x1emessage", repo, cwd=repo)
 
 
+class TestTheProjectsFirstVersion:
+    """A project ``haute init`` set up in a repository that already has history (``repo``:
+    a commit on ``main`` before the project) has no root commit to hold its files, so its
+    first Commit records them; ``tests/test_cli_init.py`` reads the same from a real init."""
+
+    PROJECT = {
+        "haute.toml": '[project]\nname = "pricing"\n',
+        "pyproject.toml": '[project]\nname = "pricing"\n',
+        "uv.lock": "version = 1\n",
+        ".python-version": "3.14\n",
+        ".gitattributes": "*.py text eol=lf\n",
+        ".env.example": "# credentials\n",
+        "connections.toml": "[dev]\n",
+        "azure-pipelines.yml": "trigger: none\n",
+        "tests/test_pipeline.py": "def test_it():\n    pass\n",
+        "tests/quotes/example.json": "{}\n",
+        ".githooks/pre-commit": "#!/bin/sh\n",
+        "rating/main.py": "import haute\n",
+    }
+
+    def _project(self, root: Path, git_root: Path | None = None) -> None:
+        """The files of a first ``haute init`` in *root*, the hook staged executable as
+        init leaves it, and the working branch chosen."""
+        from haute._git_state import write_working_branch
+
+        for rel, content in self.PROJECT.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(content)
+        _git(root, "add", "--chmod=+x", "--", ".githooks/pre-commit")
+        write_working_branch(root, WORKING)
+        resolve_ledger(WORKING, cwd=git_root or root)
+
+    @staticmethod
+    def _held(repo: Path, commit: str) -> set[str]:
+        return set(_git(repo, "ls-tree", "-r", "--name-only", commit).splitlines())
+
+    def test_the_first_commit_records_it(self, repo: Path) -> None:
+        self._project(repo)
+        left_out = {
+            ".env": "SECRET=1\n",
+            "notes.txt": "the analyst's own\n",
+            # A Python environment, whatever its folder is called and whatever ignores it.
+            "env/pyvenv.cfg": "home = python\n",
+            "env/Lib/site.py": "x = 1\n",
+        }
+        for rel, content in left_out.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(content)
+
+        milestone = commit_milestone("The project", repo, cwd=repo, pipeline_folder="rating").sha
+
+        held = self._held(repo, milestone)
+        assert set(self.PROJECT) <= held
+        assert ".gitignore" in held  # the guards the Commit asserted
+        assert not held & set(left_out)
+        hook = _git(repo, "ls-tree", milestone, "--", ".githooks/pre-commit")
+        assert hook.split()[0] == "100755"
+        # One save on the ledger, and the default branch is not Haute's to write.
+        assert _git(repo, "log", "-1", "--format=%s", f"{milestone}^2") == "Updated project files"
+        assert self._held(repo, "main") == {"rating.py"}
+
+    def test_a_later_commit_takes_no_new_file_outside_the_pipeline_folder(self, repo: Path) -> None:
+        self._project(repo)
+        commit_milestone("The project", repo, cwd=repo, pipeline_folder="rating")
+        later = {"tests/test_more.py": "x = 1\n", "scratch.py": "x = 1\n", "ci.yml": "a: 1\n"}
+        for rel, content in later.items():
+            (repo / rel).write_text(content)
+        _write_and_save(repo, WORKING, {"rating/main.py": "import haute  # v2\n"})
+
+        milestone = commit_milestone("A change", repo, cwd=repo, pipeline_folder="rating").sha
+
+        assert not self._held(repo, milestone) & set(later)
+
+    def test_a_folder_without_the_projects_settings_owes_none(self, repo: Path) -> None:
+        """No ``haute.toml`` on disk: nothing says a project's first version is missing, so
+        a file the allow-list would name is left like any other new file."""
+        self._project(repo)
+        (repo / "haute.toml").unlink()
+
+        milestone = commit_milestone("The pipeline", repo, cwd=repo, pipeline_folder="rating").sha
+
+        assert self._held(repo, milestone) == {"rating.py", "rating/main.py"}
+
+    def test_what_was_staged_by_hand_passes_the_same_gates(self, repo: Path) -> None:
+        """Staged files are read from the index, where an ignore rule written later and an
+        environment's staged marker would otherwise let them through."""
+        self._project(repo)
+        staged = {
+            "cache/generated.py": "x = 1\n",
+            "venv2/pyvenv.cfg": "home = python\n",
+            "venv2/Lib/site.py": "x = 1\n",
+        }
+        for rel, content in staged.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(content)
+        _git(repo, "add", "--", *staged)
+        (repo / ".gitignore").write_text("cache/\n")
+
+        milestone = commit_milestone("The project", repo, cwd=repo, pipeline_folder="rating").sha
+
+        held = self._held(repo, milestone)
+        assert "haute.toml" in held
+        assert not held & set(staged)
+
+    def test_a_restore_records_none_of_it_and_leaves_it_on_disk(self, repo: Path) -> None:
+        """No version a Restore could write holds these files: recording them first would
+        have it remove the project's settings from disk."""
+        from haute._git_transactions import restore_version
+
+        self._project(repo)
+        before = _git(repo, "rev-parse", WORKING)
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        restore_version(before, repo, cwd=repo, pipeline_folder="rating")
+
+        assert (repo / "rating.py").read_text() == "# pipeline\n"
+        assert (repo / "haute.toml").is_file() and (repo / "azure-pipelines.yml").is_file()
+        assert "haute.toml" not in self._held(repo, LEDGER)
+
+    def test_more_files_than_a_project_holds_refuse_it_with_nothing_recorded(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import haute._git_setup as git_setup
+
+        self._project(repo)
+        monkeypatch.setattr(git_setup, "_SEED_FILE_LIMIT", 5)
+        ledger = _git(repo, "rev-parse", LEDGER)
+
+        with pytest.raises(GitDomainError, match="The first version of this project would hold"):
+            commit_milestone("The project", repo, cwd=repo, pipeline_folder="rating")
+
+        assert _git(repo, "rev-parse", LEDGER) == ledger
+        assert _git(repo, "rev-parse", WORKING) == _git(repo, "rev-parse", "main")
+
+    def test_a_project_below_the_repositorys_root_records_its_own_files_alone(
+        self, repo: Path
+    ) -> None:
+        project = repo / "pricing"
+        project.mkdir()
+        # The repository's own new files, which the allow-list would name in the project.
+        (repo / "setup.py").write_text("x = 1\n")
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_theirs.py").write_text("x = 1\n")
+        self._project(project, git_root=repo)
+
+        milestone = commit_milestone(
+            "The project", project, cwd=project, pipeline_folder="rating"
+        ).sha
+
+        held = self._held(repo, milestone)
+        assert {f"pricing/{rel}" for rel in self.PROJECT} <= held
+        assert not held & {"setup.py", "tests/test_theirs.py", ".gitignore"}
+        hook = _git(repo, "ls-tree", milestone, "--", "pricing/.githooks/pre-commit")
+        assert hook.split()[0] == "100755"
+
+
 class TestWorkingMilestones:
     def test_empty_when_no_working_branch(self, repo: Path) -> None:
         ms = working_milestones(repo, cwd=repo)

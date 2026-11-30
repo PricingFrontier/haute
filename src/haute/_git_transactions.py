@@ -47,12 +47,14 @@ from haute._git_core import (
 from haute._git_operation import Operation, recover
 from haute._git_setup import (
     _crystallize_milestone,
+    _first_version_files,
     _folding_anchor,
     _on_first_parent,
     get_identity,
     resolve_ledger,
     set_working_branch,
 )
+from haute._gitignore_guard import ensure_gitignore_guards
 from haute._logging import get_logger
 
 # The command core is the sole process boundary.  Its helpers are imported
@@ -60,6 +62,7 @@ from haute._logging import get_logger
 # original signatures and semantics without a facade dependency.
 from haute._project_context import current_project
 from haute._project_layout import versioned_name
+from haute._project_settings import SETTINGS_FILE
 from haute.schemas import (
     GitCommitResponse,
     GitCreateWorkingBranchResponse,
@@ -428,6 +431,38 @@ def _unrecorded_project_files(
     if paths and pipeline_folder is not None:
         _refuse_unversionable(paths, pipeline_folder, project_root)
     return paths
+
+
+def _first_version_owed(project_root: Path, cwd: Path | None = None) -> list[str]:
+    """The project's first version, while version history holds none of it: the files
+    :func:`haute._git_setup._first_version_files` lists when the project's ``haute.toml`` is
+    on disk and in no save yet, and nothing once it is.
+
+    ``haute init`` records none of what it writes. A repository with no commit gets a root
+    commit seeded with it when its first working branch is made; one that already had history
+    (made on the host with a README, then cloned) is never seeded, and a Commit that takes a
+    new file only in the pipeline folder would leave the project's settings, lock and CI file
+    out of its first pull request. So a Commit takes them while ``haute.toml`` is new: the
+    project's own mark that nothing of it is recorded, which closes the way again with the
+    save that records it. A Restore does not: no version it could restore holds these files,
+    so writing it would remove them from disk.
+    """
+    # "??" untracked and not ignored, "A" staged as an addition and never committed. Asked
+    # for outright: status.showUntrackedFiles=no would otherwise hide an untracked one.
+    state = _run_git(
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "-z",
+        "--",
+        _literal(SETTINGS_FILE),
+        cwd=cwd,
+    )
+    if not state.startswith(("??", "A")):
+        return []
+    # Where `haute init` writes them: the list's deny gate is only as good as these rules.
+    ensure_gitignore_guards(cwd or project_root)
+    return _first_version_files(cwd, staged=True, retry="commit again")
 
 
 def check_invariants(working: str, cwd: Path | None = None) -> list[str]:
@@ -977,11 +1012,15 @@ def commit_milestone(
     # and new files in the pipeline folder, which is versioned as a whole. Fold
     # those into the ledger before creating the milestone so an explicit "Save &
     # commit" leaves the project clean. A new file anywhere else stays untouched
-    # and cannot ride into history implicitly.
+    # and cannot ride into history implicitly, once the project has its first
+    # version: until then this Commit records it, where no root commit was seeded.
     # The milestone's hook pass below covers them.
+    # The first version first: it may append the .gitignore guards, a tracked change.
+    first_version = _first_version_owed(project_root, cwd)
     residual = _unrecorded_project_files(project_root, pipeline_folder, cwd)
-    if residual:
-        commit_save(residual, working, cwd=cwd, message="Updated project files")
+    sweep = list(dict.fromkeys(first_version + residual))
+    if sweep:
+        commit_save(sweep, working, cwd=cwd, message="Updated project files")
 
     message = _run_commit_hooks(working, message, project_root, pipeline_folder, cwd)
     sha = merge_to_working(working, message, tag_label=version_label, cwd=cwd)

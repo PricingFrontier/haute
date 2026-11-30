@@ -106,6 +106,12 @@ sending anything and asks you to rename the branch first:
 git branch -m master main
 ```
 
+A repository that already has commits, such as one made on the site with a README and then
+cloned, keeps the default branch it has. There your first **Commit a milestone** records the
+project's own files along with your pipeline: `haute.toml`, `pyproject.toml`, `uv.lock`, the
+CI file and the rest of what `haute init` wrote. Your first pull request then brings the whole
+project to the default branch, and there is nothing to `git add` yourself.
+
 ## Starting your next change
 
 Once your pull request has merged, start the next change from what the team's main branch
