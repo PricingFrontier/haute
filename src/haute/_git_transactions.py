@@ -61,7 +61,7 @@ from haute._logging import get_logger
 # original signatures and semantics without a facade dependency.
 from haute._project_context import current_project
 from haute._project_layout import versioned_name
-from haute._project_settings import SETTINGS_FILE
+from haute._project_settings import has_settings
 from haute.schemas import (
     GitCommitResponse,
     GitCreateWorkingBranchResponse,
@@ -482,7 +482,7 @@ def _new_project_files(cwd: Path | None = None) -> list[str]:
     too large for version history refuses before anything is recorded.
     """
     root = cwd or current_project().root
-    if not (root / SETTINGS_FILE).is_file():
+    if not has_settings(root):
         return []
     from haute._scaffold import (
         GENERATED_CI_FILES,

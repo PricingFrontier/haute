@@ -493,7 +493,7 @@ headline and an assistant undo `Undo: ` and that headline, through
 writes its starter files from), `PROJECT_FOLDERS` (`rating/workbench`, the form folder,
 taken whole) and `GENERATED_CI_FILES`. `_new_project_files(cwd)`
 (`_git_transactions.py`) lists those on disk and in no save yet, as git spells them from
-*cwd*: nothing where the folder holds no `haute.toml` (`_project_settings.SETTINGS_FILE`),
+*cwd*: nothing where the folder holds no `haute.toml` (`_project_settings.has_settings`),
 which is no Haute project; else `git ls-files --others --exclude-standard` (untracked and not
 ignored) and `git diff --cached --name-only --relative --no-renames --diff-filter=A HEAD`
 (staged as an addition and never committed, as `haute init` leaves the hook it stages
