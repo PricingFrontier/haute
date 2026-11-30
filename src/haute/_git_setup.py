@@ -56,18 +56,10 @@ __all__ = [
     "set_prefs",
 ]
 
+#: What a new repository's root commit may hold beyond the project's own files
+#: (:func:`_seed_pathspecs`): the kinds of file and the folders a pipeline is made of,
+#: wherever the project keeps them.
 _SEED_PATHSPECS: tuple[str, ...] = (
-    "haute.toml",
-    "pyproject.toml",
-    "uv.lock",
-    # The Python uv runs, in a project's GitHub jobs as on the analyst's machine.
-    ".python-version",
-    ".gitignore",
-    # The line endings every checkout takes, the hook's among them (specs/cli).
-    ".gitattributes",
-    ".env.example",
-    # The connections the team shares (specs/workbench), which hold no secret.
-    "connections.toml",
     "*.py",
     "*.haute.json",
     "config/",
@@ -80,8 +72,6 @@ _SEED_PATHSPECS: tuple[str, ...] = (
     "tests/",
     ".githooks/",
     ".github/",
-    ".gitlab-ci.yml",
-    "azure-pipelines.yml",
 )
 # Files that mark a folder as a Python environment, whatever the folder is called.
 _ENVIRONMENT_MARKERS = ("pyvenv.cfg", "conda-meta/history")
@@ -304,7 +294,7 @@ def set_working_branch(
 
             # Seed staging is defence-in-depth: a file
             # enters the root commit only by matching a haute-owned pathspec
-            # (_SEED_PATHSPECS, the permit gate) AND surviving the .gitignore
+            # (_seed_pathspecs, the permit gate) AND surviving the .gitignore
             # guard entries (the deny gate). `haute init` writes the guards,
             # but a foreign `git init` repo carries no such guarantee — assert
             # them here, or the seed publishes .env into history and commits
@@ -317,9 +307,21 @@ def set_working_branch(
             # --cached leaves the working tree untouched; -f covers
             # stage-vs-disk mismatches.
             _run_git("rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", ".", cwd=cwd)
-            # Nothing can later take a file out of the root commit's history: the list
-            # refuses a first version no project holds before anything is staged.
-            seed_files = _first_version_files(cwd, staged=False, retry="try again")
+            # ls-files applies both gates: the pathspecs permit, and
+            # --exclude-standard enforces the ignore rules.
+            listed = _run_git(
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                *_seed_pathspecs(),
+                cwd=cwd,
+            )
+            seed_files = _outside_environments([f for f in listed.split("\0") if f], cwd)
+            _refuse_implausible_seed(seed_files)
+            # Nothing can later take a file out of the root commit's history.
+            _refuse_too_large_for_history(seed_files, cwd or current_project().root, "try again")
             if seed_files:
                 # :(literal) so a filename containing glob characters cannot
                 # re-expand into a broader pathspec at add time.
@@ -423,67 +425,22 @@ def _install_project_hook(project_root: Path, cwd: Path | None) -> None:
     logger.info("project_hook_installed", hook="pre-commit")
 
 
-def _first_version_files(cwd: Path | None, *, staged: bool, retry: str) -> list[str]:
-    """The files of a project's first version, as git spells them from *cwd*: the one list
-    both ways of making it read, the root commit seeded in a repository with no commit and
-    the first Commit of a project in a repository that already had history
-    (``_git_transactions._first_version_owed``), so neither leaves a file the other takes.
+def _seed_pathspecs() -> tuple[str, ...]:
+    """What a new repository's root commit may hold: the project's own files, from the one
+    list every save takes them from (``haute._scaffold``), so the seed cannot leave out a
+    file ``haute init`` writes, and the pipeline's kinds of file (``_SEED_PATHSPECS``)."""
+    from haute._scaffold import GENERATED_CI_FILES, PROJECT_FILES, PROJECT_FOLDERS
 
-    A file enters by matching a Haute-owned pathspec (``_SEED_PATHSPECS``, the permit gate)
-    and surviving the ignore rules (the deny gate), outside every Python environment below
-    the project's top level. *staged* adds the files staged as additions and never
-    committed, which needs a HEAD to compare with: ``haute init`` stages the hook it writes,
-    executable. More files than a project holds, or one too large for version history, is
-    refused before anything is recorded; *retry* ends the second refusal ("try again").
-    """
-    listed = _run_git(
-        "ls-files", "--others", "--exclude-standard", "-z", "--", *_SEED_PATHSPECS, cwd=cwd
-    ).split("\0")
-    if staged:
-        # From *cwd*, as ls-files names the untracked ones: a diff names its paths from the
-        # repository's root, which the project may sit below.
-        added = _run_git(
-            "diff",
-            "--cached",
-            "--name-only",
-            "--relative",
-            "--no-renames",
-            "--diff-filter=A",
-            "-z",
-            "HEAD",
-            "--",
-            *_SEED_PATHSPECS,
-            cwd=cwd,
-        ).split("\0")
-        # The deny gate, for a file staged by hand before a rule ignored it.
-        ignored = set(
-            _run_git(
-                "ls-files",
-                "--cached",
-                "--ignored",
-                "--exclude-standard",
-                "-z",
-                "--",
-                *_SEED_PATHSPECS,
-                cwd=cwd,
-            ).split("\0")
-        )
-        listed += [path for path in added if path not in ignored]
-    files = _outside_environments(list(dict.fromkeys(path for path in listed if path)), cwd)
-    _refuse_implausible_seed(files)
-    _refuse_too_large_for_history(files, cwd or current_project().root, retry)
-    return files
+    return (*PROJECT_FILES, *PROJECT_FOLDERS, *GENERATED_CI_FILES, *_SEED_PATHSPECS)
 
 
 def _outside_environments(paths: list[str], cwd: Path | None) -> list[str]:
     """*paths* without those inside a Python environment below the project's top level: a
     folder holding a venv's ``pyvenv.cfg`` or a conda environment's ``conda-meta``. A marker
-    counts whether or not an ignore rule hides it, since the environment's files may not be,
-    and whether or not it is staged, as a first Commit can find one."""
+    counts whether or not an ignore rule hides it, since the environment's files may not be."""
     listed = _run_git(
         "ls-files",
         "--others",
-        "--cached",
         "-z",
         "--",
         *[f":(glob)**/{marker}" for marker in _ENVIRONMENT_MARKERS],

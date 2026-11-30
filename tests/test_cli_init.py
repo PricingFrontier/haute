@@ -2066,6 +2066,82 @@ class TestAFirstInitsFilesReachVersionHistory:
         # The default branch is the host's to write, through a pull request.
         assert git_run(tmp_path, "ls-tree", "-r", "--name-only", "main") == "README.md"
 
+    @pytest.mark.parametrize("answers", KINDS)
+    def test_the_first_save_takes_every_file_init_wrote(
+        self, runner: CliRunner, tmp_path: Path, answers: list[str]
+    ) -> None:
+        """By name, before any Commit sweeps the pipeline folder: a file ``haute init``
+        starts writing must join the list version history takes the project's own from."""
+        from haute._git_setup import set_working_branch
+        from haute._git_transactions import commit_save
+
+        init_repo(tmp_path)
+        use_project(tmp_path)
+        assert runner.invoke(cli, ["init", *answers], catch_exceptions=False).exit_code == 0
+        set_working_branch("pricing-dev", tmp_path, create=True, cwd=tmp_path)
+        pipeline = tmp_path / "rating" / "main.py"
+        pipeline.write_text(pipeline.read_text(encoding="utf-8") + "\n# saved\n", encoding="utf-8")
+
+        assert commit_save(["rating/main.py"], "pricing-dev", cwd=tmp_path) is not None
+
+        assert self._left_out(tmp_path) == []
+
+    def _project_in_a_repository_with_history(self, runner: CliRunner, root: Path) -> list[str]:
+        """A first ``haute init`` in a clone of a repository made with a README, its working
+        branch chosen; returns every file init left for version history to take."""
+        from haute._git_setup import set_working_branch
+
+        init_repo(root)
+        git_run(root, "config", "core.fileMode", "false")
+        use_project(root)
+        assert runner.invoke(cli, ["init"], catch_exceptions=False).exit_code == 0
+        written = [line[3:] for line in self._left_out(root)]
+        set_working_branch("pricing-dev", root, create=True, cwd=root)
+        return written
+
+    @staticmethod
+    def _commit(root: Path) -> str:
+        """Commit a milestone, without the hook init installs: its own run (uv run ruff) is
+        not what is tested here."""
+        from haute._git_transactions import commit_milestone
+
+        (root / ".git" / "hooks" / "pre-commit").unlink()
+        return commit_milestone("The project", root, cwd=root, pipeline_folder="rating").sha
+
+    def test_a_re_run_before_the_first_commit_leaves_nothing_out(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        """A re-run records the files it reports, ``haute.toml`` among them, and writes no
+        starter test: recording that one file must not end the taking of the rest."""
+        self._project_in_a_repository_with_history(runner, tmp_path)
+        (tmp_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+
+        assert runner.invoke(cli, ["init"], catch_exceptions=False).exit_code == 0
+        self._commit(tmp_path)
+
+        assert self._left_out(tmp_path) == []
+
+    def test_every_save_holds_them_so_restoring_an_early_one_removes_none(
+        self, runner: CliRunner, tmp_path: Path
+    ) -> None:
+        """The files were on disk when the analyst's first save was made, so that save's
+        version holds them: restoring it must not take the project's settings away."""
+        from haute._git_transactions import commit_save, restore_version
+
+        written = self._project_in_a_repository_with_history(runner, tmp_path)
+        pipeline = tmp_path / "rating" / "main.py"
+        pipeline.write_text(pipeline.read_text(encoding="utf-8") + "\n# first\n", encoding="utf-8")
+        first = commit_save(["rating/main.py"], "pricing-dev", cwd=tmp_path)
+        assert first is not None
+        pipeline.write_text(pipeline.read_text(encoding="utf-8") + "# second\n", encoding="utf-8")
+        assert commit_save(["rating/main.py"], "pricing-dev", cwd=tmp_path) is not None
+        self._commit(tmp_path)
+
+        restore_version(first, tmp_path, cwd=tmp_path, pipeline_folder="rating")
+
+        assert [rel for rel in written if not (tmp_path / rel).is_file()] == []
+        assert pipeline.read_text(encoding="utf-8").endswith("# first\n")
+
 
 class TestAProjectBelowTheRepositorysRoot:
     """A project in a folder of a larger repository: git names index entries from the

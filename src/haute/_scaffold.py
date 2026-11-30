@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from haute._workbench_config import StoreEnvironment
 
 from haute._project_python import DEFAULT_PYTHON, container_base_image
+from haute._scaffold_files import PRE_COMMIT_HOOK
 from haute._workbench_folder import folder_files
 from haute._workbench_form import blank_form
 from haute.deploy._config import DEFAULT_STAGING_ENDPOINT_SUFFIX, DEFAULT_TEST_QUOTES_DIR
@@ -2756,3 +2757,53 @@ def starter_form(name: str, folder: Path) -> dict[str, str]:
     return {
         path: data.decode("utf-8") for path, data in folder_files(blank_form(name), folder).items()
     }
+
+
+def starter_files(name: str, *, workbench: bool) -> dict[str, str]:
+    """The starter files a first ``haute init`` writes where the project has none: each
+    one's text by its path from the project's root.
+
+    A workbench's test quotes are saved from Preview, the folder made with the first; an
+    automated project starts with an example in deploy's shape.
+    """
+    files = {
+        "rating/__init__.py": "",
+        "rating/utility/__init__.py": starter_utility_init(),
+        "rating/utility/features.py": starter_utility_features(),
+        "rating/main.py": starter_pipeline(name),
+        "tests/test_pipeline.py": starter_test(name),
+    }
+    if not workbench:
+        files["tests/quotes/example.json"] = starter_test_quote()
+    return files
+
+
+# ── The project's own files ───────────────────────────────────────────
+
+#: The project's own files, from its root: every file ``haute init`` writes by a fixed
+#: name, the starter files of both kinds of project among them, and uv's lock beside its
+#: ``pyproject.toml``. Version history takes each of them that is new with the next save
+#: (``haute._git_transactions._new_project_files``), and a new repository's root commit
+#: holds them (``haute._git_setup``): the one list of both, read from the starter files
+#: ``haute init`` writes, so a file it writes cannot be left out of version history. A test
+#: runs a real init of each kind of project against it.
+PROJECT_FILES: tuple[str, ...] = tuple(
+    dict.fromkeys(
+        (
+            "haute.toml",
+            "pyproject.toml",
+            "uv.lock",
+            ".python-version",
+            ".gitignore",
+            ".gitattributes",
+            ".env.example",
+            "connections.toml",
+            PRE_COMMIT_HOOK,
+            *starter_files("", workbench=False),
+            *starter_files("", workbench=True),
+        )
+    )
+)
+#: The project's own folders, taken whole: the workbench's form folder, which
+#: ``haute init --workbench`` writes blank and the form's saves write after it.
+PROJECT_FOLDERS: tuple[str, ...] = ("rating/workbench",)

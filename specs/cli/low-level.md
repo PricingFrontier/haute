@@ -167,9 +167,13 @@ folder's workflows are the team's own), installs a pre-commit hook into
 Haute's (`_is_haute_hook`: it does not hold the Haute hook's header comment), which is kept
 and reported, and appends `.gitignore` guard entries via
 `haute._gitignore_guard.ensure_gitignore_guards`. On a new project each starter file
-(`rating/__init__.py`, `rating/main.py`, `rating/utility/__init__.py` and `features.py`,
+(`haute._scaffold.starter_files`: `rating/__init__.py`, `rating/main.py`,
+`rating/utility/__init__.py` and `features.py`,
 `tests/test_pipeline.py`, an automated project's example quote in tests/quotes) is written only
-where none is there, the summary naming each one kept; a re-run writes none of them and
+where none is there, the summary naming each one kept; its paths are part of the one list
+version history takes the project's own files from (`haute._scaffold.PROJECT_FILES`,
+[git-integration](../git-integration/low-level.md)), which records them with the editor's
+next save, a first run recording none itself; a re-run writes none of them and
 creates nothing in `rating/` or `tests/` but the form folder. A re-run's summary prints its
 `FileReport`, the one record of the run's files that it captures from too: each file as it
 was written or checked, `pyproject.toml`, `.python-version`, `haute.toml` (written afresh),
