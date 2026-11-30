@@ -485,6 +485,8 @@ _SUBPROCESS_IMPORT_ALLOWLIST = {
     # install, so it does not belong in the GPU installer's chokepoint.
     "src/haute/deploy/_lock.py",
     "src/haute/_ci_secrets.py",  # GitHub CLI (gh) chokepoint for the deploy's CI secrets (caller)
+    # Azure CLI (az) chokepoint for the Azure DevOps pipeline a Push makes (caller)
+    "src/haute/_ci_pipeline.py",
 }
 
 # The chokepoints that actually launch subprocesses.
@@ -496,6 +498,7 @@ _CALLER_CHOKEPOINTS = (
     "src/haute/cli/_gpu_setup.py",
     "src/haute/deploy/_lock.py",
     "src/haute/_ci_secrets.py",
+    "src/haute/_ci_pipeline.py",
 )
 
 

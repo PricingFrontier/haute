@@ -108,7 +108,9 @@ Haute shells out to git as a *product* feature, which makes git-on-Windows behav
 
 **Every external tool haute invokes gets exactly one module that owns its subprocess calls.** That module owns executable resolution, platform quirks (prompt suppression, timeouts, retry policy), error taxonomy — wrapping raw stderr, which may contain absolute paths and remote URLs, into typed errors — and auditability, so that one grep target answers "what do we run, and with what arguments".
 
-This is already the de facto structure for git, npm/node, docker, GPU queries, and the GitHub CLI (`gh`, which `haute ci secrets` and the editor's Push drive from `src/haute/_ci_secrets.py`). Route handlers contain no subprocess calls.
+This is already the de facto structure for git, npm/node, docker, GPU queries, the GitHub CLI (`gh`, which `haute ci secrets` and the editor's Push drive from `src/haute/_ci_secrets.py`), and the Azure CLI (`az`, which the editor's Push asks for a token from `src/haute/_ci_pipeline.py`). Route handlers contain no subprocess calls.
+
+**The Azure CLI is a batch file on Windows.** `shutil.which("az")` answers `az.CMD`, which Windows runs through `cmd.exe`, so an argument holding `&`, `|`, `^`, `%` or a quote is rewritten on the way. The chokepoint therefore passes `az` only fixed arguments (`account get-access-token` for one resource) and never a URL, a query or a JSON body: Azure DevOps' REST API is asked from Python with the token `az` answers.
 
 **Enforcement.** A source-scan test asserts that `subprocess` is imported only in the allowlisted chokepoint modules. Review line: **new external interface → its own chokepoint module, its own section in this catalogue, and non-Linux lane relevance assessed.**
 

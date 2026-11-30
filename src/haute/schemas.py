@@ -6637,6 +6637,20 @@ class GitCiSecretsRequest(BaseModel):
     remote: BoundedName
 
 
+class GitCiPipeline(BaseModel):
+    # The Azure DevOps pipeline that runs a pushed project's azure-pipelines.yml, and the
+    # build validation policy that runs it on pull requests, on a pushed remote's repository
+    # (ORGANIZATION/PROJECT/REPOSITORY), as a Push found or made them (specs/cli). `ready`:
+    # it has both; `missing`: it lacks `missing`, which the Push could not make or left as
+    # someone set it; `unknown`: they could not be read. `created` names what this Push
+    # made, and `problem` says why either could not be read or made.
+    repository: str
+    state: Literal["ready", "missing", "unknown"]
+    missing: list[Literal["pipeline", "policy"]] = Field(default_factory=list)
+    created: list[Literal["pipeline", "policy"]] = Field(default_factory=list)
+    problem: str | None = None
+
+
 class GitPushResponse(BaseModel):
     remote: str
     working_branch: str
@@ -6647,6 +6661,8 @@ class GitPushResponse(BaseModel):
     pushed_refs: list[str] = Field(default_factory=list)
     # Null for a remote the deploy's secrets do not apply to (not GitHub, say).
     ci_secrets: GitCiSecrets | None = None
+    # Null for a remote no Azure DevOps pipeline applies to (not Azure Repos, say).
+    ci_pipeline: GitCiPipeline | None = None
 
 
 class GitBranchAwayRequest(BaseModel):

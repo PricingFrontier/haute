@@ -182,6 +182,14 @@ When the pipeline reaches the production stage, it will pause and send a notific
 
 First commit `azure-pipelines.yml` with `pyproject.toml` and `uv.lock`: every stage installs with `uv sync --frozen`, which needs the lock file (`uv add` creates it; run `uv sync` once if it is missing).
 
+**If your code is in Azure Repos Git, the editor's Push does this step.** Sign in to the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) once with `az login`, as an account of your Azure DevOps organization. Each Push from the editor then looks at the repository and, where they are missing, creates the pipeline for `azure-pipelines.yml` and a **Build validation** branch policy on `main` that runs it on pull requests. Azure Repos ignores the file's `pr:` trigger, so without that policy no pull request is checked, and nothing says so. Haute leaves a pipeline or a policy that is already there as it is, a disabled policy included.
+
+- **The check is optional.** A pull request shows the result, and a failed one can still be merged. To hold merges back, set the policy to **Required** under **Repos** → **Branches** → `main` → **Branch policies**.
+- **Creating the policy takes the Edit policies permission**, which contributors do not have by default. A Push that may not create it still creates the pipeline, and the Git panel shows **Pull requests not checked on Azure DevOps** with Azure DevOps' reason. A project administrator then adds the policy by hand, as below, or allows you to edit the repository's policies.
+- **Without the Azure CLI**, or signed in to another organization, the Git panel shows **Pull request checks not confirmed on Azure DevOps** and the Push changes nothing there.
+
+To create the pipeline by hand, or for a repository that is not in Azure Repos:
+
 1. Go to **Pipelines** → **Pipelines**
 2. Click **New pipeline**
 3. Select your repository source (Azure Repos Git, GitHub, etc.)
@@ -192,7 +200,7 @@ First commit `azure-pipelines.yml` with `pyproject.toml` and `uv.lock`: every st
 
 Two more settings, if your code is in **Azure Repos Git**:
 
-- **Pull request checks.** Azure Repos ignores the file's `pr:` trigger, so the `Validate` stage runs on pull requests only once you add a **Build validation** branch policy on `main` that runs this pipeline (**Repos** → **Branches** → `main` → **Branch policies**).
+- **Pull request checks.** Azure Repos ignores the file's `pr:` trigger, so the `Validate` stage runs on pull requests only through a **Build validation** branch policy on `main` that runs this pipeline. Unless the editor's Push added it, add it under **Repos** → **Branches** → `main` → **Branch policies**.
 - **Release tags.** The production stage pushes a Git tag, so allow the project's build service **Contribute** and **Create tag** on the repository, or the tag push fails.
 
 ### Step 4: Test it

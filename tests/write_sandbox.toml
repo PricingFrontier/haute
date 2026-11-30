@@ -54,6 +54,7 @@ strict = [
     "test_chunk_local_classifier.py",
     "test_chunk_whitelist_proofs.py",
     "test_chunked_writes.py",
+    "test_ci_pipeline.py",
     "test_ci_secrets.py",
     "test_cli.py",
     "test_cli_architecture.py",

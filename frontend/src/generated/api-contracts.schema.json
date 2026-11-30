@@ -10967,6 +10967,66 @@
       "title": "GitBrokenPair",
       "type": "object"
     },
+    "GitCiPipeline": {
+      "properties": {
+        "created": {
+          "items": {
+            "enum": [
+              "pipeline",
+              "policy"
+            ],
+            "type": "string"
+          },
+          "title": "Created",
+          "type": "array"
+        },
+        "missing": {
+          "items": {
+            "enum": [
+              "pipeline",
+              "policy"
+            ],
+            "type": "string"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Problem"
+        },
+        "repository": {
+          "title": "Repository",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "missing",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "state",
+        "missing",
+        "created",
+        "problem"
+      ],
+      "title": "GitCiPipeline",
+      "type": "object"
+    },
     "GitCiSecrets": {
       "properties": {
         "missing": {
@@ -12113,6 +12173,17 @@
           "title": "Bootstrapped Default",
           "type": "boolean"
         },
+        "ci_pipeline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitCiPipeline"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "ci_secrets": {
           "anyOf": [
             {
@@ -12155,7 +12226,8 @@
         "default_branch",
         "bootstrapped_default",
         "pushed_refs",
-        "ci_secrets"
+        "ci_secrets",
+        "ci_pipeline"
       ],
       "title": "GitPushResponse",
       "type": "object"

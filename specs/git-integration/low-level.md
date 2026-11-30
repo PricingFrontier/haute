@@ -418,7 +418,7 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `POST /api/git/sign-in` | `GitSignInRequest {remote}` | `GitRemoteAccess` after the one check allowed to ask the analyst: `ready` once the remote answered both commands (with the same caution), `sign_in` with *message* saying the sign-in did not finish and the command that asks for the same credential in a terminal, or `unreachable` as the check answers it; 400 `git_refused` while another sign-in runs and in hosted mode |
 | `GET /api/git/show/{sha}` | Commit SHA path; required query `source_file` (project-relative pipeline file) | Read-only `PipelineGraph` of that file at the commit |
 | `GET /api/git/commit-context/{sha}` | Commit SHA path; query `base=null` | `GitCommitContext`, with `delta_from_base` only when `base` is supplied |
-| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's GitHub or Azure DevOps CI (GitLab's follows the default branch) is refused before anything is published |
+| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null,ci_pipeline=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository and `ci_pipeline` the Azure DevOps pipeline and its pull request policy on an Azure Repos remote's ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's GitHub or Azure DevOps CI (GitLab's follows the default branch) is refused before anything is published |
 | `POST /api/git/ci-secrets` | `GitCiSecretsRequest {remote}` | `GitCiSecrets {repository,state,missing=[],newly_set=[],problem=null}` once the deploy's secrets the repository lacked are set from `.env`; 400 naming why when they do not apply or cannot be set ([cli](../cli/low-level.md)) |
 | `POST /api/git/fast-forward` | `GitFastForwardRequest {remote,settle=null}` | `GitFastForwardResponse {remote,working_branch,fast_forwarded,labels_added}`: the branches that moved and the version labels (`2.0`, without `version/`) now held too |
 | `POST /api/git/branch-away` | `GitBranchAwayRequest {remote,settle=null}` | `GitBranchAwayResponse {working_branch,set_aside_as}` |
@@ -1042,7 +1042,11 @@ then push: git branch -m <default> main" (`_bootstrap_refused`). A `DefaultNeede
 answers a branch name or `None`. `_bootstrap_refused` asks it of the default's commit and
 the working branch's (`_committed_file`: `git show <sha>:./<path>` from the project root)
 and of the folder (`_folder_file`), and refuses at the first that needs another default.
-The save ledger's commit is not asked. The editor's Push (`push_with_ci_secrets`) passes
+The save ledger's commit is not asked. `branch_file(branch, rel, project_root)` reads one
+file of a local branch's commit the same way and answers its text with its path from the
+repository's root (`git rev-parse --show-prefix` from the project root, then *rel*), or
+`None` where the branch or the file is not there: what a Push of that branch publishes, for
+the Azure DevOps pipeline's step ([cli](../cli/low-level.md)). The editor's Push (`push_with_ci_secrets`) passes
 `haute._scaffold.ci_default_branch`, which answers `CI_PUBLISH_BRANCH` when a GitHub
 workflow or the Azure DevOps pipeline among `GENERATED_CI_FILES` is one `is_haute_ci_file`
 reads as Haute's, and `None` for GitLab's file, the setup action and a file of the team's
