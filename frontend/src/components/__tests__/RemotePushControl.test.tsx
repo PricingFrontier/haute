@@ -152,6 +152,46 @@ describe("RemotePushControl remote access", () => {
     expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
   })
 
+  it("shows nothing when the check itself fails: the actions say their own failures", async () => {
+    mockGetRemoteAccess.mockRejectedValue(new Error("the server did not answer"))
+    render(<RemotePushControl pendingSaveCount={0} />)
+
+    await waitFor(() => expect(mockGetRemoteAccess).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+    expect(screen.queryByTestId("git-remote-sign-in")).not.toBeInTheDocument()
+    expect(mockAddToast).not.toHaveBeenCalled()
+  })
+
+  it("says a sign-in the server could not start, and keeps the line to press again", async () => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
+    mockSignIn.mockRejectedValue(new Error("Haute is already signing in. Finish in the sign-in window."))
+    render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-remote-sign-in-button"))
+
+    await waitFor(() =>
+      expect(mockAddToast).toHaveBeenCalledWith(
+        "error",
+        "Couldn't sign in: Haute is already signing in. Finish in the sign-in window.",
+      ),
+    )
+    expect(screen.getByTestId("git-remote-sign-in")).toHaveTextContent("Not signed in to dev.azure.com")
+    expect(screen.getByTestId("git-remote-sign-in-button")).toBeEnabled()
+  })
+
+  it("says what a sign-in found after the control has gone", async () => {
+    mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
+    let finish: (value: unknown) => void = () => undefined
+    mockSignIn.mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    const { unmount } = render(<RemotePushControl pendingSaveCount={0} />)
+    fireEvent.click(await screen.findByTestId("git-remote-sign-in-button"))
+    await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith("origin"))
+
+    unmount()
+    await act(async () => finish(access("origin", "ready")))
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("success", "Signed in to dev.azure.com"))
+  })
+
   it("keeps the line with the server's words when the sign-in did not finish", async () => {
     mockGetRemoteAccess.mockResolvedValue(access("origin", "sign_in"))
     const unfinished = "Signing in to dev.azure.com did not finish. If no sign-in window opened, sign in once from a terminal in the project folder: git ls-remote origin"

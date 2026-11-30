@@ -238,6 +238,21 @@ def served(server: _Server) -> str:
 
 
 @pytest.fixture
+def offered_branch_held(server: _Server, tmp_path: Path) -> None:
+    """The served repository holds a branch of the name the check's dry run offers, at a
+    commit no clone has, so git refuses to send the offered ref.
+
+    A branch at the repository's first commit would not do: two repositories made in the
+    same second hold the same first commit, and the offered ref is then up to date."""
+    source = tmp_path / "source"
+    (tmp_path / "source" / "only-on-the-remote.txt").write_text("held\n", encoding="utf-8")
+    _git(source, "add", "only-on-the-remote.txt")
+    _git(source, "commit", "-q", "-m", "Only on the remote")
+    held = str(server.root / "project.git")
+    _git(source, "push", "-q", held, "HEAD:refs/heads/haute-sign-in-check")
+
+
+@pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, served: str) -> Path:
     """A clone-to-be with ``origin`` at the served repository, git's own settings set aside
     (no Git Credential Manager of the machine's), and no askpass or interaction setting
@@ -559,13 +574,13 @@ class TestTheCheckAsksThePushService:
         assert not helper.held
         assert helper.runs() == []
 
+    @pytest.mark.usefixtures("offered_branch_held")
     def test_a_branch_of_the_offered_name_on_the_remote_is_still_an_answer(
-        self, repo: Path, helper: _Helper, server: _Server
+        self, repo: Path, helper: _Helper
     ) -> None:
         """Git refuses to send the offered ref once it has compared it with what the push
         service advertised: the service answered, which is all the dry run asks."""
         helper.holds()
-        _git(server.root / "project.git", "branch", "haute-sign-in-check", "main")
         offered = subprocess.run(
             ["git", "push", "--dry-run", "origin", "HEAD:refs/heads/haute-sign-in-check"],
             cwd=repo,
@@ -579,13 +594,13 @@ class TestTheCheckAsksThePushService:
 
         assert remote_access("origin", cwd=repo).state == "ready"
 
+    @pytest.mark.usefixtures("offered_branch_held")
     def test_a_rejection_at_one_push_address_hides_no_other_that_does_not_answer(
-        self, repo: Path, helper: _Helper, server: _Server, served: str
+        self, repo: Path, helper: _Helper, served: str
     ) -> None:
         """Two push addresses: the first refuses the offered ref, the second refuses the
         connection. Git says both and ends with a fatal error's status."""
         helper.holds()
-        _git(server.root / "project.git", "branch", "haute-sign-in-check", "main")
         _git(repo, "remote", "set-url", "--push", "origin", served)
         absent = "http://127.0.0.1:9/absent.git"
         _git(repo, "remote", "set-url", "--add", "--push", "origin", absent)
