@@ -31,6 +31,7 @@ from haute._git_core import (
     GitError,
     GitRemoteUnavailableError,
     GitSignInRequiredError,
+    push_forbidden,
     remote_failure,
 )
 from haute._git_sign_in import remote_access, sign_in
@@ -367,6 +368,29 @@ class TestPromptFreeRemoteCommands:
         with git_core.fetch_lock():
             assert git_core._fetch_refs("origin", cwd=repo) is None
 
+    def test_a_check_out_of_time_runs_nothing_more_and_is_unreachable(
+        self, repo: Path, helper: _Helper, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(git_sign_in, "_ACCESS_TIMEOUT_SECONDS", 0.0)
+
+        access = remote_access("origin", cwd=repo)
+
+        assert access.state == "unreachable"
+        assert access.message == (
+            "Could not refresh 'origin'. Check your connection or credentials and try again."
+        )
+        assert helper.runs() == []
+
+    def test_git_that_cannot_be_started_is_unreachable(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def cannot_start(*args: object, **kwargs: object) -> None:
+            raise OSError("git is not there")
+
+        monkeypatch.setattr(git_sign_in, "_run_git_process", cannot_start)
+
+        assert remote_access("origin", cwd=repo).state == "unreachable"
+
     def test_a_remote_nobody_answers_is_unreachable(self, repo: Path) -> None:
         _git(repo, "remote", "set-url", "origin", "http://127.0.0.1:9/project.git")
 
@@ -576,6 +600,18 @@ class TestTheCheckAsksThePushService:
             "message is recorded under incident "
         )
         assert _git(server.root / "empty.git", "for-each-ref") == ""
+
+
+def test_a_403_names_the_remote_when_its_push_address_names_no_host(tmp_path: Path) -> None:
+    init_repo(tmp_path)
+    _git(tmp_path, "remote", "add", "origin", str(tmp_path / "elsewhere.git"))
+    forbidden = "fatal: unable to access 'x': The requested URL returned error: 403\n"
+    unresolved = "fatal: unable to access 'x': Could not resolve host: x\n"
+
+    assert push_forbidden("origin", forbidden, cwd=tmp_path) == (
+        "'origin' refused permission to push to it (HTTP 403)"
+    )
+    assert push_forbidden("origin", unresolved, cwd=tmp_path) is None
 
 
 def test_an_ssh_key_refused_is_not_a_sign_in(tmp_path: Path) -> None:

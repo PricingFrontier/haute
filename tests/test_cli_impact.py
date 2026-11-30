@@ -727,3 +727,54 @@ class TestProductionReleased:
 
         assert stopped.value.code == 1
         assert "Could not read the release tags on origin" in capsys.readouterr().err
+
+    def test_a_read_that_outlasts_its_deadline_fails_the_step(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        import haute._git_core as git_core
+        from haute.cli._impact import _production_released
+
+        def never_answers(*args: object, **kwargs: object) -> None:
+            raise git_core._GitProcessTimeoutError()
+
+        project = self._project(tmp_path)
+        monkeypatch.setattr(git_core, "_run_git_process", never_answers)
+
+        with pytest.raises(SystemExit) as stopped:
+            _production_released(project)
+
+        assert stopped.value.code == 1
+        assert "Could not read the release tags on origin" in capsys.readouterr().err
+
+    def test_a_folder_git_does_not_trust_is_said_with_what_to_do(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A CI container often checks the repository out as another account."""
+        import haute._git_core as git_core
+        from haute.cli._impact import _production_released
+
+        project = self._project(tmp_path)
+        said = (
+            f"fatal: detected dubious ownership in repository at '{project.as_posix()}'\n"
+            "To add an exception for this directory, call:\n\n"
+            f"\tgit config --global --add safe.directory {project.as_posix()}\n"
+        )
+
+        def untrusted(*args: object, **kwargs: object) -> object:
+            return git_core._GitProcessResult(128, "", said)
+
+        monkeypatch.setattr(git_core, "_run_git_process", untrusted)
+
+        with pytest.raises(SystemExit) as stopped:
+            _production_released(project)
+
+        assert stopped.value.code == 1
+        error = capsys.readouterr().err
+        assert "Git does not trust this project's folder" in error
+        assert f"git config --global --add safe.directory {project.as_posix()}" in error

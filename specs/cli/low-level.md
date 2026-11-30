@@ -488,7 +488,8 @@ HTTP first reads whether production has been released (`_production_released`:
 project root, under `_remote_env(project_root, inherit_askpass=True)` and
 `_FETCH_TIMEOUT_SECONDS`, so nothing can prompt a CI job and the askpass its runner set still
 answers; `RELEASE_TAG_PREFIX` from `haute._scaffold`; a failure to read, a timeout included,
-exits 1); with no release it
+exits 1, and a cause outside Haute that git names, a folder it does not trust or damaged
+settings (`_blocked_by`), is printed in those words with what to do); with no release it
 scores staging alone and records the skip, and with one it requires
 `[ci.production] endpoint_url` (exit 1 naming the key) and scores production, any
 `ImpactEndpointError` propagating. Both then build an `ImpactReport` — a first-deploy

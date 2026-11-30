@@ -377,10 +377,12 @@ def _production_released(project_root: Path) -> bool:
     The read runs as every remote command does, with nothing able to prompt and against a
     deadline, since a CI job has no one to answer and would otherwise wait for its own
     timeout. The askpass the job's runner set stays: it is how the job's credential
-    reaches Git.
+    reaches Git. A cause outside Haute that git names (a folder it does not trust, as in a
+    CI container, or damaged settings) is said in its own words, with what to do.
     """
     from haute._git_core import (
         _FETCH_TIMEOUT_SECONDS,
+        _blocked_by,
         _GitProcessTimeoutError,
         _remote_env,
         _run_git_process,
@@ -406,6 +408,10 @@ def _production_released(project_root: Path) -> bool:
             pass
         else:
             ok, tags = listed.returncode == 0, listed.stdout.strip()
+            blocked = None if ok else _blocked_by(listed.stderr, project_root)
+            if blocked is not None:
+                click.echo(f"Error: {blocked}", err=True)
+                raise SystemExit(1)
     if not ok:
         click.echo(
             "Error: Could not read the release tags on origin (git ls-remote --tags origin "

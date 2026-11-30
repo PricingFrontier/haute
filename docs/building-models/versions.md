@@ -88,16 +88,10 @@ git push --dry-run origin HEAD
 
 ### If the site refuses permission to push
 
-After you sign in, Haute may say that the site **refused permission to push**. You are
-signed in, and Catch up still works, but the site will not take a Push from that account.
-Signing in again will not change this. Ask whoever manages the repository to give your
-account write access. If your organisation uses single sign-on, you may also need to
-approve the sign-in for that organisation on the site.
-
-If you signed in with the wrong account, remove the saved sign-in. On Windows, open
-**Credential Manager**, choose **Windows Credentials**, and remove the entry that starts with
-`git:https://` and names the site. Your next Push then says you need to sign in, and shows
-**Sign in** again.
+After you sign in, Haute may say that the site **refused permission to push**. Catch up
+still works, but the site will not take a Push from the account you signed in with, and
+signing in again will not change that. Ask whoever manages the repository to give your
+account write access.
 
 ### Your project's first Push
 
