@@ -138,8 +138,10 @@ from pathlib import Path
 state, user, token, action = Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[-1]
 sys.stdin.read()
 interactive = os.environ.get("GCM_INTERACTIVE")
+parent = os.environ.get("GCM_MODAL_PARENTHWND")
 with (state / "helper.log").open("a", encoding="utf-8") as log:
-    log.write(json.dumps({"action": action, "GCM_INTERACTIVE": interactive}) + "\\n")
+    ran = {"action": action, "GCM_INTERACTIVE": interactive, "GCM_MODAL_PARENTHWND": parent}
+    log.write(json.dumps(ran) + "\\n")
 held = state / "held"
 if action == "get" and (state / "stalls").exists():
     time.sleep(120)
@@ -165,7 +167,8 @@ esac
 
 class _Helper:
     """The stand-in credential helper's state: what it holds, whether the analyst would
-    finish signing in, and every run's action and ``GCM_INTERACTIVE``."""
+    finish signing in, and every run's action, ``GCM_INTERACTIVE`` and the window it was
+    given as its own window's parent (``GCM_MODAL_PARENTHWND``)."""
 
     def __init__(self, state: Path) -> None:
         self.state = state
@@ -190,11 +193,17 @@ class _Helper:
         return (self.state / "held").exists()
 
     def runs(self, action: str = "get") -> list[str | None]:
+        return self._said("GCM_INTERACTIVE", action)
+
+    def parents(self, action: str = "get") -> list[str | None]:
+        return self._said("GCM_MODAL_PARENTHWND", action)
+
+    def _said(self, name: str, action: str) -> list[str | None]:
         log = self.state / "helper.log"
         if not log.exists():
             return []
         entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-        return [entry["GCM_INTERACTIVE"] for entry in entries if entry["action"] == action]
+        return [entry[name] for entry in entries if entry["action"] == action]
 
 
 def _askpass(folder: Path, name: str) -> tuple[Path, Path]:
@@ -255,13 +264,14 @@ def offered_branch_held(server: _Server, tmp_path: Path) -> None:
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, served: str) -> Path:
     """A clone-to-be with ``origin`` at the served repository, git's own settings set aside
-    (no Git Credential Manager of the machine's), and no askpass or interaction setting
-    inherited from the test run."""
+    (no Git Credential Manager of the machine's), and no askpass, interaction setting or
+    parent window inherited from the test run."""
     empty = tmp_path / "empty-gitconfig"
     empty.write_text("", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    for name in ("GIT_ASKPASS", "SSH_ASKPASS", "GCM_INTERACTIVE", *DATABRICKS_APP_ENV_VARS):
+    inherited = ("GIT_ASKPASS", "SSH_ASKPASS", "GCM_INTERACTIVE", "GCM_MODAL_PARENTHWND")
+    for name in (*inherited, *DATABRICKS_APP_ENV_VARS):
         monkeypatch.delenv(name, raising=False)
     root = tmp_path / "project"
     root.mkdir()
@@ -704,6 +714,27 @@ def test_an_ssh_key_refused_is_not_a_sign_in(tmp_path: Path) -> None:
     assert remote_failure("origin", stderr, said, cwd=tmp_path) is said
 
 
+def test_the_window_at_the_front_is_named_on_windows_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    front = git_core._front_window()
+    if sys.platform != "win32":
+        assert front is None
+        return
+    import ctypes
+    from types import SimpleNamespace
+
+    # Windows' own answer, which a test run may find with no window at the front.
+    assert front is None or ctypes.windll.user32.IsWindow(front)
+    # Windows answers a null handle, which ctypes reads as None, when none is at the front.
+    at_the_front: list[int | None] = [None]
+    asked = SimpleNamespace(GetForegroundWindow=lambda: at_the_front[0])
+    monkeypatch.setattr(git_core, "_user32", asked)
+    assert git_core._front_window() is None
+    at_the_front[0] = 133978
+    assert git_core._front_window() == 133978
+
+
 class TestSignIn:
     def test_sign_in_lets_the_helper_ask_and_later_commands_find_the_credential(
         self, repo: Path, helper: _Helper
@@ -719,6 +750,39 @@ class TestSignIn:
         assert helper.held
         assert remote_access("origin", cwd=repo).state == "ready"
         assert helper.runs() == [None, None, "never", "never"]
+
+    def test_sign_in_opens_the_helper_s_window_over_the_window_at_the_front(
+        self, repo: Path, helper: _Helper, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Git Credential Manager makes ``GCM_MODAL_PARENTHWND`` its sign-in window's owner.
+        Given none, it takes the console of the terminal Haute was started from, which an
+        editor's terminal hides: the window then opens behind the browser with no taskbar
+        button (30 November 2026)."""
+        monkeypatch.setattr(git_core, "_front_window", lambda: 133978)
+
+        assert remote_access("origin", cwd=repo).state == "sign_in"
+        # The check can open no window, so it names no parent for one.
+        assert helper.parents() == [None]
+        helper.forget()
+        helper.signs_in()
+
+        assert sign_in("origin", cwd=repo).state == "ready"
+        assert helper.parents() == ["133978", "133978"]
+
+    def test_with_no_window_at_the_front_sign_in_names_no_parent(
+        self, repo: Path, helper: _Helper, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A machine that is not Windows, or a session with no desktop: the helper keeps
+        the parent the process inherited, if the program that started Haute named one."""
+        monkeypatch.setattr(git_core, "_front_window", lambda: None)
+        helper.signs_in()
+
+        assert sign_in("origin", cwd=repo).state == "ready"
+        assert helper.parents() == [None, None]
+        helper.forget()
+        monkeypatch.setenv("GCM_MODAL_PARENTHWND", "4242")
+        assert sign_in("origin", cwd=repo).state == "ready"
+        assert helper.parents() == ["4242", "4242"]
 
     def test_a_sign_in_that_does_not_finish_says_how_else_to_sign_in(
         self, repo: Path, helper: _Helper

@@ -33,6 +33,7 @@ from haute._git import (
     set_working_branch,
     working_milestones,
 )
+from haute._scaffold import CI_FILE_MARK
 from haute._types import GraphNode, NodeData, PipelineGraph
 from haute.graph_utils import _sanitize_func_name
 from haute.schemas import SavePipelineRequest, SavePipelineResponse
@@ -999,6 +1000,270 @@ class TestCommitMilestone:
         _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
         with pytest.raises(GitDomainError, match="control characters"):
             commit_milestone("bad\x1emessage", repo, cwd=repo)
+
+
+class TestTheProjectsOwnFiles:
+    """The project's own files (what ``haute init`` writes by a fixed name, uv's lock, the
+    form folder, Haute's CI files) are recorded with the next save whenever they are new.
+    ``repo`` already has a commit on ``main``, as a repository made on the host with a README
+    has: no root commit is seeded there to hold them. ``tests/test_cli_init.py`` reads the
+    same from a real init."""
+
+    PROJECT = {
+        "haute.toml": '[project]\nname = "pricing"\n',
+        "pyproject.toml": '[project]\nname = "pricing"\n',
+        ".python-version": "3.14\n",
+        ".gitignore": ".haute/\n.env\n",
+        ".gitattributes": "*.py text eol=lf\n",
+        ".env.example": "# credentials\n",
+        "connections.toml": "[dev]\n",
+        "azure-pipelines.yml": f"{CI_FILE_MARK}\ntrigger: none\n",
+        "tests/test_pipeline.py": "def test_it():\n    pass\n",
+        "tests/quotes/example.json": "[]\n",
+        ".githooks/pre-commit": "#!/bin/sh\n",
+        "rating/__init__.py": "",
+        "rating/utility/features.py": "x = 1\n",
+        "rating/main.py": "import haute\n",
+        "rating/workbench/form.json": "{}\n",
+    }
+    #: Never the project's own: data and notes beside it, and code and tests of the analyst's.
+    NOT_THE_PROJECTS = {
+        ".env": "SECRET=1\n",
+        "notes.txt": "the analyst's own\n",
+        "claims.parquet": "data\n",
+        "exports/rates.csv": "a,b\n",
+        "scratch.py": "x = 1\n",
+        "tests/test_mine.py": "x = 1\n",
+    }
+
+    def _project(self, root: Path, git_root: Path | None = None) -> None:
+        """The files of a first ``haute init`` in *root*, the hook staged executable as
+        init leaves it, and the working branch chosen."""
+        from haute._git_state import write_working_branch
+
+        for rel, content in {**self.PROJECT, **self.NOT_THE_PROJECTS}.items():
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text(content)
+        _git(root, "add", "--chmod=+x", "--", ".githooks/pre-commit")
+        write_working_branch(root, WORKING)
+        resolve_ledger(WORKING, cwd=git_root or root)
+
+    @staticmethod
+    def _held(repo: Path, commit: str) -> set[str]:
+        return set(_git(repo, "ls-tree", "-r", "--name-only", commit).splitlines())
+
+    def test_the_first_save_records_them_with_its_own_file(self, repo: Path) -> None:
+        self._project(repo)
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        # One commit, so no save between holds part of the project: its own file and theirs.
+        assert _parents(repo, save) == [_git(repo, "rev-parse", "main")]
+        assert _git(repo, "log", "-1", "--format=%s", save) == "Added project files"
+        assert _git(repo, "show", f"{save}:rating.py") == "# v2"
+        assert self._held(repo, save) == {"rating.py", *self.PROJECT}
+        hook = _git(repo, "ls-tree", save, "--", ".githooks/pre-commit")
+        assert hook.split()[0] == "100755"
+        assert self._held(repo, "main") == {"rating.py"}
+
+    def test_a_save_given_its_message_keeps_it(self, repo: Path) -> None:
+        self._project(repo)
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"}, message="Banded the ages")
+
+        assert save is not None
+        assert _git(repo, "log", "-1", "--format=%s", save) == "Banded the ages"
+        assert self._held(repo, save) == {"rating.py", *self.PROJECT}
+
+    def test_every_save_holds_the_whole_of_them(self, repo: Path) -> None:
+        """A save of one of them, as a re-run of ``haute init`` makes, takes the rest in the
+        same commit, and each save after it holds them all."""
+        self._project(repo)
+
+        commit_save(["haute.toml"], WORKING, cwd=repo)
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        saves = _git(repo, "rev-list", f"main..{LEDGER}").split()
+        assert len(saves) == 2
+        for save in saves:
+            assert set(self.PROJECT) <= self._held(repo, save)
+
+    def test_the_form_folder_is_taken_under_the_pipeline_folders_rule(self, repo: Path) -> None:
+        """Taken whole, so by the names the Files panels show: never a dot-name or the
+        staging file a writer killed before its rename leaves behind."""
+        self._project(repo)
+        form = repo / "rating" / "workbench"
+        (form / "schema").mkdir()
+        (form / "schema" / "perils.json").write_text("{}\n")
+        (form / ".env.local").write_text("SECRET=1\n")
+        (form / "form.json.0a1b2c3d.tmp").write_text("{}\n")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        held = self._held(repo, save)
+        assert "rating/workbench/schema/perils.json" in held
+        assert not held & {"rating/workbench/.env.local", "rating/workbench/form.json.0a1b2c3d.tmp"}
+
+    def test_one_too_large_for_version_history_refuses_the_save(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._project(repo)
+        monkeypatch.setattr(git_core, "VERSIONED_FILE_LIMIT_BYTES", 1024 * 1024)
+        (repo / "rating" / "workbench" / "sample.json").write_bytes(b"0" * (2 * 1024 * 1024))
+        ledger = _git(repo, "rev-parse", LEDGER)
+
+        with pytest.raises(GitDomainError, match="too large for version history"):
+            _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert _git(repo, "rev-parse", LEDGER) == ledger
+
+    def test_a_commit_with_no_save_before_it_records_them(self, repo: Path) -> None:
+        self._project(repo)
+
+        milestone = commit_milestone("The project", repo, cwd=repo, pipeline_folder="rating").sha
+
+        assert self._held(repo, milestone) == {"rating.py", *self.PROJECT}
+
+    def test_one_recorded_on_its_own_does_not_end_the_taking_of_the_rest(self, repo: Path) -> None:
+        """A re-run of ``haute init`` records ``haute.toml`` with the files it reports, and
+        no starter test: nothing recorded says the project is complete."""
+        self._project(repo)
+        _git(repo, "add", "--", "haute.toml")
+        _git(repo, "commit", "-q", "-m", "Its settings alone", "--", "haute.toml")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        assert self._held(repo, save) == {"rating.py", *self.PROJECT}
+
+    def test_one_that_appears_later_is_taken_with_the_next_save(self, repo: Path) -> None:
+        self._project(repo)
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+        (repo / "uv.lock").write_text("version = 1\n")
+        (repo / "tests" / "test_later.py").write_text("x = 1\n")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v3\n"})
+
+        assert save is not None
+        held = self._held(repo, save)
+        assert "uv.lock" in held
+        assert "tests/test_later.py" not in held
+
+    def test_a_ci_file_is_taken_only_when_haute_wrote_it(self, repo: Path) -> None:
+        """A team's own workflow at one of Haute's paths lacks the line Haute heads its own
+        with, and is left like any other new file."""
+        self._project(repo)
+        (repo / ".gitlab-ci.yml").write_text("stages: [test]\n")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        held = self._held(repo, save)
+        assert "azure-pipelines.yml" in held
+        assert ".gitlab-ci.yml" not in held
+
+    def test_one_an_ignore_rule_covers_is_left(self, repo: Path) -> None:
+        self._project(repo)
+        (repo / "uv.lock").write_text("version = 1\n")
+        (repo / ".gitignore").write_text(".haute/\n.env\nuv.lock\n")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        assert "uv.lock" not in self._held(repo, save)
+
+    def test_one_staged_and_then_removed_from_disk_does_not_stop_the_save(self, repo: Path) -> None:
+        """A re-run of ``haute init`` that changes the CI provider removes the workflow it
+        wrote before, which an earlier run may have left staged: there is no file to read or
+        record, and the save goes ahead."""
+        self._project(repo)
+        _git(repo, "add", "--", "azure-pipelines.yml", "connections.toml")
+        (repo / "azure-pipelines.yml").unlink()
+        (repo / "connections.toml").unlink()
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        held = self._held(repo, save)
+        assert not held & {"azure-pipelines.yml", "connections.toml"}
+        assert "haute.toml" in held
+
+    def test_a_folder_that_is_no_haute_project_has_none(self, repo: Path) -> None:
+        self._project(repo)
+        (repo / "haute.toml").unlink()
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        assert self._held(repo, save) == {"rating.py"}
+
+    def test_restoring_an_earlier_save_leaves_them_in_place(self, repo: Path) -> None:
+        """Every save holds them, so no version of the project is without its settings."""
+        from haute._git_transactions import restore_version
+
+        self._project(repo)
+        first = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+        assert first is not None
+        _write_and_save(repo, WORKING, {"rating.py": "# v3\n"})
+        commit_milestone("The project", repo, cwd=repo, pipeline_folder="rating")
+
+        restore_version(first, repo, cwd=repo, pipeline_folder="rating")
+
+        assert (repo / "rating.py").read_text() == "# v2\n"
+        assert [rel for rel in self.PROJECT if not (repo / rel).is_file()] == []
+
+    def test_a_restore_records_no_new_one_and_leaves_it_on_disk(self, repo: Path) -> None:
+        """Its target holds no file that is new now: recording one first would have the
+        files it then writes remove it."""
+        from haute._git_transactions import restore_version
+
+        self._project(repo)
+        first = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+        assert first is not None
+        _write_and_save(repo, WORKING, {"rating.py": "# v3\n"})
+        (repo / "uv.lock").write_text("version = 1\n")
+        (repo / "rating.py").write_text("# changed since the last save\n")
+
+        restore_version(first, repo, cwd=repo, pipeline_folder="rating")
+
+        assert (repo / "uv.lock").read_text() == "version = 1\n"
+        assert "uv.lock" not in self._held(repo, LEDGER)
+
+    def test_settling_files_before_leaving_a_branch_records_none(self, repo: Path) -> None:
+        """Only the files asked about are recorded: the operation asked again leaves the
+        branch, and the project's own new files stay on disk for the one it opens."""
+        from haute._git_transactions import settle_unrecorded
+
+        self._project(repo)
+        (repo / "rating.py").write_text("# changed outside Haute\n")
+        token = git_core._unrecorded_token(["rating.py"], repo)
+
+        settle_unrecorded("record", ["rating.py"], token, repo, cwd=repo)
+
+        assert self._held(repo, LEDGER) == {"rating.py"}
+        assert (repo / "haute.toml").is_file()
+
+    def test_a_project_below_the_repositorys_root_records_its_own_files_alone(
+        self, repo: Path
+    ) -> None:
+        project = repo / "pricing"
+        project.mkdir()
+        # The repository's own new files, at paths the project's own files have in it.
+        (repo / "pyproject.toml").write_text('[project]\nname = "theirs"\n')
+        (repo / "tests").mkdir()
+        (repo / "tests" / "test_pipeline.py").write_text("x = 1\n")
+        self._project(project, git_root=repo)
+
+        milestone = commit_milestone(
+            "The project", project, cwd=project, pipeline_folder="rating"
+        ).sha
+
+        held = self._held(repo, milestone)
+        assert held == {"rating.py", *(f"pricing/{rel}" for rel in self.PROJECT)}
+        hook = _git(repo, "ls-tree", milestone, "--", "pricing/.githooks/pre-commit")
+        assert hook.split()[0] == "100755"
 
 
 class TestWorkingMilestones:

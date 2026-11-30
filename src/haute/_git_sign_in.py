@@ -41,8 +41,8 @@ logger = get_logger(component="git.sign_in")
 # The panel's check answers whatever it finds, so it is short: the read and the dry run of a
 # push share it, and the browser's own deadline is longer.
 _ACCESS_TIMEOUT_SECONDS: float = 20.0
-# Sign in waits on the analyst: a window that may have opened behind the browser, and a
-# multi-factor sign-in in it. Its two commands share the one wait.
+# Sign in waits on the analyst: a multi-factor sign-in, in a window that a helper taking no
+# parent may have opened behind the browser. Its two commands share the one wait.
 _SIGN_IN_TIMEOUT_SECONDS: float = 300.0
 
 # One sign-in at a time: a second would open a second window for the same credential.

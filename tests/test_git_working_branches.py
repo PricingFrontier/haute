@@ -649,6 +649,7 @@ class TestSeedGitignoreGuards:
             "pyproject.toml",
             "uv.lock",
             ".python-version",
+            ".gitattributes",
             ".env.example",
             "connections.toml",
             "rating/main.py",

@@ -127,6 +127,8 @@ A project you made yourself, with `uv init` and `haute init` as in [Installing H
 
 From the terminal instead, run `haute ci secrets` after step 4 (it finds the repository through `origin`), and push `main` on its own first with `git push -u origin main`: GitHub never runs the workflows of a repository whose first push created more than one branch.
 
+If the repository already has a commit, such as one created with a README, clone it and run `uv init` and `haute init` inside the clone instead of steps 2 and 3. Your first save in the editor then records everything `haute init` wrote, and your first pull request brings the whole project to the default branch ([Your project's first Push](../building-models/versions.md#your-projects-first-push)).
+
 ### Common setup problems
 
 **`uv sync` prints a wall of red text**

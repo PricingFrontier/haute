@@ -56,16 +56,10 @@ __all__ = [
     "set_prefs",
 ]
 
+#: What a new repository's root commit may hold beyond the project's own files
+#: (:func:`_seed_pathspecs`): the kinds of file and the folders a pipeline is made of,
+#: wherever the project keeps them.
 _SEED_PATHSPECS: tuple[str, ...] = (
-    "haute.toml",
-    "pyproject.toml",
-    "uv.lock",
-    # The Python uv runs, in a project's GitHub jobs as on the analyst's machine.
-    ".python-version",
-    ".gitignore",
-    ".env.example",
-    # The connections the team shares (specs/workbench), which hold no secret.
-    "connections.toml",
     "*.py",
     "*.haute.json",
     "config/",
@@ -78,8 +72,6 @@ _SEED_PATHSPECS: tuple[str, ...] = (
     "tests/",
     ".githooks/",
     ".github/",
-    ".gitlab-ci.yml",
-    "azure-pipelines.yml",
 )
 # Files that mark a folder as a Python environment, whatever the folder is called.
 _ENVIRONMENT_MARKERS = ("pyvenv.cfg", "conda-meta/history")
@@ -302,7 +294,7 @@ def set_working_branch(
 
             # Seed staging is defence-in-depth: a file
             # enters the root commit only by matching a haute-owned pathspec
-            # (_SEED_PATHSPECS, the permit gate) AND surviving the .gitignore
+            # (_seed_pathspecs, the permit gate) AND surviving the .gitignore
             # guard entries (the deny gate). `haute init` writes the guards,
             # but a foreign `git init` repo carries no such guarantee — assert
             # them here, or the seed publishes .env into history and commits
@@ -323,7 +315,7 @@ def set_working_branch(
                 "--exclude-standard",
                 "-z",
                 "--",
-                *_SEED_PATHSPECS,
+                *_seed_pathspecs(),
                 cwd=cwd,
             )
             seed_files = _outside_environments([f for f in listed.split("\0") if f], cwd)
@@ -431,6 +423,15 @@ def _install_project_hook(project_root: Path, cwd: Path | None) -> None:
     if sys.platform != "win32":
         target.chmod(0o755)
     logger.info("project_hook_installed", hook="pre-commit")
+
+
+def _seed_pathspecs() -> tuple[str, ...]:
+    """What a new repository's root commit may hold: the project's own files, from the one
+    list every save takes them from (``haute._scaffold``), so the seed cannot leave out a
+    file ``haute init`` writes, and the pipeline's kinds of file (``_SEED_PATHSPECS``)."""
+    from haute._scaffold import GENERATED_CI_FILES, PROJECT_FILES, PROJECT_FOLDERS
+
+    return (*PROJECT_FILES, *PROJECT_FOLDERS, *GENERATED_CI_FILES, *_SEED_PATHSPECS)
 
 
 def _outside_environments(paths: list[str], cwd: Path | None) -> list[str]:

@@ -53,6 +53,7 @@ from haute._git_setup import (
     resolve_ledger,
     set_working_branch,
 )
+from haute._io import read_user_text
 from haute._logging import get_logger
 
 # The command core is the sole process boundary.  Its helpers are imported
@@ -60,6 +61,7 @@ from haute._logging import get_logger
 # original signatures and semantics without a facade dependency.
 from haute._project_context import current_project
 from haute._project_layout import versioned_name
+from haute._project_settings import has_settings
 from haute.schemas import (
     GitCommitResponse,
     GitCreateWorkingBranchResponse,
@@ -94,15 +96,25 @@ def commit_save(
     working: str,
     cwd: Path | None = None,
     message: str | None = None,
+    *,
+    project_files: bool = True,
 ) -> str | None:
     """Record one save as one commit on the ledger of *working*.
 
     Pathspec-scoped: only *paths* enter the commit, regardless of any content
-    the user may have staged in the meantime. Returns the new commit SHA, or
-    None when none of *paths* changed (idempotent saves produce no empty
-    commits). A save runs none of the project's git hooks, so nothing they check
-    keeps a save out of version history: they run when a milestone is made
+    the user may have staged in the meantime, and with them the project's own
+    files that no save holds yet (:func:`_new_project_files`), in the same
+    commit: every save of a project then holds its own files, so restoring any
+    of them leaves its settings, lock and CI file in place. Returns the new
+    commit SHA, or None when none of them changed (idempotent saves produce no
+    empty commits). A save runs none of the project's git hooks, so nothing they
+    check keeps a save out of version history: they run when a milestone is made
     (:func:`commit_milestone`), over every save it records.
+
+    *project_files* is False only for a caller whose next step replaces the
+    files on disk with a version that never held a file new now, which would
+    remove a file just recorded: a Restore's sweep, and the files settled before
+    a switch or a catch-up.
     """
     if not paths:
         return None
@@ -113,16 +125,22 @@ def commit_save(
     # Every command below names a path as git spells it, which a folder renamed to other
     # letter case on Windows or macOS no longer matches.
     spelled = _git_spelling(paths, cwd)
+    owed = _new_project_files(cwd) if project_files else []
+    recorded = list(dict.fromkeys([*spelled, *owed]))
     sha: str | None = None
-    changed = _stage_save(spelled, cwd)
+    changed = _stage_save(recorded, cwd)
     if changed is not None:
-        msg = message if message is not None else _generate_commit_message(changed)
+        if message is not None:
+            msg = message
+        else:
+            # A project's first save is named for what it adds; any other for its files.
+            msg = PROJECT_FILES_SAVE if owed else _generate_commit_message(changed)
         # The one ref move outside a recorded operation: one commit, all or nothing.
         with _save_commit():
             _commit_staged_paths(changed, msg, cwd)
         sha = _run_git("rev-parse", "HEAD", cwd=cwd).strip()
         logger.info("save_committed", ledger=ledger, sha=sha, files=len(changed))
-    _refuse_unrecorded(spelled, cwd)
+    _refuse_unrecorded(recorded, cwd)
     return sha
 
 
@@ -360,8 +378,15 @@ def _pipeline_folder_new_files(pipeline_folder: str | None, cwd: Path | None = N
     return [
         path
         for path in dict.fromkeys(untracked.split("\0") + staged.split("\0"))
-        if path and versioned_name(path) and not is_staging_name(PurePosixPath(path).name)
+        if path and _versioned_in_a_folder(path)
     ]
+
+
+def _versioned_in_a_folder(path: str) -> bool:
+    """Whether *path* is a file version history takes from a folder taken whole, the
+    pipeline folder or the workbench's form folder: a name the Files panels show
+    (``versioned_name``) that is no atomic write's staging file (``is_staging_name``)."""
+    return versioned_name(path) and not is_staging_name(PurePosixPath(path).name)
 
 
 def _refuse_unversionable(paths: list[str], pipeline_folder: str, project_root: Path) -> None:
@@ -428,6 +453,77 @@ def _unrecorded_project_files(
     if paths and pipeline_folder is not None:
         _refuse_unversionable(paths, pipeline_folder, project_root)
     return paths
+
+
+#: The message of the save that records the project's own files.
+PROJECT_FILES_SAVE = "Added project files"
+
+
+def _new_project_files(cwd: Path | None = None) -> list[str]:
+    """The project's own files that are on disk and in no save yet, as git spells them from
+    *cwd*: those ``haute._scaffold`` lists (what ``haute init`` writes by a fixed name, uv's
+    lock, the workbench's form folder), and each CI file at one of Haute's paths that Haute
+    wrote, which its first line records; a team's own workflow there is left.
+
+    ``haute init`` records none of what it writes, and the root commit that holds a new
+    repository's is never seeded in one that already had history (made on the host with a
+    README, then cloned): its first pull request held the pipeline folder and no settings,
+    lock or CI file. So every save takes them (:func:`commit_save`).
+
+    "In no save yet" is untracked and not ignored, or staged as an addition and never
+    committed, as ``haute init`` leaves the hook it stages executable; one staged and since
+    removed from disk is not listed. A folder with no
+    ``haute.toml`` is no Haute project and has none. Nothing here says a project is
+    complete: a file is taken whenever it is new, so recording one of them (a re-run of
+    ``haute init`` records ``haute.toml``) never ends the taking of the others, and one that
+    appears later (uv's lock, a workflow a newer Haute adds) is taken too.
+
+    The form folder is taken whole, under the rule the pipeline folder's sweep keeps
+    (``_versioned_in_a_folder``): no dot-name such as ``.env.local`` and no staging file. One
+    too large for version history refuses before anything is recorded.
+    """
+    root = cwd or current_project().root
+    if not has_settings(root):
+        return []
+    from haute._scaffold import (
+        GENERATED_CI_FILES,
+        PROJECT_FILES,
+        PROJECT_FOLDERS,
+        is_haute_ci_file,
+    )
+
+    pathspecs = [_literal(path) for path in (*PROJECT_FILES, *PROJECT_FOLDERS, *GENERATED_CI_FILES)]
+    untracked = _run_git(
+        "ls-files", "--others", "--exclude-standard", "-z", "--", *pathspecs, cwd=cwd
+    )
+    # `--relative`: from *cwd*, as ls-files names the untracked ones; a diff names its paths
+    # from the repository's root, which the project may sit below.
+    staged = _run_git(
+        "diff",
+        "--cached",
+        "--name-only",
+        "--relative",
+        "--no-renames",
+        "--diff-filter=A",
+        "-z",
+        "HEAD",
+        "--",
+        *pathspecs,
+        cwd=cwd,
+    )
+    new = dict.fromkeys(path for path in (untracked + "\0" + staged).split("\0") if path)
+    folders = tuple(f"{folder}/" for folder in PROJECT_FOLDERS)
+    files = [
+        path
+        for path in new
+        # On disk: one staged and since removed (a re-run of `haute init` removes the
+        # workflow of the provider it leaves) has nothing to read or record.
+        if (root / path).is_file()
+        and (not path.startswith(folders) or _versioned_in_a_folder(path))
+        and (path not in GENERATED_CI_FILES or is_haute_ci_file(read_user_text(root / path)))
+    ]
+    _refuse_too_large_for_history(files, root, "save again")
+    return files
 
 
 def check_invariants(working: str, cwd: Path | None = None) -> list[str]:
@@ -977,11 +1073,13 @@ def commit_milestone(
     # and new files in the pipeline folder, which is versioned as a whole. Fold
     # those into the ledger before creating the milestone so an explicit "Save &
     # commit" leaves the project clean. A new file anywhere else stays untouched
-    # and cannot ride into history implicitly.
+    # and cannot ride into history implicitly, the project's own files apart:
+    # every save takes those, and a Commit with no save before it takes them here.
     # The milestone's hook pass below covers them.
     residual = _unrecorded_project_files(project_root, pipeline_folder, cwd)
-    if residual:
-        commit_save(residual, working, cwd=cwd, message="Updated project files")
+    sweep = list(dict.fromkeys([*_new_project_files(cwd), *residual]))
+    if sweep:
+        commit_save(sweep, working, cwd=cwd, message="Updated project files")
 
     message = _run_commit_hooks(working, message, project_root, pipeline_folder, cwd)
     sha = merge_to_working(working, message, tag_label=version_label, cwd=cwd)
@@ -1047,7 +1145,11 @@ def restore_version(
     if not unrecorded and target_tree == _tree_of(ledger_tip, cwd=cwd):
         raise GitDomainError("This is already the current version.")
     if unrecorded:
-        commit_save(unrecorded, working, cwd=cwd, message="Updated project files")
+        # Not the project's own new files: the target holds none of them, so the files
+        # written below would remove each one recorded here.
+        commit_save(
+            unrecorded, working, cwd=cwd, message="Updated project files", project_files=False
+        )
         ledger_tip = _run_git("rev-parse", "HEAD", cwd=cwd).strip()
 
     # A file the target brings back must not overwrite one history does not hold.
@@ -1144,7 +1246,9 @@ def settle_unrecorded(
                 "Recording them needs a git identity. Set your name and email first."
             )
         _refuse_too_large_for_history(files, root, "try again")
-        commit_save(files, working, cwd=cwd, message="Updated project files")
+        # Only *files*: the operation asked again replaces the files on disk (a switch, a
+        # catch-up), and the project's own new files stay on disk through it.
+        commit_save(files, working, cwd=cwd, message="Updated project files", project_files=False)
         return
     literal = [_literal(path) for path in files]
     held = _run_git("ls-tree", "-r", "-z", "--name-only", "HEAD", "--", *literal, cwd=cwd)

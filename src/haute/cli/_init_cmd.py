@@ -890,12 +890,8 @@ def handle_init(config: InitConfig) -> None:
         env_example,
         haute_toml,
         pre_commit_hook,
+        starter_files,
         starter_form,
-        starter_pipeline,
-        starter_test,
-        starter_test_quote,
-        starter_utility_features,
-        starter_utility_init,
         uses_service_connection,
         workbench_ci_files,
         workbench_haute_toml,
@@ -1017,18 +1013,8 @@ def handle_init(config: InitConfig) -> None:
     # utility modules, the tests and the test quotes are the project's.
     kept: list[str] = []
     if not rerun:
-        starters = {
-            "rating/__init__.py": "",
-            "rating/utility/__init__.py": starter_utility_init(),
-            "rating/utility/features.py": starter_utility_features(),
-            "rating/main.py": starter_pipeline(name),
-            "tests/test_pipeline.py": starter_test(name),
-        }
-        # A workbench's test quotes are saved from Preview, the folder made with the first; an
-        # automated project starts with an example in deploy's shape.
-        if not workbench:
-            starters["tests/quotes/example.json"] = starter_test_quote()
-        for relative, content in starters.items():
+        # The one list of them, which version history takes its names from.
+        for relative, content in starter_files(name, workbench=workbench).items():
             starter = project_dir / relative
             if starter.exists():
                 kept.append(relative)

@@ -721,6 +721,10 @@ if sys.platform == "win32":
     _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
     _kernel32.CloseHandle.restype = wintypes.BOOL
 
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
+    _user32.GetForegroundWindow.argtypes = ()
+    _user32.GetForegroundWindow.restype = wintypes.HWND
+
     def _job_holding(pid: int) -> int:
         """A new job object holding process *pid*, still suspended, and so everything it
         will start. It is not killed when the handle closes: a credential cache git starts
@@ -1006,6 +1010,19 @@ def use_askpass(path: Path) -> None:
     _own_askpass = str(path)
 
 
+def _front_window() -> int | None:
+    """The handle of the window at the front of the desktop Haute runs on: the browser, as
+    an analyst presses Sign in in it. ``None`` off Windows, and where no window is at the
+    front (a session with no desktop, a locked screen)."""
+    # The Windows branch, not an early return off it: mypy leaves a block under this test
+    # unread on another platform, where `_user32` is not defined, but still reads the names
+    # in code after a return.
+    if sys.platform == "win32":
+        handle: int | None = _user32.GetForegroundWindow()
+        return handle or None
+    return None
+
+
 def _remote_env(
     cwd: Path | None = None, *, interactive: bool = False, inherit_askpass: bool = False
 ) -> _RemoteEnv:
@@ -1018,6 +1035,13 @@ def _remote_env(
     program that started Haute (an editor's, waiting on its own window) never runs. Unless
     *interactive*, which only Sign in is, Git Credential Manager may not open its sign-in
     window: it answers with a credential it holds, renewing it silently, or fails at once.
+
+    When *interactive*, Git Credential Manager is given the window at the front
+    (:func:`_front_window`) as its sign-in window's owner (``GCM_MODAL_PARENTHWND``, a
+    handle in decimal), and Windows keeps a window above its owner. Given none, it takes
+    the console window of the terminal Haute was started from, which an editor's terminal
+    hides: the sign-in window then opens behind the browser, with no taskbar button to find
+    it by.
 
     That is the whole of the promise. A credential helper is a program of the analyst's own,
     and one other than Git Credential Manager that asks by itself (libsecret unlocking a
@@ -1037,6 +1061,8 @@ def _remote_env(
         overrides["GIT_ASKPASS"] = _own_askpass
     if not interactive:
         overrides["GCM_INTERACTIVE"] = "never"
+    elif (front := _front_window()) is not None:
+        overrides["GCM_MODAL_PARENTHWND"] = str(front)
     if not _ssh_command_configured(cwd):
         overrides["GIT_SSH_COMMAND"] = _DEFAULT_SSH_COMMAND
     return _RemoteEnv(_git_env(overrides))
