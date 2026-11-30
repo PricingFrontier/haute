@@ -498,7 +498,8 @@ which is no Haute project; else `git ls-files --others --exclude-standard` (untr
 ignored) and `git diff --cached --name-only --relative --no-renames --diff-filter=A HEAD`
 (staged as an addition and never committed, as `haute init` leaves the hook it stages
 executable) on their `:(literal)` pathspecs, a folder's matching every file under it, less
-each file under a folder that `_versioned_in_a_folder` refuses, the rule
+each one no longer on disk (staged, then removed, as a re-run of `haute init` removes the
+workflow of the CI provider it leaves), each file under a folder that `_versioned_in_a_folder` refuses, the rule
 `_pipeline_folder_new_files` keeps (`versioned_name`, so no dot-name such as `.env.local`,
 and no `is_staging_name` file), and each CI file whose text lacks Haute's first line
 (`is_haute_ci_file`), a team's own workflow at one of Haute's paths. One of them larger than

@@ -1174,6 +1174,22 @@ class TestTheProjectsOwnFiles:
         assert save is not None
         assert "uv.lock" not in self._held(repo, save)
 
+    def test_one_staged_and_then_removed_from_disk_does_not_stop_the_save(self, repo: Path) -> None:
+        """A re-run of ``haute init`` that changes the CI provider removes the workflow it
+        wrote before, which an earlier run may have left staged: there is no file to read or
+        record, and the save goes ahead."""
+        self._project(repo)
+        _git(repo, "add", "--", "azure-pipelines.yml", "connections.toml")
+        (repo / "azure-pipelines.yml").unlink()
+        (repo / "connections.toml").unlink()
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+
+        assert save is not None
+        held = self._held(repo, save)
+        assert not held & {"azure-pipelines.yml", "connections.toml"}
+        assert "haute.toml" in held
+
     def test_a_folder_that_is_no_haute_project_has_none(self, repo: Path) -> None:
         self._project(repo)
         (repo / "haute.toml").unlink()

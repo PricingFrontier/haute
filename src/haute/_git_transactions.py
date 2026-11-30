@@ -471,7 +471,8 @@ def _new_project_files(cwd: Path | None = None) -> list[str]:
     lock or CI file. So every save takes them (:func:`commit_save`).
 
     "In no save yet" is untracked and not ignored, or staged as an addition and never
-    committed, as ``haute init`` leaves the hook it stages executable. A folder with no
+    committed, as ``haute init`` leaves the hook it stages executable; one staged and since
+    removed from disk is not listed. A folder with no
     ``haute.toml`` is no Haute project and has none. Nothing here says a project is
     complete: a file is taken whenever it is new, so recording one of them (a re-run of
     ``haute init`` records ``haute.toml``) never ends the taking of the others, and one that
@@ -515,7 +516,10 @@ def _new_project_files(cwd: Path | None = None) -> list[str]:
     files = [
         path
         for path in new
-        if (not path.startswith(folders) or _versioned_in_a_folder(path))
+        # On disk: one staged and since removed (a re-run of `haute init` removes the
+        # workflow of the provider it leaves) has nothing to read or record.
+        if (root / path).is_file()
+        and (not path.startswith(folders) or _versioned_in_a_folder(path))
         and (path not in GENERATED_CI_FILES or is_haute_ci_file(read_user_text(root / path)))
     ]
     _refuse_too_large_for_history(files, root, "save again")
