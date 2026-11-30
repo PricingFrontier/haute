@@ -342,8 +342,10 @@ A Push, a Catch up or a Spin off a copy that fails with `sign_in_required` shows
 for that remote, beside its error toast. Bring in's dialog shows its own refusal. The line shows only while that remote is selected.
 
 **Sign in** asks the server to sign in to the remote, and the line says `Finish signing in in
-the window that opened` while it waits. A sign-in window can open behind the browser, which
-is why the line names it. Once the remote answers, the line goes and a success toast says
+the window that opened` while it waits. On Windows the server opens Git Credential Manager's
+window over the browser ([git-integration](../git-integration/high-level.md)); another
+helper's window can still open behind it, which is why the line names it. Once the remote
+answers, the line goes and a success toast says
 `Signed in to <host>`. When the server adds that the host refused permission to push, the
 line still goes, since signing in again would change nothing, and a warning toast says the
 server's words in place of the success. A sign-in that did not finish keeps the line and

@@ -248,8 +248,12 @@ be reached.
 
 Sign in runs the same check with the credential helper's interaction allowed. Git Credential
 Manager opens its sign-in window, and the helper keeps the credential the remote takes, so
-every later command finds it. A sign-in window opened by the editor's server can open behind
-the browser, so Sign in waits minutes rather than the remote reads' one: it holds neither
+every later command finds it. On Windows, Sign in names the window at the front of the
+desktop Haute runs on as the parent of that window. With the browser and Haute on one
+computer that is the browser the analyst pressed Sign in in, so the window opens over the
+browser and stays above it. A helper that takes no parent can still open its
+window behind the browser, and a sign-in can ask for a second factor, so Sign in waits
+minutes rather than the remote reads' one: it holds neither
 the repository lock nor the fetch lock while it waits. One sign-in runs at a time, and a
 second is refused while it does. Hosted Haute has its deployment's token and no one at the
 server's screen, so it refuses Sign in. Its two commands share the one wait. A sign-in that
@@ -778,6 +782,19 @@ complete old or new document, never torn JSON.
   for Git Credential Manager's slow first sign-in after a quiet spell (2 November 2026). The
   promise covers Git's own prompts and Git Credential Manager. A helper of another kind that
   asks by itself takes no setting Haute can give it, so only the deadline holds it.
+- **Sign in names its window's parent.** Sign in's window opened where the analyst could not
+  find it: observed on 30 November 2026 with Azure Repos and Git Credential Manager 2.9.0,
+  Haute started from VS Code's terminal. Git Credential Manager parents its sign-in window
+  to the console window of the terminal it was started from, and an editor's terminal keeps
+  that window hidden. The sign-in window then has an owner nobody can see: Windows gives it
+  no taskbar button, places it at the corner of the main screen and leaves it behind the
+  browser. Git Credential Manager takes a parent given in `GCM_MODAL_PARENTHWND` before the
+  console's, and Windows keeps a window above its owner, so Sign in gives it the window at
+  the front, which is normally the browser the analyst has just pressed Sign in in. Set aside:
+  finding the helper's window after it opens and forcing it to the front (Windows lets a
+  background program take the front only by faking a key press, and the window would still
+  have no taskbar button once another covered it), and saying on screen where to look (a
+  window with no taskbar button is not found by being named).
 - **The refusal is where a git command is built.** A remote command that could prompt, or
   wait without end, is refused by the builder every runner uses, so a new call cannot forget
   the prompt-free environment or its deadline. `haute impact`'s read of origin's release

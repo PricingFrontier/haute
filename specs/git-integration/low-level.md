@@ -230,7 +230,16 @@ program that started Haute (VS Code's) is never run. Unless *interactive*, the e
 also sets `GCM_INTERACTIVE=never`. Git Credential Manager then answers with a credential it
 holds, renewing it silently, or fails at once ("Cannot prompt because user interactivity has
 been disabled.") instead of opening its sign-in window. Only `sign_in` passes
-`interactive=True`, which leaves the helper's interaction as the analyst configured it. No
+`interactive=True`, which leaves the helper's interaction as the analyst configured it. With
+*interactive* the environment also sets `GCM_MODAL_PARENTHWND` to `_front_window()` when
+that names one: the handle of the window at the front of the desktop (Windows'
+`GetForegroundWindow`), in decimal, as Git Credential Manager reads it. Git Credential
+Manager makes that window the owner of its sign-in window, before the console window it
+would otherwise take, and Windows keeps a window above its owner. `_front_window()` answers
+`None` off Windows and where no window is at the front, and the variable is then left as the
+process inherited it. Git Credential Manager reads the handle as a 32-bit integer and ignores
+one that is not (2.9.0), taking the console window as before; Windows' handles are within
+that range in practice. No
 setting here reaches a credential helper other than Git Credential Manager: one that asks by
 itself (libsecret unlocking a keyring) is held only by the caller's deadline. With
 *inherit_askpass* the environment leaves `GIT_ASKPASS` as the process inherited it. Only
@@ -1611,8 +1620,9 @@ without replacing a successfully parsed response with a cleanup error.
   60 seconds, since each is an action the analyst started and is waiting on (Push, Catch up,
   Spin off a copy) and a credential helper may renew a credential it holds first; at either
   deadline the whole process tree goes. The panel's access check has `_ACCESS_TIMEOUT_SECONDS`
-  (20 seconds) and Sign in `_SIGN_IN_TIMEOUT_SECONDS` (300 seconds, an analyst finding a
-  sign-in window behind the browser and completing multi-factor sign-in), each shared by the
+  (20 seconds) and Sign in `_SIGN_IN_TIMEOUT_SECONDS` (300 seconds, an analyst completing
+  multi-factor sign-in, in a window a helper that takes no parent may open behind the
+  browser), each shared by the
   check's two commands. A remote that needs the analyst to sign in fails within a second
   under the prompt-free environment, so no deadline is spent waiting on a window. A
   credential helper other than Git Credential Manager that asks by itself is the exception:
@@ -1738,7 +1748,11 @@ process failures, and precise ref-movement races deterministic.
   helper holding the credential answers every command. `remote_access` answers `ready`,
   `sign_in` and `unreachable` (a remote nobody listens on). `sign_in` runs the helper with
   its interaction allowed and answers `ready` once it supplies the credential, `sign_in`
-  with the did-not-finish message when it cannot, stops at its deadline when a helper waits
+  with the did-not-finish message when it cannot. The helper Sign in runs is given the
+  window at the front as `GCM_MODAL_PARENTHWND`, the access check's helper is given none,
+  with no window at the front the variable is left as inherited, and `_front_window()`
+  names a window that exists on Windows and none elsewhere. Sign in also stops at its
+  deadline when a helper waits
   on a sign-in nobody finishes (its process tree ended, the next sign-in free to run),
   refuses a second sign-in while one runs, and refuses in hosted mode. Push answers
   `sign_in_required` through its route; the strict inspection, a fetch, Refresh and Catch

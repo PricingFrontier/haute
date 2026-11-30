@@ -69,7 +69,7 @@ sign in first, as on a new computer or the first time you use Azure DevOps, the 
 **Not signed in to** and the site's name, with a **Sign in** button.
 
 Press **Sign in**, and a sign-in window opens from Git Credential Manager, the sign-in helper
-that comes with Git for Windows. It can open behind your browser: look for it in the taskbar.
+that comes with Git for Windows. It opens over your browser window.
 Sign in with your work account. The line goes once the site accepts you, and Haute remembers
 the sign-in, so you won't be asked again on that computer. Push, Catch up and the other
 actions never open a sign-in window themselves. If you need to sign in, they say so.
