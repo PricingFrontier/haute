@@ -695,17 +695,28 @@ same day), and a rename is allowed once quotes exist.
 whatever it is named: `quote_reference` until renamed, a Text, with `quote_option`, which
 keeps that name, after it. Every other table leads its first block with a Text column of
 the reference's name and `quote_option`, nothing else of theirs set, as now. No id and no
-marker says which column it is: it is the column before `quote_option` at the head. So
-what reads one table with no form to ask (`SchemaTable.own_inputs`, the view's
-`ownInputs`, a node's `carries_identity`) takes a block as led by the identity when its
-first two columns are a Text column and an Integer named `quote_option`, in the form
-neither holding anything else. The form's check holds that to the form: a table whose
-block reads so under a name other than `quote_details`' reference is refused where the
-form is read or saved, naming the table and both names, which only a form holding a
-column of a table's own named `quote_option` straight after a Text column, or a rename
-carried to some tables and not others, can be. A test holds the two readings together:
-on every form that validates, each table's head read alone and read with the form's
-reference agree.
+marker says which column it is in the form: it is the column before `quote_option` at
+the head. So what reads one table of the form with no form to ask
+(`SchemaTable.own_inputs`, the view's `ownInputs`) takes a block as led by the identity
+when its first two columns are a Text column and an Integer named `quote_option`,
+neither holding anything else: a head column given a label or a rule is the table's
+own. The form's check holds that to the form: a table whose block reads so under a name
+other than `quote_details`' reference is refused where the form is read or saved,
+naming the table and both names, which only a form holding a column of a table's own
+named `quote_option` straight after a bare Text column, or a rename carried to some
+tables and not others, can be.
+
+A node's tables do not read by place. A Workbench Input's and Output's tables hold names
+and types alone, so a table's own labelled Text column before a column of its own named
+`quote_option` would read as the identity there. Each node table therefore says it
+outright: `reference`, the name of the quote's reference it holds (`quote_details`) or
+leads with (every other table the form gives the identity), none for a table that leads
+with none, given from the form as the tables are made and held to the table's first two
+columns. `carries_identity`, a request's columns, the reading of a quote and the
+Workbench Output's filling of the identity go by it. A test follows forms through the
+form's reading, the Workbench Input's and Output's tables and a request's columns, heads
+given settings and tables holding a clash among them: on every form that validates,
+each table leads with the identity in all of them or in none.
 
 *Its name.* The reference's name is held to a column's rules (an identifier, no Python
 keyword, at most 63 characters, not starting `haute_`) and, whatever its case, is none
@@ -728,7 +739,8 @@ would undo a rename to it, and no form in use holds it.
 *The schema editor.* In `quote_details` the reference's name cell takes typing while
 building; `quote_option`'s stays locked, as both do in every other table, which follow.
 It keeps its key outline, takes no label or rule, and is not moved or removed. A name
-that breaks the rules above is refused in the cell, saying why, the name left as it was.
+that breaks the rules above is refused saying why, as a column's rename is, the name
+left as it was.
 Renaming it is one undo step that renames `quote_details`' column, every table's head
 and every use in the form: a field, a chart's category, a condition, a column look, a
 query parameter, an Import's column names, an Export's cells and blocks, the sample, and
@@ -754,21 +766,60 @@ own columns keep theirs, `source_reference` and `source_option` among them: they
 the quote this one was made from, not this quote's key. The reference's SQL type and its
 exact comparison go with the column's place, not its name.
 
-*A database's own name for it.* What reads a database's catalogue (the schema pane's
-Compare, the count of the quotes holding values, the tables it lists as the store's)
-takes the database's name for the reference from its `quote_details`' primary key, read
-once: the key column that is not `quote_option`. Compare pairs that column with the
-form's reference in every table without being asked, as it pairs a many-row table's
-index, and marks it renamed where the names differ; a table of the database is the
-store's when it holds that name and `quote_option`.
+*A database's own names for it.* What reads a database's catalogue takes its names from
+the catalogue, never from the form. The database's reference is the column of its
+`quote_details`' primary key that is not `quote_option`, where that key is those two
+columns. Each other table, `haute_activity` among them, holds the reference under the
+column its foreign key to `quote_details` pairs with that one, and without such a
+foreign key under a column of that name, where it has one. A table of the database is
+the store's, listed and counted by quote, when it holds its reference so and
+`quote_option`: so a table the form no longer holds, kept under an older name for the
+reference, is still found by its foreign key. The catalogue's answer carries each
+table's name for the reference, which the comparison and the schema pane read.
 
-*The SQL.* A plan from a database, or from the form as the default branch holds it,
-renames the reference in place in every table both hold and in `haute_activity`, by the
-engine's own rename (the index's `rename key`), keeping its values, the primary keys and
-each table's reference to its quote, in the one transaction, and in an export of
-additions too. The old name is then free for a column of the project's own. A rename
-onto a name another column of that table holds in the database is refused as the
-index's is. A plan from none makes the tables under the form's name.
+A database that holds no `quote_details`, or one whose key is anything else (none, one
+column, a key without `quote_option`, three columns), names no reference. Nothing is
+then paired on its own: every table is compared under the form's names, a table is
+counted by quote when it holds the form's reference by name and `quote_option`, the
+difference there is today says `quote_details` is missing or how it is keyed, and the
+plan writes no rename of the reference. No name is assumed and no candidate picked.
+
+*Compare.* The comparison pairs the form's reference with each table's own name for it
+before any column is matched by name, in `quote_details`, in every other table of the
+form and in `haute_activity`, as it pairs a many-row table's index; an analyst's pairing
+never takes either identity column. Where the names differ the column is marked renamed,
+saying the database's name, `haute_activity`'s above the tables. Everything else of a
+table is then compared under the form's names: its primary key, its unique constraints,
+and both ends of its foreign key, the columns it constrains and the `quote_details`
+columns it refers to. So a store that differs from the form only in the reference's name
+shows the rename in each table and nothing else, and a table referring to another table
+or SQL schema is still said to. The answer's changes name the rename (`rename
+reference`), and a field's database details read the database's column from the
+catalogue's name for it: "Export SQL renames `quote_reference` to `policy_number` in
+every table, keeping its values and the keys."
+
+*The SQL.* A plan from a database renames the reference in every table of the store
+that names it otherwise: `quote_details`, the form's other tables, the tables the
+database keeps that the form no longer holds, and `haute_activity`. A plan from the
+form as the default branch holds it has no catalogue: it renames it in every table that
+form holds, those this form removes among them, and in `haute_activity`, and its script
+notes that a table the database keeps from before that form still names the reference
+as it did, for Compare against the database to find and rename. Each is the engine's
+own rename of the column (`rename reference`), which keeps its values, the primary keys,
+the index on `haute_activity` and both ends of every foreign key, and is written in
+every export, of additions too, since a key column cannot be added beside the old one.
+
+The renames run first, with the other column renames, in the two phases through
+temporary names those take: every one to its temporary name, then every one to its new
+name. So a change of case alone works, the old name is free for a column of the
+project's own added by the same script, and a swap is not a special case. They are in
+the script's one transaction: a later statement that fails leaves every table naming the
+reference as it did. A table of the database holding another column under the new name,
+whatever its case, that the script does not itself rename away refuses the reference's
+rename in every table, naming the table and the column: the reference has one name, so
+none is renamed until it is resolved. The script notes that views, triggers and
+procedures of the owners' own that name the old column are theirs to change, which no
+engine's rename rewrites. A plan from none makes the tables under the form's name.
 
 *The underwriter app.* The app reads the reference by its release's form. The Quotes
 page heads its list and names its sort by the reference's name read as words ("Policy
@@ -777,9 +828,13 @@ alternative tip and the refusals of a keyed reference say it in place of "refere
 quote's address, the routes and their `reference` field are unchanged. An Export's file
 name reads the column under its name.
 
-*Comparing two releases.* `haute app impact` and a test quote's comparison leave each
-form's identity out by that form's own name for it, so a release that renames the
-reference compares with the one before it.
+*Comparing two releases.* `haute app impact` prices production's values on both
+releases, and each app builds its request by its own form. Where the two forms name the
+reference differently, the values sent to staging hold the reference under staging's
+name, its value and the option unchanged: impact reads both forms already, and renames
+that one key of `quote_details`. Its comparison, and a test quote's, leave each form's
+identity out by that form's own name. So a release that only renames the reference
+prices every sampled quote on both sides and reports no price moved.
 
 *Renaming once quotes exist.* The app's check is exact, so an environment's quotes are
 closed from when its tables and its running release name the reference differently
@@ -805,11 +860,41 @@ new one is rolled out. A store open that takes either name is not part of this p
   `policy_number` and `quote_option`; one naming `quote_reference` is refused naming
   `quote_details.policy_number`. The six ways a pipeline runs agree
   (`tests/test_run_parity.py`).
+- A form whose table is headed by a labelled Text column and a column of its own named
+  `quote_option` gives that table no identity in the form's reading, in the Workbench
+  Input's and Output's tables or in a request's columns; the test that holds them
+  together fails when a node's table is read by place again.
 - On SQLite, SQL Server and PostgreSQL, a store holding quotes under `quote_reference`
-  compared with the renamed form marks the reference renamed in every table, and the SQL
-  it writes, run, leaves every quote readable under `policy_number` with its values,
-  keys, references and activity; the app's check then passes, and failed before it.
-- A plan from the default branch's form writes the same renames with no catalogue.
+  that otherwise fits, compared with the renamed form, shows one difference in each
+  table and in `haute_activity`, the reference renamed, and no other; a field's database
+  details name both columns; and the SQL it writes, run, leaves every quote readable
+  under `policy_number` with its values and activity. Read back from the catalogue, each
+  table's primary key leads with `policy_number`, each foreign key constrains
+  `policy_number` and `quote_option` and refers to `quote_details`' `policy_number` and
+  `quote_option`, and `haute_activity`'s index is on `policy_number`. The app's check
+  then passes, and failed before it.
+- The same with a table the form has removed still in the database: after the SQL it
+  names `policy_number`, keeps its values, and Compare still lists it with its count of
+  quotes. Left under `quote_reference`, as a plan from the default branch's form that
+  never held it leaves it, Compare still lists and counts it by its foreign key and
+  writes its rename.
+- The same SQL renames `quote_reference` to `Quote_Reference`; and, the form also
+  gaining a column of a table's own named `quote_reference`, renames the reference and
+  adds that column in one script.
+- A script whose later statement fails, a value that does not convert, leaves every
+  table naming `quote_reference`, on each engine.
+- A database table holding a column of its own named `policy_number` that the form no
+  longer holds refuses the rename in every table, naming it; paired as that column's
+  rename, the script runs.
+- A database with no `quote_details` gets its tables made under `policy_number`. One
+  whose `quote_details` is keyed by `quote_option` alone, by three columns or by none
+  is compared under the form's names, says how it is keyed, and gets no rename of the
+  reference.
+- A plan from the default branch's form writes the same renames with no catalogue, and
+  its note on tables it cannot see.
+- `haute app impact` between a release naming `quote_reference` and one that only
+  renames it to `policy_number` prices every sampled quote on both and reports none
+  moved, refused or failed.
 - With the release rolled out before the SQL, the app's quotes are closed naming the
   difference and open within the check's ten seconds once the SQL has run.
 - The app's Quotes page is headed "Policy number", sorts by it, and its search box and
@@ -828,9 +913,11 @@ new one is rolled out. A store open that takes either name is not part of this p
 `src/haute/_workbench_input.py::_identity`;
 `src/haute/_workbench_output.py::quote_identity`;
 `src/haute/_quote_store/_schema.py` (`_stored`, `_activity_table`);
-`src/haute/_quote_store/_catalogue.py` (`IDENTITY`);
-`src/haute/_quote_store/_compare.py::_match_table`;
-`src/haute/_quote_store/_migrate.py` (`rename key`);
+`src/haute/_quote_store/_catalogue.py` (`IDENTITY`, `read_catalogue`,
+`table_problems`); `src/haute/_quote_store/_compare.py` (`_match_table`, `compare`);
+`src/haute/_quote_store/_migrate.py` (`_emit`, `rename key`);
 `src/haute/_quote_store/_book.py`; `src/haute/_workbench_compare.py`;
-`frontend/src/utils/quoteIdentity.ts`;
+`src/haute/_workbench_impact.py::_quote`; `src/haute/_workbench_app.py`
+(`price_values`); `frontend/src/utils/quoteIdentity.ts`;
+`frontend/src/workbench/fieldDatabaseIssues.ts`;
 `frontend/src/workbench/schema/ColumnRow.tsx`; `frontend/src/app/QuotesPage.tsx`.
