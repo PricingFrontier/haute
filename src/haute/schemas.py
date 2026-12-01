@@ -479,8 +479,8 @@ class WorkbenchStoreExtra(BaseModel):
 
 
 class WorkbenchStoreChange(BaseModel):
-    """An addition, a type change or a many-row table's key moved to its index from the
-    exported SQL plan; compatibility details are separate."""
+    """An addition, a type change, a many-row table's key moved to its index or the quote's
+    reference renamed, from the exported SQL plan; compatibility details are separate."""
 
     kind: Literal[
         "create table",

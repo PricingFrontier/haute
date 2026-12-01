@@ -1371,6 +1371,41 @@ def test_a_database_holding_no_store_is_made_under_the_references_name(target: T
     assert held is not None and held.primary_key == ("policy_number", "quote_option")
 
 
+def test_a_database_whose_quote_details_is_keyed_otherwise_gets_no_rename(tmp_path: Path) -> None:
+    target = Target("sqlite", f"sqlite:///{(tmp_path / 'store.sqlite').as_posix()}")
+    # Made by hand, its quote_details keyed by the option alone: it names no reference.
+    target.run(
+        "CREATE TABLE quote_details (quote_reference VARCHAR(40) NOT NULL, "
+        "quote_option BIGINT NOT NULL, PRIMARY KEY (quote_option))",
+        "CREATE TABLE policy (quote_reference VARCHAR(40) NOT NULL, quote_option BIGINT NOT NULL, "
+        "region TEXT, PRIMARY KEY (quote_reference, quote_option))",
+        "INSERT INTO quote_details VALUES ('A-1', 1)",
+        "INSERT INTO policy VALUES ('A-1', 1, 'north')",
+    )
+
+    read = catalogue(target)
+    comparison = compared(target, POLICY_NUMBER)
+
+    # Nothing is paired on its own and no name is assumed: the tables are compared under the
+    # form's names, as any column is, how quote_details is keyed is said, and no table is
+    # counted by quote.
+    assert read.identity().reference is None
+    policy = read.table("policy")
+    assert policy is not None and policy.quotes is None
+    assert not any(step.kind == "rename reference" for step in comparison.plan.steps)
+    assert comparison.plan.reference_refusals == ()
+    found = kinds(comparison)
+    assert ("quote_details", "policy_number", "missing") in found
+    assert ("policy", "policy_number", "missing") in found
+    assert ("quote_details", None, "key") in found
+    said = next(
+        each.message
+        for each in comparison.differences
+        if (each.table, each.kind) == ("quote_details", "key")
+    )
+    assert "is keyed by quote_option, not policy_number, quote_option" in said
+
+
 def _keyed(name: str, key: tuple[str, ...], *references: CatalogueReference) -> CatalogueTable:
     return CatalogueTable(name=name, columns=(), primary_key=key, references=references)
 

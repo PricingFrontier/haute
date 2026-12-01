@@ -409,6 +409,19 @@ def test_the_workbench_output_fills_the_identity_under_the_forms_name() -> None:
     assert answered.to_dicts() == [{REFERENCE: "P-1", QUOTE_OPTION: 2, "total": 12.5}]
 
 
+def test_an_exports_file_is_named_by_the_reference_under_the_forms_name() -> None:
+    from haute._workbench_export import _file_name_problems, export_file_name
+
+    spec = form()
+
+    assert _file_name_problems(spec, "{policy_number}-{quote_option}") == []
+    assert _file_name_problems(spec, "{quote_reference}-{quote_option}") == [
+        "names its file by {quote_reference}, which is not a column of quote_details"
+    ]
+    details = {REFERENCE: "P-1", QUOTE_OPTION: 2}
+    assert export_file_name("{policy_number}-{quote_option}", details) == "P-1-2.xlsx"
+
+
 # ── Two releases ─────────────────────────────────────────────────────────────────
 
 
@@ -444,6 +457,69 @@ def test_impact_sends_the_reference_under_the_candidates_name() -> None:
     assert sent["policy"] == [{"region": "north"}]
     # The same name on both sides: the values as they were.
     assert _named_for(values, _Side(REFERENCE), _Side(REFERENCE)) is values  # type: ignore[arg-type]
+
+
+def test_a_release_that_only_renames_the_reference_moves_no_price_in_impact() -> None:
+    from tests.test_workbench_impact import PRICING, Apps, FakeApp, _ok, _refused, _run
+
+    def released(reference: str) -> dict[str, Any]:
+        named = {
+            "name": QUOTE_DETAILS_NAME,
+            "rows": "one",
+            "inputs": [
+                {"name": reference, "type": "str"},
+                {"name": QUOTE_OPTION, "type": "int"},
+                {"name": "insured", "type": "str"},
+            ],
+        }
+        policy = {"name": "policy_details", "inputs": [{"name": "exposure", "type": "float"}]}
+        return {"version": 1, "name": "x", "schema": {"tables": [named, policy, PRICING]}}
+
+    def priced_by(reference: str) -> Any:
+        # As the app builds its request by its own form: the quote's reference under the
+        # form's name, or the quote's values are refused.
+        def pricing(values: Any) -> Any:
+            if reference not in values[QUOTE_DETAILS_NAME][0]:
+                return _refused(422, {"message": f"quote_details.{reference} is None"})
+            premium = values["policy_details"][0]["exposure"] / 2
+            return _ok({"tables": {"pricing_output": [{"premium": premium}]}, "request": {}})
+
+        return pricing
+
+    quotes = [("Q-000001", 1), ("Q-000002", 1)]
+    held = {
+        quote: {
+            "policy_details": [{"exposure": 1000.0 * place}],
+            QUOTE_DETAILS_NAME: [
+                {DEFAULT_REFERENCE: quote[0], QUOTE_OPTION: "1", "insured": "Acme Ltd"}
+            ],
+        }
+        for place, quote in enumerate(quotes, 1)
+    }
+    apps = Apps(
+        FakeApp(
+            "p1",
+            form=released(DEFAULT_REFERENCE),
+            quotes=quotes,
+            values=held,
+            pricing=priced_by(DEFAULT_REFERENCE),
+        ),
+        FakeApp("s1", form=released(REFERENCE), pricing=priced_by(REFERENCE)),
+    )
+
+    report = _run(apps)
+
+    # Production prices its values as it holds them; staging is sent the same quote with
+    # the reference under its own name, its value and the option as they were.
+    assert apps.prod.priced() == list(held.values())
+    assert [values[QUOTE_DETAILS_NAME] for values in apps.staging.priced()] == [
+        [{REFERENCE: reference, QUOTE_OPTION: "1", "insured": "Acme Ltd"}]
+        for reference, _ in quotes
+    ]
+    assert [quote.outcome for quote in report.quotes] == ["unchanged", "unchanged"]
+    assert report.passed
+    assert report.fields is not None
+    assert (report.fields.added, report.fields.removed) == ((), ())
 
 
 # ── The store ────────────────────────────────────────────────────────────────────

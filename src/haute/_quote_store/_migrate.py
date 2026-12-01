@@ -157,9 +157,15 @@ def wanted_counts(form: Mapping[str, Any], recorded: Mapping[str, Any]) -> set[K
             wanted.add((table["key"], None))
         columns = _by_key(after["columns"])
         index = next((column for column in after["columns"] if column.get("index")), None)
+        reference = next((column for column in after["columns"] if column.get("reference")), None)
         for column in table["columns"]:
+            # The index and the quote's reference are each the form's by what they are.
             changed = (
-                index if column.get("index") and index is not None else columns.get(column["key"])
+                index
+                if column.get("index") and index is not None
+                else reference
+                if column.get("reference") and reference is not None
+                else columns.get(column["key"])
             )
             if (
                 changed is None
@@ -430,10 +436,15 @@ def _plan_columns(
     name = table["name"]
     for column in table["columns"]:
         was = old.get(column["key"])
-        # Index pairing changes its plan key, but counts still describe the earlier structure.
+        # Pairing by role changes a column's plan key, the index's and the reference's alike,
+        # but counts still describe the earlier structure.
         key: Key = (
             table["key"],
-            earlier["key"] if column is index and earlier is not None else column["key"],
+            earlier["key"]
+            if column is index and earlier is not None
+            else held["key"]
+            if column is named and held is not None
+            else column["key"],
         )
         if was is None:
             if column["name"].casefold() in removed_names:

@@ -1987,3 +1987,87 @@ def test_an_environment_the_editor_cannot_read_is_said_naming_what_to_set(
         assert refused.status_code == 409
         assert "s3cret!pa55" not in refused.text
         assert "s3cret!pa55" not in repr(logs)
+
+
+def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(project: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from haute._quote_store import open_book, store_url
+    from haute._workbench_form import FormSpec, with_quote_details
+
+    enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
+    released = form(POLICY, PRICING)
+    write_form(project, released)
+    database = _dev_database(project, released)
+    spec = with_quote_details(FormSpec.model_validate(released))
+    with open_book(store_url(database), spec, environment="dev", haute_version="1") as book:
+        book.create(
+            operation="operation-000001",
+            actor="ana",
+            values={"policy_details": [{"state": "NY", "exposure": "100"}]},
+            at=book.now(),
+            reference="A-1",
+        )
+    # The reference renamed as the schema editor renames it: quote_details' first column and
+    # the head of every table.
+    renamed = spec.model_dump(mode="json", by_alias=True)
+    for table in renamed["schema"]["tables"]:
+        for block in ("inputs", "outputs"):
+            if table[block] and table[block][0]["name"] == "quote_reference":
+                table[block][0]["name"] = "policy_number"
+    stores = ("haute_activity", "policy_details", "pricing_output", "quote_details")
+
+    read = _catalogue()
+    assert read.status_code == 200, read.text
+    compared = _compare(renamed, read.json()["tables"])
+
+    assert compared.status_code == 200, compared.text
+    answer = compared.json()
+    # The database's own name for the reference in each table, read from its catalogue.
+    assert answer["references"] == dict.fromkeys(stores, "quote_reference")
+    assert not answer["matches"]
+    assert {(each["table"], each["column"], each["kind"]) for each in answer["differences"]} == {
+        ("quote_details", "policy_number", "renamed"),
+        ("policy_details", "policy_number", "renamed"),
+        ("pricing_output", "policy_number", "renamed"),
+        (None, None, "renamed"),
+    }
+    # One rename in every table of the store, Haute's activity among them, and nothing else.
+    assert sorted(
+        (each["kind"], each["table"], each["column"], each["disposition"])
+        for each in answer["changes"]
+    ) == [("rename reference", name, "policy_number", "sql") for name in stores]
+    assert all(
+        each["description"].startswith("Rename quote_reference to policy_number")
+        for each in answer["changes"]
+    )
+    assert answer["blocked"] == []
+    assert answer["manual"] == []
+
+    # Run as the database's owners run it: one script, every quote kept.
+    with closing(sqlite3.connect(database)) as raw:
+        raw.executescript(answer["sql"])
+
+    after = _catalogue()
+    assert after.status_code == 200, after.text
+    again = _compare(renamed, after.json()["tables"]).json()
+    assert again["matches"]
+    assert again["changes"] == []
+    assert again["references"] == dict.fromkeys(stores, "policy_number")
+    with closing(sqlite3.connect(database)) as raw:
+        assert raw.execute("SELECT policy_number, state FROM policy_details").fetchall() == [
+            ("A-1", "NY")
+        ]
+        assert raw.execute("SELECT policy_number, action FROM haute_activity").fetchall() == [
+            ("A-1", "created")
+        ]
+    # The app's own check, on the renamed release: its quotes are open, the quote there.
+    with open_book(
+        store_url(database),
+        FormSpec.model_validate(renamed),
+        environment="dev",
+        haute_version="1",
+    ) as book:
+        assert book.mismatch("quote") is None
+        assert book.get("A-1", 1).details["policy_number"] == "A-1"
