@@ -116,6 +116,7 @@ import type {
   PolarsStepsRenderResponse,
   PreviewInputsResponse,
   PreviewNodeResponse,
+  PreviewProgress,
   PreviewProgressResponse,
   SaveOptimiserRequest,
   TraceSeedPlanEntry,
@@ -1023,28 +1024,28 @@ export function previewNode(args: PreviewNodeArgs): Promise<PreviewNodeResponse>
 }
 
 /**
- * The step progress of this client's own preview *requestId*, or null when
- * there is none to show: not registered yet, answered from a cache, or settled.
+ * The step progress of this client's own preview *requestId*, or null when the
+ * server holds none in flight under it (`idle`: not registered yet, or settled).
  * One quick attempt, no retries: the next poll asks again.
  */
 export async function getPreviewProgress(
   requestId: string,
   options: { signal?: AbortSignal } = {},
-): Promise<PreviewProgressResponse | null> {
-  try {
-    const data = await request<unknown>(
-      `/api/pipeline/preview/progress/${encodeURIComponent(requestId)}`,
-      { ...options, timeout: 2_000, retry: { maxRetries: 0 } },
-    )
-    return expectGeneratedContract(
-      "PreviewProgressResponse",
-      (await previewValidators()).validatePreviewProgressResponse,
-      data,
-    )
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) return null
-    throw err
-  }
+): Promise<PreviewProgress | null> {
+  const data = await request<unknown>(
+    `/api/pipeline/preview/progress/${encodeURIComponent(requestId)}`,
+    { ...options, timeout: 2_000, retry: { maxRetries: 0 } },
+  )
+  const progress = expectGeneratedContract(
+    "PreviewProgressResponse",
+    (await previewValidators()).validatePreviewProgressResponse,
+    data,
+  )
+  return inFlight(progress) ? progress : null
+}
+
+function inFlight(progress: PreviewProgressResponse): progress is PreviewProgress {
+  return progress.phase !== "idle"
 }
 
 export interface PreviewInputsArgs {

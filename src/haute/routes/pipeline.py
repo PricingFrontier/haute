@@ -1903,14 +1903,16 @@ async def _preview_canonical_graph(
     response_model=PreviewProgressResponse,
 )
 def preview_progress_of(request_id: str) -> PreviewProgressResponse:
-    """The step progress of the caller's own in-flight preview.
+    """The step progress of the caller's own preview: ``idle`` unless it is in flight.
 
-    404 when the id is unknown or its preview has settled, which the client
-    treats as "nothing to show", not as a failure of the preview.
+    An id that is unknown or whose preview has settled is an expected state, not a
+    failure: the client asks until its preview settles, so the poll it sent as the
+    preview settled arrives after it. A 4xx there would be written to the browser's
+    console as a failed load on every such poll.
     """
     progress = preview_progress.get(request_id)
     if progress is None:
-        raise NotFoundError("No preview in progress with this id.")
+        return PreviewProgressResponse(request_id=request_id, phase="idle")
     return PreviewProgressResponse(
         request_id=request_id,
         phase=progress.phase,

@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.mock("../../api/client", () => ({ getPreviewProgress: vi.fn() }))
 
 import { getPreviewProgress } from "../../api/client"
-import type { PreviewProgressResponse } from "../../api/types"
+import type { PreviewProgress } from "../../api/types"
 import { PREVIEW_PROGRESS_POLL_MS, pollPreviewProgress } from "../previewProgressPoller"
 
-const running: PreviewProgressResponse = {
+const running: PreviewProgress = {
   request_id: "r1",
   phase: "running",
   done: 1,
@@ -26,7 +26,7 @@ describe("pollPreviewProgress", () => {
       .mockResolvedValueOnce(null)
       .mockRejectedValueOnce(new Error("network blip"))
       .mockResolvedValue(running)
-    const seen: PreviewProgressResponse[] = []
+    const seen: PreviewProgress[] = []
     const controller = new AbortController()
 
     const stop = pollPreviewProgress("r1", controller.signal, (progress) => seen.push(progress))

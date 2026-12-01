@@ -22491,7 +22491,7 @@
       "type": "object"
     },
     "PreviewProgressResponse": {
-      "description": "A running preview's step progress (``GET /api/pipeline/preview/progress/{id}``).\n\n``preparing`` until its execution plan is known; then ``running`` with the\nplanned heavy steps completed of the total, and the step now running.",
+      "description": "A preview's step progress (``GET /api/pipeline/preview/progress/{id}``).\n\n``preparing`` until its execution plan is known; then ``running`` with the\nplanned heavy steps completed of the total, and the step now running.\n``idle`` when no preview is in flight under the id: one never opened, or one\nthat has settled.",
       "properties": {
         "done": {
           "anyOf": [
@@ -22520,7 +22520,8 @@
         "phase": {
           "enum": [
             "preparing",
-            "running"
+            "running",
+            "idle"
           ],
           "title": "Phase",
           "type": "string"

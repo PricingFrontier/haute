@@ -1,5 +1,5 @@
 import { getPreviewProgress } from "../api/client"
-import type { PreviewProgressResponse } from "../api/types"
+import type { PreviewProgress } from "../api/types"
 import { answer, requestKind, under } from "../utils/answers"
 
 export const PREVIEW_PROGRESS_POLL_MS = 250
@@ -12,14 +12,14 @@ export function newPreviewRequestId(): string {
 /**
  * Poll one preview request's step progress until the returned stop function
  * is called or *signal* aborts. The preview request is authoritative: a poll
- * that finds nothing (not registered yet, a cache hit, already settled) or
+ * that finds nothing in flight (not registered yet, already settled) or
  * fails is simply asked again, and only the request's own settlement stops
  * polling.
  */
 export function pollPreviewProgress(
   requestId: string,
   signal: AbortSignal,
-  onProgress: (progress: PreviewProgressResponse) => void,
+  onProgress: (progress: PreviewProgress) => void,
 ): () => void {
   // Each poll's answer belongs to the polling: once stopped, one still answering does nothing.
   const polling = requestKind()
@@ -39,7 +39,7 @@ export function pollPreviewProgress(
       if (progress) onProgress(progress)
       next()
     },
-    // Expected while the request is starting or settling; ask again.
+    // A failed poll says nothing of the preview; ask again.
     failed: next,
   })
   timer = setTimeout(() => void poll(), PREVIEW_PROGRESS_POLL_MS)
