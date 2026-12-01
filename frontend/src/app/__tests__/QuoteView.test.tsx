@@ -28,7 +28,7 @@ import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
-import { APP_SET_COLUMNS } from "../openRelease"
+import { appSetColumns } from "../openRelease"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { draftKey, EDIT_RENEW_MS, writeDraft } from "../quoteValues"
 import QuoteView from "../QuoteView"
@@ -93,7 +93,7 @@ describe("QuoteView", () => {
     useQuestionStore.setState({ question: null })
     useWorkbenchFormStore.setState({ form, status: "ready" })
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true, pageId: null, zoom: 1, fitted: false, viewport: null, sheet: null })
-    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, locked: APP_SET_COLUMNS })
+    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, locked: appSetColumns(form) })
     useOpenQuoteStore.setState({ status: "idle", quote: null, base: null, pending: null, conflict: null, refusal: null, error: null, historyOpen: false, activity: null })
     useToastStore.setState({ toasts: [] })
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: ["jo@example.com"] })

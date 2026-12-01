@@ -34,7 +34,13 @@ from sqlalchemy.schema import CreateIndex
 from sqlalchemy.types import TypeEngine
 
 from haute._quote_store._providers import PROVIDERS, Provider, name_problems
-from haute._quote_store._schema import StoreSchema, column_type, store_schema, structure
+from haute._quote_store._schema import (
+    ACTIVITY_TABLE,
+    StoreSchema,
+    column_type,
+    store_schema,
+    structure,
+)
 from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION, FormSpec
 
 StepKind = Literal[
@@ -48,6 +54,7 @@ StepKind = Literal[
     "reshape table",
     "rename key",
     "rekey table",
+    "rename reference",
 ]
 #: A table's or a column's count, keyed by the table's id and the column's, None for the table.
 Key = tuple[str, str | None]
@@ -99,7 +106,11 @@ class Plan:
     ``haute_activity``, which a database holding no store lacks, and the notes its SQL heads
     with: the ways the tables differ that no statement of it changes. Each refusal of a
     many-row table's index rename is also in ``index_refusals`` by the table's key, which an
-    export moving that table's key to its index answers (``rekey table``)."""
+    export moving that table's key to its index answers (``rekey table``). Each refusal of
+    the quote's reference's rename is also in ``reference_refusals``: the reference has one
+    name in every table, so while any stands the plan renames it in none and makes no
+    table, which would refer to it under its new name. ``reference_note`` is what a script
+    that renames the reference says beside the rename, beyond what every such script says."""
 
     steps: tuple[Step, ...]
     refusals: tuple[str, ...]
@@ -108,6 +119,8 @@ class Plan:
     activity: bool = False
     notes: tuple[str, ...] = ()
     index_refusals: tuple[tuple[str, str], ...] = ()
+    reference_refusals: tuple[str, ...] = ()
+    reference_note: str | None = None
 
 
 def _named(key: str) -> str:
@@ -163,13 +176,16 @@ def plan(
     counts: Mapping[Key, int] | None = None,
     *,
     provider: Provider | None = None,
+    reference_refusals: Sequence[str] = (),
 ) -> Plan:
     """The plan bringing a database whose tables have the structure *recorded* (None for one
     holding no store) to the structure of *form*, by key, given the *counts* of quotes
     holding values in each table and column :func:`wanted_counts` names (None when nothing
     was counted), on *provider*'s engine, which refuses a name longer than it keeps whole.
+    *reference_refusals* are what its maker already found refuses the quote's reference's
+    rename (a table whose name for it cannot be told), beside those the plan finds itself.
     Reads nothing else."""
-    made = _plan(form, recorded, counts)
+    made = _plan(form, recorded, counts, reference_refusals)
     names = [
         name
         for table in form["tables"]
@@ -183,6 +199,7 @@ def _plan(
     form: Mapping[str, Any],
     recorded: Mapping[str, Any] | None,
     counts: Mapping[Key, int] | None,
+    given_refusals: Sequence[str] = (),
 ) -> Plan:
     after = json.loads(json.dumps(form))
     if recorded is None:
@@ -193,6 +210,11 @@ def _plan(
     steps: list[Step] = []
     refusals: list[str] = []
     index_refusals: list[tuple[str, str]] = []
+    # What refuses the reference's rename: each is a refusal of the plan too.
+    reference_refusals: list[str] = list(given_refusals)
+    refusals.extend(given_refusals)
+    # The name the form gives the quote's reference, which every table it holds leads with.
+    reference: str | None = form.get("reference")
     old = _by_key(recorded["tables"])
     new = _by_key(form["tables"])
     recorded_after: list[dict[str, Any]] = []
@@ -250,7 +272,9 @@ def _plan(
                     quotes=_count(counts, (table["key"], None)),
                 )
             )
-        columns_after = _plan_columns(table, before, counts, steps, refusals, index_refusals)
+        columns_after = _plan_columns(
+            table, before, counts, steps, refusals, index_refusals, reference_refusals
+        )
         recorded_after.append({**table, "columns": columns_after})
 
     for table in recorded["tables"]:
@@ -258,12 +282,73 @@ def _plan(
             continue
         quotes = _count(counts, (table["key"], None))
         steps.append(Step("keep table", table["name"], table["key"], quotes=quotes))
+        # A table the form no longer holds is still the store's: it refers to its quote by
+        # the reference, so it is renamed there too, and Compare goes on finding it.
+        held = next((column for column in table["columns"] if column.get("reference")), None)
+        if reference is None or held is None or held["name"] == reference:
+            continue
+        refused = _reference_taken(table["name"], table["columns"], held, reference)
+        if refused is not None:
+            refusals.append(refused)
+            reference_refusals.append(refused)
+            continue
+        steps.append(
+            Step(
+                "rename reference",
+                table["name"],
+                table["key"],
+                reference,
+                held["key"],
+                was=held["name"],
+            )
+        )
+    # Haute's activity holds the reference too, under the name the store it was read from
+    # gives it: an earlier form's, or the database's own.
+    activity = recorded.get("reference")
+    if reference is not None and activity is not None and activity != reference:
+        steps.append(
+            Step(
+                "rename reference",
+                ACTIVITY_TABLE,
+                ACTIVITY_TABLE,
+                reference,
+                "reference",
+                was=activity,
+            )
+        )
+    if reference_refusals:
+        # One name in every table: refused in one, it is renamed in none.
+        steps = [step for step in steps if step.kind != "rename reference"]
     return Plan(
         tuple(steps),
         tuple(refusals),
         {**after, "tables": recorded_after},
         before=dict(recorded),
         index_refusals=tuple(index_refusals),
+        reference_refusals=tuple(reference_refusals),
+    )
+
+
+def _reference_taken(
+    table: str, columns: Sequence[Mapping[str, Any]], held: Mapping[str, Any], reference: str
+) -> str | None:
+    """Why the quote's reference, which *table* holds as *held*, cannot be renamed
+    *reference* there, None when it can: another of its *columns* holds that name, whatever
+    its case, and the SQL drops no column."""
+    taken = next(
+        (
+            column
+            for column in columns
+            if column is not held and column["name"].casefold() == reference.casefold()
+        ),
+        None,
+    )
+    if taken is None:
+        return None
+    return (
+        f"the quote's reference, {held['name']}, renamed {reference}, takes the name of "
+        f"{table}'s column {taken['name']}, which the SQL keeps: rename that column to a name "
+        "of its own first, or drop it; the reference is renamed in no table until then"
     )
 
 
@@ -274,10 +359,11 @@ def _plan_columns(
     steps: list[Step],
     refusals: list[str],
     index_refusals: list[tuple[str, str]],
+    reference_refusals: list[str],
 ) -> list[dict[str, Any]]:
     """The steps of one table both structures hold, column by column; the columns it holds
     after them. A refusal of the index's rename is also kept in *index_refusals* by the
-    table's key."""
+    table's key, and one of the quote's reference's in *reference_refusals*."""
     old = _by_key(before["columns"])
     new = _by_key(table["columns"])
     # A many-row table's index is paired by what it is, before any column is matched by its
@@ -306,6 +392,25 @@ def _plan_columns(
         before = {
             **before,
             "columns": [paired if column is earlier else column for column in before["columns"]],
+        }
+    # The quote's reference is paired by what it is too: the earlier structure's reference,
+    # under whatever name, is this one's, renamed in place with its values and the keys.
+    named = next((column for column in table["columns"] if column.get("reference")), None)
+    held = next((column for column in before["columns"] if column.get("reference")), None)
+    if named is not None and held is not None and named["key"] != held["key"]:
+        refused_reference = _reference_taken(table["name"], before["columns"], held, named["name"])
+        if refused_reference is not None:
+            refusals.append(refused_reference)
+            reference_refusals.append(refused_reference)
+            return list(before["columns"])
+        paired_reference = {**held, "key": named["key"]}
+        old = {key: column for key, column in old.items() if column is not held}
+        old[named["key"]] = paired_reference
+        before = {
+            **before,
+            "columns": [
+                paired_reference if column is held else column for column in before["columns"]
+            ],
         }
     # The names this table's removed columns still hold, since the SQL drops none: no column of
     # the form may take one, added or renamed.
@@ -352,6 +457,10 @@ def _plan_columns(
                 "column the form removes, which the SQL keeps: rename one, or drop the removed "
                 "column first"
             )
+            if column.get("reference"):
+                # Said as the reference's: one name in every table, refused in all.
+                refused = _reference_taken(name, before["columns"], was, column["name"]) or refused
+                reference_refusals.append(refused)
             refusals.append(refused)
             if column is index:
                 index_refusals.append((table["key"], refused))
@@ -360,7 +469,7 @@ def _plan_columns(
         if was["name"] != column["name"]:
             steps.append(
                 Step(
-                    "rename column",
+                    "rename reference" if column.get("reference") else "rename column",
                     name,
                     table["key"],
                     column["name"],
@@ -434,12 +543,12 @@ def addition_problem(plan: Plan, step: Step, provider: Provider) -> str | None:
     )
     if table is None:
         return None
-    # A key column renamed for the index (``rename key``) frees its name, the rename coming
-    # first.
+    # A key column renamed for the index (``rename key``) or as the quote's reference
+    # (``rename reference``) frees its name, the rename coming first.
     freed = {
         str(each.was).casefold()
         for each in plan.steps
-        if each.kind == "rename key" and each.table_key == step.table_key
+        if each.kind in ("rename key", "rename reference") and each.table_key == step.table_key
     }
     if step.column is not None and (
         step.column.casefold() in freed
@@ -479,10 +588,30 @@ def _emit(
         operations.rename_table(str(step.was), _named(step.table_key), schema=owner)
     for step in renames:
         operations.rename_table(_named(step.table_key), step.table, schema=owner)
+    # The quote's reference is renamed in every export, of additions too: a key column
+    # cannot be added beside the one it replaces. It goes with the other column renames,
+    # through their temporary names, so a change of case alone works and its old name is
+    # free for a column this script adds.
+    references = [
+        step for step in steps if step.kind == "rename reference" and step.was != step.column
+    ]
+    if references:
+        _note(
+            operations,
+            f"The quote's reference, {references[0].was}, is renamed {references[0].column} in "
+            "every table, keeping its values, the keys and each table's reference to its "
+            "quote. Views, triggers, procedures and reports of your own that name the old "
+            "column are yours to check: what a rename rewrites of them differs by engine, "
+            "and SQL Server's rewrites none."
+            + (f"\n{plan.reference_note}" if plan.reference_note else ""),
+        )
     columns = [
-        step
-        for step in steps
-        if not additions_only and step.kind == "rename column" and step.was != step.column
+        *references,
+        *(
+            step
+            for step in steps
+            if not additions_only and step.kind == "rename column" and step.was != step.column
+        ),
     ]
     for step in columns:
         operations.alter_column(
@@ -523,7 +652,15 @@ def _emit(
                 else:
                     operations.add_column(step.table, _column(schema, step), schema=owner)
                 continue
-        if step.kind == "create table":
+        if step.kind == "create table" and plan.reference_refusals:
+            # It would refer to quote_details by the reference's new name, which is not yet
+            # the database's.
+            _note(
+                operations,
+                f"Not made: {step.table} refers to the quote's reference, whose rename is "
+                "refused above. Resolve that, then export again.",
+            )
+        elif step.kind == "create table":
             create_table(operations, schema.by_name(step.table_key).table)
         elif step.kind == "add column":
             operations.add_column(step.table, _column(schema, step), schema=owner)
@@ -855,8 +992,20 @@ def offline_plan(
     base: FormSpec | None, form: FormSpec, *, provider: Provider | None = None
 ) -> Plan:
     """The plan from *base*'s tables, or from none, to *form*'s, with no database, on
-    *provider*'s engine."""
-    return plan(structure(form), None if base is None else structure(base), provider=provider)
+    *provider*'s engine. It sees no catalogue, so a rename of the quote's reference reaches
+    the tables *base* holds and Haute's activity, and its script says what it cannot see."""
+    made = plan(structure(form), None if base is None else structure(base), provider=provider)
+    if not any(step.kind == "rename reference" for step in made.steps):
+        return made
+    return replace(
+        made,
+        reference_note=(
+            "This script was written from the form as the default branch holds it, not from "
+            "this database: a table the database keeps from before that form still names "
+            "the reference as it did. The schema pane's Compare against the database finds "
+            "it and writes its rename."
+        ),
+    )
 
 
 # ── Writing a script ────────────────────────────────────────────────────

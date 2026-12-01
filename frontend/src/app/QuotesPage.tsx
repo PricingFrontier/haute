@@ -33,13 +33,13 @@ import {
 import { useEffect, useRef, useState, type MouseEvent } from "react"
 import { changeAppQuote, type QuotesQuery } from "../api/app"
 import type { FormSpec, WorkbenchAppQuote } from "../api/types"
-import { QUOTE_DETAILS, type QuoteDetailName } from "../utils/workbenchForm"
+import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import { inModalDialog, isFormControl } from "../hooks/keyboardTargets"
 import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, under } from "../utils/answers"
 import { relativeTime } from "../utils/relativeTime"
-import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS } from "./quoteValues"
+import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { navigate, newQuotePath, quotePath, quotesPath, quotesQueryOf } from "./route"
 import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, Menu, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
@@ -56,13 +56,11 @@ const STAGES: ReadonlyArray<{ stage: NonNullable<QuotesQuery["stage"]>; label: s
   { stage: "draft", label: "Draft", icon: CircleDashed },
   { stage: "final", label: "Final", icon: BadgeCheck },
 ]
-/** The orders, each by the quote_details column it is by, named as the schema names it, or by when saved. */
-const SORTS: ReadonlyArray<{ sort: QuotesQuery["sort"]; by: QuoteDetailName | null }> = [
-  { sort: "saved", by: null },
-  { sort: "reference", by: QUOTE_DETAILS.quote_reference },
-  { sort: "insured", by: QUOTE_DETAILS.insured },
-]
-const sortLabel = (by: QuoteDetailName | null, form: FormSpec | null): string => (by === null ? "Newest saved" : detailLabel(form, by))
+/** The orders: by when saved, by the quote's reference, or by the insured. */
+const SORTS: ReadonlyArray<QuotesQuery["sort"]> = ["saved", "reference", "insured"]
+/** An order's name: the quote_details column it is by, as the release's form names it, the reference among them, or when saved. */
+const sortLabel = (sort: QuotesQuery["sort"], form: FormSpec | null): string =>
+  sort === "saved" ? "Newest saved" : sort === "reference" ? referenceLabel(form) : detailLabel(form, QUOTE_DETAILS.insured)
 const SELECT = "focus-ring rounded-md px-1.5 py-1 text-xs"
 const SELECT_STYLE = { border: "1px solid var(--border)", color: "var(--text-primary)" }
 
@@ -220,7 +218,7 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
       : [
           { label: "Duplicate", icon: Copy, run: derive("duplicate"), title: "A new quote with this quote's values" },
           { label: "Renew", icon: RefreshCcw, run: derive("renewal"), title: "A new quote renewing this one, from its values" },
-          { label: "Create alternative", icon: GitBranchPlus, run: derive("alternative"), title: "A new option under this reference, from this quote's values" },
+          { label: "Create alternative", icon: GitBranchPlus, run: derive("alternative"), title: `A new option under this ${referenceWords(form)}, from this quote's values` },
           quote.archived ? { label: "Restore", icon: ArchiveRestore, run: () => void restore(quote) } : { label: "Archive", icon: Archive, run: () => void archive(quote) },
         ]
     return [...changing, { label: "Copy link", icon: Link2, run: () => void copyLink(quote) }]
@@ -279,7 +277,7 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
                 onKeyDown={(event) => {
                   if (event.key === "Escape") setTyped("")
                 }}
-                placeholder="Search reference, name… ( / )"
+                placeholder={`Search ${referenceWords(form)}, name… ( / )`}
                 maxLength={200}
                 className="w-56 bg-transparent py-1 text-xs outline-none"
                 style={{ color: "var(--text-primary)" }}
@@ -296,9 +294,9 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
               </select>
             )}
             <select aria-label="Order" value={query.sort} onChange={(event) => go({ sort: event.target.value as QuotesQuery["sort"] })} className={SELECT} style={SELECT_STYLE}>
-              {SORTS.map((each) => (
-                <option key={each.sort} value={each.sort}>
-                  {sortLabel(each.by, form)}
+              {SORTS.map((sort) => (
+                <option key={sort} value={sort}>
+                  {sortLabel(sort, form)}
                 </option>
               ))}
             </select>
@@ -317,7 +315,7 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
           <table className="w-full border-collapse text-xs" aria-label={view.label}>
             <thead className="sticky top-0 z-10" style={{ background: "var(--bg-elevated)" }}>
               <tr className="text-left text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase" style={{ color: "var(--text-secondary)" }}>
-                <th className="h-7 px-3 font-semibold">{detailLabel(form, QUOTE_DETAILS.quote_reference)}</th>
+                <th className="h-7 px-3 font-semibold">{referenceLabel(form)}</th>
                 <th className="h-7 px-2 font-semibold">{detailLabel(form, QUOTE_DETAILS.quote_name)}</th>
                 {columns.map((column) => (
                   <th key={column.key} className="h-7 px-2 font-semibold">

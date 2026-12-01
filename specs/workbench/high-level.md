@@ -535,16 +535,17 @@ Out of scope:
   its outputs holds the index, and each output row pricing gives belongs to the input row
   holding its index's value (The Workbench Output, below). Every schema holds Haute's own table of a quote's
   details, `quote_details`, first: one row, inputs alone, a quote's administration whatever the
-  company or line of business, its columns `quote_reference`, `quote_option`,
+  company or line of business, its columns the quote's reference (`quote_reference` until
+  the project renames it: The quote's reference, below), `quote_option`,
   `quote_name`, `insured`, `broker`, `inception_date`, `expiry_date`, `is_renewal`,
   `stage`, `assignee`, `archived`, `created_date`, `created_by`, `modified_date`,
   `modified_by`, `haute_version` and `validation_passed`, in that order, `inception_date`, `expiry_date`,
   `created_date` and `modified_date` Dates, `is_renewal`, `archived` and `validation_passed` True/false,
   `quote_option` an Integer and the rest Text. A form
   read or saved without it takes it on, and one holding it as an earlier Haute made it is
-  brought to today's: a column under the name an earlier Haute gave it takes today's
-  (`reference`, `quote_reference`), one Haute makes no more is dropped (`valid_until` and
+  brought to today's: one Haute makes no more is dropped (`valid_until` and
   `currency`), those it holds keep what the project gave them, the missing ones are added,
+  the reference as `quote_reference` where the table starts with a column of Haute's own,
   and all take today's order, the data it was read from left as it was. That holds wherever
   a form is read: the project's folder, the editor's save and a release's form. A field, a column
   look or a chart category on a column dropped shows Missing column in the editor and is
@@ -552,12 +553,12 @@ Out of scope:
   name are ignored. One whose
   `quote_details` is not Haute's (its rows, keys or index changed, an output given it, or a
   column of another name, or one of its own retyped) is
-  refused, as is a rule or a default on `quote_reference`, `quote_option`, `stage`,
+  refused, as is a rule or a default on the quote's reference, `quote_option`, `stage`,
   `assignee`, `archived`, `created_date`, `created_by`, `modified_date`, `modified_by`,
   `haute_version` or `validation_passed`, which the underwriter app sets. Its labels, groups,
   help and placeholders are the project's, as are the rules and defaults of the columns the
   underwriter types; the sheets show its columns, and the pipeline receives it, as any other
-  input table's. Every other table leads with the quote's identity: `quote_reference`
+  input table's. Every other table leads with the quote's identity: the quote's reference
   (Text) and `quote_option` (Integer), named as `quote_details` names them, with nothing
   else of theirs set, at the head of its inputs, or of its outputs when it has no inputs,
   and the pipeline's frame of each of its blocks leads with them. A form read or saved
@@ -570,7 +571,57 @@ Out of scope:
   read or save. The identity as Haute makes it at the head of a table's other block, where
   an edit that gave the table its first input or took its last left it, is moved to the
   head of its first block as the form is read or saved; a form holding it anywhere else is
-  refused. A sheet has a title, its `width` in pixels, when it
+  refused.
+
+  **The quote's reference.** A book whose quotes are already known by another key (a
+  policy number, a submission number) names the reference so: the name is the project's
+  to give, once, on `quote_details`, and every table, the database, the pipeline's frames
+  and the underwriter app take it. `quote_option` keeps its name. The reference is
+  `quote_details`' first column, whatever it is named, `quote_reference` until renamed, a
+  Text, with `quote_option` after it; every other table leads with a Text column of that
+  name and `quote_option`. No id and no marker says which column it is in the form: it
+  is the column before `quote_option` at the head. What reads one table of the form with
+  no form to ask (a table's own inputs and outputs, in the server and in the view) takes a
+  block as led by the identity when its first two columns are a Text column and an
+  Integer named `quote_option`, neither holding anything else: a head column given a
+  label or a rule is the table's own. The form holds that to itself: a table whose block
+  reads so under a name other than `quote_details`' reference is refused where the form
+  is read or saved, naming the table and both names, which a rename carried to some
+  tables and not others, or a column of a table's own named `quote_option` straight after
+  a bare Text column, leaves. A pipeline node's tables hold names and types alone, so
+  they do not read by place: each says which column is the reference (`reference`, none
+  for a table that leads with no identity), given from the form's own reading as the
+  tables are made, and a request's columns, the reading of a quote and the Workbench
+  Output's identity go by it. The reference's name is held to what every column's is,
+  and, whatever its case, is none of `quote_details`' other columns, the store's own
+  columns of `quote_details` or `haute_activity`'s columns: the form refuses those
+  wherever it is read or saved, saying which. A column of a table's own under the
+  reference's name or named `quote_option` is the clash it always was
+  (`identity_clashes`), under whatever the reference is named, and the old name is an
+  ordinary column name once the reference has another. The name an earlier Haute gave
+  the column, `reference`, is a name like any other. In the form's files the identity is
+  written in no table's file, and `schema/quote_details.json` holds `reference`, the
+  reference's name, only when it is not `quote_reference`.
+
+  The pipeline's frames lead with the reference under the form's name, a request names it
+  under that name in `quote_details`, the stand-in `PREVIEW` is given under it, and each
+  refusal names it; a step of the pipeline that names the old column, a join on it, is the
+  analyst's to change, as after any column's rename. No test quote is rewritten either: its
+  stored request names the reference as the form did when it was saved, so after a rename
+  it fails to price, refused naming `quote_details` and the reference's new name, in
+  Preview's Run and in `haute app build`, until it is opened and replaced. The underwriter
+  app reads the reference by its release's form: its Quotes page heads its list and names
+  its sort by the reference's name read as words ("Policy number"), the New quote window's
+  field is labelled so, and the search box, the Create alternative tip and the refusals of a
+  keyed reference say it in place of "reference"; a quote's address, the routes and their
+  `reference` field are unchanged. `haute app impact` prices production's values on both
+  releases, each app building its request by its own form: where the two forms name the
+  reference differently, the values sent to staging hold it under staging's name, its value
+  and the option unchanged, and the comparison, like a test quote's, leaves each form's
+  identity out by that form's own name, so a release that only renames the reference
+  prices every sampled quote on both and reports none moved.
+
+  A sheet has a title, its `width` in pixels, when it
   shows (`show_when`) and its sections (`sections`, at least one): strips across the sheet's
   whole width, stacked in
   their order, each with a `title`, its `height` in pixels, when it shows
@@ -921,8 +972,9 @@ Out of scope:
     otherwise, keyed, holding unique or referring otherwise, under another collation on SQL
     Server, the store's own columns missing, of another kind or holding less), each mark
     saying how, with the quotes holding values it concerns;
-    `haute_activity` missing is said above the tables; each table of the store's (one with
-    the quote's `quote_reference` and `quote_option`) and each column of the form's tables
+    `haute_activity` missing is said above the tables; each table of the store's (one
+    holding the quote's reference, as the database names it, and `quote_option`: The
+    database's names for the reference, below) and each column of the form's tables
     that the database holds and the form does not is listed with the quotes holding values
     in it, and such a column is paired with a column of its table that the form has and the
     database lacks, chosen beside it, as a rename; a many-row table's index the database
@@ -1196,7 +1248,7 @@ Out of scope:
   keys among its inputs until the existing column operations place them with its blocks.
   Each column has its type, drawn as the step editor's marker for
   the kind (a number, text, true/false, a date) in the data preview's colour and changed
-  from it, and its name. The name cells of `quote_reference`, `quote_option` and the table's
+  from it, and its name. The name cells of the quote's reference, `quote_option` and the table's
   index have a thin light blue outline, including the identity in `quote_details`.
   The index is identified by its role, so a renamed
   index keeps the outline and an ordinary column named `table_index` does not acquire it.
@@ -1300,8 +1352,9 @@ Out of scope:
   allowed values. Haute's `quote_details` table, first, keeps
   its structure and its place: its name and rows, its inputs alone and its columns' names,
   types and order are fixed, it is neither deleted nor given a column, and no table moves
-  above it. Its schema view shows nine fields: `quote_reference` and `quote_option`
-  locked under Keys, without configuration buttons, and `quote_name`, `insured`, `broker`,
+  above it. Its schema view shows nine fields: the quote's reference and `quote_option`
+  under Keys, without configuration buttons, `quote_option` locked and the reference's
+  name cell taking typing while building, and `quote_name`, `insured`, `broker`,
   `inception_date`, `expiry_date` and `is_renewal` under Inputs, with labels, groups, help,
   defaults, placeholders and rules where applicable, then `validation_passed`, which the
   app sets, with a label, group and help and no default or rule, shown so a sheet can show
@@ -1311,7 +1364,15 @@ Out of scope:
   hidden in Build, Preview and schema search. Existing forms, field settings, sheets,
   runtime behavior and SQL definitions are preserved; this is schema-pane visibility
   only. A user column with the same name in another table remains visible and editable.
-  Every other table's `quote_reference` and
+  Renaming the reference there is one undo step that renames `quote_details`' column, the
+  head of every table and every use in the form: a field, a chart's category, a
+  condition, a column look, a query parameter, an Import's column names, an Export's
+  cells and blocks, the sample, and an Export's file name, whose `{quote_reference}`
+  becomes the new name in braces. A name the reference cannot take (above), or one a
+  column of any table's own holds whatever its case, its index included, is refused
+  saying why, as a column's rename is, the name left as it was. It keeps its key
+  outline, takes no label or rule, and is not moved or removed.
+  Every other table's reference and
   `quote_option` appear in Keys, locked,
   their names on a grey lighter than the pane's: not
   renamed, retyped, moved or removed, and taking no label, group, help, rule, default or
@@ -1500,7 +1561,8 @@ Out of scope:
   Text Box 480 by 120 holding no column, an
   Import 160 by 40 labelled "Import", from a CSV whose delimiter is found from the file,
   filling no table and replacing a many-row table's rows, an Export 160 by 40 labelled
-  "Export", of no tables, to a CSV named `{quote_reference}-{quote_option}`, headed by the
+  "Export", of no tables, to a CSV named by the form's reference and option in braces
+  (`{quote_reference}-{quote_option}` in a form that renames nothing), headed by the
   columns' names, its values as held and its fields split by commas),
   showing nothing yet, named by its kind and the first free number (`table_1`), and
   selected.
@@ -2470,7 +2532,7 @@ Out of scope:
   (`.../activity`) and the people quotes are with (`GET /api/app/people`). A creation and a
   save each carry an operation key, and one repeated with its key is answered first, before
   anything else is checked; then each names the sheets' revision and the release it was
-  drawn for, refused (409) for another. The details the app sets, `quote_reference`,
+  drawn for, refused (409) for another. The details the app sets, the quote's reference,
   `quote_option`, `stage`, `assignee`, `archived` and the quote's administration, are set
   over whatever the page sent, which is not read, a save stamped with one instant read
   before it is priced, and with nothing else typed there is nothing to save (422), what the
@@ -3153,7 +3215,8 @@ Out of scope:
   Integer a 64-bit integer, a Decimal a double, Text unbounded text, True/false a boolean and
   a Date a date. Every column of the project's own is nullable, so a draft saves with any of
   them empty; Required is checked as a quote is marked final, never by the database. Every
-  row holds the quote's identity, `quote_reference` and `quote_option`, with which every
+  row holds the quote's identity, its reference under the form's name for it
+  (`quote_reference` until renamed) and `quote_option`, with which every
   table but `quote_details` leads, and a row of a many-row table holds its index (the
   schema, above) under the index's name: numbered, in a table with inputs its input row's
   place on its sheet, blank rows counted, so a grid opens as it was saved, and in a table of
@@ -3165,7 +3228,8 @@ Out of scope:
   quote, null where nothing was typed. A table with inputs holds a row for each row the
   quote holds of it, its outputs those of its answer's row of the same index value, empty
   while the quote is unpriced or the answer gave that row none. A report reads an item and its price
-  from one table, and joins the tables on the identity:
+  from one table, and joins the tables on the identity, here in a form that renames
+  nothing:
 
   ```sql
   SELECT equipment_type, SUM(final_premium) AS premium
@@ -3179,6 +3243,11 @@ Out of scope:
   WHERE d.stage = 'final'
   GROUP BY d.broker;
   ```
+
+  `haute_activity` holds the reference under the form's name too, its reference to its
+  quote and its index with it; the store's own columns keep their names, `source_reference`
+  and `source_option` among them, which name the quote this one was made from. The
+  reference's SQL type and its exact comparison go with the column, whatever it is named.
 
   Beside them the app keeps `haute_activity`; a database holds no record of its tables'
   shape, so Haute keeps nothing there of what made them. `haute_activity` grows by a row for
@@ -3212,7 +3281,7 @@ Out of scope:
   `validation_passed` cell shows what the checks come to on the
   values the sheets hold and the price they were last given, as Validation says it,
   whatever the sample or the quote holds for it: unticked until priced where a
-  validation is the pipeline's to fill; `quote_reference`, `quote_option`, `created_date`, `created_by` and the details the
+  validation is the pipeline's to fill; the quote's reference, `quote_option`, `created_date`, `created_by` and the details the
   underwriter types do. Every column of `quote_details` is stored, and each that reaches the
   pipeline is priced, whatever the sheets hide; any other cell a Show when hides is saved
   blank, as the request leaves it out, so the input tables hold what the quote was priced on.
@@ -3437,6 +3506,68 @@ Out of scope:
   that it ran, and the check alone judges the tables. No location, credential or value read
   from a database is shown, logged or written to the project. A Haute release that changes
   the store's own columns gives their SQL in its upgrade notes.
+
+  **The database's names for the reference.** What reads a database's catalogue takes its
+  names from the catalogue, never from a form. The database's reference is the column of
+  its `quote_details`' primary key that is not `quote_option`, where that key is those
+  two columns. Each other table, `haute_activity` among them, holds the reference under
+  the column its foreign key on the identity pairs with that one: a foreign key that
+  refers to `quote_details` in the store's own SQL schema, by exactly `quote_details`'
+  two key columns, and constrains the table's own `quote_option` to `quote_details`'
+  `quote_option`; any other foreign key is not one. Where a table holds more than one of
+  them on different columns, its reference is the one of those columns in its own
+  primary key, and where that does not leave exactly one it cannot be told: that is
+  said, naming the table and the columns, the table is not counted by quote, and the
+  SQL renames the reference in no table until the owners resolve it. No first match is
+  taken. A table with no such foreign key holds the reference under a column of the
+  database's name for it, where it has one. A table of the database is the store's,
+  listed and counted by quote, when it holds its reference so and `quote_option`: a
+  table the form no longer holds, kept under an older name for the reference, is still
+  found by its foreign key. A database that holds no `quote_details`, or one keyed
+  otherwise (by nothing, one column, a key without `quote_option`, three columns), names
+  no reference: nothing is paired on its own, every table is compared under the form's
+  names, no table is counted by quote, the difference says `quote_details` is missing
+  or how it is keyed, and no rename of the reference is written. No name is assumed.
+
+  The comparison pairs the form's reference with each table's own name for it before
+  any column is matched by name, in `quote_details`, every other table of the form and
+  `haute_activity`, as it pairs a many-row table's index; an analyst's pairing never
+  takes an identity column, and a column holding the reference's new name is one the
+  analyst can pair. Where the names differ the reference is marked renamed, saying the
+  database's name, `haute_activity`'s above the tables, and everything else of the table
+  is compared under the form's names: its primary key, its unique constraints and both
+  ends of its foreign key. A store that differs only in what it names the reference
+  shows that rename in each table and nothing else. The answer names each database
+  table's column for the reference (`references`), which a field's database details
+  read, and its changes name the rename (`rename reference`).
+
+  The SQL renames the reference in every table of the store that names it otherwise:
+  `quote_details`, the form's other tables, the tables the database keeps that the form
+  no longer holds, and `haute_activity`. A plan from the form as the default branch
+  holds it sees no catalogue: it renames it in every table that form holds, those this
+  form removes among them, and in `haute_activity`, and its script says that a table the
+  database keeps from before that form still names the reference as it did, for Compare
+  against the database to find and rename. Each is the engine's own rename of the
+  column, keeping its values, the primary keys, the index on `haute_activity` and both
+  ends of every foreign key, written in every export, of additions too, since a key
+  column cannot be added beside the one it replaces. The renames go with the other
+  column renames, through their temporary names, before anything is added: a change of
+  case alone works, and the old name is free for a column of the project's own added by
+  the same script. A table holding another column under the new name, whatever its
+  case, that the script does not itself rename away refuses the reference's rename in
+  every table, naming the table and the column, and the script makes no table either,
+  which would refer to the reference under its new name; a whole plan carries an
+  analyst's pairing of that column as a rename, and an export of additions, which keeps
+  a paired column, does not. The script notes that the owners' own views, triggers,
+  procedures and reports naming the old column are theirs to check, since what a rename
+  rewrites of them differs by engine and SQL Server's rewrites none.
+
+  The app's check is exact, so an environment's quotes are closed from when its tables
+  and its running release name the reference differently until they agree, as after a
+  many-row table's index is renamed. The order that keeps that shortest: roll the
+  release out, which stays with its quotes closed, the run failing naming each
+  difference; then run the SQL, and the app opens its quotes within ten seconds with no
+  new run. No store opens under either name.
 
   The app's check reads the database's own catalogue against its release's form, as the
   store derives the tables from it, the tables the SQL Haute writes makes line for line:

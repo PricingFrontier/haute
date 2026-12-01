@@ -23,7 +23,7 @@ import useWorkbenchStore from "../../stores/useWorkbenchStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { updateSchemaTable } from "../../utils/workbenchForm"
 import SchemaPane from "../SchemaPane"
-import { detailsTable, sheetForm } from "./fixtures"
+import { column, detailsTable, sheetForm } from "./fixtures"
 import { loadUiContractFixture } from "../../testSupport/uiContractFixtures"
 import type { FormSpec, WorkbenchStoreRename } from "../../api/types"
 
@@ -60,6 +60,8 @@ const COMPARED: WorkbenchStoreCompareResponse = {
   matches: false,
   sql: "BEGIN;\nALTER TABLE policy ADD COLUMN state TEXT;\nCOMMIT;\n",
   changes: [], manual: [], blocked: [],
+  // The database's own name for the quote's reference in each of its tables, from its catalogue.
+  references: { policy: "quote_reference" },
 }
 
 const open = () => {
@@ -469,6 +471,55 @@ describe("Compare", () => {
     expect(details.getByText("Different column name")).toBeVisible()
     expect(details.getByText(/Export SQL renames quote_row to row_number/)).toHaveTextContent("keeping its values and the table's key")
     expect(details.queryByText(/update the primary key manually/)).not.toBeInTheDocument()
+  })
+
+  it("marks the quote's reference a store holds under another name as a rename the SQL makes in every table", async () => {
+    // The form names the reference policy_number; the database's tables hold it as quote_reference.
+    const form = sheetForm()
+    form.schema.tables.unshift(detailsTable({}, "policy_number"))
+    const policy = form.schema.tables.find((each) => each.name === "policy")!
+    policy.inputs.unshift(column("policy_number"), column("quote_option", { type: "int" }))
+    useWorkbenchFormStore.getState().install(form, "rev-1")
+    const key = (name: string, kind: string, type: string) => ({ name, kind, type, nullable: false, capacity: kind === "integer" ? BIGINT : TEXT, numbered: false, collation: null, quotes: 3 })
+    vi.mocked(fetchStoreCatalogue).mockResolvedValue({ environment: "dev", target: "a".repeat(64), checked_at: 1700000000000, tables: ["quote_details", "policy"].map((name) => ({
+      name, primary_key: ["quote_reference", "quote_option"], unique: [], references: name === "policy" ? [QUOTE_LINK] : [], quotes: 3,
+      columns: [key("quote_reference", "string", "TEXT"), key("quote_option", "integer", "BIGINT")],
+    })) })
+    const message = "the database names it quote_reference"
+    const activity = "haute_activity names the quote's reference quote_reference, not policy_number"
+    vi.mocked(fetchStoreCompare).mockResolvedValue({ ...COMPARED, extras: [], blocked: [],
+      references: { quote_details: "quote_reference", policy: "quote_reference", haute_activity: "quote_reference" },
+      differences: [
+        // Haute's own activity table is no table of the form: its difference names none.
+        { table: null, column: null, kind: "renamed" as const, message: activity },
+        ...["quote_details", "policy"].map((table) => ({ table, column: "policy_number", kind: "renamed" as const, message })),
+      ],
+      changes: ["quote_details", "policy", "haute_activity"].map((table) => ({ kind: "rename reference" as const, table, column: "policy_number", disposition: "sql" as const,
+        description: "Rename quote_reference to policy_number, the quote's reference, keeping its values, the key and the table's reference to its quote." })),
+    })
+    open()
+    choose("dev")
+    // Each table's rename is counted and listed as a change of its key, never as a column the SQL adds.
+    fireEvent.click(await screen.findByText("Database changes · 3 key changes"))
+    for (const table of ["quote_details", "policy", "haute_activity"]) {
+      expect(screen.getByRole("region", { name: `Changes for ${table}` })).toHaveTextContent(`${table}policy_numberRename`)
+    }
+    fireEvent.click(screen.getByText("Database checks"))
+    expect(screen.getByRole("region", { name: "Database checks" })).toHaveTextContent(activity)
+    for (const table of ["quote_details", "policy"]) {
+      await waitFor(() => expect(screen.getByTestId(`database-mark-${table}-policy_number`)).toHaveTextContent("Rename"))
+      fireEvent.click(within(screen.getByRole("region", { name: `Table ${table}` })).getByRole("button", { name: "Database status of policy_number" }))
+      const details = within(screen.getByRole("region", { name: `Database details for ${table}.policy_number` }))
+      expect(details.getByText("Different column name")).toBeVisible()
+      expect(details.getByText("Haute: policy_number (Text). Database: quote_reference (Text).")).toBeVisible()
+      expect(details.getByText("Export SQL renames quote_reference to policy_number in every table, keeping its values and the keys. Run the query on this database.")).toBeVisible()
+      expect(details.queryByText(/update the primary key manually/)).not.toBeInTheDocument()
+      expect(details.queryByText("Old column still requires a value")).not.toBeInTheDocument()
+      // The identity takes no analyst's pairing.
+      expect(details.queryByRole("combobox")).not.toBeInTheDocument()
+      // The option keeps its name, and matches.
+      expect(screen.getByTestId(`database-mark-${table}-quote_option`)).toHaveTextContent("Matches")
+    }
   })
 
   it("explains type and blank-value repairs Export SQL leaves unchanged without promising them", async () => {

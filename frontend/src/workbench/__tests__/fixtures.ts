@@ -14,8 +14,9 @@ import {
   CHART_OPTIONS,
   COLLECTION_OPTIONS,
   findWidget,
+  DEFAULT_REFERENCE,
+  detailsColumns,
   HEADING_OPTIONS,
-  QUOTE_DETAILS_COLUMNS,
   QUOTE_DETAILS_NAME,
   showsFields,
   TABLE_OPTIONS,
@@ -96,10 +97,10 @@ export const table = (name: string, overrides: Partial<SchemaTable> = {}): Schem
 /** A many-row table's index, `row_number` unless named otherwise, numbered unless said otherwise: each row's number, from 1. */
 export const indexColumn = (name = "row_number", kind: SchemaColumn["index"] = "numbered"): SchemaColumn => column(name, { type: "int", index: kind })
 
-/** Haute's quote_details table, as every form holds it, its columns labelled by name in `labels`. */
-export const detailsTable = (labels: Record<string, string> = {}): SchemaTable =>
+/** Haute's quote_details table, as every form holds it, its columns labelled by name in `labels`, the quote's reference under `reference`. */
+export const detailsTable = (labels: Record<string, string> = {}, reference: string = DEFAULT_REFERENCE): SchemaTable =>
   table(QUOTE_DETAILS_NAME, {
-    inputs: QUOTE_DETAILS_COLUMNS.map(([name, type]) => column(name, { type, label: labels[name] ?? "" })),
+    inputs: detailsColumns(reference).map(([name, type]) => column(name, { type, label: labels[name] ?? "" })),
   })
 
 export const sheetForm = (): FormSpec => ({

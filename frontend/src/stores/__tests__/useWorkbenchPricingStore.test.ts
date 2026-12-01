@@ -132,7 +132,7 @@ describe("useWorkbenchPricingStore", () => {
     const output: WorkbenchTable = {
       name: "products", side: "output", port: "products_output", rows: "many",
       columns: [{ name: "product", type: "str" }, { name: "premium", type: "float" }],
-      key: "product", null_key: null, index_kind: kind, index_values: kind === "values" ? ["1", "2", "3"] : [],
+      key: "product", null_key: null, index_kind: kind, index_values: kind === "values" ? ["1", "2", "3"] : [], reference: null,
     }
     vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), response_tables: [output] })
     const rows = [{ product: "1", premium: 10 }, { product: "2", premium: null },
@@ -158,7 +158,7 @@ describe("useWorkbenchPricingStore", () => {
     const output: WorkbenchTable = {
       name: "products", side: "output", port: "products_output", rows: "many",
       columns: [{ name: "product", type: "int" }, { name: "premium", type: "float" }],
-      key: "product", null_key: null, index_kind: "values", index_values: keys,
+      key: "product", null_key: null, index_kind: "values", index_values: keys, reference: null,
     }
     vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), response_tables: [output] })
     const rows = keys.map((product, at) => ({ product, premium: at + 10 }))
@@ -366,7 +366,8 @@ describe("useWorkbenchPricingStore", () => {
     expect(pricer).toHaveBeenCalledTimes(1)
   })
   describe("an answer held to the rows it priced", () => {
-    const identity: WorkbenchTable["columns"] = [{ name: "quote_reference", type: "str" }, { name: "quote_option", type: "int" }]
+    // The quote's identity under a form's own name for the reference, which the table says it leads with.
+    const identity: WorkbenchTable["columns"] = [{ name: "policy_number", type: "str" }, { name: "quote_option", type: "int" }]
     // A schedule's output side, keyed by its index, which its answer carries.
     const equipment: WorkbenchTable = {
       name: "ce_equipment",
@@ -375,9 +376,9 @@ describe("useWorkbenchPricingStore", () => {
       rows: "many",
       columns: [...identity, { name: "item_number", type: "int" }, { name: "final_premium", type: "float" }, { name: "referral", type: "str" }],
       key: "item_number",
-      null_key: null, index_kind: null, index_values: [],
+      null_key: null, index_kind: null, index_values: [], reference: "policy_number",
     }
-    const unkeyed: WorkbenchTable = { name: "pricing_output", side: "output", port: "pricing_output_output", rows: "one", columns: [{ name: "model_premium", type: "float" }], key: null, null_key: null, index_kind: null, index_values: [] }
+    const unkeyed: WorkbenchTable = { name: "pricing_output", side: "output", port: "pricing_output_output", rows: "one", columns: [{ name: "model_premium", type: "float" }], key: null, null_key: null, index_kind: null, index_values: [], reference: null }
     /** What the server makes of the form: the schedule's typed rows, numbered by its index, and both output sides. */
     const keyedOf = (spec: FormSpec): WorkbenchTablesResponse => ({
       ...workbenchOf(spec),
@@ -387,7 +388,7 @@ describe("useWorkbenchPricingStore", () => {
     const answered = (rows: Record<string, unknown>[]): PricedSample => ({ tables: { ce_equipment: rows, pricing_output: [{ model_premium: null }] } })
     const NAN = { __haute_type__: "non_finite_float", value: "nan" }
     const row = (item: unknown, premium: unknown, referral: unknown = null) =>
-      ({ quote_reference: "PREVIEW", quote_option: 1, item_number: item, final_premium: premium, referral })
+      ({ policy_number: "PREVIEW", quote_option: 1, item_number: item, final_premium: premium, referral })
 
     beforeEach(() => vi.mocked(fetchWorkbenchFormTables).mockImplementation((spec) => Promise.resolve(keyedOf(spec))))
 

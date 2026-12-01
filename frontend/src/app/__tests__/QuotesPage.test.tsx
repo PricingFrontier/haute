@@ -101,6 +101,44 @@ describe("QuotesPage", () => {
     expect(screen.getByTestId("stage-filter-final")).toHaveTextContent("3")
     expect(screen.queryByTestId("stage-filter-priced")).toBeNull()
     expect(fetchAppQuotes).toHaveBeenCalledWith(MINE)
+    // The search says what it finds as the release's form names it.
+    expect(screen.getByLabelText("Search quotes")).toHaveAttribute("placeholder", "Search quote reference, name… ( / )")
+  })
+
+  it("names the quote's reference as the release's form names it: its list's heading, its order, its search, its alternative and its window's field", async () => {
+    const sheets = sheetForm()
+    const form = { ...sheets, schema: { tables: [detailsTable({ broker: "Placing broker" }, "policy_number"), ...sheets.schema.tables] } }
+    useAppStore.setState({ form })
+    const details = { policy_number: "ABC 1", quote_option: 2, quote_name: "Fleet", insured: "Acme" }
+    vi.mocked(fetchAppQuotes).mockResolvedValue(page([appQuote({ reference: "ABC 1", option: 2, details })]))
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC 1", option: 2 }, { values: { quote_details: [{ policy_number: "ABC 1", quote_option: "2", quote_name: "Fleet", insured: "Acme" }] } }))
+    show()
+    await screen.findByTestId("quote-row-ABC 1/2")
+
+    expect(screen.getByRole("columnheader", { name: "Policy number" })).toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: "Quote reference" })).toBeNull()
+    expect(within(screen.getByRole("combobox", { name: "Order" })).getAllByRole("option").map((option) => [option.textContent, (option as HTMLOptionElement).value])).toEqual([
+      ["Newest saved", "saved"],
+      ["Policy number", "reference"],
+      ["Insured", "insured"],
+    ])
+    expect(screen.getByLabelText("Search quotes")).toHaveAttribute("placeholder", "Search policy number, name… ( / )")
+
+    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC 1/2" }))
+    expect(screen.getByRole("menuitem", { name: "Create alternative" })).toHaveAttribute("title", "A new option under this policy number, from this quote's values")
+    fireEvent.click(screen.getByRole("menuitem", { name: "Create alternative" }))
+
+    // The window's field is labelled so, holding the source's reference, which takes no typing; the route's is unchanged.
+    const window_ = await screen.findByRole("dialog", { name: "Alternative of ABC 1/2" })
+    await vi.waitFor(() => expect(within(window_).getByRole("textbox", { name: "Quote name" })).toHaveValue("Fleet"))
+    expect(within(window_).getByRole("textbox", { name: "Policy number" })).toHaveValue("ABC 1")
+    expect(within(window_).getByRole("textbox", { name: "Policy number" })).toBeDisabled()
+    expect(within(window_).queryByRole("textbox", { name: "Quote reference" })).toBeNull()
+    expect(openAppQuote).toHaveBeenCalledWith("ABC 1", 2)
+    // The details the app set on its source, its reference under the form's name among them, are not the window's to send.
+    expect(useNewQuoteStore.getState().shown).toMatchObject({ reference: "ABC 1", details: { quote_name: "Fleet", insured: "Acme" } })
+    expect(useNewQuoteStore.getState().shown?.details).not.toHaveProperty("policy_number")
+    expect(useNewQuoteStore.getState().shown?.base.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme" }])
   })
 
   it("puts the list, stage, order and assignee in the address", async () => {

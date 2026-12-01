@@ -252,8 +252,10 @@ def structure(form: FormSpec) -> dict[str, Any]:
     column's name, type and whether it is the index, whatever its block, as the SQL Haute
     writes plans from it,
     each table and column under the ``key`` it is planned by, its name in the form (READ-23).
-    Labels, rules and the sheets decide nothing there."""
+    Labels, rules and the sheets decide nothing there. ``reference`` is the name the form
+    gives the quote's reference, which every table and ``haute_activity`` hold it under."""
     return {
+        "reference": form.reference,
         "tables": [
             {
                 "key": table.name,

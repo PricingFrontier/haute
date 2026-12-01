@@ -108,7 +108,7 @@ describe("NewQuoteWindow", () => {
     key("Quote reference", "ABC/1")
     key("Quote name", "Fleet")
     expect(create()).toBeDisabled()
-    expect(field("Quote reference")).toHaveAttribute("title", "No / in a reference")
+    expect(field("Quote reference")).toHaveAttribute("title", "No / in the quote reference")
     key("Quote reference", "x".repeat(41))
     expect(field("Quote reference")).toHaveAttribute("title", "At most 40 characters")
     // An address reads them as folders.
@@ -546,9 +546,40 @@ describe("NewQuoteWindow", () => {
 
     const details = detailsTable()
     details.inputs = details.inputs.filter((column) => column.name !== "quote_reference")
-    const fields = windowFields({ ...sheetForm(), schema: { tables: [details] } })
-    expect(fields.map((field) => field.found?.column.name)).not.toContain("quote_reference")
-    expect(windowProblems([{ key: "gone", found: null }, ...fields], "", { quote_name: "Fleet" })).toEqual({})
+    const bare = { ...sheetForm(), schema: { tables: [details] } }
+    const fields = windowFields(bare)
+    // quote_option, now first, is Haute's own and no reference.
+    expect(fields.map((field) => field.found?.column.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
+    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], "", { quote_name: "Fleet" })).toEqual({})
+  })
+
+  it("asks for the reference under the name the release's form gives it, and makes the quote's values under it", async () => {
+    const sheets = sheetForm()
+    form = { ...sheets, schema: { tables: [detailsTable({}, "policy_number"), ...sheets.schema.tables] } }
+    useAppStore.setState({ form })
+    vi.mocked(createAppQuote).mockResolvedValue(made())
+    shown()
+    act(() => store().openNew())
+
+    const labels = within(windowShown()).getAllByTestId(/^label-quote_details:/).map((label) => label.dataset.testid?.slice("label-quote_details:".length))
+    expect(labels).toEqual(["policy_number", "quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
+    expect(within(windowShown()).getByTestId("label-quote_details:policy_number")).toHaveTextContent("Policy number *")
+    expect(field("Policy number")).toHaveFocus()
+    // Its refusals say it as the form names it.
+    key("Policy number", "ABC/1")
+    key("Quote name", "Fleet")
+    expect(create()).toBeDisabled()
+    expect(field("Policy number")).toHaveAttribute("title", "No / in the policy number")
+    key("Policy number", "ABC-1")
+    expect(field("Policy number")).toHaveValue("ABC-1")
+
+    fireEvent.click(create())
+
+    // The reference is sent beside the values, which hold none of the details the app sets.
+    await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledTimes(1))
+    const [sent, , reference] = vi.mocked(createAppQuote).mock.calls[0]
+    expect(reference).toBe("ABC-1")
+    expect(sent.values.quote_details).toEqual([{ quote_name: "Fleet" }])
   })
 
   it("opens nothing for one who may only read quotes", () => {

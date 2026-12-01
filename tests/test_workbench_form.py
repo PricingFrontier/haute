@@ -21,11 +21,11 @@ from haute._workbench_form import (
     BLANK_SHEET_WIDTH,
     COLLECTION_COLUMNS_MAX,
     DAYS_MAX,
+    DEFAULT_REFERENCE,
     HEADER_ROW_MAX,
-    IDENTITY_COLUMNS,
-    QUOTE_DETAILS_COLUMNS,
-    QUOTE_DETAILS_MANAGED,
+    QUOTE_DETAILS_AFTER_REFERENCE,
     QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
     TABLE_ROWS_MAX,
     FormDocument,
     FormSpec,
@@ -33,9 +33,12 @@ from haute._workbench_form import (
     SchemaColumn,
     SchemaTable,
     blank_form,
+    details_columns,
     form_revision,
     holds_identity,
     identity_clashes,
+    identity_columns,
+    managed_details,
     quote_details_table,
     render_form,
     with_quote_details,
@@ -386,26 +389,49 @@ def read_after_sheet_edit(
 @pytest.mark.meta
 def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     """The view's columns of quote_details, whose `QUOTE_DETAILS` map is how the app names
-    each one it reads, and the columns the app sets, named through that map."""
+    each one of Haute's naming it reads, the names it gives the quote's option and, until a
+    form names it, its reference, and the columns the app sets, named through that map."""
     utils = Path(__file__).resolve().parents[1] / "frontend" / "src" / "utils"
     identity = (utils / "quoteIdentity.ts").read_text(encoding="utf-8")
 
-    def pairs(name: str) -> tuple[tuple[str, str], ...]:
-        """The view's list of columns *name*, each its name and its type."""
-        held = re.search(rf"export const {name}\b[^=]*= \[(.*?)\n\]", identity, re.DOTALL)
+    def text(name: str) -> str:
+        """The view's constant *name*, a text."""
+        held = re.search(rf'export const {name} = "(\w+)"', identity)
         assert held is not None, f"quoteIdentity.ts has no {name}"
-        return tuple(re.findall(r'\["(\w+)", "(\w+)"\]', held.group(1)))
+        return held.group(1)
 
-    managed = re.search(r"QUOTE_DETAILS_MANAGED[^=]*= new Set\(\[([^\]]*)\]\)", identity)
+    # What a list of the view's names a column by besides its text: the option's constant,
+    # and the reference a list is made for, read here for the name it has until a form
+    # gives it one.
+    named_by = {"QUOTE_OPTION": text("QUOTE_OPTION"), "reference": text("DEFAULT_REFERENCE")}
 
-    # Each column by its name and type, as the server holds them (READ-23), and the
-    # quote's identity the same.
-    assert pairs("QUOTE_DETAILS_COLUMNS") == QUOTE_DETAILS_COLUMNS
-    assert pairs("IDENTITY_COLUMNS") == IDENTITY_COLUMNS
+    def pairs(name: str) -> tuple[tuple[str, str], ...]:
+        """The view's list of columns *name*, or the list its function *name* makes, each
+        column its name and its type, a list spread into it read in its place."""
+        held = re.search(rf"export const {name}\b[^\n]*(?:=|=>) \[\n(.*?)\n\]", identity, re.DOTALL)
+        assert held is not None, f"quoteIdentity.ts has no {name}"
+        columns: list[tuple[str, str]] = []
+        for quoted, constant, kind, spread in re.findall(
+            r'\[(?:"(\w+)"|(\w+)), "(\w+)"\]|\.\.\.(\w+)', held.group(1)
+        ):
+            columns.extend(pairs(spread) if spread else [(quoted or named_by[constant], kind)])
+        return tuple(columns)
+
+    managed = re.search(r"const MANAGED_AFTER_REFERENCE\b[^=]*= \[([^\]]*)\]", identity)
+
+    # The option's name and the reference's until a form names it, then each column by its
+    # name and type, as the server holds them (READ-23), and the quote's identity the same.
+    assert (named_by["QUOTE_OPTION"], named_by["reference"]) == (QUOTE_OPTION, DEFAULT_REFERENCE)
+    assert pairs("QUOTE_DETAILS_AFTER_REFERENCE") == QUOTE_DETAILS_AFTER_REFERENCE
+    assert pairs("detailsColumns") == details_columns()
+    assert pairs("identityColumns") == identity_columns(DEFAULT_REFERENCE)
+    # The columns the app sets: those after the reference, and the reference with them under
+    # whatever name the form gives it.
     assert managed is not None
     named = re.findall(r"QUOTE_DETAILS\.(\w+)", managed.group(1))
-    assert set(named) == QUOTE_DETAILS_MANAGED
-    assert len(named) == len(QUOTE_DETAILS_MANAGED)
+    assert "new Set([reference, ...MANAGED_AFTER_REFERENCE])" in identity
+    assert {DEFAULT_REFERENCE, *named} == managed_details(DEFAULT_REFERENCE)
+    assert len(named) + 1 == len(managed_details(DEFAULT_REFERENCE))
 
 
 @pytest.mark.meta
@@ -1187,7 +1213,7 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
 
     assert json.loads(render_form(spec)) == held
     assert [c.name for c in spec.data_schema.tables[0].columns] == [
-        name for name, _ in QUOTE_DETAILS_COLUMNS
+        name for name, _ in details_columns()
     ]
     assert with_quote_details(spec) is spec
 
@@ -1213,11 +1239,13 @@ EARLIER_DETAILS = [
 
 def _earlier(count: int) -> dict[str, Any]:
     """A form holding the first *count* of an earlier Haute's quote_details columns, its
-    insured labelled and its currency taking allowed values, as a project gave them."""
+    insured labelled and its currency taking allowed values, as a project gave them, and no
+    table led by the quote's identity: a table led by it under ``quote_reference`` beside
+    a quote_details naming it ``reference`` is one the form refuses."""
     columns = [{"name": name, "type": kind} for name, kind in EARLIER_DETAILS[:count]]
     columns[2]["label"] = "Insured name"
     columns[7].update(options=["GBP", "USD"], default_value="GBP")
-    return _with_details_table(lambda table: table.update(inputs=columns))
+    return _without_identity(lambda table: table.update(inputs=columns))
 
 
 @pytest.mark.parametrize("count", [11, 12, 13], ids=["before-is-renewal", "before-option", "wb30"])
@@ -1227,11 +1255,12 @@ def test_a_form_saved_by_an_earlier_haute_takes_todays_quote_details_by_name(cou
 
     spec = read_document(json.loads(as_saved))
 
-    # Today's columns in today's order, each found by its name: the reference renamed,
-    # valid_until and currency dropped, the missing ones added, what the project gave the kept
-    # ones kept.
+    # Today's columns in today's order, each found by its name: the reference under the
+    # name the form gives it, which is the reference's name and no longer brought to
+    # quote_reference, valid_until and currency dropped, the missing ones added, what the
+    # project gave the kept ones kept.
     details = spec.data_schema.tables[0]
-    assert [(c.name, c.type) for c in details.columns] == list(QUOTE_DETAILS_COLUMNS)
+    assert [(c.name, c.type) for c in details.columns] == list(details_columns("reference"))
     assert details.columns[3].label == "Insured name"
     assert details.columns[15] == SchemaColumn(name="haute_version", type="str")
     written = json.loads(render_form(spec))["schema"]["tables"][0]["inputs"]
@@ -1240,9 +1269,10 @@ def test_a_form_saved_by_an_earlier_haute_takes_todays_quote_details_by_name(cou
     assert json.dumps(held) == as_saved
 
 
-def _without_identity() -> dict[str, Any]:
-    """The form as an earlier Haute wrote it: no table led by the quote's identity."""
-    form = _with_details_table()
+def _without_identity(change: Any = None) -> dict[str, Any]:
+    """The form as an earlier Haute wrote it: no table led by the quote's identity, its
+    quote_details changed by *change*."""
+    form = _with_details_table(change)
     for table in form["schema"]["tables"][1:]:
         for block in ("inputs", "outputs"):
             if [c["name"] for c in table[block][:2]] == ["quote_reference", "quote_option"]:
@@ -1256,34 +1286,60 @@ def test_every_table_but_quote_details_takes_the_quote_identity_at_its_head() ->
 
     spec = FormSpec.model_validate(held)
 
-    identity = [SchemaColumn(name=name, type=kind) for name, kind in IDENTITY_COLUMNS]
+    identity = [
+        SchemaColumn(name=name, type=kind) for name, kind in identity_columns(DEFAULT_REFERENCE)
+    ]
     details, *others = spec.data_schema.tables
     assert [table.columns[:2] for table in others] == [identity] * len(others)
     assert [c.name for c in others[0].columns[2:]] == ["state", "exposure"]
     # quote_details holds its own reference and option among its columns, and takes no
     # identity at its head besides.
-    assert [(c.name, c.type) for c in details.columns] == list(QUOTE_DETAILS_COLUMNS)
+    assert [(c.name, c.type) for c in details.columns] == list(details_columns())
     # The data it was read from is left as it was.
     assert json.dumps(held) == as_saved
 
 
 @pytest.mark.parametrize(
-    ("change", "clashing"),
+    ("change", "clashing", "refused"),
     [
-        (lambda columns: columns[0].update(name="ref"), ["quote_option"]),
-        (lambda columns: columns[1].update(type="float"), ["quote_reference", "quote_option"]),
-        (lambda columns: columns.insert(0, columns.pop(2)), ["quote_reference", "quote_option"]),
-        (lambda columns: columns[0].update(label="Reference"), ["quote_reference", "quote_option"]),
+        (
+            lambda columns: columns[0].update(name="ref"),
+            [],
+            "layers leads with ref and quote_option, the quote's identity under another name: "
+            "quote_details names the quote's reference quote_reference. Name it quote_reference "
+            "there too, or rename layers.quote_option if that column is the table's own",
+        ),
+        (
+            lambda columns: columns[1].update(type="float"),
+            ["quote_reference", "quote_option"],
+            None,
+        ),
+        (
+            lambda columns: columns.insert(0, columns.pop(2)),
+            ["quote_reference", "quote_option"],
+            None,
+        ),
+        (
+            lambda columns: columns[0].update(label="Reference"),
+            ["quote_reference", "quote_option"],
+            None,
+        ),
         (
             lambda columns: columns[1].update(help="Which option"),
             ["quote_reference", "quote_option"],
+            None,
         ),
-        (lambda columns: columns[1].update(required=True), ["quote_reference", "quote_option"]),
+        (
+            lambda columns: columns[1].update(required=True),
+            ["quote_reference", "quote_option"],
+            None,
+        ),
         (
             lambda columns: columns[0].update(placeholder="Q-"),
             ["quote_reference", "quote_option"],
+            None,
         ),
-        (lambda columns: columns.pop(1), ["quote_reference"]),
+        (lambda columns: columns.pop(1), ["quote_reference"], None),
     ],
     ids=[
         "renamed",
@@ -1297,15 +1353,22 @@ def test_every_table_but_quote_details_takes_the_quote_identity_at_its_head() ->
     ],
 )
 def test_a_quote_identity_changed_is_the_table_s_own_and_named_a_clash(
-    change: Any, clashing: list[str]
+    change: Any, clashing: list[str], refused: str | None
 ) -> None:
     # The identity is a table's first two columns exactly as Haute makes them (READ-23):
-    # one renamed, retyped, moved, removed or given anything of its own leaves the table's
-    # columns of either name its own, kept as they are, which building the app and deploying
-    # refuse until they are renamed.
+    # one retyped, moved, removed or given anything of its own leaves the table's columns of
+    # either name its own, kept as they are, which building the app and deploying refuse
+    # until they are renamed.
     form = json.loads(json.dumps(FORM))
     change(form["schema"]["tables"][1]["inputs"])
 
+    if refused is not None:
+        # Its reference renamed alone, the head still reads as the quote's identity, a bare
+        # Text column and quote_option, under a name quote_details does not give it: the
+        # form refuses it.
+        with pytest.raises(ValidationError, match=re.escape(refused)):
+            FormSpec.model_validate(form)
+        return
     spec = FormSpec.model_validate(form)
 
     layers = spec.data_schema.tables[1]
@@ -1752,12 +1815,12 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
     today = _with_details_table()
     fewer = _with_details_table(lambda table: table.update(inputs=table["inputs"][:9]))
     swapped = _with_details_table(lambda table: table["inputs"].insert(3, table["inputs"].pop(9)))
-    later = (*QUOTE_DETAILS_COLUMNS, ("renewal_of", "str"))
-    monkeypatch.setattr("haute._workbench_form.QUOTE_DETAILS_COLUMNS", later)
+    later = (*QUOTE_DETAILS_AFTER_REFERENCE, ("renewal_of", "str"))
+    monkeypatch.setattr("haute._workbench_form.QUOTE_DETAILS_AFTER_REFERENCE", later)
 
     for held in (today, fewer, swapped):
         details = FormSpec.model_validate(held).data_schema.tables[0]
-        assert [(c.name, c.type) for c in details.columns] == list(later)
+        assert [(c.name, c.type) for c in details.columns] == [(DEFAULT_REFERENCE, "str"), *later]
 
 
 @pytest.mark.parametrize(

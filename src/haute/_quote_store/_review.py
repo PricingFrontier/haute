@@ -104,6 +104,11 @@ def _describe(
             )
         case "rename key":
             description = f"Rename {step.was} to {step.column}, keeping its values and the key."
+        case "rename reference":
+            description = (
+                f"Rename {step.was} to {step.column}, the quote's reference, keeping its "
+                "values, the key and the table's reference to its quote."
+            )
         case "rekey table":
             if provider.dialect == "sqlite":
                 disposition = "manual"

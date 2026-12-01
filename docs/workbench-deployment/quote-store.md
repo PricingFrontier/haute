@@ -187,7 +187,8 @@ Each table of the schema is a table of the same name, `quote_details` included, 
 schema's columns under their names, its inputs and then its outputs, so an item and its
 price are one row: an Integer a 64-bit integer, a Decimal a
 double-precision number, Text text, True/false a boolean and a Date a date. Every row holds
-the quote's **quote_reference** and **quote_option**, and a row of a many-row table its
+the quote's reference (**quote_reference**, or the name your schema gives it) and
+**quote_option**, and a row of a many-row table its
 index too, under the name you gave it: a numbered one's place on its sheet, blank rows
 counted, or in a table of outputs alone its place in the pricing; a typed one's value; or
 the value its row is for.
@@ -198,7 +199,7 @@ without changing the quote. If a typed business ID was switched to Numbered, res
 Typed or migrate its stored keys to consecutive row numbers; large IDs are not expanded
 into enormous grids. Remove excessive empty rows from a new grid before saving it.
 
-Read an item and its price from one table, and join tables on **quote_reference** and
+Read an item and its price from one table, and join tables on the reference and
 **quote_option**:
 
 ```sql
@@ -230,3 +231,30 @@ database could not keep: two columns of a table whose names differ only in case,
 longer than 63 characters, a name starting `haute_`, and a table named starting
 `sqlite_`. Renaming a column, the index included, renames the database's column; Compare's
 SQL carries the rename.
+
+### Renaming the quote's reference
+
+A schema that [names the reference](../building-models/workbench.md#naming-the-quotes-reference)
+**policy_number** holds it under that name in every table and in `haute_activity`.
+**source_reference** and **source_option** keep their names: they say which quote this one
+was made from.
+
+In a database that already holds quotes, the columns are renamed in SQL, as every change
+to its tables is. In the schema pane, **Compare** against the environment marks the
+reference renamed in every table, and **Export SQL** writes one script that renames it in
+`quote_details`, in every other table (those the schema no longer has included) and in
+`haute_activity`, keeping every quote, the keys and each table's link to its quote. It is
+one transaction: a statement that fails leaves every table as it was. Views, triggers,
+procedures and reports of your own that name the old column are yours to check; SQL
+Server's rename rewrites none of them.
+
+The app checks its tables against the release it runs, so an environment's quotes are
+closed while the two name the reference differently. To keep that short, roll the release
+out first, then run the script: the app opens its quotes again within ten seconds, with
+nothing to restart. Run the script first instead, and the old release's quotes are closed
+until the new one is out.
+
+The script is refused, saying why, when a table still has another column under the new
+name, or when a table links to `quote_details` by two foreign keys and Haute cannot tell
+which column holds the reference. Rename or drop the column, or drop the extra foreign
+key, and export again.

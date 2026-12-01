@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { hasInputs, isOutputColumn, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_MANAGED, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, sheetColumns, tableColumns, tableIndex, typedInputs } from "./quoteIdentity"
+import { hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, typedInputs } from "./quoteIdentity"
 import { isDay } from "./isoDate"
 import {
   filled,
@@ -866,14 +866,23 @@ export function withLocked<R extends Record<string, unknown>>(held: Readonly<Rec
   )
 }
 
+const appSetByReference = new Map<string, ReadonlySet<string>>()
+
 /**
- * The quote_details columns the app sets itself, by `columnKey`, which take no typing on a
- * sheet, in Preview as in the app: `QUOTE_DETAILS_MANAGED` and the quote's name, given in
- * the New quote window as the quote is made and never changed after.
+ * The quote_details columns the app sets itself in `form`, by `columnKey`, which take no
+ * typing on a sheet, in Preview as in the app: its managed columns (`managedDetails`), the
+ * quote's reference under the form's name for it among them, and the quote's name, given in
+ * the New quote window as the quote is made and never changed after. The same set for the
+ * same reference, so what is locked stays one object while the form names it so.
  */
-export const APP_SET_COLUMNS: ReadonlySet<string> = new Set(
-  [...QUOTE_DETAILS_MANAGED, QUOTE_DETAILS.quote_name].map((id) => columnKey(QUOTE_DETAILS_NAME, id)),
-)
+export function appSetColumns(form: Pick<FormSpec, "schema"> | null): ReadonlySet<string> {
+  const reference = referenceName(form)
+  const held = appSetByReference.get(reference)
+  if (held !== undefined) return held
+  const made: ReadonlySet<string> = new Set([...managedDetails(reference), QUOTE_DETAILS.quote_name].map((id) => columnKey(QUOTE_DETAILS_NAME, id)))
+  appSetByReference.set(reference, made)
+  return made
+}
 
 /**
  * Whether a quote has anything typed to price or save, as the server counts it: a value in

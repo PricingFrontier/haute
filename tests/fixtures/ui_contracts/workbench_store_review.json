@@ -1624,6 +1624,13 @@
         "was": "state"
       }
     ],
+    "references": {
+      "haute_activity": "quote_reference",
+      "locations": "quote_reference",
+      "policy_details": "quote_reference",
+      "pricing_output": "quote_reference",
+      "quote_details": "quote_reference"
+    },
     "matches": false,
     "sql": "-- Run with sqlite3 -bail, which stops at a failing statement before the COMMIT.\nBEGIN;\n\nALTER TABLE policy_details ADD COLUMN territory TEXT;\n\nALTER TABLE locations ADD COLUMN new_location TEXT;\n\nCOMMIT;\n",
     "changes": [

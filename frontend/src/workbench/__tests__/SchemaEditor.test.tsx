@@ -11,6 +11,7 @@ import { listProjectFiles } from "../../api/projectFiles"
 import type { ExcelCellsExport, ExportWidget, FormSpec, ProjectFolderResponse, SchemaColumn, SchemaTable } from "../../api/types"
 import { fetchParamFile } from "../../api/workbench"
 import useDocumentStatusStore from "../../stores/useDocumentStatusStore"
+import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchStore from "../../stores/useWorkbenchStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
@@ -205,7 +206,9 @@ describe("SchemaEditor", () => {
     expect(within(details).queryByRole("button", { name: /^Remove column/ })).toBeNull()
     expect(within(details).queryByRole("button", { name: "Add column" })).toBeNull()
     expect(within(details).queryByRole("combobox", { name: /^Type of/ })).toBeNull()
-    for (const name of within(details).getAllByRole("textbox", { name: "Column name" })) expect(name).toHaveAttribute("readonly")
+    // Its columns' names are Haute's, but the quote's reference's, which the project names.
+    const names = within(details).getAllByRole<HTMLInputElement>("textbox", { name: "Column name" })
+    expect(names.filter((name) => !name.hasAttribute("readonly")).map((name) => name.value)).toEqual(["quote_reference"])
     // The columns the app sets are not marked so beside their names.
     expect(within(details).queryByText("set by the app")).toBeNull()
 
@@ -845,8 +848,12 @@ describe("SchemaEditor", () => {
     expect(within(shown.getByTestId("schema-column-validation_passed")).getByRole("textbox", { name: "Column name" })).toHaveAttribute("readonly")
     for (const name of ["quote_reference", "quote_option"]) {
       const key = within(shown.getByTestId(`schema-column-${name}`))
-      expect(key.getByRole("textbox", { name: "Column name" })).toHaveAttribute("readonly")
+      // The quote's reference is named here while building, and nowhere in Preview; the option keeps its name.
+      const typed = name === "quote_reference" && !readOnly
+      expect(key.getByRole("textbox", { name: "Column name" }).hasAttribute("readonly")).toBe(!typed)
       expect(key.queryByRole("button", { name: `Label and rules of ${name}` })).toBeNull()
+      expect(key.queryByRole("button", { name: `Remove column ${name}` })).toBeNull()
+      expect(key.queryByTitle("Drag to move")).toBeNull()
     }
     // User fields in other tables are not hidden by their name.
     fireEvent.click(within(tableNamed("audit")).getByRole("button", { name: "Label and rules of modified_date" }))
@@ -1512,5 +1519,136 @@ describe("SchemaEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Collapse policy_details" }))
     expect(within(tableNamed("policy_details")).queryAllByRole("textbox", { name: "Column name" })).toEqual([])
     expect(useWorkbenchFormStore.getState().undoStack).toEqual([])
+  })
+
+  describe("the quote's reference", () => {
+    const toasts = () => useToastStore.getState().toasts.map((toast) => [toast.type, toast.text])
+    /** A form naming the reference quote_reference: quote_details, a table led by the identity in each block, and a Collection and an Export using it. */
+    const named = (): FormSpec => {
+      const spec = form(
+        detailsTable(),
+        table("policy_details", { inputs: [...IDENTITY, column("state"), column("exposure", { type: "float" })] }),
+        { ...LAYERS, outputs: [...IDENTITY, ...LAYERS.outputs] },
+      )
+      const rect = { x: 16, y: 16, w: 400, h: 120 }
+      spec.pages[0].sections[0].widgets.push(
+        { ...createWidget("collection", rect, spec), id: "w_boxes", name: "boxes", fields: [{ table: "quote_details", column: "quote_reference" }, { table: "policy_details", column: "state" }] },
+        { ...createWidget("export", { ...rect, y: 160 }, spec), id: "w_out", name: "export" },
+      )
+      spec.sample = { quote_details: [{ quote_reference: "Q-1" }] }
+      return spec
+    }
+    const referenceField = (name = "quote_reference") => within(within(tableNamed("quote_details")).getByTestId(`schema-column-${name}`)).getByRole<HTMLInputElement>("textbox", { name: "Column name" })
+    const heads = () => current().schema.tables.map((each) => [...each.inputs, ...each.outputs].slice(0, 2).map((held) => held.name))
+
+    beforeEach(() => {
+      useToastStore.setState({ toasts: [] })
+      load(named())
+    })
+
+    it("is named in quote_details while building, every table's head and every use following in one undo step", () => {
+      const original = current()
+      render(<SchemaEditor />)
+
+      // Its name takes typing and keeps the key's outline; it has no label or rules, no remove and no grip.
+      const field = referenceField()
+      expect(field).not.toHaveAttribute("readonly")
+      expect(field).not.toHaveAttribute("title")
+      expect(field.style.border).toBe("1px solid var(--text-accent)")
+      expect(field.style.border).toBe(referenceField("quote_option").style.border)
+      // An ordinary column's name has a field's border.
+      expect(within(within(tableNamed("quote_details")).getByTestId("schema-column-insured")).getByRole<HTMLInputElement>("textbox", { name: "Column name" }).style.border).not.toBe(field.style.border)
+      const row = within(within(tableNamed("quote_details")).getByTestId("schema-column-quote_reference"))
+      expect(row.queryByRole("button", { name: "Label and rules of quote_reference" })).toBeNull()
+      expect(row.queryByRole("button", { name: "Remove column quote_reference" })).toBeNull()
+      expect(row.queryByTitle("Drag to move")).toBeNull()
+      // The option keeps its name, and every other table's head follows quote_details'.
+      expect(referenceField("quote_option")).toHaveAttribute("readonly")
+      for (const name of ["policy_details", "layers"]) {
+        for (const head of within(blockOf(name, "Keys")).getAllByRole("textbox", { name: "Column name" }).slice(0, 2)) {
+          expect(head).toHaveAttribute("readonly")
+          expect(head).toHaveAttribute("title", "Haute's column")
+        }
+      }
+      // Its uses, open, follow it under its new name.
+      fireEvent.click(row.getByRole("button", { name: "Where quote_reference is used" }))
+
+      commit(field, "policy_number")
+
+      expect(toasts()).toEqual([])
+      expect(heads()).toEqual([["policy_number", "quote_option"], ["policy_number", "quote_option"], ["policy_number", "quote_option"]])
+      for (const name of ["quote_details", "policy_details", "layers"]) expect(everyName(name, "Keys").slice(0, 2)).toEqual(["policy_number", "quote_option"])
+      expect(current().pages[0].sections[0].widgets[0]).toMatchObject({ fields: [{ table: "quote_details", column: "policy_number" }, { table: "policy_details", column: "state" }] })
+      expect((current().pages[0].sections[0].widgets[1] as ExportWidget).target.file_name).toBe("{policy_number}-{quote_option}")
+      expect(current().sample).toEqual({ quote_details: [{ policy_number: "Q-1" }] })
+      expect(useWorkbenchViewStore.getState().schemaDetails).toEqual({ table: "quote_details", column: "policy_number", view: "uses" })
+      expect(referenceField("policy_number")).not.toHaveAttribute("readonly")
+      expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
+
+      // One step back is the form as it was, in every table.
+      act(() => useWorkbenchFormStore.getState().undo())
+      expect(current()).toEqual(original)
+      expect(useWorkbenchFormStore.getState().undoStack).toEqual([])
+      expect(referenceField()).toHaveValue("quote_reference")
+    })
+
+    it("moves the open details of another table's head with it", () => {
+      render(<SchemaEditor />)
+      fireEvent.click(within(within(tableNamed("layers")).getByTestId("schema-column-quote_reference")).getByRole("button", { name: "Where quote_reference is used" }))
+
+      commit(referenceField(), "policy_number")
+
+      expect(useWorkbenchViewStore.getState().schemaDetails).toEqual({ table: "layers", column: "policy_number", view: "uses" })
+    })
+
+    it.each([
+      ["quote_option", "The quote's reference cannot be named quote_option: quote_details holds a column of that name"],
+      ["stage", "The quote's reference cannot be named stage: quote_details holds a column of that name"],
+      ["saved_at", "The quote's reference cannot be named saved_at: the quote store keeps a column of that name beside it"],
+      ["actor", "The quote's reference cannot be named actor: the quote store keeps a column of that name beside it"],
+      ["class", "The quote's reference cannot be named with a Python keyword"],
+      ["r".repeat(64), `The quote's reference cannot be named ${"r".repeat(64)}: it has 64 characters, and a name is at most 63, the longest every database keeps whole`],
+      ["State", "The quote's reference cannot be named State: policy_details holds a column named state"],
+      ["LAYER", "The quote's reference cannot be named LAYER: layers holds a column named layer"],
+    ])("refuses the name %s in its cell, saying why, the name left as it was", (name, why) => {
+      const original = current()
+      render(<SchemaEditor />)
+
+      commit(referenceField(), name)
+
+      expect(toasts()).toEqual([["error", why]])
+      expect(referenceField()).toHaveValue("quote_reference")
+      expect(current()).toBe(original)
+      expect(useWorkbenchFormStore.getState().undoStack).toEqual([])
+    })
+
+    it("takes its name on Enter, adding no column and moving none, and a change of case alone", () => {
+      render(<SchemaEditor />)
+      const field = referenceField()
+
+      fireEvent.keyDown(field, { key: "ArrowDown", altKey: true })
+      fireEvent.change(field, { target: { value: "Quote_Reference" } })
+      fireEvent.keyDown(field, { key: "Enter" })
+
+      expect(heads()).toEqual([["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"]])
+      expect(current().schema.tables[0].inputs).toHaveLength(17)
+      expect(toasts()).toEqual([])
+      expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
+    })
+
+    it("takes typing while the search filters, as any column's name does, and none in Preview", () => {
+      const { unmount } = render(<SchemaEditor />)
+      fireEvent.change(screen.getByRole("textbox", { name: "Search fields" }), { target: { value: "quote_ref" } })
+      expect(nameFields(tableNamed("quote_details"))).toEqual(["quote_reference"])
+
+      commit(referenceField(), "policy_number")
+      expect(heads()[1]).toEqual(["policy_number", "quote_option"])
+
+      unmount()
+      useWorkbenchViewStore.setState({ schemaSearch: "" })
+      render(<SchemaEditor readOnly />)
+      expect(referenceField("policy_number")).toHaveAttribute("readonly")
+      expect(referenceField("policy_number")).toHaveAttribute("title", "Haute's column")
+    })
   })
 })

@@ -31,6 +31,7 @@ from haute._quote_store._catalogue import (
     Catalogue,
     CatalogueColumn,
     CatalogueTable,
+    StoreIdentity,
     column_problems,
     read_catalogue,
     table_problems,
@@ -54,7 +55,7 @@ from haute._quote_store._store import (
     reaching,
     read_store,
 )
-from haute._workbench_form import QUOTE_OPTION, FormSpec
+from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION, FormSpec
 
 #: Each catalogue kind a form's column type is held as.
 _FORM_TYPES: Mapping[str, str] = {
@@ -134,7 +135,11 @@ class Comparison:
 
 
 def _live_column(
-    column: CatalogueColumn, column_key: str, *, holds_less: bool = False
+    column: CatalogueColumn,
+    column_key: str,
+    *,
+    holds_less: bool = False,
+    reference: bool = False,
 ) -> dict[str, Any]:
     """*column* as a plan's structure holds it, under *column_key*: its type the form's that
     its kind is held as, else its kind, or, where it *holds_less* than the store's type of its
@@ -145,9 +150,47 @@ def _live_column(
         "name": column.name,
         "type": column.type if holds_less else _FORM_TYPES.get(column.kind, column.kind),
         "index": False,
+        # Whether it is the column the table holds the quote's reference under.
+        "reference": reference,
         "sql_type": column.type,
         "nullable": column.nullable,
     }
+
+
+def _as_named(
+    found: CatalogueTable, local: str | None, reference: str, database: str | None
+) -> CatalogueTable:
+    """*found* as the form names the quote's reference, *reference*: its own column for
+    it, *local*, under that name in its columns, its primary key, its unique sets and the
+    columns its foreign keys constrain; and ``quote_details``' column for it, *database*,
+    under that name where a foreign key refers to it. So a table that differs from the
+    store's only in the reference's name compares as holding every key and reference the
+    store's does, and one that refers elsewhere is still found to. None of *local* or
+    *database* leaves that side as it is."""
+
+    def own(name: str) -> str:
+        return reference if local is not None and name == local else name
+
+    def referred(to: str, sql_schema: str | None, name: str) -> str:
+        details = to == QUOTE_DETAILS_NAME and sql_schema is None
+        return reference if details and database is not None and name == database else name
+
+    return replace(
+        found,
+        columns=tuple(replace(column, name=own(column.name)) for column in found.columns),
+        primary_key=tuple(own(name) for name in found.primary_key),
+        unique=tuple(tuple(own(name) for name in each) for each in found.unique),
+        references=tuple(
+            replace(
+                each,
+                columns=tuple(own(name) for name in each.columns),
+                referred=tuple(
+                    referred(each.table, each.sql_schema, name) for name in each.referred
+                ),
+            )
+            for each in found.references
+        ),
+    )
 
 
 class _Matcher:
@@ -158,6 +201,8 @@ class _Matcher:
         self.catalogue = catalogue
         self.schema = schema
         self.dialect = dialect
+        #: The database's own names for the quote's reference, table by table.
+        self.identity: StoreIdentity = catalogue.identity()
         self.differences: list[Difference] = []
         self.extras: list[Extra] = []
         self.notes: list[str] = []
@@ -291,9 +336,36 @@ def additions_plan(form: FormSpec, catalogue: Catalogue, comparison: Comparison)
     change is none of these (:func:`retype_superseded`); an index's or a reshaped table's is
     a note there, never a type change. The structure before is every table and column of the
     catalogue by name, those the comparison matched with its keys, types and nullability,
-    which a type change and a key's are written from."""
+    which a type change and a key's are written from.
+
+    The quote's reference's rename is written here too, where the comparison plans one: a
+    key column cannot be added beside the one it replaces. This export renames no other
+    column, whatever the analyst paired, so a column holding the reference's new name is
+    not renamed away by it and refuses the rename, in every table."""
     compared = comparison.plan
     wanted = structure(form)
+    reference = form.reference
+    identity = catalogue.identity()
+    pending = [step for step in compared.steps if step.kind == "rename reference"]
+    refusals = list(compared.reference_refusals)
+    for step in pending:
+        store_table = catalogue.table(step.table)
+        occupant = next(
+            (
+                column.name
+                for column in (() if store_table is None else store_table.columns)
+                if column.name != step.was and column.name.casefold() == reference.casefold()
+            ),
+            None,
+        )
+        if occupant is not None:
+            refusals.append(
+                f"the quote's reference, {step.was}, renamed {reference}, takes the name of "
+                f"{step.table}'s column {occupant}, which this export keeps: rename that "
+                "column to a name of its own first, or drop it; the reference is renamed "
+                "in no table until then"
+            )
+    moved = {} if refusals else {step.table: step for step in pending}
     numbered = {
         each.name
         for each in form.data_schema.tables
@@ -304,14 +376,28 @@ def additions_plan(form: FormSpec, catalogue: Catalogue, comparison: Comparison)
         for step in compared.steps
         if step.kind == "retype column" and not retype_superseded(step, compared.steps)
     ]
-    steps: list[Step] = []
+    steps: list[Step] = list(moved.values())
     for table in wanted["tables"]:
         found = catalogue.table(table["name"])
         if found is None:
             steps.append(Step("create table", table["name"], table["key"]))
             continue
         present = {column.name.casefold() for column in found.columns}
-        key = _key_step(table, found, comparison, numbered=table["key"] in numbered)
+        if identity.tables.get(found.name) is not None:
+            # The table holds the reference, under whatever name: it is renamed, or its
+            # rename refused, never added beside itself, and its old name is free once
+            # renamed.
+            present.add(reference.casefold())
+        if found.name in moved and str(moved[found.name].was).casefold() != reference.casefold():
+            # Renamed in place, its old name is free for a column of the table's own.
+            present.discard(str(moved[found.name].was).casefold())
+        key = _key_step(
+            table,
+            found,
+            comparison,
+            numbered=table["key"] in numbered,
+            identity=_held_identity(found, identity, reference),
+        )
         if key is not None:
             steps.append(key)
             present.add(str(key.column).casefold())
@@ -343,10 +429,11 @@ def additions_plan(form: FormSpec, catalogue: Catalogue, comparison: Comparison)
         )
     return Plan(
         steps=tuple(steps),
-        refusals=(),
+        refusals=tuple(refusals),
         recorded=wanted,
         before={"tables": before},
         activity=not any(table.name.casefold() == ACTIVITY_TABLE for table in catalogue.tables),
+        reference_refusals=tuple(refusals),
     )
 
 
@@ -371,16 +458,20 @@ def answered_by(comparison: Comparison, additions: Plan) -> frozenset[str]:
     )
 
 
-def _identity(table: Mapping[str, Any]) -> set[str]:
-    """The identity's names in *table*, of a form's structure: its reference's and the
-    option's."""
-    return {column["name"] for column in table["columns"] if column.get("reference")} | {
-        QUOTE_OPTION
-    }
+def _held_identity(found: CatalogueTable, identity: StoreIdentity, reference: str) -> set[str]:
+    """The identity's two names as the database's table *found* holds them: its own column
+    for the reference where the database names one, else the form's, *reference*, as any
+    column is matched by name; and ``quote_option``."""
+    return {identity.tables.get(found.name, reference), QUOTE_OPTION}
 
 
 def _key_step(
-    table: dict[str, Any], found: CatalogueTable, comparison: Comparison, *, numbered: bool
+    table: dict[str, Any],
+    found: CatalogueTable,
+    comparison: Comparison,
+    *,
+    numbered: bool,
+    identity: set[str],
 ) -> Step | None:
     """The step moving *found*'s key to *table*'s index, which the comparison pairs with the
     database's key column after the identity whatever either is named: none while they are
@@ -394,7 +485,7 @@ def _key_step(
     column is empty, and values held there, a swap of two columns' names, would be taken
     for the rows' numbers."""
     index = next((column for column in table["columns"] if column["index"]), None)
-    keyed = [name for name in found.primary_key if name not in _identity(table)]
+    keyed = [name for name in found.primary_key if name not in identity]
     if index is None or len(keyed) != 1 or keyed[0] == index["name"]:
         return None
     name, key = index["name"], keyed[0]
@@ -449,23 +540,91 @@ def compare(
         if (
             found.name in claimed
             or found.name == ACTIVITY_TABLE
-            or not set(schema.identity) <= {column.name for column in found.columns}
+            or matcher.identity.of(found) is None
         ):
             continue
         key = f"{_THE_DATABASE_S}{found.name}"
         matcher.extras.append(Extra(found.name, None, None, found.quotes))
-        matcher.tables.append({"key": key, "name": found.name, "rows": "one", "columns": []})
+        # Its columns with the one it holds the reference under marked: a table the form
+        # no longer holds is renamed there with the rest (``_plan``).
+        named = matcher.identity.tables[found.name]
+        matcher.tables.append(
+            {
+                "key": key,
+                "name": found.name,
+                "rows": "one",
+                "columns": [
+                    _live_column(
+                        column,
+                        f"{_THE_DATABASE_S}{column.name}",
+                        reference=column.name == named,
+                    )
+                    for column in found.columns
+                ],
+            }
+        )
         matcher.count((key, None), found.quotes)
+    reference_refused: list[str] = []
+    form_tables = {table["name"] for table in wanted["tables"]}
+    for name, candidates in matcher.identity.unclear.items():
+        # Several foreign keys on the identity, none the table's key alone: not guessed.
+        unclear = (
+            f"{name} refers to {QUOTE_DETAILS_NAME} by more than one foreign key on "
+            f"{QUOTE_OPTION} ({', '.join(candidates)}), so which of those columns holds the "
+            "quote's reference cannot be told: drop the foreign key that is not the "
+            "quote's own; the reference is renamed in no table until then"
+        )
+        matcher.differ(name if name in form_tables else None, None, "refers", unclear)
+        reference_refused.append(unclear)
     activity = catalogue.table(ACTIVITY_TABLE)
+    activity_reference: str | None = None
     if activity is None:
         matcher.differ(None, None, "missing", f"the database has no {ACTIVITY_TABLE}")
     else:
+        # Haute's activity holds the reference too, paired as every table's is.
+        activity_reference = matcher.identity.tables.get(ACTIVITY_TABLE)
+        if activity_reference is not None and activity_reference != schema.reference:
+            occupant = next(
+                (
+                    column.name
+                    for column in activity.columns
+                    if column.name != activity_reference
+                    and column.name.casefold() == schema.reference.casefold()
+                ),
+                None,
+            )
+            if occupant is None:
+                matcher.differ(
+                    None,
+                    None,
+                    "renamed",
+                    f"{ACTIVITY_TABLE} names the quote's reference {activity_reference}",
+                )
+                activity = _as_named(
+                    activity, activity_reference, schema.reference, matcher.identity.reference
+                )
+            else:
+                reference_refused.append(
+                    f"the quote's reference, {activity_reference}, renamed "
+                    f"{schema.reference}, takes the name of {ACTIVITY_TABLE}'s column {occupant}: "
+                    "rename that column to a name of its own first, or drop it; the "
+                    "reference is renamed in no table until then"
+                )
+        elif activity_reference is not None:
+            # Its own name is the form's, but quote_details' may not be yet.
+            activity = _as_named(activity, None, schema.reference, matcher.identity.reference)
         matcher.own_columns(None, schema.activity, activity, set())
         known = {column.name for column in schema.activity.columns}
         matcher.not_null_extras(None, activity, known)
         for kind, said in table_problems(schema.activity, activity):
             matcher.note(None, None, kind, f"{ACTIVITY_TABLE} {said}")
-    made = plan(wanted, {"tables": matcher.tables}, matcher.counts, provider=provider)
+    made = plan(
+        wanted,
+        {"tables": matcher.tables, "reference": activity_reference},
+        matcher.counts,
+        provider=provider,
+        reference_refusals=reference_refused,
+    )
     made = replace(made, activity=activity is None, notes=tuple(matcher.notes))
     for step in made.steps:
         # A retyped index is marked with its column's type, as any column's is.
@@ -506,7 +665,20 @@ def _match_table(
     # A many-row table's index is the database's key column after the identity, whatever
     # either is named: paired first, without the analyst, so renaming the index renames that
     # column and never adds one beside it, and no other column of either takes it by name.
-    identity = matcher.schema.identity
+    wanted_reference = matcher.schema.reference
+    identity = _held_identity(found, matcher.identity, wanted_reference)
+    # The quote's reference is the column the database holds it under, whatever either
+    # names it: paired first, without the analyst, so renaming it renames that column in
+    # place and no other column of either takes it by name.
+    reference = next((column for column in table["columns"] if column.get("reference")), None)
+    local = matcher.identity.tables.get(found.name)
+    reference_column = None if local is None else found.column(local)
+    if reference is not None and reference_column is not None:
+        matched[reference["key"]] = (
+            reference_column,
+            None if local == reference["name"] else local,
+        )
+        claimed.add(reference_column.name)
     index = next((column for column in table["columns"] if column["index"]), None)
     keyed = [name for name in found.primary_key if name not in identity]
     key_column = found.column(keyed[0]) if index is not None and len(keyed) == 1 else None
@@ -525,6 +697,14 @@ def _match_table(
             claimed.add(found_column.name)
     taken: list[Rename] = []
     paired = {each.column: each for each in renames if each.table == table["key"]}
+    # A database column under a name the form holds is that column, never another's source:
+    # but for the reference's name where the database holds the reference under another, so
+    # the column that holds that name there is one the analyst can pair, and rename away.
+    named_in_form = form_columns - (
+        {reference["name"]}
+        if reference is not None and reference_column is not None and local != reference["name"]
+        else set()
+    )
     for column in table["columns"]:
         pairing = paired.get(column["key"])
         if column["key"] in matched or pairing is None:
@@ -533,7 +713,7 @@ def _match_table(
         found_column = found.column(held_as)
         if (
             found_column is None
-            or held_as in form_columns
+            or held_as in named_in_form
             or held_as in claimed
             or held_as in identity
         ):
@@ -560,7 +740,12 @@ def _match_table(
             kind == "type"
             for kind, _ in column_problems(wanted_column, found_column, matcher.dialect)
         )
-        planned = _live_column(found_column, column["key"], holds_less=holds_less)
+        planned = _live_column(
+            found_column,
+            column["key"],
+            holds_less=holds_less,
+            reference=bool(column.get("reference")),
+        )
         live.append(planned)
         matcher.count((table["key"], column["key"]), quotes)
         if was is not None:
@@ -601,8 +786,13 @@ def _match_table(
         for column in table["columns"]
         if column["key"] in matched and (known_as := matched[column["key"]][1]) is not None
     }
-    as_named = replace(
-        found, primary_key=tuple(renamed.get(name, name) for name in found.primary_key)
+    # The reference's name with them, on both ends of each foreign key: a store that
+    # differs only in what it names the reference shows that rename and nothing else.
+    as_named = _as_named(
+        replace(found, primary_key=tuple(renamed.get(name, name) for name in found.primary_key)),
+        local if reference_column is not None else None,
+        wanted_reference,
+        matcher.identity.reference,
     )
     for kind, said in table_problems(expected, as_named):
         if not rows_differ:

@@ -42,16 +42,17 @@ from haute._workbench_folder import (
 )
 from haute._workbench_folder_files import COMPONENT, SheetFile
 from haute._workbench_form import (
-    IDENTITY_COLUMNS,
-    IDENTITY_NAMES,
-    QUOTE_DETAILS_COLUMNS,
-    QUOTE_DETAILS_MANAGED,
+    DEFAULT_REFERENCE,
     FormSpec,
     SchemaColumn,
     SchemaTable,
     WorkbenchFormError,
     blank_form,
+    details_columns,
     identity_clashes,
+    identity_columns,
+    identity_names,
+    managed_details,
     render_form,
     with_quote_details,
 )
@@ -976,7 +977,7 @@ def test_the_identity_columns_and_quote_details_structure_are_never_written(
         table = json.loads(files[path])
         written = [*table.get("inputs", []), *table.get("outputs", [])]
         assert written, path
-        assert not {item["name"] for item in written} & IDENTITY_NAMES, path
+        assert not {item["name"] for item in written} & identity_names(DEFAULT_REFERENCE), path
     # quote_details' file holds only what the project gives its columns, by name, in Haute's
     # order: never its rows, blocks, or a column's type.
     assert json.loads(files["schema/quote_details.json"]) == {
@@ -990,16 +991,17 @@ def test_the_identity_columns_and_quote_details_structure_are_never_written(
     spec = read_form_document(config(project)).spec
     details, policy = spec.data_schema.tables[:2]
     pricing = spec.data_schema.tables[-1]
-    assert [(item.name, item.type) for item in details.inputs] == list(QUOTE_DETAILS_COLUMNS)
-    assert [(item.name, item.type) for item in policy.inputs[:2]] == list(IDENTITY_COLUMNS)
+    identity = list(identity_columns(DEFAULT_REFERENCE))
+    assert [(item.name, item.type) for item in details.inputs] == list(details_columns())
+    assert [(item.name, item.type) for item in policy.inputs[:2]] == identity
     assert pricing.inputs == []
-    assert [(item.name, item.type) for item in pricing.outputs[:2]] == list(IDENTITY_COLUMNS)
+    assert [(item.name, item.type) for item in pricing.outputs[:2]] == identity
 
 
 def test_a_managed_quote_details_column_keeps_its_number_format(project: Path) -> None:
     # quote_option is the underwriter app's to set, and takes no rule; how it shows is the
     # project's.
-    assert "quote_option" in QUOTE_DETAILS_MANAGED
+    assert "quote_option" in managed_details(DEFAULT_REFERENCE)
     write_form(project, FORM)
 
     spec = read_form_document(config(project)).spec
@@ -2668,8 +2670,11 @@ READ_REFUSALS = [
             '"required": true}\n',
             '"required": true},\n    {"name": "colour", "label": "Colour"}\n',
         ),
-        f"{FOLDER}/schema/quote_details.json: columns.2.name: ",
-        (),
+        f"{FOLDER}/schema/quote_details.json: the file: ",
+        (
+            "colour is no column of quote_details: its columns are quote_reference, "
+            "quote_option, quote_name",
+        ),
         ValidationError,
         id="quote_details given a column Haute does not have",
     ),

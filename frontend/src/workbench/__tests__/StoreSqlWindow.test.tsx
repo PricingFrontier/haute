@@ -24,7 +24,7 @@ const LIVE: WorkbenchStoreCompareResponse = {
   differences: [{ table: "policy", column: "territory", kind: "renamed", message: "the database names it region" }],
   extras: [], renames: [], matches: false, sql: "-- from the prod database",
   changes: [{ kind: "add column", table: "policy", column: "territory", disposition: "sql", description: "Add territory as Text." }],
-  manual: [], blocked: [],
+  manual: [], blocked: [], references: {},
 }
 
 function live(answer = LIVE, renames = answer.renames, environment = "prod") {

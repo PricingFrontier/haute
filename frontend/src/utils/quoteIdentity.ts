@@ -1,13 +1,17 @@
 /**
- * The quote's identity at the head of every schema table but quote_details (specs/workbench):
- * its reference and option, which Haute adds and keeps locked at the head of a table's first
- * block, a request gives in quote_details alone, and the sheets never show or test; a table's
- * two blocks, its inputs and its outputs, as the server's `SchemaTable` reads them; and Haute's
+ * The quote's identity (specs/workbench): its reference, under the name the form gives it,
+ * and its option, `quote_option` in every form. quote_details holds them first; Haute adds
+ * them and keeps them locked at the head of every other table's first block, a request gives
+ * them in quote_details alone, and the sheets never show or test them there. The form names
+ * the reference once, as quote_details' first column (`referenceName`); a table read with no
+ * form to ask is led by the identity when its block starts with a bare Text column and a bare
+ * Integer `quote_option`, whatever the first is named (`ledBy`). Also here: a table's two
+ * blocks, its inputs and its outputs, as the server's `SchemaTable` reads them; and Haute's
  * quote_details columns, by name, with those the app sets, which every request holds whatever
  * the sheets hide. A table and a column are known by their names (READ-23). Imported by
  * `workbenchForm` and `sheetVisibility` alike, which import each other, so it imports neither.
  */
-import type { SchemaColumn, SchemaTable } from "../api/types"
+import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 
 /**
  * The name of Haute's own input table of a quote's details, first in every form
@@ -16,10 +20,23 @@ import type { SchemaColumn, SchemaTable } from "../api/types"
  */
 export const QUOTE_DETAILS_NAME = "quote_details"
 
-/** Its columns, in order, as name and type (`QUOTE_DETAILS_COLUMNS`), a quote's administration; their structure is fixed. */
-export const QUOTE_DETAILS_COLUMNS = [
-  ["quote_reference", "str"],
-  ["quote_option", "int"],
+/** The quote's option, the second column of its identity: its name in every form (`QUOTE_OPTION`). */
+export const QUOTE_OPTION = "quote_option"
+
+/**
+ * The quote's reference's name until the project gives it its own (`DEFAULT_REFERENCE`): the
+ * one place the view names it. Everything else reads the form's (`referenceName`).
+ */
+export const DEFAULT_REFERENCE = "quote_reference"
+
+/**
+ * quote_details' columns after the quote's reference, in order, as name and type
+ * (`QUOTE_DETAILS_AFTER_REFERENCE`), a quote's administration; their names and structure are
+ * Haute's. The reference, a Text, is the column before them, under the form's name for it
+ * (`detailsColumns`).
+ */
+export const QUOTE_DETAILS_AFTER_REFERENCE = [
+  [QUOTE_OPTION, "int"],
   ["quote_name", "str"],
   ["insured", "str"],
   ["broker", "str"],
@@ -37,25 +54,28 @@ export const QUOTE_DETAILS_COLUMNS = [
   ["validation_passed", "bool"],
 ] as const satisfies ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]>
 
-type QuoteDetailColumn = (typeof QUOTE_DETAILS_COLUMNS)[number]
+type QuoteDetailColumn = (typeof QUOTE_DETAILS_AFTER_REFERENCE)[number]
 
-/** A quote_details column's name, which a quote's details are keyed by. */
+/** The name of a quote_details column of Haute's naming: any but the quote's reference, which the form names. */
 export type QuoteDetailName = QuoteDetailColumn[0]
 
 /**
- * Each quote_details column's name, checked: `QUOTE_DETAILS.is_renewal` is `is_renewal`, and
- * a name the table no longer has does not compile.
+ * Each quote_details column of Haute's naming, checked: `QUOTE_DETAILS.is_renewal` is
+ * `is_renewal`, and a name the table no longer has does not compile. The quote's reference is
+ * not among them: its name is the form's (`referenceName`).
  */
-export const QUOTE_DETAILS = Object.fromEntries(QUOTE_DETAILS_COLUMNS.map(([name]) => [name, name])) as {
+export const QUOTE_DETAILS = Object.fromEntries(QUOTE_DETAILS_AFTER_REFERENCE.map(([name]) => [name, name])) as {
   readonly [Column in QuoteDetailColumn as Column[0]]: Column[0]
 }
 
-/**
- * The columns the underwriter app sets over whatever is typed, which take no rules and are in
- * every request whatever the sheets hide (`QUOTE_DETAILS_MANAGED`).
- */
-export const QUOTE_DETAILS_MANAGED: ReadonlySet<string> = new Set([
-  QUOTE_DETAILS.quote_reference,
+/** quote_details' columns, in order, as name and type: the quote's reference, a Text under `reference`, then Haute's own (`details_columns`). */
+export const detailsColumns = (reference: string = DEFAULT_REFERENCE): ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> => [
+  [reference, "str"],
+  ...QUOTE_DETAILS_AFTER_REFERENCE,
+]
+
+/** The columns after the reference that the underwriter app sets itself (`_MANAGED_AFTER_REFERENCE`). */
+const MANAGED_AFTER_REFERENCE: readonly QuoteDetailName[] = [
   QUOTE_DETAILS.quote_option,
   QUOTE_DETAILS.stage,
   QUOTE_DETAILS.assignee,
@@ -66,7 +86,23 @@ export const QUOTE_DETAILS_MANAGED: ReadonlySet<string> = new Set([
   QUOTE_DETAILS.modified_by,
   QUOTE_DETAILS.haute_version,
   QUOTE_DETAILS.validation_passed,
-])
+]
+
+const managedByReference = new Map<string, ReadonlySet<string>>()
+
+/**
+ * The columns of quote_details the underwriter app sets over whatever is typed, which take
+ * no rules and are in every request whatever the sheets hide (`managed_details`): the quote's
+ * reference, under `reference`, is one of them. The same set for the same name, so what
+ * holds it compares equal from one reading to the next.
+ */
+export function managedDetails(reference: string): ReadonlySet<string> {
+  const held = managedByReference.get(reference)
+  if (held !== undefined) return held
+  const made: ReadonlySet<string> = new Set([reference, ...MANAGED_AFTER_REFERENCE])
+  managedByReference.set(reference, made)
+  return made
+}
 
 /**
  * The columns of quote_details the app changes over a quote's life, which the quote store
@@ -84,15 +120,42 @@ export const QUOTE_DETAILS_STORE_ONLY: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The quote's identity at the head of every other table, as name and type
- * (`IDENTITY_COLUMNS` in `src/haute/_workbench_form.py`), named as quote_details names them.
+ * The quote's identity at the head of every table but quote_details, as name and type: the
+ * reference under `reference`, as quote_details names it, and the option (`identity_columns`).
  */
-export const IDENTITY_COLUMNS: ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> = [
-  ["quote_reference", "str"],
-  ["quote_option", "int"],
+export const identityColumns = (reference: string): ReadonlyArray<readonly [name: string, type: SchemaColumn["type"]]> => [
+  [reference, "str"],
+  [QUOTE_OPTION, "int"],
 ]
-/** The names the identity holds in every table, which a table's own column cannot take. */
-export const IDENTITY_NAMES: ReadonlySet<string> = new Set(IDENTITY_COLUMNS.map(([name]) => name))
+
+/** How many columns the quote's identity is: its reference and its option. */
+export const IDENTITY_LENGTH = 2
+
+/** The identity's two names in a form whose reference is `reference`: what a column of a table's own cannot be named (`identity_names`). */
+export const identityNames = (reference: string): ReadonlySet<string> => new Set([reference, QUOTE_OPTION])
+
+const FIXED_DETAIL_NAMES: ReadonlySet<string> = new Set(QUOTE_DETAILS_AFTER_REFERENCE.map(([name]) => name))
+
+/**
+ * The name a quote_details table gives the quote's reference: its first column's, whatever
+ * it is; null for one that holds no column, or starts with a column of Haute's own, which
+ * holds no reference (`raw_reference`).
+ */
+const detailsReference = (details: Pick<SchemaTable, "inputs">): string | null => {
+  const first = details.inputs[0]?.name
+  return first === undefined || FIXED_DETAIL_NAMES.has(first) ? null : first
+}
+
+/**
+ * The name `form` gives the quote's reference: quote_details' first column's, whatever it
+ * is, and `quote_reference` while the schema holds no quote_details, or one holding no
+ * reference, as before a form is read (`FormSchema.reference`). Every other table leads with
+ * a column of this name.
+ */
+export function referenceName(form: Pick<FormSpec, "schema"> | null): string {
+  const details = form?.schema.tables.find((table) => table.name === QUOTE_DETAILS_NAME)
+  return (details === undefined ? null : detailsReference(details)) ?? DEFAULT_REFERENCE
+}
 
 /** A column named `name` of `type` with nothing of its own set, as Haute makes the identity's. */
 export const blankColumn = (name: string, type: SchemaColumn["type"]): SchemaColumn => ({
@@ -116,9 +179,8 @@ export const blankColumn = (name: string, type: SchemaColumn["type"]): SchemaCol
   use_grouping: true,
 })
 
-/** Whether `column` is the identity column Haute makes at `at`: its name and type, nothing else set. */
-const asHauteMakesIt = (column: SchemaColumn, at: number): boolean => {
-  const [name, type] = IDENTITY_COLUMNS[at]
+/** Whether `column` is the column named `name` of `type` as Haute makes it: nothing else set. */
+const asHauteMakesIt = (column: SchemaColumn, name: string, type: SchemaColumn["type"]): boolean => {
   const blank = blankColumn(name, type)
   return (Object.keys(blank) as (keyof SchemaColumn)[]).every((key) => JSON.stringify(column[key]) === JSON.stringify(blank[key]))
 }
@@ -128,9 +190,32 @@ export type Block = "inputs" | "outputs"
 /** A table as the block helpers read it: its name and its two blocks. */
 type Blocks = Pick<SchemaTable, "name" | "inputs" | "outputs">
 
+/**
+ * The quote's reference's name when `block` leads with the quote's identity as Haute makes
+ * it: a Text column and `quote_option`, an Integer, neither holding anything else. Null
+ * otherwise: a head column given a label or a rule is the table's own (`led_by`). The form
+ * holds every table read so to the name quote_details gives the reference, and names one
+ * that reads so under another among the schema's problems (`schemaProblems`).
+ */
+export function ledBy(block: readonly SchemaColumn[]): string | null {
+  const [reference, option] = block
+  if (reference === undefined || option === undefined) return null
+  return asHauteMakesIt(reference, reference.name, "str") && asHauteMakesIt(option, QUOTE_OPTION, "int") ? reference.name : null
+}
+
 /** How many of the quote's identity columns lead `block`, a block of the table named `name`: both as Haute makes them, else none. */
 const blockIdentity = (name: string, block: readonly SchemaColumn[]): number =>
-  name !== QUOTE_DETAILS_NAME && IDENTITY_COLUMNS.every((_, at) => block[at] !== undefined && asHauteMakesIt(block[at], at)) ? IDENTITY_COLUMNS.length : 0
+  name !== QUOTE_DETAILS_NAME && ledBy(block) !== null ? IDENTITY_LENGTH : 0
+
+/**
+ * The name `table` holds the quote's reference under: quote_details' first column's; the
+ * head of another table's first block when it leads with the quote's identity; null for a
+ * table that leads with none (`table_reference`).
+ */
+export function tableReference(table: Blocks): string | null {
+  if (table.name === QUOTE_DETAILS_NAME) return detailsReference(table)
+  return ledBy(table.inputs) ?? ledBy(table.outputs)
+}
 
 /** A table's columns, its inputs then its outputs: what a reader of every column takes (`SchemaTable.columns`). */
 export const tableColumns = (table: Pick<SchemaTable, "inputs" | "outputs">): SchemaColumn[] => [...table.inputs, ...table.outputs]
@@ -192,30 +277,49 @@ export const isIdentityColumn = (table: Blocks, column: Pick<SchemaColumn, "name
     (held) => held.name === column.name,
   )
 
+/**
+ * Whether `column` of `table` is one of the quote's identity columns as the table holds
+ * them, which key its rows: quote_details' reference and option, and those Haute keeps at the
+ * head of any other table's block (`isIdentityColumn`).
+ */
+export const isQuoteKey = (table: Blocks, column: Pick<SchemaColumn, "name">): boolean =>
+  table.name === QUOTE_DETAILS_NAME ? column.name === tableReference(table) || column.name === QUOTE_OPTION : isIdentityColumn(table, column)
+
+/**
+ * Whether `column` of `table` is one the underwriter app sets itself: in quote_details, its
+ * managed columns, the reference under the table's own name for it (`managedDetails`).
+ */
+export const isManagedDetail = (table: Blocks, column: Pick<SchemaColumn, "name">): boolean =>
+  table.name === QUOTE_DETAILS_NAME && managedDetails(tableReference(table) ?? DEFAULT_REFERENCE).has(column.name)
+
 /** A table's columns the sheets can show and test: its own inputs then its own outputs, the quote's identity left out. */
 export const sheetColumns = (table: Blocks): SchemaColumn[] => [...ownInputs(table), ...ownOutputs(table)]
 
-/** The quote's identity as Haute makes it, a fresh copy for a table's head. */
-const identityColumns = (): SchemaColumn[] => IDENTITY_COLUMNS.map(([name, type]) => blankColumn(name, type))
+/** `block` without the quote's identity as Haute makes it under `reference` at its head (`_without_raw_identity`). */
+const withoutIdentity = (block: readonly SchemaColumn[], reference: string): SchemaColumn[] => block.slice(ledBy(block) === reference ? IDENTITY_LENGTH : 0)
 
 /**
- * `table` with the quote's identity at the head of its first block, as the server's
- * before-validator places it (`_gives_every_table_the_quote_identity`): taken from the head of
- * either block, then given at the head of its inputs while it has inputs of its own (its
- * index among them) or no outputs, else at the head of its outputs; a table holding a column
- * of its own under either name goes without it, and quote_details is left as it is. The table
- * itself while nothing moves.
+ * `table` with the quote's identity at the head of its first block, the reference under
+ * `reference`, the form's name for it, as the server's before-validator places it
+ * (`_gives_every_table_the_quote_identity`): taken from the head of either block, then given
+ * at the head of its inputs while it has inputs of its own (its index among them) or no
+ * outputs, else at the head of its outputs; a table holding a column of its own under either
+ * name goes without it, and quote_details is left as it is. A head that reads as the identity
+ * under another name is none of the form's, so it stays, a column of the table's own named
+ * `quote_option` with it: the schema's problems name it. The table itself while nothing moves.
  */
-export function withIdentityPlaced<T extends Blocks>(table: T): T {
+export function withIdentityPlaced<T extends Blocks>(table: T, reference: string): T {
   if (table.name === QUOTE_DETAILS_NAME) return table
-  const inputs = table.inputs.slice(blockIdentity(table.name, table.inputs))
-  const outputs = table.outputs.slice(blockIdentity(table.name, table.outputs))
+  const inputs = withoutIdentity(table.inputs, reference)
+  const outputs = withoutIdentity(table.outputs, reference)
+  const names = identityNames(reference)
+  const identity = (): SchemaColumn[] => identityColumns(reference).map(([name, type]) => blankColumn(name, type))
   const placed =
-    [...inputs, ...outputs].some((column) => IDENTITY_NAMES.has(column.name))
+    [...inputs, ...outputs].some((column) => names.has(column.name))
       ? { inputs, outputs }
       : inputs.length > 0 || outputs.length === 0
-        ? { inputs: [...identityColumns(), ...inputs], outputs }
-        : { inputs, outputs: [...identityColumns(), ...outputs] }
+        ? { inputs: [...identity(), ...inputs], outputs }
+        : { inputs, outputs: [...identity(), ...outputs] }
   const same = (a: readonly SchemaColumn[], b: readonly SchemaColumn[]) => a.length === b.length && a.every((column, at) => column.name === b[at].name)
   return same(placed.inputs, table.inputs) && same(placed.outputs, table.outputs) ? table : { ...table, ...placed }
 }

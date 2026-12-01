@@ -22,7 +22,11 @@ from haute._git_state import write_working_branch
 from haute._git_transactions import commit_milestone
 from haute._project_context import context_thread
 from haute._workbench_folder import folder_revision
-from haute._workbench_form import QUOTE_DETAILS_COLUMNS, QUOTE_DETAILS_STORE_ONLY
+from haute._workbench_form import (
+    QUOTE_DETAILS_AFTER_REFERENCE,
+    QUOTE_DETAILS_STORE_ONLY,
+    details_columns,
+)
 from haute._workbench_params import params_files
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
@@ -75,13 +79,14 @@ DETAILS = {
     "rows": "one",
     "columns": [
         {"name": name, "type": type_}
-        for name, type_ in QUOTE_DETAILS_COLUMNS
+        for name, type_ in details_columns()
         if name not in QUOTE_DETAILS_STORE_ONLY
     ],
     "key": None,
     "null_key": None,
     "index_kind": None,
     "index_values": [],
+    "reference": "quote_reference",
 }
 
 
@@ -206,6 +211,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
     ]
     assert body["sample"] == {"policy_details": {"state": "NY", "exposure": 1000.0}}
@@ -883,9 +889,10 @@ def test_a_refused_form_is_answered_with_where_and_why_never_the_form_again(
     [error] = refused.json()["detail"]
     assert error["loc"] == ["body", "form"]
     assert error["msg"] == (
-        "Value error, quote_details is Haute's: a one-row input table of the columns "
-        f"{', '.join(name for name, _ in QUOTE_DETAILS_COLUMNS)}, in that order, whose "
-        "structure is not changed"
+        "Value error, quote_details is Haute's: a one-row input table of the quote's "
+        "reference, a Text, then the columns "
+        f"{', '.join(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)}, in that order, "
+        "whose structure is not changed"
     )
     # Neither the form refused nor the context its message already says.
     assert "input" not in error and "ctx" not in error

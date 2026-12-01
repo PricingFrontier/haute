@@ -81,6 +81,7 @@ def _graph() -> PipelineGraph:
         "port": "policy_details_input",
         "rows": "one",
         "columns": [{"name": "state", "type": "str"}, {"name": "exposure", "type": "float"}],
+        "reference": None,
     }
     pricing = {
         "name": "pricing_output",
@@ -88,6 +89,7 @@ def _graph() -> PipelineGraph:
         "port": "pricing_output_output",
         "rows": "one",
         "columns": [{"name": "premium", "type": "float"}],
+        "reference": None,
     }
     return PipelineGraph(
         nodes=[

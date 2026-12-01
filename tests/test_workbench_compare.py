@@ -336,12 +336,13 @@ def test_an_input_tables_fields_are_its_answers_keyed_by_its_index() -> None:
         )
     )
 
-    # Each answers the identity it holds, its index and its outputs, matched by its index.
+    # Each answers its index and its outputs, matched by its index; the quote's identity,
+    # which its rows hold under the form's own name for the reference, is no field.
     assert fields.tables == (
         SharedTable(
             "equipment",
             True,
-            ("quote_reference", "quote_option", "item_number", "premium"),
+            ("item_number", "premium"),
             index="item_number",
             was_index="item_number",
         ),

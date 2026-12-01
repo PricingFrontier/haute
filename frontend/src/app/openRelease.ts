@@ -6,17 +6,18 @@ import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { answer, watch } from "../utils/answers"
 import { newQuoteValues } from "../utils/sheetValues"
-import { APP_SET_COLUMNS } from "../utils/sheetVisibility"
+import { appSetColumns } from "../utils/sheetVisibility"
 import type { SampleRow } from "../utils/workbenchForm"
 import { appErrorMessage, releaseMoved, storeMisfits } from "./quoteValues"
 import useAppStore from "./useAppStore"
 
-export { APP_SET_COLUMNS }
+export { appSetColumns }
 
 /**
  * Put the underwriter app's release (specs/workbench) in the stores Preview draws from:
  * the form read as at `revision`, Preview showing the app's quote rather than a sample, the
- * columns the app sets locked, the quote priced through the app's own route on that
+ * columns the app sets locked, the quote's reference under the form's name for it among
+ * them, the quote priced through the app's own route on that
  * revision of release `release` rather than on a pipeline in an editor, its Imports run
  * through the app's route on that revision too, a pricing the quote store's tables refuse
  * said in the bar naming each table and column that does not fit, and a new quote, holding
@@ -26,7 +27,7 @@ export function openRelease(form: FormSpec, revision: string, release: string): 
   useWorkbenchFormStore.getState().install(form, revision)
   useWorkbenchViewStore.setState({ underwriterApp: true })
   useWorkbenchViewStore.getState().showMode("preview")
-  useWorkbenchPreviewStore.getState().setLocked(APP_SET_COLUMNS)
+  useWorkbenchPreviewStore.getState().setLocked(appSetColumns(form))
   useWorkbenchPricingStore.getState().setQuotePricer((_form, quote) => {
     const priced = priceAppQuote(revision, release, quote)
     // The page is for another release than the one serving it: Reload, not a failed price,

@@ -15,7 +15,7 @@ import { confirmed } from "../../stores/useQuestionStore"
 import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkbenchViewStore"
-import { type Block, IDENTITY_NAMES, isIdentityColumn } from "../../utils/quoteIdentity"
+import { type Block, isQuoteKey } from "../../utils/quoteIdentity"
 import { columnKey } from "../../utils/sheetVisibility"
 import { addSchemaColumn, buttonUses, createSchemaColumn, conditionUses, fieldUses, isQuoteDetails, keptUses, moveSchemaColumn, moveSchemaTable, nameTaken, removeSchemaTable, setSchemaTableRows, updateSchemaTable } from "../../utils/workbenchForm"
 import { DatabaseMark } from "../StoreCompare"
@@ -138,7 +138,7 @@ export function TableBlock({ form, table, index, refocus: refocusTable, drag, re
   // the shared keys are displayed separately from the two blocks.
   const columns = BLOCKS.flatMap(({ block: own }) => table[own].map((column, at) => ({
     column, own, at,
-    isKey: column.index !== null || isIdentityColumn(table, column) || (locked && IDENTITY_NAMES.has(column.name)),
+    isKey: column.index !== null || isQuoteKey(table, column),
   }))).filter(({ column }) => visible.has(column.name) && (matched === null || matched.has(column.name)))
   const keys = columns.filter(({ isKey }) => isKey)
 

@@ -370,6 +370,7 @@ def test_a_frame_label_follows_one_rule_everywhere(label: str, allowed: bool) ->
         "port": port,
         "rows": "one",
         "columns": [{"name": "x", "type": "int"}],
+        "reference": None,
     }
 
     refused: list[str] = []
@@ -424,6 +425,7 @@ _TABLES: list[dict[str, Any]] = [
         "port": "policy_input",
         "rows": "one",
         "columns": [_column("state", "str"), _column("limit", "int")],
+        "reference": None,
     },
     {
         "name": "items",
@@ -433,6 +435,7 @@ _TABLES: list[dict[str, Any]] = [
         "columns": [_column("item_id", "str"), _column("value", "float")],
         "key": "item_id",
         "null_key": "1",
+        "reference": None,
     },
 ]
 
@@ -665,6 +668,7 @@ def test_deploy_scoring_seeds_the_request_input(project: Path, node_type: NodeTy
             "port": port,
             "rows": "one",
             "columns": [_column("state", "str"), _column("limit", "int")],
+            "reference": None,
         }
         config: dict[str, Any] = {"tables": [table]}
         # One quote, its one-row table an object under its name, read into the table's frame.
@@ -841,6 +845,7 @@ def test_deploy_resolves_a_workbench_input_without_a_sample_file(project: Path) 
         "port": "quote_input",
         "rows": "one",
         "columns": [_column("state", "str"), _column("limit", "int")],
+        "reference": None,
     }
     graph = PipelineGraph(
         nodes=[
@@ -1072,6 +1077,7 @@ def test_a_value_is_read_as_its_columns_type(kind: str, value: Any, read: Any) -
                 "port": "t_input",
                 "rows": "one",
                 "columns": [_column("v", kind)],
+                "reference": None,
             }
         ],
         owner="Workbench Input",
@@ -1108,6 +1114,7 @@ def test_a_value_that_is_not_of_its_columns_type_is_refused_naming_it(
                 "columns": [_column("k", "int"), _column("v", kind)],
                 "key": "k",
                 "null_key": 1,
+                "reference": None,
             }
         ],
         owner="Workbench Input",

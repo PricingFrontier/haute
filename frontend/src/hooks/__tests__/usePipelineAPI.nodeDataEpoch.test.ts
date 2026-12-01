@@ -143,6 +143,7 @@ const side = (name: string, which: WorkbenchTable["side"], rows: WorkbenchTable[
   null_key: null,
   index_kind: null,
   index_values: [],
+  reference: null,
 })
 
 const WORKBENCH_TABLES: WorkbenchTable[] = [
