@@ -43,9 +43,12 @@ built the run and the main session ran it again on 16 November 2026.
 `WB-78` is what the validations of 25 November 2026 left for later: a check that warns
 without stopping Mark final.
 
+`WB-79` was decided on 1 December 2026: the quote's reference takes the name the project
+gives it, in the schema, the database, the pipeline and the underwriter app.
+
 ## Priorities
 
-**Start with:** `WB-50`
+**Start with:** `WB-79`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
@@ -67,6 +70,7 @@ without stopping Mark final.
 | WB-74 | Planned | P3 | A password corrected in `.env` is used by the running editor's next Refresh. |
 | WB-77 | Planned | P3 | A PostgreSQL quote store whose server keeps the connection open but never answers is refused within the statement deadline, as one that stops acknowledging is. |
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
+| WB-79 | Planned | P2 | The quote's reference is renamed once, on `quote_details`, and every table, the database, the pipeline's frames and the underwriter app's Quotes page take the name; `quote_option` keeps its own. |
 
 ## Planned improvements
 
@@ -674,3 +678,159 @@ that stops is refused as now.
 **Evidence:** `src/haute/_workbench_checks.py::quote_checks`;
 `src/haute/_quote_store/_book.py` (`QuoteBook.finalise`);
 `frontend/src/workbench/ValidationButton.tsx`.
+
+### WB-79 — The quote's reference under the project's own name
+**Why:** Decided on 1 December 2026. Every table of a form leads with `quote_reference`
+and `quote_option`, and the underwriter app's Quotes page heads its list "Quote
+reference". Neither can be changed: the schema editor locks the two names, in
+`quote_details` as in every other table, and gives the reference no label. A book whose
+quotes are already known by another key (a policy number, a submission number) then
+carries two names for one thing, in the schema, the database, the pipeline's frames and
+the app. The name is the project's to give. `quote_option` keeps its name (decided the
+same day), and a rename is allowed once quotes exist.
+
+**Plan:**
+
+*How the reference is known.* The quote's reference is `quote_details`' first column,
+whatever it is named: `quote_reference` until renamed, a Text, with `quote_option`, which
+keeps that name, after it. Every other table leads its first block with a Text column of
+the reference's name and `quote_option`, nothing else of theirs set, as now. No id and no
+marker says which column it is: it is the column before `quote_option` at the head. So
+what reads one table with no form to ask (`SchemaTable.own_inputs`, the view's
+`ownInputs`, a node's `carries_identity`) takes a block as led by the identity when its
+first two columns are a Text column and an Integer named `quote_option`, in the form
+neither holding anything else. The form's check holds that to the form: a table whose
+block reads so under a name other than `quote_details`' reference is refused where the
+form is read or saved, naming the table and both names, which only a form holding a
+column of a table's own named `quote_option` straight after a Text column, or a rename
+carried to some tables and not others, can be. A test holds the two readings together:
+on every form that validates, each table's head read alone and read with the form's
+reference agree.
+
+*Its name.* The reference's name is held to a column's rules (an identifier, no Python
+keyword, at most 63 characters, not starting `haute_`) and, whatever its case, is none
+of: `quote_details`' other columns; the store's own columns of `quote_details`
+(`quote_version` to `note_at`); `haute_activity`'s own columns; or a column of any
+table's own, its index included. The form refuses the first three wherever it is read or
+saved, naming the name and what holds it. A column of a table's own under the name is
+the clash it is today (`identity_clashes`, said among the schema's problems, refused by
+building the app and by deploying), under whatever the reference is named.
+
+*The form's files.* The identity is still written in no table's file.
+`schema/quote_details.json` gains `reference`, the reference's name, written only when
+it is not `quote_reference` (only what is set), and read into `quote_details`' first
+column and every table's head. The form as the editor and a release hold it gains no
+field: the reference is `quote_details`' first column there. A form whose `quote_details`
+holds no reference is given `quote_reference`. The name an earlier Haute gave the column
+(`reference`, `QUOTE_DETAILS_NAMED_BEFORE`) is no longer brought to `quote_reference`: it
+would undo a rename to it, and no form in use holds it.
+
+*The schema editor.* In `quote_details` the reference's name cell takes typing while
+building; `quote_option`'s stays locked, as both do in every other table, which follow.
+It keeps its key outline, takes no label or rule, and is not moved or removed. A name
+that breaks the rules above is refused in the cell, saying why, the name left as it was.
+Renaming it is one undo step that renames `quote_details`' column, every table's head
+and every use in the form: a field, a chart's category, a condition, a column look, a
+query parameter, an Import's column names, an Export's cells and blocks, the sample, and
+an Export's file name, whose `{quote_reference}` becomes the new name in braces. A new
+Export's file name starts from the form's reference and `{quote_option}`.
+
+*The pipeline and a deployed API.* The Workbench Input's and Output's tables are the
+form's, so their frames lead with the reference under its name, a request names it under
+that name in `quote_details`, the stand-in `PREVIEW` is given under it, and each refusal
+names it. A step of the pipeline that names the old column, a join on `quote_reference`,
+is the analyst's to change, as after any column's rename: it fails naming a column no
+frame holds.
+
+*Test quotes.* As after any column's rename, no test quote is rewritten. A test quote's
+stored request names the reference as the form did when it was saved, so after a rename
+it fails to price, refused naming `quote_details` and the reference's new name, in
+Preview's Run and in `haute app build`, until it is opened and replaced.
+
+*The store.* The store's tables hold the reference under the form's name: in
+`quote_details`, in every other table, and in `haute_activity`, whose reference to its
+quote and whose index follow. `quote_option` keeps its name everywhere, and the store's
+own columns keep theirs, `source_reference` and `source_option` among them: they name
+the quote this one was made from, not this quote's key. The reference's SQL type and its
+exact comparison go with the column's place, not its name.
+
+*A database's own name for it.* What reads a database's catalogue (the schema pane's
+Compare, the count of the quotes holding values, the tables it lists as the store's)
+takes the database's name for the reference from its `quote_details`' primary key, read
+once: the key column that is not `quote_option`. Compare pairs that column with the
+form's reference in every table without being asked, as it pairs a many-row table's
+index, and marks it renamed where the names differ; a table of the database is the
+store's when it holds that name and `quote_option`.
+
+*The SQL.* A plan from a database, or from the form as the default branch holds it,
+renames the reference in place in every table both hold and in `haute_activity`, by the
+engine's own rename (the index's `rename key`), keeping its values, the primary keys and
+each table's reference to its quote, in the one transaction, and in an export of
+additions too. The old name is then free for a column of the project's own. A rename
+onto a name another column of that table holds in the database is refused as the
+index's is. A plan from none makes the tables under the form's name.
+
+*The underwriter app.* The app reads the reference by its release's form. The Quotes
+page heads its list and names its sort by the reference's name read as words ("Policy
+number"), the New quote window's field is labelled so, and the search box, the Create
+alternative tip and the refusals of a keyed reference say it in place of "reference". A
+quote's address, the routes and their `reference` field are unchanged. An Export's file
+name reads the column under its name.
+
+*Comparing two releases.* `haute app impact` and a test quote's comparison leave each
+form's identity out by that form's own name for it, so a release that renames the
+reference compares with the one before it.
+
+*Renaming once quotes exist.* The app's check is exact, so an environment's quotes are
+closed from when its tables and its running release name the reference differently
+until they agree, as after a many-row table's index is renamed today. The order that
+keeps that shortest: roll the release out, which stays with its quotes closed, the run
+failing naming each difference; then run the SQL, and the app opens its quotes within
+ten seconds with no new run. The SQL run first closes the old release's quotes until the
+new one is rolled out. A store open that takes either name is not part of this package.
+
+**Acceptance:**
+
+- In a scratch project, renaming `quote_details`' `quote_reference` to `policy_number`
+  in the schema editor shows `policy_number` at the head of every table, undoes in one
+  step, and after a save `schema/quote_details.json` holds `"reference":
+  "policy_number"` and no table's file holds the identity. `quote_option` cannot be
+  renamed.
+- The rename is refused in the cell for `quote_option`, `stage`, `saved_at`, `actor`, a
+  Python keyword, a name of 64 characters, and a name a table's own column or index
+  holds in another case.
+- A field, a condition, a chart, an Import, an Export's cell, block and file name on
+  `quote_details.quote_reference` name `policy_number` after it.
+- A request naming `policy_number` in `quote_details` prices, every frame leading with
+  `policy_number` and `quote_option`; one naming `quote_reference` is refused naming
+  `quote_details.policy_number`. The six ways a pipeline runs agree
+  (`tests/test_run_parity.py`).
+- On SQLite, SQL Server and PostgreSQL, a store holding quotes under `quote_reference`
+  compared with the renamed form marks the reference renamed in every table, and the SQL
+  it writes, run, leaves every quote readable under `policy_number` with its values,
+  keys, references and activity; the app's check then passes, and failed before it.
+- A plan from the default branch's form writes the same renames with no catalogue.
+- With the release rolled out before the SQL, the app's quotes are closed naming the
+  difference and open within the check's ten seconds once the SQL has run.
+- The app's Quotes page is headed "Policy number", sorts by it, and its search box and
+  New quote window say it; a quote made, saved, duplicated and exported is stored and
+  named under `policy_number`.
+- A form whose table leads with `quote_reference` and `quote_option` where
+  `quote_details` names `policy_number` is refused naming the table and both names.
+- A form with nothing renamed reads, saves, stores and prices byte for byte as before.
+
+**Dependencies:** None.
+
+**Evidence:** `src/haute/_workbench_form.py` (`QUOTE_DETAILS_COLUMNS`,
+`IDENTITY_COLUMNS`, `_check_quote_details`, `_gives_every_table_the_quote_identity`,
+`identity_clashes`); `src/haute/_workbench_folder_files.py::QuoteDetailsFile`;
+`src/haute/_workbench_tables.py::carries_identity`;
+`src/haute/_workbench_input.py::_identity`;
+`src/haute/_workbench_output.py::quote_identity`;
+`src/haute/_quote_store/_schema.py` (`_stored`, `_activity_table`);
+`src/haute/_quote_store/_catalogue.py` (`IDENTITY`);
+`src/haute/_quote_store/_compare.py::_match_table`;
+`src/haute/_quote_store/_migrate.py` (`rename key`);
+`src/haute/_quote_store/_book.py`; `src/haute/_workbench_compare.py`;
+`frontend/src/utils/quoteIdentity.ts`;
+`frontend/src/workbench/schema/ColumnRow.tsx`; `frontend/src/app/QuotesPage.tsx`.
