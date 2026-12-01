@@ -9,7 +9,6 @@ import inspect
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -24,6 +23,7 @@ from haute._credential_security import redact_sensitive_text
 from haute._git_lock import holds_repository_lock, repository_mutation
 from haute._git_state import OperationRecord, name_files, read_operation
 from haute._logging import get_logger
+from haute._process_tree import run_process_tree
 from haute._project_context import current_project
 from haute._project_layout import VERSIONED_FILE_LIMIT_BYTES
 from haute.errors import HauteError
@@ -620,127 +620,26 @@ def _decoded(output: bytes, errors: str | None) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-# How long a killed command's output pipes are drained before they are abandoned to a
-# process that left the group and still holds them.
-_KILLED_DRAIN_SECONDS = 5.0
-
-
 def _run_process_group(
     cmd: list[str], *, cwd: Path, env: dict[str, str] | None, timeout: float | None
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run *cmd* with no stdin, with every process it starts, killed together at *timeout*.
+    """Run git's *cmd* with no stdin, with every process it starts, killed together at
+    *timeout* (:func:`haute._process_tree.run_process_tree`).
 
     A remote command's transport (ssh, a credential helper) is a child of git: ending git
     alone would leave it running and holding the output pipes open, and the pipes cannot
-    be closed under Windows' reader threads. On POSIX the processes share a new session,
-    which also leaves them no terminal to ask for a password on, and its process group is
-    killed. On Windows git starts suspended and joins a job object before it runs, so every
-    process it starts belongs to the job whatever becomes of its parent, and the job is
-    terminated.
+    be closed under Windows' reader threads.
     """
-    if sys.platform == "win32":
-        import psutil
-
-        process = subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            cwd=cwd,
-            env=env,
-            creationflags=_CREATE_SUSPENDED,
-        )
-        job = None
-        try:
-            job = _job_holding(process.pid)
-            psutil.Process(process.pid).resume()
-        except BaseException:
-            process.kill()
-            process.communicate()
-            if job is not None:
-                _kernel32.CloseHandle(job)
-            raise
-        try:
-            return _communicate_until(
-                process, timeout, kill=lambda: _kernel32.TerminateJobObject(job, 1)
-            )
-        finally:
-            _kernel32.CloseHandle(job)
-    process = subprocess.Popen(
-        cmd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        cwd=cwd,
-        env=env,
-        start_new_session=True,
-    )
-    return _communicate_until(process, timeout, kill=lambda: _kill_session(process))
-
-
-def _communicate_until(
-    process: subprocess.Popen[bytes], timeout: float | None, kill: Callable[[], object]
-) -> subprocess.CompletedProcess[bytes]:
-    """*process*'s output and exit, or at *timeout* its processes killed and the pipes drained."""
-    with process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            kill()
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.communicate(timeout=_KILLED_DRAIN_SECONDS)
-            raise
-    return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
-
-
-def _kill_session(process: subprocess.Popen[bytes]) -> None:
-    """Kill a timed-out POSIX command's process group, every process it started."""
-    if sys.platform != "win32":
-        # A member that cannot be signalled must not hide the timeout itself.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, signal.SIGKILL)
+    return run_process_tree(cmd, cwd=cwd, env=env, timeout=timeout)
 
 
 if sys.platform == "win32":
     import ctypes
     from ctypes import wintypes
 
-    _CREATE_SUSPENDED = 0x00000004
-    _PROCESS_SET_QUOTA = 0x0100
-    _PROCESS_TERMINATE = 0x0001
-
-    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    _kernel32.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
-    _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
-    _kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    _kernel32.OpenProcess.restype = wintypes.HANDLE
-    _kernel32.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
-    _kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-    _kernel32.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
-    _kernel32.TerminateJobObject.restype = wintypes.BOOL
-    _kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    _kernel32.CloseHandle.restype = wintypes.BOOL
-
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
     _user32.GetForegroundWindow.argtypes = ()
     _user32.GetForegroundWindow.restype = wintypes.HWND
-
-    def _job_holding(pid: int) -> int:
-        """A new job object holding process *pid*, still suspended, and so everything it
-        will start. It is not killed when the handle closes: a credential cache git starts
-        may outlive the command."""
-        job = _kernel32.CreateJobObjectW(None, None)
-        if not job:
-            raise ctypes.WinError(ctypes.get_last_error())
-        handle = _kernel32.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, pid)
-        assigned = bool(handle) and bool(_kernel32.AssignProcessToJobObject(job, handle))
-        error = ctypes.get_last_error()
-        if handle:
-            _kernel32.CloseHandle(handle)
-        if not assigned:
-            _kernel32.CloseHandle(job)
-            raise ctypes.WinError(error)
-        return int(job)
 
 
 #: Leading ``git`` arguments that run a command with none of the project's hooks: every

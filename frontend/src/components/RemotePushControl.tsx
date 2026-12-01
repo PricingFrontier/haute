@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Check,
   GitFork,
+  GitPullRequest,
   KeyRound,
   Upload,
 } from "lucide-react"
@@ -23,6 +24,7 @@ import {
   parseGitPushRejection,
 } from "../api/client"
 import type {
+  GitCiPipeline,
   GitCiSecrets,
   GitPushRejection,
   GitRemote,
@@ -85,11 +87,11 @@ function signInFrom(remote: string, err: unknown): GitRemoteAccess | null {
   return { remote, host: typeof host === "string" ? host : null, state: "sign_in", message: null }
 }
 
-/** The missing-secrets reports with *remote*'s left out. */
-function withoutRemote(
-  reports: Record<string, GitCiSecrets>,
+/** The per-remote reports with *remote*'s left out. */
+function withoutRemote<Report>(
+  reports: Record<string, Report>,
   remote: string,
-): Record<string, GitCiSecrets> {
+): Record<string, Report> {
   const rest = { ...reports }
   delete rest[remote]
   return rest
@@ -119,6 +121,9 @@ export default function RemotePushControl({
   // .env sets them or a later Push to that remote reports otherwise.
   const [missingSecrets, setMissingSecrets] = useState<Record<string, GitCiSecrets>>({})
   const [settingSecrets, setSettingSecrets] = useState(false)
+  // The Azure DevOps pipeline or pull request policy a Push found missing or could not
+  // read, by remote: kept until a later Push to that remote finds both.
+  const [uncheckedPulls, setUncheckedPulls] = useState<Record<string, GitCiPipeline>>({})
   // Each remote's access as the server last answered it (a check, a sign-in, or a remote
   // action refused `sign_in_required`), and the remote a sign-in runs for.
   const [access, setAccess] = useState<Record<string, GitRemoteAccess>>({})
@@ -222,6 +227,12 @@ export default function RemotePushControl({
           `Couldn't set the deploy's secrets on ${secrets.repository}: ${secrets.problem}`,
         )
       }
+      // A policy this Push made is said once; one it could not make is the control's
+      // line, which stays, and no toast on every Push.
+      const pipeline = res.ci_pipeline
+      if (pipeline && pipeline.created.includes("policy")) {
+        addToast("success", `Pull requests are now checked on ${pipeline.repository}`)
+      }
     }
     const refused = (err: unknown) => addToast("error", `Push failed: ${apiErrorMessage(err, "unknown error")}`)
     await answer([under(life)], gitPush(selected), {
@@ -235,6 +246,12 @@ export default function RemotePushControl({
         setMissingSecrets((reports) =>
           secrets?.state === "missing"
             ? { ...reports, [res.remote]: secrets }
+            : withoutRemote(reports, res.remote),
+        )
+        const pipeline = res.ci_pipeline
+        setUncheckedPulls((reports) =>
+          pipeline && pipeline.state !== "ready"
+            ? { ...reports, [res.remote]: pipeline }
             : withoutRemote(reports, res.remote),
         )
         await load() // ahead/behind now reflect the synced state
@@ -469,6 +486,7 @@ export default function RemotePushControl({
   }
 
   const missing = selected ? missingSecrets[selected] : undefined
+  const unchecked = selected ? uncheckedPulls[selected] : undefined
   return (
     <div data-testid="git-push-control" className="px-2 pt-2 flex flex-wrap items-center gap-2">
       {loadError && (
@@ -602,6 +620,8 @@ export default function RemotePushControl({
           onSet={() => void doSetSecrets()}
         />
       )}
+
+      {unchecked && <CiPipelineUnchecked report={unchecked} />}
     </div>
   )
 }
@@ -679,6 +699,30 @@ function CiSecretsMissing({
       >
         {setting ? "Setting…" : "Set from .env"}
       </button>
+    </div>
+  )
+}
+
+/** The selected remote's Azure DevOps repository does not check pull requests, or the
+ *  Push could not tell: the line, with the reason in its tooltip. */
+function CiPipelineUnchecked({ report }: { report: GitCiPipeline }) {
+  const known = report.state === "missing"
+  return (
+    <div
+      data-testid="git-ci-pipeline-unchecked"
+      className="basis-full flex items-center gap-2 text-[11px]"
+      style={{ color: known ? "var(--warning)" : "var(--text-secondary)" }}
+    >
+      <Tooltip label={report.problem ?? ""} side="bottom">
+        <span className="inline-flex items-center gap-1 min-w-0">
+          <GitPullRequest size={11} className="shrink-0" />
+          <span className="truncate">
+            {known
+              ? "Pull requests not checked on Azure DevOps"
+              : "Pull request checks not confirmed on Azure DevOps"}
+          </span>
+        </span>
+      </Tooltip>
     </div>
   )
 }

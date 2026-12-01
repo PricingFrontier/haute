@@ -821,6 +821,144 @@ describe("RemotePushControl", () => {
     })
   })
 
+  describe("the Azure DevOps pipeline", () => {
+    const repository = "acme/Pricing Models/motor"
+    const pushed = (over: Record<string, unknown> = {}) => ({
+      remote: "origin",
+      working_branch: "dev",
+      ledger_branch: "dev-save",
+      pushed_refs: ["dev", "dev-save"],
+      default_branch: "main",
+      bootstrapped_default: false,
+      ci_secrets: null,
+      ci_pipeline: null,
+      ...over,
+    })
+    const pipeline = (over: Record<string, unknown> = {}) => ({
+      repository,
+      state: "ready",
+      missing: [],
+      created: [],
+      problem: null,
+      ...over,
+    })
+    const refused = `Pull requests into main are not checked on ${repository}: the policy that runs motor on them could not be made: Azure DevOps answered HTTP 403: TF401027.`
+    const noPolicy = pipeline({
+      state: "missing",
+      missing: ["policy"],
+      created: ["pipeline"],
+      problem: refused,
+    })
+
+    async function pushOnce() {
+      await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+      fireEvent.click(screen.getByTestId("git-push-button"))
+      await waitFor(() => expect(mockGitPush).toHaveBeenCalled())
+    }
+
+    beforeEach(() => {
+      mockGetGitRemotes.mockResolvedValue({ remotes: [remote()], working_branch: "dev" })
+    })
+
+    it("toasts the pull request check a Push made, and shows no line", async () => {
+      mockGitPush.mockResolvedValue(
+        pushed({ ci_pipeline: pipeline({ created: ["pipeline", "policy"] }) }),
+      )
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith(
+          "success",
+          `Pull requests are now checked on ${repository}`,
+        ),
+      )
+      expect(screen.queryByTestId("git-ci-pipeline-unchecked")).not.toBeInTheDocument()
+    })
+
+    it("says nothing of a repository that already checks pull requests", async () => {
+      mockGitPush.mockResolvedValue(pushed({ ci_pipeline: pipeline() }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith("success", "Pushed 2 branches to origin"),
+      )
+      expect(mockAddToast).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId("git-ci-pipeline-unchecked")).not.toBeInTheDocument()
+    })
+
+    it("shows that pull requests are not checked, with the reason, and no toast", async () => {
+      mockGitPush.mockResolvedValue(pushed({ ci_pipeline: noPolicy }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(screen.getByTestId("git-ci-pipeline-unchecked")).toHaveTextContent(
+          "Pull requests not checked on Azure DevOps",
+        ),
+      )
+      expect(screen.getByRole("tooltip", { name: refused })).toBeInTheDocument()
+      expect(mockAddToast).toHaveBeenCalledTimes(1)
+      expect(mockAddToast).toHaveBeenCalledWith("success", "Pushed 2 branches to origin")
+    })
+
+    it("shows that the checks could not be confirmed when Azure DevOps was not read", async () => {
+      const problem = "The Azure CLI (az) is not installed."
+      mockGitPush.mockResolvedValue(
+        pushed({ ci_pipeline: pipeline({ state: "unknown", problem }) }),
+      )
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(screen.getByTestId("git-ci-pipeline-unchecked")).toHaveTextContent(
+          "Pull request checks not confirmed on Azure DevOps",
+        ),
+      )
+      expect(screen.getByRole("tooltip", { name: problem })).toBeInTheDocument()
+      expect(mockAddToast).toHaveBeenCalledTimes(1)
+    })
+
+    it("shows the line only while its remote is selected", async () => {
+      mockGetGitRemotes.mockResolvedValue({
+        remotes: [remote({ name: "origin" }), remote({ name: "backup" })],
+        working_branch: "dev",
+      })
+      mockGitPush.mockResolvedValue(pushed({ ci_pipeline: noPolicy }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await waitFor(() => expect(screen.getByRole("option", { name: /backup/ })).toBeInTheDocument())
+      fireEvent.change(screen.getByTestId("git-push-remote"), { target: { value: "origin" } })
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(screen.getByTestId("git-ci-pipeline-unchecked")).toBeInTheDocument(),
+      )
+      fireEvent.change(screen.getByTestId("git-push-remote"), { target: { value: "backup" } })
+      expect(screen.queryByTestId("git-ci-pipeline-unchecked")).not.toBeInTheDocument()
+      fireEvent.change(screen.getByTestId("git-push-remote"), { target: { value: "origin" } })
+      expect(screen.getByTestId("git-ci-pipeline-unchecked")).toBeInTheDocument()
+    })
+
+    it("clears the line when a later Push finds pull requests checked", async () => {
+      mockGitPush
+        .mockResolvedValueOnce(pushed({ ci_pipeline: noPolicy }))
+        .mockResolvedValueOnce(pushed({ ci_pipeline: pipeline() }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+      await waitFor(() =>
+        expect(screen.getByTestId("git-ci-pipeline-unchecked")).toBeInTheDocument(),
+      )
+
+      fireEvent.click(screen.getByTestId("git-push-button"))
+
+      await waitFor(() =>
+        expect(screen.queryByTestId("git-ci-pipeline-unchecked")).not.toBeInTheDocument(),
+      )
+      expect(mockGitPush).toHaveBeenCalledTimes(2)
+    })
+  })
+
   // Catch up and Spin off a copy rewrite the project's files from the remote: like a
   // switch, they ask first about unsaved edits in the canvas or the workbench's form.
   describe("unsaved edits before Catch up and Spin off a copy", () => {

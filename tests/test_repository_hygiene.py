@@ -485,6 +485,12 @@ _SUBPROCESS_IMPORT_ALLOWLIST = {
     # install, so it does not belong in the GPU installer's chokepoint.
     "src/haute/deploy/_lock.py",
     "src/haute/_ci_secrets.py",  # GitHub CLI (gh) chokepoint for the deploy's CI secrets (caller)
+    # Azure CLI (az) chokepoint for the Azure DevOps pipeline a Push makes: it runs az
+    # through _process_tree and imports subprocess for the timeout that raises.
+    "src/haute/_ci_pipeline.py",
+    # The process-tree deadline the git and Azure CLI chokepoints share (caller): a tool
+    # that starts another is ended with it at the timeout. It owns no tool's arguments.
+    "src/haute/_process_tree.py",
 }
 
 # The chokepoints that actually launch subprocesses.
@@ -496,6 +502,7 @@ _CALLER_CHOKEPOINTS = (
     "src/haute/cli/_gpu_setup.py",
     "src/haute/deploy/_lock.py",
     "src/haute/_ci_secrets.py",
+    "src/haute/_process_tree.py",
 )
 
 

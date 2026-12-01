@@ -1964,12 +1964,20 @@ export interface GitRemoteAccess {
 }
 export interface GitPushResponse {
   bootstrapped_default: boolean;
+  ci_pipeline: GitCiPipeline | null;
   ci_secrets: GitCiSecrets | null;
   default_branch: string;
   ledger_branch: string;
   pushed_refs: string[];
   remote: string;
   working_branch: string;
+}
+export interface GitCiPipeline {
+  created: ('pipeline' | 'policy')[];
+  missing: ('pipeline' | 'policy')[];
+  problem: string | null;
+  repository: string;
+  state: 'ready' | 'missing' | 'unknown';
 }
 export interface GitCiSecrets {
   missing: string[];

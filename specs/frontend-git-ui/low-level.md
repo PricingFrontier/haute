@@ -52,7 +52,15 @@ parses both members; `bootstrapped_default` is false by default on the server bu
 present on the wire. `pushed_refs` names the explicit branch refspecs the Push submitted
 (for a bootstrap, the default's own push and then the atomic pair push; never implicit
 `--follow-tags` tags), and does not necessarily mean each tip changed. `ci_secrets` is a
-`GitCiSecrets` for a GitHub remote's repository, else `null`.
+`GitCiSecrets` for a GitHub remote's repository, else `null`, and `ci_pipeline` a
+`GitCiPipeline` for an Azure Repos remote's, else `null`.
+
+**`GitCiPipeline`** (`frontend/src/api/types.ts`) — `{ repository, state, missing, created,
+problem }`, the Azure DevOps pipeline and its pull request policy as a Push found or made
+them ([cli](../cli/low-level.md)): `state` is `"ready" | "missing" | "unknown"`, `missing`
+and `created` hold `"pipeline"` and `"policy"`, and `problem` is the reason a part could not
+be read or made, else `null`. `gitPush` validates it inside `GitPushResponse` through the
+generated validators.
 
 **`GitCiSecrets`** (`frontend/src/api/types.ts`) — `{ repository, state, missing, newly_set,
 problem }`, the deploy's secrets as a Push or Set from .env found them ([cli](../cli/low-level.md)):
@@ -313,6 +321,14 @@ disabled until it settles. Success clears the line and toasts `Set <n> deploy se
 <repository> from .env`, or `<repository> already has the deploy's secrets` when `newly_set`
 is empty; a failure toasts the error `Couldn't set the deploy's secrets: <detail>` and keeps
 the line.
+
+`doPush` then reads `ci_pipeline`: `created` holding `policy` toasts success `Pull requests
+are now checked on <repository>`, and nothing else of it is a toast. The control keeps
+`{ remote, report }` for the `CiPipelineUnchecked` line when the state is `missing` or
+`unknown`, and clears it otherwise, `ci_pipeline: null` included. The line renders while that
+remote is selected, with `problem` as its tooltip and no action: `Pull requests not checked
+on Azure DevOps` in the warning colour for `missing`, and `Pull request checks not confirmed
+on Azure DevOps` in the secondary text colour for `unknown`.
 
 **Remote access and Sign in.** The control keeps `access`, each remote's last answer
 (`GitRemoteAccess`), and `signingIn`, the remote a sign-in runs for. An effect on `selected`
@@ -715,7 +731,10 @@ Library component/unit tests, with the Playwright journeys named below.
   problem, and silence for an `unknown` state after a later Push; the missing-secrets line
   with its names, shown only for its remote; Set from .env sending the selected remote, then
   clearing the line on success and keeping it with an error toast on failure; and a later
-  Push reporting none missing clearing it. The dirty-project guard on the standalone Catch
+  Push reporting none missing clearing it. Azure DevOps pipeline coverage: the toast for a
+  policy a Push made; silence for a repository that has both; the unchecked line for
+  `missing` and the not-confirmed line for `unknown`, each with its reason and no toast,
+  shown only for its remote; and a later Push that finds both clearing it. The dirty-project guard on the standalone Catch
   up, the rejection dialog's Catch up and its Spin off a copy, each with unsaved canvas
   edits: the question naming the remote (inside the dialog when it is open), Cancel sending
   no request, Discard sending it, and Save first saving and then sending it; a clean project

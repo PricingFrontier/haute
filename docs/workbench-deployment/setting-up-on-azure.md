@@ -96,7 +96,8 @@ On each app, built-in authentication with Microsoft as its identity provider:
   Approvals check on `production` if someone must approve it
   ([Setting up](ci/azure-devops.md#setting-up)).
 - The pipeline, from `azure-pipelines.yml`, with the build validation branch policy on
-  `main` ([Step 3](../deployment/ci/azure-devops.md#step-3-create-the-pipeline)).
+  `main`. The editor's Push creates both for anyone allowed to, and says so when it could
+  not ([Step 3](../deployment/ci/azure-devops.md#step-3-create-the-pipeline)).
 - An agent pool of your own when the registry or the apps can only be reached inside your
   network ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)).
 - The pipeline's permission to use the service connection, both environments and the agent

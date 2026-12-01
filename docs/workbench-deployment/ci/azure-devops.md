@@ -30,7 +30,7 @@ What your IT team creates in Azure DevOps, once:
 - **Two environments**, `staging` and `production`, under **Pipelines** → **Environments** → **New environment**, each with Resource **None**. Create both before the first run on main: a run that a push starts cannot create them.
 - **An Exclusive lock on each environment**, under the environment's **Approvals and checks**, so one rollout of an environment runs at a time.
 - **An Approvals check on `production`**, if someone other than whoever starts the stage must approve it.
-- **The pipeline**, from `azure-pipelines.yml` ([Step 3](../../deployment/ci/azure-devops.md#step-3-create-the-pipeline)). On Azure Repos, add the build validation branch policy that step describes, or pull requests are not checked. The release-tag permission there is not needed: a workbench release is recorded on the app, not as a Git tag.
+- **The pipeline**, from `azure-pipelines.yml` ([Step 3](../../deployment/ci/azure-devops.md#step-3-create-the-pipeline)). On Azure Repos the editor's Push creates it, with the build validation branch policy that checks pull requests, for anyone allowed to; where it says it could not, add the policy that step describes, or pull requests are not checked. The release-tag permission there is not needed: a workbench release is recorded on the app, not as a Git tag.
 
 In `haute.toml`, fill in what `haute init` left empty: the registry in `[deploy.container]`, and each app's resource group and Container App name in `[workbench.app.staging]` and `[workbench.app.prod]`.
 

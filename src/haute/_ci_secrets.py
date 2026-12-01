@@ -418,7 +418,13 @@ def push_with_ci_secrets(remote: str, project_dir: Path) -> GitPushResponse:
     default's or the working branch's commit or in its folder, may bootstrap an empty one
     only with the branch that CI publishes from (``ci_default_branch``), since a remote's
     first push decides its default; a first publication the Push will refuse sets no secret.
+
+    Once the push has landed on a repository in Azure Repos, the pipeline of the project's
+    ``azure-pipelines.yml`` and the policy that runs it on pull requests are made where they
+    are absent (:func:`haute._ci_pipeline.pipeline_after_push`): the response's
+    ``ci_pipeline``, which never stops the push either.
     """
+    from haute._ci_pipeline import pipeline_after_push
     from haute._scaffold import ci_default_branch
 
     report: GitCiSecrets | None = None
@@ -436,7 +442,8 @@ def push_with_ci_secrets(remote: str, project_dir: Path) -> GitPushResponse:
     )
     if secrets is not None and report is None:
         report = _listed(secrets)
-    return response.model_copy(update={"ci_secrets": report})
+    pipeline = pipeline_after_push(remote, project_dir, response.working_branch)
+    return response.model_copy(update={"ci_secrets": report, "ci_pipeline": pipeline})
 
 
 def set_missing_ci_secrets(remote: str, project_dir: Path) -> GitCiSecrets:

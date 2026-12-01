@@ -11,5 +11,12 @@
     "missing": [],
     "newly_set": ["DATABRICKS_RATING_HOST", "DATABRICKS_RATING_TOKEN"],
     "problem": null
+  },
+  "ci_pipeline": {
+    "repository": "acme/Pricing Models/motor",
+    "state": "missing",
+    "missing": ["policy"],
+    "created": ["pipeline"],
+    "problem": "Pull requests into main are not checked on acme/Pricing Models/motor: the policy that runs motor on them could not be made: Azure DevOps answered HTTP 403."
   }
 }

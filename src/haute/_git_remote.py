@@ -185,6 +185,24 @@ def _folder_file(project_root: Path) -> ProjectFile:
     return read
 
 
+def branch_file(branch: str, rel: str, project_root: Path) -> tuple[str, str] | None:
+    """Local *branch*'s file at *rel* from *project_root*: its text, and its path from the
+    repository's root, which is *rel* itself unless the project is in a folder of its
+    repository. ``None`` where the branch or the file is not there.
+
+    What a Push of *branch* publishes, for a step that acts on a file its host reads by its
+    path in the repository (``haute._ci_pipeline``)."""
+    _validate_ref_name(branch)
+    sha = _rev_parse(f"refs/heads/{branch}", cwd=project_root)
+    if sha is None:
+        return None
+    text = _committed_file(sha, project_root)(rel)
+    if text is None:
+        return None
+    prefix = _run_git("rev-parse", "--show-prefix", cwd=project_root).strip()
+    return text, f"{prefix}{rel}"
+
+
 def _bootstrap_refused(
     remote: str,
     default: str,

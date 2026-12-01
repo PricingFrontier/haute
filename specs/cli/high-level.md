@@ -384,6 +384,27 @@ Invariants that hold across every command:
   `.env` never replaces the value CI already uses; the command remains the deliberate way to
   change one. The push never fails because the secrets could not be set: publishing the work
   is what the analyst asked for, and the secrets' problem is reported beside it.
+- **Every Push to Azure Repos makes sure pull requests are checked.** GitHub runs a committed
+  workflow on a pull request by itself. Azure DevOps runs `azure-pipelines.yml` only once a
+  pipeline is registered for it, and on a pull request only through a build validation
+  policy on the target branch, since Azure Repos ignores the file's `pr:` trigger. Neither is
+  in the repository and their absence fails nothing: the pull request simply has no check, so
+  a project that followed every step still found out only by noticing. A Push that lands on
+  an Azure Repos repository, its branch holding the `azure-pipelines.yml` Haute wrote,
+  therefore makes the two where they are absent and reports what it found. It does so on
+  every Push, not only a first publication as the secrets are: a repository made with a
+  README is never empty, so its first Push is no first publication, and making either
+  overwrites nothing. A pipeline or a policy already there is left as it is. A policy someone
+  disabled or set to run only by hand, and a pipeline someone paused or disabled, are how a
+  team turns the check off: nothing is made beside them, and the Push says pull requests are
+  not checked and which of them is why, since a check that never runs is the same silent
+  gap. The policy holds no pull
+  request back, as a GitHub workflow does not until a branch rule requires it: requiring the
+  check stays an administrator's choice. Haute signs in as the Azure CLI does (`az login`), a
+  Microsoft Entra ID sign-in, because that works where an organization refuses personal
+  access tokens and whatever way git itself reaches the repository, ssh included. Editing a
+  branch's policies takes a permission contributors lack by default, so a Push that may not
+  make the policy says so, with the pipeline made; the push never fails for any of it.
 - **`impact` skips production only on an authoritative record that it has never been
   released.** On Databricks that is the workspace's own answer that the production endpoint does
   not exist (`NotFound`/`ResourceDoesNotExist`); for an HTTP target, whose production is only an

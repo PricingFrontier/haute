@@ -211,7 +211,9 @@ usable, avoids credential prompts during project setup, and makes the remote mut
 boundary visible to the user. The same boundary holds for the deploy's GitHub secrets: the
 Push that first publishes a project to a GitHub repository sets the ones it lacks, a later
 Push only reports them, and the push panel's Set from .env is the other explicit action that
-sets them ([cli](../cli/high-level.md)).
+sets them ([cli](../cli/high-level.md)). It holds too for an Azure Repos repository's
+pipeline and the policy that runs it on pull requests, which only a Push makes, where they
+are absent ([cli](../cli/high-level.md)).
 
 Every remote command runs its transport noninteractively and against a deadline, and the one
 place that builds a git command refuses a remote command given neither:

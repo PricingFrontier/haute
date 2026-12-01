@@ -875,6 +875,7 @@ export type {
   GitBringInCheck,
   GitBringInResponse,
   GitBrokenPair,
+  GitCiPipeline,
   GitCiSecrets,
   GitCommitContext,
   GitCommitRef,

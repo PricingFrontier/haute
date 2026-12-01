@@ -332,6 +332,17 @@ The line goes once they are set, or when a later Push for that remote reports no
 and shows only while that remote is selected. A later Push that cannot read the secrets says
 nothing: the secrets may be managed by someone without the editor.
 
+A Push to an Azure Repos repository also reports whether its pull requests are checked
+([cli](../cli/high-level.md)). When the Push made the policy that checks them, a success
+toast says `Pull requests are now checked on <repository>`. While the repository lacks the
+pipeline or the policy, the control shows `Pull requests not checked on Azure DevOps`, and
+when the Push could not read Azure DevOps, `Pull request checks not confirmed on Azure
+DevOps`, each with the reason in its tooltip. Neither is a toast: a repository whose checks
+someone else manages, or has turned off, would warn on every Push. The line never stays
+silent, though, because an unchecked pull request fails nothing and is otherwise found only
+by noticing. It goes when a later Push for that remote finds both, and shows only while that
+remote is selected.
+
 **Signing in to the remote.** When the control shows a selected remote (on opening the panel,
 and whenever the selection changes), it checks that remote's access once
 ([git-integration](../git-integration/high-level.md)). Until the check answers, and after it
