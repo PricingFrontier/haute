@@ -4,7 +4,7 @@ memory from what Preview's last pricing gave.
 The workbook is Haute's own: a sheet for each sheet name the Export's cells and blocks
 give, in the order first given, each cell holding its column's value as the quote holds
 it, typed by its column, text always as text, and a number in its column's format as the
-sheets show it, each label cell its column's label, as text, and each block its table's
+sheets show it, each label cell its column's name, as text, and each block its table's
 rows under its header. Nothing is written to disk.
 """
 
@@ -107,9 +107,10 @@ def sheet_name_problem(name: str) -> str | None:
 
 
 def column_label(column: SchemaColumn) -> str:
-    """*column*'s label as the sheets label it: its own, else its name made readable as
-    ``readableName`` in the view makes it, each run of underscores a space, the ends
-    trimmed and the first character in capitals (``sum_insured`` as ``Sum insured``)."""
+    """*column*'s label as the sheets label it, which heads it in a block headed by labels:
+    its own, else its name made readable as ``readableName`` in the view makes it, each run
+    of underscores a space, the ends trimmed and the first character in capitals
+    (``sum_insured`` as ``Sum insured``)."""
     if column.label:
         return column.label
     readable = re.sub(r"_+", " ", column.name).strip()
@@ -475,7 +476,7 @@ def cells_workbook(
     release: str | None = None,
 ) -> bytes:
     """The workbook of *target*'s cells, each holding ``value_of`` it and its label cell its
-    column's label, and its blocks, each its header, but for ``none``, along its top-left
+    column's name, and its blocks, each its header, but for ``none``, along its top-left
     cell's row and under it ``rows_of`` it, a value for each of its columns, its sheets in
     the order their names are first given; *target* has no :func:`cells_problems`. Its
     numbers are in their columns' formats while its ``values`` are ``formatted``, and as they
@@ -524,7 +525,9 @@ def cells_workbook(
         if label_address is None:
             raise AssertionError(f"{cell!r} has a problem cells_problems names")
         label_column, label_row = label_address
-        _write_label(sheet.cell(row=label_row, column=label_column), column_label(found[1]), field)
+        # Its name as the schema holds it, never its label: what reads the workbook finds
+        # the column by it.
+        _write_label(sheet.cell(row=label_row, column=label_column), found[1].name, field)
     for block in target.blocks:
         sheet = sheet_of(block.sheet)
         held = _block_columns(spec, block)

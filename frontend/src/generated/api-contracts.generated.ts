@@ -6353,7 +6353,7 @@ export interface TrueFalseText {
 /**
  * A cell an Excel workbook of cells holds: the value of a one-row table's column, by
  * ``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the
- * sheet named ``sheet``, and the column's label in the cell at ``label_cell`` of that
+ * sheet named ``sheet``, and the column's name in the cell at ``label_cell`` of that
  * sheet. The addresses and the name are the form's as typed: their problems are the
  * view's to show and the export's to refuse (:mod:`haute._workbench_export`).
  */

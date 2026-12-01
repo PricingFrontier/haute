@@ -690,7 +690,7 @@ Out of scope:
   `delimiter` that splits its fields (`comma`, `semicolon` or `tab`); or an Excel workbook
   of cells (`excel_cells`), with its `file_name` and its `cells`, each a column of a
   one-row table by `table` and `column`, written into the cell `cell` (an address such as
-  `B3`) of the sheet named `sheet`, and its column's label into the cell `label_cell` of
+  `B3`) of the sheet named `sheet`, and its column's name into the cell `label_cell` of
   that sheet (`A3`, say; empty for none), in the order chosen, a column in as many cells as
   it is given; its `blocks`, each a table's rows written from a cell, in the order chosen:
   the `table` by name, its `columns` by name in the order chosen, the cell `cell` of the
@@ -2116,10 +2116,11 @@ Out of scope:
   False text for one unticked or empty, a blank text leaving the cell empty; and text is always
   text, never read as a formula or an error value, whatever it starts with; a whole number
   past 2^53, which Excel cannot hold exactly as a number, is written as its digits, as text,
-  so no digit is lost. A cell's label cell holds its column's label as the sheets label
-  it (its label, else its name made readable, `sum_insured` as `Sum insured`), always as
-  text. A block writes its header, but for `none`, along its top-left cell's row, each
-  column's label as a label cell holds it, or its name, as text, and under it a row for
+  so no digit is lost. A cell's label cell holds its column's name as the schema holds
+  it (`sum_insured`), whatever label the sheets give it, always as text (decided
+  1 December 2026). A block writes its header, but for `none`, along its top-left cell's
+  row, each column's label as the sheets label it (its label, else its name made
+  readable, `sum_insured` as `Sum insured`), or its name, as text, and under it a row for
   each of its table's rows in the quote, its columns in turn rightward, each value as a
   cell holds it: a one-row table's one row; an input table's rows as the server typed the
   sample, the rows the sheets hold anything typed in, in their order, or, for a table with

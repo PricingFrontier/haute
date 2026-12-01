@@ -516,9 +516,9 @@ a sheet per table.
   **Cell** it goes in, such as `B3`, and where its **Label** goes: **None**, **Above**,
   **Under**, **Left** or **Right** of the cell, or **Custom**, which shows **Label cell**
   for an address of your own, such as `A3`. A label above, under, left or right moves with
-  the cell when you change the cell's address. The label is the one the schema gives the
-  field, and **Remove cell** at the foot of the settings takes the row away once you
-  confirm. Drag a row by its grip, or use Alt+Up and Alt+Down, to change the order or move
+  the cell when you change the cell's address. The label written is the field's name in
+  the schema, such as `sum_insured`, and **Remove cell** at the foot of the settings
+  takes the row away once you confirm. Drag a row by its grip, or use Alt+Up and Alt+Down, to change the order or move
   it to another sheet: past a sheet's first or last row it goes into the sheet before or
   after. Under a sheet's **Add a cell**, type to search the fields by
   `table.column` or label, and pick one to add it in the cell below the sheet's last row, its label
