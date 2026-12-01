@@ -17,7 +17,7 @@
 | `src/haute/cli/_deploy.py` | `haute deploy` — `DeployCliConfig`, `handle_deploy`, the workbench refusal, CI-gate check, resolve → validate-and-score-once → render quote results → deploy pipeline. |
 | `src/haute/cli/_ci.py` | `haute ci` — the `ci` group. `secrets`: `CiSecretsConfig` and `handle_ci_secrets`, which sets every one of the project's `ci_secret_names`, those of its CI credentials (`haute._scaffold.ci_credentials`: a workbench project's `[workbench.app] host`, else the deploy target), on GitHub from `.env`, else the environment, through `haute._ci_secrets` (each value refused unset or still `.env.example`'s placeholder, each Databricks pair checked unless `--no-verify`), printing where each came from; `--check` compares the repository's list; another provider is given the names and its guide, and a project with none (`ci_secret_names(target, provider)` empty) is told so, an Azure DevOps project that signs in to Azure naming `[ci] service_connection`. Each of that module's failures is a Click error with its message. `update`: `handle_ci_update`, which rewrites, for `[ci] provider`, a workbench project's `workbench_ci_files` for its `[workbench.app] host` and `app_env_example`, or an automated project's `ci_files` for its `[deploy] target` and `env_example`, with the project's Python, its `[ci] runner` and, on Azure DevOps, its `[ci] service_connection` (`runner_problem` and `service_connection_problem`'s refusals each a Click error naming the key, before a generator is asked), `.env.example` naming the variables the project's `connections.toml` names (`connection_variables`, a file that cannot be read refused), through a `FileReport` (`_init_cmd.py`), removing every other CI file Haute wrote. `registry-host`: `handle_ci_registry_host`, which prints the host `docker login` takes for `[deploy.container] registry`, for the login step of a container target's generated deploy jobs and of a workbench project's publish job. |
 | `src/haute/_ci_secrets.py` | The deploy's CI secrets on GitHub, for `haute ci secrets` and the editor's Push. `CiSecretsError` (a step that could not be taken; its message says why and never holds a value) and its `DatabricksRefusedError`. The GitHub CLI's subprocess chokepoint: `resolve_gh` (`gh` on the search path) and `run_gh` (prompts disabled, `GH_TIMEOUT_SECONDS`, UTF-8 pinned, a failure raised with `gh`'s own message, known values redacted), under `github_secret_names` (`gh secret list`) and `set_github_secret` (`gh secret set NAME`, the value on standard input), each on the repository `--repo` names, else the one `gh` resolves from the project's remotes. `secret_values` (`.env`, else the environment, and where each came from), `usable_secret_values` (unset and placeholder values refused, `env_example_placeholders`) and `verify_databricks` (each pair through `haute.deploy._databricks_serving.workspace_user`). `github_repository`, the `OWNER/REPO` a `github.com` remote URL names. The Push's step: `RemoteSecrets` and `remote_secrets` (the secrets of the project's CI credentials, `ci_credentials`, on one remote's repository, or none where they do not apply), `push_with_ci_secrets` (`POST /api/git/push`) and `set_missing_ci_secrets` (`POST /api/git/ci-secrets`), whose outcome is a `GitCiSecrets`. |
-| `src/haute/_ci_pipeline.py` | The Azure DevOps pipeline of a project's `azure-pipelines.yml` and the build validation policy that runs it on pull requests, for the editor's Push. `CiPipelineError` (a step that could not be taken; its message says why and never holds the token). `azure_repository`, the `AzureRepository` an Azure Repos remote URL names. The Azure CLI's subprocess chokepoint: `resolve_az` (`az` on the search path) and `access_token` (`az account get-access-token` for Azure DevOps' resource, fixed arguments, `AZ_TIMEOUT_SECONDS`, UTF-8 pinned, a failure raised with `az`'s own message). Azure DevOps' REST API under `_ask` (the token as a bearer to `dev.azure.com` alone, no redirect followed, `API_TIMEOUT_SECONDS`, a refusal raised with its status and Azure DevOps' own message, the token redacted). The Push's step: `RemotePipeline` and `remote_pipeline` (the pipeline a Push of one working branch to one remote needs, or none where none applies) and `pipeline_after_push`, whose outcome is a `GitCiPipeline`. |
+| `src/haute/_ci_pipeline.py` | The Azure DevOps pipeline of a project's `azure-pipelines.yml` and the build validation policy that runs it on pull requests, for the editor's Push. `CiPipelineError` (a step that could not be taken; its message says why and never holds the token). `azure_repository`, the `AzureRepository` an Azure Repos remote URL names. The Azure CLI's subprocess chokepoint: `resolve_az` (`az` on the search path) and `access_token` (`az account get-access-token` for Azure DevOps' resource, fixed arguments, run through `haute._process_tree.run_process_tree` so every process `az` starts ends with it at `AZ_TIMEOUT_SECONDS`, its output read as UTF-8, a failure raised with `az`'s own message). Azure DevOps' REST API under `_ask` (the token as a bearer to `dev.azure.com` alone, no redirect followed, `API_TIMEOUT_SECONDS`, a refusal raised with its status and Azure DevOps' own message, the token redacted) and `_every` (a listing read to its last page). The Push's step: `RemotePipeline` and `remote_pipeline` (the pipeline a Push of one working branch to one remote needs, or none where none applies) and `pipeline_after_push`, whose outcome is a `GitCiPipeline`. |
 | `src/haute/cli/_app.py` | `haute app` — the `app` group and its `build`, `rollout`, `impact` and `serve` commands: `AppImpactConfig` (`sample`) and `handle_app_impact` (the staging and production apps compared through `src/haute/_workbench_impact.py::impact`, its steps said as they are taken, the report written as `src/haute/_workbench_impact.py::render_report` renders it, to impact_report.md, on every run past the refusals before a host is reached, a run that stopped or a quote staging failed on a Click error after it, as is any refusal); `AppRolloutConfig` (`environment`, `image`, `source`, one of the last two) and `handle_app_rollout` (the environment's Container App rolled to the image and checked through `src/haute/_workbench_rollout.py::rollout`, its steps said as they are taken, the release id printed last, a closed store or any refusal a Click error); `AppBuildConfig` and `handle_app_build` (the working directory's release through `build_release` into the directory given, `RELEASE_DIR` by default, a line printed for each test quote that did not stay unchanged and `src/haute/_workbench_test_quotes.py::render_test_quotes_report` written to test_quotes_report.md in the working directory once the test quotes were checked, the build passing or failing, and with `--image` its image through `build_image`, or with `--push` its image built and pushed through `push_image` as `image_reference` names it, the reference by digest printed last), `AppServeConfig` (with `reader`, `--reader`) and `handle_app_serve` (the git identity from `get_identity`, refused without one; the store of `SERVE_ENVIRONMENT`, `dev`, resolved before anything is built through `src/haute/_quote_store/_environment.py::connected_store` from the project's `[workbench.store]` and `connections.toml` with `src/haute/_connections.py::project_environ`, a project that does not place it refused naming what to set; the release built into `RELEASE_DIR` without the deploy's checks (`build_release(..., checks=False)`: no dry run, no test quote priced); then `create_app` with that identity as its local principal and that store, each use of the store refused by the app's gate while the tables it uses in dev do not fit the release's form, a reader with `--reader`, served by `uvicorn` on `SERVE_HOST` alone, naming where its quotes are kept by the store's named_by); any fault Haute or SQLAlchemy names (a release, a project or a store that is not as the command needs it) said as a Click error through `_said`, never a traceback, and a note when `[workbench.app] host` is unset. |
 | `src/haute/cli/_smoke.py` | `haute smoke` — `SmokeConfig`, `handle_smoke`, waits for a Databricks endpoint through the serving pair's client (`haute.deploy._databricks_serving`), then sends each test quote to a live endpoint (Databricks or HTTP) as a request of its own through `_smoke_files`, which reports each file from `price_test_quotes_live`. |
 | `src/haute/cli/_status.py` | `haute status` — `StatusConfig`, `handle_status`, MLflow Model Registry lookup. |
@@ -457,9 +457,14 @@ Where one applies, the step runs one at a time (a process-wide lock) and asks Az
 REST API (`https://dev.azure.com/ORG/PROJECT/_apis/…`, `api-version=7.1`) as the Azure CLI's
 sign-in. `resolve_az` finds `az` on the search path and `access_token` runs `az account
 get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --query accessToken --output
-tsv`, Azure DevOps' application in Microsoft Entra ID, with nothing on standard input,
-`AZURE_CORE_ONLY_SHOW_ERRORS`, an `AZ_TIMEOUT_SECONDS` (30) timeout and UTF-8 pinned; a
-non-zero exit, a timeout or an empty answer is a `CiPipelineError` with `az`'s own message.
+tsv`, Azure DevOps' application in Microsoft Entra ID, with standard input closed and
+`AZURE_CORE_ONLY_SHOW_ERRORS`, its output read as UTF-8. `az` starts another process, on
+Windows the Python its batch file runs, so it is run through
+`haute._process_tree.run_process_tree`
+([git-integration](../git-integration/low-level.md)), which ends every process it started
+at `AZ_TIMEOUT_SECONDS` (30): a timeout that ended the batch file alone would wait without
+a deadline on the pipes its child holds, with the step's lock held. A non-zero exit, a
+timeout or an empty answer is a `CiPipelineError` with `az`'s own message.
 `az` is given only those fixed arguments: on Windows it is a batch file, whose arguments
 `cmd.exe` rewrites ([Platform Divergence](../../docs/PLATFORM_DIVERGENCE.md)). Each request
 (`_ask`) carries the token as a bearer and `X-TFS-FedAuthRedirect: Suppress`, so a token
@@ -468,31 +473,47 @@ the token goes to `dev.azure.com` alone, and waits `API_TIMEOUT_SECONDS` (20). A
 redirect says the sign-in was not accepted for the organization; any other refusal carries
 its status and Azure DevOps' own `message`, the token redacted.
 
+A listing is read to its end (`_every`). Azure DevOps cuts a long one short and names where
+it goes on in the answer's `x-ms-continuationtoken` header, which the next request sends back
+as `continuationToken`; what is not on the first page is still there, so nothing is called
+absent, and nothing made beside it, until a page arrives without that header. A page that
+cannot be read, and a listing that names the same page twice, fail the whole reading.
+
 The step then takes, in order: the repository's id (`GET git/repositories/REPO`); its
 pipelines with every property (`GET build/definitions?repositoryId=…&repositoryType=TfsGit
-&includeAllProperties=true`), of which the one whose `process.yamlFilename` is the file's
-path, with or without a leading `/`, is the pipeline, the first made of several; where there
-is none, a new one named as the repository is, in the root folder (`POST pipelines` with
-`configuration {type: "yaml", path, repository {id, type: "azureReposGit"}}`); the build
-validation policies that apply to `refs/heads/main` (`GET git/policy/configurations` with
-`repositoryId`, `refName` and `policyType` `0609b952-1397-4640-95ec-e00a01b2c241`, Azure
-DevOps' Build policy), of which those not deleted whose `settings.buildDefinitionId` is the
-pipeline's count, the project's own among them; and where none counts, a new one (`POST
-policy/configurations`): enabled, not blocking, named `Validate`, scoped to exactly that
-repository and branch, queued on every update of a pull request. The branch is
-`CI_PUBLISH_BRANCH`, the one the generated file's triggers name. Nothing that exists is
-changed: a pipeline or a policy already there is left as it is, and where every policy that
-counts is disabled none is made.
+&includeAllProperties=true`), of which those whose `process.yamlFilename` is the file's
+path, with or without a leading `/`, are the file's pipelines, in the order they were made,
+each with its `queueStatus` (`enabled`; `paused` and `disabled` start no run); where there is
+none, a new one named as the repository is, in the root folder (`POST pipelines` with
+`configuration {type: "yaml", path, repository {id, type: "azureReposGit"}}`), which is
+enabled; and the build validation policies that apply to `refs/heads/main` (`GET
+git/policy/configurations` with `repositoryId`, `refName` and `policyType`
+`0609b952-1397-4640-95ec-e00a01b2c241`, Azure DevOps' Build policy), the project's own among
+them, of which those not deleted whose `settings.buildDefinitionId` is one of the file's
+pipelines count. The branch is `CI_PUBLISH_BRANCH`, the one the generated file's triggers
+name.
+
+Pull requests are checked when a pipeline that starts runs has a policy that is enabled and
+queues it without being asked (`settings.manualQueueOnly` not set). Otherwise what someone
+has set up is their decision (`_set_aside`), and nothing is made beside it: where a policy
+counts, the first listed says why, disabled, queued only by hand, or of a pipeline that is
+paused or disabled; and where none counts and no pipeline of the file's starts runs, the
+first made is named with its status. Only where no policy counts and a pipeline starts runs
+is one made, for the first made of those (`POST policy/configurations`): enabled, not
+blocking, named `Validate`, scoped to exactly that repository and branch, queued on every
+update of a pull request. Nothing that exists is changed.
 
 The outcome is the response's `ci_pipeline`: `ready`, with `created` naming what this Push
 made (empty when the repository already had both); `missing` with `problem`, for a pipeline
 Azure DevOps refused to make (`missing` both parts, since no policy can run a pipeline that
 is not there), for a policy it refused to make (`missing` the policy, `created` the pipeline
 when this Push made it), which is what a contributor without the permission to edit a
-branch's policies is answered, and for a policy that is disabled; or `unknown` with
-`problem`, when the repository, its pipelines or its policies could not be read (no `az`, no
-sign-in, a sign-in Azure DevOps does not accept, no connection, a timeout, an answer that is
-not Azure DevOps'). None of these stops the push, which has already landed.
+branch's policies is answered, for a policy that is disabled or queued only by hand
+(`missing` the policy) and for a pipeline that is paused or disabled (`missing` the
+pipeline); or `unknown` with `problem`, when the repository, its pipelines or its policies
+could not be read to the end (no `az`, no sign-in, a sign-in Azure DevOps does not accept, no
+connection, a timeout, an answer that is not Azure DevOps'). None of these stops the push,
+which has already landed.
 
 **`app rollout`**: `haute app rollout ENVIRONMENT` takes `--image REFERENCE` or `--from
 ENVIRONMENT`, exactly one (a usage error, exit 2, otherwise), into `AppRolloutConfig`;
@@ -622,7 +643,14 @@ appends to `$GITHUB_STEP_SUMMARY` when that env var is set.
 - **The pipeline's step only adds.** `pipeline_after_push` makes a pipeline or a policy only
   where the repository's own listing holds none for the file and the branch, one editor step
   at a time, and never changes, enables or removes one that is there. Two people's Pushes can
-  still each find none and each make one: the next Push then takes the first made.
+  still each find none and each make one: the next Push then finds a policy that works and
+  makes nothing.
+- **Absent means the listing ended.** A pipeline or a policy is called absent, and one made,
+  only when every page of the listing was read; a page that cannot be read reports
+  `unknown` and makes nothing more.
+- **`ready` means a pull request starts a run.** A policy that is disabled or queued only
+  by hand, and a pipeline that is paused or disabled, are reported `missing` with the
+  reason, and left as they are.
 - **The pipeline's step follows the push.** It asks Azure DevOps only once
   `push_working_pair` has returned, so the branch whose file it registers is there, and none
   of its outcomes can undo or fail the push.
@@ -771,7 +799,13 @@ Key files and what they cover:
   `/`) and policy someone made, make nothing and change nothing; a policy for another
   pipeline and a deleted one do not count; a refused policy reports `missing` with Azure
   DevOps' message, the pipeline made and the push landed; a refused pipeline asks for no
-  policy; a disabled policy is left disabled and said; no `az`, an `az` with no sign-in, one
+  policy; a disabled policy and one queued only by hand are left so and said, as is a
+  pipeline that is paused or disabled, with or without a policy, and none is given a policy;
+  the policy is made for the first of the file's pipelines that starts runs, and a working
+  policy of any of them makes nothing; a pipeline and a policy past a listing's first page
+  are found, a later page that cannot be read and a listing that never ends report
+  `unknown` and make nothing more; a real `az` that starts a child and never answers is
+  ended with its child within the timeout; no `az`, an `az` with no sign-in, one
   that outlasts its timeout, cannot run or answers no token, a 401 or a redirect, a refusal
   that says nothing, no connection, an answer that is not JSON or not the repository and
   pipelines that are not pipelines each report `unknown` and the push still lands; policies

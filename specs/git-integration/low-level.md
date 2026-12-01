@@ -6,6 +6,7 @@
 |---|---|
 | `src/haute/_git.py` | Stable import facade. Re-exports the route/public Git API and exception taxonomy from the cohesive domain modules below; owns no subprocess, mutable state, cache, or branch transaction. |
 | `src/haute/_git_core.py` | Sole Git command and repository-mutation boundary: exception taxonomy, prompt-proof subprocess adapters, fetch serialization, ref validation and branch-pair naming (`_free_pair_name`), guardrails, the classification of every git command it runs as one that moves a local ref or not (`_moves_local_refs`, refusing one it does not know) and the refusal of a ref move outside a recorded operation's step or a save's one commit (`_ref_moves_permitted`, `_save_commit`), immutable object/ref queries, content-addressed primitive caches (including parsed graph-log rows), and the tree fence every working-tree-rewriting command runs through (`_rewrite_tree`, `_tracked_changes`, `GitFilesInUseError`). Domain modules depend on this layer; it depends on none of them but the clone-state leaf, whose operation record its lock decorator reads. |
+| `src/haute/_process_tree.py` | The process-tree deadline the Git command core and the Azure CLI's chokepoint (`src/haute/_ci_pipeline.py`, [cli](../cli/low-level.md)) share: `run_process_tree` runs a command with closed stdin and, at its timeout, kills every process it started before draining the output pipes (`_communicate_until`), a session's process group on POSIX and a job object the command joins before it runs on Windows (`_job_holding`). It owns no tool's arguments, environment or errors. |
 | `src/haute/_git_operation.py` | Recorded operations: `Operation`, the ordered steps of a git action that moves a ref (ref transactions, checkouts, a fast-forward, file writes, HEAD, the recorded working branch, trash entries), its record in `.haute/operation.json` written before the first step and removed after the last, the commit point, and `recover`, the one routine that finishes or puts back an operation from its record, for a caught failure and for Retry alike. It is the only module whose code runs a ref-moving git command. |
 | `src/haute/_git_setup.py` | Repository and clone setup: repository readiness, identity, default/working-branch association, unborn-repository seeding, and Git preferences. |
 | `src/haute/_git_transactions.py` | Working/ledger branch-pair transactions: path-scoped saves, invariant checks, the sweep of unrecorded project files, milestone merge/ref transaction, version restore, and branch creation/fork replay, each a recorded operation, and Retry of an interrupted one. |
@@ -172,7 +173,9 @@ returns an immutable typed result (`str` output by default, `bytes` when `binary
 translates only `subprocess.TimeoutExpired` into the core-owned
 `_GitProcessTimeoutError`; operating-system and Unicode failures retain their native types
 so each domain preserves its established fail/degrade policy. It launches through
-`_run_process_group` with closed stdin, and at the timeout kills every process the command
+`_run_process_group`, the core's one call of `haute._process_tree.run_process_tree`, the
+deadline the Azure CLI's chokepoint shares ([cli](../cli/low-level.md)): with closed stdin,
+it kills at the timeout every process the command
 started before draining the output pipes (`_communicate_until`). On POSIX the processes share
 a new session, so none has a controlling terminal, and `killpg` kills its process group. On
 Windows git starts suspended (`CREATE_SUSPENDED`), joins a job object of its own

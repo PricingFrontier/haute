@@ -394,8 +394,11 @@ Invariants that hold across every command:
   therefore makes the two where they are absent and reports what it found. It does so on
   every Push, not only a first publication as the secrets are: a repository made with a
   README is never empty, so its first Push is no first publication, and making either
-  overwrites nothing. A pipeline or a policy already there is left as it is, a policy someone
-  disabled included, which is how a team turns the check off. The policy holds no pull
+  overwrites nothing. A pipeline or a policy already there is left as it is. A policy someone
+  disabled or set to run only by hand, and a pipeline someone paused or disabled, are how a
+  team turns the check off: nothing is made beside them, and the Push says pull requests are
+  not checked and which of them is why, since a check that never runs is the same silent
+  gap. The policy holds no pull
   request back, as a GitHub workflow does not until a branch rule requires it: requiring the
   check stays an administrator's choice. Haute signs in as the Azure CLI does (`az login`), a
   Microsoft Entra ID sign-in, because that works where an organization refuses personal

@@ -11,8 +11,9 @@ therefore makes the two where they are absent and reports what it found
 push.
 
 This module is the Azure CLI's subprocess chokepoint (docs/PLATFORM_DIVERGENCE.md §3):
-:func:`resolve_az` finds ``az`` on ``PATH`` and :func:`access_token` asks it, under a
-timeout, for a token of its sign-in (``az login``) that Azure DevOps accepts. Azure DevOps'
+:func:`resolve_az` finds ``az`` on ``PATH`` and :func:`access_token` asks it, with every
+process it starts ended at a timeout, for a token of its sign-in (``az login``) that Azure
+DevOps accepts. Azure DevOps'
 REST API is asked with that token (:func:`_ask`), which goes to ``dev.azure.com`` alone,
 follows no redirect and is redacted from every message.
 """
@@ -34,6 +35,7 @@ from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from haute import _git
 from haute._logging import get_logger
+from haute._process_tree import run_process_tree
 from haute.errors import HauteError
 
 if TYPE_CHECKING:
@@ -62,6 +64,10 @@ _API_VERSION = "7.1"
 _BUILD_POLICY_TYPE = "0609b952-1397-4640-95ec-e00a01b2c241"
 # What a pull request shows the check as: the stage of Haute's pipeline that runs on one.
 _POLICY_NAME = "Validate"
+# A pipeline's status that starts runs; ``paused`` and ``disabled`` start none.
+_RUNS = "enabled"
+# The header a listing cut short names its next page in.
+_CONTINUATION_HEADER = "x-ms-continuationtoken"
 # How much of a refusal's body is read for its message.
 _REFUSAL_LIMIT_BYTES = 64 * 1024
 # The answers that mean the token was not accepted. With the redirect to a sign-in page
@@ -199,13 +205,15 @@ def resolve_az() -> str:
 def access_token(az: str, project_dir: Path) -> str:
     """A token of ``az``'s sign-in that Azure DevOps accepts.
 
-    A non-zero exit, a launch failure, a call still running after ``AZ_TIMEOUT_SECONDS``
-    or an empty answer raises :class:`CiPipelineError` with ``az``'s own message, which
-    says to run ``az login`` when there is no sign-in.
+    ``az`` starts another process, on Windows the Python its batch file runs, so it is run
+    with every process it starts and all of them are ended at ``AZ_TIMEOUT_SECONDS``
+    (:func:`haute._process_tree.run_process_tree`). A non-zero exit, a launch failure, a
+    call still running then or an empty answer raises :class:`CiPipelineError` with ``az``'s
+    own message, which says to run ``az login`` when there is no sign-in.
     """
     command = "az account get-access-token"
     try:
-        result = subprocess.run(  # az from PATH, fixed arguments
+        result = run_process_tree(  # az from PATH, fixed arguments
             [
                 az,
                 "account",
@@ -218,13 +226,8 @@ def access_token(az: str, project_dir: Path) -> str:
                 "tsv",
             ],
             cwd=project_dir,
-            input="",
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
             env={**os.environ, **_AZ_ENV},
             timeout=AZ_TIMEOUT_SECONDS,
-            check=False,
         )
     except subprocess.TimeoutExpired as exc:
         raise CiPipelineError(
@@ -232,10 +235,12 @@ def access_token(az: str, project_dir: Path) -> str:
         ) from exc
     except OSError as exc:
         raise CiPipelineError(f"`{command}` could not run: {exc}") from exc
-    token = result.stdout.strip()
+    token = result.stdout.decode("utf-8", "replace").strip()
     if result.returncode != 0:
-        detail = _redacted(result.stderr.strip() or "it gave no reason", token)
-        raise CiPipelineError(f"`{command}` failed: {detail}")
+        said = result.stderr.decode("utf-8", "replace").strip()
+        raise CiPipelineError(
+            f"`{command}` failed: {_redacted(said or 'it gave no reason', token)}"
+        )
     if not token:
         raise CiPipelineError(f"`{command}` answered with no token: run `az login`.")
     return token
@@ -293,8 +298,9 @@ def _ask(
     *,
     query: dict[str, str] | None = None,
     body: dict[str, Any] | None = None,
-) -> Any:
-    """Azure DevOps' answer to one request on the project's *resource*, as parsed JSON.
+) -> tuple[Any, str | None]:
+    """Azure DevOps' answer to one request on the project's *resource*, as parsed JSON, and
+    the token that continues a listing it cut short, ``None`` where it is whole.
 
     A refusal raises :class:`_RefusedError` with its status and Azure DevOps' own message;
     no connection, a timeout or an answer that is not JSON raises :class:`CiPipelineError`.
@@ -319,29 +325,48 @@ def _ask(
             request, timeout=API_TIMEOUT_SECONDS
         ) as response:
             answer = response.read()
+            more = response.headers.get(_CONTINUATION_HEADER)
     except urllib.error.HTTPError as exc:
         raise _refusal(session, exc) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         reason = _redacted(str(getattr(exc, "reason", exc)), session.token)
         raise CiPipelineError(f"Azure DevOps could not be reached: {reason}") from exc
     try:
-        return json.loads(answer.decode("utf-8"))
+        return json.loads(answer.decode("utf-8")), more or None
     except ValueError as exc:
         raise CiPipelineError("Azure DevOps answered with something other than JSON.") from exc
 
 
-def _listed(answer: Any, what: str) -> list[dict[str, Any]]:
-    """The entries of a list *answer*, each an object."""
-    entries = answer.get("value") if isinstance(answer, dict) else None
-    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
-        raise CiPipelineError(f"Azure DevOps answered with something other than {what}.")
-    return entries
+def _every(
+    session: _Session, resource: str, query: dict[str, str], what: str
+) -> list[dict[str, Any]]:
+    """Every entry of the listing at *resource*, each an object, read to its last page.
+
+    Azure DevOps cuts a long listing short and names where it goes on. What is not on the
+    first page is still there, so nothing is called absent, and nothing made beside it,
+    until the listing has ended; a page that cannot be read fails the whole reading.
+    """
+    entries: list[dict[str, Any]] = []
+    continued: set[str] = set()
+    asked = query
+    while True:
+        answer, more = _ask(session, "GET", resource, query=asked)
+        page = answer.get("value") if isinstance(answer, dict) else None
+        if not isinstance(page, list) or not all(isinstance(entry, dict) for entry in page):
+            raise CiPipelineError(f"Azure DevOps answered with something other than {what}.")
+        entries.extend(page)
+        if more is None:
+            return entries
+        if more in continued:
+            raise CiPipelineError(f"Azure DevOps' listing of {what} did not end.")
+        continued.add(more)
+        asked = {**query, "continuationToken": more}
 
 
 def _repository_id(session: _Session) -> str:
     """The repository's id, which a pipeline and a policy name it by."""
     name = quote(session.repository.name, safe="")
-    answer = _ask(session, "GET", f"git/repositories/{name}")
+    answer, _ = _ask(session, "GET", f"git/repositories/{name}")
     found = answer.get("id") if isinstance(answer, dict) else None
     if not isinstance(found, str) or not found:
         raise CiPipelineError("Azure DevOps answered with something other than the repository.")
@@ -350,15 +375,28 @@ def _repository_id(session: _Session) -> str:
 
 @dataclass(frozen=True)
 class _Pipeline:
+    """A pipeline: its *status* is ``enabled``, or ``paused`` or ``disabled``, which start
+    no run."""
+
     id: int
     name: str
+    status: str
+
+    @property
+    def runs(self) -> bool:
+        return self.status == _RUNS
 
 
-def _as_pipeline(entry: dict[str, Any]) -> _Pipeline:
+def _as_pipeline(entry: dict[str, Any], status: object) -> _Pipeline:
     found, name = entry.get("id"), entry.get("name")
-    if not isinstance(found, int) or isinstance(found, bool) or not isinstance(name, str):
+    if (
+        not isinstance(found, int)
+        or isinstance(found, bool)
+        or not isinstance(name, str)
+        or not isinstance(status, str)
+    ):
         raise CiPipelineError("Azure DevOps answered with something other than a pipeline.")
-    return _Pipeline(found, name)
+    return _Pipeline(found, name, status)
 
 
 def _same_file(recorded: object, path: str) -> bool:
@@ -369,30 +407,31 @@ def _same_file(recorded: object, path: str) -> bool:
     return recorded.replace("\\", "/").lstrip("/") == path
 
 
-def _pipeline(session: _Session, repository_id: str, path: str) -> _Pipeline | None:
-    """The repository's pipeline that runs the file at *path*, the first made of several."""
-    answer = _ask(
+def _pipelines(session: _Session, repository_id: str, path: str) -> list[_Pipeline]:
+    """The repository's pipelines that run the file at *path*, in the order they were made."""
+    entries = _every(
         session,
-        "GET",
         "build/definitions",
-        query={
+        {
             "repositoryId": repository_id,
             "repositoryType": "TfsGit",
             # A pipeline's file is among the properties a plain listing leaves out.
             "includeAllProperties": "true",
         },
+        "the repository's pipelines",
     )
     running = []
-    for entry in _listed(answer, "the repository's pipelines"):
+    for entry in entries:
         process = entry.get("process")
         if isinstance(process, dict) and _same_file(process.get("yamlFilename"), path):
-            running.append(_as_pipeline(entry))
-    return min(running, key=lambda pipeline: pipeline.id) if running else None
+            running.append(_as_pipeline(entry, entry.get("queueStatus")))
+    return sorted(running, key=lambda pipeline: pipeline.id)
 
 
 def _create_pipeline(session: _Session, repository_id: str, path: str) -> _Pipeline:
-    """Register the file at *path* as a pipeline named as the repository is."""
-    answer = _ask(
+    """Register the file at *path* as a pipeline named as the repository is. A pipeline
+    just made is enabled."""
+    answer, _ = _ask(
         session,
         "POST",
         "pipelines",
@@ -408,32 +447,47 @@ def _create_pipeline(session: _Session, repository_id: str, path: str) -> _Pipel
     )
     if not isinstance(answer, dict):
         raise CiPipelineError("Azure DevOps answered with something other than a pipeline.")
-    return _as_pipeline(answer)
+    return _as_pipeline(answer, _RUNS)
 
 
-def _policies(
-    session: _Session, repository_id: str, branch: str, pipeline: _Pipeline
-) -> list[bool]:
-    """Whether each build validation that runs *pipeline* on pull requests into *branch*
-    is enabled: the repository's own policies and its project's."""
-    answer = _ask(
+@dataclass(frozen=True)
+class _Policy:
+    """A build validation on the branch: the *pipeline* it runs by its id, whether it is
+    *enabled*, and whether it queues the pipeline only *by_hand*."""
+
+    pipeline: int
+    enabled: bool
+    by_hand: bool
+
+
+def _policies(session: _Session, repository_id: str, branch: str) -> list[_Policy]:
+    """The build validations that apply to pull requests into *branch*: the repository's
+    own policies and its project's, which Azure DevOps lists with them."""
+    entries = _every(
         session,
-        "GET",
         "git/policy/configurations",
-        query={
+        {
             "repositoryId": repository_id,
             "refName": f"refs/heads/{branch}",
             "policyType": _BUILD_POLICY_TYPE,
         },
+        "the branch's policies",
     )
-    enabled = []
-    for entry in _listed(answer, "the branch's policies"):
+    found = []
+    for entry in entries:
         settings = entry.get("settings")
         if not isinstance(settings, dict) or entry.get("isDeleted") is True:
             continue
-        if settings.get("buildDefinitionId") == pipeline.id:
-            enabled.append(entry.get("isEnabled") is True)
-    return enabled
+        pipeline = settings.get("buildDefinitionId")
+        if isinstance(pipeline, int) and not isinstance(pipeline, bool):
+            found.append(
+                _Policy(
+                    pipeline,
+                    enabled=entry.get("isEnabled") is True,
+                    by_hand=settings.get("manualQueueOnly") is True,
+                )
+            )
+    return found
 
 
 def _create_policy(session: _Session, repository_id: str, branch: str, pipeline: _Pipeline) -> None:
@@ -526,20 +580,50 @@ def _report(
     )
 
 
+def _set_aside(pipelines: list[_Pipeline], policies: list[_Policy]) -> tuple[Part, str] | None:
+    """Why pull requests are not checked although someone has set up what checks them, as
+    the part that stands in the way and what it is; ``None`` when they are checked, or
+    when nothing stands in the way of a policy being made.
+
+    Pull requests are checked when a pipeline that starts runs has a policy that is
+    enabled and queues it without being asked. A policy that is disabled or queues only by
+    hand, and a pipeline that is paused or disabled, are each someone's decision: nothing
+    is made beside them.
+    """
+    by_id = {pipeline.id: pipeline for pipeline in pipelines}
+    theirs = [policy for policy in policies if policy.pipeline in by_id]
+    if any(
+        policy.enabled and not policy.by_hand and by_id[policy.pipeline].runs for policy in theirs
+    ):
+        return None
+    if theirs:
+        policy = theirs[0]
+        pipeline = by_id[policy.pipeline]
+        if not policy.enabled:
+            return "policy", f"the policy that runs {pipeline.name} on them is disabled."
+        if policy.by_hand:
+            return "policy", f"the policy that runs {pipeline.name} on them queues it only by hand."
+        return "pipeline", f"the pipeline {pipeline.name} is {pipeline.status}."
+    if not any(pipeline.runs for pipeline in pipelines):
+        return "pipeline", f"the pipeline {pipelines[0].name} is {pipelines[0].status}."
+    return None
+
+
 def _ensured(found: RemotePipeline) -> GitCiPipeline:
     """Make what the repository lacks of the pipeline and its policy; what was found and
     done, never a raise of :class:`CiPipelineError`."""
     label, branch = found.repository.label, found.branch
+    unchecked = f"Pull requests into {branch} are not checked on {label}:"
     created: list[Part] = []
     try:
         session = _Session(found.repository, access_token(resolve_az(), found.project_dir))
         repository_id = _repository_id(session)
-        pipeline = _pipeline(session, repository_id, found.path)
+        pipelines = _pipelines(session, repository_id, found.path)
     except CiPipelineError as exc:
         return _report(found, "unknown", problem=str(exc))
-    if pipeline is None:
+    if not pipelines:
         try:
-            pipeline = _create_pipeline(session, repository_id, found.path)
+            pipelines = [_create_pipeline(session, repository_id, found.path)]
         except CiPipelineError as exc:
             return _report(
                 found,
@@ -549,12 +633,20 @@ def _ensured(found: RemotePipeline) -> GitCiPipeline:
                 f"made: {exc}",
             )
         created.append("pipeline")
-    unchecked = f"Pull requests into {branch} are not checked on {label}: the policy that runs"
     try:
-        policies = _policies(session, repository_id, branch, pipeline)
+        policies = _policies(session, repository_id, branch)
     except CiPipelineError as exc:
         return _report(found, "unknown", created=created, problem=str(exc))
-    if not policies:
+    in_the_way = _set_aside(pipelines, policies)
+    if in_the_way is not None:
+        part, reason = in_the_way
+        return _report(
+            found, "missing", missing=[part], created=created, problem=f"{unchecked} {reason}"
+        )
+    held = {policy.pipeline for policy in policies}
+    if not any(pipeline.id in held for pipeline in pipelines):
+        # No policy runs any of the file's pipelines: the first made that starts runs.
+        pipeline = next(pipeline for pipeline in pipelines if pipeline.runs)
         try:
             _create_policy(session, repository_id, branch, pipeline)
         except CiPipelineError as exc:
@@ -563,18 +655,10 @@ def _ensured(found: RemotePipeline) -> GitCiPipeline:
                 "missing",
                 missing=["policy"],
                 created=created,
-                problem=f"{unchecked} {pipeline.name} on them could not be made: {exc}",
+                problem=f"{unchecked} the policy that runs {pipeline.name} on them could "
+                f"not be made: {exc}",
             )
         created.append("policy")
-    elif not any(policies):
-        # A policy someone disabled is their decision: it is left as it is, and said.
-        return _report(
-            found,
-            "missing",
-            missing=["policy"],
-            created=created,
-            problem=f"{unchecked} {pipeline.name} on them is disabled.",
-        )
     return _report(found, "ready", created=created)
 
 

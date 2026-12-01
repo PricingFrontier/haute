@@ -7,7 +7,7 @@ repository. The Push that lands there now makes the two where they are absent an
 what it found, never altering one that is there and never failing the push.
 
 The remote is a local bare repository that reads as Azure Repos' ``acme/Pricing
-Models/motor``. ``az`` is stubbed at its subprocess boundary and Azure DevOps at the
+Models/motor``. ``az`` is stubbed where its process is run and Azure DevOps at the
 opener its requests go through, answering in the shapes the real service gave (captured
 30 November 2026); every other process runs.
 """
@@ -18,7 +18,9 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from email.message import Message
@@ -28,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import psutil
 import pytest
 
 from haute import _ci_pipeline, _git
@@ -52,7 +55,6 @@ _URL = "https://acme@dev.azure.com/acme/Pricing%20Models/_git/motor"
 _REPOSITORY_ID = "af92899a-31e9-475a-a518-ac30423379e2"
 _BUILD_POLICY = "0609b952-1397-4640-95ec-e00a01b2c241"
 _API = "/acme/Pricing%20Models/_apis/"
-_REAL_RUN = subprocess.run
 _REAL_WHICH = shutil.which
 
 _NO_EDIT_POLICIES = (
@@ -62,11 +64,11 @@ _NO_EDIT_POLICIES = (
 
 
 class _Az:
-    """``az`` as ``subprocess.run`` runs it: asked for a token, and every call.
+    """``az`` as the step runs it: asked for a token, and every call.
 
     Whether the working branch was on the remote is noted on each call, so a test can see
     what the remote held by then. *failure* is what a failing ``az`` writes, *raises* what
-    launching it raises, and *token* what it answers. Any other process runs for real.
+    running it raises, and *token* what it answers.
     """
 
     def __init__(
@@ -83,26 +85,31 @@ class _Az:
         self.calls: list[list[str]] = []
         self.published_before: list[bool] = []
 
-    def __call__(self, args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        if args[0] != _AZ:
-            return _REAL_RUN(args, **kwargs)
-        assert kwargs["timeout"] == AZ_TIMEOUT_SECONDS
-        assert kwargs["input"] == ""
-        assert kwargs["env"]["AZURE_CORE_ONLY_SHOW_ERRORS"] == "true"
-        self.calls.append(list(args[1:]))
+    def __call__(
+        self, cmd: list[str], *, cwd: Path, env: dict[str, str], timeout: float
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert cmd[0] == _AZ
+        assert cwd == self.project
+        assert timeout == AZ_TIMEOUT_SECONDS
+        assert env["AZURE_CORE_ONLY_SHOW_ERRORS"] == "true"
+        self.calls.append(list(cmd[1:]))
         self.published_before.append(_published(self.project))
         if self.raises is not None:
             raise self.raises
         if self.failure is not None:
-            return subprocess.CompletedProcess(args, 1, "", self.failure)
-        return subprocess.CompletedProcess(args, 0, f"{self.token}\n", "")
+            return subprocess.CompletedProcess(cmd, 1, b"", self.failure.encode())
+        return subprocess.CompletedProcess(cmd, 0, f"{self.token}\r\n".encode(), b"")
 
 
 class _Answer:
-    """One answer of Azure DevOps', as the opener hands it back."""
+    """One answer of Azure DevOps', as the opener hands it back: its body, and the token
+    that continues a listing cut short."""
 
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, more: str | None = None) -> None:
         self._body = body
+        self.headers = Message()
+        if more is not None:
+            self.headers["x-ms-continuationtoken"] = more
 
     def __enter__(self) -> _Answer:
         return self
@@ -120,9 +127,11 @@ class _AzureDevOps:
 
     *refuse* answers a ``"METHOD resource"`` with an HTTP status and Azure DevOps' message,
     with a page that is not JSON when the message is ``None``, or with the bytes given
-    for it; *answers* answers one
-    with that JSON instead of its own; *unreachable* fails every request before it is
-    answered; *raw* answers every request with those bytes.
+    for it; *answers* answers one with that JSON instead of its own; *unreachable* fails
+    every request before it is answered; *raw* answers every request with those bytes.
+    *page* cuts each listing into pages of that many, as Azure DevOps does a long one;
+    *refuse_page* refuses a listing's pages after its first, and *endless* names the same
+    next page for ever.
     """
 
     def __init__(
@@ -133,6 +142,9 @@ class _AzureDevOps:
         answers: dict[str, Any] | None = None,
         unreachable: bool = False,
         raw: bytes | None = None,
+        page: int | None = None,
+        refuse_page: str | None = None,
+        endless: str | None = None,
     ) -> None:
         self.pipelines = list(pipelines or [])
         self.policies = list(policies or [])
@@ -140,6 +152,9 @@ class _AzureDevOps:
         self.answers = answers or {}
         self.unreachable = unreachable
         self.raw = raw
+        self.page = page
+        self.refuse_page = refuse_page
+        self.endless = endless
         self.requests: list[str] = []
         self.posted: dict[str, Any] = {}
 
@@ -157,8 +172,11 @@ class _AzureDevOps:
         self.requests.append(asked)
         if self.unreachable:
             raise urllib.error.URLError("[Errno 11001] getaddrinfo failed")
-        if asked in self.refuse:
-            status, message = self.refuse[asked]
+        refused = self.refuse.get(asked)
+        if refused is None and asked == self.refuse_page and "continuationToken" in query:
+            refused = (500, "TF400898: An Internal Error Occurred.")
+        if refused is not None:
+            status, message = refused
             body = b"<html>Service unavailable</html>"
             if isinstance(message, bytes):
                 body = message
@@ -175,26 +193,30 @@ class _AzureDevOps:
             return _Answer(self.raw)
         if asked in self.answers:
             return _Answer(json.dumps(self.answers[asked]).encode())
+        if asked == "GET build/definitions":
+            return self._listing(asked, query, self.pipelines, _PIPELINES_ASKED)
+        if asked == "GET git/policy/configurations":
+            return self._listing(asked, query, self.policies, _POLICIES_ASKED)
         return _Answer(json.dumps(self._answer(asked, query, request.data)).encode())
+
+    def _listing(
+        self, asked: str, query: dict[str, str], entries: list[dict[str, Any]], expected: Any
+    ) -> _Answer:
+        """One page of *entries*, and where the listing goes on when it is cut short."""
+        token = query.pop("continuationToken", "0")
+        assert query == expected
+        if self.endless == asked:
+            return _Answer(json.dumps({"count": 0, "value": []}).encode(), more="again")
+        start = int(token)
+        size = len(entries) if self.page is None else self.page
+        shown = entries[start : start + size]
+        more = str(start + size) if start + size < len(entries) else None
+        return _Answer(json.dumps({"count": len(shown), "value": shown}).encode(), more=more)
 
     def _answer(self, asked: str, query: dict[str, str], data: bytes | None) -> Any:
         if asked == "GET git/repositories/motor":
             assert query == {}
             return {"id": _REPOSITORY_ID, "name": "motor", "defaultBranch": "refs/heads/main"}
-        if asked == "GET build/definitions":
-            assert query == {
-                "repositoryId": _REPOSITORY_ID,
-                "repositoryType": "TfsGit",
-                "includeAllProperties": "true",
-            }
-            return {"count": len(self.pipelines), "value": self.pipelines}
-        if asked == "GET git/policy/configurations":
-            assert query == {
-                "repositoryId": _REPOSITORY_ID,
-                "refName": "refs/heads/main",
-                "policyType": _BUILD_POLICY,
-            }
-            return {"count": len(self.policies), "value": self.policies}
         assert data is not None, asked
         body = json.loads(data)
         self.posted[asked] = body
@@ -212,21 +234,39 @@ class _AzureDevOps:
         return [asked for asked in self.requests if asked.startswith("POST")]
 
 
+_PIPELINES_ASKED = {
+    "repositoryId": _REPOSITORY_ID,
+    "repositoryType": "TfsGit",
+    "includeAllProperties": "true",
+}
+_POLICIES_ASKED = {
+    "repositoryId": _REPOSITORY_ID,
+    "refName": "refs/heads/main",
+    "policyType": _BUILD_POLICY,
+}
+
+
 def _pipeline(
-    pipeline_id: int, *, name: str = "motor", file: str = "azure-pipelines.yml"
+    pipeline_id: int,
+    *,
+    name: str = "motor",
+    file: str = "azure-pipelines.yml",
+    status: str = "enabled",
 ) -> dict[str, Any]:
     """A pipeline as ``build/definitions`` lists it with all its properties."""
     return {
         "id": pipeline_id,
         "name": name,
         "path": "\\",
-        "queueStatus": "enabled",
+        "queueStatus": status,
         "process": {"yamlFilename": file, "type": 2},
         "repository": {"id": _REPOSITORY_ID, "type": "TfsGit"},
     }
 
 
-def _policy(pipeline_id: int, *, enabled: bool = True, deleted: bool = False) -> dict[str, Any]:
+def _policy(
+    pipeline_id: int, *, enabled: bool = True, deleted: bool = False, by_hand: bool = False
+) -> dict[str, Any]:
     """A build validation as ``git/policy/configurations`` lists it."""
     return {
         "id": 1,
@@ -237,7 +277,7 @@ def _policy(pipeline_id: int, *, enabled: bool = True, deleted: bool = False) ->
         "settings": {
             "buildDefinitionId": pipeline_id,
             "displayName": "Validate",
-            "manualQueueOnly": False,
+            "manualQueueOnly": by_hand,
             "queueOnSourceUpdateOnly": False,
             "validDuration": 0.0,
             "scope": [
@@ -313,7 +353,7 @@ def _push(client: TestClient, az: _Az, devops: _AzureDevOps, *, installed: bool 
 
     with (
         patch("haute._ci_pipeline.shutil.which", side_effect=which),
-        patch("haute._ci_pipeline.subprocess.run", side_effect=az),
+        patch("haute._ci_pipeline.run_process_tree", side_effect=az),
         patch("haute._ci_pipeline.urllib.request.build_opener", side_effect=build_opener),
     ):
         return client.post("/api/git/push", json={"remote": "origin"})
@@ -499,7 +539,12 @@ def test_a_pipeline_and_a_policy_someone_made_are_left_as_they_are(
             classic,
             _pipeline(5, file="/azure-pipelines.yml"),
         ],
-        policies=[_policy(2), {**_policy(9), "settings": None}, _policy(5)],
+        policies=[
+            _policy(2),
+            {**_policy(9), "settings": None},
+            {**_policy(9), "settings": {"buildDefinitionId": "5"}},
+            _policy(5),
+        ],
     )
     before = json.dumps([devops.pipelines, devops.policies])
 
@@ -794,6 +839,17 @@ def test_a_redirect_is_answered_and_never_followed() -> None:
             },
             "Azure DevOps answered with something other than a pipeline.",
         ),
+        (
+            # A pipeline listed without the status that says whether it starts runs.
+            "GET build/definitions",
+            {
+                "count": 1,
+                "value": [
+                    {"id": 5, "name": "motor", "process": {"yamlFilename": "azure-pipelines.yml"}}
+                ],
+            },
+            "Azure DevOps answered with something other than a pipeline.",
+        ),
     ],
 )
 def test_pipelines_that_cannot_be_read_are_reported_and_nothing_is_made(
@@ -844,6 +900,231 @@ def test_policies_that_cannot_be_read_are_reported_with_the_pipeline_made(
         "problem": f"Azure DevOps answered HTTP 500: {refusal}",
     }
     assert devops.posts == ["POST pipelines"]
+
+
+# ---------------------------------------------------------------------------
+# What someone has set aside
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+def test_a_policy_queued_only_by_hand_is_left_so_and_said(
+    client: TestClient, project: Path
+) -> None:
+    devops = _AzureDevOps(pipelines=[_pipeline(5)], policies=[_policy(5, by_hand=True)])
+
+    res = _push(client, _Az(project), devops)
+
+    assert res.json()["ci_pipeline"] == {
+        "repository": _REPOSITORY,
+        "state": "missing",
+        "missing": ["policy"],
+        "created": [],
+        "problem": (
+            f"Pull requests into main are not checked on {_REPOSITORY}: the policy that runs "
+            "motor on them queues it only by hand."
+        ),
+    }
+    assert devops.posts == []
+    assert devops.policies == [_policy(5, by_hand=True)]
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+@pytest.mark.parametrize("status", ["disabled", "paused"])
+def test_a_pipeline_that_starts_no_run_is_left_so_and_given_no_policy(
+    client: TestClient, project: Path, status: str
+) -> None:
+    devops = _AzureDevOps(pipelines=[_pipeline(5, status=status)])
+
+    res = _push(client, _Az(project), devops)
+
+    assert res.json()["ci_pipeline"] == {
+        "repository": _REPOSITORY,
+        "state": "missing",
+        "missing": ["pipeline"],
+        "created": [],
+        "problem": (
+            f"Pull requests into main are not checked on {_REPOSITORY}: the pipeline motor "
+            f"is {status}."
+        ),
+    }
+    assert devops.posts == []
+    assert devops.policies == []
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+def test_an_enabled_policy_of_a_paused_pipeline_does_not_check_pull_requests(
+    client: TestClient, project: Path
+) -> None:
+    devops = _AzureDevOps(pipelines=[_pipeline(5, status="paused")], policies=[_policy(5)])
+
+    res = _push(client, _Az(project), devops)
+
+    report = res.json()["ci_pipeline"]
+    assert (report["state"], report["missing"]) == ("missing", ["pipeline"])
+    assert report["problem"] == (
+        f"Pull requests into main are not checked on {_REPOSITORY}: the pipeline motor is paused."
+    )
+    assert devops.posts == []
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+def test_the_policy_is_made_for_the_first_pipeline_that_starts_runs(
+    client: TestClient, project: Path
+) -> None:
+    devops = _AzureDevOps(pipelines=[_pipeline(8, name="motor-2"), _pipeline(5, status="disabled")])
+
+    res = _push(client, _Az(project), devops)
+
+    assert res.json()["ci_pipeline"]["state"] == "ready"
+    assert res.json()["ci_pipeline"]["created"] == ["policy"]
+    assert devops.posted["POST policy/configurations"]["settings"]["buildDefinitionId"] == 8
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+def test_a_working_policy_of_any_of_the_files_pipelines_checks_pull_requests(
+    client: TestClient, project: Path
+) -> None:
+    # Two pipelines run the file; the policy someone made runs the second.
+    devops = _AzureDevOps(
+        pipelines=[_pipeline(5), _pipeline(8, name="motor-2")], policies=[_policy(8)]
+    )
+
+    res = _push(client, _Az(project), devops)
+
+    assert res.json()["ci_pipeline"]["state"] == "ready"
+    assert res.json()["ci_pipeline"]["created"] == []
+    assert devops.posts == []
+
+
+# ---------------------------------------------------------------------------
+# A listing Azure DevOps cuts short
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+def test_a_pipeline_and_a_policy_past_the_first_page_are_found_and_nothing_is_made(
+    client: TestClient, project: Path
+) -> None:
+    devops = _AzureDevOps(
+        pipelines=[_pipeline(2, name="nightly", file="ci/nightly.yml"), _pipeline(5)],
+        policies=[_policy(2), _policy(5, enabled=False)],
+        page=1,
+    )
+
+    res = _push(client, _Az(project), devops)
+
+    # The disabled policy on the second page is someone's decision, and is kept.
+    report = res.json()["ci_pipeline"]
+    assert (report["state"], report["missing"], report["created"]) == ("missing", ["policy"], [])
+    assert report["problem"].endswith("the policy that runs motor on them is disabled.")
+    assert devops.requests == [
+        "GET git/repositories/motor",
+        "GET build/definitions",
+        "GET build/definitions",
+        "GET git/policy/configurations",
+        "GET git/policy/configurations",
+    ]
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+@pytest.mark.parametrize(
+    ("listing", "created"),
+    [("GET build/definitions", []), ("GET git/policy/configurations", ["pipeline"])],
+)
+def test_a_later_page_that_cannot_be_read_is_no_absence(
+    client: TestClient, project: Path, listing: str, created: list[str]
+) -> None:
+    devops = _AzureDevOps(
+        pipelines=[_pipeline(2, name="nightly", file="ci/nightly.yml")] * 2,
+        policies=[_policy(2)] * 2,
+        page=1,
+        refuse_page=listing,
+    )
+
+    res = _push(client, _Az(project), devops)
+
+    assert res.status_code == 200, res.text
+    report = res.json()["ci_pipeline"]
+    assert (report["state"], report["created"]) == ("unknown", created)
+    assert report["problem"] == (
+        "Azure DevOps answered HTTP 500: TF400898: An Internal Error Occurred."
+    )
+    # Nothing is made on the strength of the pages that were read.
+    assert [asked for asked in devops.posts if asked != "POST pipelines"] == []
+    assert ("POST pipelines" in devops.posts) is bool(created)
+
+
+@pytest.mark.usefixtures("on_azure_repos")
+def test_a_listing_that_never_ends_is_reported(client: TestClient, project: Path) -> None:
+    devops = _AzureDevOps(endless="GET build/definitions")
+
+    res = _push(client, _Az(project), devops)
+
+    report = res.json()["ci_pipeline"]
+    assert (report["state"], report["problem"]) == (
+        "unknown",
+        "Azure DevOps' listing of the repository's pipelines did not end.",
+    )
+    assert devops.requests.count("GET build/definitions") == 2
+    assert devops.posts == []
+
+
+# ---------------------------------------------------------------------------
+# az's own processes
+# ---------------------------------------------------------------------------
+
+
+def _alive(pid: int) -> bool:
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def test_an_az_that_hangs_is_ended_with_the_process_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``az`` is a batch file that starts Python, on Windows: ending the batch file alone
+    leaves its child holding the output pipes, and the wait for them has no deadline. A
+    real ``az`` that starts a child which never answers is ended, child and all, within
+    the timeout and the time its pipes are drained for."""
+    pid_file = tmp_path / "child.pid"
+    child = tmp_path / "child.py"
+    child.write_text(
+        "import os, sys, time\n"
+        "with open(sys.argv[1], 'w', encoding='utf-8') as out:\n"
+        "    out.write(str(os.getpid()))\n"
+        "time.sleep(120)\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    if sys.platform == "win32":
+        az = tmp_path / "az.cmd"
+        az.write_text(f'@"{sys.executable}" "{child}" "{pid_file}"\r\n', encoding="utf-8")
+    else:
+        az = tmp_path / "az"
+        az.write_text(
+            f'#!/bin/sh\n"{sys.executable}" "{child}" "{pid_file}"\n',
+            encoding="utf-8",
+            newline="\n",
+        )
+        az.chmod(0o755)
+    monkeypatch.setattr(_ci_pipeline, "AZ_TIMEOUT_SECONDS", 3)
+
+    started = time.monotonic()
+    with pytest.raises(_ci_pipeline.CiPipelineError) as stopped:
+        _ci_pipeline.access_token(str(az), tmp_path)
+    elapsed = time.monotonic() - started
+
+    assert str(stopped.value) == "`az account get-access-token` did not finish within 3 seconds."
+    # The timeout, then at most the drain of pipes nothing holds any more.
+    assert elapsed < 3 + 5 + 2
+    started_child = int(pid_file.read_text(encoding="utf-8"))
+    gone_by = time.monotonic() + 5
+    while _alive(started_child) and time.monotonic() < gone_by:
+        time.sleep(0.05)
+    assert not _alive(started_child), "az's child outlived its deadline"
 
 
 # ---------------------------------------------------------------------------

@@ -1320,7 +1320,9 @@ def test_every_git_process_the_core_starts_is_built_by_the_classifying_builder()
                 isinstance(callee, ast.Attribute)
                 and getattr(callee.value, "id", "") == "subprocess"
                 and callee.attr in ("run", "Popen")
-            ) or getattr(callee, "id", "") == "_run_process_group"
+                # The shared deadline (haute._process_tree) starts a process too: in the
+                # core only _run_process_group may hand it one.
+            ) or getattr(callee, "id", "") in ("_run_process_group", "run_process_tree")
             if not spawns or function.name == "_run_process_group":
                 continue
             argv = call.args[0]
