@@ -5838,6 +5838,7 @@ export interface WorkbenchTable {
   name: string;
   null_key: string | number | null;
   port: string;
+  reference: string | null;
   rows: 'one' | 'many';
   side: 'input' | 'output';
 }
@@ -6551,6 +6552,9 @@ export interface WorkbenchStoreCompareResponse {
   extras: WorkbenchStoreExtra[];
   manual: string[];
   matches: boolean;
+  references: {
+    [k: string]: string;
+  };
   renames: WorkbenchStoreRename[];
   sql: string;
 }
@@ -6562,7 +6566,7 @@ export interface WorkbenchStoreChange {
   column: string | null;
   description: string;
   disposition: 'sql' | 'manual';
-  kind: 'create table' | 'add column' | 'retype column' | 'rename key' | 'rekey table';
+  kind: 'create table' | 'add column' | 'retype column' | 'rename key' | 'rekey table' | 'rename reference';
   table: string;
 }
 /**

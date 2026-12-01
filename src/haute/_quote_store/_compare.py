@@ -28,7 +28,6 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
 from haute._quote_store._catalogue import (
-    IDENTITY,
     Catalogue,
     CatalogueColumn,
     CatalogueTable,
@@ -55,7 +54,7 @@ from haute._quote_store._store import (
     reaching,
     read_store,
 )
-from haute._workbench_form import FormSpec
+from haute._workbench_form import QUOTE_OPTION, FormSpec
 
 #: Each catalogue kind a form's column type is held as.
 _FORM_TYPES: Mapping[str, str] = {
@@ -372,6 +371,14 @@ def answered_by(comparison: Comparison, additions: Plan) -> frozenset[str]:
     )
 
 
+def _identity(table: Mapping[str, Any]) -> set[str]:
+    """The identity's names in *table*, of a form's structure: its reference's and the
+    option's."""
+    return {column["name"] for column in table["columns"] if column.get("reference")} | {
+        QUOTE_OPTION
+    }
+
+
 def _key_step(
     table: dict[str, Any], found: CatalogueTable, comparison: Comparison, *, numbered: bool
 ) -> Step | None:
@@ -387,7 +394,7 @@ def _key_step(
     column is empty, and values held there, a swap of two columns' names, would be taken
     for the rows' numbers."""
     index = next((column for column in table["columns"] if column["index"]), None)
-    keyed = [name for name in found.primary_key if name not in IDENTITY]
+    keyed = [name for name in found.primary_key if name not in _identity(table)]
     if index is None or len(keyed) != 1 or keyed[0] == index["name"]:
         return None
     name, key = index["name"], keyed[0]
@@ -442,7 +449,7 @@ def compare(
         if (
             found.name in claimed
             or found.name == ACTIVITY_TABLE
-            or not set(IDENTITY) <= {column.name for column in found.columns}
+            or not set(schema.identity) <= {column.name for column in found.columns}
         ):
             continue
         key = f"{_THE_DATABASE_S}{found.name}"
@@ -499,8 +506,9 @@ def _match_table(
     # A many-row table's index is the database's key column after the identity, whatever
     # either is named: paired first, without the analyst, so renaming the index renames that
     # column and never adds one beside it, and no other column of either takes it by name.
+    identity = matcher.schema.identity
     index = next((column for column in table["columns"] if column["index"]), None)
-    keyed = [name for name in found.primary_key if name not in IDENTITY]
+    keyed = [name for name in found.primary_key if name not in identity]
     key_column = found.column(keyed[0]) if index is not None and len(keyed) == 1 else None
     if index is not None and key_column is not None:
         renamed_from = None if key_column.name == index["name"] else key_column.name
@@ -527,7 +535,7 @@ def _match_table(
             found_column is None
             or held_as in form_columns
             or held_as in claimed
-            or held_as in IDENTITY
+            or held_as in identity
         ):
             continue
         matched[column["key"]] = (found_column, held_as)
@@ -535,7 +543,7 @@ def _match_table(
         taken.append(pairing)
     # The store's own columns are no extras.
     own = {column.name for column in expected.columns} - form_columns
-    uncounted = not set(IDENTITY) <= {column.name for column in found.columns}
+    uncounted = not set(identity) <= {column.name for column in found.columns}
     live: list[dict[str, Any]] = []
     for column in table["columns"]:
         if column["key"] not in matched:

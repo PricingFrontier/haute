@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
@@ -1057,6 +1058,16 @@ class FormSchema(_Strict):
 
     tables: list[SchemaTable] = Field(default_factory=list)
 
+    @property
+    def reference(self) -> str:
+        """The name the form gives the quote's reference: ``quote_details``' first column's,
+        whatever it is, and ``quote_reference`` while the schema holds no ``quote_details``.
+        Every other table leads with a column of this name."""
+        for table in self.tables:
+            if table.name == QUOTE_DETAILS_NAME and table.inputs:
+                return table.inputs[0].name
+        return DEFAULT_REFERENCE
+
 
 class Theme(_Strict):
     """The sheets' colours, wherever they show, each the editor's own while None."""
@@ -1127,16 +1138,17 @@ class FormSpec(_Strict):
     @classmethod
     def _brings_quote_details_up_to_date(cls, data: Any) -> Any:
         """A form saved by an earlier Haute holds ``quote_details`` with the columns it had
-        then, which are brought to today's: a column under the name it had then
-        (``QUOTE_DETAILS_NAMED_BEFORE``) takes today's, one Haute makes no more
+        then, which are brought to today's: one Haute makes no more
         (``QUOTE_DETAILS_RETIRED``) is dropped, those it holds keep what the project gave
-        them, the missing ones are added, and all of them take today's order. A column of
+        them, the missing ones are added, the quote's reference under the name the form
+        gives it (:func:`raw_reference`), and all of them take today's order. A column of
         another name, or one retyped, stays for the form's check to refuse. The caller's
         data is left as it was."""
         schema = data.get("schema") if isinstance(data, dict) else None
         if not isinstance(schema, dict) or not isinstance(schema.get("tables"), list):
             return data
         tables = schema["tables"]
+        today = details_columns(raw_reference(tables))
         for index, table in enumerate(tables):
             if not isinstance(table, dict) or table.get("name") != QUOTE_DETAILS_NAME:
                 continue
@@ -1145,21 +1157,17 @@ class FormSpec(_Strict):
                 isinstance(column, dict) for column in columns
             ):
                 return data
-            renamed = [
-                _named_today(column)
-                for column in columns
-                if column.get("name") not in QUOTE_DETAILS_RETIRED
-            ]
-            names = [column.get("name") for column in renamed]
+            kept = [column for column in columns if column.get("name") not in QUOTE_DETAILS_RETIRED]
+            names = [column.get("name") for column in kept]
             if len(set(names)) != len(names):
                 # Two columns under one name are the form's check to refuse.
                 return data
-            held = {column.get("name"): column for column in renamed}
+            held = {column.get("name"): column for column in kept}
             known = [
-                held.get(name, {"name": name, "type": column_type})
-                for name, column_type in QUOTE_DETAILS_COLUMNS
+                held.get(name, {"name": name, "type": column_type}) for name, column_type in today
             ]
-            others = [column for column in renamed if column.get("name") not in QUOTE_DETAILS_NAMES]
+            named = {name for name, _ in today}
+            others = [column for column in kept if column.get("name") not in named]
             upgraded = {**table, "inputs": [*known, *others]}
             return {
                 **data,
@@ -1171,15 +1179,19 @@ class FormSpec(_Strict):
     @classmethod
     def _gives_every_table_the_quote_identity(cls, data: Any) -> Any:
         """Every table but ``quote_details`` leads its first block with the quote's identity
-        (``IDENTITY_COLUMNS``): its inputs, or its outputs while its inputs hold none of its
-        own. The identity as Haute makes it at the head of either block is taken from there
-        and given at that head, so an edit that gave a table its first input or took its last
-        moves it. A table with a column of its own under either name is left without it: the
-        clash is the project's to resolve (:func:`identity_clashes`). The caller's data is
-        left as it was."""
+        (:func:`identity_columns`), the reference under the name the form gives it
+        (:func:`raw_reference`): its inputs, or its outputs while its inputs hold none of
+        its own. The identity as Haute makes it at the head of either block is taken from
+        there and given at that head, so an edit that gave a table its first input or took
+        its last moves it. A table with a column of its own under either name is left
+        without it: the clash is the project's to resolve (:func:`identity_clashes`). The
+        caller's data is left as it was."""
         schema = data.get("schema") if isinstance(data, dict) else None
         if not isinstance(schema, dict) or not isinstance(schema.get("tables"), list):
             return data
+        shape = identity_columns(raw_reference(schema["tables"]))
+        made = tuple(SchemaColumn(name=name, type=kind) for name, kind in shape)
+        names = {name for name, _ in shape}
         held: list[Any] = []
         for table in schema["tables"]:
             blocks = (
@@ -1194,14 +1206,14 @@ class FormSpec(_Strict):
             ):
                 held.append(table)
                 continue
-            inputs, outputs = (_without_raw_identity(block) for block in blocks)
+            inputs, outputs = (_without_raw_identity(block, made) for block in blocks)
             if any(
-                isinstance(column, dict) and column.get("name") in IDENTITY_NAMES
+                isinstance(column, dict) and column.get("name") in names
                 for column in [*inputs, *outputs]
             ):
                 held.append({**table, "inputs": inputs, "outputs": outputs})
                 continue
-            identity = [{"name": name, "type": kind} for name, kind in IDENTITY_COLUMNS]
+            identity = [{"name": name, "type": kind} for name, kind in shape]
             if inputs or not outputs:
                 held.append({**table, "inputs": [*identity, *inputs], "outputs": outputs})
             else:
@@ -1214,6 +1226,34 @@ class FormSpec(_Strict):
             if table.name == QUOTE_DETAILS_NAME:
                 _check_quote_details(table)
         return self
+
+    @model_validator(mode="after")
+    def _names_the_reference_once(self) -> FormSpec:
+        """A table read alone is led by the quote's identity when its block starts with a
+        bare Text column and ``quote_option`` (:func:`led_by`), whatever the first is named;
+        the form names the reference once, in ``quote_details``. Refuse a table that reads
+        so under another name, as a rename carried to some tables and not others leaves one,
+        or a column of a table's own named ``quote_option`` straight after a bare Text one:
+        read alone and read with the form, every table then leads with the same column."""
+        reference = self.data_schema.reference
+        for table in self.data_schema.tables:
+            if table.name == QUOTE_DETAILS_NAME:
+                continue
+            for block in (table.inputs, table.outputs):
+                led = led_by(block)
+                if led is not None and led != reference:
+                    raise ValueError(
+                        f"{table.name} leads with {led} and {QUOTE_OPTION}, the quote's "
+                        f"identity under another name: {QUOTE_DETAILS_NAME} names the quote's "
+                        f"reference {reference}. Name it {reference} there too, or rename "
+                        f"{table.name}.{QUOTE_OPTION} if that column is the table's own"
+                    )
+        return self
+
+    @property
+    def reference(self) -> str:
+        """The name the form gives the quote's reference (:attr:`FormSchema.reference`)."""
+        return self.data_schema.reference
 
     @model_validator(mode="after")
     def _gives_each_its_own_id(self) -> FormSpec:
@@ -1243,11 +1283,17 @@ QUOTE_DETAILS_NAME = "quote_details"
 QUOTE_DETAILS_REFUSAL = (
     f"{QUOTE_DETAILS_NAME} is Haute's own table of a quote's details: name yours otherwise"
 )
-#: Its columns, in order: each one's name and type. They are a quote's administration,
-#: whatever the company or line of business.
-QUOTE_DETAILS_COLUMNS: tuple[tuple[str, ColumnType], ...] = (
-    ("quote_reference", "str"),
-    ("quote_option", "int"),
+#: The quote's option, the second column of its identity: its name in every form.
+QUOTE_OPTION = "quote_option"
+#: The quote's reference's name until the project gives it its own, as one whose quotes are
+#: already known by another key does (``policy_number``).
+DEFAULT_REFERENCE = "quote_reference"
+#: Its columns after the quote's reference, in order: each one's name and type. They are a
+#: quote's administration, whatever the company or line of business, and their names are
+#: Haute's. The reference, a Text, is the column before them, under the form's name for it
+#: (:func:`details_columns`).
+QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
+    (QUOTE_OPTION, "int"),
     ("quote_name", "str"),
     ("insured", "str"),
     ("broker", "str"),
@@ -1264,17 +1310,42 @@ QUOTE_DETAILS_COLUMNS: tuple[tuple[str, ColumnType], ...] = (
     ("haute_version", "str"),
     ("validation_passed", "bool"),
 )
-QUOTE_DETAILS_NAMES: frozenset[str] = frozenset(name for name, _ in QUOTE_DETAILS_COLUMNS)
-#: The names an earlier Haute gave its columns, by today's: a form holding one takes today's.
-QUOTE_DETAILS_NAMED_BEFORE: dict[str, str] = {"quote_reference": "reference"}
+#: Their names, which the reference takes none of.
+QUOTE_DETAILS_FIXED_NAMES: frozenset[str] = frozenset(
+    name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE
+)
 #: The columns an earlier Haute made that it makes no more: a form holding one drops it.
 QUOTE_DETAILS_RETIRED: frozenset[str] = frozenset({"valid_until", "currency"})
-#: The columns the underwriter app sets itself, whatever a page sends: read only on its
-#: sheets, taking no rules, and in every request whatever the sheets hide.
-QUOTE_DETAILS_MANAGED: frozenset[str] = frozenset(
+#: The quote store's own columns in the two tables that hold the reference beside columns
+#: of Haute's naming: ``quote_details``' (``haute._quote_store._schema.STORE_COLUMNS``) and
+#: ``haute_activity``'s. The reference takes none of their names, whatever its case; a test
+#: holds this to the store's tables.
+STORE_OWN_NAMES: frozenset[str] = frozenset(
     {
-        "quote_reference",
-        "quote_option",
+        "quote_version",
+        "saved_at",
+        "saved_by",
+        "priced_release",
+        "source_reference",
+        "source_option",
+        "source_relation",
+        "handover_note",
+        "note_by",
+        "note_at",
+        "activity_id",
+        "operation_key",
+        "occurred_at",
+        "actor",
+        "action",
+        "note",
+        "reason",
+    }
+)
+#: The columns after the reference that the underwriter app sets itself
+#: (:func:`managed_details`).
+_MANAGED_AFTER_REFERENCE: frozenset[str] = frozenset(
+    {
+        QUOTE_OPTION,
         "stage",
         "assignee",
         "archived",
@@ -1305,55 +1376,112 @@ QUOTE_DETAILS_STORE_ONLY: frozenset[str] = frozenset(
 #: decides which rules are checked, so it never decides what shows: a condition on it does
 #: not fit (``haute._workbench_visibility.condition_fits``).
 QUOTE_DETAILS_CHECKED = "validation_passed"
-#: The quote's identity at the head of every other table, each one's name and type, as
-#: ``quote_details`` names them.
-IDENTITY_COLUMNS: tuple[tuple[str, ColumnType], ...] = (
-    ("quote_reference", "str"),
-    ("quote_option", "int"),
-)
-IDENTITY_NAMES: frozenset[str] = frozenset(name for name, _ in IDENTITY_COLUMNS)
 
 
-def _named_today(column: Any) -> Any:
-    """*column* of ``quote_details`` under today's name, when it holds the one an earlier Haute
-    gave it."""
-    if not isinstance(column, dict):
-        return column
-    for today, before in QUOTE_DETAILS_NAMED_BEFORE.items():
-        if column.get("name") == before:
-            return {**column, "name": today}
-    return column
+def details_columns(reference: str = DEFAULT_REFERENCE) -> tuple[tuple[str, ColumnType], ...]:
+    """``quote_details``' columns, in order, each one's name and type: the quote's reference,
+    a Text under *reference*, the name the form gives it, then Haute's own."""
+    return ((reference, "str"), *QUOTE_DETAILS_AFTER_REFERENCE)
 
 
-def quote_details_table() -> SchemaTable:
-    """Haute's table of a quote's details, as a form holds it when nothing of it is set."""
+def managed_details(reference: str) -> frozenset[str]:
+    """The columns of ``quote_details`` the underwriter app sets itself, whatever a page
+    sends: read only on its sheets, taking no rules, and in every request whatever the
+    sheets hide. The quote's reference, under *reference*, is one of them."""
+    return _MANAGED_AFTER_REFERENCE | {reference}
+
+
+def identity_columns(reference: str) -> tuple[tuple[str, ColumnType], ...]:
+    """The quote's identity at the head of every table but ``quote_details``, each column's
+    name and type: the reference under *reference*, as ``quote_details`` names it, and the
+    option."""
+    return ((reference, "str"), (QUOTE_OPTION, "int"))
+
+
+def identity_names(reference: str) -> frozenset[str]:
+    """The identity's two names in a form whose reference is *reference*: what a column of
+    a table's own cannot be named."""
+    return frozenset({reference, QUOTE_OPTION})
+
+
+def reference_problem(name: str) -> str | None:
+    """Why the quote's reference cannot be named *name*, None when it can: it shares
+    ``quote_details`` with Haute's own columns and the store's, and ``haute_activity`` with
+    the store's, so it takes none of their names, whatever its case. What every column's
+    name is held to (an identifier, a length a database keeps) is held of it as of any."""
+    folded = name.casefold()
+    if folded in {held.casefold() for held in QUOTE_DETAILS_FIXED_NAMES}:
+        return (
+            f"The quote's reference cannot be named {name}: {QUOTE_DETAILS_NAME} holds a "
+            "column of that name"
+        )
+    if folded in {held.casefold() for held in STORE_OWN_NAMES}:
+        return (
+            f"The quote's reference cannot be named {name}: the quote store keeps a column "
+            "of that name beside it"
+        )
+    return None
+
+
+def raw_reference(tables: list[Any]) -> str:
+    """The name a form's *tables*, as data, give the quote's reference: ``quote_details``'
+    first column's when it is none of Haute's own, and ``quote_reference`` for a form that
+    holds no ``quote_details`` or one that starts with a column of Haute's, which holds no
+    reference yet and is given it under that name."""
+    for table in tables:
+        if not isinstance(table, dict) or table.get("name") != QUOTE_DETAILS_NAME:
+            continue
+        columns = table.get("inputs")
+        first = columns[0] if isinstance(columns, list) and columns else None
+        name = first.get("name") if isinstance(first, dict) else None
+        if (
+            isinstance(name, str)
+            and name not in QUOTE_DETAILS_FIXED_NAMES
+            and name not in QUOTE_DETAILS_RETIRED
+        ):
+            return name
+        return DEFAULT_REFERENCE
+    return DEFAULT_REFERENCE
+
+
+def quote_details_table(reference: str = DEFAULT_REFERENCE) -> SchemaTable:
+    """Haute's table of a quote's details, as a form holds it when nothing of it is set,
+    its reference under *reference*."""
     return SchemaTable(
         name=QUOTE_DETAILS_NAME,
         rows="one",
         inputs=[
-            SchemaColumn(name=name, type=column_type) for name, column_type in QUOTE_DETAILS_COLUMNS
+            SchemaColumn(name=name, type=column_type)
+            for name, column_type in details_columns(reference)
         ],
     )
 
 
 def _check_quote_details(table: SchemaTable) -> None:
-    """Refuse a ``quote_details`` table that is not Haute's: its structure changed. Its
-    columns' labels, groups, help and placeholders are the project's, as are the rules and
-    defaults of the columns the app does not set."""
+    """Refuse a ``quote_details`` table that is not Haute's: its structure changed, or its
+    reference under a name it cannot take. The reference's name is the project's, as are
+    the columns' labels, groups, help and placeholders, and the rules and defaults of the
+    columns the app does not set."""
     shape = [(column.name, column.type) for column in table.columns]
+    reference = shape[0][0] if shape else DEFAULT_REFERENCE
     if (
         table.outputs
         or table.rows != "one"
-        or shape != list(QUOTE_DETAILS_COLUMNS)
+        or shape != list(details_columns(reference))
         or any(column.index for column in table.columns)
     ):
         raise ValueError(
-            f"{QUOTE_DETAILS_NAME} is Haute's: a one-row input table of the columns "
-            f"{', '.join(name for name, _ in QUOTE_DETAILS_COLUMNS)}, in that order, whose "
-            "structure is not changed"
+            f"{QUOTE_DETAILS_NAME} is Haute's: a one-row input table of the quote's "
+            "reference, a Text, then the columns "
+            f"{', '.join(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)}, in that order, "
+            "whose structure is not changed"
         )
+    problem = reference_problem(reference)
+    if problem is not None:
+        raise ValueError(problem)
+    managed = managed_details(reference)
     for column in table.columns:
-        if column.name in QUOTE_DETAILS_MANAGED and (
+        if column.name in managed and (
             column.required
             or column.options
             or column.options_source is not None
@@ -1367,42 +1495,56 @@ def _check_quote_details(table: SchemaTable) -> None:
             )
 
 
-#: The quote's identity columns as Haute makes them, at the head of every other table.
-IDENTITY_SCHEMA_COLUMNS: tuple[SchemaColumn, ...] = tuple(
-    SchemaColumn(name=name, type=column_type) for name, column_type in IDENTITY_COLUMNS
-)
+def led_by(block: Sequence[SchemaColumn]) -> str | None:
+    """The quote's reference's name when *block* leads with the quote's identity as Haute
+    makes it: a Text column and ``quote_option``, an Integer, neither holding anything
+    else. None otherwise: a head column given a label or a rule is the table's own. The
+    form holds every table read so to the name ``quote_details`` gives the reference
+    (``FormSpec._names_the_reference_once``)."""
+    if len(block) < 2:
+        return None
+    reference, option = block[0], block[1]
+    bare = SchemaColumn(name=reference.name, type="str")
+    if reference == bare and option == SchemaColumn(name=QUOTE_OPTION, type="int"):
+        return reference.name
+    return None
 
 
 def holds_identity(table: SchemaTable) -> bool:
     """Whether *table*'s first block leads with the quote's identity as Haute makes it
-    (READ-23): a column of either name anywhere else, or changed, is the project's own, a
-    clash (:func:`identity_clashes`)."""
+    (READ-23, :func:`led_by`): a column of either name anywhere else, or changed, is the
+    project's own, a clash (:func:`identity_clashes`)."""
     if table.name == QUOTE_DETAILS_NAME:
         return False
-    return any(
-        tuple(block[: len(IDENTITY_SCHEMA_COLUMNS)]) == IDENTITY_SCHEMA_COLUMNS
-        for block in (table.inputs, table.outputs)
+    return any(led_by(block) is not None for block in (table.inputs, table.outputs))
+
+
+def table_reference(table: SchemaTable) -> str | None:
+    """The name *table* holds the quote's reference under: ``quote_details``' first
+    column's; the head of another table's first block when it leads with the quote's
+    identity; None for a table that leads with none."""
+    if table.name == QUOTE_DETAILS_NAME:
+        return table.inputs[0].name if table.inputs else None
+    return next(
+        (led for block in (table.inputs, table.outputs) if (led := led_by(block)) is not None),
+        None,
     )
 
 
 def _without_identity(table: str, block: list[SchemaColumn]) -> list[SchemaColumn]:
     """*block* of the table named *table* without the quote's identity Haute leads it with."""
-    if (
-        table != QUOTE_DETAILS_NAME
-        and tuple(block[: len(IDENTITY_SCHEMA_COLUMNS)]) == IDENTITY_SCHEMA_COLUMNS
-    ):
-        return block[len(IDENTITY_SCHEMA_COLUMNS) :]
+    if table != QUOTE_DETAILS_NAME and led_by(block) is not None:
+        return block[2:]
     return block
 
 
-def _without_raw_identity(block: list[Any]) -> list[Any]:
-    """*block*, a table's columns as data, without the quote's identity as Haute makes it at
-    its head."""
-    count = len(IDENTITY_SCHEMA_COLUMNS)
+def _without_raw_identity(block: list[Any], made: tuple[SchemaColumn, ...]) -> list[Any]:
+    """*block*, a table's columns as data, without the quote's identity as Haute makes it,
+    *made*, at its head."""
+    count = len(made)
     head = block[:count]
     if len(head) == count and all(
-        _is_identity_column(column, made)
-        for column, made in zip(head, IDENTITY_SCHEMA_COLUMNS, strict=True)
+        _is_identity_column(column, each) for column, each in zip(head, made, strict=True)
     ):
         return block[count:]
     return block
@@ -1421,14 +1563,16 @@ def identity_clashes(spec: FormSpec) -> list[str]:
     """The tables a column of the project's own keeps from the quote's identity: each such
     column, said with what resolves it. Building the app and deploying refuse while any
     stands; the editor names them among the schema's problems."""
+    reference = spec.reference
+    names = identity_names(reference)
     return [
         f"{table.name}.{column.name} has a name Haute keeps for the quote's identity in every "
-        "table: rename it, and the table takes quote_reference and quote_option at the next "
+        f"table: rename it, and the table takes {reference} and {QUOTE_OPTION} at the next "
         "save"
         for table in spec.data_schema.tables
         if table.name != QUOTE_DETAILS_NAME and not holds_identity(table)
         for column in table.columns
-        if column.name in IDENTITY_NAMES
+        if column.name in names
     ]
 
 

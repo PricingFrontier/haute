@@ -6,7 +6,7 @@ answering 503 with the refusal while the quotes are closed.
 A quote is named by its reference and option, ``/api/app/quotes/{reference}/{option}``, the
 reference URL-encoded. Its details are the row of the sheets' ``quote_details`` table: the
 app sets the reference, the stage, who the quote is with and the rest of
-``QUOTE_DETAILS_MANAGED`` over whatever a page sends, before the quote is priced. A creation
+``managed_details`` over whatever a page sends, before the quote is priced. A creation
 and a save are first looked up by their operation key, so one repeated after its answer was
 lost is answered with what it wrote; then they name the sheets' revision and the release the
 page was drawn for. A creation makes the quote unpriced; a save either saves it unpriced or
@@ -70,9 +70,13 @@ from haute._workbench_export import (
     attachment,
     quote_export,
 )
-from haute._workbench_form import QUOTE_DETAILS_MANAGED, QUOTE_DETAILS_NAME, FormSpec
+from haute._workbench_form import (
+    QUOTE_DETAILS_NAME,
+    FormSpec,
+    identity_names,
+    managed_details,
+)
 from haute._workbench_tables import (
-    IDENTITY_SHAPE,
     carries_identity,
     output_tables,
     quote_request,
@@ -125,11 +129,15 @@ PRICE_TOLERANCE = 1e-9
 #: why not.
 Pricer = Callable[[WorkbenchValues], Awaitable[Pricing]]
 
-#: The quote_details cells the app sets, by table and column name, and the quote's name, which
-#: a save keeps as the quote was made (:meth:`QuoteBook.managed`): no typing.
-_APP_SET_CELLS = frozenset(
-    (QUOTE_DETAILS_NAME, column_name) for column_name in (*QUOTE_DETAILS_MANAGED, "quote_name")
-)
+
+def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
+    """The quote_details cells the app sets in *form*, by table and column name, and the
+    quote's name, which a save keeps as the quote was made (:meth:`QuoteBook.managed`):
+    no typing."""
+    return frozenset(
+        (QUOTE_DETAILS_NAME, column_name)
+        for column_name in (*managed_details(form.reference), "quote_name")
+    )
 
 
 @dataclass(frozen=True)
@@ -368,18 +376,21 @@ def _moved(
     if shown is None or kept is None:
         return False
     carrying = {table.name for table in output_tables(form) if carries_identity(table)}
+    names = identity_names(form.reference)
     return bool(
         response_changes(
-            _without_identity(kept, carrying), _without_identity(shown, carrying), PRICE_TOLERANCE
+            _without_identity(kept, carrying, names),
+            _without_identity(shown, carrying, names),
+            PRICE_TOLERANCE,
         )
     )
 
 
-def _without_identity(tables: Any, carrying: set[str]) -> Any:
-    """*tables* by name, the rows of those in *carrying* without the quote's identity."""
+def _without_identity(tables: Any, carrying: set[str], names: frozenset[str]) -> Any:
+    """*tables* by name, the rows of those in *carrying* without the quote's identity,
+    the columns *names*."""
     if not isinstance(tables, dict):
         return tables
-    names = {name for name, _ in IDENTITY_SHAPE}
 
     def bare(row: Any) -> Any:
         if not isinstance(row, dict):
@@ -503,9 +514,11 @@ def quote_router(app: QuoteApp) -> APIRouter:
             current = await _call(app, lambda book: book.get(reference, option))
             # One instant stamps the save: the request priced and the rows written.
             at = book.now()
-            values = as_written(body.values, book.managed(current, at=at, actor=actor))
+            values = as_written(
+                body.values, book.managed(current, at=at, actor=actor), app.form.reference
+            )
             # The details the app sets show on the sheets as any value does, but are no typing.
-            if not quote_request(app.form, values, untyped=_APP_SET_CELLS):
+            if not quote_request(app.form, values, untyped=_app_set_cells(app.form)):
                 raise UnprocessableError("Type the quote first")
             priced = None
             if body.shown is not None:

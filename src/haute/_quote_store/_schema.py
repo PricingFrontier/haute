@@ -3,7 +3,8 @@
 Each table of the form's schema is a SQL table of the same name: ``quote_details``, every
 input table and every output table, its columns the schema's under their names and in their
 types. Every column of the project's own is nullable, so a draft saves with any of them
-empty. Each row holds the quote's identity, ``quote_reference`` and ``quote_option``, and a
+empty. Each row holds the quote's identity, its reference under the name the form gives it
+(``quote_reference`` until renamed) and ``quote_option``, and a
 row of a many-row table its index too, the form's column numbering its rows, under the
 project's name for it. The identity, with the index in a many-row table, is each table's
 primary key, and each table's
@@ -45,13 +46,15 @@ from sqlalchemy.dialects import mssql
 from sqlalchemy.types import TypeDecorator, TypeEngine
 
 from haute._workbench_form import (
-    IDENTITY_NAMES,
     INDEX_TEXT_LENGTH,
     INDEX_TEXT_UTF16_LENGTH,
     QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
     ColumnType,
     FormSpec,
     SchemaTable,
+    identity_names,
+    table_reference,
 )
 
 #: Haute's own table: what was done to each quote.
@@ -183,8 +186,6 @@ STORE_COLUMN_NAMES: frozenset[str] = frozenset(name for name, _, _ in STORE_COLU
 #: or a moment.
 StoreColumnKind = Literal["int", "str", "datetime"]
 
-_IDENTITY = ("quote_reference", "quote_option")
-
 
 def _named(kind: str, table_name: str) -> str:
     """A constraint's or index's name made from its table's name when Haute creates the
@@ -220,6 +221,9 @@ class StoreSchema:
     metadata: MetaData
     tables: tuple[StoredTable, ...]
     activity: Table
+    #: The name the form gives the quote's reference, the first column of every table's
+    #: primary key and of ``haute_activity``'s reference to its quote.
+    reference: str
     #: Each input table's columns the store holds that the form does not, by table name, each
     #: by its name and kind: what a quote's rows carry back to the save (READ-05).
     kept: Mapping[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
@@ -230,6 +234,11 @@ class StoreSchema:
     @property
     def details(self) -> StoredTable:
         return self.by_name(QUOTE_DETAILS_NAME)
+
+    @property
+    def identity(self) -> tuple[str, str]:
+        """The identity's two column names, the reference's then the option's."""
+        return (self.reference, QUOTE_OPTION)
 
     def by_name(self, name: str) -> StoredTable:
         for stored in self.tables:
@@ -258,8 +267,11 @@ def structure(form: FormSpec) -> dict[str, Any]:
                         # Whether it is the index, not how it gets its values: the key
                         # column and its SQL type are the same whichever way it does.
                         "index": column.index is not None,
+                        # Whether it is the quote's reference, which a plan pairs with a
+                        # database's whatever either names it.
+                        "reference": at == 0 and column.name == table_reference(table),
                     }
-                    for column in table.columns
+                    for at, column in enumerate(table.columns)
                 ],
             }
             for table in form.data_schema.tables
@@ -288,8 +300,14 @@ def store_schema(form: FormSpec, *, sql_schema: str | None = None) -> StoreSchem
     """The store's tables for *form*: its tables, then ``haute_activity``, each in the SQL
     schema *sql_schema*, or the connection's default when it names none."""
     metadata = MetaData(schema=sql_schema)
-    tables = tuple(_stored(metadata, table) for table in form.data_schema.tables)
-    return StoreSchema(metadata=metadata, tables=tables, activity=_activity_table(metadata))
+    reference = form.reference
+    tables = tuple(_stored(metadata, table, reference) for table in form.data_schema.tables)
+    return StoreSchema(
+        metadata=metadata,
+        tables=tables,
+        activity=_activity_table(metadata, reference),
+        reference=reference,
+    )
 
 
 #: The SQL type each kind a kept column can be of is written as (``_catalogue.kind_of``): the
@@ -342,12 +360,13 @@ def carries_kept(stored: StoredTable) -> bool:
     return stored.form.has_inputs and stored.form.name != QUOTE_DETAILS_NAME
 
 
-def _stored(metadata: MetaData, table: SchemaTable) -> StoredTable:
+def _stored(metadata: MetaData, table: SchemaTable, reference: str) -> StoredTable:
     details = table.name == QUOTE_DETAILS_NAME
+    names = identity_names(reference)
     columns: list[Column[Any]] = []
     for column in table.columns:
-        identity = column.name in IDENTITY_NAMES or (details and column.name in _IDENTITY)
-        if column.name == "quote_reference" and identity:
+        identity = column.name in names
+        if column.name == reference:
             sql_type: TypeEngine[Any] = _reference()
         elif details and column.name in _BOUNDED_DETAILS:
             sql_type = _BOUNDED_DETAILS[column.name]()
@@ -360,7 +379,7 @@ def _stored(metadata: MetaData, table: SchemaTable) -> StoredTable:
         # The index keys a many-row table's rows with the identity, so it is never null.
         required = identity or column.index is not None or (details and column.name in _SET_DETAILS)
         columns.append(Column(column.name, sql_type, nullable=not required))
-    keys = list(_IDENTITY)
+    keys = [reference, QUOTE_OPTION]
     if details:
         columns.extend(
             Column(name, kind(), nullable=nullable) for name, kind, nullable in STORE_COLUMNS
@@ -378,24 +397,25 @@ def _stored(metadata: MetaData, table: SchemaTable) -> StoredTable:
     else:
         constraints.append(
             ForeignKeyConstraint(
-                list(_IDENTITY),
-                [f"{QUOTE_DETAILS_NAME}.{name}" for name in _IDENTITY],
+                [reference, QUOTE_OPTION],
+                [f"{QUOTE_DETAILS_NAME}.{name}" for name in (reference, QUOTE_OPTION)],
                 name=_named("fk", table.name),
             )
         )
     return StoredTable(form=table, table=Table(table.name, metadata, *columns, *constraints))
 
 
-def _activity_table(metadata: MetaData) -> Table:
-    """Who did what to a quote and when, a row each, never changed or removed."""
+def _activity_table(metadata: MetaData, reference: str) -> Table:
+    """Who did what to a quote and when, a row each, never changed or removed: the quote's
+    reference under *reference*, the name the form gives it, as every table holds it."""
     return Table(
         ACTIVITY_TABLE,
         metadata,
         # An identity column, which takes a value with no grant on a sequence of its own.
         Column("activity_id", Integer, Identity(), primary_key=True),
         Column("operation_key", _exact(OPERATION_LENGTH), nullable=False),
-        Column("quote_reference", _reference(), nullable=False),
-        Column("quote_option", BigInteger, nullable=False),
+        Column(reference, _reference(), nullable=False),
+        Column(QUOTE_OPTION, BigInteger, nullable=False),
         # The quote's version the write left; a note moves none.
         Column("quote_version", BigInteger, nullable=True),
         Column("occurred_at", UtcDateTime, nullable=False),
@@ -407,9 +427,9 @@ def _activity_table(metadata: MetaData) -> Table:
         Column("priced_release", _exact(RELEASE_LENGTH), nullable=True),
         UniqueConstraint("operation_key", name="haute_uq_activity_operation"),
         ForeignKeyConstraint(
-            list(_IDENTITY),
-            [f"{QUOTE_DETAILS_NAME}.{name}" for name in _IDENTITY],
+            [reference, QUOTE_OPTION],
+            [f"{QUOTE_DETAILS_NAME}.{name}" for name in (reference, QUOTE_OPTION)],
             name="haute_fk_activity_quote",
         ),
-        Index("haute_ix_activity_quote", "quote_reference", "quote_option", "activity_id"),
+        Index("haute_ix_activity_quote", reference, QUOTE_OPTION, "activity_id"),
     )

@@ -17,20 +17,20 @@ and takes the quote's in the response: a pipeline never carries them through.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import polars as pl
 
 from haute._polars_dtypes import NUMBER_KINDS, TEXT_KINDS, ColumnKind, column_kind
 from haute._polars_utils import execution_collect, limited_python_scan
-from haute._workbench_form import QUOTE_DETAILS_NAME
+from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION
 from haute._workbench_tables import (
-    IDENTITY_SHAPE,
     WorkbenchColumn,
     WorkbenchTable,
     carries_identity,
     holds_output,
+    identity_of,
     output_misfit,
     parse_workbench_tables,
     port_tables,
@@ -38,9 +38,6 @@ from haute._workbench_tables import (
     request_columns,
 )
 from haute.errors import ExecutionError
-
-#: The identity columns' names, in a table's order.
-_IDENTITY_NAMES = [name for name, _ in IDENTITY_SHAPE]
 
 
 class WorkbenchOutputError(ExecutionError):
@@ -178,19 +175,19 @@ def _exactly_one_row(table: WorkbenchTable, selection: pl.LazyFrame) -> pl.LazyF
     return limited_python_scan(produce, schema=selection.collect_schema())
 
 
-def quote_identity(frames: object) -> pl.LazyFrame | None:
-    """The quote's reference and option as the run's ``quote_details`` frame holds them, in
-    a Workbench Input's frames by port (a request's, a source's or those given to score);
-    None when *frames* hold no such frame."""
+def quote_identity(frames: object, names: Sequence[str]) -> pl.LazyFrame | None:
+    """The quote's reference and option, under *names*, as the run's ``quote_details``
+    frame holds them, in a Workbench Input's frames by port (a request's, a source's or
+    those given to score); None when *frames* hold no such frame."""
     if not isinstance(frames, Mapping):
         return None
     details = frames.get(f"{QUOTE_DETAILS_NAME}_input")
     if not isinstance(details, (pl.DataFrame, pl.LazyFrame)):
         return None
     frame = details.lazy()
-    if not set(_IDENTITY_NAMES) <= set(frame.collect_schema().names()):
+    if not set(names) <= set(frame.collect_schema().names()):
         return None
-    return frame.select(_IDENTITY_NAMES)
+    return frame.select(list(names))
 
 
 def with_quote_identity(filled: WorkbenchOutputTables, quote: object) -> WorkbenchOutputTables:
@@ -201,8 +198,10 @@ def with_quote_identity(filled: WorkbenchOutputTables, quote: object) -> Workben
     read: a run's response (:func:`workbench_response`) and the graph walker's Workbench
     Output, previewed, run or scored. Nothing is collected: the quote is held to its one row
     as a table is read."""
-    identity = quote_identity(quote)
-    if identity is None:
+    # The names are the tables' own (``WorkbenchTable.reference``), as the form gives them.
+    names = identity_of(filled.tables)
+    identity = None if names is None else quote_identity(quote, names)
+    if names is None or identity is None:
         return filled
     one = _one_row_identity(identity)
     frames: dict[str, pl.LazyFrame] = {}
@@ -210,7 +209,7 @@ def with_quote_identity(filled: WorkbenchOutputTables, quote: object) -> Workben
         frame = filled[table.port]
         if carries_identity(table):
             frame = (
-                frame.drop(_IDENTITY_NAMES)
+                frame.drop(list(names))
                 .join(one, how="cross", maintain_order="left")
                 .select(pl.col(column.name).cast(column.dtype) for column in table.columns)
             )
@@ -295,7 +294,7 @@ def _fitted(
     misfit = output_misfit(table, [row.get(table.key) for row in rows], request)
     if misfit is not None:
         raise WorkbenchOutputError(misfit)
-    aside = {table.key, *_IDENTITY_NAMES}
+    aside = {table.key, QUOTE_OPTION, table.reference} if carries_identity(table) else {table.key}
     outputs = [column.name for column in table.columns if column.name not in aside]
     return [row for row in rows if any(holds_output(row.get(name)) for name in outputs)]
 

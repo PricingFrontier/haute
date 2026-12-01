@@ -35,7 +35,7 @@ from sqlalchemy.types import TypeEngine
 
 from haute._quote_store._providers import PROVIDERS, Provider, name_problems
 from haute._quote_store._schema import StoreSchema, column_type, store_schema, structure
-from haute._workbench_form import IDENTITY_NAMES, QUOTE_DETAILS_NAME, FormSpec
+from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION, FormSpec
 
 StepKind = Literal[
     "create table",
@@ -373,7 +373,7 @@ def _plan_columns(
             quotes = _count(counts, key)
             if table["key"] == QUOTE_DETAILS_NAME:
                 refusals.append(f"quote_details.{column['name']} takes no change of its type")
-            elif column["name"] in IDENTITY_NAMES:
+            elif column.get("reference") or column["name"] == QUOTE_OPTION:
                 # The identity keys the table's rows and refers to quote_details: its type is
                 # the store's, never changed in place.
                 refusals.append(f"{name}.{column['name']} takes no change of its type")

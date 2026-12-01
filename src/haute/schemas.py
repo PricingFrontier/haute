@@ -482,7 +482,14 @@ class WorkbenchStoreChange(BaseModel):
     """An addition, a type change or a many-row table's key moved to its index from the
     exported SQL plan; compatibility details are separate."""
 
-    kind: Literal["create table", "add column", "retype column", "rename key", "rekey table"]
+    kind: Literal[
+        "create table",
+        "add column",
+        "retype column",
+        "rename key",
+        "rekey table",
+        "rename reference",
+    ]
     table: str
     column: str | None
     disposition: Literal["sql", "manual"]
@@ -497,6 +504,10 @@ class WorkbenchStoreCompareResponse(BaseModel):
     differences: list[WorkbenchStoreDifference]
     extras: list[WorkbenchStoreExtra]
     renames: list[WorkbenchStoreRename]
+    #: Each of the database's tables that holds the quote's reference, by its name, with
+    #: the column it holds it under: the database's own names, read from its keys and
+    #: foreign keys, which differ from the form's until a rename's SQL has run.
+    references: dict[str, str]
     matches: bool
     sql: str
     changes: list[WorkbenchStoreChange]

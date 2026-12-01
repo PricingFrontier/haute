@@ -30517,7 +30517,8 @@
             "add column",
             "retype column",
             "rename key",
-            "rekey table"
+            "rekey table",
+            "rename reference"
           ],
           "title": "Kind",
           "type": "string"
@@ -30603,6 +30604,13 @@
           "title": "Matches",
           "type": "boolean"
         },
+        "references": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "References",
+          "type": "object"
+        },
         "renames": {
           "items": {
             "$ref": "#/$defs/WorkbenchStoreRename"
@@ -30619,6 +30627,7 @@
         "differences",
         "extras",
         "renames",
+        "references",
         "matches",
         "sql",
         "changes",
@@ -30895,6 +30904,17 @@
           "title": "Port",
           "type": "string"
         },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reference"
+        },
         "rows": {
           "enum": [
             "one",
@@ -30921,7 +30941,8 @@
         "key",
         "null_key",
         "index_kind",
-        "index_values"
+        "index_values",
+        "reference"
       ],
       "title": "WorkbenchTable",
       "type": "object"

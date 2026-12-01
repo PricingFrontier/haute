@@ -15,6 +15,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from haute._workbench_form import identity_names, raw_reference
+
 #: A number has moved when it differs from the value before by more than this part of it: a
 #: millionth of a percent, as the endpoint's impact counts a change.
 RELATIVE_CHANGE = 1e-8
@@ -96,32 +98,34 @@ _TYPES = {"int": "Integer", "str": "Text"}
 def _output_tables(form: Mapping[str, Any]) -> dict[str, _FormTable]:
     """The output tables of a form document, by name, each with the columns its answer
     holds and its index: read from the document as it stands, so a form another Haute
-    version wrote reads alike. An input table's answer holds the quote's identity, its index
-    and its outputs; a table of outputs alone's its outputs, its index among them."""
+    version wrote reads alike. An input table's answer holds its index and its outputs; a
+    table of outputs alone's its outputs, its index among them. The quote's identity,
+    which every answer's rows hold under the form's own name for the reference, is no
+    field: two releases that name the reference differently still compare."""
     schema = form.get("schema")
     tables = schema.get("tables") if isinstance(schema, Mapping) else None
+    identity = identity_names(raw_reference(tables if isinstance(tables, list) else []))
     found: dict[str, _FormTable] = {}
     for table in tables if isinstance(tables, list) else []:
         if not isinstance(table, Mapping):
             continue
         inputs = [each for each in table.get("inputs") or [] if isinstance(each, Mapping)]
         outputs = [each for each in table.get("outputs") or [] if isinstance(each, Mapping)]
-        own_outputs = [each for each in outputs if each.get("name") not in _IDENTITY]
+        own_outputs = [each for each in outputs if each.get("name") not in identity]
         if not own_outputs:
             continue
         many = table.get("rows", "one") == "many"
         typed = [
-            each for each in inputs if each.get("name") not in _IDENTITY and not each.get("index")
+            each for each in inputs if each.get("name") not in identity and not each.get("index")
         ]
-        names = [str(column.get("name")) for column in outputs]
+        names = [str(column.get("name")) for column in own_outputs]
         index = next((column for column in [*inputs, *outputs] if column.get("index")), None)
         kind = index.get("index") if index is not None else None
         # An index of an earlier form, a flag, numbered its rows.
         kind = kind if isinstance(kind, str) else ("numbered" if index is not None else None)
         index_name = None if index is None or not many else str(index.get("name"))
         if typed:
-            held = [name for name in _IDENTITY if any(c.get("name") == name for c in inputs)]
-            names = [*held, *([index_name] if index_name else []), *names]
+            names = [*([index_name] if index_name else []), *names]
         found[str(table.get("name"))] = _FormTable(
             many=many,
             columns=tuple(names),
@@ -131,10 +135,6 @@ def _output_tables(form: Mapping[str, Any]) -> dict[str, _FormTable]:
             numbered=bool(index_name) and kind == "numbered" and not typed,
         )
     return found
-
-
-#: The quote's identity, which leads a table's first block.
-_IDENTITY = ("quote_reference", "quote_option")
 
 
 def _unmatched(name: str, before: _FormTable, after: _FormTable) -> str | None:

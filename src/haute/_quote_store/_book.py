@@ -79,10 +79,13 @@ from haute._quote_store._store import (
 )
 from haute._workbench_checks import check_text, quote_checks
 from haute._workbench_form import (
-    QUOTE_DETAILS_COLUMNS,
-    QUOTE_DETAILS_MANAGED,
+    QUOTE_DETAILS_AFTER_REFERENCE,
+    QUOTE_DETAILS_FIXED_NAMES,
     QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
     FormSpec,
+    details_columns,
+    managed_details,
 )
 from haute._workbench_visibility import visibility
 
@@ -117,9 +120,10 @@ MAX_PAGE_SIZE = 200
 MAX_PEOPLE = 500
 #: How often a load reads a quote again when it moved on while it was read.
 READS = 3
-_DETAILS = frozenset(name for name, _ in QUOTE_DETAILS_COLUMNS)
-_DATES = frozenset(name for name, kind in QUOTE_DETAILS_COLUMNS if kind == "date")
-_WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_COLUMNS if kind == "int")
+# The reference is a Text under the form's own name: the dates and whole numbers of
+# quote_details are among Haute's own columns after it.
+_DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "date")
+_WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
 _SEARCHED = ("quote_name", "insured", "broker")
 #: A word of a search naming a reference and an option, as a quote is shown: ``ABC-1/2``.
 _REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
@@ -286,25 +290,33 @@ def check_reference(reference: str | None) -> str:
     return value
 
 
-def details_of(values: Values) -> dict[str, Any]:
+def _detail_names(reference: str) -> frozenset[str]:
+    """``quote_details``' column names in a form naming the quote's reference *reference*."""
+    return QUOTE_DETAILS_FIXED_NAMES | {reference}
+
+
+def details_of(values: Values, reference: str) -> dict[str, Any]:
     """The ``quote_details`` row of *values*, by column name, blanks left out: the option,
-    held as text as a cell is, read back as the whole number it is."""
+    held as text as a cell is, read back as the whole number it is. *reference* is the
+    form's name for the quote's reference, as in each function here that takes it."""
+    names = _detail_names(reference)
     rows = values.get(QUOTE_DETAILS_NAME) or []
     row = rows[0] if rows else {}
     return {
         name: int(value) if name in _WHOLE and isinstance(value, str) else value
         for name, value in row.items()
-        if name in _DETAILS and value is not None and value != ""
+        if name in names and value is not None and value != ""
     }
 
 
-def with_details(values: Values, details: Mapping[str, Any]) -> Values:
+def with_details(values: Values, details: Mapping[str, Any], reference: str) -> Values:
     """*values* with their ``quote_details`` row set to *details* (by column name), the blanks
     left out and the row with them when none is left; every other table as it was."""
+    names = _detail_names(reference)
     row = {
         name: _detail_cell(value)
         for name, value in details.items()
-        if name in _DETAILS and value is not None and value != ""
+        if name in names and value is not None and value != ""
     }
     merged = {table: rows for table, rows in values.items() if table != QUOTE_DETAILS_NAME}
     if row:
@@ -312,25 +324,25 @@ def with_details(values: Values, details: Mapping[str, Any]) -> Values:
     return merged
 
 
-def without_app_details(values: Values) -> Values:
-    """*values* without the ``quote_details`` cells the app sets (``QUOTE_DETAILS_MANAGED``):
+def without_app_details(values: Values, reference: str) -> Values:
+    """*values* without the ``quote_details`` cells the app sets (``managed_details``):
     a reference, stage, assignee and the rest belong to the quote that has them, and are
     never read from what a page sends."""
     rows = values.get(QUOTE_DETAILS_NAME)
     if rows is None:
         return values
+    managed = managed_details(reference)
     typed = [
-        {column: value for column, value in row.items() if column not in QUOTE_DETAILS_MANAGED}
-        for row in rows
+        {column: value for column, value in row.items() if column not in managed} for row in rows
     ]
     return {**values, QUOTE_DETAILS_NAME: typed}
 
 
-def as_written(values: Values, managed: Mapping[str, Any]) -> Values:
+def as_written(values: Values, managed: Mapping[str, Any], reference: str) -> Values:
     """*values* as a write keeps and prices them: the cells the app sets left out, whatever a
     page sent, and its *managed* details (:meth:`QuoteBook.managed`) set over the rest."""
-    typed = without_app_details(values)
-    return with_details(typed, {**details_of(typed), **managed})
+    typed = without_app_details(values, reference)
+    return with_details(typed, {**details_of(typed, reference), **managed}, reference)
 
 
 def _detail_cell(value: Any) -> Any:
@@ -400,6 +412,7 @@ class QuoteBook:
         self.haute_version = haute_version or None
         self._clock = clock or (lambda: datetime.now(UTC))
         self._details = schema.details.table
+        self._reference = schema.reference
         self._activity = schema.activity
         self.misfits = misfits
         self.environment = environment
@@ -453,8 +466,8 @@ class QuoteBook:
             }
         )
         return {
-            "quote_reference": None if quote is None else quote.reference,
-            "quote_option": None if quote is None else quote.option,
+            self._reference: None if quote is None else quote.reference,
+            QUOTE_OPTION: None if quote is None else quote.option,
             "assignee": actor if quote is None else quote.assignee,
             "archived": False if quote is None else quote.archived,
             "stage": "draft" if quote is None else quote.stage,
@@ -519,7 +532,7 @@ class QuoteBook:
 
     def _is(self, reference: str, option: int) -> list[ColumnElement[bool]]:
         return [
-            self._details.c.quote_reference == reference,
+            self._details.c[self._reference] == reference,
             self._details.c.quote_option == option,
         ]
 
@@ -548,7 +561,7 @@ class QuoteBook:
         return connection.execute(
             select(activity)
             .where(
-                activity.c.quote_reference == reference,
+                activity.c[self._reference] == reference,
                 activity.c.quote_option == option,
                 activity.c.action == action,
             )
@@ -559,7 +572,7 @@ class QuoteBook:
     def _quote(self, row: Row[Any]) -> AppQuote:
         mapping = row._mapping
         details: dict[str, Any] = {}
-        for name, _ in QUOTE_DETAILS_COLUMNS:
+        for name, _ in details_columns(self._reference):
             value = mapping[name]
             if value is None:
                 continue
@@ -572,7 +585,7 @@ class QuoteBook:
                 mapping["source_relation"],
             )
         return AppQuote(
-            reference=mapping["quote_reference"],
+            reference=mapping[self._reference],
             option=int(mapping["quote_option"]),
             details=details,
             stage=mapping["stage"],
@@ -594,7 +607,7 @@ class QuoteBook:
         for stored in self._schema.tables:
             table = stored.table
             query = select(table).where(
-                table.c.quote_reference == reference, table.c.quote_option == option
+                table.c[self._reference] == reference, table.c.quote_option == option
             )
             if stored.index is not None:
                 query = query.order_by(table.c[stored.index])
@@ -669,14 +682,14 @@ class QuoteBook:
         named = _REFERENCE_OPTION.fullmatch(term)
         if named is not None:
             return and_(
-                func.lower(details.c.quote_reference).like(
+                func.lower(details.c[self._reference]).like(
                     _like(named.group(1).lower()), escape="\\"
                 ),
                 details.c.quote_option == int(named.group(2)),
             )
         like = _like(term.lower())
         return or_(
-            func.lower(details.c.quote_reference).like(like, escape="\\"),
+            func.lower(details.c[self._reference]).like(like, escape="\\"),
             *(
                 func.lower(func.coalesce(details.c[name], "")).like(like, escape="\\")
                 for name in _SEARCHED
@@ -688,7 +701,7 @@ class QuoteBook:
         if sort == "saved":
             return details.c.saved_at
         if sort == "reference":
-            return details.c.quote_reference
+            return details.c[self._reference]
         return func.lower(func.coalesce(details.c.insured, ""))
 
     def _encode_cursor(self, sort: Sort, row: Row[Any]) -> str:
@@ -699,7 +712,7 @@ class QuoteBook:
         if isinstance(key, datetime):
             key = key.isoformat()
         raw = json.dumps(
-            [sort, key, mapping["quote_reference"], int(mapping["quote_option"])]
+            [sort, key, mapping[self._reference], int(mapping["quote_option"])]
         ).encode("utf-8")
         return base64.urlsafe_b64encode(raw).decode("ascii")
 
@@ -721,12 +734,12 @@ class QuoteBook:
         details = self._details
         column = self._sort_key(sort)
         after = or_(
-            details.c.quote_reference > reference,
-            and_(details.c.quote_reference == reference, details.c.quote_option > option),
+            details.c[self._reference] > reference,
+            and_(details.c[self._reference] == reference, details.c.quote_option > option),
         )
         before = or_(
-            details.c.quote_reference < reference,
-            and_(details.c.quote_reference == reference, details.c.quote_option < option),
+            details.c[self._reference] < reference,
+            and_(details.c[self._reference] == reference, details.c.quote_option < option),
         )
         if sort == "saved":
             return or_(column < value, and_(column == value, before))
@@ -736,11 +749,11 @@ class QuoteBook:
         details = self._details
         if sort == "reference":
             # The key is the reference itself, which SQL Server takes once in an ORDER BY.
-            return [details.c.quote_reference.asc(), details.c.quote_option.asc()]
+            return [details.c[self._reference].asc(), details.c.quote_option.asc()]
         column = self._sort_key(sort)
         if sort == "saved":
-            return [column.desc(), details.c.quote_reference.desc(), details.c.quote_option.desc()]
-        return [column.asc(), details.c.quote_reference.asc(), details.c.quote_option.asc()]
+            return [column.desc(), details.c[self._reference].desc(), details.c.quote_option.desc()]
+        return [column.asc(), details.c[self._reference].asc(), details.c.quote_option.asc()]
 
     def activity(self, reference: str, option: int) -> QuoteActivity:
         """What was done to the quote in order, the quote it was made from and those made
@@ -763,17 +776,19 @@ class QuoteBook:
                 for row in connection.execute(
                     select(activity)
                     .where(
-                        activity.c.quote_reference == reference,
+                        activity.c[self._reference] == reference,
                         activity.c.quote_option == option,
                     )
                     .order_by(activity.c.activity_id)
                 )
             ]
             derived = [
-                RelatedQuote(row.quote_reference, int(row.quote_option), row.source_relation)
+                RelatedQuote(
+                    row._mapping[self._reference], int(row.quote_option), row.source_relation
+                )
                 for row in connection.execute(
                     select(
-                        details.c.quote_reference,
+                        details.c[self._reference],
                         details.c.quote_option,
                         details.c.source_relation,
                     )
@@ -781,7 +796,7 @@ class QuoteBook:
                         details.c.source_reference == reference,
                         details.c.source_option == option,
                     )
-                    .order_by(details.c.quote_reference, details.c.quote_option)
+                    .order_by(details.c[self._reference], details.c.quote_option)
                 )
             ]
         source = (
@@ -857,18 +872,18 @@ class QuoteBook:
             or row.action != action
             or (
                 reference is not None
-                and (row.quote_reference, row.quote_option) != (reference, option)
+                and (row._mapping[self._reference], row.quote_option) != (reference, option)
             )
         ):
             raise QuoteStoreError(
                 "This write's operation key was used for another write: make it again."
             )
-        quote = self._get(connection, row.quote_reference, int(row.quote_option))
+        quote = self._get(connection, row._mapping[self._reference], int(row.quote_option))
         if action == "saved" and row.quote_version != quote.version:
             newest = connection.execute(
                 select(activity.c.actor, activity.c.occurred_at)
                 .where(
-                    activity.c.quote_reference == quote.reference,
+                    activity.c[self._reference] == quote.reference,
                     activity.c.quote_option == quote.option,
                     activity.c.quote_version.is_not(None),
                 )
@@ -910,7 +925,7 @@ class QuoteBook:
         if alternative and reference is not None:
             raise QuoteStoreError("An alternative takes its source's reference: name none.")
         keyed = None if alternative else check_reference(reference)
-        _check_name(details_of(without_app_details(values)))
+        _check_name(details_of(without_app_details(values, self._reference), self._reference))
         try:
             with writing(self._engine) as connection:
                 done = self._replayed(connection, operation, actor, "created", None, None)
@@ -957,10 +972,10 @@ class QuoteBook:
             option = 1
         managed = {
             **self.managed(None, at=at, actor=actor),
-            "quote_reference": reference,
-            "quote_option": option,
+            self._reference: reference,
+            QUOTE_OPTION: option,
         }
-        written = as_written(values, managed)
+        written = as_written(values, managed, self._reference)
         rows = input_rows(self._form, written, (reference, option), self._schema.kept)
         details = rows.pop(QUOTE_DETAILS_NAME)[0]
         connection.execute(
@@ -1003,7 +1018,7 @@ class QuoteBook:
         actor = _check_principal(actor, "Who saves a quote")
         current = self.get(reference, option)
         managed = self.managed(current, at=at, actor=actor)
-        written = as_written(values, managed)
+        written = as_written(values, managed, self._reference)
         document = None if priced is None else priced.document
         try:
             with writing(self._engine) as connection:
@@ -1030,7 +1045,7 @@ class QuoteBook:
                         **{
                             name: value
                             for name, value in details.items()
-                            if name not in ("quote_reference", "quote_option")
+                            if name not in self._schema.identity
                         },
                         **self._store_only(managed),
                         saved_at=at,
@@ -1087,7 +1102,7 @@ class QuoteBook:
                         self._activity.c.occurred_at,
                     )
                     .where(
-                        self._activity.c.quote_reference == reference,
+                        self._activity.c[self._reference] == reference,
                         self._activity.c.quote_option == option,
                         self._activity.c.quote_version == quote.version,
                     )
@@ -1134,7 +1149,7 @@ class QuoteBook:
             table = stored.table
             connection.execute(
                 delete(table).where(
-                    table.c.quote_reference == reference, table.c.quote_option == option
+                    table.c[self._reference] == reference, table.c.quote_option == option
                 )
             )
         self._write_rows(connection, rows)
@@ -1154,7 +1169,7 @@ class QuoteBook:
         connection.execute(
             insert(self._activity).values(
                 operation_key=operation,
-                quote_reference=reference,
+                **{self._reference: reference},
                 quote_option=option,
                 quote_version=version,
                 occurred_at=at,
@@ -1166,17 +1181,17 @@ class QuoteBook:
 
     def _refuse_taken(self, connection: Connection, reference: str) -> None:
         held = connection.execute(
-            select(self._details.c.quote_reference, self._details.c.quote_option)
-            .where(self._details.c.quote_reference == reference)
+            select(self._details.c[self._reference], self._details.c.quote_option)
+            .where(self._details.c[self._reference] == reference)
             .order_by(self._details.c.quote_option.asc())
             .limit(1)
         ).one_or_none()
         if held is not None:
-            label = identity_label(held.quote_reference, int(held.quote_option))
+            label = identity_label(held._mapping[self._reference], int(held.quote_option))
             raise ReferenceTakenError(
                 f"{label} already holds the reference {reference}: open it, or create an "
                 "alternative of it.",
-                reference=held.quote_reference,
+                reference=held._mapping[self._reference],
                 option=int(held.quote_option),
                 label=label,
             )
@@ -1193,7 +1208,7 @@ class QuoteBook:
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, 1)}.")
         highest: int = connection.execute(
             select(func.max(self._details.c.quote_option)).where(
-                self._details.c.quote_reference == reference
+                self._details.c[self._reference] == reference
             )
         ).scalar_one()
         return int(highest) + 1

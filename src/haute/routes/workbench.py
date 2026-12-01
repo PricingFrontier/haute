@@ -550,6 +550,7 @@ def _store_compare(
             WorkbenchStoreRename(table=each.table, column=each.column, was=each.was)
             for each in comparison.renames
         ],
+        references=dict(catalogue.identity().tables),
         matches=comparison.matches,
         changes=[
             WorkbenchStoreChange.model_validate(each, from_attributes=True)

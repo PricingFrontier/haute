@@ -33,6 +33,7 @@ from haute._workbench_compare import (
     shared_fields,
 )
 from haute._workbench_config import WorkbenchError
+from haute._workbench_form import QUOTE_DETAILS_NAME, raw_reference
 from haute._workbench_rollout import (
     _CLOCK,
     RECORD_TAGS,
@@ -420,6 +421,32 @@ def _tables(side: Side, answer: HttpAnswer) -> Mapping[str, Any]:
     raise _StoppedError(f"{side.environment}'s app answered a pricing without its tables.")
 
 
+def _reference_name(form: Mapping[str, Any]) -> str:
+    """The name a release's form document gives the quote's reference."""
+    schema = form.get("schema")
+    tables = schema.get("tables") if isinstance(schema, Mapping) else None
+    return raw_reference(tables if isinstance(tables, list) else [])
+
+
+def _named_for(values: Mapping[str, Any], baseline: Side, candidate: Side) -> Mapping[str, Any]:
+    """*values*, as production's app opened them, as staging's form names the quote's
+    reference: that one key of ``quote_details`` renamed where the two forms name it
+    differently, its value and every other value as they were. Each app builds its request
+    by its own form, so a release that renames the reference would refuse every quote."""
+    was, now = _reference_name(baseline.form), _reference_name(candidate.form)
+    part = values.get(QUOTE_DETAILS_NAME)
+    if was == now or part is None:
+        return values
+
+    def renamed(row: Any) -> Any:
+        if not isinstance(row, Mapping) or was not in row:
+            return row
+        return {(now if name == was else name): value for name, value in row.items()}
+
+    rows = [renamed(row) for row in part] if isinstance(part, list) else renamed(part)
+    return {**values, QUOTE_DETAILS_NAME: rows}
+
+
 def _quote(
     reference: str,
     option: int,
@@ -450,7 +477,7 @@ def _quote(
     # Production's answer is held to its shape before staging is asked: whatever staging
     # answers, a malformed baseline stops the run.
     baseline_tables = _tables(baseline, before)
-    after = _priced(candidate, values, send, budget)
+    after = _priced(candidate, _named_for(values, baseline, candidate), send, budget)
     if after.status == 422:
         return QuoteImpact(reference, option, "refused", reason=_quote_reason(after, candidate))
     if after.status != 200:
