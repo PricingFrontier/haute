@@ -22,6 +22,7 @@ import type {
   CreateSubmodelResponse as GeneratedCreateSubmodelResponse,
   DissolveSubmodelResponse as GeneratedDissolveSubmodelResponse,
   PreviewNodeResponse as GeneratedPreviewNodeResponse,
+  PreviewProgressResponse,
   EditorIdentityRequestNode as GeneratedEditorIdentityRequestNode,
   OptimiserApplyRequest as GeneratedOptimiserApplyRequest,
   OptimiserQuoteFilters as GeneratedOptimiserQuoteFilters,
@@ -122,6 +123,10 @@ export type {
   SchemaWarning,
 } from "../generated/api-contracts.generated"
 
+/** A preview's step progress while it is in flight: every answer of the poll but `idle`. */
+export type PreviewProgress = Omit<PreviewProgressResponse, "phase"> & {
+  phase: Exclude<PreviewProgressResponse["phase"], "idle">
+}
 
 /** One generation a trace reads: an entry of the preview's `seed_plan`. */
 export type { TraceSeedPlanEntry } from "../generated/api-contracts.generated"

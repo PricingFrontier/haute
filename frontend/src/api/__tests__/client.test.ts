@@ -784,15 +784,20 @@ describe("endpoint contracts", () => {
     expect(JSON.parse(init.body as string).request_id).toBe("req-1")
   })
 
-  it("getPreviewProgress reads a running request and treats 404 as nothing to show", async () => {
+  it("getPreviewProgress reads a running request and an idle one as nothing to show", async () => {
     mockFetch.mockReturnValueOnce(jsonResponse({ request_id: "req-1", phase: "running", done: 1, total: 2, label: "Caching join" }))
     await expect(getPreviewProgress("req-1")).resolves.toEqual({
       request_id: "req-1", phase: "running", done: 1, total: 2, label: "Caching join",
     })
     expect(mockFetch.mock.calls.at(-1)?.[0]).toBe("/api/pipeline/preview/progress/req-1")
 
-    mockFetch.mockReturnValueOnce(jsonResponse({ detail: "No preview in progress with this id." }, 404))
+    mockFetch.mockReturnValueOnce(jsonResponse({ request_id: "req-1", phase: "idle", done: null, total: null, label: null }))
     await expect(getPreviewProgress("req-1")).resolves.toBeNull()
+  })
+
+  it("getPreviewProgress reads no status as an absence: a 404 is a failed poll", async () => {
+    mockFetch.mockReturnValueOnce(jsonResponse({ detail: "Not Found" }, 404))
+    await expect(getPreviewProgress("req-1")).rejects.toMatchObject({ status: 404 })
   })
 
   it("previewNode posts to /api/pipeline/preview with correct body", async () => {

@@ -10,7 +10,7 @@ import type {
   NodeTiming,
   NodeMemory,
   ExecutionMetrics,
-  PreviewProgressResponse,
+  PreviewProgress,
   PreviewSeedPlanEntry,
 } from "../api/types"
 import type { FrameTarget } from "../utils/nodeAddress"
@@ -31,7 +31,7 @@ export interface PreviewData {
   /** Cache preparation progress while waiting to execute the preview. */
   loading_message?: string
   /** The running request's step progress, while it is loading. */
-  progress?: PreviewProgressResponse
+  progress?: PreviewProgress
   row_count: number
   column_count: number
   columns: ColumnInfo[]
@@ -148,7 +148,7 @@ function PreviewLoading({
   progress,
 }: {
   message?: string
-  progress?: PreviewProgressResponse
+  progress?: PreviewProgress
 }) {
   const running =
     progress?.phase === "running" && progress.total !== null && progress.total > 0

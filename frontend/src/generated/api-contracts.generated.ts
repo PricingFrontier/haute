@@ -5202,15 +5202,17 @@ export interface PreviewInputsResponse {
   };
 }
 /**
- * A running preview's step progress (``GET /api/pipeline/preview/progress/{id}``).
+ * A preview's step progress (``GET /api/pipeline/preview/progress/{id}``).
  *
  * ``preparing`` until its execution plan is known; then ``running`` with the
  * planned heavy steps completed of the total, and the step now running.
+ * ``idle`` when no preview is in flight under the id: one never opened, or one
+ * that has settled.
  */
 export interface PreviewProgressResponse {
   done: number | null;
   label: string | null;
-  phase: 'preparing' | 'running';
+  phase: 'preparing' | 'running' | 'idle';
   request_id: string;
   total: number | null;
 }

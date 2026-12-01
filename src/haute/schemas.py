@@ -2353,14 +2353,16 @@ class PreviewNodeRequest(EditorSampleRequest, DocumentRequest):
 
 
 class PreviewProgressResponse(BaseModel):
-    """A running preview's step progress (``GET /api/pipeline/preview/progress/{id}``).
+    """A preview's step progress (``GET /api/pipeline/preview/progress/{id}``).
 
     ``preparing`` until its execution plan is known; then ``running`` with the
     planned heavy steps completed of the total, and the step now running.
+    ``idle`` when no preview is in flight under the id: one never opened, or one
+    that has settled.
     """
 
     request_id: str
-    phase: Literal["preparing", "running"]
+    phase: Literal["preparing", "running", "idle"]
     done: int | None = None
     total: int | None = None
     label: str | None = None

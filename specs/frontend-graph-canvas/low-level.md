@@ -350,10 +350,14 @@ reconciliation rather than dropping them or committing a second mutation.
   `request_id` (`newPreviewRequestId`), and `pollPreviewProgress`
   (`hooks/previewProgressPoller.ts`) asks `GET /api/pipeline/preview/progress/{id}`
   every 250 ms while that request is in flight, writing each answer to the
-  loading `PreviewData.progress` of the node it is for. A 404 or failed poll is an
-  expected absence and polling continues; only the request's own settlement (or
-  its abort) stops it. A Refresh's upstream previews label the loading panel
-  "Previewing inputs (k of n)" before the target's own progress follows.
+  loading `PreviewData.progress` of the node it is for. An `idle` answer (nothing
+  in flight under the id: not registered yet, or already settled) writes nothing,
+  so the progress last shown stays, and polling continues, as it does after a
+  failed poll; only the request's own settlement (or its abort) stops it. No
+  status stands for an absence: the server answers `idle` for an id it does not
+  hold, so a 404 is a failed poll like any other. A Refresh's upstream previews
+  label the loading panel "Previewing inputs (k of n)" before the target's own
+  progress follows.
 - **`GraphDiff`** (`graphDiff.ts`) —
   `{ added, removed, changed, moved: Set<string> }` node ids, keyed by the
   comparison view's two graph versions.

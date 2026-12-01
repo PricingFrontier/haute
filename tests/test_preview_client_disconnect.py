@@ -16,10 +16,11 @@ from typing import Any, cast
 
 import pytest
 from fastapi import Request
+from fastapi.testclient import TestClient
 
 from haute.errors import RequestRefusedError
 from haute.routes import pipeline as pipeline_routes
-from haute.schemas import PreviewNodeRequest
+from haute.schemas import PreviewNodeRequest, PreviewProgressResponse
 from tests._preview_targets import node_target
 from tests.conftest import make_ready_file_input_config
 
@@ -186,13 +187,31 @@ async def test_a_running_preview_reports_its_steps_to_its_own_request_id(
         2,
         "Caching join",
     )
-    with pytest.raises(RequestRefusedError) as unknown:
-        pipeline_routes.preview_progress_of("someone-else")
-    assert unknown.value.status_code == 404
+    # Another id shows nothing of this preview, and is answered, not refused.
+    assert pipeline_routes.preview_progress_of("someone-else") == _idle("someone-else")
 
     release.set()
     with contextlib.suppress(Exception):
         await preview
-    with pytest.raises(RequestRefusedError) as settled:
-        pipeline_routes.preview_progress_of("req-1")
-    assert settled.value.status_code == 404
+    # The poll a client sent as its preview settled arrives after it: an expected state.
+    assert pipeline_routes.preview_progress_of("req-1") == _idle("req-1")
+
+
+def _idle(request_id: str) -> PreviewProgressResponse:
+    return PreviewProgressResponse(request_id=request_id, phase="idle")
+
+
+def test_a_poll_for_an_id_no_preview_holds_is_not_a_failed_request(client: TestClient) -> None:
+    """A browser writes every 4xx to its console, and the editor asks about its own
+    preview every 250 ms until it settles, so the answer for a settled or unopened id
+    is a state of the resource and never an error status."""
+    answered = client.get("/api/pipeline/preview/progress/never-opened")
+
+    assert answered.status_code == 200
+    assert answered.json() == {
+        "request_id": "never-opened",
+        "phase": "idle",
+        "done": None,
+        "total": None,
+        "label": None,
+    }
