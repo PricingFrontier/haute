@@ -770,12 +770,21 @@ exact comparison go with the column's place, not its name.
 the catalogue, never from the form. The database's reference is the column of its
 `quote_details`' primary key that is not `quote_option`, where that key is those two
 columns. Each other table, `haute_activity` among them, holds the reference under the
-column its foreign key to `quote_details` pairs with that one, and without such a
-foreign key under a column of that name, where it has one. A table of the database is
-the store's, listed and counted by quote, when it holds its reference so and
-`quote_option`: so a table the form no longer holds, kept under an older name for the
-reference, is still found by its foreign key. The catalogue's answer carries each
-table's name for the reference, which the comparison and the schema pane read.
+column its foreign key on the identity pairs with that one. Such a foreign key refers
+to `quote_details` in the store's own SQL schema, by exactly `quote_details`' two key
+columns, and constrains the table's own `quote_option` to `quote_details`'
+`quote_option`; any other foreign key, one the owners added from a column naming a
+quote this one came from, say, is not one. Where a table holds more than one of them
+on different columns, its reference is the one of those columns in its own primary key,
+and where that does not leave exactly one the table's reference cannot be told: it is
+said as a difference naming the table and the columns, the table is not counted by
+quote, and the plan renames the reference in no table until the owners resolve it. No
+first match is taken. A table with no such foreign key holds the reference under a
+column of the database's name for it, where it has one. A table of the database is the
+store's, listed and counted by quote, when it holds its reference so and `quote_option`:
+so a table the form no longer holds, kept under an older name for the reference, is
+still found by its foreign key. The catalogue's answer carries each table's name for
+the reference, which the comparison and the schema pane read.
 
 A database that holds no `quote_details`, or one whose key is anything else (none, one
 column, a key without `quote_option`, three columns), names no reference. Nothing is
@@ -817,9 +826,13 @@ the script's one transaction: a later statement that fails leaves every table na
 reference as it did. A table of the database holding another column under the new name,
 whatever its case, that the script does not itself rename away refuses the reference's
 rename in every table, naming the table and the column: the reference has one name, so
-none is renamed until it is resolved. The script notes that views, triggers and
-procedures of the owners' own that name the old column are theirs to change, which no
-engine's rename rewrites. A plan from none makes the tables under the form's name.
+none is renamed until it is resolved. What renames the occupant away is the script that
+is written: a whole plan carries an analyst's pairing of it as a rename, and an export
+of additions, which keeps a paired column and adds its new name beside it, does not, so
+there the refusal stands until the owners rename or drop the occupant. The script notes
+that the owners' own views, triggers, procedures and reports naming the old column are
+theirs to check, since what a rename rewrites of them differs by engine and SQL
+Server's rewrites none. A plan from none makes the tables under the form's name.
 
 *The underwriter app.* The app reads the reference by its release's form. The Quotes
 page heads its list and names its sort by the reference's name read as words ("Policy
@@ -881,11 +894,19 @@ new one is rolled out. A store open that takes either name is not part of this p
 - The same SQL renames `quote_reference` to `Quote_Reference`; and, the form also
   gaining a column of a table's own named `quote_reference`, renames the reference and
   adds that column in one script.
-- A script whose later statement fails, a value that does not convert, leaves every
-  table naming `quote_reference`, on each engine.
+- A script whose later statement fails leaves every table naming `quote_reference`, its
+  catalogue and its values as they were, on each engine: a plan from an earlier form
+  that makes a table the database already holds, which fails on all three.
+- A table holding two foreign keys to `quote_details`, on `quote_reference` and
+  `quote_option` and on `previous_reference` and `quote_option`, with a different number
+  of quotes under each, is counted and renamed by `quote_reference`, the one in its
+  primary key. `haute_activity` given the same two, neither column in its primary key,
+  is said as a difference naming both columns, is not counted, and no table's reference
+  is renamed.
 - A database table holding a column of its own named `policy_number` that the form no
-  longer holds refuses the rename in every table, naming it; paired as that column's
-  rename, the script runs.
+  longer holds refuses the rename in every table, naming it. Paired as that column's
+  rename, the whole plan's script renames it away and runs; the export of additions
+  still refuses.
 - A database with no `quote_details` gets its tables made under `policy_number`. One
   whose `quote_details` is keyed by `quote_option` alone, by three columns or by none
   is compared under the form's names, says how it is keyed, and gets no rename of the
