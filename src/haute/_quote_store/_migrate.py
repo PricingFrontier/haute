@@ -709,16 +709,12 @@ def _emit(
                     "update them manually if needed.",
                 )
                 if step.kind == "rename table":
-                    create_table(operations, schema.by_name(step.table_key).table)
+                    _make_table(operations, plan, step.table, schema.by_name(step.table_key).table)
                 else:
                     operations.add_column(step.table, _column(schema, step), schema=owner)
                 continue
         if step.kind == "create table":
-            reason = held_back(plan, step.table)
-            if reason is None:
-                create_table(operations, schema.by_name(step.table_key).table)
-            else:
-                _note(operations, reason)
+            _make_table(operations, plan, step.table, schema.by_name(step.table_key).table)
         elif step.kind == "add column":
             operations.add_column(step.table, _column(schema, step), schema=owner)
         elif step.kind == "retype column":
@@ -733,29 +729,46 @@ def _emit(
                 step.table, str(step.was), new_column_name=step.column, schema=owner
             )
         elif step.kind == "rekey table":
-            _rekey(operations, plan, schema, step, ordinal=steps.index(step))
+            reason = held_back(plan, step.table, rekey=True)
+            if reason is None:
+                _rekey(operations, plan, schema, step, ordinal=steps.index(step))
+            else:
+                _note(operations, reason)
         elif step.kind in ("keep table", "keep column"):
             _removed_note(operations, step, owner, additions_only=additions_only)
     if plan.activity:
         # A database holding none of the store takes Haute's activity with the form's tables.
-        reason = held_back(plan, ACTIVITY_TABLE)
-        if reason is None:
-            create_table(operations, schema.activity)
-        else:
-            _note(operations, reason)
+        _make_table(operations, plan, ACTIVITY_TABLE, schema.activity)
 
 
-def held_back(plan: Plan, table: str) -> str | None:
-    """Why *plan* does not make the table *table*, None when it does. Every table it makes,
-    Haute's activity among them, refers to quote_details by the quote's reference under the
-    form's name, which is not the database's while the reference's rename is refused. The
-    script and its review both ask this, so neither makes a table the other holds back."""
+def held_back(plan: Plan, table: str, *, rekey: bool = False) -> str | None:
+    """Why *plan* does not make the table *table*, or with *rekey* does not re-key it, None
+    when it does. Every table it makes, Haute's activity among them, refers to quote_details
+    by the quote's reference under the form's name, and a table's new key leads with it,
+    which is not the database's name while the reference's rename is refused. The script
+    and its review both ask this, so neither makes or re-keys a table the other holds back."""
     if not plan.reference_refusals:
         return None
+    if rekey:
+        return (
+            f"Not re-keyed: {table}'s new key leads with the quote's reference under the "
+            "form's name, whose rename is refused above; the table keeps its key. Resolve "
+            "that, then export again."
+        )
     return (
         f"Not made: {table} refers to the quote's reference, whose rename is refused above. "
         "Resolve that, then export again."
     )
+
+
+def _make_table(operations: Operations, plan: Plan, name: str, table: Table) -> None:
+    """*table* made, or a note of why not (:func:`held_back`): the one way the script makes
+    a table, so none goes round the rule."""
+    reason = held_back(plan, name)
+    if reason is None:
+        create_table(operations, table)
+    else:
+        _note(operations, reason)
 
 
 def create_table(operations: Operations, table: Table) -> None:

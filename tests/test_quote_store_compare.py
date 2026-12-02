@@ -635,37 +635,38 @@ def test_the_export_renames_the_key_column_for_a_renamed_index(target: Target) -
     ]
 
 
-#: A quote's policy with two many-row tables, one numbered, one with a row per peril.
-KEYED = form(
-    table("policy", column("region")),
-    table(
-        "sites",
-        {"name": "site", "type": "int", "index": "numbered"},
-        column("cover", "float"),
-        rows="many",
-    ),
-    table(
-        "perils",
-        {
-            "name": "peril",
-            "type": "str",
-            "index": "values",
-            "options": ["fire", "flood"],
-            "options_source": {"file": "perils.csv", "column": "peril"},
-        },
-        column("excess", "float"),
-        rows="many",
-    ),
+_SITES = table(
+    "sites",
+    {"name": "site", "type": "int", "index": "numbered"},
+    column("cover", "float"),
+    rows="many",
 )
+_PERILS = table(
+    "perils",
+    {
+        "name": "peril",
+        "type": "str",
+        "index": "values",
+        "options": ["fire", "flood"],
+        "options_source": {"file": "perils.csv", "column": "peril"},
+    },
+    column("excess", "float"),
+    rows="many",
+)
+#: A quote's policy with two many-row tables, one numbered, one with a row per peril.
+KEYED = form(table("policy", column("region")), _SITES, _PERILS)
 
 
-def _kept_by_row_number(target: Target, rows: dict[str, list[str]]) -> None:
-    """:data:`KEYED`'s tables made, a quote A-1 saved, and each many-row table made again as a
-    store keyed by its row number made it before 2026-11-05: keyed by ``quote_row``, its index
-    a column taking a null (an index of values one of ordinary Text), holding *rows*, each the
-    values of its form's columns then its quote_row."""
-    made_from_sql(target, KEYED)
-    quote(target, KEYED, "A-1", region="north")
+def _kept_by_row_number(
+    target: Target, rows: dict[str, list[str]], release: FormSpec = KEYED
+) -> None:
+    """*release*'s tables made (:data:`KEYED`'s, or its like), a quote A-1 saved, and each
+    many-row table named in *rows* made again as a store keyed by its row number made it
+    before 2026-11-05: keyed by ``quote_row``, its index a column taking a null (an index of
+    values one of ordinary Text), holding *rows*, each the values of its form's columns then
+    its quote_row."""
+    made_from_sql(target, release)
+    quote(target, release, "A-1", region="north")
     held = catalogue(target)
     policy = held.table("policy")
     assert policy is not None
@@ -1445,6 +1446,41 @@ def test_a_refused_rename_makes_no_table_haute_s_activity_among_them(target: Tar
     assert paired.plan.reference_refusals == ()
     target.script(sql(target, after, paired))
     opens(target, after)
+
+
+def test_a_refused_rename_re_keys_no_table_either(target: Target) -> None:
+    """A table kept by its row number is re-keyed by its index under the reference's form
+    name. While the rename is refused, the table still holds the database's name, so its new
+    key is held back with the tables it does not make, in the script and in the review."""
+    before = form(table("policy", column("region"), column("policy_number")), _SITES, _PERILS)
+    _kept_by_row_number(target, {"sites": ["NULL, 7.5, 1"]}, release=before)
+    after = renamed_reference(
+        form(table("policy", column("region"), column("pol_no")), _SITES, _PERILS),
+        "policy_number",
+    )
+    read = catalogue(target)
+    comparison = compare(after, read, provider=PROVIDERS[target.backend])
+    additions = additions_plan(after, read, comparison)
+
+    [refusal] = comparison.plan.reference_refusals
+    assert "policy's column policy_number" in refusal
+    assert ("rekey table", "sites") in {(step.kind, step.table) for step in additions.steps}
+    # Every engine that changes a key in place would be asked for one the table cannot hold.
+    for engine in ("postgresql", "sqlserver"):
+        written = render_sql(additions, after, PROVIDER_DIALECTS[engine], additions_only=True)
+        assert "Not re-keyed: sites" in written, engine
+        assert "DROP CONSTRAINT" not in written and "PRIMARY KEY" not in written, engine
+        rekeys = [
+            change
+            for change in review_plan(additions, after, PROVIDERS[engine], additions_only=True)
+            if change.kind == "rekey table"
+        ]
+        assert [(change.table, change.disposition) for change in rekeys] == [("sites", "manual")]
+        assert rekeys[0].description.startswith("Not re-keyed: sites")
+    # The export runs on the database itself, the table keyed as it was.
+    target.script(exported(target, after))
+    held = catalogue(target).table("sites")
+    assert held is not None and held.primary_key == (*IDENTITY, "quote_row")
 
 
 def test_a_database_holding_no_store_is_made_under_the_references_name(target: Target) -> None:

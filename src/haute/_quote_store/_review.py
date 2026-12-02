@@ -116,7 +116,11 @@ def _describe(
                 "values, the key and the table's reference to its quote."
             )
         case "rekey table":
-            if provider.dialect == "sqlite":
+            held = held_back(plan, step.table, rekey=True)
+            if held is not None:
+                disposition = "manual"
+                description = held
+            elif provider.dialect == "sqlite":
                 disposition = "manual"
                 description = (
                     f"SQLite cannot change the table's key in place: make the table again keyed "
