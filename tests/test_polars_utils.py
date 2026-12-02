@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 import errno
+import os
+import subprocess
+import sys
+import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -14,6 +19,7 @@ from polars.testing import assert_frame_equal
 
 import haute._polars_utils as polars_utils
 from haute._execution_context import (
+    ExecutionAdmission,
     ExecutionCancelledError,
     ExecutionContext,
     ExecutionMemoryLimitExceededError,
@@ -307,12 +313,21 @@ def test_cancellable_streaming_collect_cancels_native_query_on_checkpoint_failur
     class Query:
         cancelled = False
         fetch_calls = 0
+        cancelled_when_awaited = False
+
+        def __init__(self) -> None:
+            self.awaited = threading.Event()
 
         def fetch(self) -> None:
             self.fetch_calls += 1
 
         def cancel(self) -> None:
             self.cancelled = True
+
+        def fetch_blocking(self) -> None:
+            self.cancelled_when_awaited = self.cancelled
+            self.awaited.set()
+            raise RuntimeError("how a cancelled query ends is not the caller's failure")
 
     class Lazy:
         collect_kwargs: dict[str, object] | None = None
@@ -350,6 +365,9 @@ def test_cancellable_streaming_collect_cancels_native_query_on_checkpoint_failur
     assert lazy_frame.collect_kwargs == {"engine": "streaming", "background": True}
     assert query.fetch_calls == 1
     assert query.cancelled is True
+    # The cancelled query is awaited off the caller's thread, so its handle outlives it.
+    assert query.awaited.wait(timeout=10)
+    assert query.cancelled_when_awaited is True
     assert context.recorded_collects == 1
     assert context.checkpoint_calls == 2
 
@@ -406,6 +424,102 @@ def test_cancellable_streaming_collect_rejects_invalid_poll_interval(
             execution_context=context,
             poll_seconds=poll_seconds,
         )
+
+
+@pytest.mark.parametrize(
+    ("poll_seconds", "waits"),
+    [
+        (0.01, [0.0002, 0.0004, 0.0008, 0.0016, 0.0032, 0.0064, 0.01, 0.01]),
+        (0.0001, [0.0001] * 8),
+    ],
+    ids=["doubles-up-to-the-interval", "interval-below-the-first-wait"],
+)
+def test_a_background_query_is_first_looked_at_after_a_fraction_of_the_poll_interval(
+    monkeypatch: pytest.MonkeyPatch, poll_seconds: float, waits: list[float]
+) -> None:
+    """A fixed wait held every query for one interval, however little it took."""
+    slept: list[float] = []
+    monkeypatch.setattr(polars_utils.time, "sleep", slept.append)
+
+    class Query:
+        looks = 0
+
+        def fetch(self) -> pl.DataFrame | None:
+            self.looks += 1
+            return pl.DataFrame({"x": [1]}) if self.looks > len(waits) else None
+
+    class Lazy:
+        def collect(self, **kwargs: object) -> Query:
+            return Query()
+
+    context = ExecutionContext(operation="explore", profile=ExecutionProfile.EXPLORE_ANALYSIS)
+
+    frame = cancellable_streaming_collect(
+        Lazy(),  # type: ignore[arg-type]
+        execution_context=context,
+        poll_seconds=poll_seconds,
+    )
+
+    assert frame["x"].to_list() == [1]
+    assert slept == pytest.approx(waits)
+
+
+@pytest.mark.perf
+def test_short_queries_under_a_context_are_not_each_held_for_a_poll_interval() -> None:
+    """A one-row quote runs hundreds of queries; a fixed 10 ms wait cost these two seconds."""
+    context = ExecutionContext(operation="preview", profile=ExecutionProfile.PREVIEW_EAGER)
+    frame = pl.LazyFrame({"x": [1]})
+    execution_collect(frame, engine="streaming", execution_context=context)
+
+    began = time.perf_counter()
+    for _ in range(200):
+        execution_collect(frame, engine="streaming", execution_context=context)
+    elapsed = time.perf_counter() - began
+
+    assert elapsed < 1.0, f"200 one-row queries took {elapsed:.2f} s"
+
+
+def test_a_sink_started_inside_a_python_scan_is_not_collected_in_the_background() -> None:
+    """Polars holds a pool thread for a background sink; a collect holds none."""
+    context = ExecutionContext(operation="preview", profile=ExecutionProfile.PREVIEW_EAGER)
+    collected: dict[str, dict[str, object]] = {}
+
+    class Query:
+        def fetch(self) -> pl.DataFrame:
+            return pl.DataFrame()
+
+    class Plan:
+        def __init__(self, where: str) -> None:
+            self.where = where
+
+        def collect(self, **kwargs: object) -> object:
+            collected[self.where] = kwargs
+            return Query() if kwargs.get("background") else pl.DataFrame()
+
+    def collect(where: str, *, sink: bool) -> None:
+        execution_collect(
+            Plan(where),  # type: ignore[arg-type]
+            engine="streaming",
+            execution_context=context,
+            sink=sink,
+        )
+
+    def produce(n_rows: int | None) -> pl.DataFrame:
+        collect("a sink inside a scan", sink=True)
+        collect("a collect inside a scan", sink=False)
+        return pl.DataFrame({"x": [1]})
+
+    collect("a sink outside a scan", sink=True)
+    limited_python_scan(produce, schema=pl.Schema({"x": pl.Int64})).collect(engine="streaming")
+    collect("a sink after the scan", sink=True)
+
+    assert collected == {
+        "a sink outside a scan": {"engine": "streaming", "background": True},
+        "a sink inside a scan": {"engine": "streaming"},
+        "a collect inside a scan": {"engine": "streaming", "background": True},
+        "a sink after the scan": {"engine": "streaming", "background": True},
+    }
+    assert context.metrics_payload()["n_collects"] == 4
 
 
 def test_streaming_collect_preserves_execution_memory_limit() -> None:
@@ -632,6 +746,157 @@ def test_resident_cross_join_batches_never_collect_the_expanded_result(
     assert not staged[0].exists()
 
 
+# -- in-memory: a run that keeps its frames in memory collects such a frame once --
+
+
+def _keeping_frames_in_memory(*, in_memory: bool = True) -> ExecutionContext:
+    """A context admitted as a run that keeps its frames in memory (the pipeline setting)."""
+    admission = ExecutionAdmission(
+        operation="pipeline_preview",
+        profile=ExecutionProfile.PREVIEW_EAGER,
+        memory_limit_bytes=1024**3,
+        rss_at_admission_bytes=None,
+        rss_limit_bytes=None,
+        headroom_bytes=None,
+        config_key="preview_memory_gb",
+        in_memory=in_memory,
+    )
+    return ExecutionContext(
+        operation="pipeline_preview",
+        profile=ExecutionProfile.PREVIEW_EAGER,
+        admission=admission,
+        memory_sampler=lambda: 1_000,
+    )
+
+
+def _grouped() -> pl.LazyFrame:
+    return (
+        pl.LazyFrame({"k": [3, 1, 2, 1, 5, 4], "v": [1, 2, 3, 4, 5, 6]})
+        .group_by("k")
+        .agg(pl.col("v").sum())
+        .sort("k")
+    )
+
+
+def test_a_run_keeping_its_frames_in_memory_collects_once_what_it_would_have_staged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heights = _counting_collects(monkeypatch)
+    staged = _staging_dirs(monkeypatch, tmp_path)
+    context = _keeping_frames_in_memory()
+
+    batches = list(bounded_collect_batches(_grouped(), chunk_size=2, execution_context=context))
+
+    assert [batch.to_dict(as_series=False) for batch in batches] == [
+        {"k": [1, 2], "v": [6, 3]},
+        {"k": [3, 4], "v": [1, 6]},
+        {"k": [5], "v": [5]},
+    ]
+    assert heights == [5]
+    assert staged == []
+    assert [metric.name for metric in context.metrics.snapshot()] == ["collect_batches"]
+
+
+def test_a_run_bounding_its_memory_stages_the_same_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    staged = _staging_dirs(monkeypatch, tmp_path)
+    context = _keeping_frames_in_memory(in_memory=False)
+
+    batches = list(bounded_collect_batches(_grouped(), chunk_size=2, execution_context=context))
+
+    assert pl.concat(batches).to_dict(as_series=False) == {
+        "k": [1, 2, 3, 4, 5],
+        "v": [6, 3, 1, 6, 5],
+    }
+    assert len(staged) == 1
+    assert not staged[0].exists()
+
+
+def test_a_frame_that_can_be_sliced_is_sliced_whether_or_not_frames_are_kept_in_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heights = _counting_collects(monkeypatch)
+    frame = _parquet(tmp_path, pl.DataFrame({"x": list(range(10))}))
+
+    batches = bounded_collect_batches(
+        frame, chunk_size=3, execution_context=_keeping_frames_in_memory()
+    )
+
+    assert next(batches)["x"].to_list() == [0, 1, 2]
+    batches.close()
+    assert max(heights) <= 3
+
+
+def test_a_frame_kept_in_memory_fails_before_any_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class RowRefusedError(RuntimeError):
+        pass
+
+    def refuse_the_third(frame: pl.DataFrame) -> pl.DataFrame:
+        if 3 in frame["x"]:
+            raise RowRefusedError("the third row")
+        return frame
+
+    staged = _staging_dirs(monkeypatch, tmp_path)
+    scan = row_local_python_scan(
+        pl.LazyFrame({"x": [1, 2, 3]}),
+        refuse_the_third,
+        schema=pl.Schema({"x": pl.Int64}),
+        generated_columns=(),
+        required_input_columns=("x",),
+        input_predicates_allowed=False,
+        elide_transform_when_unused=False,
+    )
+    delivered: list[list[int]] = []
+
+    with pytest.raises(RowRefusedError, match="the third row"):
+        for batch in bounded_collect_batches(
+            scan, chunk_size=1, execution_context=_keeping_frames_in_memory()
+        ):
+            delivered.append(batch["x"].to_list())
+
+    assert delivered == []
+    assert staged == []
+
+
+def test_a_run_keeping_its_frames_in_memory_still_stops_at_its_memory_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting takes away the staging, not the limit."""
+    staged = _staging_dirs(monkeypatch, tmp_path)
+    samples = iter([1_000, 1_000])
+    admission = ExecutionAdmission(
+        operation="pipeline_preview",
+        profile=ExecutionProfile.PREVIEW_EAGER,
+        memory_limit_bytes=500,
+        rss_at_admission_bytes=1_000,
+        rss_limit_bytes=1_500,
+        headroom_bytes=500,
+        config_key="preview_memory_gb",
+        in_memory=True,
+    )
+    context = ExecutionContext(
+        operation="pipeline_preview",
+        profile=ExecutionProfile.PREVIEW_EAGER,
+        memory_limit_bytes=500,
+        memory_baseline_bytes=1_000,
+        rss_limit_bytes=1_500,
+        admission=admission,
+        # Within the limit until the frame is being collected, then well past it.
+        memory_sampler=lambda: next(samples, 9_000),
+    )
+    delivered: list[pl.DataFrame] = []
+
+    with pytest.raises(ExecutionMemoryLimitExceededError):
+        for batch in bounded_collect_batches(_grouped(), chunk_size=2, execution_context=context):
+            delivered.append(batch)
+
+    assert delivered == []
+    assert staged == []
+
+
 # -- staged: anything else is written once, then sliced --
 
 
@@ -706,6 +971,117 @@ def test_bounded_collect_batches_raises_a_python_scan_failure_as_itself() -> Non
 
     with pytest.raises(TransformFailedError, match="typed failure"):
         list(bounded_collect_batches(scan, chunk_size=1))
+
+
+# A chain of Python scans, each reading a join: a join cannot be sliced at its input, so
+# each scan stages what it reads with a sink, and that sink reads the scan below it.
+_NESTED_STAGED_SCANS = """
+import sys
+
+import polars as pl
+
+from haute._execution_context import ExecutionContext, ExecutionProfile
+from haute._polars_utils import row_local_python_scan, streaming_collect
+
+context = ExecutionContext(operation="preview", profile=ExecutionProfile.PREVIEW_EAGER)
+lookup = pl.LazyFrame({"k": [1, 2, 3], "factor": [2.0, 2.0, 2.0]})
+with context.stage("nested"):
+    frame = pl.LazyFrame({"k": [1, 2, 3], "v": [1.0, 1.0, 1.0]})
+    for _ in range(int(sys.argv[1])):
+        joined = frame.join(lookup, on="k", how="left").select(
+            "k", (pl.col("v") * pl.col("factor")).alias("v")
+        )
+        schema = joined.collect_schema()
+        frame = row_local_python_scan(
+            joined,
+            lambda batch: batch,
+            schema=schema,
+            input_schema=schema,
+            generated_columns=(),
+            required_input_columns=("k",),
+            input_predicates_allowed=False,
+            elide_transform_when_unused=False,
+        )
+    result = streaming_collect(frame)
+print(result["v"].to_list())
+"""
+
+
+def test_staged_python_scans_nested_deeper_than_the_polars_pool_finish() -> None:
+    """A background sink holds a thread of the Polars pool until it ends.
+
+    Run in the background, the sink of each scan in the chain held one while it waited
+    for the sink of the scan below, so four scans in a pool of two waited for ever.
+    """
+    completed = subprocess.run(
+        [sys.executable, "-c", _NESTED_STAGED_SCANS, "4"],
+        env={**os.environ, "POLARS_MAX_THREADS": "2"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip().splitlines()[-1] == "[16.0, 16.0, 16.0]"
+
+
+# A query is cancelled while a Python step it reads is still running: a cancel does not
+# interrupt Python, so the query ends only when the step returns.
+_CANCELLED_WHILE_PYTHON_RUNS = """
+import threading
+import time
+
+import polars as pl
+
+from haute._execution_context import (
+    ExecutionCancellationToken,
+    ExecutionCancelledError,
+    ExecutionContext,
+    ExecutionProfile,
+)
+from haute._polars_utils import limited_python_scan, streaming_collect
+
+token = ExecutionCancellationToken()
+context = ExecutionContext(
+    operation="explore",
+    profile=ExecutionProfile.EXPLORE_ANALYSIS,
+    cancellation_token=token,
+)
+
+
+def produce(n_rows):
+    time.sleep(1.0)
+    return pl.DataFrame({"x": [1]})
+
+
+scan = limited_python_scan(produce, schema=pl.Schema({"x": pl.Int64}))
+threading.Timer(0.2, token.cancel).start()
+began = time.perf_counter()
+try:
+    streaming_collect(scan, execution_context=context)
+except ExecutionCancelledError:
+    print("cancelled", "before the step ended" if time.perf_counter() - began < 0.9 else "late")
+time.sleep(1.5)
+print("alive")
+"""
+
+
+def test_a_query_cancelled_while_its_python_step_runs_is_held_until_it_ends() -> None:
+    """Polars aborts the process when a background query ends after its handle was dropped.
+
+    The cancel still returns at once; the handle is kept until the query has ended.
+    """
+    completed = subprocess.run(
+        [sys.executable, "-c", _CANCELLED_WHILE_PYTHON_RUNS],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip().splitlines() == ["cancelled before the step ended", "alive"]
 
 
 def test_bounded_collect_batches_runs_the_query_in_the_caller_context() -> None:
@@ -870,6 +1246,9 @@ def test_bounded_sink_cancels_native_query_and_does_not_publish_partial_file(
         def cancel(self) -> None:
             nonlocal cancelled
             cancelled = True
+
+        def fetch_blocking(self) -> pl.DataFrame:
+            return pl.DataFrame()
 
     class SinkPlan:
         def collect(self, **_kwargs: object) -> Query:
@@ -2024,6 +2403,9 @@ def test_bounded_hashed_sink_cancels_native_query_and_publishes_nothing(
         def cancel(self) -> None:
             nonlocal cancelled
             cancelled = True
+
+        def fetch_blocking(self) -> pl.DataFrame:
+            return pl.DataFrame()
 
     class SinkPlan:
         def collect(self, **_kwargs: object) -> Query:

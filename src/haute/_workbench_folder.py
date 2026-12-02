@@ -506,7 +506,9 @@ def _quote_details_file(table: SchemaTable) -> QuoteDetailsFile:
         }
         if given:
             columns.append({"name": column.name, **given})
-    return QuoteDetailsFile.model_validate({"columns": columns})
+    # The reference's name is the table's first column's; written only when the project
+    # gave it one (the files hold only what is set).
+    return QuoteDetailsFile.model_validate({"reference": table.columns[0].name, "columns": columns})
 
 
 def _sample_rows(table: SchemaTable, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1070,7 +1072,8 @@ def form_from_files(
     details: QuoteDetailsFile = _parse(
         config, files, _table_file(QUOTE_DETAILS_NAME), QuoteDetailsFile
     )
-    quote_details = quote_details_table().model_dump(mode="json")
+    # Its reference under the name the project gives it, which every table then leads with.
+    quote_details = quote_details_table(details.reference).model_dump(mode="json")
     given = {
         column.name: column.model_dump(mode="json", exclude_unset=True)
         for column in details.columns

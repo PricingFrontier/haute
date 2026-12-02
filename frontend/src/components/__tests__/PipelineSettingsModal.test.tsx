@@ -41,6 +41,7 @@ const AUTOMATIC: PipelineSettingsResponse["automatic"] = {
   cache_size_gb: 20,
   preview_memory_gb: 10.31,
   kept_free_gb: 2,
+  in_memory: false,
   pipeline_time_limit_minutes: 30,
   modelling_time_limit_minutes: 60,
   optimisation_time_limit_minutes: null,
@@ -52,6 +53,7 @@ const NOTHING_SET: PipelineSettingsValues = {
   cache_size_gb: null,
   preview_memory_gb: null,
   kept_free_gb: null,
+  in_memory: null,
   pipeline_time_limit_minutes: null,
   modelling_time_limit_minutes: null,
   optimisation_time_limit_minutes: null,
@@ -823,6 +825,34 @@ describe("PipelineSettingsModal settings fields", () => {
     fireEvent.click(toggle)
     await waitFor(() => expect(mockPatchPipelineSettings).toHaveBeenLastCalledWith({ caching: true }))
     await waitFor(() => expect(field(/^cache size$/i)).not.toBeDisabled())
+  })
+
+  it("the In memory switch starts off and saves at each toggle", async () => {
+    await opened()
+    const toggle = screen.getByRole("switch", { name: "In memory" })
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(mockPatchPipelineSettings).toHaveBeenCalledWith({ in_memory: true }))
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"))
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(mockPatchPipelineSettings).toHaveBeenLastCalledWith({ in_memory: false }))
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"))
+  })
+
+  it("the In memory switch starts on in a workbench, whose automatic value is on", async () => {
+    mockGetPipelineSettings.mockImplementation(async () => ({
+      ...settingsResponse(),
+      automatic: { ...AUTOMATIC, in_memory: true },
+    }))
+    await opened()
+    const toggle = screen.getByRole("switch", { name: "In memory" })
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+
+    fireEvent.click(toggle)
+    await waitFor(() => expect(mockPatchPipelineSettings).toHaveBeenCalledWith({ in_memory: false }))
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "false"))
   })
 
   it("reports a failed load and keeps the settings disabled", async () => {

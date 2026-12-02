@@ -21,7 +21,7 @@ import useToastStore from "../stores/useToastStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { cellKey, cellProblem, newQuoteValues } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
-import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_MANAGED, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
+import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import {
   appErrorMessage,
@@ -34,6 +34,7 @@ import {
   readDraft,
   readKeptCreation,
   referenceProblem,
+  referenceWords,
   releaseMoved,
   valuesKey,
   withoutAppDetails,
@@ -44,8 +45,6 @@ import { editPath, navigate } from "./route"
 import useAppStore from "./useAppStore"
 import useOpenQuoteStore, { openDraftKey } from "./useOpenQuoteStore"
 
-/** The quote_details column of the quote's reference, keyed in the window alone. */
-export const REFERENCE_COLUMN = QUOTE_DETAILS.quote_reference
 /** The quote_details column of the quote's name, keyed in the window and never changed after. */
 export const NAME_COLUMN = QUOTE_DETAILS.quote_name
 
@@ -117,41 +116,50 @@ interface NewQuoteState {
 }
 
 /**
- * The window's fields: the reference and the quote's name, both required, then the other
- * columns of quote_details the underwriter types, in the table's order.
+ * The window's fields: the reference, the quote_details column the release's form names it
+ * (`referenceName`), keyed in the window alone, and the quote's name, both required, then the
+ * other columns of quote_details the underwriter types, in the table's order.
  */
 export function windowFields(form: FormSpec): ShownField[] {
   const table = form.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
   if (table === undefined) return []
-  const reference = table.inputs.find((column) => column.name === REFERENCE_COLUMN)
+  const named = referenceName(form)
+  const managed = managedDetails(named)
+  const reference = table.inputs.find((column) => column.name === named)
   const typed = table.inputs
-    .filter((column) => !QUOTE_DETAILS_MANAGED.has(column.name))
+    .filter((column) => !managed.has(column.name))
     .map((column) => (column.name === NAME_COLUMN ? { ...column, required: true } : column))
   const columns = [...(reference === undefined ? [] : [{ ...reference, required: true }]), ...typed]
   return columns.map((column) => ({ key: columnKey(table.name, column.name), found: { table, column } }))
 }
 
 /**
- * What stops each field fitting, by `cellKey`: the reference's rules, the quote's name left
- * empty, and each other column's (`cellProblem`) but whether it is required, which marking the
- * quote final asks, checked whatever the sheets show and whatever else is typed.
+ * What stops each of `form`'s window's fields fitting, by `cellKey`: the reference's rules,
+ * said of it as the form names it, the quote's name left empty, and each other column's
+ * (`cellProblem`) but whether it is required, which marking the quote final asks, checked
+ * whatever the sheets show and whatever else is typed.
  */
-export function windowProblems(fields: readonly ShownField[], reference: string, details: SampleRow): Record<string, string> {
+export function windowProblems(form: FormSpec, fields: readonly ShownField[], reference: string, details: SampleRow): Record<string, string> {
   const problems: Record<string, string> = {}
+  const named = referenceName(form)
   for (const { found } of fields) {
     if (found === null) continue
     const { table, column } = found
     const problem =
-      column.name === REFERENCE_COLUMN ? referenceProblem(reference) : cellProblem({ ...column, required: column.name === NAME_COLUMN }, details[column.name])
+      column.name === named ? referenceProblem(reference, referenceWords(form)) : cellProblem({ ...column, required: column.name === NAME_COLUMN }, details[column.name])
     if (problem !== null) problems[cellKey(table.name, 0, column.name)] = problem
   }
   return problems
 }
 
+/** The reference's name in the release's form the app holds, which the window's values are read by. */
+const heldReference = (): string => referenceName(useAppStore.getState().form)
+
 /** The quote_details cells of `values` the underwriter types: the app's own left out. */
 function typedDetails(values: Values): SampleRow {
+  const managed = managedDetails(heldReference())
   const row = values[QUOTE_DETAILS_NAME]?.[0] ?? {}
-  return Object.fromEntries(Object.entries(row).filter(([id]) => !QUOTE_DETAILS_MANAGED.has(id)))
+  return Object.fromEntries(Object.entries(row).filter(([id]) => !managed.has(id)))
 }
 
 /** `base` with the window's details over its quote_details, the app's own left out: what the quote is made of. */
@@ -314,7 +322,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       // Its values on the current sheets, without the details the app set for it.
       await answer(belongsTo, openAppQuote(from.reference, from.option), {
         ok: (read) => {
-          const values = withoutAppDetails(read.values as Values)
+          const values = withoutAppDetails(read.values as Values, heldReference())
           const base = from.relation === "renewal" ? asRenewal(values) : values
           update({ status: "editing", base, details: typedDetails(base), dropped: read.dropped })
         },
@@ -351,7 +359,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       const { shown } = get()
       const { form, revision, release } = useAppStore.getState()
       if (shown === null || shown.status !== "editing" || form === null || release === null) return
-      if (Object.keys(windowProblems(windowFields(form), shown.reference, shown.details)).length > 0) {
+      if (Object.keys(windowProblems(form, windowFields(form), shown.reference, shown.details)).length > 0) {
         update({ checked: true })
         return
       }

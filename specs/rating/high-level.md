@@ -20,7 +20,7 @@ In scope:
 - Breakpoints (ordered boundary list) and categorical (value remap) banding
   rule evaluation. These are the only two banding types; a factor names one.
 - One-, two-, and three-factor rating-table lookups, including default-value
-  fill and a loud/quiet miss policy.
+  fill and the table's On miss policy.
 - Combining multiple rating-table outputs with a required fixed finite numeric
   base value using `multiply` / `add` / `min` / `max`.
 - Config normalisation: in memory a rating table's entries are one canonical
@@ -143,11 +143,14 @@ Out of scope (owned by neighbouring components):
 - A **miss** — an input row whose factor combination has no matching entry —
   never stops the run: a live quote must still be priced when a level is not
   in a table (decided 13 November 2026). A table with a `default_value`
-  (**On miss** **Use default**) fills every miss with it silently; a table
-  without one (**On miss** **Leave empty**) leaves the output null and logs
-  each materialised batch containing misses at WARNING (`multiply`/`add`
+  (**On miss** **Use default**) fills every miss with it; a table without one
+  (**On miss** **Leave empty**) leaves the output null (`multiply`/`add`
   replace that null with their neutral element during a multi-column combine;
-  `min`/`max` skip it when another value exists). There is no other miss
+  `min`/`max` skip it when another value exists). A Rating Step logs no miss:
+  its On miss says what a miss means, and a miss is often there by design
+  (decided 2 December 2026), so its lookup is a plain left join. The
+  optimiser's ratebook, whose tables have no On miss, logs each materialised
+  batch containing misses at WARNING (`rating_table_lookup_misses`). There is no other miss
   setting and no `on_missing` key. A `default_value` that is not a finite
   number is refused by the config codec (`rating_default_value`), so a config
   holding one can be neither saved, read nor deployed, and again when a table's

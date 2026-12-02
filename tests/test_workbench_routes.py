@@ -22,7 +22,11 @@ from haute._git_state import write_working_branch
 from haute._git_transactions import commit_milestone
 from haute._project_context import context_thread
 from haute._workbench_folder import folder_revision
-from haute._workbench_form import QUOTE_DETAILS_COLUMNS, QUOTE_DETAILS_STORE_ONLY
+from haute._workbench_form import (
+    QUOTE_DETAILS_AFTER_REFERENCE,
+    QUOTE_DETAILS_STORE_ONLY,
+    details_columns,
+)
 from haute._workbench_params import params_files
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
@@ -75,13 +79,14 @@ DETAILS = {
     "rows": "one",
     "columns": [
         {"name": name, "type": type_}
-        for name, type_ in QUOTE_DETAILS_COLUMNS
+        for name, type_ in details_columns()
         if name not in QUOTE_DETAILS_STORE_ONLY
     ],
     "key": None,
     "null_key": None,
     "index_kind": None,
     "index_values": [],
+    "reference": "quote_reference",
 }
 
 
@@ -206,6 +211,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
     ]
     assert body["sample"] == {"policy_details": {"state": "NY", "exposure": 1000.0}}
@@ -883,9 +889,10 @@ def test_a_refused_form_is_answered_with_where_and_why_never_the_form_again(
     [error] = refused.json()["detail"]
     assert error["loc"] == ["body", "form"]
     assert error["msg"] == (
-        "Value error, quote_details is Haute's: a one-row input table of the columns "
-        f"{', '.join(name for name, _ in QUOTE_DETAILS_COLUMNS)}, in that order, whose "
-        "structure is not changed"
+        "Value error, quote_details is Haute's: a one-row input table of the quote's "
+        "reference, a Text, then the columns "
+        f"{', '.join(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)}, in that order, "
+        "whose structure is not changed"
     )
     # Neither the form refused nor the context its message already says.
     assert "input" not in error and "ctx" not in error
@@ -1980,3 +1987,182 @@ def test_an_environment_the_editor_cannot_read_is_said_naming_what_to_set(
         assert refused.status_code == 409
         assert "s3cret!pa55" not in refused.text
         assert "s3cret!pa55" not in repr(logs)
+
+
+def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(project: Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from haute._quote_store import open_book, store_url
+    from haute._workbench_form import FormSpec, with_quote_details
+
+    enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
+    released = form(POLICY, PRICING)
+    write_form(project, released)
+    database = _dev_database(project, released)
+    spec = with_quote_details(FormSpec.model_validate(released))
+    with open_book(store_url(database), spec, environment="dev", haute_version="1") as book:
+        book.create(
+            operation="operation-000001",
+            actor="ana",
+            values={"policy_details": [{"state": "NY", "exposure": "100"}]},
+            at=book.now(),
+            reference="A-1",
+        )
+    # The reference renamed as the schema editor renames it: quote_details' first column and
+    # the head of every table.
+    renamed = spec.model_dump(mode="json", by_alias=True)
+    for table in renamed["schema"]["tables"]:
+        for block in ("inputs", "outputs"):
+            if table[block] and table[block][0]["name"] == "quote_reference":
+                table[block][0]["name"] = "policy_number"
+    stores = ("haute_activity", "policy_details", "pricing_output", "quote_details")
+
+    read = _catalogue()
+    assert read.status_code == 200, read.text
+    compared = _compare(renamed, read.json()["tables"])
+
+    assert compared.status_code == 200, compared.text
+    answer = compared.json()
+    # The database's own name for the reference in each table, read from its catalogue.
+    assert answer["references"] == dict.fromkeys(stores, "quote_reference")
+    assert not answer["matches"]
+    assert {(each["table"], each["column"], each["kind"]) for each in answer["differences"]} == {
+        ("quote_details", "policy_number", "renamed"),
+        ("policy_details", "policy_number", "renamed"),
+        ("pricing_output", "policy_number", "renamed"),
+        (None, None, "renamed"),
+    }
+    # One rename in every table of the store, Haute's activity among them, and nothing else.
+    assert sorted(
+        (each["kind"], each["table"], each["column"], each["disposition"])
+        for each in answer["changes"]
+    ) == [("rename reference", name, "policy_number", "sql") for name in stores]
+    assert all(
+        each["description"].startswith("Rename quote_reference to policy_number")
+        for each in answer["changes"]
+    )
+    assert answer["blocked"] == []
+    assert answer["manual"] == []
+
+    # Run as the database's owners run it: one script, every quote kept.
+    with closing(sqlite3.connect(database)) as raw:
+        raw.executescript(answer["sql"])
+
+    after = _catalogue()
+    assert after.status_code == 200, after.text
+    again = _compare(renamed, after.json()["tables"]).json()
+    assert again["matches"]
+    assert again["changes"] == []
+    assert again["references"] == dict.fromkeys(stores, "policy_number")
+    with closing(sqlite3.connect(database)) as raw:
+        assert raw.execute("SELECT policy_number, state FROM policy_details").fetchall() == [
+            ("A-1", "NY")
+        ]
+        assert raw.execute("SELECT policy_number, action FROM haute_activity").fetchall() == [
+            ("A-1", "created")
+        ]
+    # The app's own check, on the renamed release: its quotes are open, the quote there.
+    with open_book(
+        store_url(database),
+        FormSpec.model_validate(renamed),
+        environment="dev",
+        haute_version="1",
+    ) as book:
+        assert book.mismatch("quote") is None
+        assert book.get("A-1", 1).details["policy_number"] == "A-1"
+
+
+# ── The quote's reference through the schema pane: every table, a refusal, a retired name ──
+
+_COVER = {"name": "cover", "rows": "one", "inputs": [column("peril")]}
+_COVER_MANY = {
+    "name": "cover",
+    "rows": "many",
+    "inputs": [{"name": "row_number", "type": "int", "index": "numbered"}, column("peril")],
+}
+
+
+def _referenced(spec: dict[str, Any], name: str) -> dict[str, Any]:
+    """*spec* as the editor sends it once the quote's reference is renamed *name*."""
+    from haute._workbench_form import FormSpec, with_quote_details
+    from tests.test_quote_store_compare import renamed_reference
+
+    made = renamed_reference(with_quote_details(FormSpec.model_validate(spec)), name)
+    document: dict[str, Any] = made.model_dump(mode="json", by_alias=True)
+    return document
+
+
+def _store(database: Path) -> Any:
+    from haute._quote_store import store_url
+    from tests._store_servers import Target
+
+    return Target("sqlite", store_url(database))
+
+
+def test_the_schema_pane_renames_the_reference_in_a_reshaped_table_and_its_export_runs(
+    project: Path,
+) -> None:
+    before = form(POLICY, _COVER)
+    enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
+    write_form(project, before)
+    database = _dev_database(project, before)
+    after = _referenced(form(POLICY, _COVER_MANY), "policy_number")
+
+    compared = _compare(after, _catalogue().json()["tables"])
+
+    assert compared.status_code == 200, compared.text
+    body = compared.json()
+    assert {
+        (each["table"], each["disposition"])
+        for each in body["changes"]
+        if each["kind"] == "rename reference"
+    } == {(name, "sql") for name in ("quote_details", "policy_details", "cover", "haute_activity")}
+    # The pane's own export, run: one name in every table, the reshape left to the analyst.
+    _store(database).script(body["sql"])
+    again = _compare(after, _catalogue().json()["tables"]).json()
+    assert set(again["references"].values()) == {"policy_number"}
+
+
+def test_the_schema_pane_makes_no_activity_table_while_the_rename_is_refused(
+    project: Path,
+) -> None:
+    policy = {"name": "policy_details", "rows": "one", "inputs": [column("policy_number")]}
+    before = form(policy)
+    enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
+    write_form(project, before)
+    database = _dev_database(project, before)
+    _store(database).run("DROP TABLE haute_activity")
+    renamed_away = {"name": "policy_details", "rows": "one", "inputs": [column("pol_no")]}
+    after = _referenced(form(renamed_away, _COVER), "policy_number")
+
+    body = _compare(after, _catalogue().json()["tables"]).json()
+
+    made = {
+        each["table"]: each["disposition"]
+        for each in body["changes"]
+        if each["kind"] == "create table"
+    }
+    assert made == {"cover": "manual", "haute_activity": "manual"}
+    assert "CREATE TABLE" not in body["sql"]
+    assert any("renamed in no table" in each for each in body["blocked"])
+
+
+def test_the_editor_cannot_save_the_reference_under_a_name_an_earlier_haute_retired(
+    project: Path,
+) -> None:
+    enable(project)
+    write_form(project, form(POLICY))
+    body = served()
+    renamed = json.loads(json.dumps(body["form"]))
+    for table in renamed["schema"]["tables"]:
+        for block in ("inputs", "outputs"):
+            if table.get(block) and table[block][0]["name"] == "quote_reference":
+                table[block][0]["name"] = "currency"
+    before = files_of(project)
+
+    refused = save(renamed, body["revision"])
+
+    assert refused.status_code == 422, refused.text
+    assert "The quote's reference cannot be named currency" in refused.text
+    assert files_of(project) == before

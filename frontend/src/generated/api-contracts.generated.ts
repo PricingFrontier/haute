@@ -765,6 +765,7 @@ export interface PipelineSettingsAutomatic {
   cache_size_gb: number;
   caching: boolean;
   chunk_rows: number;
+  in_memory: boolean;
   kept_free_gb: number;
   modelling_time_limit_minutes: number;
   optimisation_time_limit_minutes: number | null;
@@ -781,6 +782,7 @@ export interface PipelineSettingsValues {
   cache_size_gb: number | null;
   caching: boolean | null;
   chunk_rows: number | null;
+  in_memory: boolean | null;
   kept_free_gb: number | null;
   modelling_time_limit_minutes: number | null;
   optimisation_time_limit_minutes: number | null;
@@ -1152,6 +1154,7 @@ export interface ExecutionAdmissionPayload {
   budget_policy: string;
   config_key: string;
   headroom_bytes: number | null;
+  in_memory: boolean;
   memory_limit_bytes: number;
   operation: string;
   os_reserve_bytes: number | null;
@@ -5073,7 +5076,9 @@ export interface DissolveSubmodelResponse {
  * and adds ``timings``, ``memory``, and ``node_statuses`` for the full graph
  * context. It names nodes by runtime key, each addressed in ``node_addresses``
  * (specs/server-api/low-level.md, "Node addresses"); it belongs to its request's
- * target, so it does not name that again.
+ * target, so it does not name that again. A request with ``canvas_details`` false
+ * is answered with the target's own fields, its port previews and seed plan only:
+ * the graph-wide lists and maps are empty and there are no execution metrics.
  */
 export interface PreviewNodeResponse {
   available_columns: ColumnInfo[];
@@ -5838,6 +5843,7 @@ export interface WorkbenchTable {
   name: string;
   null_key: string | number | null;
   port: string;
+  reference: string | null;
   rows: 'one' | 'many';
   side: 'input' | 'output';
 }
@@ -6352,7 +6358,7 @@ export interface TrueFalseText {
 /**
  * A cell an Excel workbook of cells holds: the value of a one-row table's column, by
  * ``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the
- * sheet named ``sheet``, and the column's label in the cell at ``label_cell`` of that
+ * sheet named ``sheet``, and the column's name in the cell at ``label_cell`` of that
  * sheet. The addresses and the name are the form's as typed: their problems are the
  * view's to show and the export's to refuse (:mod:`haute._workbench_export`).
  */
@@ -6551,18 +6557,21 @@ export interface WorkbenchStoreCompareResponse {
   extras: WorkbenchStoreExtra[];
   manual: string[];
   matches: boolean;
+  references: {
+    [k: string]: string;
+  };
   renames: WorkbenchStoreRename[];
   sql: string;
 }
 /**
- * An addition, a type change or a many-row table's key moved to its index from the
- * exported SQL plan; compatibility details are separate.
+ * An addition, a type change, a many-row table's key moved to its index or the quote's
+ * reference renamed, from the exported SQL plan; compatibility details are separate.
  */
 export interface WorkbenchStoreChange {
   column: string | null;
   description: string;
   disposition: 'sql' | 'manual';
-  kind: 'create table' | 'add column' | 'retype column' | 'rename key' | 'rekey table';
+  kind: 'create table' | 'add column' | 'retype column' | 'rename key' | 'rekey table' | 'rename reference';
   table: string;
 }
 /**

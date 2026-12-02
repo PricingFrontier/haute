@@ -31,6 +31,7 @@ const side = (name: string, which: WorkbenchTable["side"], rows: WorkbenchTable[
   null_key: null,
   index_kind: null,
   index_values: [],
+  reference: null,
 })
 const policy = side("policy_details", "input", "one", [{ name: "exposure", type: "float" }])
 const pricing = side("pricing", "output", "one", [{ name: "premium", type: "float" }])
@@ -96,8 +97,10 @@ describe("priceSample", () => {
     // Each table's rows read from its port's preview, kept under its table's name, as a response holds them.
     expect(priced).toEqual({ tables: { pricing: [{ premium: 2000 }], layer_premiums: [{ layer: 1 }, { layer: 2 }] } })
     expect(preview).toHaveBeenCalledOnce()
-    const [{ graph: sent, target, source, workbenchForm }] = preview.mock.calls[0]
+    const [{ graph: sent, target, source, workbenchForm, canvasDetails }] = preview.mock.calls[0]
     expect(source).toBe("live")
+    // Recalculating is the tables only: the canvas details come from the canvas's previews.
+    expect(canvasDetails).toBe(false)
     // The Workbench Output by address, its tables' ports read in one run. A table without
     // a column is no port, so nothing to preview.
     expect(target).toEqual({

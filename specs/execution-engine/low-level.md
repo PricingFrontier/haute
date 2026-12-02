@@ -120,7 +120,9 @@
 - **`ExecutionAdmission`** (frozen dataclass) — the immutable admission decision
   (`memory_limit_bytes`, `rss_at_admission_bytes`, `rss_limit_bytes`,
   `process_rss_limit_bytes`, `headroom_bytes`, `config_key`, `budget_policy`,
-  `available_ram_bytes`, `os_reserve_bytes`), serialisable via `to_dict()`.
+  `available_ram_bytes`, `os_reserve_bytes`, and `in_memory`, whether the run keeps in
+  memory a frame it would otherwise stage: see Pipeline settings), serialisable via
+  `to_dict()`, which the metrics payload carries as `admission`.
 - **`ExecutionBudget`** (`_execution_admission.py`, frozen dataclass) — the resolved
   per-profile budget before an admission attempt: `memory_limit_bytes`, `config_key`,
   optional `process_rss_limit_bytes`, `budget_policy`
@@ -544,8 +546,9 @@ and of a node with several inputs none, as the analysis cannot tell which the li
 reaches. A limited collection feeds its consumers its plan, so a path runs on
 through it; one without a limit feeds them its DataFrame, so a path stops there; and a node
 whose builder reads its input through a Python scan, which collects it in a query of its
-own (`src/haute/_graph_walker.py::_READS_INPUT_IN_SEPARATE_QUERY`: Model Score, Rating Step,
-Optimiser Apply, Scenario Expander, Output, Workbench Output), ends every path into it. A seeded node is read from its
+own (`src/haute/_graph_walker.py::_READS_INPUT_IN_SEPARATE_QUERY`: Model Score,
+Optimiser Apply, Scenario Expander, Output, Workbench Output; a Rating Step, which reports
+no miss, is a plain left join), ends every path into it. A seeded node is read from its
 snapshot, so the lineage stops at it, and a frame the analysis cannot classify is
 recomputed. A shared frame reaches every edge through one `cache()` per source frame,
 picked by port. Polars scopes a cache to one query, so separate collections never share
@@ -646,7 +649,7 @@ predicate, then the projection.
   columns, retaining one carrier column for an empty projection; collects ordered bounded
   streaming batches with execution checkpoints (stage `row_local_python_scan`); and yields
   each transformed (or elided) batch after the kept predicate and the projection. Eager
-  preview/trace model scoring and the rating miss guard use it.
+  preview/trace model scoring and the optimiser ratebook's miss guard use it.
 - `fanout_python_scan(input_lf, expand, *, schema, fanout, generated_columns,
   required_input_columns, input_schema=None, execution_context=None, node_id=None)` wraps one
   input plan and an expansion that turns every input row into exactly `fanout` output rows in
@@ -675,6 +678,25 @@ predicate, then the projection.
   since a frame selected down to none has no rows. The `polars>=2.0` floor
   guarantees that predicate is evaluable: releases before 1.44.2 also pushed a sort-limit's
   engine-only `dynamic_pred` bound into IO sources, which panicked when evaluated.
+- A sink started inside a Python scan runs on the scan's own thread, never in the
+  background. Polars runs a background sink (`collect(background=True)` of a lazy sink
+  plan) on a thread of its pool and holds that thread until the sink ends; a background
+  collect holds none (measured on Polars 2.0.0). A scan stages a frame it cannot slice
+  with such a sink (`bounded_collect_batches`), and that sink reads the scans below it:
+  run in the background, the sink of each scan in a chain held a pool thread while it
+  waited for the scan below, and a chain deeper than the pool never finished (rating
+  tables with no default, each guarded by a scan behind the last, stopped an 8-thread
+  preview worker and a scorer in a pool of 16). `_register_python_scan` therefore marks
+  the copied context each source call runs in, and the collect seam collects a plan
+  declared a sink (`sink=True`) directly when that mark is set. One function builds every
+  lazy sink and declares it, `execution_sink(lf, target, *, fmt, execution_context=None,
+  **options)`, so no call site can build a sink and collect it undeclared. Such a sink is
+  not cancelled natively: its cancellation and memory checks are the checkpoints before
+  and after it and the poll of the query that reads the scan, which stays a background
+  query. `tests/test_collect_engines.py` holds the four places the rule rests on: only
+  `_cancellable_collect` passes `background=True`, only `_register_python_scan` registers
+  an IO source, only `execution_sink` builds a lazy sink (any `sink_*` call whose `lazy`
+  is not the constant false), and only `execution_sink` says `sink=True`.
 - An exception raised while producing a batch propagates as itself. Polars hands a source's
   own exception, class and attributes intact (a `BaseException` such as a cancellation, or a
   `MemoryError` subclass, included), to `execution_collect`, the background cancellable
@@ -826,8 +848,12 @@ caller's thread and context, under one strategy fixed before the first batch:
 - **sliced** — `sliceable(lf)`: each batch is `lf.slice(offset, chunk_size)` collected,
   after one query that counts the rows. A failure in batch k raises after batches 0..k-1
   were delivered; closing early issues no further query.
-- **in-memory** — every input is a `DataFrameScan` (the caller already holds the data, as
-  the deploy container's live quotes are): the frame is collected once and sliced.
+- **in-memory** — the frame cannot be sliced, and its run keeps its frames in memory
+  (`ExecutionContext.in_memory`: a request of one quote, or a preview under the `in_memory`
+  pipeline setting, see Pipeline settings): the frame is collected once, in the stage
+  `stage_name`, and sliced, with no row budget, since the whole frame is already held. A
+  failure raises before any batch. In any other run a derived in-memory plan is staged
+  like any other: its output can expand.
 - **staged** — anything else is written once by `write_parts` into a private temporary
   directory and its parts are sliced: a failure raises before any batch, and the directory
   is removed on exhaustion, close, or failure.
@@ -1438,7 +1464,8 @@ before publishing its ready envelope, startup fails immediately with its exit co
 it never waits out the full startup deadline for a process that is already dead.
 The wire request is `(job_id, module-level callable, pickle-safe args/kwargs,
 IsolatedExecutionBudget)`. A worker constructs a fresh local `ExecutionContext` from
-that budget and returns only the route result/metrics envelope. Parent locks,
+that budget (its memory limit and whether the run keeps its frames in memory, `in_memory`)
+and returns only the route result/metrics envelope. Parent locks,
 cancellation tokens, callbacks, Polars frames, and contexts never cross the process
 boundary.
 
@@ -1508,6 +1535,7 @@ an absent key or `null` means automatic:
 | `cache_size_gb` | number > 0 | 20, or a tenth of the free disk under the project's `.haute_cache` when that is smaller | the automatic captures' byte budget ([IO layer](../io-layer/low-level.md)) |
 | `preview_memory_gb` | number > 0 | the `PREVIEW_EAGER` adaptive limit (above) | every `PREVIEW_EAGER` admission |
 | `kept_free_gb` | number >= 0 | 2, or half the available memory when that is smaller | the OS reserve under every adaptive budget and in-flight limit |
+| `in_memory` | boolean | on in a workbench project (`[workbench] enabled` in `haute.toml`), off in any other | whether a preview (`PREVIEW_EAGER`) keeps in memory a frame it would otherwise stage on disk (Batch collection, above); a request of one quote always does, whatever this says |
 | `pipeline_time_limit_minutes` | number > 0, at most 10,080 | 30 | previews, traces, preview input resolution, Output dry runs, Data Output runs, input imports and automatic input preparation, node cache builds, Explore profiles, and the optimiser input estimate |
 | `modelling_time_limit_minutes` | number > 0, at most 10,080 | 60 | a training job whose node config sets no `timeout` |
 | `optimisation_time_limit_minutes` | number > 0, at most 10,080 | no limit | an optimiser solve whose config sets no `timeout`, and a frontier auto-range whose config sets no `auto_range_timeout` |
@@ -1521,6 +1549,38 @@ variable sets or overrides any of these keys; the variables that used to
 `HAUTE_NODE_SNAPSHOT_TIMEOUT`, `HAUTE_NODE_DATA_PROFILE_TIMEOUT`,
 `HAUTE_OUTPUT_DRY_RUN_TIMEOUT`, `HAUTE_OPTIMISER_ESTIMATE_TIMEOUT`, `HAUTE_TRAIN_TIMEOUT`,
 `HAUTE_SOLVER_TIMEOUT`, `HAUTE_AUTO_RANGE_TIMEOUT`) are gone and nothing reads them.
+
+**Which runs keep their frames in memory.** Staging a frame on disk bounds memory that a
+quote and its rating tables never need bounding, and costs such a run most of its time (while a
+Rating Step still reported its misses through a Python scan, a preview of one quote through ten
+of its tables staged 84 times, 469 ms of 875; the underwriter app's price 0.7 s, half of it
+staging). Two kinds of run therefore keep in
+memory a frame they would otherwise stage (`_keeps_frames_in_memory`):
+
+- **A request of one quote, always.** Its admission says so (`one_quote`):
+  `admit_deploy_execution` given exactly one row and no profile. A test quote, the
+  underwriter app's price, a deployed pipeline's `/quote` and a served model's one-row
+  request price the same way wherever they run, and a release needs to carry no setting
+  (the settings file is this clone's alone, and two clones building one commit build one
+  release). No setting turns it off. The profile a quote runs under, `DEPLOY_LIVE`, does
+  not say it: the build's lookup check (`check_lookups`) names that profile and reads a
+  whole lookup side, so it stages, as does a caller that names any profile, and an empty
+  frame.
+- **A preview (`PREVIEW_EAGER`), while `in_memory` is on.** A preview may read large data,
+  so the clone says whether its previews are small enough. Where its file does not say, a
+  workbench project's previews do (`automatic_in_memory`: `[workbench] enabled = true` in
+  the project's `haute.toml`), since they price quotes, which are small; any other
+  project's stage. `preview_in_memory(settings, project_root)` answers the setting or that
+  default, and admission asks it of the current project (`project_preview_in_memory`).
+
+Every other profile stages whatever the setting says: a run to an output (`LAZY_SINK`), a
+batch (`DEPLOY_BATCH`), training, the optimiser, Explore and a snapshot build. The answer is
+decided at admission: `create_admitted_execution_context` records it on the
+`ExecutionAdmission` (`in_memory`; a growth grant runs only under profiles that bound
+memory, so it never does), `IsolatedExecutionBudget` carries it to a worker, and
+`ExecutionContext.in_memory` reads it. A context with no admission bounds its memory. The
+memory limit stands either way: a run that keeps too large a frame fails on it as any run
+over its limit does.
 
 `read_pipeline_settings(project_root)` returns the frozen `PipelineSettings` (each key's
 value, `None` when automatic). Reads are cheap and current: the parsed file is kept per
@@ -1544,7 +1604,7 @@ indented JSON with a trailing newline (`{}` when none is set). It returns the ne
 `automatic_pipeline_settings(project_root)` computes each key's automatic figure now, the way
 its consumer does: `chunk_rows` 500,000; `caching` true; `cache_size_gb` from the free
 disk under `.haute_cache/inputs` (the project root when that does not exist yet); `kept_free_gb`
-`min(2 GiB, available/2)`; `preview_memory_gb` the `PREVIEW_EAGER` limit admission would
+`min(2 GiB, available/2)`; `in_memory` whether the project's workbench is enabled (`automatic_in_memory`); `preview_memory_gb` the `PREVIEW_EAGER` limit admission would
 compute now under the current memory policy, against the effective reserve (the
 `kept_free_gb` override when set); the three time limits 30, 60 and none. An unobservable
 available memory propagates as admission's own error does.
@@ -1686,10 +1746,12 @@ least `MIN_POLARS_THREADS` (2) threads (`haute._polars_environment.spawned_polar
 a requested or inherited `POLARS_MAX_THREADS` below it is raised to it, and with none the
 child is given it only when this process's own pool (`pl.thread_pool_size()`) is smaller,
 so it sizes its pool as the parent did otherwise. A streaming sink run in the background
-(`collect(background=True)`, as every cancellable sink is) holds one pool thread until it
-ends, and a Python scan in its plan (the OUTPUT node's assembly, a model's scoring)
-collects on another: in a pool of one, which Polars sizes for a one-CPU container, the
-sink waits for itself until the worker's timeout. A process Haute does not spawn (the
+(`collect(background=True)`, as every cancellable sink outside a Python scan is) holds one
+pool thread until it ends, and a query that a Python scan in its plan runs (the OUTPUT
+node's assembly, a model's scoring) needs another: in a pool of one, which Polars sizes
+for a one-CPU container, the sink waits for itself until the worker's timeout. A sink
+inside a Python scan holds none (Python scans, above), so two threads are enough at any
+depth of nesting. A process Haute does not spawn (the
 server, the container's service) keeps the pool Polars gives it: Polars sizes it when it
 is imported, before Haute runs. `thread` mode cannot cap at all, because it shares
 the server process's already-initialised Polars pool.
@@ -1787,7 +1849,14 @@ present a structural or schema result as execution evidence.
   pinned Polars source, so an upgrade that changes a registered method's string
   semantics fails the suite instead of silently under-demanding. The same audit covers
   `_LITERAL_ARGUMENT_EXPRESSION_METHODS`, the plain-expression `replace` and
-  `replace_strict`, whose mapping, list, and default arguments Polars parses as literals.
+  `replace_strict`, whose mapping, list, and default arguments Polars parses as literals,
+  and `is_in` given one list, tuple or set display of constants (with a constant
+  `nulls_equal`), which Polars makes one literal of values while it reads a bare string
+  as a column, or one typed list exactly as the step renderer writes dates and decimals
+  (`pl.Series` of text constants, `.str.to_date()` or `.str.to_decimal(scale=<int>)`,
+  `.implode()`; `_typed_members`), whose calls both the column and the row-count models
+  pass over (`_is_in_value_nodes`): an "is one of" condition of any type in a window or
+  filter is read like any other (`_is_in_values`); no other `Series` is.
   A non-literal argument — a name, attribute, subscript, or any other value that could
   evaluate to a Python string, directly or as a member of a list, tuple, or set — counts as
   a direct string argument, because Polars reads a string held in a variable or iterated
@@ -2019,6 +2088,16 @@ present a structural or schema result as execution evidence.
   keeps its full-width boundary and diagnostic, as does any node that failed to build. Full
   materialisation, trace, and non-preview profiles keep the pre-execution plan because their
   collections and checkpoints consume it.
+- **A preview that reads no diagnostic skips the re-plan.** `execute_graph(diagnose=False)`
+  (the preview route's `canvas_details=false`, which returns no execution metrics) walks
+  under `CollectPolicy.display(diagnose=False)`, so `_replan_target_preview` keeps the
+  pre-execution strategy. It still makes the re-plan's check that the executed plan's
+  materialisation boundaries were reached (`ensure_boundaries_reached`, seeds aside), so a
+  run that fails it with a diagnosis fails it without one. The run's preview cache entry
+  records `diagnosed: False`; a request that diagnoses (the default) is not satisfied by
+  such an entry and runs as a miss, replacing it, while a request that does not diagnose
+  accepts either. The terminal telemetry of a run without diagnosis describes the
+  pre-execution strategy. Every other caller of the executor and walker diagnoses as before.
 - **The re-planned diagnostic describes the nodes the execution read.** It is planned over
   the execution's own order, so under a seed plan it stops at the seeds: a node above one is
   absent from the plan, its boundaries and demands, because this execution never opened it,
@@ -2444,7 +2523,17 @@ present a structural or schema result as execution evidence.
   relevant_edges=, submodels=, preamble=)` derives `NodeRecomputeFacts(cost,
   slice_transparent, full_input_work, reason, limit_blocker, joins_frames)` for every node whose config carries non-blank
   `code` (`POLARS`, `EXPLORE`, `SCENARIO_EXPANDER`, `MODEL_SCORE` post-code, `DATA_INPUT`
-  post-load code, `EXTERNAL_FILE`). It reuses the receiver-aware AST walk with an optional
+  post-load code, `EXTERNAL_FILE`). Its analysis of one node's code reads nothing but the
+  code text, the node's input names, the preamble (text and facts) and the operation registry
+  fixed at import, so it is memoised per process by those arguments
+  (`functools.lru_cache(maxsize=512)`, as `_column_lineage._parse_program` is):
+  `code_recompute_facts`, `_build_preamble_facts`, `preamble_selector_aliases` and
+  `_materialising_operators_of` (one node's materialising operators, which
+  `materialising_operator_sequences_by_input_names` asks for each transform). A pipeline
+  priced again with only its data changed analyses no code again; an edit changes the text,
+  so it misses. Results are immutable (frozen dataclasses, tuples, frozensets); a raised
+  exception is not memoised, while a syntax error's conservative answer is, under its text.
+  Which node types count (`node_spec`) is decided outside the memo. It reuses the receiver-aware AST walk with an optional
   report mode returning every call in evaluation order, categorized as:
   - **registered**: a frame-, expression-, namespace-, or `pl.`-function call attributed to
     a frame or expression receiver (or `pl` for a function), evaluated against its registry

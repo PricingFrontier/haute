@@ -16,7 +16,7 @@ constrains.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -59,6 +59,7 @@ from sqlalchemy.sql.elements import ColumnClause
 from sqlalchemy.types import TypeDecorator, TypeEngine
 
 from haute._workbench_config import WorkbenchError
+from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION
 
 
 class CatalogueMovedError(WorkbenchError):
@@ -76,8 +77,6 @@ CATALOGUE_MOVED = (
 )
 
 
-#: The columns every table of the store leads with: the quote's identity.
-IDENTITY = ("quote_reference", "quote_option")
 #: The most values one statement counting quotes reads, a table's quotes and each of its
 #: columns', under the engines' limits on a select's columns: PostgreSQL's 1,664 the lowest.
 COUNTED_AT_ONCE = 1000
@@ -207,6 +206,107 @@ class CatalogueTable:
 
 
 @dataclass(frozen=True, slots=True)
+class StoreIdentity:
+    """A database's own names for the quote's reference, read from its catalogue alone
+    (:meth:`Catalogue.identity`): ``quote_details``' (``reference``, None where the database
+    names none); each table's column for it, by the table's name (``tables``, a table that
+    holds none left out); and each table whose reference cannot be told, with the columns
+    it could be (``unclear``)."""
+
+    reference: str | None = None
+    tables: Mapping[str, str] = field(default_factory=dict)
+    unclear: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+
+    def of(self, table: CatalogueTable) -> tuple[str, str] | None:
+        """The identity's two columns as *table* names them, its reference then
+        ``quote_option``; None for a table that is not the store's: one holding no
+        reference, or no ``quote_option``."""
+        named = self.tables.get(table.name)
+        if named is None or table.column(QUOTE_OPTION) is None:
+            return None
+        return (named, QUOTE_OPTION)
+
+
+def _details_reference(primary_key: Sequence[str]) -> str | None:
+    """The name a database's ``quote_details`` gives the quote's reference: the column of
+    its primary key that is not ``quote_option``, where that key is those two columns. Any
+    other key (none, one column, one without ``quote_option``, three columns) names none:
+    no name is assumed and no candidate picked."""
+    if len(primary_key) != 2 or QUOTE_OPTION not in primary_key:
+        return None
+    others = [name for name in primary_key if name != QUOTE_OPTION]
+    return others[0] if len(others) == 1 else None
+
+
+def _table_reference(
+    columns: Collection[str],
+    primary_key: Sequence[str],
+    references: Iterable[CatalogueReference],
+    database: str,
+) -> tuple[str | None, tuple[str, ...]]:
+    """The column a table holds the quote's reference under, where ``quote_details`` names
+    it *database*, and the columns it could be when that cannot be told.
+
+    A foreign key on the identity says it: one referring to ``quote_details`` in the store's
+    own SQL schema by exactly its two key columns, constraining the table's own
+    ``quote_option`` to ``quote_details``' ``quote_option``; the reference is the column it
+    pairs with *database*. Any other foreign key, one the owners added from a column naming
+    the quote this one came from, say, is not one. Where several such keys pair different
+    columns, the one of them in the table's own primary key is it, and where that does not
+    leave exactly one it cannot be told: no first match is taken. A table with no such
+    foreign key holds it under a column named *database*, where it has one."""
+    candidates: list[str] = []
+    for reference in references:
+        if reference.table != QUOTE_DETAILS_NAME or reference.sql_schema is not None:
+            continue
+        pairs = reference.pairs()
+        if (
+            len(pairs) != 2
+            or (QUOTE_OPTION, QUOTE_OPTION) not in pairs
+            or {referred for _, referred in pairs} != {database, QUOTE_OPTION}
+        ):
+            continue
+        local = next(column for column, referred in pairs if referred == database)
+        if local not in candidates:
+            candidates.append(local)
+    if not candidates:
+        return (database if database in columns else None), ()
+    if len(candidates) == 1:
+        return candidates[0], ()
+    keyed = [column for column in candidates if column in primary_key]
+    if len(keyed) == 1:
+        return keyed[0], ()
+    return None, tuple(sorted(candidates))
+
+
+#: What of a table says its name for the reference: its name, its columns' names, its
+#: primary key and its foreign keys.
+_Facts = tuple[str, Collection[str], Sequence[str], Iterable[CatalogueReference]]
+
+
+def _identity(facts: Iterable[_Facts]) -> StoreIdentity:
+    """A database's names for the quote's reference from each of its tables' *facts*."""
+    held = list(facts)
+    database = next(
+        (_details_reference(key) for name, _, key, _ in held if name == QUOTE_DETAILS_NAME), None
+    )
+    if database is None:
+        return StoreIdentity()
+    tables: dict[str, str] = {}
+    unclear: dict[str, tuple[str, ...]] = {}
+    for name, columns, key, references in held:
+        if name == QUOTE_DETAILS_NAME:
+            tables[name] = database
+            continue
+        named, candidates = _table_reference(columns, key, references, database)
+        if named is not None:
+            tables[name] = named
+        elif candidates:
+            unclear[name] = candidates
+    return StoreIdentity(reference=database, tables=tables, unclear=unclear)
+
+
+@dataclass(frozen=True, slots=True)
 class Catalogue:
     """The tables of a database's SQL schema the store reads."""
 
@@ -214,6 +314,19 @@ class Catalogue:
 
     def table(self, name: str) -> CatalogueTable | None:
         return next((table for table in self.tables if table.name == name), None)
+
+    def identity(self) -> StoreIdentity:
+        """The database's own names for the quote's reference, read from these tables'
+        keys and foreign keys, never from a form."""
+        return _identity(
+            (
+                table.name,
+                [column.name for column in table.columns],
+                table.primary_key,
+                table.references,
+            )
+            for table in self.tables
+        )
 
 
 def _type_name(sql_type: TypeEngine[Any], dialect: Dialect) -> str:
@@ -235,9 +348,10 @@ def read_catalogue(
     """The tables of the SQL schema *sql_schema* (the connection's default when None) on
     *connection*: those named in *names* that it holds, or, without *names*, all it holds, so
     an incomplete table of the form's is compared rather than taken for missing; with *count*,
-    the quotes holding a row in each table holding both of the quote's identity columns and a
-    value in each of its columns, None where a table lacks either identity column and cannot
-    be counted by quote."""
+    the quotes holding a row in each table holding both of the quote's identity columns, as
+    the database names them (:class:`StoreIdentity`), and a value in each of its columns,
+    None where a table lacks either, or the database names no reference, and it cannot be
+    counted by quote."""
     inspector = inspect(connection)
     present = inspector.get_table_names(schema=sql_schema)
     wanted = None if names is None else set(names)
@@ -261,7 +375,6 @@ def read_catalogue(
     )
     referred_schema = _ReferredSchema(connection, inspector, sql_schema)
     found: list[tuple[CatalogueTable, list[Any], set[str]]] = []
-    countable: dict[str, list[str]] = {}
     for name in reading:
         key = (sql_schema, name)
         reflected = columns[key]
@@ -279,8 +392,6 @@ def read_catalogue(
                 if _unconditionally_unique(index)
             ),
         ]
-        if count and set(IDENTITY) <= {column["name"] for column in reflected}:
-            countable[name] = [column["name"] for column in reflected]
         table = CatalogueTable(
             name=name,
             columns=(),
@@ -297,8 +408,19 @@ def read_catalogue(
             ),
         )
         found.append((table, reflected, numbered))
+    # Each table's own name for the quote's reference, which its quotes are counted by.
+    identity = _identity(
+        (each.name, [column["name"] for column in held], each.primary_key, each.references)
+        for each, held, _ in found
+    )
+    countable: dict[str, Counted] = {}
+    for each, held, _ in found:
+        its = [column["name"] for column in held]
+        named = identity.tables.get(each.name)
+        if count and named is not None and QUOTE_OPTION in its:
+            countable[each.name] = (each.name, its, named)
     try:
-        counts = _counted(connection, list(countable.items()), sql_schema)
+        counts = _counted(connection, list(countable.values()), sql_schema)
     except DBAPIError as exc:
         # Every name counted was the catalogue's a moment before, so a count that finds one
         # missing as it runs read a catalogue DDL beside it changed; any other failure is
@@ -463,7 +585,7 @@ def _sqlite_numbered(
 
 
 def _quote_counts(
-    index: int, name: str, columns: Sequence[str], sql_schema: str | None
+    index: int, name: str, columns: Sequence[str], reference: str, sql_schema: str | None
 ) -> Subquery:
     """The table *name*'s quotes, and those holding a value in each of its *columns* past the
     identity, as the one row an aggregate makes, labelled ``t<index>_q`` and
@@ -471,8 +593,9 @@ def _quote_counts(
     the identity's. Its numbers are written into its SQL, never bound, as one statement counts
     many tables' columns and SQL Server binds at most 2,100 values to one."""
     held = Table(name, MetaData(schema=sql_schema), *(Column(column) for column in columns))
-    counted = [column for column in columns if column not in IDENTITY]
-    identity = [held.c[column] for column in IDENTITY]
+    named = (reference, QUOTE_OPTION)
+    counted = [column for column in columns if column not in named]
+    identity = [held.c[column] for column in named]
     one: ColumnClause[int] = literal_column("1")
     none: ColumnClause[int] = literal_column("0")
     per_quote = (
@@ -499,15 +622,18 @@ def _quote_counts(
     )
 
 
-def counting_statement(
-    tables: Sequence[tuple[str, Sequence[str]]], sql_schema: str | None
-) -> Select[Any]:
-    """One statement counting the quotes in each of *tables*, each its name and its columns,
+#: A table to count quotes in: its name, its columns and its own name for the quote's
+#: reference.
+Counted = tuple[str, Sequence[str], str]
+
+
+def counting_statement(tables: Sequence[Counted], sql_schema: str | None) -> Select[Any]:
+    """One statement counting the quotes in each of *tables* (:data:`Counted`),
     as :func:`_quote_counts` labels them: the aggregates joined on nothing, each one row, so
     the statement answers one row holding every table's counts."""
     aggregates = [
-        _quote_counts(index, name, columns, sql_schema)
-        for index, (name, columns) in enumerate(tables)
+        _quote_counts(index, name, columns, reference, sql_schema)
+        for index, (name, columns, reference) in enumerate(tables)
     ]
     statement = select(*(column for aggregate in aggregates for column in aggregate.c))
     statement = statement.select_from(aggregates[0])
@@ -516,15 +642,13 @@ def counting_statement(
     return statement
 
 
-def _batches(
-    tables: Sequence[tuple[str, Sequence[str]]],
-) -> list[list[tuple[str, Sequence[str]]]]:
+def _batches(tables: Sequence[Counted]) -> list[list[Counted]]:
     """*tables* in turn, as many to a batch as one statement may count: ``COUNTED_AT_ONCE``
     values and ``TABLES_AT_ONCE`` tables; a table wider than those values alone."""
-    batches: list[list[tuple[str, Sequence[str]]]] = []
+    batches: list[list[Counted]] = []
     values = 0
     for table in tables:
-        width = 1 + sum(column not in IDENTITY for column in table[1])
+        width = 1 + sum(column not in (table[2], QUOTE_OPTION) for column in table[1])
         full = len(batches[-1]) >= TABLES_AT_ONCE if batches else True
         if full or values + width > COUNTED_AT_ONCE:
             batches.append([])
@@ -536,7 +660,7 @@ def _batches(
 
 def _counted(
     connection: Connection,
-    tables: Sequence[tuple[str, Sequence[str]]],
+    tables: Sequence[Counted],
     sql_schema: str | None,
 ) -> dict[str, tuple[int, dict[str, int]]]:
     """For each of *tables*, its name and its columns, the quotes holding a row in it and a
@@ -545,11 +669,12 @@ def _counted(
     counts: dict[str, tuple[int, dict[str, int]]] = {}
     for batch in _batches(tables):
         row = connection.execute(counting_statement(batch, sql_schema)).one()._mapping
-        for index, (name, columns) in enumerate(batch):
-            counted = [column for column in columns if column not in IDENTITY]
+        for index, (name, columns, reference) in enumerate(batch):
+            named = (reference, QUOTE_OPTION)
+            counted = [column for column in columns if column not in named]
             quotes = int(row[f"t{index}_q"])
             found = {column: int(row[f"t{index}_c{at}"]) for at, column in enumerate(counted)}
-            counts[name] = (quotes, {**dict.fromkeys(IDENTITY, quotes), **found})
+            counts[name] = (quotes, {**dict.fromkeys(named, quotes), **found})
     return counts
 
 

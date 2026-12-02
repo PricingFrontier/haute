@@ -1,6 +1,6 @@
 /**
  * The underwriter app's quote (specs/workbench): kept apart from the sample, its cells and
- * rows set without history, priced through the app's quote pricer once typing pauses,
+ * rows set without history, priced through the app's quote pricer as soon as it is entered,
  * whatever its cells hold, with the basis it was priced for and the reason when it has no
  * price; a blank quote, or a read-only one, never priced; and a pricing settled for a save.
  */
@@ -12,7 +12,7 @@ import { BLANK_THEME, COLLECTION_OPTIONS, setIndexKind, type SampleRow } from ".
 import { hiddenPerilsForm, section, sheet, sheetForm } from "../../workbench/__tests__/fixtures"
 import useWorkbenchFormStore from "../useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../useWorkbenchPreviewStore"
-import useWorkbenchPricingStore, { PRICING_DELAY_MS, type PricedValues, type QuotePricer } from "../useWorkbenchPricingStore"
+import useWorkbenchPricingStore, { type PricedValues, type QuotePricer } from "../useWorkbenchPricingStore"
 
 const column = (name: string, overrides: Partial<SchemaColumn> = {}): SchemaColumn => ({
   name,
@@ -123,7 +123,7 @@ describe("useWorkbenchPreviewStore", () => {
     expect(store().quote).toEqual({ policy_details: [{ exposure: "250000" }], vehicles: [{ make: "Paver" }], drivers: [{}] })
   })
 
-  it("prices the quote through the app's quote pricer once typing pauses, whatever its cells hold, and not again for the same values", async () => {
+  it("prices the quote through the app's quote pricer as soon as it is entered, whatever its cells hold, and not again for the same values", async () => {
     vi.useFakeTimers()
     const quotePricer = vi.fn<QuotePricer>(() => Promise.resolve(answered(5000)))
     useWorkbenchPricingStore.setState({ quotePricer })
@@ -131,9 +131,9 @@ describe("useWorkbenchPreviewStore", () => {
     // Below the exposure's minimum, and priced all the same.
     store().setCell("policy_details", 0, "exposure", "-5")
     store().setCell("policy_details", 0, "exposure", "-50")
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS - 1)
     expect(quotePricer).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
+    // No pause: the values one moment sets are priced once, on the next task.
+    await vi.advanceTimersByTimeAsync(0)
     await store().settle()
 
     expect(quotePricer).toHaveBeenCalledTimes(1)
@@ -146,12 +146,12 @@ describe("useWorkbenchPreviewStore", () => {
 
     // The same values again price nothing; new ones do.
     store().setCell("policy_details", 0, "exposure", "-50")
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
     await store().settle()
     expect(quotePricer).toHaveBeenCalledTimes(1)
     store().setCell("policy_details", 0, "exposure", "1")
     expect(store().price?.basis).not.toBe(valuesBasis(form.schema, new Set(), store().quote))
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
     await store().settle()
     expect(quotePricer).toHaveBeenCalledTimes(2)
   })
@@ -236,14 +236,14 @@ describe("useWorkbenchPreviewStore", () => {
     expect(store()).toMatchObject({ quote: { policy_details: [{ exposure: "5" }] }, price, error: null, readOnly: true })
     store().setCell("policy_details", 0, "exposure", "6")
     store().setRows({ policy_details: [] })
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
     await store().priceNow()
     expect(store().quote).toEqual({ policy_details: [{ exposure: "5" }] })
     expect(quotePricer).not.toHaveBeenCalled()
 
     // Let change, its price still its values': nothing to price.
     store().setReadOnly(false)
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
     await store().settle()
     expect(quotePricer).not.toHaveBeenCalled()
     store().setCell("policy_details", 0, "exposure", "6")
@@ -251,7 +251,7 @@ describe("useWorkbenchPreviewStore", () => {
 
     // Opened unpriced, as it may change: priced once the pause has passed.
     store().open({ policy_details: [{ exposure: "8" }] }, null, false)
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
     await store().settle()
     expect(quotePricer).toHaveBeenCalledTimes(1)
     expect(quotePricer).toHaveBeenLastCalledWith(form, { policy_details: [{ exposure: "8" }] })
@@ -301,7 +301,7 @@ describe("useWorkbenchPreviewStore", () => {
     const first = store().priceNow()
     await vi.waitFor(() => expect(store().pricing).toBe(true))
     store().setCell("policy_details", 0, "exposure", "200")
-    // A save starts: what waits for the pause is priced now, after the pricing under way.
+    // A save starts: what waits to run is priced now, after the pricing under way.
     let settled = false
     const settling = store()
       .settle()

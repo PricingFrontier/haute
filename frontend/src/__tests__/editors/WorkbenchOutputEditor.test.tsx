@@ -12,8 +12,14 @@ import useWorkbenchStore from "../../stores/useWorkbenchStore"
 import type { WorkbenchColumn, WorkbenchTable } from "../../api/types"
 
 const column = (name: string, type: WorkbenchColumn["type"]) => ({ name, type })
-/** A table's output side, as a fetch gives it. */
-const outputSide = (name: string, rows: WorkbenchTable["rows"], columns: WorkbenchColumn[], key: string | null = null): WorkbenchTable => ({
+/** A table's output side, as a fetch gives it: `reference` the name it leads with the quote's reference under, null for one that leads with none. */
+const outputSide = (
+  name: string,
+  rows: WorkbenchTable["rows"],
+  columns: WorkbenchColumn[],
+  key: string | null = null,
+  reference: string | null = null,
+): WorkbenchTable => ({
   name,
   side: "output",
   port: `${name}_output`,
@@ -23,6 +29,7 @@ const outputSide = (name: string, rows: WorkbenchTable["rows"], columns: Workben
   null_key: null,
   index_kind: null,
   index_values: [],
+  reference,
 })
 const responseTables: WorkbenchTable[] = [
   outputSide("pricing", "one", [column("premium", "float"), column("referral", "str")]),
@@ -115,33 +122,46 @@ describe("WorkbenchOutputEditor", () => {
     expect(border("layers_output", "premium")).toBe("var(--border)")
   })
 
-  it("never borders the quote's reference and option, which the response gives, connected or not", () => {
-    const identity = [column("quote_reference", "str"), column("quote_option", "int")]
-    fetched([
-      outputSide("pricing", "one", [...identity, column("premium", "float")]),
-      outputSide("layers", "many", [...identity, column("layer", "int")]),
-    ])
-    render(
-      <WorkbenchOutputEditor
-        // The frame holds a quote_reference of another type, and no quote_option.
-        inputSources={[{ ...priced, columns: [{ name: "premium", dtype: "Float64" }, { name: "quote_reference", dtype: "Int64" }] }]}
-        reservedFrameLabels={new Set()}
-      />,
-    )
+  it("never borders the quote's reference and option, which the response gives, connected or not, whatever the form names the reference", () => {
+    for (const reference of ["quote_reference", "policy_number"]) {
+      const identity = [column(reference, "str"), column("quote_option", "int")]
+      fetched([
+        outputSide("pricing", "one", [...identity, column("premium", "float")], null, reference),
+        outputSide("layers", "many", [...identity, column("layer", "int")], null, reference),
+      ])
+      render(
+        <WorkbenchOutputEditor
+          // The frame holds the reference under another type, and no quote_option.
+          inputSources={[{ ...priced, columns: [{ name: "premium", dtype: "Float64" }, { name: reference, dtype: "Int64" }] }]}
+          reservedFrameLabels={new Set()}
+        />,
+      )
 
-    for (const table of ["pricing_output", "layers_output"]) {
-      for (const name of ["quote_reference", "quote_option"]) {
-        expect(border(table, name)).toBe("var(--border)")
-        expect(screen.getByTestId(`workbench-column-${table}-${name}`)).not.toHaveAttribute("title")
+      for (const table of ["pricing_output", "layers_output"]) {
+        for (const name of [reference, "quote_option"]) {
+          expect(border(table, name)).toBe("var(--border)")
+          expect(screen.getByTestId(`workbench-column-${table}-${name}`)).not.toHaveAttribute("title")
+        }
       }
+      // Its own columns are still judged: nothing is connected to layers.
+      expect(border("layers_output", "layer")).toBe("var(--danger)")
+      cleanup()
     }
-    // Its own columns are still judged: nothing is connected to layers.
-    expect(border("layers_output", "layer")).toBe("var(--danger)")
+  })
+
+  it("judges a Text column and a quote_option of a table's own, which says it leads with no reference, as any column", () => {
+    // By place these read as the identity; the table says they are its own.
+    fetched([outputSide("pricing", "one", [column("scheme", "str"), column("quote_option", "int"), column("premium", "float")])])
+    renderEditor({ inputSources: [{ ...priced, columns: [{ name: "premium", dtype: "Float64" }, { name: "scheme", dtype: "Int64" }] }] })
+
+    expect(border("pricing_output", "scheme")).toBe("var(--caution)")
+    expect(border("pricing_output", "quote_option")).toBe("var(--danger)")
+    expect(border("pricing_output", "premium")).toBe("var(--border)")
   })
 
   it("shows a table with inputs' key column first after the identity, marked as its key, and fills it from the frame", () => {
     const identity = [column("quote_reference", "str"), column("quote_option", "int")]
-    fetched([outputSide("ce_equipment", "many", [...identity, column("item_number", "int"), column("final_premium", "float")], "item_number")])
+    fetched([outputSide("ce_equipment", "many", [...identity, column("item_number", "int"), column("final_premium", "float")], "item_number", "quote_reference")])
     renderEditor({
       inputSources: [{ ...priced, targetHandle: "ce_equipment_output", columns: [{ name: "final_premium", dtype: "Float64" }] }],
     })

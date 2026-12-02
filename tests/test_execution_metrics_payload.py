@@ -828,9 +828,11 @@ def test_execution_metrics_payload_includes_admission_metadata(
         "available_ram_bytes": None,
         "os_reserve_bytes": None,
         "reason": "within_memory_budget",
+        "in_memory": False,
     }
     validated = ExecutionMetricsPayload.model_validate(payload).model_dump(mode="json")
     assert validated["admission"]["budget_policy"] == "pipeline_settings"
+    assert validated["admission"]["in_memory"] is False
     assert validated["admission"]["available_ram_bytes"] is None
     assert validated["admission"]["os_reserve_bytes"] is None
 

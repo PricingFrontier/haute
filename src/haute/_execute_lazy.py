@@ -778,6 +778,28 @@ def _conservative_strategy_passthrough(
     }
 
 
+def ensure_boundaries_reached(
+    executed: projection_planner.ExecutionStrategyResult,
+    *,
+    order: Iterable[str],
+    seeded_node_ids: frozenset[str],
+) -> None:
+    """Refuse an executed plan naming a materialisation boundary this run never reached.
+
+    Admission scopes boundaries to the nodes that run, a seed's own operator aside, so a
+    boundary outside them means the plan was not made for this execution. The re-plan
+    makes this check, and a preview that skips the re-plan makes it all the same.
+    """
+    unreached = executed.projection_plan.materialisation_boundaries - (
+        frozenset(order) - seeded_node_ids
+    )
+    if unreached:
+        raise RuntimeError(
+            "execution strategy re-plan received materialisation boundaries this "
+            f"execution never reached: {sorted(unreached)}"
+        )
+
+
 def _replanned_target_preview_strategy(
     executed: projection_planner.ExecutionStrategyResult,
     *,
@@ -834,12 +856,7 @@ def _replanned_target_preview_strategy(
         selector_aliases=preamble_selector_aliases(graph.preamble or ""),
         known_output_columns=known_output_columns,
     )
-    unreached = executed.projection_plan.materialisation_boundaries - (scope - seeded_node_ids)
-    if unreached:
-        raise RuntimeError(
-            "execution strategy re-plan received materialisation boundaries this "
-            f"execution never reached: {sorted(unreached)}"
-        )
+    ensure_boundaries_reached(executed, order=order, seeded_node_ids=seeded_node_ids)
     replanned = projection_planner.with_materialisation_boundaries(
         replanned,
         executed.projection_plan.materialisation_boundaries,

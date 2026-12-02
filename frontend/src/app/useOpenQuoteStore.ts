@@ -27,6 +27,7 @@ import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, Wo
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
+import { referenceName } from "../utils/quoteIdentity"
 import { basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import {
   appDetails,
@@ -263,7 +264,7 @@ function holding(answer: WorkbenchAppQuoteResponse, values: Values = answer.valu
  */
 function takeAppDetails(form: FormSpec, saved: Values): void {
   const preview = useWorkbenchPreviewStore.getState()
-  const values = withAppDetails(preview.quote, saved)
+  const values = withAppDetails(preview.quote, saved, referenceName(form))
   const { price } = preview
   const current = price !== null && price.basis === basisOf(form, preview.quote)
   useWorkbenchPreviewStore.setState({ quote: values, price: current ? { ...price, basis: basisOf(form, values) } : price })
@@ -579,7 +580,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     if (form === null || get().base === null) return
     const details = appDetails(form, changed.details)
     takeAppDetails(form, details)
-    const savedValues = withAppDetails(get().savedValues, details)
+    const savedValues = withAppDetails(get().savedValues, details, referenceName(form))
     set({ base: changed.version, savedValues, baseline: valuesKey(savedValues) })
   }
 
@@ -774,7 +775,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       // Kept on these sheets alone, the details the app sets as the quote has them now, and
       // what has no place on them named.
       const kept = onSheets(form, recovered.values)
-      const values = withAppDetails(kept, useWorkbenchPreviewStore.getState().quote)
+      const values = withAppDetails(kept, useWorkbenchPreviewStore.getState().quote, referenceName(form))
       useWorkbenchPreviewStore.getState().open(values, null, false)
       set({ dropped: lostPlaces(recovered.values, kept, recovered.places) })
     },

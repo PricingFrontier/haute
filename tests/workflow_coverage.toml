@@ -770,7 +770,7 @@ tests = [
   "tests/test_rating_key_agreement.py::TestEngineKeyNormalisation::test_int_like_float_column_matches_string_keys",
   "tests/test_rating_key_agreement.py::TestTemporalFactorColumns::test_date_and_datetime_factor_columns_match",
   "tests/test_rating_key_agreement.py::TestDecimalFactorScale::test_decimal_matches_entry_authored_at_declared_scale",
-  "tests/test_rating_misses.py::TestMissLeftEmpty::test_renamed_band_label_prices_at_neutral_and_warns",
+  "tests/test_rating_misses.py::TestMissLeftEmpty::test_renamed_band_label_prices_at_neutral_and_logs_nothing",
   "tests/test_rating_misses.py::TestMissLeftEmpty::test_through_the_executor_builder",
   "tests/test_rating.py::TestApplyRatingTableEdgeCases::test_duplicate_entries_are_refused",
   "tests/test_rating_step.py::TestRatingStepExecutor::test_combine_operations",

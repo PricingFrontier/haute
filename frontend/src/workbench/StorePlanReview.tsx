@@ -4,8 +4,16 @@ import DatabaseDisclosure from "./DatabaseDisclosure"
 
 type Change = WorkbenchStoreCompareResponse["changes"][number]
 
-/** What each change Export SQL makes to an existing column is marked with in the list. */
-const MARKS: Partial<Record<Change["kind"], string>> = { "retype column": "Type change", "rename key": "Rename", "rekey table": "Key change" }
+/**
+ * What each change Export SQL makes to an existing column is marked with in the list: the
+ * quote's reference renamed in a table is a rename of a key of it, as its index's is.
+ */
+const MARKS: Partial<Record<Change["kind"], string>> = {
+  "retype column": "Type change",
+  "rename key": "Rename",
+  "rekey table": "Key change",
+  "rename reference": "Rename",
+}
 
 /** A compact inventory of what Export SQL will add, convert or re-key. */
 export function DatabaseChanges() {
@@ -15,7 +23,8 @@ export function DatabaseChanges() {
   const columns = counted("add column")
   const tables = counted("create table")
   const retypes = counted("retype column")
-  const keys = counted("rename key", "rekey table")
+  // A key column of a table renamed or changed: its index's, or the quote's reference, in each table that holds it.
+  const keys = counted("rename key", "rekey table", "rename reference")
   const count = [columns > 0 ? `${columns} ${columns === 1 ? "column" : "columns"}` : "", tables > 0 ? `${tables} ${tables === 1 ? "table" : "tables"}` : "",
     retypes > 0 ? `${retypes} type ${retypes === 1 ? "change" : "changes"}` : "",
     keys > 0 ? `${keys} key ${keys === 1 ? "change" : "changes"}` : ""].filter(Boolean).join(" · ")

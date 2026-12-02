@@ -8,6 +8,7 @@ work above it, and an in-flight refusal names its holders.
 
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -1184,6 +1185,140 @@ def test_isolated_context_uses_plain_parent_budget_without_reserving_twice(
     assert child.lease.admission_release is None
     child.release_admission()
     parent.release_admission()
+
+
+@pytest.mark.parametrize(
+    ("in_memory", "profile", "kept"),
+    [
+        (True, ExecutionProfile.PREVIEW_EAGER, True),
+        (False, ExecutionProfile.PREVIEW_EAGER, False),
+        (None, ExecutionProfile.PREVIEW_EAGER, False),
+        (True, ExecutionProfile.DEPLOY_LIVE, False),
+        (True, ExecutionProfile.LAZY_SINK, False),
+        (True, ExecutionProfile.DEPLOY_BATCH, False),
+        (True, ExecutionProfile.NODE_SNAPSHOT, False),
+    ],
+    ids=[
+        "a-preview-switched-on",
+        "a-preview-switched-off",
+        "a-preview-automatic",
+        "the-profile-of-a-quote-alone",
+        "a-run-to-an-output",
+        "a-batch",
+        "a-snapshot-build",
+    ],
+)
+def test_a_preview_keeps_its_frames_in_memory_when_the_setting_says_and_no_other_run_does(
+    monkeypatch: pytest.MonkeyPatch,
+    pipeline_settings,
+    in_memory: bool | None,
+    profile: ExecutionProfile,
+    kept: bool,
+) -> None:
+    """The setting is for previews. The profile a quote runs under says nothing of what the
+    work reads (a build's lookup check runs under it), so the profile alone keeps nothing."""
+    import haute._execution_admission as admission_mod
+
+    pipeline_settings(in_memory=in_memory)
+    parent = create_admitted_execution_context(
+        operation="work", profile=profile, memory_sampler=lambda: 100
+    )
+    budget = isolated_execution_budget(parent)
+    monkeypatch.setattr(admission_mod, "current_rss_bytes", lambda: 200)
+
+    child = create_isolated_execution_context(budget)
+
+    assert (parent.in_memory, budget.in_memory, child.in_memory) == (kept, kept, kept)
+    child.release_admission()
+    parent.release_admission()
+
+
+@pytest.mark.parametrize(
+    ("in_memory", "kept"), [(None, True), (False, False)], ids=["automatic", "switched-off"]
+)
+def test_a_workbench_projects_previews_keep_their_frames_in_memory_unless_switched_off(
+    tmp_path: Path, pipeline_settings, in_memory: bool | None, kept: bool
+) -> None:
+    """Admission asks the current project: a workbench's previews price quotes."""
+    from tests._project import use_project
+
+    (tmp_path / "haute.toml").write_text("[workbench]\nenabled = true\n", encoding="utf-8")
+    use_project(tmp_path)
+    pipeline_settings(in_memory=in_memory)
+    context = create_admitted_execution_context(
+        operation="work", profile=ExecutionProfile.PREVIEW_EAGER, memory_sampler=lambda: 100
+    )
+
+    assert context.in_memory is kept
+    context.release_admission()
+
+
+@pytest.mark.parametrize(
+    "profile", [ExecutionProfile.OPTIMISER_SOLVE, ExecutionProfile.TRAINING_PREP]
+)
+def test_a_growth_grant_bounds_its_memory_whatever_the_setting(
+    monkeypatch: pytest.MonkeyPatch, pipeline_settings, profile: ExecutionProfile
+) -> None:
+    """A grant runs only under profiles that bound memory, so it never keeps frames in it."""
+    from haute._execution_admission import admit_growth_grant
+
+    _pin_ten_gib_host(monkeypatch)
+    pipeline_settings(in_memory=True)
+
+    grant = admit_growth_grant(operation="work", profile=profile, memory_sampler=lambda: 100)
+
+    try:
+        assert grant.in_memory is False
+        assert isolated_execution_budget(grant).in_memory is False
+    finally:
+        grant.release_admission()
+
+
+@pytest.mark.parametrize(
+    ("in_memory", "rows", "profile", "kept"),
+    [
+        (None, 1, None, True),
+        (False, 1, None, True),
+        (True, 1, ExecutionProfile.DEPLOY_LIVE, False),
+        (True, 0, None, False),
+        (True, 2, None, False),
+        (True, 1, ExecutionProfile.DEPLOY_BATCH, False),
+    ],
+    ids=[
+        "one-quote",
+        "one-quote-switched-off",
+        "a-named-profile-is-not-a-quote",
+        "an-empty-frame-is-not-a-quote",
+        "a-batch",
+        "one-row-through-the-batch-path",
+    ],
+)
+def test_a_deployed_request_of_one_quote_is_kept_in_memory_and_nothing_else_is(
+    pipeline_settings,
+    in_memory: bool | None,
+    rows: int,
+    profile: ExecutionProfile | None,
+    kept: bool,
+) -> None:
+    """A deployed app has no settings file, so one quote asks no setting. What makes it a
+    quote is its one row and no named profile: the build's lookup check names the profile
+    of a quote and reads a whole dataset."""
+    from haute.deploy._scorer import admit_deploy_execution
+
+    pipeline_settings(in_memory=in_memory)
+
+    context = admit_deploy_execution(operation="work", row_count=rows, profile=profile)
+
+    try:
+        assert context.in_memory is kept
+    finally:
+        context.release_admission()
+
+
+def test_a_context_that_was_never_admitted_bounds_its_memory() -> None:
+    context = ExecutionContext(operation="work", profile=ExecutionProfile.PREVIEW_EAGER)
+
+    assert context.in_memory is False
 
 
 def test_isolated_context_requires_admitted_parent_and_child_rss_sampler(

@@ -15,7 +15,7 @@ import type { SchemaTable, WorkbenchColumn, WorkbenchTable } from "../api/types"
 import type { SubmodelBoundaryEdgeData } from "../types/node"
 import { NODE_TYPES } from "./nodeTypes"
 import { castFamily } from "./polarsDtypes"
-import { IDENTITY_COLUMNS, tableIndex } from "./quoteIdentity"
+import { IDENTITY_LENGTH, QUOTE_DETAILS_NAME, tableIndex } from "./quoteIdentity"
 import { indexTextLimit, keyText, listed } from "./sheetValues"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 
@@ -258,12 +258,16 @@ export type ColumnFill = { kind: "filled" | "missing" | "unknown" | "haute" } | 
 
 /**
  * Whether a table leads with the quote's reference and option: every table but
- * quote_details (`carries_identity` in `src/haute/_workbench_tables.py`). A table has no
- * ids, so the columns are known by their place, names and types.
+ * quote_details that the form gives the identity (`carries_identity` in
+ * `src/haute/_workbench_tables.py`). A node's table holds names and types alone, so a
+ * labelled Text column of its own before a column of its own named `quote_option` would read
+ * as the identity by place: the table says it outright (`reference`), and nothing reads it
+ * by place.
  */
-export const carriesIdentity = (table: WorkbenchTable): boolean =>
-  table.name !== "quote_details" &&
-  IDENTITY_COLUMNS.every(([name, type], at) => table.columns[at]?.name === name && table.columns[at]?.type === type)
+export const carriesIdentity = (table: WorkbenchTable): boolean => table.name !== QUOTE_DETAILS_NAME && table.reference !== null
+
+/** A table's columns after the quote's identity it leads with (`carriesIdentity`): all of them for one that leads with none. */
+export const ownColumns = (table: WorkbenchTable): WorkbenchColumn[] => table.columns.slice(carriesIdentity(table) ? IDENTITY_LENGTH : 0)
 
 /**
  * How *table*'s column at *at* is filled: `haute` for the quote's identity and for a numbered
@@ -282,7 +286,7 @@ export function columnFill(
   frameColumns: readonly { name: string; dtype: string }[] | undefined,
 ): ColumnFill {
   const column = table.columns[at]
-  if (at < IDENTITY_COLUMNS.length && carriesIdentity(table)) return { kind: "haute" }
+  if (at < IDENTITY_LENGTH && carriesIdentity(table)) return { kind: "haute" }
   if (table.index_kind === "numbered" && column.name === table.key) return { kind: "haute" }
   if (!connected) return { kind: "missing" }
   if (frameColumns === undefined) return { kind: "unknown" }

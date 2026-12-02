@@ -3085,3 +3085,21 @@ def test_target_preview_replan_refuses_a_boundary_the_execution_never_reached() 
             # ``agg`` materialised nothing if its frame came from a generation.
             seeded_node_ids=frozenset({"agg"}),
         )
+
+
+def test_a_preview_without_diagnosis_still_refuses_a_boundary_the_execution_never_reached() -> None:
+    """Skipping the re-plan keeps its check: a boundary this run never reached still fails."""
+    from haute._execute_lazy import ensure_boundaries_reached
+    from haute.projection import prepare_graph
+
+    profile = ExecutionProfile.PREVIEW_EAGER
+    executed = _plan_group_by(
+        profile,
+        context=_context(profile),
+        estimate=MaterialisationEstimate.available(10),
+    )
+    order = prepare_graph(_group_by_graph(), "out").order
+
+    ensure_boundaries_reached(executed, order=order, seeded_node_ids=frozenset())
+    with pytest.raises(RuntimeError, match=r"never reached: \['agg'\]"):
+        ensure_boundaries_reached(executed, order=order, seeded_node_ids=frozenset({"agg"}))

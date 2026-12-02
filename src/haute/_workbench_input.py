@@ -22,9 +22,8 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_form import QUOTE_DETAILS_NAME
+from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION
 from haute._workbench_tables import (
-    IDENTITY_SHAPE,
     WorkbenchColumn,
     WorkbenchTable,
     WorkbenchTablesError,
@@ -34,9 +33,6 @@ from haute._workbench_tables import (
     request_columns,
     request_key_problem,
 )
-
-#: The quote's identity's names, in every table and in quote_details alike.
-_REFERENCE, _OPTION = (name for name, _ in IDENTITY_SHAPE)
 
 #: The identity a quote that is not one of the app's is priced under: the sample in the
 #: editor, Preview and generated code, the quote of nulls deploy's dry run reads, and the
@@ -106,9 +102,9 @@ def read_quote(
         if carries_identity(table):
             if identity is None:
                 raise WorkbenchInputError(
-                    f"{table.name} leads with the quote's {_REFERENCE} and {_OPTION}, which a "
-                    f"quote gives in {QUOTE_DETAILS_NAME}, and the tables hold no "
-                    f"{QUOTE_DETAILS_NAME}"
+                    f"{table.name} leads with the quote's {table.reference} and "
+                    f"{QUOTE_OPTION}, which a quote gives in {QUOTE_DETAILS_NAME}, and the "
+                    f"tables hold no {QUOTE_DETAILS_NAME}"
                 )
             rows = [_identified(table, row, index, identity) for index, row in enumerate(rows)]
         frame = _frame(table, rows)
@@ -123,10 +119,14 @@ def check_request_keys(table: WorkbenchTable, frame: pl.DataFrame | pl.LazyFrame
     is given, never prices a row whose outputs could not be put back on it."""
     if table.key is None:
         return
-    held = (
-        execution_collect(frame.lazy().select(table.key), engine="streaming").to_series().to_list()
+    # A frame already in memory, as every table a quote was just read into is, holds its
+    # keys: a query for them costs each keyed table of each read a round trip.
+    keys = (
+        frame.get_column(table.key)
+        if isinstance(frame, pl.DataFrame)
+        else execution_collect(frame.select(table.key), engine="streaming").to_series()
     )
-    problem = request_key_problem(table, held)
+    problem = request_key_problem(table, keys.to_list())
     if problem is not None:
         raise WorkbenchInputError(problem)
 
@@ -139,36 +139,37 @@ def _identity(
     missing or does not fit: a quote's identity is never blank. A quote holding no
     ``quote_details`` at all, as a test quote written before the pipeline read a workbench's
     does, is told what to add."""
-    if not _names_identity(tables):
+    named = _reference(tables)
+    if named is None:
         return None
     part = quote.get(QUOTE_DETAILS_NAME)
     if part is None:
         raise WorkbenchInputError(
-            f"{what} holds no {QUOTE_DETAILS_NAME}: a quote names its {_REFERENCE} and {_OPTION} "
-            f'there, as "{QUOTE_DETAILS_NAME}": {{"{_REFERENCE}": "Q-1", "{_OPTION}": 1}}, '
+            f"{what} holds no {QUOTE_DETAILS_NAME}: a quote names its {named} and {QUOTE_OPTION} "
+            f'there, as "{QUOTE_DETAILS_NAME}": {{"{named}": "Q-1", "{QUOTE_OPTION}": 1}}, '
             "beside the workbench's other tables by name"
         )
     held = part if isinstance(part, dict) else {}
-    reference = held.get(_REFERENCE)
-    option = held.get(_OPTION)
+    reference = held.get(named)
+    option = held.get(QUOTE_OPTION)
     if not isinstance(reference, str) or not reference.strip():
         raise WorkbenchInputError(
-            f"{QUOTE_DETAILS_NAME}.{_REFERENCE} is {_shown(reference)}: {what} names the quote's "
+            f"{QUOTE_DETAILS_NAME}.{named} is {_shown(reference)}: {what} names the quote's "
             "reference, a text"
         )
     if isinstance(option, bool) or not isinstance(option, int) or option < 1:
         raise WorkbenchInputError(
-            f"{QUOTE_DETAILS_NAME}.{_OPTION} is {_shown(option)}: {what} names the quote's "
+            f"{QUOTE_DETAILS_NAME}.{QUOTE_OPTION} is {_shown(option)}: {what} names the quote's "
             "option, a whole number from 1"
         )
-    return {_REFERENCE: reference, _OPTION: option}
+    return {named: reference, QUOTE_OPTION: option}
 
 
-def _names_identity(tables: Sequence[WorkbenchTable]) -> bool:
-    """Whether the tables hold ``quote_details`` with the quote's reference and option."""
+def _reference(tables: Sequence[WorkbenchTable]) -> str | None:
+    """The name the tables' ``quote_details`` gives the quote's reference, which a quote
+    names there with its option; None when the tables hold no ``quote_details``."""
     details = next((table for table in tables if table.name == QUOTE_DETAILS_NAME), None)
-    names = {column.name for column in details.columns} if details is not None else set()
-    return {name for name, _ in IDENTITY_SHAPE} <= names
+    return None if details is None else details.reference
 
 
 def _identified(
@@ -176,7 +177,7 @@ def _identified(
 ) -> Mapping[str, Any]:
     """*row* holding the quote's *identity*; refused when it gives either itself, as a
     request gives them in ``quote_details`` alone."""
-    for name, _ in IDENTITY_SHAPE:
+    for name in identity:
         if name in row:
             spot = f"{table.name}{'' if table.one_row else f'[{index}]'}.{name}"
             raise WorkbenchInputError(
@@ -268,11 +269,12 @@ def with_stand_in(tables: Sequence[WorkbenchTable], quote: Mapping[str, Any]) ->
     """*quote* with the stand-in identity (:data:`STAND_IN_REFERENCE`, :data:`STAND_IN_OPTION`)
     in its ``quote_details`` when the tables hold one with the identity, over whatever it
     held: a quote that is not one of the app's is priced under it."""
-    if not _names_identity(tables):
+    named = _reference(tables)
+    if named is None:
         return dict(quote)
     held = quote.get(QUOTE_DETAILS_NAME)
     row = dict(held) if isinstance(held, dict) else {}
-    row.update({_REFERENCE: STAND_IN_REFERENCE, _OPTION: STAND_IN_OPTION})
+    row.update({named: STAND_IN_REFERENCE, QUOTE_OPTION: STAND_IN_OPTION})
     return {**quote, QUOTE_DETAILS_NAME: row}
 
 

@@ -117,6 +117,7 @@ export function makeExecutionMetricsFixture(overrides: ExecutionMetricsFixture =
       available_ram_bytes: 8_000,
       os_reserve_bytes: 2_000,
       reason: "within_memory_budget",
+      in_memory: false,
     },
     stages: [
       {

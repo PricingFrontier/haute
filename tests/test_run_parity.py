@@ -1464,10 +1464,18 @@ def test_a_quote_answered_with_several_rows_is_answered_alone(
     assert batch.refusal is not None and meant.words in batch.refusal, batch.show()
 
 
+#: The quote's reference as a form names it: Haute's name until renamed, and a project's own.
+_REFERENCES = ["quote_reference", "policy_number"]
+
+
+@pytest.mark.parametrize("reference", _REFERENCES)
 def test_a_workbench_project_is_released_as_its_app(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    reference: str,
 ) -> None:
-    project = _workbench_project(tmp_path)
+    project = _workbench_project(tmp_path, reference)
     (target,) = project.targets
     answers = _answers(project, target, capsys, monkeypatch, without=frozenset({Way.SERVICE}))
     meant = MEANT["workbench"]
@@ -1483,13 +1491,15 @@ def test_a_workbench_project_is_released_as_its_app(
     assert {key: table[key] for key in ("premium", "state")} == {"premium": 100.0, "state": "NY"}
 
 
+@pytest.mark.parametrize("reference", _REFERENCES)
 def test_a_workbench_sample_is_priced_under_one_identity_every_way(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], reference: str
 ) -> None:
     """The sample is priced under the stand-in identity (specs/workbench) in the walker's
     preview, from ``haute run`` and from ``pipeline.run()``, from the quote its Workbench Input
-    read, whatever the Workbench Output is connected to."""
-    project = _workbench_project(tmp_path)
+    read, whatever the Workbench Output is connected to, the quote's reference under the
+    name the form gives it."""
+    project = _workbench_project(tmp_path, reference)
     (target,) = project.targets
     preview = _preview(project, target)
     run = _haute_run(project, target, capsys)
@@ -1497,16 +1507,17 @@ def test_a_workbench_sample_is_priced_under_one_identity_every_way(
     document = _python(project, target)
     python = [json.loads(row)["pricing"] for row in document.rows]
 
-    expected = {"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100.0, "state": "NY"}
+    expected = {reference: "PREVIEW", "quote_option": 1, "premium": 100.0, "state": "NY"}
     for answer in (preview, run):
         assert answer.refusal is None, answer.show()
         assert [json.loads(row) for row in answer.rows] == [expected], answer.show()
     assert python == [expected]
 
 
-def _workbench_project(tmp_path: Path) -> Project:
+def _workbench_project(tmp_path: Path, reference: str = "quote_reference") -> Project:
     """A workbench project: a Workbench Input's quote priced by a Transform into a
-    Workbench Output, its form beside the pipeline, as the editor saves them."""
+    Workbench Output, its form beside the pipeline, as the editor saves them, the form
+    naming the quote's reference *reference*."""
     from haute._types import GraphEdge, PipelineGraph
     from haute.codegen import graph_to_code_multi
     from haute.graph_utils import GraphNode, NodeData
@@ -1544,9 +1555,16 @@ def _workbench_project(tmp_path: Path) -> Project:
     }
     for relative, content in files.items():
         _write(root, relative, content)
+    # quote_details naming the reference, where the form gives it a name of its own.
+    named = (
+        []
+        if reference == "quote_reference"
+        else [{"name": "quote_details", "inputs": [{"name": reference, "type": "str"}]}]
+    )
     workbench_project(
         root,
         [
+            *named,
             form_table("policy", ("state", "str"), ("limit", "int")),
             form_table("pricing", outputs=[("premium", "float"), ("state", "str")]),
         ],

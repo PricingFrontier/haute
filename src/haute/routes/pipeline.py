@@ -235,6 +235,7 @@ from haute.schemas import (
     ExecutionMetricsPayload,
     FreeCodeColumns,
     NodeMemoryInfo,
+    NodeResult,
     NodeTimingInfo,
     OutputDestinationRequest,
     OutputDestinationResponse,
@@ -760,6 +761,7 @@ def _preview_supersession_key(
     port_labels: list[str] | None = None,
     *,
     memo: GraphFingerprintMemo | None = None,
+    canvas_details: bool = True,
 ) -> tuple[str, ...]:
     requested_columns = tuple(requested_preview_columns or ())
     return (
@@ -776,6 +778,10 @@ def _preview_supersession_key(
         repr(port_label),
         "port_labels",
         repr(None if port_labels is None else tuple(port_labels)),
+        # A recalculation of the workbench's tables and a canvas preview of the same
+        # target are different requests: neither is a newer version of the other.
+        "canvas_details",
+        repr(canvas_details),
     )
 
 
@@ -1468,6 +1474,8 @@ def _preview_response_from_results(
     node_result = results.get(target.key)
     if not node_result:
         raise _PreviewTargetNotReturnedError(f"Node '{target.key}' not found in results")
+    if not body.canvas_details:
+        return _tables_answer(graph, target, node_result, execution_context)
 
     node_map = graph.node_map
     pruned = prune_source_switch_edges(
@@ -1558,6 +1566,45 @@ def _preview_response_from_results(
     )
 
 
+def _tables_answer(
+    graph: PipelineGraph,
+    target: ResolvedTarget,
+    node_result: NodeResult,
+    execution_context: ExecutionContext,
+) -> PreviewNodeResponse:
+    """The target's own result and its tables, for a request that asked for no canvas
+    details: the graph-wide lists and maps stay empty and no metrics are sent, though the
+    run's metrics are still recorded (estimate calibration, terminal telemetry)."""
+    execution_context.metrics_payload(status="completed")
+    # With several frames asked for, the frames are in the ports, not the flat preview.
+    flat = target.port_labels is None
+    return PreviewNodeResponse(
+        status=node_result.status,
+        row_count=node_result.row_count,
+        column_count=node_result.column_count,
+        columns=node_result.columns,
+        available_columns=node_result.available_columns,
+        preview=rows_to_json_safe(node_result.preview) if flat else [],
+        preview_columns=node_result.preview_columns if flat else [],
+        preview_row_count=node_result.preview_row_count if flat else 0,
+        preview_row_limit=node_result.preview_row_limit if flat else None,
+        preview_truncated=node_result.preview_truncated if flat else False,
+        port_previews={
+            label: port.model_copy(update={"preview": rows_to_json_safe(port.preview)})
+            for label, port in node_result.port_previews.items()
+        },
+        error=node_result.error,
+        error_line=node_result.error_line,
+        timing_ms=node_result.timing_ms,
+        memory_bytes=node_result.memory_bytes,
+        schema_warnings=node_result.schema_warnings,
+        notes=node_result.notes,
+        seed_plan=_preview_seed_plan_entries(graph, execution_context.preview_seed_plan),
+        node_addresses={},
+        occurrence_ports=[],
+    )
+
+
 def _preview_seed_plan_entries(
     graph: PipelineGraph, generations: tuple[ReadGeneration, ...]
 ) -> list[PreviewSeedPlanEntry]:
@@ -1610,12 +1657,13 @@ def _preview_response(
             source=body.source,
             target_preview_only=True,
             requested_preview_columns=body.requested_preview_columns,
-            include_schema_metadata=True,
+            include_schema_metadata=body.canvas_details,
             port_label=target.port_label,
             port_labels=None if target.port_labels is None else list(target.port_labels),
             execution_context=context,
             shared_snapshots=True,
             staging_token=staging_token,
+            diagnose=body.canvas_details,
         )
         return _preview_response_from_results(graph, body, target, results, context)
     except PUBLIC_CONTRACT_ERROR_TYPES:
@@ -1846,6 +1894,7 @@ async def _preview_canonical_graph(
                         target.port_label,
                         None if target.port_labels is None else list(target.port_labels),
                         memo=fingerprint_memo,
+                        canvas_details=body.canvas_details,
                     )
                 )
                 return await await_until_disconnected(

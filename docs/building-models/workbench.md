@@ -147,7 +147,9 @@ Every table but `quote_details` starts with two columns Haute keeps for the quot
 quotes are put together, in the app's saved quotes, in exports and in joins. They come
 first, under Inputs, or under Outputs in a table with no inputs; in an empty table they
 show without a block heading above the Add choices. They are locked, their
-names on grey: they cannot be renamed, retyped, moved or removed, take no label,
+names on grey: they cannot be renamed there (the reference takes its name from
+`quote_details`, see [Naming the quote's reference](#naming-the-quotes-reference)),
+retyped, moved or removed, take no label,
 group, help, rules, default or format, and are not offered to the sheets, where
 `quote_details`' own stand for them. They key every table: a one-row table's row is the
 quote's, and a many-row table's rows are told apart by its index. A table you add has them
@@ -250,8 +252,8 @@ typed, and a value typed equal to its default counts as the default.
   switching a table to many rows clears its defaults and gives it its index, and to one
   row takes the index away.
 - Removing a column or a table a sheet shows asks first, and takes it off the sheet.
-- A column of a table's own named **quote_reference** or **quote_option**, as a project saved before
-  Haute kept those names may hold, keeps its place and its values, and the table goes
+- A column of a table's own under the quote's reference's name, or named **quote_option**, keeps
+  its place and its values, and the table goes
   without the quote's reference and option; the editor names it among the schema's
   problems, and `haute app build` and deploying refuse while it stands. Rename it, and the
   table takes them at the next save.
@@ -261,7 +263,8 @@ typed, and a value typed equal to its default counts as the default.
 Every workbench has Haute's own table, `quote_details`, first in the schema, where
 it stays: one row of a quote's administration, the same for every company and line of
 business, which the underwriter app keeps with each saved quote and lists on its Quotes
-page. Its columns are fixed, in this order: **quote_reference**, **quote_option**,
+page. Its columns are fixed, in this order: the quote's reference (**quote_reference**
+until you [rename it](#naming-the-quotes-reference)), **quote_option**,
 **quote_name**, **insured**, **broker**, **inception_date**, **expiry_date**,
 **is_renewal**, **stage**, **assignee**, **archived**, **created_date**, **created_by**,
 **modified_date**, **modified_by**, **haute_version** and **validation_passed**. Put them on the sheets as any
@@ -272,16 +275,46 @@ Anything else about a quote, its currency or how long the offer stands, goes in 
 your own.
 **is_renewal** is a tick box: a quote made with the app's **Renew** opens with it ticked,
 and an underwriter ticks it for a renewal started any other way. A project saved by an
-earlier Haute takes today's columns when it is opened: its **reference** is named
-**quote_reference**, **valid_until** and **currency** are taken out, and the newer columns
+earlier Haute takes today's columns when it is opened: **valid_until** and **currency**
+are taken out, and the newer columns
 are added, the labels and rules you gave the others kept. A field on a column taken out
 shows **Missing column** on the sheets while you build, for you to remove or move to a
 column of your own, and is not shown in Preview or the app.
 
-The app sets **quote_reference**, **quote_option**, **stage**, **assignee**, **archived**,
+#### Naming the quote's reference
+
+If your quotes are already known by another key, a policy number or a submission
+number, name the reference so. In the schema, click the name of **quote_reference**
+under Keys in `quote_details`, type the new name (**policy_number**) and press Enter.
+Every table's first column takes the name at once, as do the fields, conditions,
+charts, Imports and Exports that use it, an Export's file **Name** included, and Ctrl+Z
+takes it all back in one step. **quote_option** keeps its name.
+
+The name then shows wherever the reference does: the database's tables, the frames the
+pipeline receives, a request to a deployed pipeline, and the underwriter app, whose
+Quotes page heads its list with it read as words (**Policy number**) and whose search
+box and New quote window say it too.
+
+A name is refused when another column of `quote_details` or of any table already has
+it, whatever its case, when the quote store keeps a column of that name beside the
+reference (**saved_at**, **actor** and the like), or when it is **currency** or
+**valid_until**, columns an earlier Haute's `quote_details` held; the editor says which.
+
+After a rename:
+
+- A step in the pipeline that names the old column, a join on **quote_reference** say,
+  fails naming a column it cannot find until you change it.
+- A test quote saved before the rename fails to price, naming the new reference, until
+  you open it and replace it.
+- A database that already holds quotes needs its columns renamed. The schema pane's
+  **Compare** marks the reference renamed in every table, and **Export SQL** writes the
+  rename, which keeps every quote. See
+  [Renaming the quote's reference](../workbench-deployment/quote-store.md#renaming-the-quotes-reference).
+
+The app sets the quote's reference, **quote_option**, **stage**, **assignee**, **archived**,
 **created_date**, **created_by**, **modified_date**, **modified_by**, **haute_version** and
 **validation_passed** itself: their cells take no typing on the sheets in the app and take no rules and no
-default. The underwriter keys the **quote_reference** once, in the window that makes the
+default. The underwriter keys the reference once, in the window that makes the
 quote; it never changes after. **created_date** and **created_by** say when the quote was
 made and by whom; **modified_date** and **modified_by** when it was last saved or changed
 and by whom; **haute_version** is the version of Haute the app ran then;
@@ -293,13 +326,13 @@ final, which are not saved again. On a sheet its box cannot be ticked by hand, i
 or in the app: it shows what the **Validation** button says of the values on the sheets. A
 **Show when** cannot test it, since what shows decides which checks are made. The two dates are
 dates in UTC, so near midnight they can differ by a day from the time the app shows you.
-The pipeline receives **quote_reference**, **quote_option**, **created_date** and
+The pipeline receives the quote's reference, **quote_option**, **created_date** and
 **created_by**, and every other column of `quote_details`, whatever the sheets hide.
 **stage**, **assignee**, **archived**, **modified_date**, **modified_by**,
 **haute_version** and **validation_passed** are kept with the quote and never reach the pipeline, so assigning or
 archiving a quote never changes what it was priced on. Preview acts as the app does: the
 columns the app sets, and **quote_name**, take no typing on a sheet there either, and
-**quote_reference** and **quote_option** show `PREVIEW` and 1; an app without
+the reference and **quote_option** show `PREVIEW` and 1; an app without
 a quote store leaves them blank. Assigning, archiving, restoring, marking final and
 amending a quote change those details alone, its values and price kept, and its activity
 shows when a quote moved. A quote takes
@@ -315,7 +348,8 @@ is on the sheets alone.
 ### Joining the schema's tables
 
 Every table but `quote_details` holds the quote's reference and option on every row. Join
-two of them on **quote_reference**, **quote_option** and their own key, and each stays once: a Left,
+two of them on the reference (**quote_reference** here, or the name you gave it),
+**quote_option** and their own key, and each stays once: a Left,
 Inner or Right join keeps one **quote_reference** and one **quote_option**, and a Semi or Anti join the
 first table's alone. A Full join keeps both tables' keys, the second's as `quote_reference_right`
 and `quote_option_right`: in an [Edge Join](nodes/edge-join.md), set **COALESCE** to **True** to
@@ -470,7 +504,8 @@ a sheet per table.
   answer.
 - An Export tick-lists the **Tables** it writes, inputs and outputs alike. To a **CSV**
   (one table) or **Excel** (a sheet per table) it has a file **Name**, where `{name}`
-  stands for that column of quote_details (`{quote_reference}-{quote_option}` to start),
+  stands for that column of quote_details (the reference and the option to start,
+  `{quote_reference}-{quote_option}`),
   **Headers** (the columns' names or labels) and **Values** (raw, or formatted as the
   sheets show them), and a CSV a **Delimiter**.
 - An Export to **Excel** has a **Layout**: **Sheet per table**, above, or **Cells**, which
@@ -482,9 +517,9 @@ a sheet per table.
   **Cell** it goes in, such as `B3`, and where its **Label** goes: **None**, **Above**,
   **Under**, **Left** or **Right** of the cell, or **Custom**, which shows **Label cell**
   for an address of your own, such as `A3`. A label above, under, left or right moves with
-  the cell when you change the cell's address. The label is the one the schema gives the
-  field, and **Remove cell** at the foot of the settings takes the row away once you
-  confirm. Drag a row by its grip, or use Alt+Up and Alt+Down, to change the order or move
+  the cell when you change the cell's address. The label written is the field's name in
+  the schema, such as `sum_insured`, and **Remove cell** at the foot of the settings
+  takes the row away once you confirm. Drag a row by its grip, or use Alt+Up and Alt+Down, to change the order or move
   it to another sheet: past a sheet's first or last row it goes into the sheet before or
   after. Under a sheet's **Add a cell**, type to search the fields by
   `table.column` or label, and pick one to add it in the cell below the sheet's last row, its label
@@ -800,7 +835,7 @@ its format when the placeholder is a number. The sample is part of
 what **Save** writes, and **Undo** and **Redo** take back what you type, in Preview as
 while building.
 
-The sample is **priced live**: 300ms after the schema or the sample changes, a value
+The sample is **priced live**: as soon as the schema or the sample changes, a value
 counting once it is entered (press Enter or Tab, or leave a text or number cell; a tick,
 a choice or a date counts as you make it), and each time you open Preview, Haute prices it on the pipeline open in the
 editor, as it stands, saved or not, exactly as a deployed pipeline would price it, as

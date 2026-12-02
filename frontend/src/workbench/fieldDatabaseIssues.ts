@@ -1,6 +1,6 @@
 /** Plain-language actions for a field's current database comparison (specs/workbench). */
 import type { SchemaColumn, SchemaTable, WorkbenchCatalogueTable, WorkbenchStoreCompareResponse, WorkbenchStoreDifference } from "../api/types"
-import { IDENTITY_NAMES, QUOTE_DETAILS_NAME } from "../utils/quoteIdentity"
+import { isQuoteKey, QUOTE_DETAILS_NAME, QUOTE_OPTION, tableReference } from "../utils/quoteIdentity"
 import { COLUMN_TYPES } from "./columnTypes"
 
 interface FieldDatabaseIssue {
@@ -13,20 +13,32 @@ const DATABASE_TYPES: Record<string, string> = {
   string: "Text", integer: "Integer", float: "Decimal", boolean: "True/false", date: "Date", datetime: "Date and time",
 }
 
+/**
+ * What a field's comparison with the database asks of the analyst, each said with what
+ * resolves it. `reference` is the form's name for the quote's reference; the database's own
+ * column for it in each table is the comparison's (`answer.references`, read from the
+ * database's catalogue), and the form's name where the database names none.
+ */
 export function fieldDatabaseIssues(
   table: SchemaTable,
   column: SchemaColumn,
   differences: WorkbenchStoreDifference[],
   answer: WorkbenchStoreCompareResponse,
   stored: WorkbenchCatalogueTable | undefined,
+  reference: string,
 ): FieldDatabaseIssue[] {
   const renamed = differences.some((each) => each.kind === "renamed")
-  const key = column.index !== null || IDENTITY_NAMES.has(column.name)
+  const identity = isQuoteKey(table, column)
+  const key = column.index !== null || identity
   const expectedType = COLUMN_TYPES[column.type].label
+  const storedReference = Object.hasOwn(answer.references, table.name) ? answer.references[table.name] : reference
+  const isReference = identity && column.name === tableReference(table)
   const databaseColumn = () => {
-    const rowKey = stored?.primary_key.filter((name) => !IDENTITY_NAMES.has(name))
-    const source = !renamed ? column.name : column.index !== null && rowKey?.length === 1 ? rowKey[0]
-      : answer.renames.find((each) => each.table === table.name && each.column === column.name)?.was
+    const quoteKey = new Set([storedReference, QUOTE_OPTION])
+    const rowKey = stored?.primary_key.filter((name) => !quoteKey.has(name))
+    const source = isReference ? storedReference
+      : !renamed ? column.name : column.index !== null && rowKey?.length === 1 ? rowKey[0]
+        : answer.renames.find((each) => each.table === table.name && each.column === column.name)?.was
     const found = stored?.columns.find((each) => each.name === source)
     if (found === undefined) throw new Error(`Database comparison refers to an absent column for ${table.name}.${column.name}`)
     return found
@@ -38,7 +50,11 @@ export function fieldDatabaseIssues(
   const addition = answer.changes.find((each) => each.table === table.name &&
     (each.kind === "create table" || (each.kind === "add column" && each.column === column.name)))
   const issues: FieldDatabaseIssue[] = []
-  const retainedRequiredSource = renamed && !databaseColumn().nullable
+  // The quote's reference the export renames in every table of the store: the column keeps
+  // its values and the keys, so its other name is all that differs.
+  const referenceMove = answer.changes.find((each) => each.kind === "rename reference" &&
+    each.table === table.name && each.column === column.name)
+  const retainedRequiredSource = renamed && referenceMove === undefined && !databaseColumn().nullable
   if (addition !== undefined) {
     if (addition.disposition !== "sql") {
       issues.push({ title: "Cannot add this field yet", description: addition.description,
@@ -70,12 +86,18 @@ export function fieldDatabaseIssues(
           : keyMove.description })
     }
   }
+  if (referenceMove !== undefined) {
+    issues.push({ title: "Different column name", description: sides(),
+      action: `Export SQL renames ${databaseColumn().name} to ${column.name} in every table, keeping its values and the keys. Run the query on this database.` })
+  }
   const coveredByKey = new Set(["renamed", "type", "collation", "null"])
   // A new definition supplies the name, type and text comparison together. The old
   // column is untouched; presenting each diagnostic as another repair would mislead.
   const coveredByAddition = new Set(["missing", "renamed", "type", "collation", "null"])
   for (const difference of differences) {
     if (keyMove !== undefined && coveredByKey.has(difference.kind)) continue
+    // The rename answers the other name; what else differs of the column is still said.
+    if (referenceMove !== undefined && difference.kind === "renamed") continue
     if (addition !== undefined && coveredByAddition.has(difference.kind) &&
       !(difference.kind === "null" && retainedRequiredSource)) continue
     switch (difference.kind) {
@@ -99,7 +121,7 @@ export function fieldDatabaseIssues(
           ? `Export SQL ${narrow ? "widens" : "converts"} this column. Run the query on this database; a value that cannot convert stops it, changing nothing.`
           : retype !== undefined ? "SQLite cannot change a column's type in place: rebuild the column and copy its values manually."
             : narrow ? "Widen the database column as SQL details shows. Export SQL leaves its type unchanged."
-              : IDENTITY_NAMES.has(column.name) || table.name === QUOTE_DETAILS_NAME
+              : identity || table.name === QUOTE_DETAILS_NAME
                 ? `Convert this database column to ${expectedType} manually after checking its values; Haute has a fixed type.`
                 : "Change the type in Haute to match, or convert the data manually. Export SQL leaves its type unchanged."
         issues.push(narrow

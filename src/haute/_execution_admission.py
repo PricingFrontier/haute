@@ -20,7 +20,11 @@ from haute._execution_context import (
     ExecutionProfile,
     current_rss_bytes,
 )
-from haute._pipeline_settings import PipelineSettings, project_pipeline_settings
+from haute._pipeline_settings import (
+    PipelineSettings,
+    project_pipeline_settings,
+    project_preview_in_memory,
+)
 
 _MIB = 1024 * 1024
 _GIB = 1024 * _MIB
@@ -274,6 +278,7 @@ class IsolatedExecutionBudget:
     process_rss_limit_bytes: int | None = None
     available_ram_bytes: int | None = None
     os_reserve_bytes: int | None = None
+    in_memory: bool = False
 
     def __post_init__(self) -> None:
         if (
@@ -311,6 +316,7 @@ def isolated_execution_budget(context: ExecutionContext) -> IsolatedExecutionBud
         process_rss_limit_bytes=admission.process_rss_limit_bytes,
         available_ram_bytes=admission.available_ram_bytes,
         os_reserve_bytes=admission.os_reserve_bytes,
+        in_memory=admission.in_memory,
     )
 
 
@@ -353,6 +359,7 @@ def create_isolated_execution_context(
         budget_policy=budget.budget_policy,
         available_ram_bytes=budget.available_ram_bytes,
         os_reserve_bytes=budget.os_reserve_bytes,
+        in_memory=budget.in_memory,
     )
     return ExecutionContext(
         operation=budget.operation,
@@ -639,6 +646,26 @@ def process_rss_limit_setting(profile: ExecutionProfile) -> str:
     return _PROFILE_PROCESS_RSS_ENV.get(profile, _GLOBAL_PROCESS_RSS_ENV)[1]
 
 
+def _keeps_frames_in_memory(
+    profile: ExecutionProfile, settings: PipelineSettings, *, one_quote: bool
+) -> bool:
+    """Whether a run keeps in memory a frame it would otherwise stage.
+
+    A request of one quote (*one_quote*, which its admission says, never its profile)
+    always does. It is priced the same way wherever it is served: a deployed app's
+    project is its release, which holds no settings file to ask. The profile a quote
+    runs under does not say it: the build's lookup check runs under ``DEPLOY_LIVE`` and
+    reads a whole dataset. A preview does while the ``in_memory`` pipeline setting is
+    on, as it is automatically in a workbench project (``project_preview_in_memory``),
+    since another project's previews may read large data. Every other run (a run to an
+    output, a batch, training, a snapshot build, a build's check) stages whatever the
+    setting says.
+    """
+    if one_quote:
+        return True
+    return profile == ExecutionProfile.PREVIEW_EAGER and project_preview_in_memory(settings)
+
+
 def create_admitted_execution_context(
     *,
     operation: str,
@@ -650,8 +677,13 @@ def create_admitted_execution_context(
     wait_out_holders: Collection[str] = (),
     wait_seconds: float = 0.0,
     estimate: WorkEstimate | None = None,
+    one_quote: bool = False,
 ) -> ExecutionContext:
     """Construct an ``ExecutionContext`` after a small memory admission check.
+
+    ``one_quote`` says the work is a request of one quote, which keeps its frames in
+    memory (:func:`_keeps_frames_in_memory`); a deploy request says it through
+    ``admit_deploy_execution``.
 
     The pipeline settings are read first, so an invalid settings file refuses
     the run before anything is sampled or reserved.
@@ -697,6 +729,7 @@ def create_admitted_execution_context(
                 cancellation_token=cancellation_token,
                 memory_sampler=memory_sampler,
                 memory_pressure_callback=memory_pressure_callback,
+                one_quote=one_quote,
             )
         except ExecutionAdmissionError as exc:
             if (
@@ -720,6 +753,7 @@ def _admit_once(
     cancellation_token: ExecutionCancellationToken | None,
     memory_sampler: Callable[[], int | None] | None,
     memory_pressure_callback: Callable[..., None] | None,
+    one_quote: bool,
 ) -> ExecutionContext:
     """Sample RSS, reserve the in-flight budget, and build the context once."""
     sampler = current_rss_bytes if memory_sampler is None else memory_sampler
@@ -786,6 +820,7 @@ def _admit_once(
             budget_policy=budget.budget_policy,
             available_ram_bytes=budget.available_ram_bytes,
             os_reserve_bytes=budget.os_reserve_bytes,
+            in_memory=_keeps_frames_in_memory(profile, settings, one_quote=one_quote),
         )
         context = ExecutionContext(
             operation=operation,

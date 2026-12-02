@@ -15,7 +15,7 @@ import { operationKey } from "../utils/operationKey"
 import { hasInputs, tableIndex } from "../utils/quoteIdentity"
 import { formattedNumber, indexKey, KEPT_KEY, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
-import { QUOTE_DETAILS, QUOTE_DETAILS_COLUMNS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_MANAGED, readableName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
+import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
 
 export type Values = Record<string, SampleRow[]>
 
@@ -83,17 +83,22 @@ export function lostPlaces(values: Values, kept: Values, places: Readonly<Record
 export const sameQuote = (a: Pick<WorkbenchAppQuote, "reference" | "option">, b: Pick<WorkbenchAppQuote, "reference" | "option">): boolean =>
   a.reference === b.reference && a.option === b.option
 
-/** `values` with the quote_details cells the app sets taken from `saved`, the rest as typed. */
-export function withAppDetails(values: Values, saved: Values): Values {
+/**
+ * `values` with the quote_details cells the app sets taken from `saved`, the rest as typed:
+ * the app sets the quote's reference, under `reference`, the form's name for it, among them
+ * (`managedDetails`).
+ */
+export function withAppDetails(values: Values, saved: Values, reference: string): Values {
+  const managed = managedDetails(reference)
   const pick = (row: SampleRow | undefined, set: boolean): SampleRow =>
-    Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => QUOTE_DETAILS_MANAGED.has(id) === set))
+    Object.fromEntries(Object.entries(row ?? {}).filter(([id]) => managed.has(id) === set))
   const row = { ...pick(values[QUOTE_DETAILS_NAME]?.[0], false), ...pick(saved[QUOTE_DETAILS_NAME]?.[0], true) }
   const others = Object.fromEntries(Object.entries(values).filter(([table]) => table !== QUOTE_DETAILS_NAME))
   return Object.keys(row).length === 0 ? others : { ...others, [QUOTE_DETAILS_NAME]: [row] }
 }
 
-/** `values` without the quote_details cells the app sets: a quote's, which a quote made from it does not take. */
-export const withoutAppDetails = (values: Values): Values => withAppDetails(values, {})
+/** `values` without the quote_details cells the app sets: a quote's, which a quote made from it does not take (`without_app_details`). */
+export const withoutAppDetails = (values: Values, reference: string): Values => withAppDetails(values, {}, reference)
 
 /**
  * `saved`, the values a save of `sent` answered, with the cells the sheets hid as it was
@@ -107,7 +112,7 @@ export const withoutAppDetails = (values: Values): Values => withAppDetails(valu
  * `quote_details` is stored whole, so it is the answer's.
  */
 export function withHiddenCells(form: FormSpec, saved: Values, sent: Values): Values {
-  const { hidden } = sheetVisibility(form, withAppDetails(sent, saved))
+  const { hidden } = sheetVisibility(form, withAppDetails(sent, saved, referenceName(form)))
   if (hidden.size === 0) return saved
   const placed = withPresetRows(form.schema, sent)
   const merged: Values = { ...saved }
@@ -177,9 +182,11 @@ function sentRows(table: SchemaTable, answered: readonly SampleRow[], typed: rea
 export function appDetails(form: FormSpec, details: WorkbenchAppQuote["details"]): Values {
   if (!form.schema.tables.some((table) => table.name === QUOTE_DETAILS_NAME)) return {}
   const row: SampleRow = {}
-  for (const [name] of QUOTE_DETAILS_COLUMNS) {
+  const reference = referenceName(form)
+  const managed = managedDetails(reference)
+  for (const [name] of detailsColumns(reference)) {
     const value = details[name]
-    if (!QUOTE_DETAILS_MANAGED.has(name) || value === undefined || value === null || value === false || value === "") continue
+    if (!managed.has(name) || value === undefined || value === null || value === false || value === "") continue
     row[name] = value === true ? true : String(value)
   }
   return { [QUOTE_DETAILS_NAME]: [row] }
@@ -338,15 +345,31 @@ export interface ListColumn {
 const LISTED = ["insured", "broker", "inception_date"] as const satisfies readonly QuoteDetailName[]
 
 /** The quote_details column `key` of `form`'s schema, or null when it has none. */
-function detailColumn(form: FormSpec | null, key: QuoteDetailName): SchemaColumn | null {
+function detailColumn(form: FormSpec | null, key: string): SchemaColumn | null {
   const table = form?.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
   return table?.inputs.find((candidate) => candidate.name === key) ?? null
 }
 
-/** A quote_details column as the schema names it: its label, else its name read as words. */
+/** A quote_details column of Haute's naming as the schema names it: its label, else its name read as words. */
 export function detailLabel(form: FormSpec | null, key: QuoteDetailName): string {
   return detailColumn(form, key)?.label || readableName(key)
 }
+
+/**
+ * The quote's reference as the release's form names it, which heads the Quotes page's list
+ * and names its order: its label, else its name read as words, `policy_number` as "Policy
+ * number".
+ */
+export function referenceLabel(form: FormSpec | null): string {
+  const reference = referenceName(form)
+  return detailColumn(form, reference)?.label || readableName(reference)
+}
+
+/**
+ * The quote's reference in a sentence, as the release's form names it: its name read as
+ * words in lower case, `policy_number` as "policy number", where the app says what it is.
+ */
+export const referenceWords = (form: FormSpec | null): string => readableName(referenceName(form)).toLowerCase()
 
 /** The listed columns, as the release's sheets label and format them. */
 export function listColumns(form: FormSpec | null): ListColumn[] {
@@ -464,12 +487,13 @@ export const REFERENCE_MOST = 40
  * is trimmed and, in Unicode's composed form, 1 to 40 characters, holding no `/`, which the
  * app puts before the option, and no control character, and more than `.` or `..`, which an
  * address reads as folders. It is kept as keyed: `ABC-1` and `abc-1` are two references.
+ * `words` is what the release's form calls it (`referenceWords`), which the refusal says.
  */
-export function referenceProblem(reference: string): string | null {
+export function referenceProblem(reference: string, words: string): string | null {
   const text = reference.trim().normalize("NFC")
   if (text === "") return "Required"
   if ([...text].length > REFERENCE_MOST) return `At most ${REFERENCE_MOST} characters`
-  if (text.includes("/")) return "No / in a reference"
+  if (text.includes("/")) return `No / in the ${words}`
   if (text === "." || text === "..") return "Not . or .."
   if (/[\p{Cc}\p{Cf}]/u.test(text)) return "No control characters"
   return null

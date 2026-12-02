@@ -18,9 +18,11 @@ from haute._quote_store._migrate import (
     StepKind,
     _structure_column,
     addition_problem,
+    held_back,
     retype_superseded,
 )
 from haute._quote_store._providers import Provider
+from haute._quote_store._schema import ACTIVITY_TABLE
 from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 
 _TYPES = {"str": "Text", "int": "Integer", "float": "Decimal", "bool": "True/false", "date": "Date"}
@@ -63,6 +65,10 @@ def _describe(
     match step.kind:
         case "create table":
             description = "Create this table, including its quote keys and references."
+            held = held_back(plan, step.table)
+            if held is not None:
+                disposition = "manual"
+                description = held
         case "add column":
             column = _structure_column(plan.recorded, step)
             description = (
@@ -104,8 +110,17 @@ def _describe(
             )
         case "rename key":
             description = f"Rename {step.was} to {step.column}, keeping its values and the key."
+        case "rename reference":
+            description = (
+                f"Rename {step.was} to {step.column}, the quote's reference, keeping its "
+                "values, the key and the table's reference to its quote."
+            )
         case "rekey table":
-            if provider.dialect == "sqlite":
+            held = held_back(plan, step.table, rekey=True)
+            if held is not None:
+                disposition = "manual"
+                description = held
+            elif provider.dialect == "sqlite":
                 disposition = "manual"
                 description = (
                     f"SQLite cannot change the table's key in place: make the table again keyed "
@@ -163,14 +178,15 @@ def review_plan(
         )
     ]
     if plan.activity:
+        held = held_back(plan, ACTIVITY_TABLE)
         changes.append(
             ReviewChange(
                 kind="create table",
-                table="haute_activity",
+                table=ACTIVITY_TABLE,
                 column=None,
                 was=None,
-                disposition="sql",
-                description="Create the quote activity table.",
+                disposition="sql" if held is None else "manual",
+                description="Create the quote activity table." if held is None else held,
                 quotes=None,
             )
         )

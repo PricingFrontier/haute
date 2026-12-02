@@ -3,7 +3,7 @@ import { Undo2 } from "lucide-react"
 import type { SchemaColumn, SchemaTable } from "../api/types"
 import { COMPACT_FIELD_CLASS, EditorLabel, INPUT_STYLE, QuietAction } from "../components/form"
 import { comparisonFailure, comparisonStatus, useDatabaseComparison, environmentState } from "../stores/useStoreCompareStore"
-import { IDENTITY_NAMES } from "../utils/quoteIdentity"
+import { isQuoteKey, referenceName } from "../utils/quoteIdentity"
 import DatabaseDisclosure, { DatabaseExtras } from "./DatabaseDisclosure"
 import { fieldDatabaseIssues } from "./fieldDatabaseIssues"
 import { schemaColumns } from "./schema/schemaText"
@@ -23,17 +23,18 @@ function useColumnDatabase(table: string, column: string) {
   const invalidRename = answer !== null && pairing !== undefined && !accepted && !alreadyPresent
   const missing = differences.some((each) => each.kind === "missing")
   const manualRepair = differences.some((each) => each.kind !== "missing" && each.kind !== "renamed" && each.kind !== "type")
-  // A many-row table's key the export moves to its index answers what the index differs by.
-  const key = changes.find((each) => each.kind === "rename key" || each.kind === "rekey table")
+  // A many-row table's key the export moves to its index answers what the index differs by,
+  // and the quote's reference renamed in every table what the reference does.
+  const key = changes.find((each) => each.kind === "rename key" || each.kind === "rekey table" || each.kind === "rename reference")
   const label = answer === null ? comparisonStatus(state, form)
-    : key?.disposition === "sql" ? (key.kind === "rename key" ? "Rename" : "Key change")
+    : key?.disposition === "sql" ? (key.kind === "rekey table" ? "Key change" : "Rename")
     : invalidRename || manualRepair || changes.some((each) => each.disposition === "manual") ? "Needs attention"
       : differences.some((each) => each.kind === "renamed") ? "Rename"
         : missing ? "New column"
           : differences.some((each) => each.kind === "type") ? "Type change"
             : differences.length > 0 ? "Needs attention" : "Matches"
   const failure = comparisonFailure(state, form)
-  return { state, answer, differences, changes, missing, label, failure, pairing, invalidRename, stored }
+  return { state, answer, differences, changes, missing, label, failure, pairing, invalidRename, stored, reference: referenceName(form) }
 }
 
 export function ColumnDatabaseStatus({ table, column, open, onOpen }: { table: string; column: string; open: boolean; onOpen: () => void }) {
@@ -49,10 +50,10 @@ export function ColumnDatabaseStatus({ table, column, open, onOpen }: { table: s
 }
 
 export function ColumnDatabaseDetails({ table, column, readOnly }: { table: SchemaTable; column: SchemaColumn; readOnly: boolean }) {
-  const { state, answer, differences, changes, missing, label, failure, pairing, invalidRename, stored } = useColumnDatabase(table.name, column.name)
+  const { state, answer, differences, changes, missing, label, failure, pairing, invalidRename, stored, reference } = useColumnDatabase(table.name, column.name)
   if (state.environment === null) return null
   const candidates = answer?.extras.filter((each) => each.form_table === table.name && each.column !== null) ?? []
-  const ordinary = column.index === null && !IDENTITY_NAMES.has(column.name)
+  const ordinary = column.index === null && !isQuoteKey(table, column)
   const canPair = ordinary && (pairing !== undefined || (missing && candidates.length > 0))
   return <section aria-label={`Database details for ${table.name}.${column.name}`}
     className="mr-12 ml-7 flex max-w-[32rem] min-w-0 flex-col gap-2 rounded-md px-2 py-1.5 text-[11px] leading-relaxed"
@@ -64,7 +65,7 @@ export function ColumnDatabaseDetails({ table, column, readOnly }: { table: Sche
     {failure !== null ? <p role="alert" style={{ color: "var(--danger-text)" }}>{failure}</p>
       : answer === null ? <p style={QUIET}>Waiting for the current database comparison…</p>
         : <>
-          {fieldDatabaseIssues(table, column, differences, answer, stored).map((issue) => <div key={issue.title} className="flex flex-col gap-1">
+          {fieldDatabaseIssues(table, column, differences, answer, stored, reference).map((issue) => <div key={issue.title} className="flex flex-col gap-1">
             <p className="font-medium" style={{ color: "var(--text-primary)" }}>{issue.title}</p>
             <p style={QUIET}>{issue.description}</p>
             <p style={QUIET}><span className="font-medium">To resolve: </span>{issue.action}</p>

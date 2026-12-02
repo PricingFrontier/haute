@@ -10,7 +10,7 @@
  * the sheet uses one at a time, and stays the same object through a change that leaves
  * what it holds and shows alone, as dragging a component makes, so the components on the
  * sheet are not drawn again. Preview and the app lock the same cells, the quote_details
- * columns the app sets (`APP_SET_COLUMNS`), and in both the validation_passed cell is
+ * columns the app sets (`appSetColumns`), and in both the validation_passed cell is
  * worked out, whatever the values hold for it: whether they and their price pass every
  * check, as Validation says it (`withValidationPassed`). Preview shows the identity its
  * sample is priced under (`withStandIn`).
@@ -24,9 +24,9 @@ import useWorkbenchPreviewStore, { NOTHING_LOCKED } from "../stores/useWorkbench
 import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SamplePrice } from "../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
 import { quoteChecks } from "../utils/quoteChecks"
-import { QUOTE_DETAILS, QUOTE_DETAILS_NAME } from "../utils/quoteIdentity"
+import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName } from "../utils/quoteIdentity"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
-import { APP_SET_COLUMNS, basisOf, columnKey, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
+import { appSetColumns, basisOf, columnKey, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 
 export interface SheetValues {
@@ -115,13 +115,15 @@ function useSteadyVisibility(next: SheetVisibility): SheetVisibility {
   return next
 }
 
-/** The identity the server prices a sample under, whatever it holds (`STAND_IN_REFERENCE` and `STAND_IN_OPTION` in `src/haute/_workbench_input.py`). */
-const STAND_IN = { [QUOTE_DETAILS.quote_reference]: "PREVIEW", [QUOTE_DETAILS.quote_option]: "1" }
+/** The reference and the option the server prices a sample under, whatever it holds (`STAND_IN_REFERENCE` and `STAND_IN_OPTION` in `src/haute/_workbench_input.py`). */
+const STAND_IN_REFERENCE = "PREVIEW"
+const STAND_IN_OPTION = "1"
 
-/** `rows` with quote_details' identity as a sample is priced under it. */
-function withStandIn(rows: RowsByTable): RowsByTable {
+/** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it. */
+function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
-  return { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, ...STAND_IN }, ...rest] }
+  const standIn = { [referenceName(form)]: STAND_IN_REFERENCE, [QUOTE_DETAILS.quote_option]: STAND_IN_OPTION }
+  return { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, ...standIn }, ...rest] }
 }
 
 /**
@@ -196,13 +198,15 @@ export function useSampleValues(active = true): SheetValues {
   const schema = form?.schema ?? null
   const sample = form?.sample ?? null
   const rows = useMemo(
-    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(withValidationPassed(form, sample, withPresetRows(schema, sample), price))),
+    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withValidationPassed(form, sample, withPresetRows(schema, sample), price))),
     [form, schema, sample, price],
   )
+  // The columns the app sets take no typing, as in the app: one set while the form names the reference so.
+  const locked = appSetColumns(form)
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, form.sample, sheetVisibility(form, form.sample), price)), [form, price])
   const visibility = useSteadyVisibility(shown)
   const quoted = useQuoted(schema, visibility)
-  const eligible = useMemo(() => form !== null && quoteEligible(form, form.sample, APP_SET_COLUMNS), [form])
+  const eligible = useMemo(() => form !== null && quoteEligible(form, form.sample, locked), [form, locked])
   const problems = useMemo(() => (eligible && form !== null ? cellProblems(form, quoted, rows) : NO_PROBLEMS), [eligible, form, quoted, rows])
   const basis = useMemo(() => (form === null ? "" : previewBasis(form, context)), [form, context])
   // The workbook holds the sample as last priced, so it runs while that price is current.
@@ -219,26 +223,26 @@ export function useSampleValues(active = true): SheetValues {
       rows,
       setCell: (tableId, row, columnId, value) => {
         // A column the app sets takes no typing, as in the app.
-        if (!APP_SET_COLUMNS.has(columnKey(tableId, columnId))) change((spec) => withSampleCell(spec, tableId, row, columnId, value))
+        if (!locked.has(columnKey(tableId, columnId))) change((spec) => withSampleCell(spec, tableId, row, columnId, value))
       },
       // Rows set whole, as an Import sets them, change no cell of one either.
-      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.sample, rowsByTable, APP_SET_COLUMNS))),
+      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.sample, rowsByTable, appSetColumns(spec)))),
       price,
       basis,
       problems,
       visibility,
       quoted,
       readOnly: false,
-      locked: APP_SET_COLUMNS,
+      locked,
       exportCells,
       importRows,
     }),
-    [rows, change, price, basis, problems, visibility, quoted, exportCells, importRows],
+    [rows, change, locked, price, basis, problems, visibility, quoted, exportCells, importRows],
   )
 }
 
 /**
- * The underwriter app's quote: priced as typing pauses, whatever its cells hold, checked
+ * The underwriter app's quote: priced as it is entered, whatever its cells hold, checked
  * against the columns' rules once anything beyond its defaults is typed while it may
  * change, and read as the server makes the quote, without the values the sheets hide.
  */

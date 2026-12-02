@@ -8,11 +8,14 @@
 import type { Edge } from "@xyflow/react"
 import { describe, expect, it } from "vitest"
 import type { SchemaColumn, SchemaTable, WorkbenchColumn, WorkbenchTable } from "../../api/types"
-import { blankColumn, IDENTITY_COLUMNS, tableIndex } from "../quoteIdentity"
+import { blankColumn, DEFAULT_REFERENCE, identityColumns, tableIndex } from "../quoteIdentity"
 import {
+  carriesIdentity,
+  columnFill,
   holdsOutput,
   keyCollisions,
   outputMisfit,
+  ownColumns,
   workbenchDisconnections,
   workbenchNodePorts,
   workbenchNodeTables,
@@ -23,14 +26,18 @@ import {
 
 import misfitCases from "./fixtures/outputMisfit.json"
 
-/** A side of a schema table, as a fetch gives it: its port the table's name and its side. */
+/** A side of a schema table, as a fetch gives it: its port the table's name and its side, and the name it leads with the quote's reference under, null for none. */
 const side = (
   name: string,
   which: WorkbenchTable["side"],
   rows: WorkbenchTable["rows"],
   columns: WorkbenchColumn[],
   key: string | null = null,
-): WorkbenchTable => ({ name, side: which, port: `${name}_${which}`, rows, columns, key, null_key: null, index_kind: null, index_values: [] })
+  reference: string | null = null,
+): WorkbenchTable => ({ name, side: which, port: `${name}_${which}`, rows, columns, key, null_key: null, index_kind: null, index_values: [], reference })
+
+/** The quote's identity as a default form's tables lead with it. */
+const IDENTITY = identityColumns(DEFAULT_REFERENCE)
 
 const table = side("policy_details", "input", "one", [{ name: "state", type: "str" }])
 const sample = { policy_details: { state: "NY" } }
@@ -160,9 +167,39 @@ describe("dtypeFits", () => {
   })
 })
 
+describe("a node table's identity", () => {
+  const head: WorkbenchColumn[] = [{ name: "policy_number", type: "str" }, { name: "quote_option", type: "int" }]
+  const premium: WorkbenchColumn = { name: "premium", type: "float" }
+  const frame = [{ name: "premium", dtype: "Float64" }]
+
+  it("is what the table says it leads with, under whatever name the form gives the reference", () => {
+    const led = side("pricing", "output", "one", [...head, premium], null, "policy_number")
+
+    expect(carriesIdentity(led)).toBe(true)
+    expect(ownColumns(led)).toEqual([premium])
+    expect(head.map((_, at) => columnFill(led, at, true, frame))).toEqual([{ kind: "haute" }, { kind: "haute" }])
+    expect(columnFill(led, 2, true, frame)).toEqual({ kind: "filled" })
+  })
+
+  it("is never read by place: a Text column and a quote_option of a table's own, which names no reference, are filled from the frame", () => {
+    const own = side("pricing", "output", "one", [...head, premium])
+
+    expect(carriesIdentity(own)).toBe(false)
+    expect(ownColumns(own)).toEqual([...head, premium])
+    expect(head.map((_, at) => columnFill(own, at, true, frame))).toEqual([{ kind: "missing" }, { kind: "missing" }])
+  })
+
+  it("is not quote_details', which holds the identity as its own columns", () => {
+    const details = side("quote_details", "input", "one", [...head, { name: "insured", type: "str" }], null, "policy_number")
+
+    expect(carriesIdentity(details)).toBe(false)
+    expect(ownColumns(details)).toEqual(details.columns)
+  })
+})
+
 describe("tableIndex", () => {
   const column = (name: string, type: SchemaColumn["type"] = "str", set: Partial<SchemaColumn> = {}): SchemaColumn => ({ ...blankColumn(name, type), ...set })
-  const identity = IDENTITY_COLUMNS.map(([name, type]) => blankColumn(name, type))
+  const identity = IDENTITY.map(([name, type]) => blankColumn(name, type))
   const schemaTable = (rows: SchemaTable["rows"], inputs: SchemaColumn[], outputs: SchemaColumn[] = []): SchemaTable => ({
     name: "ce_equipment",
     rows,
@@ -188,7 +225,7 @@ describe("keyCollisions", () => {
     name: "ce_layers",
     rows: "many",
     inputs: [
-      ...IDENTITY_COLUMNS.map(([name, kind]) => blankColumn(name, kind)),
+      ...IDENTITY.map(([name, kind]) => blankColumn(name, kind)),
       { ...blankColumn("layer", type), options, options_source: { file: "layers.csv", column: "layer" }, index: "values" },
       blankColumn("limit", "int"),
     ],

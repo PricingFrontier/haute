@@ -51,20 +51,26 @@ import {
   type Block,
   hasInputs,
   hasOutputs,
-  IDENTITY_COLUMNS,
-  IDENTITY_NAMES,
+  identityColumns,
   identityCount,
+  identityNames,
   type IndexKind,
   isIdentityColumn,
+  isManagedDetail,
   isOutputColumn,
+  isQuoteKey,
+  ledBy,
   outputsAlone,
   ownInputs,
   ownOutputs,
+  QUOTE_DETAILS_AFTER_REFERENCE,
   QUOTE_DETAILS_NAME,
-  QUOTE_DETAILS_MANAGED,
+  QUOTE_OPTION,
+  referenceName,
   sheetColumns,
   tableColumns,
   tableIndex,
+  tableReference,
   typedInputs,
   withIdentityPlaced,
 } from "./quoteIdentity"
@@ -325,14 +331,14 @@ function schemaColumnOf(table: SchemaTable, id: string): SchemaColumn {
 }
 
 /**
- * A new table, its inputs leading with the quote's reference and option, as every table but
- * quote_details does, and no column of its own, named apart from every other whatever their
- * case (READ-23).
+ * A new table, its inputs leading with the quote's reference, under the form's name for it,
+ * and option, as every table but quote_details does, and no column of its own, named apart
+ * from every other whatever their case (READ-23).
  */
 export const createSchemaTable = (spec: FormSpec): SchemaTable => ({
   name: uniqueName("table", spec.schema.tables.map((table) => table.name)),
   rows: "one",
-  inputs: IDENTITY_COLUMNS.map(([name, type]) => blankColumn(name, type)),
+  inputs: identityColumns(referenceName(spec)).map(([name, type]) => blankColumn(name, type)),
   outputs: [],
 })
 
@@ -412,9 +418,10 @@ function placeIndex(draft: FormSpec, tableId: string): void {
   }
 }
 
-/** The table `tableId` with the quote's identity at the head of its first block (`withIdentityPlaced`). */
+/** The table `tableId` with the quote's identity, the reference under the form's name for it, at the head of its first block (`withIdentityPlaced`). */
 function placeIdentity(draft: FormSpec, tableId: string): void {
-  draft.schema.tables = draft.schema.tables.map((table) => (table.name === tableId ? withIdentityPlaced(table) : table))
+  const reference = referenceName(draft)
+  draft.schema.tables = draft.schema.tables.map((table) => (table.name === tableId ? withIdentityPlaced(table, reference) : table))
 }
 
 /**
@@ -476,7 +483,8 @@ function renameTableUses(draft: FormSpec, from: string, to: string): void {
  * Each use of the column `from` of the table `tableName` made a use of `to`, its new name
  * (READ-23): where it is shown, labels a Chart's rows or has a look, what the conditions
  * test of it, what Imports read of it, give a parameter or look up beside, the Exports' cells it is
- * written into, and its sample values.
+ * written into, and its sample values; and, for a column of quote_details, which alone an
+ * Export's file is named by, its `{name}` in every Export's file name.
  */
 function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: string): void {
   const own = (name: string): string => (name === from ? to : name)
@@ -493,6 +501,10 @@ function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: 
     if (widget.type === "export" && widget.target.format === "excel_cells") {
       widget.target.cells = widget.target.cells.map(field)
       widget.target.blocks = widget.target.blocks.map((block) => (block.table === tableName ? { ...block, columns: block.columns.map(own) } : block))
+    }
+    if (widget.type === "export" && tableName === QUOTE_DETAILS_NAME) {
+      // A token is a name in braces, so `{from}` is it and nothing else.
+      widget.target.file_name = widget.target.file_name.replace(/\{([^{}]*)\}/g, (token, held: string) => (held === from ? `{${to}}` : token))
     }
   }
   dropConditions(draft, (condition): SingleCondition => {
@@ -699,8 +711,16 @@ export const addSchemaColumn = (spec: FormSpec, tableId: string, block: Block, c
     settleBlocks(draft, tableId)
   })
 
-/** How many columns head a block and stay there: the quote's identity at its head, and after it the index, in whichever block holds it. */
+/**
+ * How many columns head a block and stay there: the quote's identity at its head, and after
+ * it the index, in whichever block holds it; in quote_details its reference and option, the
+ * reference being its first column whatever it is named.
+ */
 const fixedHead = (table: SchemaTable, block: Block): number => {
+  if (isQuoteDetails(table)) {
+    const own = table.inputs.findIndex((column) => !isQuoteKey(table, column))
+    return block === "outputs" ? 0 : own === -1 ? table.inputs.length : own
+  }
   const identity = table[block].length - (block === "inputs" ? ownInputs(table) : ownOutputs(table)).length
   return identity + (table[block][identity]?.index ? 1 : 0)
 }
@@ -759,8 +779,10 @@ const indexTakes = (column: SchemaColumn, patch: Partial<SchemaColumn>): boolean
   (column.index === "values" || ((patch.options ?? []).length === 0 && (patch.options_source ?? null) === null))
 
 /**
- * Change a column; the quote's identity is Haute's, and nothing of it changes, and the index
- * holds only what the server lets it (`indexTakes`).
+ * Change a column; the quote's identity is Haute's, in quote_details as at the head of every
+ * other table (`isQuoteKey`), and nothing of it changes, and the index holds only what the
+ * server lets it (`indexTakes`). The reference's name is every table's, changed in them all
+ * at once (`renameReference`), and the option keeps its own.
  */
 export const updateSchemaColumn = (
   spec: FormSpec,
@@ -768,7 +790,7 @@ export const updateSchemaColumn = (
   columnId: string,
   patch: Partial<SchemaColumn>,
 ): FormSpec =>
-  isIdentityColumn(schemaTableOf(spec, tableId), { name: columnId }) ||
+  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) ||
   (isIndex(schemaTableOf(spec, tableId), columnId) && !indexTakes(schemaColumnOf(schemaTableOf(spec, tableId), columnId), patch)) ||
   (patch.name !== undefined &&
     patch.name !== columnId &&
@@ -799,7 +821,7 @@ export const changeSchemaColumnType = (
   columnId: string,
   type: SchemaColumn["type"],
 ): FormSpec =>
-  isIdentityColumn(schemaTableOf(spec, tableId), { name: columnId }) || (isIndex(schemaTableOf(spec, tableId), columnId) && !INDEX_TYPES.has(type))
+  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || (isIndex(schemaTableOf(spec, tableId), columnId) && !INDEX_TYPES.has(type))
     ? spec
     : edit(spec, (draft) => {
         const column = schemaColumnOf(schemaTableOf(draft, tableId), columnId)
@@ -829,7 +851,7 @@ export const changeSchemaColumnType = (
  * (`withIdentityPlaced`).
  */
 export const removeSchemaColumn = (spec: FormSpec, tableId: string, columnId: string): FormSpec =>
-  isIdentityColumn(schemaTableOf(spec, tableId), { name: columnId }) || isIndex(schemaTableOf(spec, tableId), columnId)
+  isQuoteKey(schemaTableOf(spec, tableId), { name: columnId }) || isIndex(schemaTableOf(spec, tableId), columnId)
     ? spec
     : edit(spec, (draft) => {
         const table = schemaTableOf(draft, tableId)
@@ -1377,7 +1399,7 @@ export function createWidget(type: WidgetType, rect: Rect, spec: FormSpec): Widg
     case "import":
       return { ...placed, type, label: "Import", show_when: alwaysShown(), source: structuredClone(IMPORT_SOURCES.csv), table: null, mode: "replace", column_names: [], lookup: null }
     case "export":
-      return { ...placed, type, label: "Export", show_when: alwaysShown(), target: structuredClone(EXPORT_TARGETS.csv), tables: [] }
+      return { ...placed, type, label: "Export", show_when: alwaysShown(), target: exportTargets(exportFileName(spec)).csv, tables: [] }
   }
 }
 
@@ -1833,8 +1855,8 @@ export const exportFormatShown = (format: ExportFormat): ExportFileFormat => (fo
  */
 export const HEADER_ROW_MAX = 100
 
-/** What a new Export names its file: the quote's reference and option. */
-export const EXPORT_FILE_NAME = "{quote_reference}-{quote_option}"
+/** What a new Export of `spec` names its file: the quote's reference, under the form's name for it, and option. */
+export const exportFileName = (spec: Pick<FormSpec, "schema">): string => `{${referenceName(spec)}}-{${QUOTE_OPTION}}`
 
 /** Each format's settings as a new Import starts them, in the file's order: a CSV's delimiter found from the file, a workbook's first sheet under its first row, no connection or query. */
 export const IMPORT_SOURCES: { readonly [F in ImportFormat]: Readonly<Extract<ImportWidget["source"], { format: F }>> } = {
@@ -1844,12 +1866,17 @@ export const IMPORT_SOURCES: { readonly [F in ImportFormat]: Readonly<Extract<Im
   http: { format: "http", connection: "", method: "GET", path: "", parameters: [], rows: "" },
 }
 
-/** Each format's settings as a new Export starts them, in the file's order: a file named by the quote's reference and option, headed by names, its values raw, a CSV's split by commas; a workbook of cells holding none; no connection. */
-export const EXPORT_TARGETS: { readonly [F in ExportFormat]: Readonly<Extract<ExportWidget["target"], { format: F }>> } = {
-  csv: { file_name: EXPORT_FILE_NAME, headers: "names", values: "raw", format: "csv", delimiter: "comma" },
-  excel: { file_name: EXPORT_FILE_NAME, headers: "names", values: "raw", format: "excel" },
-  excel_cells: { format: "excel_cells", file_name: EXPORT_FILE_NAME, values: "formatted", cells: [], blocks: [] },
-}
+/**
+ * Each format's settings as a new Export starts them, in the file's order, made afresh: a
+ * file named `file_name` (a new Export's by the quote's reference and option,
+ * `exportFileName`), headed by names, its values raw, a CSV's split by commas; a workbook of
+ * cells holding none; no connection.
+ */
+const exportTargets = (file_name: string): { [F in ExportFormat]: Extract<ExportWidget["target"], { format: F }> } => ({
+  csv: { file_name, headers: "names", values: "raw", format: "csv", delimiter: "comma" },
+  excel: { file_name, headers: "names", values: "raw", format: "excel" },
+  excel_cells: { format: "excel_cells", file_name, values: "formatted", cells: [], blocks: [] },
+})
 
 /** The sheet a workbook's first cell is written to, as Excel names a new workbook's first sheet. */
 export const FIRST_CELL_SHEET = "Sheet1"
@@ -2016,7 +2043,7 @@ export function bindParameter(spec: FormSpec, id: string, name: string, field: F
  * values the sheets give, nor an output, nor in quote_details a column the app sets.
  */
 export const importColumns = (table: SchemaTable): SchemaColumn[] =>
-  ownInputs(table).filter((column) => isTyping(column) && !(table.name === QUOTE_DETAILS_NAME && QUOTE_DETAILS_MANAGED.has(column.name)))
+  ownInputs(table).filter((column) => isTyping(column) && !isManagedDetail(table, column))
 
 /** The columns a query's parameter can be given: a one-row table's inputs. */
 export const parameterColumns = (table: SchemaTable): SchemaColumn[] => (table.rows === "one" ? typedInputs(table) : [])
@@ -2025,7 +2052,7 @@ export const parameterColumns = (table: SchemaTable): SchemaColumn[] => (table.r
 const headsColumns = (target: ExportWidget["target"]): target is CsvExport | ExcelExport => target.format === "csv" || target.format === "excel"
 
 /**
- * An Export writing another format, its settings for it as a new Export's (`EXPORT_TARGETS`),
+ * An Export writing another format, its settings for it as a new Export's (`exportTargets`),
  * Excel starting a workbook of a sheet per table: its file name kept between files, and its
  * headers and values between a CSV and a workbook of a sheet per table. Choosing Excel for a
  * workbook of cells changes nothing.
@@ -2034,7 +2061,7 @@ export function setExportFormat(spec: FormSpec, id: string, format: ExportFileFo
   const { target } = exportOf(spec, id)
   if (exportFormatShown(target.format) === format) return spec
   return edit(spec, (draft) => {
-    const next: ExportWidget["target"] = { ...structuredClone(EXPORT_TARGETS[format]), file_name: target.file_name }
+    const next: ExportWidget["target"] = exportTargets(target.file_name)[format]
     if (headsColumns(next) && headsColumns(target)) Object.assign(next, { headers: target.headers, values: target.values })
     exportOf(draft, id).target = next
   })
@@ -2054,7 +2081,7 @@ export function setExcelLayout(spec: FormSpec, id: string, layout: ExcelLayout):
   if (excelLayout(target) === layout) return spec
   return edit(spec, (draft) => {
     const widget = exportOf(draft, id)
-    widget.target = { ...structuredClone(EXPORT_TARGETS[layout === "cells" ? "excel_cells" : "excel"]), file_name: target.file_name }
+    widget.target = exportTargets(target.file_name)[layout === "cells" ? "excel_cells" : "excel"]
     if (layout === "cells") widget.tables = []
   })
 }
@@ -2601,7 +2628,7 @@ export const takesText = (table: SchemaTable, column: SchemaColumn): boolean =>
   table.rows === "one" &&
   column.type === "str" &&
   !isOutputColumn(table, column) &&
-  !(isQuoteDetails(table) && QUOTE_DETAILS_MANAGED.has(column.name))
+  !isManagedDetail(table, column)
 
 /** The columns a Text Box can be given, by table: each one-row table's Text inputs as a sheet shows them (`takesText`). */
 export const textBoxColumns = (schema: FormSchema): { table: SchemaTable; columns: SchemaColumn[] }[] =>
@@ -3286,12 +3313,16 @@ function indexProblems(table: SchemaTable): string[] {
  * must make sense (a range that is not inverted, allowed values of its type, read from a
  * params file rather than typed in), and a one-row table's input's default must be a value
  * they take. A table without the quote's identity whose own column takes either of its
- * names is named as the server names it (`identity_clashes`).
+ * names, the reference's as the form names it, is named as the server names it
+ * (`identity_clashes`), and so is a table whose block reads as led by the identity under a
+ * name other than the form's, which the server refuses (`_names_the_reference_once`).
  */
 export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<string>): SchemaProblem[] {
   const problems: SchemaProblem[] = []
   const { tables } = spec.schema
   const ports = tables.map(tablePorts)
+  const reference = referenceName(spec)
+  const identity = identityNames(reference)
   tables.forEach((table, index) => {
     const name = `Table "${table.name}"`
     const others = tables.filter((_, other) => other !== index)
@@ -3314,7 +3345,13 @@ export function schemaProblems(spec: FormSpec, reservedLabels: ReadonlySet<strin
     const columns = tableColumns(table)
     if (!isQuoteDetails(table) && identityCount(table) === 0) {
       for (const column of columns) {
-        if (IDENTITY_NAMES.has(column.name)) problems.push({ tableId: table.name, message: identityClash(table, column) })
+        if (identity.has(column.name)) problems.push({ tableId: table.name, message: identityClash(table, column, reference) })
+      }
+    }
+    if (!isQuoteDetails(table)) {
+      for (const block of [table.inputs, table.outputs]) {
+        const led = ledBy(block)
+        if (led !== null && led !== reference) problems.push({ tableId: table.name, message: identityMisnamed(table, led, reference) })
       }
     }
     for (const problem of indexProblems(table)) problems.push({ tableId: table.name, message: problem })
@@ -3377,12 +3414,112 @@ function defaultProblem(column: SchemaColumn): string | null {
 
 // ── Haute's quote_details table ──────────────────────────────────────────
 
-export { QUOTE_DETAILS_NAME, QUOTE_DETAILS_MANAGED }
-export { QUOTE_DETAILS, QUOTE_DETAILS_COLUMNS, type QuoteDetailName } from "./quoteIdentity"
+export { QUOTE_DETAILS_NAME, QUOTE_OPTION, referenceName }
+export { DEFAULT_REFERENCE, QUOTE_DETAILS, detailsColumns, managedDetails, type QuoteDetailName } from "./quoteIdentity"
 
-/** Why a table's own column keeps the quote's identity from it, in the server's words (`identity_clashes`). */
-const identityClash = (table: SchemaTable, column: SchemaColumn): string =>
-  `${table.name}.${column.name} has a name Haute keeps for the quote's identity in every table: rename it, and the table takes quote_reference and quote_option at the next save`
+/** Why a table's own column keeps the quote's identity from it, in the server's words (`identity_clashes`), the reference as the form names it. */
+const identityClash = (table: SchemaTable, column: SchemaColumn, reference: string): string =>
+  `${table.name}.${column.name} has a name Haute keeps for the quote's identity in every table: rename it, and the table takes ${reference} and ${QUOTE_OPTION} at the next save`
+
+/** Why a table led by the quote's identity under `led`, not the form's `reference`, is refused, in the server's words (`_names_the_reference_once`). */
+const identityMisnamed = (table: SchemaTable, led: string, reference: string): string =>
+  `${table.name} leads with ${led} and ${QUOTE_OPTION}, the quote's identity under another name: ${QUOTE_DETAILS_NAME} names the quote's reference ${reference}. ` +
+  `Name it ${reference} there too, or rename ${table.name}.${QUOTE_OPTION} if that column is the table's own`
 
 /** Whether `table` is Haute's quote_details table, whose structure the editor does not change. */
 export const isQuoteDetails = (table: Pick<SchemaTable, "name">): boolean => table.name === QUOTE_DETAILS_NAME
+
+/**
+ * The quote store's own columns in the two tables that hold the reference beside columns of
+ * Haute's naming, quote_details' and haute_activity's (`STORE_OWN_NAMES` in
+ * `src/haute/_workbench_form.py`): the reference takes none of their names, whatever its case.
+ */
+const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
+  "quote_version",
+  "saved_at",
+  "saved_by",
+  "priced_release",
+  "source_reference",
+  "source_option",
+  "source_relation",
+  "handover_note",
+  "note_by",
+  "note_at",
+  "activity_id",
+  "operation_key",
+  "occurred_at",
+  "actor",
+  "action",
+  "note",
+  "reason",
+])
+
+/**
+ * The columns an earlier Haute's quote_details held that it makes no more, which a form drops
+ * (`QUOTE_DETAILS_RETIRED` in `src/haute/_workbench_form.py`, which a test holds this to).
+ */
+const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set(["valid_until", "currency"])
+
+/**
+ * Why the quote's reference cannot be named `name` in `spec`, or null when it can. It
+ * is held to what every column's name is (`columnNameProblem`, a length every database keeps
+ * whole, none of the store's own prefix) and, whatever its case, is none of: quote_details'
+ * other columns; the columns an earlier Haute's quote_details held, which a form drops
+ * (`QUOTE_DETAILS_RETIRED`); the store's own columns beside it (`STORE_OWN_NAMES`); a column of any
+ * table's own, its index included, which would keep the identity from that table. Nor a name
+ * quote_details' sample row already holds a value under, as no column's is (`sampleHolds`).
+ * Its own name in another case is no other column's, so it fits. The first four are the
+ * server's refusals too (`reference_problem`, in its words where it has them).
+ */
+export function referenceNameProblem(spec: FormSpec, name: string): string | null {
+  const refused = `The quote's reference cannot be named ${name}`
+  const rule = columnNameProblem(name)
+  if (rule !== null) return `The quote's reference ${rule}`
+  if (name.length > STORE_NAME_LENGTH) {
+    return `${refused}: it has ${name.length} characters, and a name is at most ${STORE_NAME_LENGTH}, the longest every database keeps whole`
+  }
+  if (name.startsWith(STORE_PREFIX)) return `${refused}: it starts ${STORE_PREFIX}, which the quote store keeps for its own names`
+  const lower = folded(name)
+  if (QUOTE_DETAILS_AFTER_REFERENCE.some(([held]) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} holds a column of that name`
+  if ([...QUOTE_DETAILS_RETIRED].some((held) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} held a column of that name in an earlier Haute, which a form drops`
+  if (STORE_OWN_NAMES.has(lower)) return `${refused}: the quote store keeps a column of that name beside it`
+  for (const table of spec.schema.tables) {
+    // quote_details' reference and every other table's identity are the column being named.
+    const own = isQuoteDetails(table) ? tableColumns(table).slice(1) : sheetColumns(table)
+    const held = own.find((column) => folded(column.name) === lower)
+    if (held === undefined) continue
+    return isQuoteDetails(table) ? `${refused}: ${QUOTE_DETAILS_NAME} holds a column of that name` : `${refused}: ${table.name} holds a column named ${held.name}`
+  }
+  if (sampleHolds(spec, QUOTE_DETAILS_NAME, name)) return `The sample already holds values under ${name} in ${QUOTE_DETAILS_NAME}`
+  return null
+}
+
+/**
+ * The quote's reference renamed `name`, in one step: quote_details' first column,
+ * the head of every table that leads with the quote's identity, and every use of it in the
+ * form (`renameColumnUses`): a field, a chart's category, a condition, a column look, a query
+ * parameter, an Import's column names, an Export's cells and blocks, the sample, and its
+ * `{name}` in an Export's file name. A table that a column of its own under the old name
+ * kept from the identity then takes it, as the server gives it at the next read
+ * (`withIdentityPlaced`). The form as given for the name it has, for a name it cannot take
+ * (`referenceNameProblem`), and for a form whose quote_details holds no reference, or that
+ * holds no quote_details.
+ */
+export function renameReference(spec: FormSpec, name: string): FormSpec {
+  const details = spec.schema.tables.find(isQuoteDetails)
+  const from = details === undefined ? null : tableReference(details)
+  if (from === null || name === from || referenceNameProblem(spec, name) !== null) return spec
+  return edit(spec, (draft) => {
+    for (const table of draft.schema.tables) {
+      if (isQuoteDetails(table)) {
+        table.inputs[0].name = name
+        continue
+      }
+      for (const block of [table.inputs, table.outputs]) {
+        if (ledBy(block) === from) block[0].name = name
+      }
+    }
+    renameColumnUses(draft, QUOTE_DETAILS_NAME, from, name)
+    draft.schema.tables = draft.schema.tables.map((table) => withIdentityPlaced(table, name))
+  })
+}

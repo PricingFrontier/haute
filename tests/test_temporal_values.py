@@ -248,24 +248,20 @@ def test_a_traced_formulas_result_keeps_all_nine_digits() -> None:
     assert evaluated.result_value == _TEXTS["at"][1]
 
 
-def test_a_rating_steps_missing_temporal_keys_are_logged_with_all_nine_digits() -> None:
+def test_a_reported_lookups_missing_temporal_keys_are_logged_with_all_nine_digits() -> None:
+    """The optimiser's ratebook reports its misses (a Rating Step does not)."""
     import structlog.testing
 
-    from haute._rating import apply_rating_step_from_config
+    from haute._rating import _apply_rating_table
 
-    config = {
-        "tables": [
-            {
-                "factors": ["at"],
-                "output_column": "at_factor",
-                "default_value": "",
-                "entries": [{"at": _TEXTS["at"][0], "value": 1.1}],
-            }
-        ],
-        "combined_outputs": [],
+    table = {
+        "factors": ["at"],
+        "output_column": "at_factor",
+        "default_value": "",
+        "entries": [{"at": _TEXTS["at"][0], "value": 1.1}],
     }
     with structlog.testing.capture_logs() as logs:
-        rated = apply_rating_step_from_config(_nanoseconds().select("at").lazy(), config)
+        rated = _apply_rating_table(_nanoseconds().select("at").lazy(), table, report_misses=True)
         assert rated.collect()["at_factor"].to_list() == [1.1, None]
 
     # A factor is keyed by its text (``rating_key_of``), which Polars writes whole.
@@ -333,7 +329,7 @@ _DRIVEN: dict[str, tuple[str, ...]] = {
     "src/haute/trace.py": (_TRACED, _TRACED_SPANS),
     "src/haute/_rating.py": (
         _TRACED,
-        f"{_HERE}::test_a_rating_steps_missing_temporal_keys_are_logged_with_all_nine_digits",
+        f"{_HERE}::test_a_reported_lookups_missing_temporal_keys_are_logged_with_all_nine_digits",
     ),
     "src/haute/_frame_profile.py": (
         "tests/test_frame_profile.py"

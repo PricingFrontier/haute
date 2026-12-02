@@ -933,18 +933,32 @@ would change engine with the version or the host. Every collect in `src/haute/`,
 through the seam, names its engine (`streaming` for a bounded or run-sized
 materialisation, which is every site today), held by `tests/test_collect_engines.py`. With
 no active context it performs one native collect on that engine. With an
-active context it starts one native background query, polls `InProcessQuery.fetch()` at a
-validated positive interval, and checkpoints between polls. A checkpoint failure cancels
-the native query before propagating; query `fetch()` failures propagate unchanged, and a
+active context it starts one native background query, polls `InProcessQuery.fetch()`, and
+checkpoints between polls. The first wait is 0.2 ms and each later one doubles, up to the
+caller's validated positive interval (10 ms by default): a fixed 10 ms wait held every
+query for one interval, and a one-row quote runs hundreds of queries that each take a
+fraction of a millisecond. A checkpoint failure cancels
+the native query before propagating, and the cancelled query's handle is kept alive on a
+helper thread until the query has ended (`_hold_until_ended`, which waits on
+`fetch_blocking()`): Polars aborts the process when a background query ends after its
+handle was dropped (2.0.0: the query's thread unwraps a failed send), and a cancel does
+not interrupt a Python step the query is waiting on (a scan's transform, a model's
+scoring, a sink a scan runs on its own thread), so the query can outlive the call that
+cancelled it. The caller does not wait for it, and how the cancelled query ended is not
+reported. Query `fetch()` failures propagate unchanged, and a
 best-effort cancellation failure cannot mask the checkpoint failure. `streaming_collect()`
 and `cancellable_streaming_collect()` both select the streaming engine through that seam;
 the former discovers the current context while the latter requires one explicitly. There
 is no eager or engine-fallback retry.
 
 `bounded_sink()` constructs Polars' native sink as a lazy streaming query and materialises
-that query through the same context-aware seam. Long Parquet/CSV checkpoint and cache
-writes can therefore observe cancellation and RSS limits while native execution is in
-flight. The sink still writes to an atomic temporary path; cancellation or any native
+that query through the same context-aware seam, declared as a sink: both in
+`execution_sink()`, the one function that builds a lazy sink. Long
+Parquet/CSV checkpoint and cache writes can therefore observe cancellation and RSS limits
+while native execution is in flight. A sink started inside a Python scan is the
+exception: it is collected on the scan's thread, because a background sink holds a
+thread of the Polars pool, and observes them at the checkpoints around it
+([execution engine](../execution-engine/low-level.md), Python scans). The sink still writes to an atomic temporary path; cancellation or any native
 failure removes the temporary artifact and never publishes a partial destination. There
 is no eager dataframe or collect-then-write fallback.
 

@@ -12,14 +12,14 @@ import { ModalFormHeader } from "../components/ModalForm"
 import { NOTHING_LOCKED } from "../stores/useWorkbenchPreviewStore"
 import { cellKey } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
-import { COLLECTION_OPTIONS, QUOTE_DETAILS_NAME, type SampleValue } from "../utils/workbenchForm"
+import { COLLECTION_OPTIONS, QUOTE_DETAILS_NAME, referenceName, type SampleValue } from "../utils/workbenchForm"
 import { FieldBoxes } from "../workbench/sheet/FieldBoxes"
 import { NO_MARKS, fieldLabel } from "../workbench/sheet/fieldCells"
 import { sheetColours } from "../workbench/sheet/sheetColours"
 import { NO_VISIBILITY, SheetValuesContext, type SheetValues } from "../workbench/useSheetValues"
 import { navigate, quotePath, useAppRoute } from "./route"
 import useAppStore from "./useAppStore"
-import useNewQuoteStore, { REFERENCE_COLUMN, windowFields, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
+import useNewQuoteStore, { windowFields, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
 
 const BUTTON = "px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 const QUIET_STYLE = { color: "var(--text-secondary)" }
@@ -28,8 +28,6 @@ const YES_STYLE = { background: "var(--structure-action)", color: "var(--text-on
 
 /** The window's one row is set cell by cell: there are no rows to add or delete. */
 const KEEP_ROWS = () => {}
-/** An alternative's reference, its source's, which takes no typing. */
-const REFERENCE_LOCKED: ReadonlySet<string> = new Set([columnKey(QUOTE_DETAILS_NAME, REFERENCE_COLUMN)])
 
 export default function NewQuoteWindow() {
   const shown = useNewQuoteStore((s) => s.shown)
@@ -53,7 +51,11 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const leave = useNewQuoteStore((s) => s.leave)
   const discard = useNewQuoteStore((s) => s.discard)
   const fields = useMemo(() => windowFields(form), [form])
-  const problems = windowProblems(fields, shown.reference, shown.details)
+  // The quote_details column of the reference, as the release's form names it.
+  const referenceColumn = referenceName(form)
+  // An alternative's reference, its source's, which takes no typing.
+  const referenceLocked = useMemo<ReadonlySet<string>>(() => new Set([columnKey(QUOTE_DETAILS_NAME, referenceColumn)]), [referenceColumn])
+  const problems = windowProblems(form, fields, shown.reference, shown.details)
   const fits = Object.keys(problems).length === 0
   const editing = shown.status === "editing"
   // A field being typed in holds what it has not committed yet: Create stays on while it is,
@@ -65,9 +67,9 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   // anything else that does not fit, at once.
   const marked = Object.fromEntries(Object.entries(problems).filter(([, problem]) => shown.checked || problem !== "Required"))
   const values: SheetValues = {
-    rows: { [QUOTE_DETAILS_NAME]: [{ ...shown.details, [REFERENCE_COLUMN]: shown.reference }] },
+    rows: { [QUOTE_DETAILS_NAME]: [{ ...shown.details, [referenceColumn]: shown.reference }] },
     setCell: (_table: string, _row: number, columnId: string, value: SampleValue) =>
-      columnId === REFERENCE_COLUMN ? setReference(typeof value === "string" ? value : "") : setDetail(columnId, value),
+      columnId === referenceColumn ? setReference(typeof value === "string" ? value : "") : setDetail(columnId, value),
     setRows: KEEP_ROWS,
     price: null,
     basis: "",
@@ -76,7 +78,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
     quoted: form.schema,
     readOnly: !editing,
     // The reference takes typing here, as it does nowhere else, but for an alternative's.
-    locked: shown.source?.relation === "alternative" ? REFERENCE_LOCKED : NOTHING_LOCKED,
+    locked: shown.source?.relation === "alternative" ? referenceLocked : NOTHING_LOCKED,
     // A quote not made yet is exported nowhere.
     exportCells: null,
     importRows: null,

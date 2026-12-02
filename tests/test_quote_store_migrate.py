@@ -530,3 +530,117 @@ def test_the_same_plan_writes_the_same_sql(dialect: str) -> None:
         if line.startswith("CREATE INDEX") and " quote_details " in line
     ]
     assert len(details) == 2 and details == sorted(details)
+
+
+# -- The quote's reference has one name in every table, whatever else the plan does to it --
+
+INDEX = {"name": "row_number", "type": "int", "index": "numbered"}
+COVER = table("cover", column("peril"))
+VEHICLES = table("vehicles", INDEX, column("reg", "int"), rows="many")
+#: Every table a database made from ``_before()`` holds the reference in, by its name there.
+HOLDING = ("quote_details", "policy", "cover", "vehicles", "haute_activity")
+
+
+def _before(*more: dict[str, Any]) -> dict[str, Any]:
+    return structure(form(POLICY, COVER, VEHICLES, *more))
+
+
+def _renamed(*tables: dict[str, Any]) -> dict[str, Any]:
+    """The structure of a form of *tables* whose quote's reference is ``policy_number``."""
+    from tests.test_quote_store_compare import renamed_reference
+
+    return structure(renamed_reference(form(*tables), "policy_number"))
+
+
+def _reshaped() -> tuple[dict[str, Any], dict[str, Any]]:
+    return _before(), _renamed(
+        POLICY, table("cover", INDEX, column("peril"), rows="many"), VEHICLES
+    )
+
+
+def _details_reshaped() -> tuple[dict[str, Any], dict[str, Any]]:
+    recorded = _before()
+    for held in recorded["tables"]:
+        if held["key"] == "quote_details":
+            held["rows"] = "many"
+    return recorded, _renamed(POLICY, COVER, VEHICLES)
+
+
+def _renamed_onto_a_removed_table() -> tuple[dict[str, Any], dict[str, Any]]:
+    wanted = _renamed(POLICY, table("extras", column("peril")), VEHICLES)
+    for held in wanted["tables"]:
+        if held["name"] == "extras":
+            # Paired with cover, as the analyst pairs a table's rename.
+            held["key"] = "cover"
+    return _before(table("extras", column("note"))), wanted
+
+
+def _index_renamed_onto_a_column() -> tuple[dict[str, Any], dict[str, Any]]:
+    swapped = table("vehicles", {**INDEX, "name": "reg"}, column("row_number", "int"), rows="many")
+    return _before(), _renamed(POLICY, COVER, swapped)
+
+
+@pytest.mark.parametrize(
+    ("made", "kept", "refused"),
+    [
+        (_reshaped, (), None),
+        (_details_reshaped, (), "quote_details takes no change of its rows"),
+        (_renamed_onto_a_removed_table, ("extras",), "the table cover, renamed extras, takes"),
+        (_index_renamed_onto_a_column, (), "the index of vehicles, row_number, renamed reg"),
+    ],
+    ids=[
+        "a-reshape",
+        "quote-details-rows-refused",
+        "a-rename-onto-a-removed-tables-name",
+        "an-index-renamed-onto-a-column",
+    ],
+)
+def test_a_table_whose_columns_the_plan_does_not_plan_still_has_the_reference_renamed(
+    made: Any, kept: tuple[str, ...], refused: str | None
+) -> None:
+    """A reshape is only a note, and a table refused whole changes nothing else: the
+    reference is still renamed in place there, in the table under its name in the database,
+    or the tables would not refer to their quote by one name."""
+    recorded, wanted = made()
+    # Counted as Compare counts: every table and column a plan says the quotes of.
+    counts = {key: 1 for key in _migrate.wanted_counts(wanted, recorded)}
+
+    for planned in (_migrate.plan(wanted, recorded), _migrate.plan(wanted, recorded, counts)):
+        assert planned.reference_refusals == ()
+        assert {
+            step.table: step.was for step in planned.steps if step.kind == "rename reference"
+        } == {name: "quote_reference" for name in (*HOLDING, *kept)}
+        if refused is not None:
+            assert any(refused in refusal for refusal in planned.refusals), planned.refusals
+
+
+def test_a_counted_reshape_that_keeps_the_reference_asks_no_count_of_it() -> None:
+    """Counts follow ``wanted_counts``, which counts no reference that keeps its name."""
+    recorded = _before()
+    wanted = structure(form(POLICY, table("cover", INDEX, column("peril"), rows="many"), VEHICLES))
+    counts = {key: 1 for key in _migrate.wanted_counts(wanted, recorded)}
+
+    planned = _migrate.plan(wanted, recorded, counts)
+
+    assert not any(step.kind == "rename reference" for step in planned.steps)
+    assert [step.kind for step in planned.steps if step.table == "cover"] == ["reshape table"]
+
+
+def test_a_column_under_the_new_name_in_a_reshaped_table_refuses_the_rename_everywhere() -> None:
+    recorded = _before(table("cover_extra", column("peril")))
+    for held in recorded["tables"]:
+        if held["key"] == "cover":
+            held["columns"].append({"key": "policy_number", "name": "policy_number", "type": "str"})
+    wanted = _renamed(
+        POLICY,
+        table("cover", INDEX, column("peril"), rows="many"),
+        VEHICLES,
+        table("cover_extra", column("peril")),
+    )
+
+    planned = _migrate.plan(wanted, recorded)
+
+    assert not any(step.kind == "rename reference" for step in planned.steps)
+    [refusal] = planned.reference_refusals
+    assert "cover's column policy_number" in refusal
+    assert "renamed in no table" in refusal

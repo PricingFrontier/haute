@@ -5575,6 +5575,11 @@
           "default": null,
           "title": "Headroom Bytes"
         },
+        "in_memory": {
+          "default": false,
+          "title": "In Memory",
+          "type": "boolean"
+        },
         "memory_limit_bytes": {
           "default": 0,
           "title": "Memory Limit Bytes",
@@ -5657,7 +5662,8 @@
         "budget_policy",
         "available_ram_bytes",
         "os_reserve_bytes",
-        "reason"
+        "reason",
+        "in_memory"
       ],
       "title": "ExecutionAdmissionPayload",
       "type": "object"
@@ -10173,7 +10179,7 @@
     },
     "ExportCell": {
       "additionalProperties": false,
-      "description": "A cell an Excel workbook of cells holds: the value of a one-row table's column, by\n``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the\nsheet named ``sheet``, and the column's label in the cell at ``label_cell`` of that\nsheet. The addresses and the name are the form's as typed: their problems are the\nview's to show and the export's to refuse (:mod:`haute._workbench_export`).",
+      "description": "A cell an Excel workbook of cells holds: the value of a one-row table's column, by\n``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the\nsheet named ``sheet``, and the column's name in the cell at ``label_cell`` of that\nsheet. The addresses and the name are the form's as typed: their problems are the\nview's to show and the export's to refuse (:mod:`haute._workbench_export`).",
       "properties": {
         "cell": {
           "title": "Cell",
@@ -21847,6 +21853,10 @@
           "title": "Chunk Rows",
           "type": "integer"
         },
+        "in_memory": {
+          "title": "In Memory",
+          "type": "boolean"
+        },
         "kept_free_gb": {
           "title": "Kept Free Gb",
           "type": "number"
@@ -21881,6 +21891,7 @@
         "cache_size_gb",
         "preview_memory_gb",
         "kept_free_gb",
+        "in_memory",
         "pipeline_time_limit_minutes",
         "modelling_time_limit_minutes",
         "optimisation_time_limit_minutes"
@@ -21952,6 +21963,18 @@
           ],
           "default": null,
           "title": "Chunk Rows"
+        },
+        "in_memory": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Memory"
         },
         "kept_free_gb": {
           "anyOf": [
@@ -22030,6 +22053,7 @@
         "cache_size_gb",
         "preview_memory_gb",
         "kept_free_gb",
+        "in_memory",
         "pipeline_time_limit_minutes",
         "modelling_time_limit_minutes",
         "optimisation_time_limit_minutes"
@@ -22204,7 +22228,7 @@
       "type": "object"
     },
     "PreviewNodeResponse": {
-      "description": "Full preview response — extends ``NodeResult`` with graph-wide metadata.\n\nInherits all per-node fields (status, row_count, columns, preview, etc.)\nand adds ``timings``, ``memory``, and ``node_statuses`` for the full graph\ncontext. It names nodes by runtime key, each addressed in ``node_addresses``\n(specs/server-api/low-level.md, \"Node addresses\"); it belongs to its request's\ntarget, so it does not name that again.",
+      "description": "Full preview response — extends ``NodeResult`` with graph-wide metadata.\n\nInherits all per-node fields (status, row_count, columns, preview, etc.)\nand adds ``timings``, ``memory``, and ``node_statuses`` for the full graph\ncontext. It names nodes by runtime key, each addressed in ``node_addresses``\n(specs/server-api/low-level.md, \"Node addresses\"); it belongs to its request's\ntarget, so it does not name that again. A request with ``canvas_details`` false\nis answered with the target's own fields, its port previews and seed plan only:\nthe graph-wide lists and maps are empty and there are no execution metrics.",
       "properties": {
         "available_columns": {
           "items": {
@@ -30486,7 +30510,7 @@
       "type": "object"
     },
     "WorkbenchStoreChange": {
-      "description": "An addition, a type change or a many-row table's key moved to its index from the\nexported SQL plan; compatibility details are separate.",
+      "description": "An addition, a type change, a many-row table's key moved to its index or the quote's\nreference renamed, from the exported SQL plan; compatibility details are separate.",
       "properties": {
         "column": {
           "anyOf": [
@@ -30517,7 +30541,8 @@
             "add column",
             "retype column",
             "rename key",
-            "rekey table"
+            "rekey table",
+            "rename reference"
           ],
           "title": "Kind",
           "type": "string"
@@ -30603,6 +30628,13 @@
           "title": "Matches",
           "type": "boolean"
         },
+        "references": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "References",
+          "type": "object"
+        },
         "renames": {
           "items": {
             "$ref": "#/$defs/WorkbenchStoreRename"
@@ -30619,6 +30651,7 @@
         "differences",
         "extras",
         "renames",
+        "references",
         "matches",
         "sql",
         "changes",
@@ -30895,6 +30928,17 @@
           "title": "Port",
           "type": "string"
         },
+        "reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reference"
+        },
         "rows": {
           "enum": [
             "one",
@@ -30921,7 +30965,8 @@
         "key",
         "null_key",
         "index_kind",
-        "index_values"
+        "index_values",
+        "reference"
       ],
       "title": "WorkbenchTable",
       "type": "object"

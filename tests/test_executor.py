@@ -2854,6 +2854,65 @@ class TestPreviewCachePartialHit:
 
         executor_mod._preview_cache.clear()
 
+    def test_a_preview_without_diagnosis_keeps_its_plan_and_serves_only_its_like(
+        self, tmp_path
+    ) -> None:
+        """A run that reads no diagnostic skips the re-plan but keeps its boundary check;
+        its entry serves another such run, while a diagnosing request runs again."""
+        import haute._graph_walker as walker
+        import haute.executor as executor_mod
+        from haute.executor import _preview_cache
+
+        _preview_cache.clear()
+        p = tmp_path / "d.parquet"
+        pl.DataFrame({"x": [1]}).write_parquet(p)
+        graph = _g({"nodes": [_ready_source_node("src", str(p))], "edges": []})
+
+        def preview(*, diagnose: bool) -> ExecutionContext:
+            context = ExecutionContext(
+                operation="preview-test",
+                profile=ExecutionProfile.PREVIEW_EAGER,
+                telemetry_enabled=False,
+                memory_sampler=lambda: None,
+            )
+            results = execute_graph(
+                graph,
+                target_node_id="src",
+                target_preview_only=True,
+                diagnose=diagnose,
+                execution_context=context,
+            )
+            assert results["src"].status == "ok"
+            return context
+
+        with (
+            patch.object(
+                walker,
+                "_replanned_target_preview_strategy",
+                wraps=walker._replanned_target_preview_strategy,
+            ) as replanned,
+            patch.object(
+                walker, "ensure_boundaries_reached", wraps=walker.ensure_boundaries_reached
+            ) as checked,
+        ):
+            preview(diagnose=False)
+            assert (replanned.call_count, checked.call_count) == (0, 1)
+
+            with patch.object(
+                executor_mod, "_eager_execute", wraps=executor_mod._eager_execute
+            ) as ran:
+                preview(diagnose=False)
+                ran.assert_not_called()
+                # The entry was not diagnosed: a request that diagnoses runs and replaces it.
+                preview(diagnose=True)
+                assert ran.call_count == 1
+                assert replanned.call_count == 1
+                # A diagnosed entry serves a request that does not diagnose.
+                preview(diagnose=False)
+                assert ran.call_count == 1
+
+        _preview_cache.clear()
+
 
 class TestRequestedPreviewProjection:
     """Preview-column requests should reduce backend work, not just JSON size."""

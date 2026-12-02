@@ -107,16 +107,23 @@ def index(name: str = "row_number") -> dict[str, Any]:
 
 
 def side(
-    name: str, rows: str = "one", *columns: dict[str, Any], of: str = "input", **rest: Any
+    name: str,
+    rows: str = "one",
+    *columns: dict[str, Any],
+    of: str = "input",
+    reference: str | None = None,
+    **rest: Any,
 ) -> dict[str, Any]:
     """A node's table as the workbench gives it: a side of the schema table *name*, its port
-    ``<name>_<of>``, its rows and its typed *columns*."""
+    ``<name>_<of>``, its rows, its typed *columns* and the name of the quote's *reference*
+    it leads with, None for one of columns of its own alone."""
     return {
         "name": name,
         "side": of,
         "port": f"{name}_{of}",
         "rows": rows,
         "columns": list(columns),
+        "reference": reference,
         **rest,
     }
 
@@ -204,6 +211,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": 1,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
         {
             "name": "perils",
@@ -219,6 +227,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": "Fire",
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
         {
             "name": "policy_details",
@@ -234,6 +243,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
         {
             "name": "pricing",
@@ -245,6 +255,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
     ]
     # Each output side is the identity, then a many-row input table's index, then the
@@ -265,6 +276,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
         {
             "name": "perils",
@@ -280,6 +292,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
         {
             "name": "layers",
@@ -296,6 +309,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": None,
             "index_kind": "numbered",
             "index_values": [],
+            "reference": "quote_reference",
         },
         {
             "name": "pricing",
@@ -307,6 +321,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
     ]
     assert (equipment.one_row, policy.one_row) == (False, True)
@@ -896,10 +911,13 @@ _REFUSED = {
         "(tables[0].path: Extra inputs are not permitted)",
     ),
     "a key missing": (
-        [{"name": "a", "side": "input", "port": "a_input"}],
+        [{"name": "a", "side": "input", "port": "a_input", "reference": None}],
         "(tables[0].rows: Field required)",
     ),
-    "a side missing": ([{"name": "a", "rows": "one"}], "(tables[0].side: Field required)"),
+    "a side missing": (
+        [{"name": "a", "rows": "one", "reference": None}],
+        "(tables[0].side: Field required)",
+    ),
     "a port that is not its side's": (
         [{**side("a"), "port": "b_input"}],
         "(tables[0]: Value error, a's input side is the port a_input)",
@@ -1760,6 +1778,7 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
             "null_key": None,
             "index_kind": "numbered",
             "index_values": [],
+            "reference": "quote_reference",
         },
         {
             "name": "pricing_output",
@@ -1771,6 +1790,7 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
             "null_key": None,
             "index_kind": None,
             "index_values": [],
+            "reference": "quote_reference",
         },
     ]
     assert [table.port for table in input_tables(spec)] == ["policy_details_input"]

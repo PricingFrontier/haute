@@ -24,12 +24,13 @@ from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._workbench_form import (
-    IDENTITY_NAMES,
     QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
     Cell,
     FormSpec,
     SchemaColumn,
     SchemaTable,
+    identity_names,
 )
 from haute._workbench_tables import (
     WorkbenchTable,
@@ -56,8 +57,6 @@ Values = dict[str, list[dict[str, Cell]]]
 Rows = list[dict[str, Any]]
 #: Each output table's rows by name, as the pricing route answers them.
 PricedTables = dict[str, list[Any]]
-
-_IDENTITY_NAMES = ("quote_reference", "quote_option")
 
 #: The field of a row holding its values in store columns the form no longer holds, as JSON
 #: text by column name (READ-05). No sheet shows it and no pricing reads it: it moves with its
@@ -240,8 +239,8 @@ def input_rows(
                             column=labels.get(column.name, column.name),
                         )
                     )
-            row["quote_reference"] = reference
-            row["quote_option"] = option
+            row[form.reference] = reference
+            row[QUOTE_OPTION] = option
             numbered = table.index
             if numbered is not None and numbered.index == "numbered":
                 # A numbered index is the row's number on the sheet, and keys it in the store:
@@ -297,11 +296,10 @@ def output_rows(
         written: Rows = []
         for place, record in enumerate(records, 1):
             row = {column.name: _finite(record.get(column.name)) for column in workbench.columns}
-            if "quote_reference" in row:
-                row["quote_reference"] = reference
-                row["quote_option"] = option
-            else:
-                row.update(quote_reference=reference, quote_option=option)
+            # The quote's identity on every row, under the form's name for the reference,
+            # whatever the pricing answered there.
+            row[form.reference] = reference
+            row[QUOTE_OPTION] = option
             index = table.index
             if index is not None and index.index == "numbered":
                 # The Workbench Output numbered it so; the store keys the row by it.
@@ -327,7 +325,9 @@ def with_outputs(
         if not (table.has_inputs and table.has_outputs):
             continue
         side = sides[table.name]
-        filled = [column.name for column in side.columns if column.name not in _OUTPUT_ASIDE]
+        # A response row's identity is the store's from the request, not the pricing's.
+        aside = identity_names(form.reference)
+        filled = [column.name for column in side.columns if column.name not in aside]
         filled = [name for name in filled if name != side.key]
         part = None if document is None else document.get(table.name)
         held = [dict(row) for row in given.get(table.name, [])]
@@ -354,10 +354,6 @@ def with_outputs(
             row.update({name: _finite(record.get(name)) for name in filled})
         given[table.name] = held
     return given
-
-
-#: A response row's columns the store keeps from the request, not from the pricing.
-_OUTPUT_ASIDE = frozenset({"quote_reference", "quote_option"})
 
 
 def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
@@ -395,9 +391,11 @@ def _row_cells(
     table: SchemaTable, row: Mapping[str, Any], kept: Sequence[tuple[str, str]] = ()
 ) -> dict[str, Cell]:
     details = table.name == QUOTE_DETAILS_NAME
+    # The identity a table of the form's leads with is no cell of its sheet.
+    identity = {column.name for column in table.inputs[: len(table.inputs) - len(table.own_inputs)]}
     cells: dict[str, Cell] = {}
     for column in table.inputs:
-        if column.index == "numbered" or (not details and column.name in IDENTITY_NAMES):
+        if column.index == "numbered" or (not details and column.name in identity):
             continue
         cell = sheet_cell(column, row.get(column.name))
         if cell is not None:

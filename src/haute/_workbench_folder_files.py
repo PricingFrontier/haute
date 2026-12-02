@@ -23,9 +23,9 @@ from pydantic import (
 )
 
 from haute._workbench_form import (
+    DEFAULT_REFERENCE,
     PARAMETER_NAME,
-    QUOTE_DETAILS_COLUMNS,
-    QUOTE_DETAILS_MANAGED,
+    QUOTE_DETAILS_AFTER_REFERENCE,
     Cell,
     ChartWidget,
     CollectionWidget,
@@ -52,6 +52,8 @@ from haute._workbench_form import (
     TotalKind,
     TrueFalseText,
     _condition_kind,
+    managed_details,
+    reference_problem,
 )
 
 #: A table's, a column's or a component's name: an ASCII identifier.
@@ -84,7 +86,8 @@ DETAILS_ANY = (
     "use_grouping",
 )
 DETAILS_TYPED = ("required", "min", "max", "options", "options_source", "default_value")
-DETAILS_NAMES = tuple(name for name, _ in QUOTE_DETAILS_COLUMNS)
+#: quote_details' columns after the quote's reference, in Haute's order, by name.
+DETAILS_FIXED = tuple(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)
 
 
 class _File(BaseModel):
@@ -389,7 +392,7 @@ else:
         "QuoteDetailsColumnFile",
         SchemaColumn,
         drop=frozenset({"id", "type", "index"}),
-        replace={"name": (Literal[DETAILS_NAMES], ...)},
+        replace={"name": (Name, ...)},
     )
 
 
@@ -478,20 +481,34 @@ class TableFile(_File):
 
 
 class QuoteDetailsFile(_File):
-    """What the project sets on Haute's ``quote_details``: each column it gives something,
-    in Haute's order, with what it gives it."""
+    """What the project sets on Haute's ``quote_details``: the name it gives the quote's
+    reference, written only when it is not ``quote_reference``, and each column it gives
+    something, in Haute's order, with what it gives it. The quote's identity is written in
+    no other table's file: every table leads with the reference under this name."""
 
+    reference: Name = DEFAULT_REFERENCE
     columns: list[QuoteDetailsColumnFile]
 
     @model_validator(mode="after")
     def _sets_only_its_own(self) -> QuoteDetailsFile:
+        problem = reference_problem(self.reference)
+        if problem is not None:
+            raise ValueError(problem)
+        details = (self.reference, *DETAILS_FIXED)
         names = [column.name for column in self.columns]
         if len(set(names)) != len(names):
             raise ValueError("a column is given twice")
-        if names != [name for name in DETAILS_NAMES if name in names]:
+        unknown = [name for name in names if name not in details]
+        if unknown:
+            raise ValueError(
+                f"{', '.join(unknown)} is no column of quote_details: its columns are "
+                f"{', '.join(details)}"
+            )
+        if names != [name for name in details if name in names]:
             raise ValueError("the columns must be in Haute's order")
+        managed = managed_details(self.reference)
         for column in self.columns:
-            if column.name in QUOTE_DETAILS_MANAGED:
+            if column.name in managed:
                 given = [key for key in DETAILS_TYPED if key in column.model_fields_set]
                 if given:
                     raise ValueError(

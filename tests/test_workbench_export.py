@@ -838,7 +838,7 @@ def test_one_label_cell_on_two_sheets_is_two_cells() -> None:
     assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == []
 
 
-def test_a_label_cell_holds_its_column_s_label_as_text() -> None:
+def test_a_label_cell_holds_its_column_s_name_as_text() -> None:
     form = with_cells(
         cell("quote_details.insured", "Slip", "B3", "A3"),
         cell("policy.limit", "Slip", "B4", "A4"),
@@ -852,12 +852,12 @@ def test_a_label_cell_holds_its_column_s_label_as_text() -> None:
     _, data = export(form)
 
     slip = load_workbook(io.BytesIO(data))["Slip"]
-    # The schema's label, else the column's name made readable; text, whatever it starts with.
+    # The column's name as the schema holds it, whatever label the sheets give it; text.
     assert [(slip[at].value, slip[at].data_type) for at in ("A3", "A4", "A5", "C6")] == [
-        ("Insured", "s"),
-        ("Sum insured", "s"),
-        ("Premium", "s"),
-        ("=Total", "s"),
+        ("insured", "s"),
+        ("limit", "s"),
+        ("premium", "s"),
+        ("note", "s"),
     ]
     # Each value in its own cell beside its label.
     assert (slip["B3"].value, slip["B4"].value, slip["B5"].value) == ("Acme Ltd", 1e6, 1234.5)
@@ -884,7 +884,8 @@ def test_a_column_s_label_is_its_own_else_its_name_made_readable(
 
 
 def test_a_label_holding_a_character_excel_cannot_hold_is_refused_naming_it() -> None:
-    form = with_cells(cell("policy.note", "Slip", "B3", "A3"))
+    # A block's header of labels writes a label; a cell's label cell writes a name.
+    form = with_blocks(block("policy", ["note"], "Slip", "A1"))
     form["schema"]["tables"][1]["inputs"][2]["label"] = "bell\x07"
 
     with pytest.raises(ExportRefusedError) as refused:
@@ -984,7 +985,7 @@ def test_text_as_long_as_a_cell_holds_is_written_whole_and_longer_is_refused() -
 
 
 def test_a_label_longer_than_a_cell_holds_is_refused_naming_it() -> None:
-    form = with_cells(cell("policy.note", "Slip", "B3", "A3"))
+    form = with_blocks(block("policy", ["note"], "Slip", "A1"))
     form["schema"]["tables"][1]["inputs"][2]["label"] = "x" * (CELL_TEXT_LIMIT + 1)
 
     with pytest.raises(ExportRefusedError) as refused:

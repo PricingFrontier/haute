@@ -17,7 +17,7 @@ from haute._polars_dtypes import (
     ColumnKind,
     column_kind,
 )
-from haute._polars_utils import cancellable_streaming_collect
+from haute._polars_utils import cancellable_streaming_collect, execution_sink
 from haute._temporal_text import TEMPORAL_TEXT_KINDS, temporal_text
 from haute.schemas import (
     ExploreCategoricalColumnProfile,
@@ -586,18 +586,18 @@ def _count_unique_rows(
     parts = scratch_directory / "distinct-rows"
     parts.mkdir(parents=True)
     ensure_disk_headroom(parts)
-    sink = lf.sink_parquet(
+    execution_sink(
+        lf,
         pl.PartitionBy(
             parts,
             key={routing_name: pl.struct(column_names).hash(seed=227).mod(partition_count)},
             include_key=False,
             approximate_bytes_per_file=16 * 1024 * 1024,
         ),
+        fmt="parquet",
+        execution_context=execution_context,
         row_group_size=25_000,
-        lazy=True,
-        engine="streaming",
     )
-    cancellable_streaming_collect(sink, execution_context=execution_context)
     files = sorted(parts.rglob("*.parquet"))
     if not files:
         raise RuntimeError("Profile partition write produced no data files")

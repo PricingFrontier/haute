@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Final, TypeGuard, TypeVar
 
 from haute._file_ops import atomic_write_text
+from haute._project_settings import read_project_settings
 
 SETTINGS_PATH: Final = ".haute/pipeline-settings.json"
 """The file, relative to the project root, as messages and the pane name it."""
@@ -56,6 +57,7 @@ class PipelineSettings:
     cache_size_gb: float | None = None
     preview_memory_gb: float | None = None
     kept_free_gb: float | None = None
+    in_memory: bool | None = None
     pipeline_time_limit_minutes: float | None = None
     modelling_time_limit_minutes: float | None = None
     optimisation_time_limit_minutes: float | None = None
@@ -111,6 +113,7 @@ class AutomaticPipelineSettings:
     cache_size_gb: float
     preview_memory_gb: float
     kept_free_gb: float
+    in_memory: bool
     pipeline_time_limit_minutes: float
     modelling_time_limit_minutes: float
     optimisation_time_limit_minutes: float | None
@@ -182,6 +185,7 @@ _VALIDATORS: Final[dict[str, Callable[[str, object], object]]] = {
     "cache_size_gb": _positive_size,
     "preview_memory_gb": _positive_size,
     "kept_free_gb": _size_from_zero,
+    "in_memory": _switch,
     "pipeline_time_limit_minutes": _minutes,
     "modelling_time_limit_minutes": _minutes,
     "optimisation_time_limit_minutes": _minutes,
@@ -214,6 +218,7 @@ def validated_pipeline_settings(data: Mapping[str, object]) -> PipelineSettings:
         cache_size_gb=_checked(data, "cache_size_gb", _positive_size),
         preview_memory_gb=_checked(data, "preview_memory_gb", _positive_size),
         kept_free_gb=_checked(data, "kept_free_gb", _size_from_zero),
+        in_memory=_checked(data, "in_memory", _switch),
         pipeline_time_limit_minutes=_checked(data, "pipeline_time_limit_minutes", _minutes),
         modelling_time_limit_minutes=_checked(data, "modelling_time_limit_minutes", _minutes),
         optimisation_time_limit_minutes=_checked(data, "optimisation_time_limit_minutes", _minutes),
@@ -313,6 +318,34 @@ def project_pipeline_settings() -> PipelineSettings:
     return read_pipeline_settings(current_project().root)
 
 
+def automatic_in_memory(project_root: Path | str) -> bool:
+    """In memory's automatic value: on while the project's workbench is enabled.
+
+    A workbench's previews price quotes, which are small, so they keep their frames in
+    memory; another project's previews may read large data, so they stage. A malformed
+    ``haute.toml`` raises as every reader of it does.
+    """
+    project = read_project_settings(Path(project_root))
+    workbench = None if project is None else project.table("workbench")
+    return workbench is not None and workbench.get("enabled") is True
+
+
+def preview_in_memory(settings: PipelineSettings, project_root: Path | str) -> bool:
+    """Whether a preview of the project keeps its frames in memory: the ``in_memory`` setting
+    where *settings* set it, else :func:`automatic_in_memory`. A request of one quote always
+    does, whatever this says (``_execution_admission._keeps_frames_in_memory``)."""
+    if settings.in_memory is not None:
+        return settings.in_memory
+    return automatic_in_memory(project_root)
+
+
+def project_preview_in_memory(settings: PipelineSettings) -> bool:
+    """:func:`preview_in_memory` for the project the current execution runs in."""
+    from haute._project_context import current_project
+
+    return preview_in_memory(settings, current_project().root)
+
+
 def _rendered(settings: PipelineSettings) -> str:
     document: dict[str, object] = {}
     for key, value in settings.values().items():
@@ -389,6 +422,7 @@ def automatic_pipeline_settings(project_root: Path | str) -> AutomaticPipelineSe
         / GIB,
         preview_memory_gb=preview_bytes / GIB,
         kept_free_gb=kept_free_bytes / GIB,
+        in_memory=automatic_in_memory(root),
         pipeline_time_limit_minutes=AUTOMATIC_PIPELINE_TIME_LIMIT_MINUTES,
         modelling_time_limit_minutes=AUTOMATIC_MODELLING_TIME_LIMIT_MINUTES,
         optimisation_time_limit_minutes=None,

@@ -1,7 +1,7 @@
 /**
  * Zustand store for the sample priced live in Preview (specs/workbench): the form's sample
  * priced on the pipeline open in the editor, through the pricer the view host gives it,
- * whenever the schema, the sample or the pricing context changes once typing pauses,
+ * as soon as the schema, the sample or the pricing context changes,
  * whatever its cells hold, a sample with nothing typed in the cells the sheets show priced
  * not at all; what the last pricing gave, with the basis it was priced for (its values and
  * the context), and why it last failed.
@@ -12,10 +12,9 @@ import type { FormSpec, WorkbenchTablesResponse } from "../api/types"
 import { fetchWorkbenchFormTables } from "../api/workbench"
 import { answer, watch } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
-import { APP_SET_COLUMNS, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import { appSetColumns, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import { pricingBasis, type SampleRow } from "../utils/workbenchForm"
-import { IDENTITY_COLUMNS } from "../utils/quoteIdentity"
-import { carriesIdentity, holdsOutput, outputMisfit, type PricedSample } from "../utils/workbenchTables"
+import { holdsOutput, outputMisfit, ownColumns, type PricedSample } from "../utils/workbenchTables"
 import useDataEpochStore from "./useDataEpochStore"
 import useDocumentStatusStore from "./useDocumentStatusStore"
 import useGraphStore from "./useGraphStore"
@@ -122,7 +121,7 @@ function fitAnswer(workbench: WorkbenchTablesResponse, tables: PricedSample["tab
     const misfit = outputMisfit(table, answer.map((row) => row[key]), request)
     if (misfit !== null) throw new Error(misfit)
     if (table.index_kind !== null) continue
-    const outputs = table.columns.slice(carriesIdentity(table) ? IDENTITY_COLUMNS.length : 0).filter((column) => column.name !== key)
+    const outputs = ownColumns(table).filter((column) => column.name !== key)
     fitted[table.name] = answer.filter((row) => outputs.some((column) => holdsOutput(row[column.name])))
   }
   return fitted
@@ -139,9 +138,6 @@ async function priceForm(form: FormSpec, pricer: Pricer): Promise<PricedValues> 
   return { tables: fitAnswer(workbench, tables), sample: workbench.sample }
 }
 
-/** How long the form stays unchanged before its sample is priced: a pause in typing. */
-export const PRICING_DELAY_MS = 300
-
 interface WorkbenchPricingState {
   /** The view host's pricer while the view shows; null otherwise, when nothing is priced. */
   pricer: Pricer | null
@@ -154,7 +150,7 @@ interface WorkbenchPricingState {
   error: string | null
   pricing: boolean
   setPricer: (pricer: Pricer | null) => void
-  /** Price the sample once typing pauses (`PRICING_DELAY_MS`). */
+  /** Price the sample on the next task (`pricingLoop`'s `schedule`). */
   schedule: () => void
   /**
    * Drop the pricing waiting for typing to pause and the one more asked for meanwhile, as
@@ -177,7 +173,7 @@ const useWorkbenchPricingStore = create<WorkbenchPricingState>()((set, get, api)
     const { pricer } = get()
     const { form, status } = useWorkbenchFormStore.getState()
     if (pricer === null || form === null || status !== "ready") return
-    if (!quoteEligible(form, form.sample, APP_SET_COLUMNS)) {
+    if (!quoteEligible(form, form.sample, appSetColumns(form))) {
       set({ price: null, error: null })
       return
     }
@@ -196,7 +192,7 @@ const useWorkbenchPricingStore = create<WorkbenchPricingState>()((set, get, api)
       failed: (error) => set({ price: null, error: apiErrorMessage(error) }),
     }, { pending: (pricing) => set({ pricing }) })
   }
-  const loop = pricingLoop(priceOnce, PRICING_DELAY_MS)
+  const loop = pricingLoop(priceOnce)
 
   return {
     pricer: null,

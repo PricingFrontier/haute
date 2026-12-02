@@ -36,6 +36,7 @@ from haute._editor_identities import (
     recoverable_request_input_source_handles,
 )
 from haute._execution_admission import create_admitted_execution_context
+from haute._execution_context import ExecutionContext
 from haute._graph_utils import is_frame_label
 from haute._input_preparation import snapshot_backed_inputs
 from haute._node_config_recovery import reconcile_config
@@ -54,6 +55,7 @@ from haute._types import (
 )
 from haute._workbench_input import (
     WorkbenchInputError,
+    check_request_keys,
     read_quote,
     workbench_request_frames,
     workbench_table_frames,
@@ -370,6 +372,7 @@ def test_a_frame_label_follows_one_rule_everywhere(label: str, allowed: bool) ->
         "port": port,
         "rows": "one",
         "columns": [{"name": "x", "type": "int"}],
+        "reference": None,
     }
 
     refused: list[str] = []
@@ -424,6 +427,7 @@ _TABLES: list[dict[str, Any]] = [
         "port": "policy_input",
         "rows": "one",
         "columns": [_column("state", "str"), _column("limit", "int")],
+        "reference": None,
     },
     {
         "name": "items",
@@ -433,6 +437,7 @@ _TABLES: list[dict[str, Any]] = [
         "columns": [_column("item_id", "str"), _column("value", "float")],
         "key": "item_id",
         "null_key": "1",
+        "reference": None,
     },
 ]
 
@@ -665,6 +670,7 @@ def test_deploy_scoring_seeds_the_request_input(project: Path, node_type: NodeTy
             "port": port,
             "rows": "one",
             "columns": [_column("state", "str"), _column("limit", "int")],
+            "reference": None,
         }
         config: dict[str, Any] = {"tables": [table]}
         # One quote, its one-row table an object under its name, read into the table's frame.
@@ -841,6 +847,7 @@ def test_deploy_resolves_a_workbench_input_without_a_sample_file(project: Path) 
         "port": "quote_input",
         "rows": "one",
         "columns": [_column("state", "str"), _column("limit", "int")],
+        "reference": None,
     }
     graph = PipelineGraph(
         nodes=[
@@ -1072,6 +1079,7 @@ def test_a_value_is_read_as_its_columns_type(kind: str, value: Any, read: Any) -
                 "port": "t_input",
                 "rows": "one",
                 "columns": [_column("v", kind)],
+                "reference": None,
             }
         ],
         owner="Workbench Input",
@@ -1108,6 +1116,7 @@ def test_a_value_that_is_not_of_its_columns_type_is_refused_naming_it(
                 "columns": [_column("k", "int"), _column("v", kind)],
                 "key": "k",
                 "null_key": 1,
+                "reference": None,
             }
         ],
         owner="Workbench Input",
@@ -1115,6 +1124,38 @@ def test_a_value_that_is_not_of_its_columns_type_is_refused_naming_it(
 
     with pytest.raises(WorkbenchInputError, match=re.escape(f"t[0].v is {shown}, not {kind!r}")):
         read_quote(tables, {"t": [{"k": 1, "v": value}]})
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["in-memory", "lazy"])
+def test_a_frames_keys_are_checked_with_a_query_only_when_it_is_lazy(lazy: bool) -> None:
+    """Reading a quote checks every keyed table it has just built in memory."""
+    (table,) = parse_workbench_tables(
+        [
+            {
+                "name": "t",
+                "side": "input",
+                "port": "t_input",
+                "rows": "many",
+                "columns": [_column("k", "int"), _column("v", "float")],
+                "key": "k",
+                "null_key": 1,
+                "reference": None,
+            }
+        ],
+        owner="Workbench Input",
+    )
+    context = ExecutionContext(operation="preview", profile=ExecutionProfile.PREVIEW_EAGER)
+
+    def frame(keys: list[int]) -> pl.DataFrame | pl.LazyFrame:
+        held = pl.DataFrame({"k": keys, "v": [1.0] * len(keys)})
+        return held.lazy() if lazy else held
+
+    with context.stage("read"):
+        check_request_keys(table, frame([1, 2]))
+        with pytest.raises(WorkbenchInputError, match="t's rows 1 and 2 hold k 1"):
+            check_request_keys(table, frame([1, 1]))
+
+    assert context.metrics_payload()["n_collects"] == (2 if lazy else 0)
 
 
 def test_a_workbench_inputs_table_point_follows_its_sample(project: Path) -> None:

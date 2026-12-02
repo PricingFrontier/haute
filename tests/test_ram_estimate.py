@@ -3268,6 +3268,52 @@ def test_a_request_read_per_port_sizes_each_table_from_its_own_frame() -> None:
         )
 
 
+def test_a_workbench_input_s_sample_is_read_once_for_all_of_its_ports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sample is read whole whichever port is asked for, so one read sizes every port."""
+    import haute._workbench_input as workbench_input
+
+    def table(name: str, column: dict[str, str]) -> dict[str, object]:
+        return {
+            "name": name,
+            "side": "input",
+            "port": f"{name}_input",
+            "rows": "one",
+            "columns": [column],
+            "reference": None,
+        }
+
+    node = _make_source_node(
+        node_id="request",
+        node_type="workbenchInput",
+        config={
+            "tables": [
+                table("policy", {"name": "limit", "type": "int"}),
+                table("site", {"name": "value", "type": "float"}),
+            ]
+        },
+    )
+    reads: list[str] = []
+    read_quote = workbench_input.read_quote
+
+    def counted(*args: object, **kwargs: object) -> object:
+        reads.append("read")
+        return read_quote(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(workbench_input, "read_quote", counted)
+    index = _EstimateGraphIndex.build(PipelineGraph(nodes=[node], edges=[]), "live")
+
+    policy = index.api_input_port_metadata(node, "policy_input")
+    site = index.api_input_port_metadata(node, "site_input")
+
+    # No sample: each one-row table is its row of nulls.
+    assert policy is not None and (policy.row_count, list(policy.columns)) == (1, ["limit"])
+    assert site is not None and (site.row_count, list(site.columns)) == (1, ["value"])
+    assert index.api_input_port_metadata(node, "not_a_port") is None
+    assert reads == ["read"]
+
+
 def test_variable_width_probe_is_empty_when_it_reads_no_rows(tmp_path) -> None:
     """Parquet metadata can claim rows the scan does not return. The probe
     measures the representation materialisation actually allocates, so with

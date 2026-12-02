@@ -886,6 +886,13 @@ the profile `MLFLOW_TRACKING_URI` selects, rather than as an SDK traceback.
    always scores in memory (`source="live"`), so no parquet is written between nodes for
    any request size. A batch too large to score in memory is refused by the batch worker's
    hard memory cap (`src/haute/deploy/_batch_scoring.py`) rather than streamed through disk.
+   A request of one quote stages nothing at all: a frame a step cannot read in slices, as
+   the frame behind the optimiser ratebook's miss guard is, is collected once in memory wherever
+   the request is served, with no setting to carry
+   ([execution engine](../execution-engine/low-level.md), Pipeline settings).
+   `admit_deploy_execution` says which request that is: exactly one row and no profile
+   named. A batch (`DEPLOY_BATCH`) still stages such a frame, and so does the build's
+   lookup check, which names `DEPLOY_LIVE` and reads a whole lookup side.
 5. `execute_lazy_graph()` runs the pruned graph to `output_node_id` with
    `prepare_inputs=False`: a deployed scorer serves a request against artefacts that were
    resolved and validated at deploy time, so it never builds or refreshes a source snapshot

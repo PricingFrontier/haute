@@ -13,7 +13,7 @@ from polars.testing import assert_frame_equal
 
 import haute._rating as rating
 from haute._polars_utils import streaming_collect
-from haute._rating import apply_rating_step_from_config
+from haute._rating import _apply_rating_table
 
 pytestmark = pytest.mark.perf
 
@@ -76,17 +76,13 @@ def _no_miss_guard(
     return lf
 
 
-def _plan(
-    frame: pl.DataFrame,
-    config: dict[str, Any],
-    *,
-    entry_point: str,
-) -> pl.LazyFrame:
-    source: pl.DataFrame | pl.LazyFrame
-    source = frame if entry_point == "eager" else frame.lazy()
-    plan = apply_rating_step_from_config(source, config)
-    assert isinstance(plan, pl.LazyFrame)
-    return plan
+def _plan(frame: pl.DataFrame, config: dict[str, Any]) -> pl.LazyFrame:
+    """The workload's table as the optimiser's ratebook looks it up, reporting its misses
+    (a Rating Step does not, so its lookup has no guard to measure). A lookup reads a lazy
+    frame, as a Rating Step makes of an eager one, so an entry point differs only in how
+    its plan is collected (``_collector``)."""
+    [table] = config["tables"]
+    return _apply_rating_table(frame.lazy(), table, report_misses=True)
 
 
 def _collector(entry_point: str) -> Callable[[pl.LazyFrame], pl.DataFrame]:
@@ -133,10 +129,10 @@ def test_rating_miss_guard_records_representative_decision_evidence(
             factor_count=factor_count,
             miss_heavy=miss_heavy,
         )
-        guarded = _plan(frame, config, entry_point=entry_point)
+        guarded = _plan(frame, config)
         with monkeypatch.context() as patch:
             patch.setattr(rating, "_apply_rating_miss_guard", _no_miss_guard)
-            control = _plan(frame, config, entry_point=entry_point)
+            control = _plan(frame, config)
 
         collect = _collector(entry_point)
         guarded_result = collect(guarded)
@@ -175,17 +171,14 @@ def test_rating_miss_guard_records_representative_decision_evidence(
     # is what reports a miss, which never stops the run.
     with structlog.testing.capture_logs() as logs:
         reported = streaming_collect(
-            apply_rating_step_from_config(
-                pl.DataFrame({"factor": ["known", "missing"]}),
+            _apply_rating_table(
+                pl.DataFrame({"factor": ["known", "missing"]}).lazy(),
                 {
-                    "tables": [
-                        {
-                            "factors": ["factor"],
-                            "output_column": "rate",
-                            "entries": [{"factor": "known", "value": 1.0}],
-                        }
-                    ]
+                    "factors": ["factor"],
+                    "output_column": "rate",
+                    "entries": [{"factor": "known", "value": 1.0}],
                 },
+                report_misses=True,
             )
         )
     assert reported["rate"].to_list() == [1.0, None]

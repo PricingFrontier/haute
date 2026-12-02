@@ -9,7 +9,9 @@ summaries) renders and runs.
 from __future__ import annotations
 
 import ast
+import copy
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,7 @@ from haute._code_extraction import (
 )
 from haute._polars_steps import (
     PolarsStepError,
+    _Renderer,
     rename_step_inputs,
     render_polars_steps,
     validate_polars_steps,
@@ -65,6 +68,140 @@ def test_golden_payload_renders_exactly() -> None:
     rendered = render_polars_steps(GOLDEN_STEPS, ["quotes", "rates"], start="input")
     assert rendered.code == GOLDEN_CODE
     assert rendered.step_lines == GOLDEN_STEP_LINES
+
+
+# -- an unchanged step list is rendered once (specs/pipeline-config) --
+#
+# A pipeline's step lists are rendered on every preview and every quote, by several
+# readers each, and a rendering depends on nothing but its arguments.
+
+
+def _rate(value: object) -> list[dict[str, Any]]:
+    literal = {"kind": "literal", "type": "number", "value": value}
+    return [source(), step("v", "variable", name="rate", value=literal)]
+
+
+def _uncached(steps: object, names: object, start: str) -> tuple[str, object]:
+    """What the renderer itself makes of the arguments: its code, or its refusal."""
+    try:
+        return "code", _Renderer(steps, names, start).render().code  # type: ignore[arg-type]
+    except PolarsStepError as exc:
+        return "refused", (str(exc), exc.step_index)
+
+
+def _rendered(steps: object, names: object, start: str) -> tuple[str, object]:
+    try:
+        return "code", render_polars_steps(steps, names, start=start).code  # type: ignore[arg-type]
+    except PolarsStepError as exc:
+        return "refused", (str(exc), exc.step_index)
+
+
+def test_an_unchanged_step_list_is_rendered_once() -> None:
+    first = render_polars_steps(copy.deepcopy(GOLDEN_STEPS), ["quotes", "rates"], start="input")
+    again = render_polars_steps(copy.deepcopy(GOLDEN_STEPS), ("rates", "quotes"), start="input")
+
+    assert again is first
+    assert first.code == GOLDEN_CODE
+
+
+def test_a_step_list_changed_in_place_is_rendered_anew() -> None:
+    steps = _rate(0.12)
+    before = render_polars_steps(steps, ["quotes"], start="input")
+
+    steps[1]["value"]["value"] = 0.2
+    after = render_polars_steps(steps, ["quotes"], start="input")
+
+    assert before.code.splitlines()[-1] == "rate = 0.12"
+    assert after.code.splitlines()[-1] == "rate = 0.2"
+    assert render_polars_steps(_rate(0.12), ["quotes"], start="input") is before
+
+
+def _join_on(columns: object) -> list[dict[str, Any]]:
+    steps = copy.deepcopy(GOLDEN_STEPS)
+    next(item for item in steps if item["kind"] == "join")["left_on"] = columns
+    return steps
+
+
+class _Name(str):
+    """A string that is not exactly a ``str``."""
+
+
+@pytest.mark.parametrize(
+    ("steps", "names", "start"),
+    [
+        (_rate(1), ["quotes"], "input"),
+        (_rate(1.0), ["quotes"], "input"),
+        (_rate(True), ["quotes"], "input"),
+        (_rate(0.0), ["quotes"], "input"),
+        (_rate(-0.0), ["quotes"], "input"),
+        (GOLDEN_STEPS, ["quotes", "rates"], "input"),
+        (GOLDEN_STEPS, ["quotes"], "input"),
+        (GOLDEN_STEPS, None, "input"),
+        (GOLDEN_STEPS, ["quotes", "rates"], "frame"),
+        (GOLDEN_STEPS[1:], ["quotes", "rates"], "frame"),
+        (tuple(GOLDEN_STEPS), ["quotes", "rates"], "input"),
+        (_join_on(["region"]), ["quotes", "rates"], "input"),
+        (_join_on(("region",)), ["quotes", "rates"], "input"),
+        (
+            [{**item, "id": _Name(item["id"])} for item in GOLDEN_STEPS],
+            ["quotes", "rates"],
+            "input",
+        ),
+        (GOLDEN_STEPS, [_Name("quotes"), "rates"], "input"),
+    ],
+    ids=[
+        "an-integer",
+        "its-float",
+        "its-boolean",
+        "zero",
+        "negative-zero",
+        "golden",
+        "an-input-fewer",
+        "no-input-names",
+        "another-start",
+        "from-a-frame",
+        "a-tuple-of-steps",
+        "a-list-inside",
+        "a-tuple-inside",
+        "a-string-subclass-inside",
+        "a-string-subclass-name",
+    ],
+)
+def test_every_call_gets_what_the_renderer_makes_of_its_own_arguments(
+    steps: object, names: object, start: str
+) -> None:
+    """Arguments that only compare equal, or that differ in type alone, share nothing.
+
+    Every case runs after the others have rendered, in both orders across the two calls,
+    so a rendering kept for one of them is there to be handed to its neighbour.
+    """
+    for _ in range(2):
+        assert _rendered(steps, names, start) == _uncached(steps, names, start)
+
+
+def test_a_refused_step_list_is_refused_each_time_naming_its_step() -> None:
+    for _ in range(2):
+        with pytest.raises(PolarsStepError, match="Variable value must be a number") as refusal:
+            render_polars_steps(_rate(True), ["quotes"], start="input")
+        assert refusal.value.step_index == 1
+
+
+@pytest.mark.perf
+def test_rendering_an_unchanged_step_list_again_costs_a_fraction_of_rendering_it() -> None:
+    """A quote rendered every stepped node twice; a preview, three times."""
+    repeats = 200
+    render_polars_steps(GOLDEN_STEPS, ["quotes", "rates"], start="input")
+
+    began = time.perf_counter()
+    for _ in range(repeats):
+        _Renderer(GOLDEN_STEPS, ["quotes", "rates"], "input").render()
+    rendering = time.perf_counter() - began
+    began = time.perf_counter()
+    for _ in range(repeats):
+        render_polars_steps(GOLDEN_STEPS, ["quotes", "rates"], start="input")
+    again = time.perf_counter() - began
+
+    assert again < rendering / 4, f"{again * 1000:.1f} ms against {rendering * 1000:.1f} ms"
 
 
 def test_rendered_code_is_a_fixpoint_of_user_code_extraction() -> None:

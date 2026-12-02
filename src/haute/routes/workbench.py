@@ -550,6 +550,7 @@ def _store_compare(
             WorkbenchStoreRename(table=each.table, column=each.column, was=each.was)
             for each in comparison.renames
         ],
+        references=dict(catalogue.identity().tables),
         matches=comparison.matches,
         changes=[
             WorkbenchStoreChange.model_validate(each, from_attributes=True)
@@ -558,6 +559,9 @@ def _store_compare(
         manual=[each for each in comparison.plan.notes if each not in answered],
         blocked=[
             *(each for each in comparison.plan.refusals if each not in answered),
+            # What stops this export's own rename of the quote's reference, which the
+            # whole plan may carry out: it renames a column this export keeps.
+            *(each for each in additions.refusals if each not in comparison.plan.refusals),
             *unresolved,
         ],
         sql=render_sql(

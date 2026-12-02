@@ -14,7 +14,7 @@ import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { type SchemaDetails } from "../../stores/useWorkbenchViewStore"
 import useStoreCompareStore from "../../stores/useStoreCompareStore"
-import { type Block, IDENTITY_NAMES, isIdentityColumn, tableColumns } from "../../utils/quoteIdentity"
+import { type Block, isManagedDetail, isQuoteKey, tableColumns, tableReference } from "../../utils/quoteIdentity"
 import {
   buttonUses,
   keptUses,
@@ -24,7 +24,8 @@ import {
   INDEX_TYPES,
   moveSchemaColumn,
   nameTaken,
-  QUOTE_DETAILS_MANAGED,
+  referenceNameProblem,
+  renameReference,
   sampleHolds,
   removeSchemaColumn,
   updateSchemaColumn,
@@ -57,7 +58,7 @@ interface ColumnRowProps {
   details: SchemaDetails["view"] | null
   onToggleDetails: (view: SchemaDetails["view"]) => void
   onInsertAfter: () => void
-  /** In Haute's quote_details table: the column's name and type are fixed, and it stays. */
+  /** In Haute's quote_details table: the column's type is fixed, as is its name but the quote's reference's, and it stays. */
   locked: boolean
   /** In Preview: the column shows as it is, its details too, nothing in it changed. */
   readOnly: boolean
@@ -88,17 +89,35 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
   }
   const { label, icon: Icon, color } = COLUMN_TYPES[column.type]
   // A column the underwriter app sets takes no rules.
-  const managed = locked && QUOTE_DETAILS_MANAGED.has(column.name)
-  // The quote's reference and option are Haute's: nothing of them changes.
-  const identity = isIdentityColumn(table, column) || (locked && IDENTITY_NAMES.has(column.name))
-  const keyColumn = IDENTITY_NAMES.has(column.name) || column.index !== null
-  // Its name and type stay, and it stays: in quote_details, the quote's identity, and in Preview.
+  const managed = isManagedDetail(table, column)
+  // The quote's reference and option are Haute's: they take no label or rule, and stay.
+  const identity = isQuoteKey(table, column)
+  const keyColumn = identity || column.index !== null
+  // Its type stays, and it stays: in quote_details, the quote's identity, and in Preview.
   const fixed = locked || readOnly || identity
+  // The quote's reference is named once, in quote_details: its name there takes typing while
+  // building, and every table's head follows. Every other fixed column's name stays as well.
+  const reference = locked && column.name === tableReference(table)
+  const nameFixed = fixed && !(reference && !readOnly)
   const summary = columnSummary(table, column)
   const length = table[block].length
   // The index is an Integer or Text alone.
   const typeOptions = column.index === null ? COLUMN_TYPE_OPTIONS : INDEX_TYPE_OPTIONS
   const set = (patch: Partial<SchemaColumn>) => change((f) => updateSchemaColumn(f, table.name, column.name, patch))
+
+  // A name the reference cannot take is refused saying why, the name left as it was; one it
+  // can is every table's head and every use of it at once, in one undo step.
+  const nameReference = (name: string) => {
+    const problem = referenceNameProblem(form, name)
+    if (problem !== null) {
+      addToast("error", problem)
+      return
+    }
+    change((f) => renameReference(f, name))
+    for (const held of form.schema.tables) {
+      if (tableReference(held) === column.name) schemaColumnRenamed(held.name, column.name, name)
+    }
+  }
 
   // Enter in the last column's name of its block adds the next column there, and in any other
   // only commits it; Alt+Up and Alt+Down move this one within its block.
@@ -152,6 +171,10 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
           value={column.name}
           onCommit={(name) => {
             if (name === column.name) return
+            if (reference) {
+              nameReference(name)
+              return
+            }
             if (nameTaken(tableColumns(table).map((other) => other.name), name, column.name)) {
               addToast("error", `${table.name} already has a column named ${name}`)
               return
@@ -164,11 +187,11 @@ export function ColumnRow({ form, table, column, block, index, refocus, fresh, d
             schemaColumnRenamed(table.name, column.name, name)
           }}
           {...fresh}
-          readOnly={fixed}
+          readOnly={nameFixed}
           onKeyDown={onKeyDown}
-          title={identity ? "Haute's column" : undefined}
+          title={identity && nameFixed ? "Haute's column" : undefined}
           className={`${COMPACT_FIELD_CLASS} ${COLUMN_NAME_WIDTH} font-mono`}
-          style={{ ...(identity || locked ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
+          style={{ ...(nameFixed && (identity || locked) ? LOCKED_FIELD_STYLE : INPUT_STYLE), border: keyColumn ? KEY_BORDER : INPUT_STYLE.border }}
         />
         {identity ? (
           // The quote's identity has no label or rules to open.

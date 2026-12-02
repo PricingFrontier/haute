@@ -41,11 +41,13 @@ test.describe("workbench", () => {
       ],
     } })
     // policy as a store keyed by its row number made it: keyed by quote_row, the index limit
-    // a column beside it. The real comparison lists the missing columns and tables and the
-    // key's move to limit, and exports their SQL without migration commentary.
+    // a column beside it, beside the quote_details every store holds, which names the quote's
+    // reference its tables are counted by. The real comparison lists the missing columns and
+    // tables and the key's move to limit, and exports their SQL without migration commentary.
     execFileSync("uv", ["run", "python", "-c", [
       "import sqlite3, sys",
       "with sqlite3.connect(sys.argv[1]) as db:",
+      "    db.execute('CREATE TABLE quote_details (quote_reference TEXT NOT NULL, quote_option INTEGER NOT NULL, PRIMARY KEY (quote_reference, quote_option))')",
       "    db.execute('CREATE TABLE policy (quote_reference TEXT NOT NULL, quote_option INTEGER NOT NULL, quote_row INTEGER NOT NULL, [limit] INTEGER NOT NULL, region TEXT, PRIMARY KEY (quote_reference, quote_option, quote_row), FOREIGN KEY (quote_reference, quote_option) REFERENCES quote_details (quote_reference, quote_option))')",
     ].join("\n"), resolve(e2eProjectRoot, "dev.sqlite")], { cwd: repoRoot, stdio: "pipe" })
     let finishCatalogue!: () => void
@@ -120,7 +122,7 @@ test.describe("workbench", () => {
     // Keyed by quote_row beside its index's own column, policy's key moves to limit: on SQLite
     // a manual change, its note saying so, then the missing columns.
     await expect(additions.getByRole("region", { name: "Changes for policy" }).getByRole("listitem")).toHaveText([/^limitKey change/, "territory", "flood_zone"])
-    await expect(additions.getByRole("region", { name: "Changes for quote_details" })).toContainText("New table")
+    await expect(additions.getByRole("region", { name: "Changes for haute_activity" })).toContainText("New table")
     await expect(additions).not.toContainText(/Needs attention|rename|Saved revision|quotes with values/)
     await expect(additions.locator("details")).toHaveCount(0)
     const search = await pane.getByRole("textbox", { name: "Search fields" }).boundingBox()

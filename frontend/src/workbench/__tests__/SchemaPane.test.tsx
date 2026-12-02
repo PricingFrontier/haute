@@ -22,7 +22,7 @@ import { sheetForm } from "./fixtures"
 
 const ANSWER: WorkbenchStoreCompareResponse = {
   differences: [], extras: [], renames: [], matches: true, sql: "-- dev query",
-  changes: [], manual: [], blocked: [],
+  changes: [], manual: [], blocked: [], references: {},
 }
 
 const selectDev = () => fireEvent.change(screen.getByRole("combobox", { name: "Database" }), { target: { value: "dev" } })

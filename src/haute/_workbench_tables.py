@@ -32,13 +32,15 @@ from haute._json_safe import to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
 from haute._workbench_form import (
-    IDENTITY_COLUMNS,
     QUOTE_DETAILS_NAME,
     QUOTE_DETAILS_STORE_ONLY,
+    QUOTE_OPTION,
     ColumnType,
     IndexKind,
-    holds_identity,
+    identity_columns,
     index_text_limit,
+    led_by,
+    table_reference,
 )
 from haute.errors import HauteError
 
@@ -165,6 +167,13 @@ class WorkbenchTable(_Strict):
     index_kind: IndexKind | None = None
     #: With ``index_kind`` ``values``, the index's values in their order, typed as it.
     index_values: list[KeyValue] = Field(default_factory=list)
+    #: The name of the quote's reference it holds: ``quote_details``' own, and the head of
+    #: every other table the form leads with the quote's identity; None for a table that
+    #: leads with none. Said outright, from the form's own reading as the tables are made
+    #: (:func:`input_tables`, :func:`output_tables`): these columns hold a name and a type
+    #: alone, so a table's own Text column before a column of its own named
+    #: ``quote_option`` could not be told from the identity by its place. Always given.
+    reference: str | None
 
     @model_validator(mode="after")
     def _holds_its_port_and_key(self) -> WorkbenchTable:
@@ -192,6 +201,13 @@ class WorkbenchTable(_Strict):
                 f"{self.port} holds its index's values exactly when its index gives a row for "
                 "each value"
             )
+        if self.reference is not None:
+            head = tuple((column.name, column.type) for column in self.columns[:2])
+            if head != identity_columns(self.reference):
+                raise ValueError(
+                    f"{self.port} holds the quote's reference as {self.reference}, so it "
+                    f"starts with {self.reference}, a Text, and {QUOTE_OPTION}, an Integer"
+                )
         return self
 
     @property
@@ -289,25 +305,32 @@ def port_tables(tables: Iterable[WorkbenchTable]) -> tuple[WorkbenchTable, ...]:
     return tuple(table for table in tables if table.columns)
 
 
-#: The quote's identity at the head of a table, as a node's tables hold it: each column's
-#: name and type.
-IDENTITY_SHAPE: tuple[tuple[str, ColumnType], ...] = IDENTITY_COLUMNS
-IDENTITY_SCHEMA: tuple[WorkbenchColumn, ...] = tuple(
-    WorkbenchColumn(name=name, type=kind) for name, kind in IDENTITY_SHAPE
-)
-
-
 def carries_identity(table: WorkbenchTable) -> bool:
     """Whether *table* leads with the quote's identity, its reference and option: every
-    table the form makes but ``quote_details``, which holds the identity itself. A node's
-    tables have no ids, so the columns are known by their place, names and types."""
-    held = tuple((column.name, column.type) for column in table.columns[: len(IDENTITY_SHAPE)])
-    return table.name != QUOTE_DETAILS_NAME and held == IDENTITY_SHAPE
+    table the form gives it but ``quote_details``, which holds the identity itself. The
+    table says so (:attr:`WorkbenchTable.reference`); nothing reads it by place."""
+    return table.name != QUOTE_DETAILS_NAME and table.reference is not None
+
+
+def identity_of(tables: Iterable[WorkbenchTable]) -> tuple[str, str] | None:
+    """The names of the quote's identity, its reference and its option, as *tables* hold
+    them: ``quote_details``' when they hold one naming its reference, else those of a table
+    that leads with them. None when no table holds the quote's identity."""
+    held = list(tables)
+    named = next(
+        (
+            table.reference
+            for table in held
+            if table.name == QUOTE_DETAILS_NAME and table.reference is not None
+        ),
+        None,
+    ) or next((table.reference for table in held if table.reference is not None), None)
+    return None if named is None else (named, QUOTE_OPTION)
 
 
 def request_columns(table: WorkbenchTable) -> list[WorkbenchColumn]:
     """The columns a request gives *table*: its own, the identity left to ``quote_details``."""
-    return table.columns[len(IDENTITY_SHAPE) :] if carries_identity(table) else table.columns
+    return table.columns[2:] if carries_identity(table) else table.columns
 
 
 def request_schema(tables: Iterable[WorkbenchTable]) -> pl.Schema:
@@ -372,12 +395,21 @@ def _input_side(table: SchemaTable) -> WorkbenchTable:
         columns=[_column(column) for column in table.inputs if column.name not in store_only],
         key=None if index is None else index.name,
         null_key=None if index is None else null_index(index),
+        # What its inputs lead with, read where the columns hold all their settings.
+        reference=(
+            table_reference(table) if table.name == QUOTE_DETAILS_NAME else led_by(table.inputs)
+        ),
     )
 
 
 def _output_side(table: SchemaTable) -> WorkbenchTable:
     index = table.index
-    identity = list(IDENTITY_SCHEMA) if holds_identity(table) else []
+    reference = table_reference(table)
+    identity = (
+        []
+        if reference is None
+        else [WorkbenchColumn(name=name, type=kind) for name, kind in identity_columns(reference)]
+    )
     # A table of outputs alone holds its index among its outputs, filled as its kind says;
     # an input table's index stays with its inputs and is carried here, the key each output
     # row is put back on its input row by.
@@ -392,6 +424,7 @@ def _output_side(table: SchemaTable) -> WorkbenchTable:
         key=None if index is None else index.name,
         index_kind=index.index if alone and index is not None else None,
         index_values=index_values(index) if alone and index is not None else [],
+        reference=reference,
     )
 
 

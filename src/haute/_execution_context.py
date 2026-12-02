@@ -226,6 +226,9 @@ class ExecutionAdmission:
     os_reserve_bytes: int | None = None
     admitted: bool = True
     reason: str = "within_memory_budget"
+    # Whether the run keeps in memory a frame it would otherwise stage on disk: a
+    # request of one quote, or a preview under the ``in_memory`` pipeline setting.
+    in_memory: bool = False
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -242,6 +245,7 @@ class ExecutionAdmission:
             "available_ram_bytes": self.available_ram_bytes,
             "os_reserve_bytes": self.os_reserve_bytes,
             "reason": self.reason,
+            "in_memory": self.in_memory,
         }
 
 
@@ -1539,6 +1543,12 @@ class ExecutionContext:
         self.provenance = ExecutionProvenance()
         self.telemetry = ExecutionTelemetry(enabled=telemetry_enabled, sink=telemetry_sink)
         self._open_stages = _OpenStages()
+
+    @property
+    def in_memory(self) -> bool:
+        """Whether its admission keeps its frames in memory; a context never admitted does not."""
+        admission = self.budget.admission
+        return admission is not None and admission.in_memory
 
     @property
     def memory_limit_bytes(self) -> int | None:

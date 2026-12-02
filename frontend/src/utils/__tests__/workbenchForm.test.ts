@@ -156,6 +156,9 @@ import {
   withSampleRows,
   tablePorts,
   withIndexAsNeeded,
+  exportFileName,
+  referenceNameProblem,
+  renameReference,
   type FieldsWidget,
   type Widget,
   TRUE_FALSE_PRESETS,
@@ -163,7 +166,26 @@ import {
   setTextBoxField,
   textBoxColumns,
 } from "../workbenchForm"
-import { tableIndex, identityCount, QUOTE_DETAILS, QUOTE_DETAILS_COLUMNS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_MANAGED } from "../quoteIdentity"
+import {
+  DEFAULT_REFERENCE,
+  detailsColumns,
+  identityCount,
+  identityNames,
+  isIdentityColumn,
+  isManagedDetail,
+  isQuoteKey,
+  ledBy,
+  managedDetails,
+  ownInputs,
+  ownOutputs,
+  QUOTE_DETAILS,
+  QUOTE_DETAILS_NAME,
+  QUOTE_OPTION,
+  referenceName,
+  tableIndex,
+  tableReference,
+  withIdentityPlaced,
+} from "../quoteIdentity"
 import { columnKey, sheetVisibility, testableColumns } from "../sheetVisibility"
 
 
@@ -233,12 +255,28 @@ const asOutputs = (spec: FormSpec): FormSpec => ({
 })
 
 describe("Haute's own table", () => {
-  it("names each of its columns by the column's name, so a name it no longer has does not compile", () => {
-    expect(Object.entries(QUOTE_DETAILS)).toEqual(QUOTE_DETAILS_COLUMNS.map(([name]) => [name, name]))
-    expect([QUOTE_DETAILS.quote_reference, QUOTE_DETAILS.quote_name, QUOTE_DETAILS.is_renewal]).toEqual(["quote_reference", "quote_name", "is_renewal"])
-    expect(QUOTE_DETAILS_MANAGED.has(QUOTE_DETAILS.stage)).toBe(true)
+  it("names each of its columns of Haute's naming by the column's name, so a name it no longer has does not compile", () => {
+    // Every column but the quote's reference, the first, which the form names.
+    expect(Object.entries(QUOTE_DETAILS)).toEqual(detailsColumns().slice(1).map(([name]) => [name, name]))
+    expect([QUOTE_DETAILS.quote_option, QUOTE_DETAILS.quote_name, QUOTE_DETAILS.is_renewal]).toEqual(["quote_option", "quote_name", "is_renewal"])
+    expect(QUOTE_OPTION).toBe(QUOTE_DETAILS.quote_option)
     // @ts-expect-error quote_details has no column of this name
     expect(QUOTE_DETAILS.renewal).toBeUndefined()
+    // @ts-expect-error the quote's reference is named by the form, never fixed
+    expect(QUOTE_DETAILS.quote_reference).toBeUndefined()
+  })
+
+  it("holds the quote's reference first, a Text under the form's name for it, and the app sets it under that name", () => {
+    expect(detailsColumns()[0]).toEqual([DEFAULT_REFERENCE, "str"])
+    expect(detailsColumns("policy_number").slice(0, 3)).toEqual([["policy_number", "str"], ["quote_option", "int"], ["quote_name", "str"]])
+    expect(detailsColumns("policy_number").slice(1)).toEqual(detailsColumns().slice(1))
+
+    const managed = managedDetails("policy_number")
+    for (const name of ["policy_number", "quote_option", "stage", "validation_passed"]) expect(managed.has(name)).toBe(true)
+    for (const name of ["quote_reference", "quote_name", "insured"]) expect(managed.has(name)).toBe(false)
+    expect(managedDetails(DEFAULT_REFERENCE).has(DEFAULT_REFERENCE)).toBe(true)
+    // The same set for the same name, so what holds it compares equal from one reading to the next.
+    expect(managedDetails("policy_number")).toBe(managed)
   })
 })
 
@@ -3383,5 +3421,315 @@ describe("Text Boxes", () => {
     expect(box(removeSchemaColumn(spec, "policy", "comments")).fields).toEqual([])
     spec = updateSchemaColumn(spec, "policy", "comments", { type: "int" })
     expect(problems(spec)).toEqual(['Text Box "comments" shows a column that is not a Text input of a one-row table'])
+  })
+})
+
+describe("the quote's reference under the project's own name", () => {
+  const rect = { x: 16, y: 16, w: 160, h: 40 }
+  /** The quote's identity as Haute makes it, the reference under `reference`. */
+  const identity = (reference: string): SchemaColumn[] => [column(reference), column(QUOTE_OPTION, { type: "int" })]
+  /** Haute's quote_details, as every form holds it, its reference under `reference`. */
+  const detailsOf = (reference: string): SchemaTable => table(QUOTE_DETAILS_NAME, { inputs: detailsColumns(reference).map(([name, type]) => column(name, { type })) })
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+  describe("as the form names it", () => {
+    it("is quote_details' first column, whatever it is named, and quote_reference where the form holds none", () => {
+      expect(referenceName(addSchemaTable(blank(), detailsOf("policy_number")))).toBe("policy_number")
+      expect(referenceName(addSchemaTable(blank(), detailsOf(DEFAULT_REFERENCE)))).toBe("quote_reference")
+      expect(referenceName(blank())).toBe(DEFAULT_REFERENCE)
+      expect(referenceName(null)).toBe(DEFAULT_REFERENCE)
+      // A quote_details starting with a column of Haute's own holds no reference yet.
+      const bare = table(QUOTE_DETAILS_NAME, { inputs: detailsOf("x").inputs.slice(1) })
+      expect(referenceName(addSchemaTable(blank(), bare))).toBe(DEFAULT_REFERENCE)
+      expect(tableReference(bare)).toBeNull()
+      expect([...identityNames("policy_number")]).toEqual(["policy_number", "quote_option"])
+    })
+
+    it("heads a new table and names a new Export's file", () => {
+      const spec = addSchemaTable(blank(), detailsOf("policy_number"))
+
+      expect(createSchemaTable(spec).inputs).toEqual(identity("policy_number"))
+      expect(exportFileName(spec)).toBe("{policy_number}-{quote_option}")
+      expect((createWidget("export", rect, spec).target as { file_name: string }).file_name).toBe("{policy_number}-{quote_option}")
+      // Each new Export's settings are its own: changing one changes no other's.
+      const [one, other] = [createWidget("export", rect, spec), createWidget("export", rect, spec)]
+      expect(one.target).not.toBe(other.target)
+      expect(exportFileName(blank())).toBe("{quote_reference}-{quote_option}")
+    })
+
+    it("is given a table as its columns settle, and is what a column of a table's own clashes with", () => {
+      let spec = addSchemaTable(addSchemaTable(blank(), detailsOf("policy_number")), table("t"))
+      spec = addSchemaColumn(spec, "t", "outputs", column("premium", { type: "float" }))
+      expect(spec.schema.tables[1].outputs.map((c) => c.name)).toEqual(["policy_number", "quote_option", "premium"])
+      spec = addSchemaColumn(spec, "t", "inputs", column("limit"))
+      expect(spec.schema.tables[1].inputs.map((c) => c.name)).toEqual(["policy_number", "quote_option", "limit"])
+      expect(messages(spec)).toEqual([])
+
+      // Another form's name for it is a column like any other here; this form's is the clash.
+      spec = addSchemaColumn(spec, "t", "inputs", column("quote_reference"))
+      expect(messages(spec)).toEqual([])
+      spec = addSchemaColumn(spec, "t", "outputs", column("policy_number", { label: "Policy" }))
+      expect(spec.schema.tables[1].inputs.map((c) => c.name)).toEqual(["limit", "quote_reference"])
+      expect(messages(spec)).toEqual([
+        "t.policy_number has a name Haute keeps for the quote's identity in every table: rename it, and the table takes policy_number and quote_option at the next save",
+      ])
+    })
+  })
+
+  describe("read from a table alone", () => {
+    /** A table's block as a reader holding the form reads it: led by the identity when its first two columns are the form's, as Haute makes them. */
+    const ownByForm = (block: SchemaColumn[], reference: string): SchemaColumn[] => (same(block.slice(0, 2), identity(reference)) ? block.slice(2) : block)
+    /** A form naming the reference `reference`: tables led by the identity in either block, heads given settings, and tables holding a clash. */
+    const tablesOf = (reference: string): SchemaTable[] => [
+      detailsOf(reference),
+      table("led_inputs", { inputs: [...identity(reference), column("limit")] }),
+      table("led_outputs", { outputs: [...identity(reference), column("premium", { type: "float" })] }),
+      table("many", { rows: "many", inputs: [...identity(reference), column("item", { type: "int", index: "numbered" }), column("value")], outputs: [column("charge", { type: "float" })] }),
+      table("bare", { inputs: identity(reference) }),
+      // A head column given a label, a rule or another type is the table's own.
+      table("labelled", { inputs: [column(reference, { label: "Ref" }), column(QUOTE_OPTION, { type: "int" }), column("limit")] }),
+      table("ruled", { inputs: [column(reference), column(QUOTE_OPTION, { type: "int", required: true })] }),
+      table("retyped", { outputs: [column(reference, { type: "int" }), column(QUOTE_OPTION, { type: "int" })] }),
+      // Columns of either name anywhere but the head are the table's own.
+      table("clash_after", { inputs: [column("limit", { type: "float" }), ...identity(reference)] }),
+      table("option_alone", { inputs: [column("limit", { type: "float" }), column(QUOTE_OPTION, { type: "int" })] }),
+      table("plain", { inputs: [column("scheme"), column("option", { type: "int" })], outputs: [column("premium", { type: "float" })] }),
+    ]
+
+    it.each(["quote_reference", "policy_number", "Quote_Ref"])("agrees with a reading that holds the form, on every table of a form naming it %s", (reference) => {
+      const form = { ...blank(), schema: { tables: tablesOf(reference) } }
+      expect(referenceName(form)).toBe(reference)
+      // No table reads as led by the identity under another name: the server takes the form.
+      expect(messages(form).filter((message) => message.includes("under another name"))).toEqual([])
+
+      for (const each of form.schema.tables.slice(1)) {
+        const led = !same(ownByForm(each.inputs, reference), each.inputs) || !same(ownByForm(each.outputs, reference), each.outputs)
+        expect([each.name, ownInputs(each)]).toEqual([each.name, ownByForm(each.inputs, reference)])
+        expect([each.name, ownOutputs(each)]).toEqual([each.name, ownByForm(each.outputs, reference)])
+        expect([each.name, identityCount(each)]).toEqual([each.name, led ? 2 : 0])
+        expect([each.name, tableReference(each)]).toEqual([each.name, led ? reference : null])
+        for (const held of [...each.inputs, ...each.outputs]) {
+          const head = led && (held.name === reference || held.name === QUOTE_OPTION)
+          expect([each.name, held.name, isIdentityColumn(each, held), isQuoteKey(each, held)]).toEqual([each.name, held.name, head, head])
+        }
+        // A table led by it stays as it is when the identity is placed again.
+        if (led) expect(withIdentityPlaced(each, reference)).toBe(each)
+      }
+      expect(form.schema.tables.filter((each) => identityCount(each) > 0).map((each) => each.name)).toEqual(["led_inputs", "led_outputs", "many", "bare"])
+    })
+
+    it("reads quote_details' reference and option as its keys, and the columns the app sets under its own name for the reference", () => {
+      const details = detailsOf("policy_number")
+
+      expect(tableReference(details)).toBe("policy_number")
+      // Its own columns, never an identity Haute leads it with.
+      expect(identityCount(details)).toBe(0)
+      expect(ownInputs(details)).toEqual(details.inputs)
+      expect(details.inputs.filter((held) => isQuoteKey(details, held)).map((held) => held.name)).toEqual(["policy_number", "quote_option"])
+      expect(details.inputs.filter((held) => !isManagedDetail(details, held)).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
+      expect(isManagedDetail(table("policy", { inputs: identity("policy_number") }), { name: "policy_number" })).toBe(false)
+      // What an Import fills and a Text Box takes leave the app's own out under that name.
+      expect(importColumns(details).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
+      expect(textBoxColumns({ tables: [details] })[0].columns.map((held) => held.name)).toEqual(["quote_name", "insured", "broker"])
+    })
+
+    it("names a table led by the identity under another name among the schema's problems, in the server's words, and leaves it as it is", () => {
+      // A column of the table's own named quote_option straight after a bare Text one.
+      const own = table("t", { inputs: [column("scheme"), column(QUOTE_OPTION, { type: "int" }), column("limit")] })
+      // A rename carried to some tables and not others.
+      const left = table("u", { outputs: [...identity("quote_reference"), column("premium", { type: "float" })] })
+      const form = { ...blank(), schema: { tables: [detailsOf("policy_number"), own, left] } }
+
+      expect(ledBy(own.inputs)).toBe("scheme")
+      expect(messages(form)).toEqual([
+        "t leads with scheme and quote_option, the quote's identity under another name: quote_details names the quote's reference policy_number. " +
+          "Name it policy_number there too, or rename t.quote_option if that column is the table's own",
+        "u leads with quote_reference and quote_option, the quote's identity under another name: quote_details names the quote's reference policy_number. " +
+          "Name it policy_number there too, or rename u.quote_option if that column is the table's own",
+      ])
+      // Placing the identity strips only the form's own, so neither head is taken for it.
+      expect(withIdentityPlaced(own, "policy_number")).toBe(own)
+      expect(withIdentityPlaced(left, "policy_number")).toBe(left)
+      // Under the name its head holds, each is led by the identity and no problem.
+      expect(messages({ ...form, schema: { tables: [detailsOf("quote_reference"), left] } })).toEqual([])
+    })
+  })
+
+  describe("renamed", () => {
+    const show = (conditions: ShowWhen["conditions"] = []): ShowWhen => ({ match: "all", conditions })
+    /**
+     * A form naming the reference `reference` and using it everywhere a column is used: shown
+     * in a Collection with a look of its own, labelling a Chart's rows, tested by a sheet's, a
+     * section's, a component's and a field's conditions and tested against, given a query's
+     * parameter, looked up beside, named for an Import, written into an Export's cell and
+     * block, naming two Exports' files, and held in the sample. `legacy` holds a column of
+     * its own, labelled, under `kept`, with uses of its own: under the reference's own name it
+     * keeps the identity from the table, as the server reads such a form.
+     */
+    const used = (reference: string, kept = "quote_reference"): FormSpec => {
+      const ref = { table: QUOTE_DETAILS_NAME, column: reference }
+      const own = { table: "legacy", column: kept }
+      const tested: Condition = { ...ref, op: "filled", values: [], days: 0, field: null }
+      const against: Condition = { table: QUOTE_DETAILS_NAME, column: "insured", op: "equals", values: [], days: 0, field: ref }
+      let spec = blank()
+      for (const added of [
+        detailsOf(reference),
+        table("policy", { inputs: [...identity(reference), column("limit", { type: "float" })] }),
+        table("premiums", { rows: "many", outputs: [...identity(reference), column("table_index", { type: "int", index: "numbered" }), column("premium", { type: "float" })] }),
+        table("legacy", { inputs: [...(kept === reference ? [] : identity(reference)), column(kept, { label: "Old reference" }), column("note")] }),
+      ]) spec = addSchemaTable(spec, added)
+      spec = setPageShowWhen(spec, "p", show([tested]))
+      spec = setSectionShowWhen(spec, "s", show([{ match: "any", conditions: [tested, against] }]))
+      spec = addWidget(spec, "s", {
+        ...createWidget("collection", rect, spec),
+        id: "w_boxes",
+        fields: [ref, { table: QUOTE_DETAILS_NAME, column: "insured" }, own],
+        column_looks: [{ ...PLAIN_COLUMN_LOOK, ...ref, bold: true, show_when: show([tested]) }, { ...PLAIN_COLUMN_LOOK, ...own, bold: true }],
+        show_when: show([against]),
+      })
+      spec = addWidget(spec, "s", { ...createWidget("chart", rect, spec), id: "w_chart", fields: [{ table: "policy", column: "limit" }], category: ref })
+      spec = addWidget(spec, "s", {
+        ...createWidget("import", rect, spec),
+        id: "w_in",
+        table: QUOTE_DETAILS_NAME,
+        column_names: [{ column: reference, name: "Ref" }, { column: "insured", name: "Client" }],
+        source: { format: "sql", connection: "book", query: "select * from quotes where ref = :ref", parameters: [{ name: "ref", ...ref }, { name: "old", ...own }] },
+        lookup: ref,
+      })
+      spec = addWidget(spec, "s", { ...createWidget("export", rect, spec), id: "w_csv", tables: ["policy"] })
+      spec = addWidget(spec, "s", {
+        ...createWidget("export", rect, spec),
+        id: "w_cells",
+        target: {
+          format: "excel_cells",
+          // Its token twice, beside others' and beside text that only looks like it.
+          file_name: `{${reference}}_{insured}_{${reference}}-${reference}-{${reference}_2}-{${kept}_old}`,
+          values: "formatted",
+          cells: [
+            { ...ref, sheet: "Slip", cell: "B3", label_cell: "A3", true_false: null },
+            { ...own, sheet: "Slip", cell: "B4", label_cell: "", true_false: null },
+          ],
+          blocks: [
+            { table: QUOTE_DETAILS_NAME, columns: [reference, "insured"], sheet: "Slip", cell: "D1", header: "names", true_false: null },
+            { table: "legacy", columns: [kept, "note"], sheet: "Slip", cell: "G1", header: "names", true_false: null },
+          ],
+        },
+      })
+      spec = withSampleCell(spec, QUOTE_DETAILS_NAME, 0, reference, "Q-1")
+      spec = withSampleCell(spec, QUOTE_DETAILS_NAME, 0, "insured", "Acme")
+      return withSampleCell(spec, "legacy", 0, kept, "L-1")
+    }
+    const csvName = (spec: FormSpec) => (findWidget(spec, "w_csv")!.widget as ExportWidget).target.file_name
+
+    it("renames quote_details' column, every table's head and every use of it, in one step that leaves the form it was made from as it was", () => {
+      const before = used("quote_reference")
+      const renamed = renameReference(before, "policy_number")
+
+      // One new form: undoing it is one step back to the form as it was.
+      expect(before).toEqual(used("quote_reference"))
+      expect(referenceName(renamed)).toBe("policy_number")
+      expect(renamed.schema.tables.map((each) => [each.name, [...each.inputs, ...each.outputs].slice(0, 3).map((held) => held.name)])).toEqual([
+        [QUOTE_DETAILS_NAME, ["policy_number", "quote_option", "quote_name"]],
+        ["policy", ["policy_number", "quote_option", "limit"]],
+        ["premiums", ["policy_number", "quote_option", "table_index"]],
+        // The column of its own that kept the identity from it clashes no more: it takes it, and keeps its column.
+        ["legacy", ["policy_number", "quote_option", "quote_reference"]],
+      ])
+      expect(csvName(renamed)).toBe("{policy_number}-{quote_option}")
+      expect((findWidget(renamed, "w_cells")!.widget as ExportWidget).target.file_name).toBe("{policy_number}_{insured}_{policy_number}-quote_reference-{quote_reference_2}-{quote_reference_old}")
+      expect(renamed.sample).toEqual({ quote_details: [{ policy_number: "Q-1", insured: "Acme" }], legacy: [{ quote_reference: "L-1" }] })
+
+      // The form as it would have been built under the new name, where the table's own column is no clash.
+      const expected = used("policy_number")
+      // The file name's text that only looks like the token is no use of the column.
+      const cells = findWidget(expected, "w_cells")!.widget as ExportWidget
+      cells.target.file_name = "{policy_number}_{insured}_{policy_number}-quote_reference-{quote_reference_2}-{quote_reference_old}"
+      expect(renamed).toEqual(expected)
+      expect(messages(renamed)).toEqual([])
+      // Each Export's file is named by what it was: its columns of quote_details still are.
+      const fileProblems = (spec: FormSpec) => widgetProblems(spec).filter((problem) => problem.message.includes("names its file")).map((problem) => problem.message)
+      expect(fileProblems(renamed)).toEqual(fileProblems(before))
+      expect(fileProblems(renamed)).toEqual([
+        'Export "Export" names its file by {quote_reference_2}, which is not a column of quote_details',
+        'Export "Export" names its file by {quote_reference_old}, which is not a column of quote_details',
+      ])
+    })
+
+    it("leaves no use of the old name anywhere in a form whose tables hold none of their own under it", () => {
+      const renamed = renameReference(used("quote_reference", "old_reference"), "policy_number")
+
+      expect(JSON.stringify(renamed).replaceAll("-quote_reference-", "").replaceAll("{quote_reference_2}", "")).not.toContain("quote_reference")
+      // The other table's uses of its own column are its own.
+      expect(renamed.schema.tables[3].inputs.map((held) => held.name)).toEqual(["policy_number", "quote_option", "old_reference", "note"])
+      expect(fieldUses(renamed, "legacy", "old_reference").map((widget) => widget.id)).toEqual(["w_boxes"])
+      // And back again is the form as it was.
+      expect(renameReference(renamed, "quote_reference")).toEqual(used("quote_reference", "old_reference"))
+    })
+
+    it("takes a change of case alone, and a name another form gave it", () => {
+      const spec = used("quote_reference", "old_reference")
+
+      expect(referenceNameProblem(spec, "Quote_Reference")).toBeNull()
+      expect(referenceName(renameReference(spec, "Quote_Reference"))).toBe("Quote_Reference")
+      expect(renameReference(spec, "Quote_Reference").schema.tables[1].inputs[0].name).toBe("Quote_Reference")
+      for (const name of ["policy_number", "reference", "submission_no", "x".repeat(63)]) expect(referenceNameProblem(spec, name)).toBeNull()
+      // The name it has changes nothing.
+      expect(renameReference(spec, "quote_reference")).toBe(spec)
+    })
+
+    it.each([
+      ["quote_option", "The quote's reference cannot be named quote_option: quote_details holds a column of that name"],
+      ["stage", "The quote's reference cannot be named stage: quote_details holds a column of that name"],
+      ["Insured", "The quote's reference cannot be named Insured: quote_details holds a column of that name"],
+      ["saved_at", "The quote's reference cannot be named saved_at: the quote store keeps a column of that name beside it"],
+      ["actor", "The quote's reference cannot be named actor: the quote store keeps a column of that name beside it"],
+      ["Source_Reference", "The quote's reference cannot be named Source_Reference: the quote store keeps a column of that name beside it"],
+      ["currency", "The quote's reference cannot be named currency: quote_details held a column of that name in an earlier Haute, which a form drops"],
+      ["Valid_Until", "The quote's reference cannot be named Valid_Until: quote_details held a column of that name in an earlier Haute, which a form drops"],
+      ["class", "The quote's reference cannot be named with a Python keyword"],
+      ["policy number", "The quote's reference needs a name of letters, digits and _"],
+      ["", "The quote's reference needs a name of letters, digits and _"],
+      ["p".repeat(64), `The quote's reference cannot be named ${"p".repeat(64)}: it has 64 characters, and a name is at most 63, the longest every database keeps whole`],
+      ["haute_reference", "The quote's reference cannot be named haute_reference: it starts haute_, which the quote store keeps for its own names"],
+      // A column of a table's own, whatever its case, its index included.
+      ["LIMIT", "The quote's reference cannot be named LIMIT: policy holds a column named limit"],
+      ["Table_Index", "The quote's reference cannot be named Table_Index: premiums holds a column named table_index"],
+      ["old_reference", "The quote's reference cannot be named old_reference: legacy holds a column named old_reference"],
+    ])("refuses the name %s, saying why, the form left as it was", (name, why) => {
+      const spec = used("quote_reference", "old_reference")
+
+      expect(referenceNameProblem(spec, name)).toBe(why)
+      expect(renameReference(spec, name)).toBe(spec)
+    })
+
+    it("refuses a name quote_details' sample already holds a value under, as any column's rename does", () => {
+      const spec = withSampleCell(used("quote_reference", "old_reference"), QUOTE_DETAILS_NAME, 0, "policy_number", "kept from before")
+
+      expect(sampleHolds(spec, QUOTE_DETAILS_NAME, "policy_number")).toBe(true)
+      expect(referenceNameProblem(spec, "policy_number")).toBe("The sample already holds values under policy_number in quote_details")
+      expect(renameReference(spec, "policy_number")).toBe(spec)
+    })
+
+    it("is the only way its name changes: quote_details' reference and option take no other edit, and stay first", () => {
+      const spec = used("policy_number", "old_reference")
+
+      for (const name of ["policy_number", "quote_option"]) {
+        expect(updateSchemaColumn(spec, QUOTE_DETAILS_NAME, name, { name: "renamed" })).toBe(spec)
+        expect(updateSchemaColumn(spec, QUOTE_DETAILS_NAME, name, { label: "Label", required: true })).toBe(spec)
+        expect(changeSchemaColumnType(spec, QUOTE_DETAILS_NAME, name, "float")).toBe(spec)
+        expect(removeSchemaColumn(spec, QUOTE_DETAILS_NAME, name)).toBe(spec)
+        expect(moveSchemaColumn(spec, QUOTE_DETAILS_NAME, name, "inputs", 4)).toBe(spec)
+        expect(moveSchemaColumn(spec, QUOTE_DETAILS_NAME, name, "outputs", 0)).toBe(spec)
+      }
+      // Nothing goes above them, which would make another column the reference.
+      expect(moveSchemaColumn(spec, QUOTE_DETAILS_NAME, "insured", "inputs", 0)).toBe(spec)
+      expect(moveSchemaColumn(spec, QUOTE_DETAILS_NAME, "insured", "inputs", 1)).toBe(spec)
+      // Every other table's head follows quote_details', and is no more renamed on its own.
+      expect(updateSchemaColumn(spec, "policy", "policy_number", { name: "renamed" })).toBe(spec)
+      // A form with no quote_details, or one holding no reference, has none to rename.
+      expect(renameReference(blank(), "policy_number")).toEqual(blank())
+      const bare = addSchemaTable(blank(), table(QUOTE_DETAILS_NAME, { inputs: detailsOf("x").inputs.slice(1) }))
+      expect(renameReference(bare, "policy_number")).toBe(bare)
+    })
   })
 })

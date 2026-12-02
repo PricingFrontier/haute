@@ -82,18 +82,22 @@ def _table(
     side: str = "output",
     key: str | None = None,
     index_kind: str | None = None,
+    reference: str | None = None,
 ) -> dict[str, Any]:
     """A side of a table in the shape the workbench supplies: the Workbench Output's, or the
     Workbench Input's, its port ``<name>_<side>``. A many-row side is keyed by its index,
     *key*, its first column of its own unless given: an input side's null quote row numbered
     1, as a numbered index numbers it; an output side given without *key* is a table of
-    outputs alone's, its index the pipeline's (*index_kind* ``typed``) unless said."""
+    outputs alone's, its index the pipeline's (*index_kind* ``typed``) unless said.
+    *reference* names the quote's reference its columns lead with, None for a table of
+    columns of its own alone."""
     table: dict[str, Any] = {
         "name": name,
         "side": side,
         "port": f"{name}_{side}",
         "rows": "many" if many else "one",
         "columns": [_column(column, kind) for column, kind in columns],
+        "reference": reference,
     }
     if many:
         alone = key is None and side == "output"
@@ -559,6 +563,71 @@ def test_the_preview_route_answers_every_table_asked_for_from_one_request(
     assert both.status_code == 422
 
 
+@pytest.mark.in_process
+def test_a_recalculation_answers_its_tables_without_the_canvas_details(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The workbench's pricing asks for no canvas details: the same tables and status,
+    none of the per-node maps or metrics, while the run still records its metrics."""
+    from fastapi.testclient import TestClient
+
+    import haute._execution_context as execution_context_module
+
+    saved = parse_pipeline_file(_write(_three_tables(), project, "main"))
+    summary = form_table("summary", outputs=[("state", "str"), ("premium", "float")])
+    workbench_project(project, [*FORM_TABLES, summary], FORM_SAMPLE)
+    client = TestClient(project_app())
+    tables = ["pricing_output", "summary_output"]
+    body = {
+        "graph": saved.model_dump(),
+        "row_limit": 100,
+        "target": node_target("workbench_output", port_labels=tables),
+    }
+    recorded: list[object] = []
+    metrics_payload = execution_context_module.ExecutionContext.metrics_payload
+
+    def recording(self: Any, *args: Any, **kwargs: Any) -> Any:
+        recorded.append(kwargs.get("status"))
+        return metrics_payload(self, *args, **kwargs)
+
+    monkeypatch.setattr(execution_context_module.ExecutionContext, "metrics_payload", recording)
+
+    full = client.post("/api/pipeline/preview", json=body)
+    tables_only = client.post("/api/pipeline/preview", json={**body, "canvas_details": False})
+
+    assert full.status_code == tables_only.status_code == 200, tables_only.text
+    whole, priced = full.json(), tables_only.json()
+    assert priced["port_previews"] == whole["port_previews"]
+    assert (priced["status"], priced["error"]) == (whole["status"], whole["error"])
+    assert whole["node_columns"] and whole["execution_metrics"] is not None
+    for field in (
+        "node_columns",
+        "node_available_columns",
+        "node_frame_columns",
+        "node_statuses",
+        "node_schema_warnings",
+        "node_addresses",
+    ):
+        assert priced[field] == {}, field
+    assert (priced["timings"], priced["memory"], priced["occurrence_ports"]) == ([], [], [])
+    assert priced["preview"] == [] and priced["execution_metrics"] is None
+    # Its estimate calibration and terminal telemetry are recorded all the same.
+    assert recorded == ["completed", "completed"]
+
+
+def test_a_recalculation_and_a_canvas_preview_of_one_target_never_supersede_each_other(
+    project: Path,
+) -> None:
+    from haute.routes.pipeline import _preview_supersession_key
+
+    graph = parse_pipeline_file(_write(_three_tables(), project, "main"))
+    asked = (graph, "live", "workbench_output", 100, None, None, ["pricing_output"])
+
+    assert _preview_supersession_key(*asked, canvas_details=False) != _preview_supersession_key(
+        *asked
+    )
+
+
 def test_a_workbench_outputs_cell_is_traced_from_the_node_filling_its_table(project: Path) -> None:
     # The table holds that node's rows: the same row, as the clicked values confirm.
     traced = execute_trace(
@@ -814,6 +883,7 @@ def _identified() -> PipelineGraph:
         ("quote_option", "int"),
         ("name", "str"),
         side="input",
+        reference="quote_reference",
     )
     items = _table(
         "items",
@@ -824,6 +894,7 @@ def _identified() -> PipelineGraph:
         many=True,
         side="input",
         key="row_number",
+        reference="quote_reference",
     )
     sample = {
         "items": [
@@ -858,8 +929,16 @@ def _identified() -> PipelineGraph:
                 NodeType.WORKBENCH_OUTPUT,
                 {
                     "tables": [
-                        _table("pricing", *_IDENTITY, ("premium", "float")),
-                        _table("item_prices", *_IDENTITY, ("item_id", "str"), many=True),
+                        _table(
+                            "pricing", *_IDENTITY, ("premium", "float"), reference="quote_reference"
+                        ),
+                        _table(
+                            "item_prices",
+                            *_IDENTITY,
+                            ("item_id", "str"),
+                            many=True,
+                            reference="quote_reference",
+                        ),
                     ]
                 },
             ),
@@ -1193,8 +1272,14 @@ def test_the_quotes_identity_and_a_tables_one_row_read_the_same_on_either_engine
 ) -> None:
     """The response's identity and a one-row table's check are read inside Python scans too."""
     identified = [
-        _table("pricing", *_IDENTITY, ("premium", "float")),
-        _table("item_prices", *_IDENTITY, ("item_id", "str"), many=True),
+        _table("pricing", *_IDENTITY, ("premium", "float"), reference="quote_reference"),
+        _table(
+            "item_prices",
+            *_IDENTITY,
+            ("item_id", "str"),
+            many=True,
+            reference="quote_reference",
+        ),
     ]
 
     def filled(pricing: pl.LazyFrame) -> WorkbenchOutputTables:
@@ -1223,9 +1308,10 @@ def test_the_quotes_identity_and_a_tables_one_row_read_the_same_on_either_engine
     ]
     # The identity is read from quote_details' port; a quote_details without the identity
     # gives none, and one of two rows is refused.
-    assert quote_identity(given) is not None
-    assert quote_identity({"quote_details": given["quote_details_input"]}) is None
-    assert quote_identity(quote(name=["Fleet"])) is None
+    names = ("quote_reference", "quote_option")
+    assert quote_identity(given, names) is not None
+    assert quote_identity({"quote_details": given["quote_details_input"]}, names) is None
+    assert quote_identity(quote(name=["Fleet"]), names) is None
     two = quote(quote_reference=["Q-1", "Q-2"], quote_option=[1, 1])
     with pytest.raises(WorkbenchOutputError, match="quote_details has 2 rows"):
         execution_collect(as_response(tables, two), engine=engine)
@@ -1248,7 +1334,7 @@ def test_the_identity_is_read_from_its_one_row_and_given_to_tables_leading_with_
         pl.LazyFrame({"total": [3.0]}),
         config={
             "tables": [
-                _table("pricing", *_IDENTITY, ("premium", "float")),
+                _table("pricing", *_IDENTITY, ("premium", "float"), reference="quote_reference"),
                 _table("summary", ("total", "float")),
             ]
         },

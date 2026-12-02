@@ -1258,6 +1258,7 @@ class TestOutputSchemaConservativeFallback:
             "key": "segment" if rows == "many" else None,
             "null_key": "sample" if rows == "many" else None,
             "columns": [{"name": "segment", "type": "str"}, {"name": "premium", "type": "float"}],
+            "reference": None,
         }
         conservative = _conservative_graph()
         graph = conservative.model_copy(

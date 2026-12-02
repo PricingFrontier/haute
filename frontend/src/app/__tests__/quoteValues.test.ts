@@ -28,7 +28,9 @@ import {
   operationKey,
   readDraft,
   readKeptCreation,
+  referenceLabel,
   referenceProblem,
+  referenceWords,
   refusalOf,
   sameQuote,
   savedPrice,
@@ -97,12 +99,25 @@ describe("a quote's identity and the details the app sets", () => {
     expect(appDetails(sheetForm(), details)).toEqual({})
   })
 
+  it("puts the quote's reference on the sheets under the name the release's form gives it", () => {
+    const form = { ...sheetForm(), schema: { tables: [detailsTable({}, "policy_number"), ...sheetForm().schema.tables] } }
+
+    // The quote's details are keyed as the form names its columns; a column of another form's name is not the app's here.
+    expect(appDetails(form, { policy_number: "ABC-1", quote_option: 2, quote_reference: "old", stage: "draft" })).toEqual({
+      quote_details: [{ policy_number: "ABC-1", quote_option: "2", stage: "draft" }],
+    })
+  })
+
   it("takes the details the app set for a quote out of values a quote is made from", () => {
-    expect(withoutAppDetails({ policy: [{ a: "1" }], quote_details: [{ quote_reference: "ABC-1", stage: "draft", insured: "Acme" }] })).toEqual({
+    expect(withoutAppDetails({ policy: [{ a: "1" }], quote_details: [{ quote_reference: "ABC-1", stage: "draft", insured: "Acme" }] }, "quote_reference")).toEqual({
       policy: [{ a: "1" }],
       quote_details: [{ insured: "Acme" }],
     })
-    expect(withoutAppDetails({ quote_details: [{ quote_reference: "ABC-1" }] })).toEqual({})
+    expect(withoutAppDetails({ quote_details: [{ quote_reference: "ABC-1" }] }, "quote_reference")).toEqual({})
+    // The reference is the app's under the form's name for it, whatever that is.
+    expect(withoutAppDetails({ quote_details: [{ policy_number: "ABC-1", quote_option: "1", insured: "Acme" }] }, "policy_number")).toEqual({
+      quote_details: [{ insured: "Acme" }],
+    })
   })
 
   it("keep what was typed into the cells a save hid as the server wrote it, with the details the app set on it", () => {
@@ -378,25 +393,52 @@ describe("operationKey", () => {
 })
 
 describe("referenceProblem", () => {
+  // What a form that names the reference quote_reference calls it.
+  const problem = (reference: string) => referenceProblem(reference, "quote reference")
+
   it("takes a reference trimmed, of 1 to 40 characters, with no / and no control character, and more than . or ..", () => {
-    expect(referenceProblem("  ABC-1 ")).toBeNull()
-    expect(referenceProblem("abc-1")).toBeNull()
-    expect(referenceProblem("Straße 12")).toBeNull()
-    expect(referenceProblem("x".repeat(40))).toBeNull()
-    expect(referenceProblem("   ")).toBe("Required")
-    expect(referenceProblem("x".repeat(41))).toBe("At most 40 characters")
+    expect(problem("  ABC-1 ")).toBeNull()
+    expect(problem("abc-1")).toBeNull()
+    expect(problem("Straße 12")).toBeNull()
+    expect(problem("x".repeat(40))).toBeNull()
+    expect(problem("   ")).toBe("Required")
+    expect(problem("x".repeat(41))).toBe("At most 40 characters")
     // Counted as the server counts them, by character: a letter beyond the basic plane is one,
     // and an accent keyed apart from its letter is one with it, in Unicode's composed form.
-    expect(referenceProblem("𝔸".repeat(40))).toBeNull()
-    expect(referenceProblem("e\u0301".repeat(40))).toBeNull()
-    expect(referenceProblem("e\u0301".repeat(41))).toBe("At most 40 characters")
-    expect(referenceProblem("ABC/1")).toBe("No / in a reference")
-    expect(referenceProblem("AB\tC")).toBe("No control characters")
-    expect(referenceProblem("AB\u200bC")).toBe("No control characters")
+    expect(problem("𝔸".repeat(40))).toBeNull()
+    expect(problem("e\u0301".repeat(40))).toBeNull()
+    expect(problem("e\u0301".repeat(41))).toBe("At most 40 characters")
+    expect(problem("ABC/1")).toBe("No / in the quote reference")
+    expect(problem("AB\tC")).toBe("No control characters")
+    expect(problem("AB\u200bC")).toBe("No control characters")
     // An address reads these as folders.
-    expect(referenceProblem(".")).toBe("Not . or ..")
-    expect(referenceProblem(" .. ")).toBe("Not . or ..")
-    expect(referenceProblem("...")).toBeNull()
+    expect(problem(".")).toBe("Not . or ..")
+    expect(problem(" .. ")).toBe("Not . or ..")
+    expect(problem("...")).toBeNull()
+  })
+
+  it("says the reference as the release's form names it", () => {
+    expect(referenceProblem("ABC/1", "policy number")).toBe("No / in the policy number")
+    expect(referenceProblem("ABC/1", "account number")).toBe("No / in the account number")
+  })
+})
+
+describe("the quote's reference as the release's form names it", () => {
+  const named = (reference: string, label = ""): FormSpec => ({ ...sheetForm(), schema: { tables: [detailsTable({ [reference]: label }, reference)] } })
+
+  it("heads the Quotes page by its name read as words, or its label where the form gives one", () => {
+    expect(referenceLabel(named("policy_number"))).toBe("Policy number")
+    expect(referenceLabel(named("quote_reference"))).toBe("Quote reference")
+    expect(referenceLabel(named("policy_number", "Policy no."))).toBe("Policy no.")
+    // Before the release's form is read, and on sheets without quote_details.
+    expect(referenceLabel(null)).toBe("Quote reference")
+    expect(referenceLabel(sheetForm())).toBe("Quote reference")
+  })
+
+  it("is said in a sentence by its name read as words, in lower case", () => {
+    expect(referenceWords(named("policy_number"))).toBe("policy number")
+    expect(referenceWords(named("Submission_No", "Submission"))).toBe("submission no")
+    expect(referenceWords(null)).toBe("quote reference")
   })
 })
 

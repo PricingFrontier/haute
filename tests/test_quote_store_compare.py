@@ -24,7 +24,13 @@ from haute._quote_store import (
     open_book,
     render_sql,
 )
-from haute._quote_store._catalogue import IDENTITY, Catalogue, counting_statement, read_catalogue
+from haute._quote_store._catalogue import (
+    Catalogue,
+    CatalogueReference,
+    CatalogueTable,
+    counting_statement,
+    read_catalogue,
+)
 from haute._quote_store._compare import (
     Comparison,
     Rename,
@@ -35,11 +41,14 @@ from haute._quote_store._compare import (
 )
 from haute._quote_store._migrate import PROVIDER_DIALECTS
 from haute._quote_store._providers import PROVIDERS
+from haute._quote_store._review import review_plan
 from haute._quote_store._store import make_engine
 from haute._workbench_form import FormSpec, with_quote_details
 from tests._store_servers import Target, backends, configured, database
 
 ENVIRONMENT = "dev"
+#: The quote's identity in a form that renames nothing.
+IDENTITY = ("quote_reference", "quote_option")
 
 
 def form(*tables: dict[str, Any]) -> FormSpec:
@@ -269,8 +278,12 @@ def test_quotes_counted_a_few_tables_to_a_statement_are_those_counted_at_once(
 def test_a_store_of_more_tables_than_a_join_takes_is_counted(tmp_path: Path) -> None:
     # Each table counted is one of its statement's join, and SQLite joins at most 64 tables.
     target = Target("sqlite", f"sqlite:///{(tmp_path / 'store.sqlite').as_posix()}")
+    # The database says what it names the quote's reference by its quote_details' key, and a
+    # table with no foreign key on the identity holds it under that name.
     target.script(
-        "".join(
+        "CREATE TABLE quote_details (quote_reference TEXT, quote_option INTEGER, "
+        "PRIMARY KEY (quote_reference, quote_option));"
+        + "".join(
             f"CREATE TABLE t{index} (quote_reference TEXT, quote_option INTEGER, v INTEGER);"
             for index in range(70)
         )
@@ -279,7 +292,7 @@ def test_a_store_of_more_tables_than_a_join_takes_is_counted(tmp_path: Path) -> 
 
     counted = {table.name: table for table in catalogue(target).tables}
 
-    assert len(counted) == 70
+    assert len(counted) == 71
     assert counted["t0"].quotes == 0
     last = counted["t69"]
     assert last.quotes == 3
@@ -293,7 +306,7 @@ def test_tables_are_batched_within_each_limit_a_statement_takes(
     monkeypatch.setattr(catalogue_module, "TABLES_AT_ONCE", 3)
     widths = [2, 2, 2, 2, 6, 4, 15, 1, 1, 1, 1, 1]
     tables = [
-        (f"t{index}", [*IDENTITY, *(f"c{at}" for at in range(width))])
+        (f"t{index}", [*IDENTITY, *(f"c{at}" for at in range(width))], IDENTITY[0])
         for index, width in enumerate(widths)
     ]
 
@@ -302,7 +315,7 @@ def test_tables_are_batched_within_each_limit_a_statement_takes(
     assert [table for batch in batches for table in batch] == tables
     for batch in batches:
         assert len(batch) <= 3
-        values = sum(1 + len(columns) - len(IDENTITY) for _, columns in batch)
+        values = sum(1 + len(columns) - len(IDENTITY) for _, columns, _ in batch)
         # A table wider than a statement's values is counted alone.
         assert values <= 10 or len(batch) == 1
 
@@ -310,7 +323,10 @@ def test_tables_are_batched_within_each_limit_a_statement_takes(
 def test_a_wide_forms_quotes_are_counted_binding_no_value() -> None:
     # SQL Server binds at most 2,100 values to a statement, and one statement counts many
     # tables' columns: the numbers it counts with are written into its SQL.
-    tables = [(f"t{index}", [*IDENTITY, *(f"c{at}" for at in range(30))]) for index in range(40)]
+    tables = [
+        (f"t{index}", [*IDENTITY, *(f"c{at}" for at in range(30))], IDENTITY[0])
+        for index in range(40)
+    ]
 
     compiled = counting_statement(tables, "pricing").compile(dialect=mssql.dialect())
 
@@ -619,37 +635,38 @@ def test_the_export_renames_the_key_column_for_a_renamed_index(target: Target) -
     ]
 
 
-#: A quote's policy with two many-row tables, one numbered, one with a row per peril.
-KEYED = form(
-    table("policy", column("region")),
-    table(
-        "sites",
-        {"name": "site", "type": "int", "index": "numbered"},
-        column("cover", "float"),
-        rows="many",
-    ),
-    table(
-        "perils",
-        {
-            "name": "peril",
-            "type": "str",
-            "index": "values",
-            "options": ["fire", "flood"],
-            "options_source": {"file": "perils.csv", "column": "peril"},
-        },
-        column("excess", "float"),
-        rows="many",
-    ),
+_SITES = table(
+    "sites",
+    {"name": "site", "type": "int", "index": "numbered"},
+    column("cover", "float"),
+    rows="many",
 )
+_PERILS = table(
+    "perils",
+    {
+        "name": "peril",
+        "type": "str",
+        "index": "values",
+        "options": ["fire", "flood"],
+        "options_source": {"file": "perils.csv", "column": "peril"},
+    },
+    column("excess", "float"),
+    rows="many",
+)
+#: A quote's policy with two many-row tables, one numbered, one with a row per peril.
+KEYED = form(table("policy", column("region")), _SITES, _PERILS)
 
 
-def _kept_by_row_number(target: Target, rows: dict[str, list[str]]) -> None:
-    """:data:`KEYED`'s tables made, a quote A-1 saved, and each many-row table made again as a
-    store keyed by its row number made it before 2026-11-05: keyed by ``quote_row``, its index
-    a column taking a null (an index of values one of ordinary Text), holding *rows*, each the
-    values of its form's columns then its quote_row."""
-    made_from_sql(target, KEYED)
-    quote(target, KEYED, "A-1", region="north")
+def _kept_by_row_number(
+    target: Target, rows: dict[str, list[str]], release: FormSpec = KEYED
+) -> None:
+    """*release*'s tables made (:data:`KEYED`'s, or its like), a quote A-1 saved, and each
+    many-row table named in *rows* made again as a store keyed by its row number made it
+    before 2026-11-05: keyed by ``quote_row``, its index a column taking a null (an index of
+    values one of ordinary Text), holding *rows*, each the values of its form's columns then
+    its quote_row."""
+    made_from_sql(target, release)
+    quote(target, release, "A-1", region="north")
     held = catalogue(target)
     policy = held.table("policy")
     assert policy is not None
@@ -1074,3 +1091,574 @@ def test_a_store_table_lacking_an_identity_column_is_compared_not_made_again(
         "The form does not have policy.legacy (quotes holding values not counted: table lacks "
         "quote identity)" in written
     )
+
+
+# ── The quote's reference under the project's own name ──────────────────────────
+
+
+def renamed_reference(release: FormSpec, name: str) -> FormSpec:
+    """*release* with the quote's reference renamed *name*, as the schema editor renames it:
+    ``quote_details``' first column and the head of every table."""
+    was = release.reference
+    document = release.model_dump(mode="json", by_alias=True)
+    for held in document["schema"]["tables"]:
+        for block in ("inputs", "outputs"):
+            for place, each in enumerate(held[block][:1]):
+                if each["name"] == was:
+                    held[block][place] = {**each, "name": name}
+    return FormSpec.model_validate(document)
+
+
+POLICY_NUMBER = renamed_reference(RELEASED, "policy_number")
+
+
+def _foreign_keys(target: Target, name: str) -> set[frozenset[tuple[str, str]]]:
+    held = catalogue(target).table(name)
+    assert held is not None
+    return {reference.pairs() for reference in held.references}
+
+
+def _indexed(target: Target, name: str) -> list[list[str]]:
+    """The columns of each index that is not unique on *name*, which the catalogue leaves out."""
+    from sqlalchemy import inspect
+
+    engine = make_engine(target.url, sign_in=target.sign_in)
+    try:
+        with engine.connect() as connection:
+            return [
+                [str(column) for column in index["column_names"]]
+                for index in inspect(connection).get_indexes(name)
+                if not index.get("unique")
+            ]
+    finally:
+        engine.dispose()
+
+
+def test_a_renamed_reference_is_the_only_difference_and_its_sql_keeps_every_quote(
+    target: Target,
+) -> None:
+    before = form(
+        table("policy", column("region"), column("drivers"), column("value", "float")),
+        _vehicles("row_number"),
+    )
+    made_from_sql(target, before)
+    quote(target, before, "A-1", region="north")
+    target.run(
+        "INSERT INTO vehicles (quote_reference, quote_option, row_number, reg) "
+        "VALUES ('A-1', 1, 1, 'AB12')"
+    )
+    renamed = renamed_reference(before, "policy_number")
+    # The app's check is exact: the release naming it otherwise finds the tables do not fit.
+    with pytest.raises(QuoteStoreMismatchError):
+        opens(target, renamed)
+
+    comparison = compared(target, renamed)
+
+    # Paired in every table and in the activity, unasked; the keys and both ends of each
+    # foreign key compared under the form's name, so nothing else differs.
+    assert kinds(comparison) == {
+        ("quote_details", "policy_number", "renamed"),
+        ("policy", "policy_number", "renamed"),
+        ("vehicles", "policy_number", "renamed"),
+        (None, None, "renamed"),
+    }
+    assert comparison.extras == ()
+    assert comparison.renames == ()
+    assert comparison.plan.refusals == ()
+    assert sorted((step.kind, step.table, step.was) for step in comparison.plan.steps) == [
+        ("rename reference", "haute_activity", "quote_reference"),
+        ("rename reference", "policy", "quote_reference"),
+        ("rename reference", "quote_details", "quote_reference"),
+        ("rename reference", "vehicles", "quote_reference"),
+    ]
+    target.script(sql(target, renamed, comparison))
+
+    opens(target, renamed)
+    assert compared(target, renamed).matches
+    assert target.read("SELECT policy_number, region FROM policy") == [("A-1", "north")]
+    assert target.read("SELECT policy_number, row_number, reg FROM vehicles") == [
+        ("A-1", 1, "AB12")
+    ]
+    assert target.read("SELECT policy_number, action FROM haute_activity") == [("A-1", "created")]
+    read = catalogue(target)
+    for name, key in (
+        ("quote_details", ("policy_number", "quote_option")),
+        ("policy", ("policy_number", "quote_option")),
+        ("vehicles", ("policy_number", "quote_option", "row_number")),
+    ):
+        held = read.table(name)
+        assert held is not None and held.primary_key == key
+    identity = frozenset({("policy_number", "policy_number"), ("quote_option", "quote_option")})
+    for name in ("policy", "vehicles", "haute_activity"):
+        assert _foreign_keys(target, name) == {identity}
+    assert _indexed(target, "haute_activity") == [["policy_number", "quote_option", "activity_id"]]
+
+
+def test_the_export_renames_the_reference_and_adds_a_column_under_its_old_name(
+    target: Target,
+) -> None:
+    made_from_sql(target, RELEASED)
+    quote(target, RELEASED, "A-1", region="north")
+    # The old name is free for a column of the project's own, added by the same script.
+    gained = renamed_reference(
+        form(
+            table(
+                "policy",
+                column("region"),
+                column("drivers"),
+                column("value", "float"),
+                column("quote_reference"),
+            )
+        ),
+        "policy_number",
+    )
+    assert gained.reference == "policy_number"
+
+    written = exported(target, gained)
+
+    target.script(written)
+    opens(target, gained)
+    assert target.read("SELECT policy_number, region, quote_reference FROM policy") == [
+        ("A-1", "north", None)
+    ]
+
+
+def test_a_change_of_case_alone_renames_the_reference(target: Target) -> None:
+    made_from_sql(target, RELEASED)
+    quote(target, RELEASED, "A-1", region="north")
+    cased = renamed_reference(RELEASED, "Quote_Reference")
+
+    target.script(exported(target, cased))
+
+    held = catalogue(target).table("policy")
+    assert held is not None and held.primary_key == ("Quote_Reference", "quote_option")
+    opens(target, cased)
+
+
+def test_a_table_the_form_no_longer_holds_is_renamed_and_still_found(target: Target) -> None:
+    before = form(
+        table("policy", column("region"), column("drivers"), column("value", "float")),
+        table("cover", column("peril")),
+    )
+    made_from_sql(target, before)
+    quote(target, before, "A-1", region="north")
+    target.run("UPDATE cover SET peril = 'fire'")
+
+    comparison = compared(target, POLICY_NUMBER)
+
+    assert [(each.table, each.column, each.quotes) for each in comparison.extras] == [
+        ("cover", None, 1)
+    ]
+    assert ("rename reference", "cover") in {
+        (step.kind, step.table) for step in comparison.plan.steps
+    }
+    target.script(sql(target, POLICY_NUMBER, comparison))
+    opens(target, POLICY_NUMBER)
+    assert target.read("SELECT policy_number, peril FROM cover") == [("A-1", "fire")]
+    after = compared(target, POLICY_NUMBER)
+    assert after.matches
+    assert [(each.table, each.column, each.quotes) for each in after.extras] == [("cover", None, 1)]
+
+
+def test_a_table_left_under_the_old_name_is_found_by_its_foreign_key(target: Target) -> None:
+    before = form(
+        table("policy", column("region"), column("drivers"), column("value", "float")),
+        table("cover", column("peril")),
+    )
+    made_from_sql(target, before)
+    quote(target, before, "A-1", region="north")
+    # A plan from a form that never held cover, as the default branch's may be, sees no
+    # catalogue: it renames what that form holds and says what it cannot see.
+    offline = target.sql(POLICY_NUMBER, RELEASED)
+    assert "a table the database keeps from before that form" in offline
+    target.script(offline)
+    opens(target, POLICY_NUMBER)
+
+    read = catalogue(target)
+
+    assert read.identity().tables["cover"] == "quote_reference"
+    comparison = compared(target, POLICY_NUMBER)
+    assert [(each.table, each.quotes) for each in comparison.extras] == [("cover", 1)]
+    assert [(step.kind, step.table, step.was) for step in comparison.plan.steps] == [
+        ("keep table", "cover", None),
+        ("rename reference", "cover", "quote_reference"),
+    ]
+    target.script(sql(target, POLICY_NUMBER, comparison))
+    assert catalogue(target).identity().tables["cover"] == "policy_number"
+
+
+def test_a_plan_from_an_earlier_form_renames_the_reference_with_no_catalogue(
+    target: Target,
+) -> None:
+    made_from_sql(target, RELEASED)
+    quote(target, RELEASED, "A-1", region="north")
+
+    target.script(target.sql(POLICY_NUMBER, RELEASED))
+
+    opens(target, POLICY_NUMBER)
+    assert compared(target, POLICY_NUMBER).matches
+    assert target.read("SELECT policy_number, region FROM policy") == [("A-1", "north")]
+
+
+def test_a_later_statement_that_fails_leaves_the_reference_as_it_was(target: Target) -> None:
+    made_from_sql(target, RELEASED)
+    quote(target, RELEASED, "A-1", region="north")
+    # The database holds a table the earlier form did not: the script that would make it
+    # fails after the renames have run.
+    target.run("CREATE TABLE cover (peril VARCHAR(20))")
+    gained = renamed_reference(
+        form(
+            table("policy", column("region"), column("drivers"), column("value", "float")),
+            table("cover", column("peril")),
+        ),
+        "policy_number",
+    )
+    script = target.sql(gained, RELEASED)
+    assert script.index("policy_number") < script.index("CREATE TABLE")
+
+    with pytest.raises(Exception):  # noqa: PT011 - each driver raises its own.
+        target.script(script)
+
+    opens(target, RELEASED)
+    assert compared(target, RELEASED).differences == ()
+    assert target.read("SELECT quote_reference, region FROM policy") == [("A-1", "north")]
+
+
+def test_a_column_holding_the_references_new_name_refuses_the_rename_everywhere(
+    target: Target,
+) -> None:
+    before = form(
+        table("policy", column("policy_number"), column("region")),
+        table("cover", column("peril")),
+    )
+    made_from_sql(target, before)
+    quote(target, before, "A-1", region="north", policy_number="P-9")
+    after = renamed_reference(
+        form(table("policy", column("pol_no"), column("region")), table("cover", column("peril"))),
+        "policy_number",
+    )
+
+    unpaired = compared(target, after)
+
+    # One name in every table: refused in one, the reference is renamed in none.
+    assert not any(step.kind == "rename reference" for step in unpaired.plan.steps)
+    [refusal] = unpaired.plan.reference_refusals
+    assert "policy's column policy_number" in refusal
+    assert "renamed in no table" in refusal
+
+    # Paired as that column's rename, the whole plan renames it away and runs.
+    paired = compared(target, after, renames=[Rename("policy", "pol_no", "policy_number")])
+    assert paired.plan.reference_refusals == ()
+    # The export of additions keeps a paired column and adds its new name: it still refuses.
+    read = catalogue(target)
+    additions = additions_plan(after, read, paired)
+    assert not any(step.kind == "rename reference" for step in additions.steps)
+    assert len(additions.reference_refusals) == 1
+    assert "which this export keeps" in additions.reference_refusals[0]
+
+    target.script(sql(target, after, paired))
+    opens(target, after)
+    assert target.read("SELECT policy_number, pol_no, region FROM policy") == [
+        ("A-1", "P-9", "north")
+    ]
+
+
+_COVER_MANY = table(
+    "cover",
+    {"name": "row_number", "type": "int", "index": "numbered"},
+    column("peril"),
+    rows="many",
+)
+
+
+def test_a_reshaped_table_has_the_reference_renamed_in_place_with_every_other(
+    target: Target,
+) -> None:
+    before = form(table("policy", column("region")), table("cover", column("peril")))
+    made_from_sql(target, before)
+    quote(target, before, "A-1", region="north")
+    # The quote holds a row of every one-row table: its cover's peril is set beside it.
+    target.run("UPDATE cover SET peril = 'fire' WHERE quote_reference = 'A-1'")
+    after = renamed_reference(form(table("policy", column("region")), _COVER_MANY), "policy_number")
+
+    comparison = compared(target, after)
+
+    assert comparison.plan.reference_refusals == ()
+    assert sorted(
+        step.table for step in comparison.plan.steps if step.kind == "rename reference"
+    ) == ["cover", "haute_activity", "policy", "quote_details"]
+    written = sql(target, after, comparison)
+    # The reshape is still the analyst's, a note; the reference is renamed under it.
+    assert "changes from a table of one row per quote to a table of many rows" in written
+    # The export of additions renames it there too: it copies the comparison's renames.
+    additions = additions_plan(after, catalogue(target), comparison)
+    assert ("rename reference", "cover", "quote_reference") in {
+        (step.kind, step.table, step.was) for step in additions.steps
+    }
+    target.script(written)
+    assert set(catalogue(target).identity().tables.values()) == {"policy_number"}
+    assert target.read("SELECT policy_number, peril FROM cover") == [("A-1", "fire")]
+
+
+def test_a_column_under_the_new_name_in_a_reshaped_table_refuses_the_rename(
+    target: Target,
+) -> None:
+    before = form(
+        table("policy", column("region")), table("cover", column("peril"), column("policy_number"))
+    )
+    made_from_sql(target, before)
+    after = renamed_reference(form(table("policy", column("region")), _COVER_MANY), "policy_number")
+
+    comparison = compared(target, after)
+
+    assert not any(step.kind == "rename reference" for step in comparison.plan.steps)
+    [refusal] = comparison.plan.reference_refusals
+    assert "cover's column policy_number" in refusal
+
+
+def test_a_refused_rename_makes_no_table_haute_s_activity_among_them(target: Target) -> None:
+    before = form(table("policy", column("policy_number"), column("region")))
+    made_from_sql(target, before)
+    target.run("DROP TABLE haute_activity")
+    after = renamed_reference(
+        form(table("policy", column("pol_no"), column("region")), table("cover", column("peril"))),
+        "policy_number",
+    )
+
+    comparison = compared(target, after)
+
+    assert len(comparison.plan.reference_refusals) == 1
+    assert comparison.plan.activity
+    # Made now, each would refer to quote_details by a name it does not have yet.
+    for written in (sql(target, after, comparison), exported(target, after)):
+        assert "CREATE TABLE haute_activity" not in written
+        assert "CREATE TABLE cover" not in written
+        assert "Not made: haute_activity refers to the quote's reference" in written
+    made = {
+        (change.table, change.disposition)
+        for change in review_plan(comparison.plan, after, PROVIDERS[target.backend])
+        if change.kind == "create table"
+    }
+    assert made == {("cover", "manual"), ("haute_activity", "manual")}
+
+    # The column paired as a rename, the same database takes both under the new name.
+    paired = compared(target, after, renames=[Rename("policy", "pol_no", "policy_number")])
+    assert paired.plan.reference_refusals == ()
+    target.script(sql(target, after, paired))
+    opens(target, after)
+
+
+def test_a_refused_rename_re_keys_no_table_either(target: Target) -> None:
+    """A table kept by its row number is re-keyed by its index under the reference's form
+    name. While the rename is refused, the table still holds the database's name, so its new
+    key is held back with the tables it does not make, in the script and in the review."""
+    before = form(table("policy", column("region"), column("policy_number")), _SITES, _PERILS)
+    _kept_by_row_number(target, {"sites": ["NULL, 7.5, 1"]}, release=before)
+    after = renamed_reference(
+        form(table("policy", column("region"), column("pol_no")), _SITES, _PERILS),
+        "policy_number",
+    )
+    read = catalogue(target)
+    comparison = compare(after, read, provider=PROVIDERS[target.backend])
+    additions = additions_plan(after, read, comparison)
+
+    [refusal] = comparison.plan.reference_refusals
+    assert "policy's column policy_number" in refusal
+    assert ("rekey table", "sites") in {(step.kind, step.table) for step in additions.steps}
+    # Every engine that changes a key in place would be asked for one the table cannot hold.
+    for engine in ("postgresql", "sqlserver"):
+        written = render_sql(additions, after, PROVIDER_DIALECTS[engine], additions_only=True)
+        assert "Not re-keyed: sites" in written, engine
+        assert "DROP CONSTRAINT" not in written and "PRIMARY KEY" not in written, engine
+        rekeys = [
+            change
+            for change in review_plan(additions, after, PROVIDERS[engine], additions_only=True)
+            if change.kind == "rekey table"
+        ]
+        assert [(change.table, change.disposition) for change in rekeys] == [("sites", "manual")]
+        assert rekeys[0].description.startswith("Not re-keyed: sites")
+    # The export runs on the database itself, the table keyed as it was.
+    target.script(exported(target, after))
+    held = catalogue(target).table("sites")
+    assert held is not None and held.primary_key == (*IDENTITY, "quote_row")
+
+
+def test_a_database_holding_no_store_is_made_under_the_references_name(target: Target) -> None:
+    comparison = compared(target, POLICY_NUMBER)
+
+    assert not any(step.kind == "rename reference" for step in comparison.plan.steps)
+    target.script(sql(target, POLICY_NUMBER, comparison))
+    opens(target, POLICY_NUMBER)
+    held = catalogue(target).table("policy")
+    assert held is not None and held.primary_key == ("policy_number", "quote_option")
+
+
+def test_a_database_whose_quote_details_is_keyed_otherwise_gets_no_rename(tmp_path: Path) -> None:
+    target = Target("sqlite", f"sqlite:///{(tmp_path / 'store.sqlite').as_posix()}")
+    # Made by hand, its quote_details keyed by the option alone: it names no reference.
+    target.run(
+        "CREATE TABLE quote_details (quote_reference VARCHAR(40) NOT NULL, "
+        "quote_option BIGINT NOT NULL, PRIMARY KEY (quote_option))",
+        "CREATE TABLE policy (quote_reference VARCHAR(40) NOT NULL, quote_option BIGINT NOT NULL, "
+        "region TEXT, PRIMARY KEY (quote_reference, quote_option))",
+        "INSERT INTO quote_details VALUES ('A-1', 1)",
+        "INSERT INTO policy VALUES ('A-1', 1, 'north')",
+    )
+
+    read = catalogue(target)
+    comparison = compared(target, POLICY_NUMBER)
+
+    # Nothing is paired on its own and no name is assumed: the tables are compared under the
+    # form's names, as any column is, how quote_details is keyed is said, and no table is
+    # counted by quote.
+    assert read.identity().reference is None
+    policy = read.table("policy")
+    assert policy is not None and policy.quotes is None
+    assert not any(step.kind == "rename reference" for step in comparison.plan.steps)
+    assert comparison.plan.reference_refusals == ()
+    found = kinds(comparison)
+    assert ("quote_details", "policy_number", "missing") in found
+    assert ("policy", "policy_number", "missing") in found
+    assert ("quote_details", None, "key") in found
+    said = next(
+        each.message
+        for each in comparison.differences
+        if (each.table, each.kind) == ("quote_details", "key")
+    )
+    assert "is keyed by quote_option, not policy_number, quote_option" in said
+
+
+def _keyed(name: str, key: tuple[str, ...], *references: CatalogueReference) -> CatalogueTable:
+    return CatalogueTable(name=name, columns=(), primary_key=key, references=references)
+
+
+def _to_details(local: str, database: str = "quote_reference") -> CatalogueReference:
+    return CatalogueReference(
+        columns=(local, "quote_option"), table="quote_details", referred=(database, "quote_option")
+    )
+
+
+@pytest.mark.parametrize(
+    "key",
+    [(), ("quote_option",), ("quote_reference",), ("a", "b"), ("a", "b", "quote_option")],
+)
+def test_a_quote_details_keyed_otherwise_names_no_reference(key: tuple[str, ...]) -> None:
+    read = Catalogue(
+        tables=(
+            _keyed("quote_details", key),
+            _keyed("policy", ("quote_reference", "quote_option"), _to_details("quote_reference")),
+        )
+    )
+
+    identity = read.identity()
+
+    # No name is assumed and no candidate picked: nothing is paired on its own.
+    assert identity.reference is None
+    assert identity.tables == {}
+    assert identity.unclear == {}
+
+
+def test_a_table_holds_the_reference_under_the_column_its_foreign_key_pairs() -> None:
+    details = _keyed("quote_details", ("policy_number", "quote_option"))
+    elsewhere = CatalogueReference(
+        columns=("other_reference", "quote_option"),
+        table="quote_details",
+        referred=("policy_number", "quote_option"),
+        sql_schema="archive",
+    )
+    read = Catalogue(
+        tables=(
+            details,
+            # Left under an older name: found by its foreign key, not by its name.
+            _keyed(
+                "cover",
+                ("quote_reference", "quote_option"),
+                _to_details("quote_reference", "policy_number"),
+            ),
+            # Two foreign keys on the identity: the one in its own primary key is it.
+            _keyed(
+                "linked",
+                ("policy_number", "quote_option"),
+                _to_details("previous", "policy_number"),
+                _to_details("policy_number", "policy_number"),
+            ),
+            # Neither in its key, as in haute_activity: not told, and no first match taken.
+            _keyed(
+                "haute_activity",
+                ("activity_id",),
+                _to_details("previous", "policy_number"),
+                _to_details("policy_number", "policy_number"),
+            ),
+            # A foreign key to another SQL schema's quote_details is not one on the identity.
+            _keyed("copied", ("other_reference", "quote_option"), elsewhere),
+        )
+    )
+
+    identity = read.identity()
+
+    assert identity.reference == "policy_number"
+    assert identity.tables == {
+        "quote_details": "policy_number",
+        "cover": "quote_reference",
+        "linked": "policy_number",
+    }
+    assert identity.unclear == {"haute_activity": ("policy_number", "previous")}
+
+
+def test_two_foreign_keys_on_the_identity_count_quotes_by_the_tables_key(tmp_path: Path) -> None:
+    target = Target("sqlite", f"sqlite:///{(tmp_path / 'store.sqlite').as_posix()}")
+    made_from_sql(target, RELEASED)
+    quote(target, RELEASED, "A-1", region="north")
+    quote(target, RELEASED, "A-2", region="south")
+    target.run(
+        "CREATE TABLE linked (quote_reference VARCHAR(40) NOT NULL, quote_option BIGINT NOT NULL, "
+        "previous VARCHAR(40), PRIMARY KEY (quote_reference, quote_option), "
+        "FOREIGN KEY (previous, quote_option) "
+        "REFERENCES quote_details (quote_reference, quote_option), "
+        "FOREIGN KEY (quote_reference, quote_option) "
+        "REFERENCES quote_details (quote_reference, quote_option))",
+        "INSERT INTO linked VALUES ('A-1', 1, 'A-1'), ('A-2', 1, 'A-1')",
+    )
+
+    read = catalogue(target)
+
+    # Two quotes by its key, one by the other column: counted, and renamed, by its key.
+    assert read.identity().tables["linked"] == "quote_reference"
+    held = read.table("linked")
+    assert held is not None and held.quotes == 2
+    comparison = compared(target, POLICY_NUMBER)
+    assert ("rename reference", "linked", "quote_reference") in {
+        (step.kind, step.table, step.was) for step in comparison.plan.steps
+    }
+
+
+def test_an_activity_whose_reference_cannot_be_told_refuses_the_rename(tmp_path: Path) -> None:
+    target = Target("sqlite", f"sqlite:///{(tmp_path / 'store.sqlite').as_posix()}")
+    made_from_sql(target, RELEASED)
+    read = catalogue(target)
+    activity = read.table("haute_activity")
+    assert activity is not None
+    doubled = Catalogue(
+        tables=tuple(
+            replace_references(each, (*each.references, _to_details("actor")))
+            if each.name == "haute_activity"
+            else each
+            for each in read.tables
+        )
+    )
+
+    comparison = compare(POLICY_NUMBER, doubled, provider=PROVIDERS[target.backend])
+
+    assert doubled.identity().unclear == {"haute_activity": ("actor", "quote_reference")}
+    assert not any(step.kind == "rename reference" for step in comparison.plan.steps)
+    [refusal] = comparison.plan.reference_refusals
+    assert "haute_activity refers to quote_details by more than one foreign key" in refusal
+    assert (None, None, "refers") in kinds(comparison)
+
+
+def replace_references(
+    held: CatalogueTable, references: tuple[CatalogueReference, ...]
+) -> CatalogueTable:
+    from dataclasses import replace
+
+    return replace(held, references=references)

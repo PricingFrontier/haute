@@ -256,6 +256,7 @@ class TestBuildSignature:
                         {"name": "limit", "type": "int"},
                         {"name": "start", "type": "date"},
                     ],
+                    "reference": None,
                 },
                 {
                     # The side carries the table's Text index, as a Workbench Input does.
@@ -268,6 +269,7 @@ class TestBuildSignature:
                         {"name": "item_id", "type": "str"},
                         {"name": "value", "type": "float"},
                     ],
+                    "reference": None,
                 },
             ]
         }

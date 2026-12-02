@@ -30,8 +30,14 @@ from haute._workbench_compare import (
     is_number,
 )
 from haute._workbench_config import WorkbenchError
-from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec, SchemaColumn, SchemaTable
-from haute._workbench_input import IDENTITY_SHAPE, with_stand_in
+from haute._workbench_form import (
+    QUOTE_DETAILS_NAME,
+    FormSpec,
+    SchemaColumn,
+    SchemaTable,
+    identity_names,
+)
+from haute._workbench_input import with_stand_in
 from haute._workbench_tables import (
     allowed_values,
     finite_document,
@@ -57,9 +63,6 @@ RUN_TIMEOUT_SECONDS = 60
 
 #: How a reason names each answer.
 _SIDES = ("in expected", "in the new answer")
-#: The quote's identity's names, which a test quote is priced under the stand-in of.
-_IDENTITY = frozenset(name for name, _ in IDENTITY_SHAPE)
-
 Outcome = Literal["unchanged", "moved", "no_longer_compares", "failed"]
 
 
@@ -366,7 +369,9 @@ def _fields(form: FormSpec) -> SharedFields:
     return form_fields(form.model_dump(mode="json", by_alias=True))
 
 
-def _removed(fields: SharedFields, expected: Mapping[str, Any]) -> tuple[str, ...]:
+def _removed(
+    fields: SharedFields, expected: Mapping[str, Any], identity: frozenset[str]
+) -> tuple[str, ...]:
     """The tables and columns *expected* holds that the form's output tables no longer
     have."""
     tables = {table.name: table for table in fields.tables}
@@ -380,7 +385,7 @@ def _removed(fields: SharedFields, expected: Mapping[str, Any]) -> tuple[str, ..
         for row in rows if isinstance(rows, list) else [rows]:
             for column in row if isinstance(row, Mapping) else ():
                 # Every output row holds the quote's identity, which no form lists.
-                if column not in table.columns and column not in _IDENTITY and column not in seen:
+                if column not in table.columns and column not in identity and column not in seen:
                     seen.append(column)
         removed.extend(f"{name}.{column}" for column in seen)
     return tuple(removed)
@@ -411,7 +416,7 @@ def check_test_quote(release: ResolvedRelease, quote: TestQuoteFile) -> Checked:
         return Checked(
             quote.name, quote.file, "no_longer_compares", why=compared.why, answer=answer
         )
-    removed = _removed(fields, quote.expected)
+    removed = _removed(fields, quote.expected, identity_names(release.form.reference))
     outcome: Outcome = "moved" if compared.moves or removed else "unchanged"
     return Checked(
         quote.name, quote.file, outcome, moves=compared.moves, removed=removed, answer=answer
@@ -475,7 +480,7 @@ def _row_values(
         return None
     for name, value in row.items():
         column = columns.get(name)
-        if table.name == QUOTE_DETAILS_NAME and name in _IDENTITY:
+        if table.name == QUOTE_DETAILS_NAME and name in identity_names(table.columns[0].name):
             continue
         if column is None:
             not_opened.append(f"{where}.{name}")

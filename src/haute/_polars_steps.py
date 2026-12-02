@@ -28,15 +28,16 @@ import keyword
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import partial
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 import polars as pl
 
+from haute._lru_cache import LRUCache
 from haute._node_specs import STEPPED_NODE_TYPES, SteppedSurface, StepStart
 from haute._polars_dtypes import (
     COLUMN_KINDS,
@@ -509,7 +510,72 @@ def render_polars_steps(
     """
     if start not in STEP_STARTS:
         raise ValueError(f"Unknown step start {start!r}; expected one of {STEP_STARTS!r}.")
-    return _Renderer(steps, input_names, start).render()
+    key = _render_key(steps, input_names, start)
+    if key is None:
+        return _Renderer(steps, input_names, start).render()
+    kept = _RENDERED.get(key)
+    if kept is None:
+        # A refusal raises here and is never kept: it names its step each time.
+        kept = _Renderer(steps, input_names, start).render()
+        _RENDERED.put(key, kept)
+    return kept
+
+
+#: Renderings by their arguments' exact structure. A pipeline's step lists are rendered
+#: by several readers on every preview and every quote, and a rendering depends on
+#: nothing but its arguments: the renderer does not see the pipeline's constants.
+_RENDERED: LRUCache[Hashable, RenderedSteps] = LRUCache(max_size=512)
+
+
+class _NotExactlyJsonError(Exception):
+    """A value whose equality could hide a difference the renderer would see."""
+
+
+def _exact(value: object) -> Hashable:
+    """*value*'s structure as a key that values which only compare equal do not share.
+
+    ``1``, ``1.0`` and ``True`` are one key to a mapping and three renderings, as are
+    ``0.0`` and ``-0.0``, so a scalar carries its type and a float its ``repr``; a
+    mapping keeps its order and a list is told from a tuple. A value that is not
+    exactly a JSON type has no key.
+    """
+    kind = type(value)
+    if kind is str or kind is int or kind is bool or value is None:
+        return (kind, value)
+    if kind is float:
+        return (kind, repr(value))
+    if kind is list:
+        return (kind, tuple(_exact(item) for item in cast("list[object]", value)))
+    if kind is dict:
+        fields: list[tuple[str, Hashable]] = []
+        for name, item in cast("dict[object, object]", value).items():
+            if type(name) is not str:
+                raise _NotExactlyJsonError
+            fields.append((name, _exact(item)))
+        return (kind, tuple(fields))
+    raise _NotExactlyJsonError
+
+
+def _render_key(
+    steps: object, input_names: Sequence[str] | None, start: StepStart
+) -> Hashable | None:
+    """What a rendering is kept under, or None for arguments rendered every time.
+
+    The renderer reads its input names as a set, so their order is no part of the key.
+    """
+    if type(steps) is not list:
+        return None
+    names: frozenset[str] | None = None
+    if input_names is not None:
+        if type(input_names) not in (list, tuple):
+            return None
+        if any(type(name) is not str for name in input_names):
+            return None
+        names = frozenset(input_names)
+    try:
+        return (_exact(steps), names, start)
+    except (_NotExactlyJsonError, RecursionError):
+        return None
 
 
 def step_fields() -> dict[str, dict[str, list[str]]]:

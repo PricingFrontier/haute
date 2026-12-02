@@ -11,7 +11,7 @@ import useGraphStore from "../../stores/useGraphStore"
 import useUIStore from "../../stores/useUIStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchStore from "../../stores/useWorkbenchStore"
-import useWorkbenchPricingStore, { PRICING_DELAY_MS } from "../../stores/useWorkbenchPricingStore"
+import useWorkbenchPricingStore from "../../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore, { SCHEMA_FULL_WIDTH } from "../../stores/useWorkbenchViewStore"
 import { BLANK_THEME } from "../../utils/workbenchForm"
 import WorkbenchView from "../WorkbenchView"
@@ -326,7 +326,7 @@ describe("WorkbenchView", () => {
     expect(pricing.setPricer).toHaveBeenLastCalledWith(null)
   })
 
-  it("drops the sample's pricing waiting for the pause when Preview is left, so nothing is priced while building", async () => {
+  it("drops the sample's pricing waiting to run when Preview is left, so nothing is priced while building", async () => {
     vi.useFakeTimers()
     // The pricing store's own timer, not a stand-in for it.
     useWorkbenchPricingStore.setState({ setPricer: realPricing.setPricer, schedule: realPricing.schedule, cancel: realPricing.cancel })
@@ -335,14 +335,13 @@ describe("WorkbenchView", () => {
     renderView()
 
     act(() => useWorkbenchViewStore.getState().showMode("preview"))
-    await act(() => vi.advanceTimersByTimeAsync(PRICING_DELAY_MS - 100))
     act(() => useWorkbenchViewStore.getState().showMode("build"))
-    await act(() => vi.advanceTimersByTimeAsync(PRICING_DELAY_MS))
+    await act(() => vi.advanceTimersByTimeAsync(0))
     expect(fetchWorkbenchFormTables).not.toHaveBeenCalled()
 
-    // Left in Preview, the sample is priced once the pause has passed.
+    // Left in Preview, the sample is priced on the next task, with no pause.
     act(() => useWorkbenchViewStore.getState().showMode("preview"))
-    await act(() => vi.advanceTimersByTimeAsync(PRICING_DELAY_MS))
+    await act(() => vi.advanceTimersByTimeAsync(0))
     expect(fetchWorkbenchFormTables).toHaveBeenCalledTimes(1)
   })
 

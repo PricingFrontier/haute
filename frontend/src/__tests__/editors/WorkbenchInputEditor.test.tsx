@@ -23,6 +23,7 @@ const inputSide = (name: string, rows: WorkbenchTable["rows"], columns: Workbenc
   null_key: key === null ? null : 1,
   index_kind: null,
   index_values: [],
+  reference: null,
 })
 const tables: WorkbenchTable[] = [
   inputSide("policy_details", "one", [column("state", "str"), column("inception_date", "date")]),

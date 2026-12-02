@@ -5,11 +5,14 @@ follows ``POLARS_ENGINE_AFFINITY``, so a collect that leaves the engine to Polar
 changes behaviour with the version or the host. ``execution_collect`` takes the engine
 as a required argument, and every direct ``collect()``, ``collect_all`` and sink in
 ``src/haute/`` (the generated container app included) names one.
+
+The same walk holds where a query may run in the background (the second half).
 """
 
 from __future__ import annotations
 
 import ast
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -84,3 +87,150 @@ def test_the_collect_seam_takes_no_engine_but_a_named_one() -> None:
 
     with pytest.raises(ValueError, match="engine must be 'streaming' or 'in-memory'"):
         execution_collect(pl.LazyFrame({"x": [1]}), engine="auto")  # type: ignore[arg-type]
+
+
+# -- where a query may run in the background (specs/execution-engine, Python scans) --
+#
+# Polars holds a thread of its pool for a background sink until the sink ends, so a sink
+# started inside a Python scan is collected on the scan's thread. That rests on four
+# places being the only ones of their kind.
+
+
+def calls_by_function(source: str) -> list[tuple[str, ast.Call]]:
+    """Every call in *source*, with the outermost function it is written in ("" for none)."""
+    found: list[tuple[str, ast.Call]] = []
+
+    def visit(node: ast.AST, owner: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            inner = owner
+            if not owner and isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                inner = child.name
+            if isinstance(child, ast.Call):
+                found.append((owner, child))
+            visit(child, inner)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def _name(call: ast.Call) -> str | None:
+    func = call.func
+    if isinstance(func, ast.Name):
+        return func.id
+    return func.attr if isinstance(func, ast.Attribute) else None
+
+
+def _says(call: ast.Call, keyword: str) -> bool:
+    """Whether *call* passes ``keyword=True``."""
+    return any(
+        item.arg == keyword and isinstance(item.value, ast.Constant) and item.value.value is True
+        for item in call.keywords
+    )
+
+
+def lazy_sinks(source: str) -> list[tuple[str, int]]:
+    """Each lazy sink *source* builds: the outermost function it is written in, and its line.
+
+    A sink is lazy unless its ``lazy`` is absent or the constant ``False``: one that passes
+    a variable may be lazy.
+    """
+
+    def lazy(call: ast.Call) -> bool:
+        return any(
+            item.arg == "lazy"
+            and not (isinstance(item.value, ast.Constant) and item.value.value is False)
+            for item in call.keywords
+        )
+
+    return sorted(
+        (owner, call.lineno)
+        for owner, call in calls_by_function(source)
+        if _name(call) in _SINKS and lazy(call)
+    )
+
+
+def _haute_sources() -> list[tuple[str, str]]:
+    sources = [
+        (path.relative_to(SRC).as_posix(), path.read_text(encoding="utf-8"))
+        for path in source_files(SRC)
+    ]
+    return [*sources, ("generated container app", _generate_app_source("model", 8080))]
+
+
+def _functions_calling(matches: Callable[[ast.Call], bool]) -> list[tuple[str, str]]:
+    return sorted(
+        {
+            (name, owner)
+            for name, source in _haute_sources()
+            for owner, call in calls_by_function(source)
+            if matches(call)
+        }
+    )
+
+
+@pytest.mark.meta
+def test_only_the_collect_seam_runs_a_query_in_the_background() -> None:
+    background = _functions_calling(
+        lambda call: (
+            _name(call) in {"collect", "collect_all"}
+            and any(item.arg == "background" for item in call.keywords)
+        )
+    )
+
+    assert background == [("_polars_utils.py", "_cancellable_collect")]
+
+
+@pytest.mark.meta
+def test_only_the_scan_registration_registers_an_io_source() -> None:
+    """The registration marks a source's context, which is how a sink knows it is in one."""
+    registering = _functions_calling(lambda call: _name(call) == "register_io_source")
+
+    assert registering == [("_polars_utils.py", "_register_python_scan")]
+
+
+@pytest.mark.meta
+def test_every_lazy_sink_is_built_and_run_by_the_sink_seam() -> None:
+    """One function builds each lazy sink and hands it to the collect seam as a sink, so no
+    call site can build one and collect it unmarked."""
+    building = sorted(
+        {(name, owner) for name, source in _haute_sources() for owner, _ in lazy_sinks(source)}
+    )
+
+    assert building == [("_polars_utils.py", "execution_sink")]
+
+
+@pytest.mark.meta
+def test_only_the_sink_seam_says_a_plan_is_a_sink() -> None:
+    declaring = _functions_calling(lambda call: _says(call, "sink"))
+
+    assert declaring == [("_polars_utils.py", "execution_sink")]
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        (
+            "def write(lf):\n"
+            "    first = lf.sink_parquet(path, lazy=True, engine='streaming')\n"
+            "    execution_collect(first, engine='streaming', sink=True)\n"
+            "    second = lf.sink_csv(other, lazy=True, engine='streaming')\n"
+            "    execution_collect(second, engine='streaming')\n",
+            [("write", 2), ("write", 4)],
+        ),
+        ("def write(lf):\n    lf.sink_parquet(path, engine='streaming')\n", []),
+        ("def write(lf):\n    lf.sink_parquet(path, lazy=False, engine='streaming')\n", []),
+        ("def write(lf, lazy):\n    lf.sink_parquet(path, lazy=lazy)\n", [("write", 2)]),
+        ("plan = lf.sink_csv(path, lazy=True, engine='streaming')\n", [("", 1)]),
+    ],
+    ids=[
+        "a-marked-and-an-unmarked-sink-in-one-function",
+        "not-lazy",
+        "lazy-false",
+        "lazy-a-variable",
+        "outside-a-function",
+    ],
+)
+def test_the_rule_finds_every_lazy_sink_whatever_else_its_function_does(
+    source: str, found: list[tuple[str, int]]
+) -> None:
+    assert lazy_sinks(source) == found

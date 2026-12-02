@@ -8,6 +8,7 @@ than reaching into executor internals.
 from __future__ import annotations
 
 import ast
+import functools
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
@@ -1813,8 +1814,12 @@ class _PreambleFacts:
     selector_aliases: frozenset[str]
 
 
+@functools.lru_cache(maxsize=512)
 def _build_preamble_facts(preamble: str = "") -> _PreambleFacts:
-    """Extract imports, shadowed builtins, and selector aliases from preamble text once."""
+    """Extract imports, shadowed builtins, and selector aliases from preamble text once.
+
+    Memoised per process by the text, the only thing it reads (specs/execution-engine).
+    """
     if not isinstance(preamble, str) or not preamble.strip():
         return _PreambleFacts(
             imports=frozenset(),
@@ -2857,6 +2862,7 @@ def _subscript_slices(index: ast.expr) -> bool:
     return isinstance(index, ast.Tuple) and any(isinstance(e, ast.Slice) for e in index.elts)
 
 
+@functools.lru_cache(maxsize=512)
 def code_recompute_facts(
     code: str,
     input_names: frozenset[str],
@@ -2864,7 +2870,12 @@ def code_recompute_facts(
     preamble: str = "",
     preamble_facts: _PreambleFacts | None = None,
 ) -> NodeRecomputeFacts:
-    """Derive recompute cost, slice transparency, and full-input work for code."""
+    """Derive recompute cost, slice transparency, and full-input work for code.
+
+    Memoised per process by every argument: it reads nothing else but the operation
+    registry fixed at import, so a pipeline priced again with only its data changed
+    analyses no code again (specs/execution-engine, code-node recompute facts).
+    """
     if not isinstance(code, str) or not code.strip():
         return NodeRecomputeFacts(
             cost="cheap",
@@ -2978,8 +2989,6 @@ def materialising_operator_sequences_by_input_names(
     planner when edges were not supplied and the input names come from the
     parent labels instead.
     """
-    materialising = materialising_frame_methods()
-    materialising_expressions = materialising_expression_methods()
     found: dict[str, tuple[str, ...]] = {}
     for node_id in order:
         node = node_map[node_id]
@@ -2988,21 +2997,34 @@ def materialising_operator_sequences_by_input_names(
         code = node.data.config.get("code")
         if not isinstance(code, str) or not code.strip():
             continue
-        try:
-            tree = ast.parse(code)
-        except SyntaxError:
-            continue
-        calls = _materialising_calls_in_source_order(
-            tree,
-            frozenset(input_names_by_node.get(node_id, ())),
-            materialising,
-            materialising_expressions,
+        operators = _materialising_operators_of(
+            code, frozenset(input_names_by_node.get(node_id, ()))
         )
-        if calls:
-            # Evaluation order, deduplicated: the first entry is the operator the
-            # diagnostic blames, and the whole tuple is what the estimator costs.
-            found[node_id] = tuple(dict.fromkeys(call[3] for call in sorted(calls)))
+        if operators:
+            found[node_id] = operators
     return MappingProxyType(found)
+
+
+@functools.lru_cache(maxsize=512)
+def _materialising_operators_of(code: str, input_names: frozenset[str]) -> tuple[str, ...]:
+    """One transform's materialising operators: none when its code does not parse.
+
+    Memoised per process by its code text and input names, the only things it reads
+    beside the operation registry fixed at import (specs/execution-engine).
+    """
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return ()
+    calls = _materialising_calls_in_source_order(
+        tree,
+        input_names,
+        materialising_frame_methods(),
+        materialising_expression_methods(),
+    )
+    # Evaluation order, deduplicated: the first entry is the operator the
+    # diagnostic blames, and the whole tuple is what the estimator costs.
+    return tuple(dict.fromkeys(call[3] for call in sorted(calls)))
 
 
 def first_materialising_operators(

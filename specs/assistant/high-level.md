@@ -1523,7 +1523,7 @@ free-code step and node code body over lazy frames, and it loads the object of
 a Load File the plan writes (`src/haute/_builders.py::load_external_file_object`).
 What the check adds is collection: rows flow through the plan, so deferred
 Python (callbacks such as `map_batches` and `map_elements`, and the row-local
-Python scans of Model Scoring and the rating miss guard) runs over rows, in a
+Python scans of Model Scoring and the optimiser ratebook's miss guard) runs over rows, in a
 worker process rather than the server. The check is therefore not a new class
 of execution; it is the existing class over rows, authorised by its own flag.
 
