@@ -899,7 +899,9 @@ reconciliation rather than dropping them or committing a second mutation.
     preview route asks the executor for them with
     `include_schema_metadata=True`, which resolves them without
     materialising those ancestors — and `applyPreviewSchemaMapsToNodes`
-    writes them onto node data. The maps name nodes by runtime key, each placed
+    writes them onto node data. A preview that asks for no canvas details
+    (`canvas_details=false`, the workbench's pricing) carries none of these maps;
+    the canvas reads them from its own previews only. The maps name nodes by runtime key, each placed
     on the canvas by the address the answer gives it (`keysOnCanvas`,
     `placeAddress`; never by reading a key): inside a submodel occurrence a
     child's columns are those of the key addressed to it, and on the main

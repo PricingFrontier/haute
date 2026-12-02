@@ -3684,6 +3684,8 @@ describe("the quote's reference under the project's own name", () => {
       ["saved_at", "The quote's reference cannot be named saved_at: the quote store keeps a column of that name beside it"],
       ["actor", "The quote's reference cannot be named actor: the quote store keeps a column of that name beside it"],
       ["Source_Reference", "The quote's reference cannot be named Source_Reference: the quote store keeps a column of that name beside it"],
+      ["currency", "The quote's reference cannot be named currency: quote_details held a column of that name in an earlier Haute, which a form drops"],
+      ["Valid_Until", "The quote's reference cannot be named Valid_Until: quote_details held a column of that name in an earlier Haute, which a form drops"],
       ["class", "The quote's reference cannot be named with a Python keyword"],
       ["policy number", "The quote's reference needs a name of letters, digits and _"],
       ["", "The quote's reference needs a name of letters, digits and _"],

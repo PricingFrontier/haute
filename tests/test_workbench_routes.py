@@ -2071,3 +2071,98 @@ def test_the_store_compare_route_renames_the_reference_with_quotes_in_place(proj
     ) as book:
         assert book.mismatch("quote") is None
         assert book.get("A-1", 1).details["policy_number"] == "A-1"
+
+
+# ── The quote's reference through the schema pane: every table, a refusal, a retired name ──
+
+_COVER = {"name": "cover", "rows": "one", "inputs": [column("peril")]}
+_COVER_MANY = {
+    "name": "cover",
+    "rows": "many",
+    "inputs": [{"name": "row_number", "type": "int", "index": "numbered"}, column("peril")],
+}
+
+
+def _referenced(spec: dict[str, Any], name: str) -> dict[str, Any]:
+    """*spec* as the editor sends it once the quote's reference is renamed *name*."""
+    from haute._workbench_form import FormSpec, with_quote_details
+    from tests.test_quote_store_compare import renamed_reference
+
+    made = renamed_reference(with_quote_details(FormSpec.model_validate(spec)), name)
+    document: dict[str, Any] = made.model_dump(mode="json", by_alias=True)
+    return document
+
+
+def _store(database: Path) -> Any:
+    from haute._quote_store import store_url
+    from tests._store_servers import Target
+
+    return Target("sqlite", store_url(database))
+
+
+def test_the_schema_pane_renames_the_reference_in_a_reshaped_table_and_its_export_runs(
+    project: Path,
+) -> None:
+    before = form(POLICY, _COVER)
+    enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
+    write_form(project, before)
+    database = _dev_database(project, before)
+    after = _referenced(form(POLICY, _COVER_MANY), "policy_number")
+
+    compared = _compare(after, _catalogue().json()["tables"])
+
+    assert compared.status_code == 200, compared.text
+    body = compared.json()
+    assert {
+        (each["table"], each["disposition"])
+        for each in body["changes"]
+        if each["kind"] == "rename reference"
+    } == {(name, "sql") for name in ("quote_details", "policy_details", "cover", "haute_activity")}
+    # The pane's own export, run: one name in every table, the reshape left to the analyst.
+    _store(database).script(body["sql"])
+    again = _compare(after, _catalogue().json()["tables"]).json()
+    assert set(again["references"].values()) == {"policy_number"}
+
+
+def test_the_schema_pane_makes_no_activity_table_while_the_rename_is_refused(
+    project: Path,
+) -> None:
+    policy = {"name": "policy_details", "rows": "one", "inputs": [column("policy_number")]}
+    before = form(policy)
+    enable(project, "[workbench]\nenabled = true\n" + DEV_STORES)
+    write_form(project, before)
+    database = _dev_database(project, before)
+    _store(database).run("DROP TABLE haute_activity")
+    renamed_away = {"name": "policy_details", "rows": "one", "inputs": [column("pol_no")]}
+    after = _referenced(form(renamed_away, _COVER), "policy_number")
+
+    body = _compare(after, _catalogue().json()["tables"]).json()
+
+    made = {
+        each["table"]: each["disposition"]
+        for each in body["changes"]
+        if each["kind"] == "create table"
+    }
+    assert made == {"cover": "manual", "haute_activity": "manual"}
+    assert "CREATE TABLE" not in body["sql"]
+    assert any("renamed in no table" in each for each in body["blocked"])
+
+
+def test_the_editor_cannot_save_the_reference_under_a_name_an_earlier_haute_retired(
+    project: Path,
+) -> None:
+    enable(project)
+    write_form(project, form(POLICY))
+    body = served()
+    renamed = json.loads(json.dumps(body["form"]))
+    for table in renamed["schema"]["tables"]:
+        for block in ("inputs", "outputs"):
+            if table.get(block) and table[block][0]["name"] == "quote_reference":
+                table[block][0]["name"] = "currency"
+    before = files_of(project)
+
+    refused = save(renamed, body["revision"])
+
+    assert refused.status_code == 422, refused.text
+    assert "The quote's reference cannot be named currency" in refused.text
+    assert files_of(project) == before

@@ -563,6 +563,71 @@ def test_the_preview_route_answers_every_table_asked_for_from_one_request(
     assert both.status_code == 422
 
 
+@pytest.mark.in_process
+def test_a_recalculation_answers_its_tables_without_the_canvas_details(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The workbench's pricing asks for no canvas details: the same tables and status,
+    none of the per-node maps or metrics, while the run still records its metrics."""
+    from fastapi.testclient import TestClient
+
+    import haute._execution_context as execution_context_module
+
+    saved = parse_pipeline_file(_write(_three_tables(), project, "main"))
+    summary = form_table("summary", outputs=[("state", "str"), ("premium", "float")])
+    workbench_project(project, [*FORM_TABLES, summary], FORM_SAMPLE)
+    client = TestClient(project_app())
+    tables = ["pricing_output", "summary_output"]
+    body = {
+        "graph": saved.model_dump(),
+        "row_limit": 100,
+        "target": node_target("workbench_output", port_labels=tables),
+    }
+    recorded: list[object] = []
+    metrics_payload = execution_context_module.ExecutionContext.metrics_payload
+
+    def recording(self: Any, *args: Any, **kwargs: Any) -> Any:
+        recorded.append(kwargs.get("status"))
+        return metrics_payload(self, *args, **kwargs)
+
+    monkeypatch.setattr(execution_context_module.ExecutionContext, "metrics_payload", recording)
+
+    full = client.post("/api/pipeline/preview", json=body)
+    tables_only = client.post("/api/pipeline/preview", json={**body, "canvas_details": False})
+
+    assert full.status_code == tables_only.status_code == 200, tables_only.text
+    whole, priced = full.json(), tables_only.json()
+    assert priced["port_previews"] == whole["port_previews"]
+    assert (priced["status"], priced["error"]) == (whole["status"], whole["error"])
+    assert whole["node_columns"] and whole["execution_metrics"] is not None
+    for field in (
+        "node_columns",
+        "node_available_columns",
+        "node_frame_columns",
+        "node_statuses",
+        "node_schema_warnings",
+        "node_addresses",
+    ):
+        assert priced[field] == {}, field
+    assert (priced["timings"], priced["memory"], priced["occurrence_ports"]) == ([], [], [])
+    assert priced["preview"] == [] and priced["execution_metrics"] is None
+    # Its estimate calibration and terminal telemetry are recorded all the same.
+    assert recorded == ["completed", "completed"]
+
+
+def test_a_recalculation_and_a_canvas_preview_of_one_target_never_supersede_each_other(
+    project: Path,
+) -> None:
+    from haute.routes.pipeline import _preview_supersession_key
+
+    graph = parse_pipeline_file(_write(_three_tables(), project, "main"))
+    asked = (graph, "live", "workbench_output", 100, None, None, ["pricing_output"])
+
+    assert _preview_supersession_key(*asked, canvas_details=False) != _preview_supersession_key(
+        *asked
+    )
+
+
 def test_a_workbench_outputs_cell_is_traced_from_the_node_filling_its_table(project: Path) -> None:
     # The table holds that node's rows: the same row, as the clicked values confirm.
     traced = execute_trace(

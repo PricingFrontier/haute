@@ -1407,13 +1407,20 @@ def identity_names(reference: str) -> frozenset[str]:
 def reference_problem(name: str) -> str | None:
     """Why the quote's reference cannot be named *name*, None when it can: it shares
     ``quote_details`` with Haute's own columns and the store's, and ``haute_activity`` with
-    the store's, so it takes none of their names, whatever its case. What every column's
-    name is held to (an identifier, a length a database keeps) is held of it as of any."""
+    the store's, so it takes none of their names, whatever its case, nor the name of a
+    column an earlier Haute's ``quote_details`` held (``QUOTE_DETAILS_RETIRED``), which a
+    form drops. What every column's name is held to (an identifier, a length a database
+    keeps) is held of it as of any."""
     folded = name.casefold()
     if folded in {held.casefold() for held in QUOTE_DETAILS_FIXED_NAMES}:
         return (
             f"The quote's reference cannot be named {name}: {QUOTE_DETAILS_NAME} holds a "
             "column of that name"
+        )
+    if folded in {held.casefold() for held in QUOTE_DETAILS_RETIRED}:
+        return (
+            f"The quote's reference cannot be named {name}: {QUOTE_DETAILS_NAME} held a "
+            "column of that name in an earlier Haute, which a form drops"
         )
     if folded in {held.casefold() for held in STORE_OWN_NAMES}:
         return (
@@ -1427,18 +1434,17 @@ def raw_reference(tables: list[Any]) -> str:
     """The name a form's *tables*, as data, give the quote's reference: ``quote_details``'
     first column's when it is none of Haute's own, and ``quote_reference`` for a form that
     holds no ``quote_details`` or one that starts with a column of Haute's, which holds no
-    reference yet and is given it under that name."""
+    reference yet and is given it under that name. A first column under a name an earlier
+    Haute made (``QUOTE_DETAILS_RETIRED``) is the reference's too: an earlier Haute's
+    ``quote_details`` led with ``quote_reference``, so the name is read as given and
+    refused (:func:`reference_problem`), never taken for an earlier form's and replaced."""
     for table in tables:
         if not isinstance(table, dict) or table.get("name") != QUOTE_DETAILS_NAME:
             continue
         columns = table.get("inputs")
         first = columns[0] if isinstance(columns, list) and columns else None
         name = first.get("name") if isinstance(first, dict) else None
-        if (
-            isinstance(name, str)
-            and name not in QUOTE_DETAILS_FIXED_NAMES
-            and name not in QUOTE_DETAILS_RETIRED
-        ):
+        if isinstance(name, str) and name not in QUOTE_DETAILS_FIXED_NAMES:
             return name
         return DEFAULT_REFERENCE
     return DEFAULT_REFERENCE

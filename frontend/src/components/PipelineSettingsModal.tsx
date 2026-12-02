@@ -3,7 +3,7 @@ import { useRequestScope } from "../panels/useGraph"
  * Pipeline settings pane (ModalShell-based), per
  * `specs/frontend-shared/low-level.md` ("Pipeline settings"): the calculation
  * mode, the preview row limit, the project's pipeline settings (chunk rows,
- * caching, cache size, preview memory, kept-free memory and the time limits,
+ * caching, cache size, preview memory, kept-free memory, in memory and the time limits,
  * kept in `.haute/pipeline-settings.json`), then the cached-data inventory.
  */
 import { useCallback, useEffect, useState } from "react"
@@ -231,8 +231,11 @@ const NUMBER_INPUT_STYLE = {
   color: "var(--text-primary)",
 }
 
-/** The settings a number field edits: every key but the caching switch. */
-type NumericSettingKey = Exclude<PipelineSettingKey, "caching">
+/** The settings a switch edits. */
+type SwitchSettingKey = "caching" | "in_memory"
+
+/** The settings a number field edits: every key but the switches. */
+type NumericSettingKey = Exclude<PipelineSettingKey, SwitchSettingKey>
 
 /** A figure to one decimal place, as the dialog shows it. */
 const roundedFigure = (value: number): number => Math.round(value * 10) / 10
@@ -385,45 +388,72 @@ function PreviewSettings() {
   )
 }
 
-function CachingSettings() {
+/**
+ * One switch setting: label and hint on the left, the switch on the right. It
+ * shows the setting when it is set and the automatic value when it is not, saves
+ * at each toggle, and is disabled until the settings load.
+ */
+function SwitchSetting({
+  settingKey,
+  label,
+  hint,
+}: {
+  settingKey: SwitchSettingKey
+  label: string
+  hint: string
+}) {
   const loaded = useSettingsStore((s) => s.pipelineSettings)
   const save = useSettingsStore((s) => s.savePipelineSetting)
+  const on = loaded === null ? null : (loaded.settings[settingKey] ?? loaded.automatic[settingKey])
+  const id = `pipeline-settings-${settingKey.replace(/_/g, "-")}`
+
+  return (
+    <div className="flex items-center justify-between gap-4 px-2.5 py-1.5">
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <span id={`${id}-label`} className="text-[11px] font-medium" style={{ color: "var(--text-primary)" }}>
+          {label}
+        </span>
+        <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
+          {hint}
+        </span>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on === true}
+        aria-labelledby={`${id}-label`}
+        data-testid={`${id}-switch`}
+        disabled={on === null}
+        onClick={() => {
+          if (on !== null) void save(settingKey, !on)
+        }}
+        className="shrink-0 relative w-9 h-5 rounded-full transition-colors disabled:opacity-50"
+        style={{
+          background: on ? "var(--accent)" : "var(--chrome-border)",
+          marginRight: FIELD_TAIL_WIDTH,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute top-0.5 w-4 h-4 rounded-full transition-[left]"
+          style={{ left: on ? "18px" : "2px", background: "var(--bg-elevated)" }}
+        />
+      </button>
+    </div>
+  )
+}
+
+function CachingSettings() {
+  const loaded = useSettingsStore((s) => s.pipelineSettings)
   const caching = loaded === null ? null : (loaded.settings.caching ?? loaded.automatic.caching)
 
   return (
     <SettingsGroup testId="pipeline-settings-caching">
-      <div className="flex items-center justify-between gap-4 px-2.5 py-1.5">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <span id="pipeline-settings-caching-label" className="text-[11px] font-medium" style={{ color: "var(--text-primary)" }}>
-            Caching
-          </span>
-          <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
-            Previews and runs reuse and store node results.
-          </span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={caching === true}
-          aria-labelledby="pipeline-settings-caching-label"
-          data-testid="pipeline-settings-caching-switch"
-          disabled={caching === null}
-          onClick={() => {
-            if (caching !== null) void save("caching", !caching)
-          }}
-          className="shrink-0 relative w-9 h-5 rounded-full transition-colors disabled:opacity-50"
-          style={{
-            background: caching ? "var(--accent)" : "var(--chrome-border)",
-            marginRight: FIELD_TAIL_WIDTH,
-          }}
-        >
-          <span
-            aria-hidden="true"
-            className="absolute top-0.5 w-4 h-4 rounded-full transition-[left]"
-            style={{ left: caching ? "18px" : "2px", background: "var(--bg-elevated)" }}
-          />
-        </button>
-      </div>
+      <SwitchSetting
+        settingKey="caching"
+        label="Caching"
+        hint="Previews and runs reuse and store node results."
+      />
       <PipelineSettingField
         settingKey="cache_size_gb"
         label="Cache size"
@@ -449,6 +479,11 @@ function MemorySettings() {
         label="Kept free"
         hint="Memory left for the system and other apps."
         unit="GB"
+      />
+      <SwitchSetting
+        settingKey="in_memory"
+        label="In memory"
+        hint="Previews hold their data in memory. Faster when the data is small. On in a workbench unless switched off."
       />
     </SettingsGroup>
   )

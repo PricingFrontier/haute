@@ -887,11 +887,9 @@ def _shared_by(graph: PipelineGraph, collect: str, *, row_limit: int | None = 10
     return {source for source, _port in walk._frames_to_share()}
 
 
-@pytest.mark.parametrize("reader", [NodeType.MODEL_SCORE, NodeType.OUTPUT, NodeType.RATING_STEP])
-def test_a_frame_read_through_a_python_scan_is_not_shared(reader: NodeType) -> None:
-    """A Python scan collects its input in a query of its own, so two of them meeting
-    below a frame never compute it in one query: a cache would hold a copy for each."""
-    graph = PipelineGraph(
+def _read_twice_by(reader: NodeType) -> PipelineGraph:
+    """A grouped frame two *reader* nodes read, whose branches meet in one collection."""
+    return PipelineGraph(
         nodes=[
             _node("src", NodeType.DATA_INPUT),
             _node("grouped", NodeType.POLARS, code="df = src.group_by('x').agg(pl.len())"),
@@ -908,7 +906,18 @@ def test_a_frame_read_through_a_python_scan_is_not_shared(reader: NodeType) -> N
         ],
     )
 
-    assert _shared_by(graph, "both") == set()
+
+@pytest.mark.parametrize("reader", [NodeType.MODEL_SCORE, NodeType.OUTPUT])
+def test_a_frame_read_through_a_python_scan_is_not_shared(reader: NodeType) -> None:
+    """A Python scan collects its input in a query of its own, so two of them meeting
+    below a frame never compute it in one query: a cache would hold a copy for each."""
+    assert _shared_by(_read_twice_by(reader), "both") == set()
+
+
+def test_a_frame_two_rating_steps_read_is_shared_where_they_meet() -> None:
+    """A Rating Step reports no miss, so its lookup is a plain left join in the query that
+    reads it: two meeting below a frame the limit cannot reach compute it once."""
+    assert _shared_by(_read_twice_by(NodeType.RATING_STEP), "both") == {"grouped"}
 
 
 def _joined_graph(*, grouped_side: str, how: str = "left") -> PipelineGraph:

@@ -15,6 +15,7 @@ negates every value and is a computation over a selector instead.
 from __future__ import annotations
 
 import ast
+import functools
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -58,8 +59,11 @@ class _Flags:
     positional: bool = False
 
 
+@functools.lru_cache(maxsize=512)
 def preamble_selector_aliases(preamble: str) -> frozenset[str]:
     """Return names bound to ``polars.selectors`` by one top-level preamble import.
+
+    Memoised per process by the text, the only thing it reads (specs/execution-engine).
 
     A name counts only when a top-level ``import polars.selectors as <name>`` or
     ``from polars import selectors as <name>`` binds it and nothing else in the

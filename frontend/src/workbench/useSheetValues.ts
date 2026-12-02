@@ -242,7 +242,7 @@ export function useSampleValues(active = true): SheetValues {
 }
 
 /**
- * The underwriter app's quote: priced as typing pauses, whatever its cells hold, checked
+ * The underwriter app's quote: priced as it is entered, whatever its cells hold, checked
  * against the columns' rules once anything beyond its defaults is typed while it may
  * change, and read as the server makes the quote, without the values the sheets hide.
  */

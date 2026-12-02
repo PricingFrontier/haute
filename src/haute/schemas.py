@@ -2352,6 +2352,11 @@ class PreviewNodeRequest(EditorSampleRequest, DocumentRequest):
     # Preview pricing its sample). In the cache identity through the nodes' configs. Not
     # with ``workbench_sample``.
     workbench_form: FormSpec | None = None
+    # False asks for the target's own result only, as the workbench's pricing does: no
+    # per-node maps, timings, memory, node addresses or execution metrics, and no
+    # diagnostic re-plan. The canvas takes those from its own previews. Part of the
+    # supersession identity, not the cache's or the worker's.
+    canvas_details: bool = True
 
     @model_validator(mode="after")
     def _one_form_or_a_sample(self) -> PreviewNodeRequest:
@@ -2443,7 +2448,9 @@ class PreviewNodeResponse(NodeResult):
     and adds ``timings``, ``memory``, and ``node_statuses`` for the full graph
     context. It names nodes by runtime key, each addressed in ``node_addresses``
     (specs/server-api/low-level.md, "Node addresses"); it belongs to its request's
-    target, so it does not name that again.
+    target, so it does not name that again. A request with ``canvas_details`` false
+    is answered with the target's own fields, its port previews and seed plan only:
+    the graph-wide lists and maps are empty and there are no execution metrics.
     """
 
     timings: list[NodeTimingInfo] = Field(default_factory=list)
@@ -2713,6 +2720,7 @@ class PipelineSettingsValues(BaseModel):
     cache_size_gb: PositiveGigabytes | None = None
     preview_memory_gb: PositiveGigabytes | None = None
     kept_free_gb: Gigabytes | None = None
+    in_memory: StrictBool | None = None
     pipeline_time_limit_minutes: TimeLimitMinutes | None = None
     modelling_time_limit_minutes: TimeLimitMinutes | None = None
     optimisation_time_limit_minutes: TimeLimitMinutes | None = None
@@ -2726,6 +2734,7 @@ class PipelineSettingsAutomatic(BaseModel):
     cache_size_gb: float
     preview_memory_gb: float
     kept_free_gb: float
+    in_memory: bool
     pipeline_time_limit_minutes: float
     modelling_time_limit_minutes: float
     optimisation_time_limit_minutes: float | None

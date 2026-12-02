@@ -1,23 +1,27 @@
 /**
- * Values priced as they are typed (specs/workbench), the one loop Preview's sample and the
- * underwriter app's quote share: priced once typing pauses, one pricing at a time, and,
+ * Values priced as they are entered (specs/workbench), the one loop Preview's sample and the
+ * underwriter app's quote share: priced on the next task, with no pause (a value reaches the
+ * quote only once entered, so there is no typing to wait for), one pricing at a time, and,
  * asked again while one runs, once more when it finishes, on the values as they are then.
  * `priceOnce` is the store's own: what it prices, through what, and which answers are
  * still its.
  */
 
 export interface PricingLoop {
-  /** Price once typing pauses for `delayMs`, the pause restarting with each call. */
+  /**
+   * Price on the next task, each call before then joining that pricing: the values one
+   * action sets (a row added to every table a grid shows, say) are priced once.
+   */
   schedule: () => void
-  /** Drop the pricing waiting for the pause and the one more asked for meanwhile; one under way finishes. */
+  /** Drop the pricing waiting to run and the one more asked for meanwhile; one under way finishes. */
   cancel: () => void
   /** Price now; asked again while one runs, price once more when it finishes. */
   priceNow: () => Promise<void>
-  /** Price now what waits for the pause, and wait until nothing waits and nothing runs. */
+  /** Price now what waits to run, and wait until nothing waits and nothing runs. */
   settle: () => Promise<void>
 }
 
-export function pricingLoop(priceOnce: () => Promise<void>, delayMs: number): PricingLoop {
+export function pricingLoop(priceOnce: () => Promise<void>): PricingLoop {
   let timer: ReturnType<typeof setTimeout> | null = null
   let run: Promise<void> | null = null
   let again = false
@@ -51,7 +55,7 @@ export function pricingLoop(priceOnce: () => Promise<void>, delayMs: number): Pr
       timer = setTimeout(() => {
         timer = null
         void priceNow()
-      }, delayMs)
+      }, 0)
     },
     cancel: () => {
       stopWaiting()
@@ -60,7 +64,7 @@ export function pricingLoop(priceOnce: () => Promise<void>, delayMs: number): Pr
     priceNow,
     settle: async () => {
       // A value entered while it waits is priced before it settles: it settles once
-      // nothing waits for the pause and nothing is being priced.
+      // nothing waits to run and nothing is being priced.
       while (timer !== null || run !== null) {
         if (timer !== null) {
           stopWaiting()

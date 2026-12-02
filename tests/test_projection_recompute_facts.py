@@ -773,3 +773,71 @@ def test_recompute_facts_skips_unknown_nodes_and_combines_cheap_registry_and_cod
     assert facts["select"].slice_transparent is True
     assert facts["sort"].reason == "costly:sort"
     assert facts["sort"].cost == "costly"
+
+
+def test_code_facts_are_worked_out_once_per_code_text_and_inputs() -> None:
+    """A pipeline priced again with only its data changed analyses no code again: the
+    facts come from a memo keyed on every argument, and any argument changed misses."""
+    code = "df = df.group_by('a').agg(pl.len())"
+    names = frozenset({"df"})
+    code_recompute_facts.cache_clear()
+
+    first = code_recompute_facts(code, names, preamble="")
+    again = code_recompute_facts(code, names, preamble="")
+
+    assert again is first
+    assert code_recompute_facts.cache_info().hits == 1
+    for changed in (
+        (code.replace("'a'", "'b'"), names, ""),
+        (code, frozenset({"other"}), ""),
+        (code, names, "import polars.selectors as cs"),
+    ):
+        got = code_recompute_facts(changed[0], changed[1], preamble=changed[2])
+        assert got == code_recompute_facts.__wrapped__(changed[0], changed[1], preamble=changed[2])
+    assert code_recompute_facts.cache_info().misses == 4
+    assert first.cost == "costly"
+
+
+def test_preamble_facts_and_selector_aliases_are_worked_out_once_per_preamble() -> None:
+    from haute._polars_selectors import preamble_selector_aliases
+
+    preamble = "import polars.selectors as cs\nimport math"
+    _build_preamble_facts.cache_clear()
+    preamble_selector_aliases.cache_clear()
+
+    assert _build_preamble_facts(preamble) is _build_preamble_facts(preamble)
+    assert preamble_selector_aliases(preamble) is preamble_selector_aliases(preamble)
+    assert _build_preamble_facts(preamble).selector_aliases == frozenset({"cs"})
+    assert preamble_selector_aliases("import polars.selectors as sel") == frozenset({"sel"})
+
+
+def test_each_transform_s_materialising_operators_are_worked_out_once_per_code_text() -> None:
+    from haute.projection import (
+        _materialising_operators_of,
+        materialising_operator_sequences_by_input_names,
+    )
+
+    def transform(node_id: str, code: str) -> GraphNode:
+        return GraphNode(
+            id=node_id,
+            type="custom",
+            position={"x": 0, "y": 0},
+            data=NodeData(label=node_id, nodeType=NodeType.POLARS, config={"code": code}),
+        )
+
+    nodes = {
+        "grouped": transform("grouped", "df = df.group_by('a').agg(pl.len())"),
+        "plain": transform("plain", "df = df.select('a')"),
+    }
+    inputs = {"grouped": ["df"], "plain": ["df"]}
+    _materialising_operators_of.cache_clear()
+
+    first = materialising_operator_sequences_by_input_names(["grouped", "plain"], nodes, inputs)
+    again = materialising_operator_sequences_by_input_names(["grouped", "plain"], nodes, inputs)
+
+    assert dict(first) == dict(again) == {"grouped": ("group_by",)}
+    assert _materialising_operators_of.cache_info().hits == 2
+    edited = {**nodes, "plain": transform("plain", "df = df.unique()")}
+    assert dict(materialising_operator_sequences_by_input_names(["plain"], edited, inputs)) == {
+        "plain": ("unique",)
+    }

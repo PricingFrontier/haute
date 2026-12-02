@@ -1682,6 +1682,47 @@ def test_a_carried_branch_through_any_node_is_still_a_lookup(remap):
     assert [(check.side_node_id, check.keys) for check in checks] == [("expanded", ("region",))]
 
 
+def test_the_build_s_lookup_check_stages_what_a_quote_would_keep_in_memory(remap, monkeypatch):
+    """The check reads a lookup's every row. It runs under the profile a quote runs under and
+    is not one, so it is admitted to stage what a Python scan under it cannot slice, where a
+    request of one quote keeps it in memory."""
+    import haute.deploy._scorer as scorer
+
+    table = {
+        "factors": ["region"],
+        "output_column": "loading",
+        "entries": [{"region": region, "value": 1.0} for region in "NSEW"],
+    }
+    nodes = [
+        _node("quotes", "apiInput", {"path": ""}),
+        _lookup("rates", remap["rates__rates.parquet"]),
+        _node("rated", "ratingStep", {"tables": [table]}),
+        _node("priced", "edgeJoin", {**ORDERED_LEFT, "on": ["region"]}),
+        _node("out", "output", _output(["quote_id"], "priced")),
+    ]
+    edges = [
+        _edge("rates", "rated"),
+        _quotes_edge("priced", targetHandle="base"),
+        _edge("rated", "priced", targetHandle="join"),
+        _edge("priced", "out"),
+    ]
+    graph = PipelineGraph.model_validate({"nodes": nodes, "edges": edges})
+    admit = scorer.admit_deploy_execution
+    admitted: list[bool] = []
+
+    def recording(**kwargs: Any) -> Any:
+        context = admit(**kwargs)
+        admitted.append(context.in_memory)
+        return context
+
+    monkeypatch.setattr(scorer, "admit_deploy_execution", recording)
+
+    rows = request_rows(graph, ["quotes"], "out", remap)
+
+    assert [check.side_node_id for check in rows.checked_lookups] == ["rated"]
+    assert admitted == [False]
+
+
 def test_a_response_that_is_not_the_request_s_rows_is_refused(remap):
     graph = PipelineGraph.model_validate(
         {

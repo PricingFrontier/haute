@@ -765,6 +765,7 @@ export interface PipelineSettingsAutomatic {
   cache_size_gb: number;
   caching: boolean;
   chunk_rows: number;
+  in_memory: boolean;
   kept_free_gb: number;
   modelling_time_limit_minutes: number;
   optimisation_time_limit_minutes: number | null;
@@ -781,6 +782,7 @@ export interface PipelineSettingsValues {
   cache_size_gb: number | null;
   caching: boolean | null;
   chunk_rows: number | null;
+  in_memory: boolean | null;
   kept_free_gb: number | null;
   modelling_time_limit_minutes: number | null;
   optimisation_time_limit_minutes: number | null;
@@ -1152,6 +1154,7 @@ export interface ExecutionAdmissionPayload {
   budget_policy: string;
   config_key: string;
   headroom_bytes: number | null;
+  in_memory: boolean;
   memory_limit_bytes: number;
   operation: string;
   os_reserve_bytes: number | null;
@@ -5073,7 +5076,9 @@ export interface DissolveSubmodelResponse {
  * and adds ``timings``, ``memory``, and ``node_statuses`` for the full graph
  * context. It names nodes by runtime key, each addressed in ``node_addresses``
  * (specs/server-api/low-level.md, "Node addresses"); it belongs to its request's
- * target, so it does not name that again.
+ * target, so it does not name that again. A request with ``canvas_details`` false
+ * is answered with the target's own fields, its port previews and seed plan only:
+ * the graph-wide lists and maps are empty and there are no execution metrics.
  */
 export interface PreviewNodeResponse {
   available_columns: ColumnInfo[];

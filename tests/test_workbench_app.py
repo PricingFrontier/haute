@@ -175,6 +175,30 @@ def _price(
     )
 
 
+def test_the_app_prices_a_quote_in_memory_with_no_settings_to_say_so(
+    release: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deployed app's project is its release, which holds no pipeline settings: a request
+    of one quote is admitted to keep its frames in memory all the same, so a Python scan
+    under it (Optimiser Apply's ratebook, say) stages nothing on disk."""
+    admit = workbench_app.admit_deploy_execution
+    admitted: list[bool] = []
+
+    def recording(**kwargs: Any) -> Any:
+        context = admit(**kwargs)
+        admitted.append(context.in_memory)
+        return context
+
+    monkeypatch.setattr(workbench_app, "admit_deploy_execution", recording)
+    directory = release()
+
+    priced = _price(_client(directory))
+
+    assert not (directory / ".haute" / "pipeline-settings.json").exists()
+    assert priced.status_code == 200, priced.text
+    assert admitted == [True]
+
+
 # ── The release ───────────────────────────────────────────────────────────
 
 

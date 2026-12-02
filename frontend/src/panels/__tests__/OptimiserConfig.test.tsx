@@ -1338,7 +1338,7 @@ describe("OptimiserConfig", () => {
         path: "haute.toml",
         automatic: {},
         settings: {
-          cache_size_gb: null, caching: null, chunk_rows: null, kept_free_gb: null,
+          cache_size_gb: null, caching: null, chunk_rows: null, in_memory: null, kept_free_gb: null,
           modelling_time_limit_minutes: null, optimisation_time_limit_minutes: null,
           pipeline_time_limit_minutes: null, preview_memory_gb: null, ...settings,
         },

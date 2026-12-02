@@ -119,10 +119,14 @@ def check_request_keys(table: WorkbenchTable, frame: pl.DataFrame | pl.LazyFrame
     is given, never prices a row whose outputs could not be put back on it."""
     if table.key is None:
         return
-    held = (
-        execution_collect(frame.lazy().select(table.key), engine="streaming").to_series().to_list()
+    # A frame already in memory, as every table a quote was just read into is, holds its
+    # keys: a query for them costs each keyed table of each read a round trip.
+    keys = (
+        frame.get_column(table.key)
+        if isinstance(frame, pl.DataFrame)
+        else execution_collect(frame.select(table.key), engine="streaming").to_series()
     )
-    problem = request_key_problem(table, held)
+    problem = request_key_problem(table, keys.to_list())
     if problem is not None:
         raise WorkbenchInputError(problem)
 

@@ -1,6 +1,6 @@
 /**
- * The sample priced live in Preview (specs/workbench): priced as the form stands, once
- * typing pauses, one pricing at a time with one more for changes made meanwhile, the last
+ * The sample priced live in Preview (specs/workbench): priced as the form stands, on the
+ * next task with no pause, one pricing at a time with one more for changes made meanwhile, the last
  * values kept and dimmed until the next answer, the reason when pricing fails, an answer
  * held to the rows it priced as the server holds a quote's, and a sample with nothing typed
  * in the cells the sheets show not priced at all.
@@ -22,7 +22,7 @@ import useDocumentStatusStore from "../useDocumentStatusStore"
 import useGraphStore from "../useGraphStore"
 import useSettingsStore from "../useSettingsStore"
 import useWorkbenchFormStore from "../useWorkbenchFormStore"
-import useWorkbenchPricingStore, { PRICING_DELAY_MS, previewBasis } from "../useWorkbenchPricingStore"
+import useWorkbenchPricingStore, { previewBasis } from "../useWorkbenchPricingStore"
 
 const column = (name: string, type: SchemaColumn["type"]): SchemaColumn => ({
   name,
@@ -220,18 +220,16 @@ describe("useWorkbenchPricingStore", () => {
     expect(premium().stale).toBe(true)
   })
 
-  it("prices once typing pauses", async () => {
+  it("prices on the next task with no pause, once for the changes made before then", async () => {
     vi.useFakeTimers()
     const pricer = vi.fn((_form: FormSpec, _workbench: WorkbenchTablesResponse) => Promise.resolve(priced(2000)))
     useWorkbenchPricingStore.getState().setPricer(pricer)
 
     useWorkbenchPricingStore.getState().schedule()
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS - 1)
     useWorkbenchPricingStore.getState().schedule()
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS - 1)
     expect(pricer).not.toHaveBeenCalled()
 
-    await vi.advanceTimersByTimeAsync(1)
+    await vi.advanceTimersByTimeAsync(0)
     expect(pricer).toHaveBeenCalledOnce()
   })
 
@@ -264,21 +262,21 @@ describe("useWorkbenchPricingStore", () => {
     expect(useWorkbenchPricingStore.getState().pricing).toBe(false)
   })
 
-  it("drops the pricing waiting for the pause and the one more asked for meanwhile once cancelled, as Preview is left", async () => {
+  it("drops the pricing waiting to run and the one more asked for meanwhile once cancelled, as Preview is left", async () => {
     vi.useFakeTimers()
     const { pricer, asked } = pricerOnRequest()
     useWorkbenchPricingStore.getState().setPricer(pricer)
     const first = useWorkbenchPricingStore.getState().priceNow()
     await vi.waitFor(() => expect(asked).toHaveLength(1))
 
-    // A change asked for while the first is priced, and another waiting for the pause.
+    // A change asked for while the first is priced, and another waiting to run.
     type("150000")
     void useWorkbenchPricingStore.getState().priceNow()
     useWorkbenchPricingStore.getState().schedule()
     useWorkbenchPricingStore.getState().cancel()
     asked[0].answer()
     await first
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
 
     // The pricing under way finished; neither of the others ran.
     expect(pricer).toHaveBeenCalledOnce()
@@ -337,7 +335,7 @@ describe("useWorkbenchPricingStore", () => {
   it("prices nothing without a pricer or before the form is read", async () => {
     vi.useFakeTimers()
     useWorkbenchPricingStore.getState().schedule()
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
     await useWorkbenchPricingStore.getState().priceNow()
     expect(fetchWorkbenchFormTables).not.toHaveBeenCalled()
 
@@ -360,7 +358,7 @@ describe("useWorkbenchPricingStore", () => {
     useWorkbenchPricingStore.getState().setPricer(null)
     asked[0].answer()
     await running
-    await vi.advanceTimersByTimeAsync(PRICING_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(useWorkbenchPricingStore.getState().price).toBeNull()
     expect(pricer).toHaveBeenCalledTimes(1)

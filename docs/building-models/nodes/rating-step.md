@@ -45,7 +45,7 @@ Below that, what a row whose factor values have no entry in it (e.g. an area cod
 
 | Field | What it does |
 |---|---|
-| **ON MISS** | **Leave empty** (a new table's choice) leaves the table's output empty for that row and logs a warning with the number of misses; a combined output treats the empty value as having no effect. **Use default** gives the row the table's **DEFAULT**. A miss never stops the run (see [What happens on a miss](#what-happens-on-a-miss)). |
+| **ON MISS** | **Leave empty** (a new table's choice) leaves the table's output empty for that row; a combined output treats the empty value as having no effect. **Use default** gives the row the table's **DEFAULT**. A miss never stops the run (see [What happens on a miss](#what-happens-on-a-miss)). |
 | **DEFAULT** | The value a missed row takes on **Use default**: choosing **Use default** sets it to `1.0`, and you can change it. It is greyed out on **Leave empty**, and clearing it switches **ON MISS** back to **Leave empty**. |
 
 A band's **DEFAULT** (unmatched rows) on the Banding node is not a level of the table, so rows that fall to it follow the table's **ON MISS**.
@@ -74,7 +74,7 @@ The **COLUMNS** tab chooses which columns the node passes on (see [Working with 
 
 An area factor and an age factor, multiplied together, where `age_band` comes from an upstream Banding node:
 
-1. Connect your data to a Rating Step. Double-click the first table in the list and name it `area_factor`, then choose `area` under **Select factor...**. Leave **ON MISS** on **Leave empty**, so an area the table does not list leaves `area_factor` empty and is logged.
+1. Connect your data to a Rating Step. Double-click the first table in the list and name it `area_factor`, then choose `area` under **Select factor...**. Leave **ON MISS** on **Leave empty**, so an area the table does not list leaves `area_factor` empty.
 2. Fill in the relativities: London `1.25`, Manchester `1.10`, Rural `0.85`.
 3. Click **Add table** to add a second table, name it `age_factor` in the list, choose `age_band` as its factor, and fill in `18-25` → `1.40`, `26-65` → `1.00`, `65+` → `1.15`.
 4. Open the **COMBINED** tab, click the + button, and change the **COMBINED OUTPUT COLUMN** to `location_age_factor`. Leave **OPERATION** on **× Multiply** and **BASE VALUE** at `1.0`.
@@ -92,10 +92,12 @@ BEFORE                                AFTER
 
 ## What happens on a miss
 
-A row whose factor value has no entry in the table is a miss. A miss never stops the run - a live quote is still priced - and it is never silent:
+A row whose factor value has no entry in the table is a miss. A miss never stops the run - a live quote is still priced - and **ON MISS** says what it means, so nothing is logged:
 
-- On **Leave empty** (where a new table starts), the table's output is empty for that row, and the run logs a warning naming the table's output column, the number of rows missed and the missing keys - so a renamed band label shows up rather than pricing at base rate unnoticed. A combined output gives the empty value no effect (×1 for **× Multiply**, +0 for **+ Add**; **Min** and **Max** skip it).
-- On **Use default**, the row takes the table's **DEFAULT**, with no warning.
+- On **Leave empty** (where a new table starts), the table's output is empty for that row. A combined output gives the empty value no effect (×1 for **× Multiply**, +0 for **+ Add**; **Min** and **Max** skip it).
+- On **Use default**, the row takes the table's **DEFAULT**.
+
+A miss you did not mean, such as a band label renamed after the table was filled, prices as if the table had no effect. To find one, ask the assistant why the column is empty for some rows: its data check counts each table's misses (see [Checking the data](../../getting-started/assistant.md#checking-the-data)).
 
 A **DEFAULT** that is not a number, such as one typed into the pipeline file by hand, is refused when the pipeline is loaded or saved, naming the table, rather than being ignored.
 

@@ -162,13 +162,21 @@ and a null claim is exactly a defaulted row:
       of a Null factor) matches no row, so its key collides with nothing.
    i. Left join on the temporary keys (`how="left", maintain_order="left"`).
       Source factor columns are untouched throughout.
-   j. If no usable default, wire in `_apply_rating_miss_guard` over the temporary
-      keys and internal value, passing the joined schema (input schema, `String`
-      temporary keys, and the lookup value dtype) so no plan is re-resolved.
-      Validation cannot be pruned when a caller selects a different output
-      column or filters rows; diagnostics still show the exact keys used by the join.
+   j. Report misses only where the caller asks (`report_misses`, passed on to
+      `apply_rating_table_lookup`'s required `guard_misses`). A Rating Step does
+      not: its On Miss is the table's policy, Leave empty leaving the output null
+      and Use default taking the Default, so a miss is often by design and is not
+      logged. The optimiser's ratebook does (`_apply_ratebook`): its tables have
+      no On Miss, and an unseen level must not price silently. Where reported and
+      there is no usable default, wire in `_apply_rating_miss_guard` over the
+      temporary keys and internal value, passing the joined schema (input schema,
+      `String` temporary keys, and the lookup value dtype) so no plan is
+      re-resolved. Validation cannot be pruned when a caller selects a different
+      output column or filters rows; diagnostics still show the exact keys used
+      by the join. A lookup that does not report is a plain left join, with no
+      Python scan in its plan.
    k. Materialise/fill `output_column`, then drop every temporary key/value column.
-6. `_apply_rating_miss_guard` exposes the joined lazy frame as a
+6. For a lookup that reports its misses, `_apply_rating_miss_guard` exposes the joined lazy frame as a
    `row_local_python_scan` (execution engine) with no generated columns, the
    temporary keys and internal value as required input columns, input predicates
    refused, and transform elision refused, in every execution profile. A
@@ -304,7 +312,7 @@ and a null claim is exactly a defaulted row:
 
 | Condition | Exception | Where raised | Where it surfaces |
 |---|---|---|---|
-| Rating-table miss, no default | Nothing raised: the output stays null and `rating_table_lookup_misses` is logged at WARNING | `_apply_rating_miss_guard._check`, inside the row-local Python scan | At materialisation of the lazy plan, once per batch with misses |
+| Rating-table miss, no default | Nothing raised: the output stays null. A Rating Step logs nothing (its On Miss says what a miss means); the optimiser's ratebook logs `rating_table_lookup_misses` at WARNING | `_apply_rating_miss_guard._check`, inside the row-local Python scan, for a lookup that reports misses | At materialisation of the lazy plan, once per batch with misses |
 | Unusable `default_value` (not blank, not a finite number) | `ConfigSettingError` (`setting="tables"`, the value in `values`, a fix) | `_rating_step_config.rating_default_value`, called by `normalise_rating_step_config` per table and by `rating_table_lookup` | Eagerly: when a config is validated (saved, read, deployed or built), and when a raw table's lookup is built |
 | Non-numeric/non-finite banding rule value or breakpoint boundary | `ValueError` | `_banding_condition`, `_breakpoints_to_rules` | Eagerly, during `_apply_banding` — before any frame materialisation |
 | >1 open-ended breakpoint, or a sole open-ended breakpoint with no bounded anchor, or a duplicate breakpoint boundary | `ValueError` | `_breakpoints_to_rules` | Eagerly |
@@ -332,8 +340,8 @@ and a null claim is exactly a defaulted row:
 | Declared rating factor absent from the input schema, including an entry-less table | `RatingFactorMissingError` (`SchemaMismatchError`) with table/factor fields | `_apply_rating_table`, before lookup construction | Public adapters map to HTTP 422 or background `contract_error` |
 
 No exception raised by these helpers is caught and swallowed internally: every
-raise propagates to the caller. Rating misses use the
-`rating_table_lookup_misses` WARNING-level log.
+raise propagates to the caller. A reported rating miss (the optimiser's ratebook) uses the
+`rating_table_lookup_misses` WARNING-level log; a Rating Step's miss is not logged.
 
 ## Testing
 
@@ -391,13 +399,14 @@ Backend tests live under `tests/` (no dedicated subdirectory for this component)
   real-solver save/apply agreement, including composite factors and
   price-contour-emitted level canonicalisation.
 - **`tests/performance/test_rating_miss_guard_perf.py`** — representative
-  miss-guard workload/evidence matrix and semantic oracle. It records timings
-  but imposes no hardware-specific pass/fail latency threshold.
+  miss-guard workload/evidence matrix and semantic oracle, on a lookup that reports
+  its misses as the optimiser's ratebook does. It records timings but imposes no
+  hardware-specific pass/fail latency threshold.
 - **`tests/performance/test_rating_key_normalisation_perf.py`** — representative
   scalar-key benchmark comparing the production Series path with the historical
   one-row DataFrame-expression reference, with the shared dtype matrix checked
   for semantic equivalence before timings are accepted.
-- **`tests/test_rating_misses.py`** — the miss-policy contract: a miss never raises, through the config path, the executor builder and the streaming engine; without a default the output stays null, combined outputs take the operation's neutral element and each batch with misses warns with the table, its count and its keys (capped); a usable default fills silently; no miss stays silent; an unusable default and an `on_missing` key are refused; and `_apply_rating_table`'s miss-guard wiring specifically. `tests/test_rating.py` pins the scan semantics: `test_miss_guard_survives_a_filter_that_excludes_the_missing_row`, `test_miss_guard_validates_only_the_rows_a_limit_reads`, and `test_miss_guard_declares_the_joined_schema`.
+- **`tests/test_rating_misses.py`** — the miss-policy contract: a miss never raises, through the config path, the executor builder and the streaming engine; without a default the output stays null and combined outputs take the operation's neutral element; a Rating Step logs no miss and its plan holds no Python scan; a lookup that reports its misses (the ratebook's) warns for each batch with misses, naming the table, its count and its keys (capped); a usable default fills silently; an unusable default and an `on_missing` key are refused; and `_apply_rating_table`'s miss-guard wiring specifically. `tests/test_rating.py` pins the scan semantics: `test_miss_guard_survives_a_filter_that_excludes_the_missing_row`, `test_miss_guard_validates_only_the_rows_a_limit_reads`, and `test_miss_guard_declares_the_joined_schema`.
 - **`tests/test_trace_banding_lineage.py`** — integration tests asserting a banding-created output continues the same lineage chain as other trace-calculated fields (through prior banding, through a computed upstream input, and for breakpoint-matched boundaries).
 
 Strategy is predominantly unit/property-style direct calls into the module functions (not full pipeline runs), with a smaller number of executor-integration and trace-integration tests confirming the shared primitives behave identically across entry points. `test_rating_key_agreement.py` in particular is written as a pinning/regression suite specifically to prevent the Python-mirror and Polars-expression forms of the canonical key from drifting apart, since that would be silently wrong in exactly the misleading way this codebase's error-handling conventions are designed to avoid (a trace agreeing with a join that actually disagreed).

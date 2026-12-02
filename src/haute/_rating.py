@@ -1629,13 +1629,15 @@ def apply_rating_table_lookup(
     built: RatingTableLookup,
     *,
     frame_schema: Any,
-    guard_misses: bool = True,
+    guard_misses: bool,
 ) -> _Frame:
     """Join *built* onto *lf* and write its output column, as execution does.
 
-    A lookup without a default leaves its misses null, and the miss guard
-    reports them. Without *guard_misses* it does not: a measurement reads the
-    misses itself and needs no report of them.
+    A lookup without a default leaves its misses null. With *guard_misses* the miss
+    guard reports them, reading the joined rows through a Python scan; without it the
+    lookup is a plain left join. A Rating Step does not report (its On Miss says what
+    a miss means); the optimiser's ratebook does; a measurement reads the misses
+    itself. Each caller says which, so a new one cannot fall into either by default.
     """
     key_columns = list(built.key_columns)
     lookup_value_column = built.lookup_value_column
@@ -1684,6 +1686,7 @@ def _apply_rating_table(
     table: dict[str, Any],
     *,
     input_schema: Any | None = None,
+    report_misses: bool = False,
 ) -> _Frame:
     """Apply a single rating table lookup via a Polars left join.
 
@@ -1696,8 +1699,10 @@ def _apply_rating_table(
     deterministically.
 
     Miss policy: a miss never stops the run. A ``default_value`` fills every
-    miss with no warning; without one the table output stays null (combined
-    outputs fill the operation's neutral element) and every batch with
+    miss; without one the table output stays null (combined outputs fill the
+    operation's neutral element). A Rating Step's On Miss says what a miss means,
+    so its lookup logs nothing and is a plain left join. With *report_misses*, as
+    the optimiser's ratebook asks (its tables have no On Miss), every batch with
     misses is counted and logged at WARNING.
 
     A table with an output column produces it or is refused: one with no
@@ -1708,7 +1713,9 @@ def _apply_rating_table(
     frame_schema = input_schema if input_schema is not None else _frame_schema(lf)
     built = rating_table_lookup(table, frame_schema)
     if built is not None:
-        return apply_rating_table_lookup(lf, built, frame_schema=frame_schema)
+        return apply_rating_table_lookup(
+            lf, built, frame_schema=frame_schema, guard_misses=report_misses
+        )
     output_col = str(table.get("output_column") or "")
     gap = _rating_table_gap(table)
     if output_col and gap is not None:

@@ -58,9 +58,10 @@ pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 
 
 def _assert_matched_or_reported(lf: pl.LazyFrame, table: dict[str, Any]) -> None:
-    """The one-row lookup matches the entry's 2.0, or its miss is reported: never a silent null."""
+    """The one-row lookup matches the entry's 2.0, or a lookup that reports its misses
+    (as the optimiser's ratebook does) reports it: never a silent null there."""
     with structlog.testing.capture_logs() as logs:
-        out = streaming_collect(_apply_rating_table(lf, table))
+        out = streaming_collect(_apply_rating_table(lf, table, report_misses=True))
     if out[table["output_column"]].to_list() == [2.0]:
         return
     assert out[table["output_column"]].to_list() == [None]

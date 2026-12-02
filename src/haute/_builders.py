@@ -2136,7 +2136,11 @@ def _apply_ratebook(
             # rating table format _apply_rating_table expects.
             table = _ratebook_lookup_table(_name, entries, dtype_records)
             out_col: str = table["output_column"]
-            result_lf = _apply_rating_table(result_lf, table, input_schema=schema_by_name)
+            # A ratebook table has no On Miss, so a level the solve never saw is
+            # reported: it prices at 1.0 below, never silently.
+            result_lf = _apply_rating_table(
+                result_lf, table, input_schema=schema_by_name, report_misses=True
+            )
             # Neutral fill AFTER the miss guard has counted and logged the
             # misses inside the plan: per-factor columns stay 1.0 for unseen
             # levels (the multiplicative neutral element), so the combined

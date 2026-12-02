@@ -1146,7 +1146,7 @@ def test_no_io_config_message_says_an_exception_or_an_unnamed_path() -> None:
                     if not named and (
                         (isinstance(said, ast.Name) and said.id in caught) or "path" in text
                     ):
-                        relative = file.relative_to(REPO_ROOT)
+                        relative = file.relative_to(REPO_ROOT).as_posix()
                         offences.append(f"{relative}::{function.name}: {{{text}}}")
 
     assert offences == list(_IO_CONFIG_MESSAGES_SAYING_AN_EXCEPTION)

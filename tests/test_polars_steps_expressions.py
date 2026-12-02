@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from haute._polars_steps import (
     MAX_EXPR_DEPTH,
+    OPERATORS,
     PolarsStepError,
     render_polars_steps,
 )
@@ -1623,6 +1624,84 @@ def test_generated_expression_additions_stay_inside_the_lineage_model() -> None:
         assert lineage.demands_by_input == {"rows": frozenset(demanded)}, name
         bound = analyze_polars_cardinality(code, {"rows": 100})
         assert bound.supported and bound.output_upper_bound == 100, (name, bound.reason)
+
+
+def _condition_on_channel(operator: str) -> dict[str, Any]:
+    """A condition on ``channel`` under *operator*, its value as the operator takes it."""
+    if operator in ("is_null", "is_not_null"):
+        return cond("channel", operator)
+    if operator in ("is_in", "not_in"):
+        return cond("channel", operator, values=[text("web"), text("phone")])
+    return cond("channel", operator, value=text("web"))
+
+
+@pytest.mark.parametrize("operator", OPERATORS)
+def test_a_window_filtered_under_any_operator_stays_inside_the_lineage_model(operator: str) -> None:
+    """A run admits a window only where both models read it: a condition the renderer
+    writes that they cannot read refuses the window in every run that bounds memory."""
+    from haute._column_lineage import analyze_polars_cardinality, analyze_polars_lineage
+
+    schema = {"rows": frozenset({"region", "qid", "channel", "premium", "spare"})}
+    filtered = window("t", "sum", "premium", ["region"], where=[_condition_on_channel(operator)])
+    code = render_polars_steps([source("rows"), filtered], ["rows"], start="input").code
+
+    lineage = analyze_polars_lineage(code, schema, demanded_output=["t"])
+    assert lineage.supported, lineage.reason
+    assert lineage.demands_by_input == {"rows": frozenset({"premium", "channel", "region"})}
+    bound = analyze_polars_cardinality(code, {"rows": 100})
+    assert bound.supported and bound.output_upper_bound == 100, bound.reason
+
+
+def _literal(kind: str, value: object) -> dict[str, Any]:
+    return {"kind": "literal", "type": kind, "value": value}
+
+
+@pytest.mark.parametrize("operator", ["is_in", "not_in"])
+@pytest.mark.parametrize(
+    ("column", "members", "number_type"),
+    [
+        ("start", [_literal("date", "2026-01-01"), _literal("date", "2026-06-30")], None),
+        ("amount", [_literal("number", 1.5), _literal("number", 2.25)], "decimal"),
+    ],
+    ids=["dates", "decimals"],
+)
+def test_a_window_filtered_by_typed_membership_stays_inside_the_lineage_model(
+    operator: str, column: str, members: list[dict[str, Any]], number_type: str | None
+) -> None:
+    """Dates and decimals are tested against a typed list the renderer parses from text
+    (``pl.Series([...]).str.to_date().implode()``), which both models read as values."""
+    from haute._column_lineage import analyze_polars_cardinality, analyze_polars_lineage
+
+    schema = {"rows": frozenset({"region", "premium", "start", "amount"})}
+    condition = cond(column, operator, values=members)
+    if number_type is not None:
+        condition["number_type"] = number_type
+    filtered = window("t", "sum", "premium", ["region"], where=[condition])
+    code = render_polars_steps([source("rows"), filtered], ["rows"], start="input").code
+
+    lineage = analyze_polars_lineage(code, schema, demanded_output=["t"])
+    assert lineage.supported, lineage.reason
+    assert lineage.demands_by_input == {"rows": frozenset({"premium", column, "region"})}
+    bound = analyze_polars_cardinality(code, {"rows": 100})
+    assert bound.supported and bound.output_upper_bound == 100, bound.reason
+
+
+def test_a_window_filtered_by_is_one_of_runs_where_its_materialisation_is_admitted(
+    tmp_path: Path,
+) -> None:
+    policies = _extended_frame(tmp_path)
+    regions = [cond("region", "is_in", values=[text("north"), text("south")])]
+    steps = [source("policies"), window("t", "sum", "premium", ["region"], where=regions)]
+    graph = PipelineGraph(
+        nodes=[policies, _stepped("t", steps)], edges=[make_edge("policies", "t")]
+    )
+
+    result = execute_graph(graph, target_node_id="t", execution_context=_capped_context())["t"]
+
+    assert result.status == "ok", result.error
+    # east holds no passing row, so its sum is of none.
+    totals = [1650.0, 1650.0, 300.0, 0.0, 1650.0, 1650.0, 300.0]
+    assert [row["t"] for row in result.preview] == totals
 
 
 def test_a_start_only_program_previews_the_input_unchanged(tmp_path: Path) -> None:

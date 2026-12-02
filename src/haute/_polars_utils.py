@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Collection, Generator, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import IO, Any, Literal, TypeVar, cast
 
@@ -37,6 +37,15 @@ logger = get_logger(component="polars_utils")
 
 #: The engines a Haute collect names; Polars' ``auto`` is never left to choose.
 CollectEngine = Literal["streaming", "in-memory"]
+
+#: True in the context a Python scan's source runs in (``_register_python_scan``).
+_INSIDE_PYTHON_SCAN: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "haute_inside_python_scan", default=False
+)
+
+#: The first wait on a background query. Each later wait doubles, up to the caller's
+#: ``poll_seconds``, so a query that takes a tenth of a millisecond is not held for ten.
+_FIRST_POLL_SECONDS = 0.0002
 
 BOUNDED_MEMORY_EXEMPT_PROFILES = frozenset(
     {
@@ -102,8 +111,17 @@ def _cancellable_collect(
     engine: CollectEngine,
     poll_seconds: float = 0.01,
     optimizations: pl.QueryOptFlags | None = None,
+    sink: bool = False,
 ) -> pl.DataFrame:
-    """Collect in the background while propagating request cancellation."""
+    """Collect in the background while propagating request cancellation.
+
+    Polars runs a background sink on a thread of its pool and holds that thread until
+    the sink ends. A *sink* started inside a Python scan is therefore collected on the
+    scan's own thread: in the background, the sink of each scan in a chain held a pool
+    thread while it waited for the scan below it, and a chain deeper than the pool
+    waited for ever. Such a sink is cancelled at the checkpoints around it, and the
+    query that reads the scan is still polled.
+    """
 
     if (
         isinstance(poll_seconds, bool)
@@ -122,11 +140,18 @@ def _cancellable_collect(
     execution_context.checkpoint(label=checkpoint_label)
     execution_context.record_collect()
     # Polars' own defaults stand unless a caller replaces them for this query.
+    if sink and _INSIDE_PYTHON_SCAN.get():
+        return (
+            lf.collect(engine=engine)
+            if optimizations is None
+            else lf.collect(engine=engine, optimizations=optimizations)
+        )
     query = (
         lf.collect(engine=engine, background=True)
         if optimizations is None
         else lf.collect(engine=engine, background=True, optimizations=optimizations)
     )
+    wait_seconds = min(_FIRST_POLL_SECONDS, poll_seconds)
     while True:
         result = query.fetch()
         if result is not None:
@@ -142,8 +167,27 @@ def _cancellable_collect(
                     error=str(cancel_exc),
                     exc_info=True,
                 )
+            _hold_until_ended(query)
             raise
-        time.sleep(poll_seconds)
+        time.sleep(wait_seconds)
+        wait_seconds = min(wait_seconds * 2, poll_seconds)
+
+
+def _hold_until_ended(query: Any) -> None:
+    """Keep a cancelled background query's handle alive until the query has ended.
+
+    Polars aborts the process when a background query ends after its handle was
+    dropped (2.0.0: the query's thread unwraps a failed send), and a cancel does not
+    interrupt a Python step the query is waiting on, so the query can outlive the call
+    that cancelled it. The caller does not wait: the checkpoint failure that cancelled
+    the query propagates at once, and how the query then ended is not reported.
+    """
+
+    def wait() -> None:
+        with suppress(Exception):
+            query.fetch_blocking()
+
+    threading.Thread(target=wait, name="haute-cancelled-query", daemon=True).start()
 
 
 def cancellable_streaming_collect(
@@ -168,11 +212,14 @@ def execution_collect(
     execution_context: ExecutionContext | None = None,
     poll_seconds: float = 0.01,
     optimizations: pl.QueryOptFlags | None = None,
+    sink: bool = False,
 ) -> pl.DataFrame:
     """Collect on *engine* with native cancellation whenever an execution context is active.
 
     The engine is the caller's to name: Polars' ``auto`` resolves differently by version
-    and by ``POLARS_ENGINE_AFFINITY`` (specs/io-layer).
+    and by ``POLARS_ENGINE_AFFINITY`` (specs/io-layer). *sink* says *lf* is a lazy sink
+    plan, and :func:`execution_sink` alone says so: a sink inside a Python scan runs on
+    the scan's thread, not in the background (:func:`_cancellable_collect`).
     """
     if engine not in {"streaming", "in-memory"}:
         raise ValueError("engine must be 'streaming' or 'in-memory'")
@@ -187,6 +234,7 @@ def execution_collect(
         engine=engine,
         poll_seconds=poll_seconds,
         optimizations=optimizations,
+        sink=sink,
     )
 
 
@@ -209,6 +257,10 @@ def bounded_collect_batches(
     - sliced — ``lf`` can be sliced at its input (``haute._chunked_writes.
       sliceable``): each batch is ``lf.slice(offset, chunk_size)``. A failure
       in batch k raises after batches 0..k-1; closing early reads no more.
+    - in-memory — ``lf`` cannot be sliced, and its run keeps its frames in
+      memory (``ExecutionContext.in_memory``: a request of one quote, or a
+      preview under the pipeline setting): ``lf`` is collected once and
+      sliced, with no row budget. A failure raises before any batch.
     - staged — otherwise ``lf`` is written once, by the chunked writer, into
       a private temporary directory, and its parts are sliced. A failure
       raises before any batch; the directory is removed on exhaustion, close,
@@ -237,6 +289,15 @@ def bounded_collect_batches(
         source: pl.LazyFrame
         if sliceable(lf):
             source = lf
+        elif metrics_context is not None and metrics_context.in_memory:
+            # Staging bounds memory this run does not need bounded, and costs a small
+            # frame a sink, a temporary directory and three queries.
+            with metrics_context.stage(stage_name, node_id=node_id):
+                held = execution_collect(lf, execution_context=metrics_context, engine="streaming")
+            for offset in range(0, held.height, chunk_size):
+                metrics_context.checkpoint(label="after_collect_batch", node_id=node_id)
+                yield held.slice(offset, chunk_size)
+            return
         else:
             staging = Path(tempfile.mkdtemp(prefix="haute-batches-"))
             write_parts(
@@ -529,6 +590,9 @@ def _register_python_scan(
         # Polars may call the source on an engine thread; run it with the
         # caller's context variables (execution context, scenario, temp scope).
         run_context = caller_context.copy()
+        # Marked in this call's copy alone: a sink the source starts must not run in
+        # the background (``_cancellable_collect``).
+        run_context.run(_INSIDE_PYTHON_SCAN.set, True)
         iterator = run_context.run(frames, with_columns, predicate, n_rows, batch_size)
         while True:
             try:
@@ -625,6 +689,31 @@ def _checkpoint_compression(fast_checkpoint: bool) -> Literal["lz4", "zstd"]:
     return "lz4" if fast_checkpoint else "zstd"
 
 
+def execution_sink(
+    lf: pl.LazyFrame,
+    target: Any,
+    *,
+    fmt: Literal["parquet", "csv"],
+    execution_context: ExecutionContext | None = None,
+    **options: Any,
+) -> None:
+    """Sink *lf* to *target* through Polars streaming: where every lazy sink is built and run.
+
+    Polars holds a thread of its pool for a sink collected in the background, so whether a
+    sink may run there is decided in one place (:func:`_cancellable_collect`), and it is
+    told a plan is a sink from this function alone. ``tests/test_collect_engines.py``
+    holds every lazy sink in ``src/haute`` to it. *options* are the sink's own (its
+    compression, its row group size).
+    """
+    if fmt == "csv":
+        plan = lf.sink_csv(target, lazy=True, engine="streaming", **options)
+    else:
+        plan = lf.sink_parquet(target, lazy=True, engine="streaming", **options)
+    if plan is None:
+        raise RuntimeError("Polars did not return the requested lazy sink plan")
+    execution_collect(plan, engine="streaming", execution_context=execution_context, sink=True)
+
+
 def _streaming_sink_to_path(
     lf: pl.LazyFrame,
     target: Path | IO[bytes],
@@ -634,23 +723,12 @@ def _streaming_sink_to_path(
     internal: bool = False,
 ) -> None:
     if fmt == "csv":
-        sink_plan = lf.sink_csv(target, lazy=True, engine="streaming")
-    else:
-        # A staging copy only Polars reads back (*internal*) may hold a 128-bit integer.
-        if not internal:
-            refuse_wide_integers(lf.collect_schema())
-        sink_plan = lf.sink_parquet(
-            target,
-            compression=compression,
-            lazy=True,
-            engine="streaming",
-        )
-    if sink_plan is None:
-        raise RuntimeError("Polars did not return the requested lazy sink plan")
-    execution_collect(
-        sink_plan,
-        engine="streaming",
-    )
+        execution_sink(lf, target, fmt="csv")
+        return
+    # A staging copy only Polars reads back (*internal*) may hold a 128-bit integer.
+    if not internal:
+        refuse_wide_integers(lf.collect_schema())
+    execution_sink(lf, target, fmt="parquet", compression=compression)
 
 
 _T = TypeVar("_T")

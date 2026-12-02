@@ -296,8 +296,9 @@ Quotes page heads its list with it read as words (**Policy number**) and whose s
 box and New quote window say it too.
 
 A name is refused when another column of `quote_details` or of any table already has
-it, whatever its case, or when the quote store keeps a column of that name beside the
-reference (**saved_at**, **actor** and the like); the editor says which.
+it, whatever its case, when the quote store keeps a column of that name beside the
+reference (**saved_at**, **actor** and the like), or when it is **currency** or
+**valid_until**, columns an earlier Haute's `quote_details` held; the editor says which.
 
 After a rename:
 
@@ -834,7 +835,7 @@ its format when the placeholder is a number. The sample is part of
 what **Save** writes, and **Undo** and **Redo** take back what you type, in Preview as
 while building.
 
-The sample is **priced live**: 300ms after the schema or the sample changes, a value
+The sample is **priced live**: as soon as the schema or the sample changes, a value
 counting once it is entered (press Enter or Tab, or leave a text or number cell; a tick,
 a choice or a date counts as you make it), and each time you open Preview, Haute prices it on the pipeline open in the
 editor, as it stands, saved or not, exactly as a deployed pipeline would price it, as

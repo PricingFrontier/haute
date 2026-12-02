@@ -41,6 +41,7 @@ from haute._quote_store._compare import (
 )
 from haute._quote_store._migrate import PROVIDER_DIALECTS
 from haute._quote_store._providers import PROVIDERS
+from haute._quote_store._review import review_plan
 from haute._quote_store._store import make_engine
 from haute._workbench_form import FormSpec, with_quote_details
 from tests._store_servers import Target, backends, configured, database
@@ -1359,6 +1360,91 @@ def test_a_column_holding_the_references_new_name_refuses_the_rename_everywhere(
     assert target.read("SELECT policy_number, pol_no, region FROM policy") == [
         ("A-1", "P-9", "north")
     ]
+
+
+_COVER_MANY = table(
+    "cover",
+    {"name": "row_number", "type": "int", "index": "numbered"},
+    column("peril"),
+    rows="many",
+)
+
+
+def test_a_reshaped_table_has_the_reference_renamed_in_place_with_every_other(
+    target: Target,
+) -> None:
+    before = form(table("policy", column("region")), table("cover", column("peril")))
+    made_from_sql(target, before)
+    quote(target, before, "A-1", region="north")
+    # The quote holds a row of every one-row table: its cover's peril is set beside it.
+    target.run("UPDATE cover SET peril = 'fire' WHERE quote_reference = 'A-1'")
+    after = renamed_reference(form(table("policy", column("region")), _COVER_MANY), "policy_number")
+
+    comparison = compared(target, after)
+
+    assert comparison.plan.reference_refusals == ()
+    assert sorted(
+        step.table for step in comparison.plan.steps if step.kind == "rename reference"
+    ) == ["cover", "haute_activity", "policy", "quote_details"]
+    written = sql(target, after, comparison)
+    # The reshape is still the analyst's, a note; the reference is renamed under it.
+    assert "changes from a table of one row per quote to a table of many rows" in written
+    # The export of additions renames it there too: it copies the comparison's renames.
+    additions = additions_plan(after, catalogue(target), comparison)
+    assert ("rename reference", "cover", "quote_reference") in {
+        (step.kind, step.table, step.was) for step in additions.steps
+    }
+    target.script(written)
+    assert set(catalogue(target).identity().tables.values()) == {"policy_number"}
+    assert target.read("SELECT policy_number, peril FROM cover") == [("A-1", "fire")]
+
+
+def test_a_column_under_the_new_name_in_a_reshaped_table_refuses_the_rename(
+    target: Target,
+) -> None:
+    before = form(
+        table("policy", column("region")), table("cover", column("peril"), column("policy_number"))
+    )
+    made_from_sql(target, before)
+    after = renamed_reference(form(table("policy", column("region")), _COVER_MANY), "policy_number")
+
+    comparison = compared(target, after)
+
+    assert not any(step.kind == "rename reference" for step in comparison.plan.steps)
+    [refusal] = comparison.plan.reference_refusals
+    assert "cover's column policy_number" in refusal
+
+
+def test_a_refused_rename_makes_no_table_haute_s_activity_among_them(target: Target) -> None:
+    before = form(table("policy", column("policy_number"), column("region")))
+    made_from_sql(target, before)
+    target.run("DROP TABLE haute_activity")
+    after = renamed_reference(
+        form(table("policy", column("pol_no"), column("region")), table("cover", column("peril"))),
+        "policy_number",
+    )
+
+    comparison = compared(target, after)
+
+    assert len(comparison.plan.reference_refusals) == 1
+    assert comparison.plan.activity
+    # Made now, each would refer to quote_details by a name it does not have yet.
+    for written in (sql(target, after, comparison), exported(target, after)):
+        assert "CREATE TABLE haute_activity" not in written
+        assert "CREATE TABLE cover" not in written
+        assert "Not made: haute_activity refers to the quote's reference" in written
+    made = {
+        (change.table, change.disposition)
+        for change in review_plan(comparison.plan, after, PROVIDERS[target.backend])
+        if change.kind == "create table"
+    }
+    assert made == {("cover", "manual"), ("haute_activity", "manual")}
+
+    # The column paired as a rename, the same database takes both under the new name.
+    paired = compared(target, after, renames=[Rename("policy", "pol_no", "policy_number")])
+    assert paired.plan.reference_refusals == ()
+    target.script(sql(target, after, paired))
+    opens(target, after)
 
 
 def test_a_database_holding_no_store_is_made_under_the_references_name(target: Target) -> None:

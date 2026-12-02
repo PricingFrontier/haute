@@ -30,6 +30,7 @@ from haute._workbench_form import (
     DEFAULT_REFERENCE,
     QUOTE_DETAILS_FIXED_NAMES,
     QUOTE_DETAILS_NAME,
+    QUOTE_DETAILS_RETIRED,
     QUOTE_OPTION,
     STORE_OWN_NAMES,
     FormSpec,
@@ -152,7 +153,17 @@ def test_the_old_name_is_a_column_of_a_tables_own_once_the_reference_is_renamed(
 
 @pytest.mark.parametrize(
     "name",
-    ["stage", "Stage", "quote_option", "saved_at", "SAVED_AT", "actor", "source_reference"],
+    [
+        "stage",
+        "Stage",
+        "quote_option",
+        "saved_at",
+        "SAVED_AT",
+        "actor",
+        "source_reference",
+        "currency",
+        "Valid_Until",
+    ],
 )
 def test_the_reference_takes_no_name_haute_or_the_store_holds_beside_it(name: str) -> None:
     # As the editor sends a rename: quote_details whole, its first column under the new name,
@@ -167,13 +178,28 @@ def test_the_reference_takes_no_name_haute_or_the_store_holds_beside_it(name: st
         FormSpec.model_validate(renamed)
 
 
-def test_the_forms_files_refuse_a_reference_under_a_name_it_cannot_take(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["stage", "currency"])
+def test_the_forms_files_refuse_a_reference_under_a_name_it_cannot_take(
+    tmp_path: Path, name: str
+) -> None:
     config = _folder(tmp_path)
     files = dict(folder_files(form(), tmp_path / config.form))
-    files["schema/quote_details.json"] = json.dumps({"reference": "stage", "columns": []}).encode()
+    files["schema/quote_details.json"] = json.dumps({"reference": name, "columns": []}).encode()
 
-    with pytest.raises(WorkbenchError, match="The quote's reference cannot be named stage"):
+    with pytest.raises(WorkbenchError, match=f"The quote's reference cannot be named {name}"):
         form_from_files(config, files)
+
+
+@pytest.mark.parametrize("name", sorted(QUOTE_DETAILS_RETIRED))
+def test_a_reference_under_a_retired_name_is_refused_never_renamed(name: str) -> None:
+    """An earlier Haute's quote_details led with quote_reference, so one led by a column it no
+    longer makes names the reference so: refused, where dropping the column as an earlier
+    form's would rename the reference quote_reference unasked."""
+    with pytest.raises(
+        ValidationError,
+        match=f"cannot be named {name}: quote_details held a column of that name in an earlier",
+    ):
+        form(name)
 
 
 def test_the_names_the_reference_cannot_take_are_the_stores_own() -> None:
@@ -198,6 +224,13 @@ def test_the_editor_refuses_the_names_the_server_does() -> None:
 
     assert held is not None, "workbenchForm.ts has no STORE_OWN_NAMES"
     assert set(re.findall(r'"(\w+)"', held.group(1))) == STORE_OWN_NAMES
+    retired = re.search(
+        r"const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set\(\[(.*?)\]\)",
+        source.read_text(encoding="utf-8"),
+        re.DOTALL,
+    )
+    assert retired is not None, "workbenchForm.ts has no QUOTE_DETAILS_RETIRED"
+    assert set(re.findall(r'"(\w+)"', retired.group(1))) == QUOTE_DETAILS_RETIRED
 
 
 def test_a_table_led_by_the_identity_under_another_name_is_refused() -> None:

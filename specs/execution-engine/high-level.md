@@ -46,7 +46,7 @@ running heavy work in a child process the parent can kill on timeout or memory l
 - Pipeline settings (`_pipeline_settings.py`): the per-clone file
   `.haute/pipeline-settings.json` behind the Pipeline settings pane — chunk rows, caching,
   the automatic cache size, the one preview memory budget, the memory kept free for the
-  system, and the pipeline, modelling and optimisation time limits. Each key is either set
+  system, whether previews keep their frames in memory, and the pipeline, modelling and optimisation time limits. Each key is either set
   or automatic, the file can be edited by hand, and every consumer reads it when its work
   starts.
 - `ExecutionContext`/`ExecutionProfile`: the per-run cancellation token, optional
@@ -132,7 +132,7 @@ running heavy work in a child process the parent can kill on timeout or memory l
   the rows shown are rows the unlimited run produces, and Polars decides how far upstream
   the limit travels. Sources and API-input ports are never capped, so a join between
   sources stored in different key orders previews the rows the full run joins. Opaque
-  row-local Python steps — eager model scoring, the rating miss guard, sum-constraint online
+  row-local Python steps — eager model scoring, the optimiser ratebook's miss guard, sum-constraint online
   optimiser apply, and OUTPUT assembly — run as Python scans that honour the limit,
   projection, and predicate Polars pushes into them, and their exceptions reach the caller as
   themselves, class and attributes intact, at every Haute collect, batch-collect, and sink

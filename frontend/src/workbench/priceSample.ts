@@ -74,6 +74,8 @@ export async function priceSample(
     rowLimit: ROW_LIMIT,
     source,
     workbenchForm: form,
+    // The tables only: recalculating needs no canvas details (specs/workbench).
+    canvasDetails: false,
   })
     // The server's reason, such as a sample that does not fit, rather than its status.
     .catch((error: unknown) => {

@@ -3455,13 +3455,20 @@ const STORE_OWN_NAMES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * The columns an earlier Haute's quote_details held that it makes no more, which a form drops
+ * (`QUOTE_DETAILS_RETIRED` in `src/haute/_workbench_form.py`, which a test holds this to).
+ */
+const QUOTE_DETAILS_RETIRED: ReadonlySet<string> = new Set(["valid_until", "currency"])
+
+/**
  * Why the quote's reference cannot be named `name` in `spec`, or null when it can. It
  * is held to what every column's name is (`columnNameProblem`, a length every database keeps
  * whole, none of the store's own prefix) and, whatever its case, is none of: quote_details'
- * other columns; the store's own columns beside it (`STORE_OWN_NAMES`); a column of any
+ * other columns; the columns an earlier Haute's quote_details held, which a form drops
+ * (`QUOTE_DETAILS_RETIRED`); the store's own columns beside it (`STORE_OWN_NAMES`); a column of any
  * table's own, its index included, which would keep the identity from that table. Nor a name
  * quote_details' sample row already holds a value under, as no column's is (`sampleHolds`).
- * Its own name in another case is no other column's, so it fits. The first three are the
+ * Its own name in another case is no other column's, so it fits. The first four are the
  * server's refusals too (`reference_problem`, in its words where it has them).
  */
 export function referenceNameProblem(spec: FormSpec, name: string): string | null {
@@ -3474,6 +3481,7 @@ export function referenceNameProblem(spec: FormSpec, name: string): string | nul
   if (name.startsWith(STORE_PREFIX)) return `${refused}: it starts ${STORE_PREFIX}, which the quote store keeps for its own names`
   const lower = folded(name)
   if (QUOTE_DETAILS_AFTER_REFERENCE.some(([held]) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} holds a column of that name`
+  if ([...QUOTE_DETAILS_RETIRED].some((held) => folded(held) === lower)) return `${refused}: ${QUOTE_DETAILS_NAME} held a column of that name in an earlier Haute, which a form drops`
   if (STORE_OWN_NAMES.has(lower)) return `${refused}: the quote store keeps a column of that name beside it`
   for (const table of spec.schema.tables) {
     // quote_details' reference and every other table's identity are the column being named.

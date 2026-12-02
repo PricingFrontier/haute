@@ -1976,7 +1976,7 @@ Out of scope:
   are not priced (below).
 - **Priced live.** While Preview shows, the sample is priced on the pipeline open in the
   editor whenever the schema, the sample or which of the sample's values are left out
-  (Shown when, below) changes, 300ms after the last value entered (a text, number or date
+  (Shown when, below) changes, as soon as a value is entered (a text, number or date
   cell's when Enter or Tab is pressed or the cell is left, a tick or a choice as it is
   made), whenever what it is priced on changes while Preview shows (the pipeline, the
   Assistant's edits included, a submodel's definition, the active source, the document
@@ -2416,7 +2416,7 @@ Out of scope:
   components filled from the app's routes rather than the builder's and nothing of the
   builder mounted: the sheets' tabs, the sheet showing, the release and who is signed in,
   and no Price and no Clear. A quote keyed in is marked against the columns' rules as
-  Preview marks the sample, and priced as Preview prices it, 300ms after the last value
+  Preview marks the sample, and priced as Preview prices it, as soon as a value is
   entered,
   whatever its cells hold, a quote with nothing typed in the cells the sheets show, the
   details the app sets and its defaults aside, marked nowhere and priced not at all; the app prices it through
@@ -3717,11 +3717,13 @@ Out of scope:
 - **One reorder.** The step editor's cards, a component's fields and the sheets' tabs are
   dragged into order through one hook, a row dropped on another put there, rather than a
   second drag model with markers of its own.
-- **Priced once entered.** The sample and the app's quote are priced 300ms after the last
-  value entered, as a spreadsheet recalculates once a cell is entered: a text or number
+- **Priced once entered.** The sample and the app's quote are priced as soon as a value is
+  entered, as a spreadsheet recalculates once a cell is entered: a text or number
   cell's value reaches the quote on Enter, Tab or leaving the cell, so a half-typed number
-  is never priced and each entry is one undo step, and the pause lets a run of entries,
-  tabbing along a row, price once. While a cell is being typed in, the sheets show the
+  is never priced and each entry is one undo step. There is no pause after it (until
+  2 December 2026 there was one of 300ms, which let a run of entries price once): one
+  pricing runs at a time, and entries made while it runs are priced once more after it, on
+  the values as they are then. While a cell is being typed in, the sheets show the
   pipeline's answer for the values entered.
 - **The form as it stands.** Pricing asks the server for the tables of the unsaved form
   rather than reading the saved file, so a Collection shows the pipeline's answer for what

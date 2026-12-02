@@ -1,8 +1,8 @@
 /**
  * Zustand store for the underwriter app's quote (specs/workbench): the quote keyed into the
  * sheets, never undone, and what pricing it through the app's quote pricer gave, with the
- * basis it was priced for, or why there is no price. The quote is priced once typing
- * pauses, whatever its cells hold, and as it opens while it may change and has no price; a
+ * basis it was priced for, or why there is no price. The quote is priced as soon as a value
+ * is entered, whatever its cells hold, and as it opens while it may change and has no price; a
  * quote with nothing typed in the cells the sheets show, the details the app sets and the
  * defaults a new quote starts with aside, is not priced. The app opens a saved quote into it, with its price, holds it read only while
  * the quote may not change, and locks the columns it sets itself.
@@ -15,7 +15,7 @@ import { basisOf, columnKey, quoteEligible, quoteIndexProblems, withLocked } fro
 import { withCell, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 import useWorkbenchFormStore from "./useWorkbenchFormStore"
 import { pricingLoop } from "./pricingLoop"
-import useWorkbenchPricingStore, { PRICING_DELAY_MS, type SamplePrice } from "./useWorkbenchPricingStore"
+import useWorkbenchPricingStore, { type SamplePrice } from "./useWorkbenchPricingStore"
 import { answer, newest, requestKind, watch } from "../utils/answers"
 
 interface WorkbenchPreviewState {
@@ -33,9 +33,9 @@ interface WorkbenchPreviewState {
    * itself. They are not what makes a quote typed.
    */
   locked: ReadonlySet<string>
-  /** Set one cell, adding empty rows up to it, and price once typing pauses; a locked column's is not set. */
+  /** Set one cell, adding empty rows up to it, and price it; a locked column's is not set. */
   setCell: (tableId: string, row: number, columnId: string, value: SampleValue) => void
-  /** Replace tables' rows, as a grid adds and deletes a row in every table it shows, and price once typing pauses. */
+  /** Replace tables' rows, as a grid adds and deletes a row in every table it shows, and price them. */
   setRows: (rowsByTable: Record<string, SampleRow[]>) => void
   /**
    * Put a quote in place of the one there, with the price it was saved with (null when
@@ -52,7 +52,7 @@ interface WorkbenchPreviewState {
   /** What runs an Import on a quote's values, which the app sets for its release; null while none may run. */
   importer: QuoteImporter | null
   setImporter: (importer: QuoteImporter | null) => void
-  /** Price the quote once typing pauses (`PRICING_DELAY_MS`). */
+  /** Price the quote on the next task (`pricingLoop`'s `schedule`). */
   schedule: () => void
   /**
    * Price the quote as it is now, through the quote pricer the host set, the underwriter
@@ -109,7 +109,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
       failed: (error) => set({ price: null, error: `Pricing failed: ${apiErrorMessage(error)}` }),
     }, { pending: (pricing) => set({ pricing }) })
   }
-  const loop = pricingLoop(priceOnce, PRICING_DELAY_MS)
+  const loop = pricingLoop(priceOnce)
 
   return {
     quote: {},

@@ -1983,7 +1983,7 @@ class TestWs11RatingHardening:
             "entries": [{"region": "north", "value": 2.0}],
         }
 
-        projected = _apply_rating_table(lf, table).select("region")
+        projected = _apply_rating_table(lf, table, report_misses=True).select("region")
 
         with structlog.testing.capture_logs() as logs:
             streaming_collect(projected)
@@ -1998,7 +1998,9 @@ class TestWs11RatingHardening:
             "entries": [{"region": "north", "value": 2.0}],
         }
 
-        filtered = _apply_rating_table(lf, table).filter(pl.col("region") != "missing")
+        filtered = _apply_rating_table(lf, table, report_misses=True).filter(
+            pl.col("region") != "missing"
+        )
 
         with structlog.testing.capture_logs() as logs:
             streaming_collect(filtered)
@@ -2014,7 +2016,7 @@ class TestWs11RatingHardening:
         }
 
         with structlog.testing.capture_logs() as logs:
-            limited = streaming_collect(_apply_rating_table(lf, table).head(1))
+            limited = streaming_collect(_apply_rating_table(lf, table, report_misses=True).head(1))
 
         assert limited.to_dicts() == [{"region": "north", "factor": 2.0}]
         assert self._miss_reports(logs) == []
@@ -2035,10 +2037,11 @@ class TestWs11RatingHardening:
         defaulted = {**guarded, "default_value": 1.0}
 
         assert (
-            _apply_rating_table(lf, guarded).collect_schema()
-            == _apply_rating_table(lf, defaulted).collect_schema()
+            _apply_rating_table(lf, guarded, report_misses=True).collect_schema()
+            == _apply_rating_table(lf, defaulted, report_misses=True).collect_schema()
         )
-        assert streaming_collect(_apply_rating_table(lf, guarded))["factor"].to_list() == [2.0]
+        reported = _apply_rating_table(lf, guarded, report_misses=True)
+        assert streaming_collect(reported)["factor"].to_list() == [2.0]
 
 
 def test_a_table_without_its_output_column_passes_the_frame_through() -> None:

@@ -36,6 +36,7 @@ from haute._editor_identities import (
     recoverable_request_input_source_handles,
 )
 from haute._execution_admission import create_admitted_execution_context
+from haute._execution_context import ExecutionContext
 from haute._graph_utils import is_frame_label
 from haute._input_preparation import snapshot_backed_inputs
 from haute._node_config_recovery import reconcile_config
@@ -54,6 +55,7 @@ from haute._types import (
 )
 from haute._workbench_input import (
     WorkbenchInputError,
+    check_request_keys,
     read_quote,
     workbench_request_frames,
     workbench_table_frames,
@@ -1122,6 +1124,38 @@ def test_a_value_that_is_not_of_its_columns_type_is_refused_naming_it(
 
     with pytest.raises(WorkbenchInputError, match=re.escape(f"t[0].v is {shown}, not {kind!r}")):
         read_quote(tables, {"t": [{"k": 1, "v": value}]})
+
+
+@pytest.mark.parametrize("lazy", [False, True], ids=["in-memory", "lazy"])
+def test_a_frames_keys_are_checked_with_a_query_only_when_it_is_lazy(lazy: bool) -> None:
+    """Reading a quote checks every keyed table it has just built in memory."""
+    (table,) = parse_workbench_tables(
+        [
+            {
+                "name": "t",
+                "side": "input",
+                "port": "t_input",
+                "rows": "many",
+                "columns": [_column("k", "int"), _column("v", "float")],
+                "key": "k",
+                "null_key": 1,
+                "reference": None,
+            }
+        ],
+        owner="Workbench Input",
+    )
+    context = ExecutionContext(operation="preview", profile=ExecutionProfile.PREVIEW_EAGER)
+
+    def frame(keys: list[int]) -> pl.DataFrame | pl.LazyFrame:
+        held = pl.DataFrame({"k": keys, "v": [1.0] * len(keys)})
+        return held.lazy() if lazy else held
+
+    with context.stage("read"):
+        check_request_keys(table, frame([1, 2]))
+        with pytest.raises(WorkbenchInputError, match="t's rows 1 and 2 hold k 1"):
+            check_request_keys(table, frame([1, 1]))
+
+    assert context.metrics_payload()["n_collects"] == (2 if lazy else 0)
 
 
 def test_a_workbench_inputs_table_point_follows_its_sample(project: Path) -> None:

@@ -194,10 +194,16 @@ def admit_deploy_execution(
     one fixed execution path whatever the payload size: the batch worker always
     admits ``DEPLOY_BATCH``, including for the bundle's one-row schema dry-run,
     so the served envelope and the batch ``modelScore`` contract apply there.
+
+    A request of exactly one row that names no profile is a request of one quote, and
+    keeps its frames in memory. A caller that names its profile says which path it
+    runs, not what it reads: the build's lookup check names ``DEPLOY_LIVE`` and reads a
+    whole lookup, so it stages. An empty frame is no quote either.
     """
     return create_admitted_execution_context(
         operation=operation,
         profile=profile if profile is not None else deploy_execution_profile(row_count),
+        one_quote=profile is None and row_count == 1,
     )
 
 

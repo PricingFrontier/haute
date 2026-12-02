@@ -354,6 +354,8 @@ class ExecutionAdmissionPayload(BaseModel):
     available_ram_bytes: int | None = None
     os_reserve_bytes: int | None = None
     reason: str = ""
+    # Whether the run kept in memory a frame it would otherwise stage on disk.
+    in_memory: bool = False
 
 
 class ExecutionMemoryPressureEventPayload(BaseModel):

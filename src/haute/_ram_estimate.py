@@ -375,6 +375,8 @@ class _EstimateGraphIndex:
     port_metadata: dict[tuple[str, str], _DetailedSourceMetadata | None]
     cardinality_by_target: dict[tuple[str, str | None], _ResolvedRowCardinality]
     resolving_cardinality: set[tuple[str, str | None]]
+    # A Workbench Input's sample as read, by node: every port's frame from one read.
+    workbench_frames: dict[str, dict[str, pl.LazyFrame]] = field(default_factory=dict)
 
     @classmethod
     def build(
@@ -466,7 +468,7 @@ class _EstimateGraphIndex:
         key = (node.id, port)
         if key not in self.port_metadata:
             self.port_metadata[key] = (
-                _workbench_input_port_metadata(node, port)
+                _workbench_input_port_metadata(node, port, self.workbench_frames)
                 if node_spec(node.data.nodeType).workbench
                 else _json_api_input_port_metadata(node, port)
             )
@@ -691,13 +693,17 @@ def _data_input_parquet_artifact(
     return generation.metadata.row_count, generation.data_paths
 
 
-def _workbench_input_port_metadata(node: GraphNode, port: str) -> _DetailedSourceMetadata | None:
+def _workbench_input_port_metadata(
+    node: GraphNode, port: str, read: dict[str, dict[str, pl.LazyFrame]]
+) -> _DetailedSourceMetadata | None:
     """Return the metadata of one table of a Workbench Input: its sample's rows.
 
     A Workbench Input reads no file, so its table is sized from the frame it
     yields: its sample's rows, or a single row of nulls. Tables that fail leave
     the size unknown; a sample that does not fit them raises, so a preview says
-    what to correct rather than that a size is unknown.
+    what to correct rather than that a size is unknown. The sample is read whole
+    whichever port is asked for, so *read* keeps a node's frames from its first
+    port for the rest.
     """
     from haute._workbench_input import workbench_table_frames, workbench_table_labels
     from haute._workbench_tables import WorkbenchTablesError
@@ -712,8 +718,9 @@ def _workbench_input_port_metadata(node: GraphNode, port: str) -> _DetailedSourc
         return None
     if port not in labels:
         return None
-    frame = workbench_table_frames(config, port_columns={port: None})[port]
-    return _detailed_dataframe_metadata(streaming_collect(frame), node.id)
+    if node.id not in read:
+        read[node.id] = workbench_table_frames(config)
+    return _detailed_dataframe_metadata(streaming_collect(read[node.id][port]), node.id)
 
 
 def _json_api_input_port_metadata(node: GraphNode, port: str) -> _DetailedSourceMetadata | None:

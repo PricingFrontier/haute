@@ -52,8 +52,8 @@ const BANNER_STYLE = {
  * into them. A save refused because the file changed on disk is reported in a banner with
  * the way out, a reload. The toolbar's Git, Assistant and
  * Files panels open beside the view, in the properties panel's place. While Preview shows, the
- * sample is priced on the pipeline whenever the schema or the sample changes once typing
- * pauses, and when Preview shows, as the pipeline may have changed meanwhile.
+ * sample is priced on the pipeline as soon as the schema or the sample changes, and when
+ * Preview shows, as the pipeline may have changed meanwhile.
  */
 export default function WorkbenchView({ onSave, onSaveShortcut, isInsideSubmodel, readOnly, resolveGraph }: WorkbenchViewProps) {
   const status = useWorkbenchFormStore((s) => s.status)

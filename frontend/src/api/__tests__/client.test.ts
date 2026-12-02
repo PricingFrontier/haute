@@ -579,6 +579,7 @@ describe("request() core via loadPipeline", () => {
       cache_size_gb: null,
       preview_memory_gb: 8,
       kept_free_gb: null,
+      in_memory: null,
       pipeline_time_limit_minutes: null,
       modelling_time_limit_minutes: null,
       optimisation_time_limit_minutes: null,
@@ -589,6 +590,7 @@ describe("request() core via loadPipeline", () => {
       cache_size_gb: 20,
       preview_memory_gb: 10.3,
       kept_free_gb: 2,
+      in_memory: false,
       pipeline_time_limit_minutes: 30,
       modelling_time_limit_minutes: 60,
       optimisation_time_limit_minutes: null,
@@ -811,6 +813,14 @@ describe("endpoint contracts", () => {
     expect(body).not.toHaveProperty("node_id")
     expect(body.row_limit).toBe(50)
     expect(body.source).toBe("live")
+    // Canvas details by default: the field is sent only to ask for none.
+    expect(body).not.toHaveProperty("canvas_details")
+  })
+
+  it("previewNode asks for no canvas details when told to", async () => {
+    await previewNode({ graph: preparedDummyGraph, target: nodeTarget("node1"), rowLimit: 50, canvasDetails: false })
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body)
+    expect(body.canvas_details).toBe(false)
   })
 
   it("previewRecoveryNode sends the recovery fence and optional frame context", async () => {

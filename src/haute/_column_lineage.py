@@ -535,6 +535,92 @@ def _may_pass_a_string_argument(node: ast.AST) -> bool:
     return _may_evaluate_to_python_string(node)
 
 
+def _is_in_values(call: ast.Call) -> bool:
+    """Whether an ``is_in`` call's arguments are values, never column names, and keep the
+    frame's height: one list, tuple or set display of constants, which Polars lists and makes
+    a single literal (a bare string it reads as a column), or one typed list as the step
+    renderer writes it (:func:`_typed_members`); and ``nulls_equal`` as a constant. Anything
+    else falls back to the general rule, as could a collection Polars may come to read
+    otherwise: ``tests/test_column_lineage.py`` holds this to the pinned Polars."""
+    if len(call.args) != 1:
+        return False
+    [values] = call.args
+    if isinstance(values, (ast.List, ast.Tuple, ast.Set)):
+        if not all(isinstance(member, ast.Constant) for member in values.elts):
+            return False
+    elif not _typed_members(values):
+        return False
+    return all(
+        keyword.arg == "nulls_equal" and isinstance(keyword.value, ast.Constant)
+        for keyword in call.keywords
+    )
+
+
+def _typed_members(node: ast.AST) -> bool:
+    """Whether *node* is a typed membership list exactly as the step renderer writes one for
+    dates and decimals: ``pl.Series`` of a list of text constants, parsed by
+    ``.str.to_date()`` or ``.str.to_decimal(scale=<int>)``, then ``.implode()``. It is one
+    list value, a literal of one row that names no column; no other ``Series`` is read so."""
+    if not (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "implode"
+        and not node.args
+        and not node.keywords
+    ):
+        return False
+    parse = node.func.value
+    if not (
+        isinstance(parse, ast.Call)
+        and isinstance(parse.func, ast.Attribute)
+        and isinstance(parse.func.value, ast.Attribute)
+        and parse.func.value.attr == "str"
+        and not parse.args
+    ):
+        return False
+    if parse.func.attr == "to_date":
+        if parse.keywords:
+            return False
+    elif parse.func.attr == "to_decimal":
+        if not (
+            len(parse.keywords) == 1
+            and parse.keywords[0].arg == "scale"
+            and isinstance(parse.keywords[0].value, ast.Constant)
+            and type(parse.keywords[0].value.value) is int
+        ):
+            return False
+    else:
+        return False
+    series = parse.func.value.value
+    return (
+        isinstance(series, ast.Call)
+        and _polars_call_name(series) == "Series"
+        and len(series.args) == 1
+        and not series.keywords
+        and isinstance(series.args[0], ast.List)
+        and all(
+            isinstance(member, ast.Constant) and isinstance(member.value, str)
+            for member in series.args[0].elts
+        )
+    )
+
+
+def _is_in_value_nodes(node: ast.AST) -> frozenset[int]:
+    """The ids of every node inside the values of an ``is_in`` in *node* that
+    :func:`_is_in_values` accepts: inert values both models pass over, where a typed list's
+    own calls would otherwise read as a constructor and a string-taking method."""
+    held: set[int] = set()
+    for child in ast.walk(node):
+        if (
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Attribute)
+            and child.func.attr == "is_in"
+            and _is_in_values(child)
+        ):
+            held.update(id(inner) for inner in ast.walk(child.args[0]))
+    return frozenset(held)
+
+
 def _guarantees_expression(node: ast.AST) -> bool:
     """Whether *node*'s runtime value is certain to be a Polars expression.
 
@@ -716,7 +802,10 @@ def _referenced_columns(node: ast.AST, *, rows_only: bool = False) -> frozenset[
     """
     string_argument = _has_direct_string_argument if rows_only else _may_pass_a_string_argument
     columns: set[str] = set()
+    inert = _is_in_value_nodes(node)
     for child in ast.walk(node):
+        if id(child) in inert:
+            continue
         if isinstance(child, ast.JoinedStr):
             return None
         if not isinstance(child, ast.Call):
@@ -776,6 +865,10 @@ def _referenced_columns(node: ast.AST, *, rows_only: bool = False) -> frozenset[
                 else method in _LITERAL_ARGUMENT_EXPRESSION_METHODS
             )
             if method == "alias" or is_name_suffix or is_literal_argument_method:
+                continue
+            if method == "is_in" and _is_in_values(child):
+                # The values tested against, which Polars makes one literal: the step
+                # renderer writes an "is one of" condition so.
                 continue
             if method == "over":
                 # ``over`` names partition (and ordering) columns, so its bare
@@ -983,11 +1076,13 @@ def _expression_has_unbounded_row_effect(node: ast.AST) -> bool:
     manufacture an arbitrary-length Series. Expr methods are row-bounded by
     default except the audited variable-length and user-callback operations.
     Nested list/struct namespace methods retain the outer row count; their
-    ``explode``/``flatten`` exits are still caught by method name.
+    ``explode``/``flatten`` exits are still caught by method name. The values of an
+    ``is_in`` that :func:`_is_in_values` accepts are one literal, so they are passed over.
     """
 
+    inert = _is_in_value_nodes(node)
     for child in ast.walk(node):
-        if not isinstance(child, ast.Call):
+        if id(child) in inert or not isinstance(child, ast.Call):
             continue
         direct = _polars_call_name(child)
         if direct is not None:

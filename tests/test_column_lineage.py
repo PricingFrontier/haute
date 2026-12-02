@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import inspect
+import warnings
+from datetime import date
 
 import polars as pl
 import polars.selectors as cs
@@ -628,6 +630,10 @@ def test_schema_dependent_keyword_values_fail_closed(code: str, reason: str) -> 
         ),
         ("helper = 'a'\ndf = rows.select(pl.struct([helper]).alias('s'))", "dynamic_select"),
         ("df = rows.select('a'.upper())", "dynamic_select"),
+        # Polars reads a bare string given to ``is_in`` as a column.
+        ("df = rows.with_columns(x=pl.col('a').is_in('b'))", "dynamic_with_columns"),
+        # A Series is read as values only in the typed form the step renderer writes.
+        ("df = rows.with_columns(x=pl.col('a').is_in(pl.Series(['b'])))", "dynamic_with_columns"),
         ("df = rows.select(imported.str.upper().alias('y'))", "dynamic_select"),
         (
             "helper = 'b'\ndf = rows.select("
@@ -1401,7 +1407,9 @@ def test_closed_operations_have_exact_structured_lineage(
         ("df = rows.select(pl.all())", {"rows": None}, None, "selector_schema_unknown", "select"),
         ("df = rows.select(pl.concat_str())", {"rows": None}, None, "dynamic_select", "select"),
         (
-            "df = rows.select(pl.col('a').is_in(['x']))",
+            # A bare string given to ``is_in`` is a column to Polars; a list of constants is
+            # values (``test_is_in_a_collection_of_constants_reads_only_its_receiver``).
+            "df = rows.select(pl.col('a').is_in('x'))",
             {"rows": None},
             None,
             "dynamic_select",
@@ -2169,6 +2177,47 @@ def test_literal_argument_expression_methods_match_the_pinned_polars_source() ->
     # Negative control: ``sort_by`` reads strings (and set or list members) as columns.
     assert not _is_literal_string_argument_method(pl.Expr, "sort_by")
     assert "sort_by" not in _LITERAL_ARGUMENT_EXPRESSION_METHODS
+
+
+@pytest.mark.parametrize("members", ["['1', '5']", "('1', '5')", "{'1', '5'}"])
+def test_is_in_a_collection_of_constants_reads_only_its_receiver(members: str) -> None:
+    """The step renderer writes an "is one of" condition as ``is_in`` of a list of literals,
+    which Polars reads as values: a window filtered so stays inside both models."""
+    frame = pl.DataFrame({"a": [1, 5, 9], "b": [2, 2, 3]})
+    code = (
+        "df = rows.with_columns("
+        f"x=pl.col('a').filter(pl.col('a').cast(pl.String).is_in({members})).sum().over('b'))"
+    )
+
+    result = analyze_polars_lineage(code, {"rows": frozenset(frame.columns)}, {"x"})
+
+    assert result.supported, result
+    assert result.demands_by_input == {"rows": frozenset({"a", "b"})}
+    bound = analyze_polars_cardinality(code, {"rows": 3})
+    assert bound.supported and bound.output_upper_bound == 3, bound.reason
+    full = _exec_user_code(code, ["rows"], (frame.lazy(),)).collect()
+    assert full["x"].to_list() == [6, 6, 0]
+
+
+def test_is_in_reads_a_collection_as_values_and_a_string_as_a_column_in_the_pinned_polars() -> None:
+    """What the lineage model's ``is_in`` rule rests on, checked against Polars itself."""
+    frame = pl.DataFrame({"x": ["a", "b"], "y": ["b", "b"]})
+
+    # The members of a list, tuple or set are values: no column is named "zzz".
+    for members in (["a", "zzz"], ("a", "zzz"), {"a", "zzz"}):
+        held = frame.select(pl.col("x").is_in(members)).to_series().to_list()
+        assert held == [True, False]
+    # A bare string is a column, so the model leaves it out of the rule.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        assert frame.select(pl.col("x").is_in("y")).to_series().to_list() == [False, True]
+    # The step renderer's typed lists (dates, decimals) are one literal of values too.
+    dated = pl.DataFrame({"d": [date(2026, 1, 1), date(2026, 3, 1)]})
+    typed = pl.Series(["2026-01-01", "2026-06-30"]).str.to_date().implode()
+    assert dated.select(pl.col("d").is_in(typed)).to_series().to_list() == [True, False]
+    priced = pl.DataFrame({"a": pl.Series(["1.50", "9.00"]).str.to_decimal(scale=2)})
+    decimals = pl.Series(["1.50", "2.25"]).str.to_decimal(scale=2).implode()
+    assert priced.select(pl.col("a").is_in(decimals)).to_series().to_list() == [True, False]
 
 
 @pytest.mark.parametrize("method", ["contains_any", "to_integer"])
