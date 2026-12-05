@@ -22,7 +22,7 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 
-from haute import _project_storage
+from haute import _lock_notice, _project_storage
 from haute._artifact_paths import ordinary_path_problem
 from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_ci_secrets
 from haute._event_bus import default_bus
@@ -151,7 +151,9 @@ router = APIRouter(prefix="/api/git", tags=["git"])
 
 
 def _with_storage_state(status: GitWorkingBranchResponse) -> GitWorkingBranchResponse:
-    """Attach durable-storage state to a readiness response.
+    """Attach durable-storage state, and the project's lock notice
+    (``haute._lock_notice``), to a readiness response: every readiness answer goes through
+    here, so none drops the notice.
 
     Never raises: storage is additive to git readiness, and a storage
     fault must not blank the branch indicator. The failure surfaces
@@ -163,6 +165,7 @@ def _with_storage_state(status: GitWorkingBranchResponse) -> GitWorkingBranchRes
     bind = _project_storage.bind_task().status()
     return status.model_copy(
         update={
+            "lock_notice": _lock_notice.pending(current_project().root),
             "storage": _project_storage.storage_state(),
             "storage_remote": binding.remote_url if binding is not None else None,
             "storage_forked_from": lineage.parent_url if lineage is not None else None,
@@ -212,6 +215,21 @@ def git_get_working_branch() -> GitWorkingBranchResponse:
 
 
 # ---------------------------------------------------------------------------
+# POST /api/git/lock-notice/dismiss — the analyst has read the lock notice
+# ---------------------------------------------------------------------------
+
+
+@router.post("/lock-notice/dismiss", response_model=GitWorkingBranchResponse)
+def git_dismiss_lock_notice(background: BackgroundTasks) -> GitWorkingBranchResponse:
+    """Forget the project's notice that a git action changed its ``requirements.lock.txt``,
+    and answer the readiness without it. Every other tab is told to read its readiness
+    again, so the notice leaves them too."""
+    _lock_notice.dismiss(current_project().root)
+    background.add_task(default_bus.publish, "git.branch.changed", {"lock_notice": True})
+    return _with_storage_state(working_branch_status(current_project().root))
+
+
+# ---------------------------------------------------------------------------
 # POST /api/git/interrupted/retry — finish or put back an operation that stopped
 # ---------------------------------------------------------------------------
 
@@ -248,7 +266,13 @@ def _rewriting_tree(
     (409 ``unrecorded_files``): they are recorded or put back first, under the
     repository lock the action then takes, so nothing lands between the two.
     *before_settle* runs under that lock first: a check that refuses before any file is
-    settled (a bring-in's, that the project is still on the branch it checked)."""
+    settled (a bring-in's, that the project is still on the branch it checked).
+
+    In a local session it reads the project's ``requirements.lock.txt`` under that lock
+    before anything runs and again once the action has answered or failed: a change is kept
+    as the project's lock notice (``haute._lock_notice``), and every tab is told to read its
+    readiness again. Bytes on disk, not HEAD's: a restore over an unrecorded edit, a Put back
+    or a Retry change the file with HEAD the same."""
     root = current_project().root
     if settle is not None:
         for path in settle.files:
@@ -262,24 +286,39 @@ def _rewriting_tree(
         # what it takes away.
         logger.warning("git_pipeline_inventory_failed", error=str(exc))
         before = []
+    # A hosted session's packages are its app's, not the project's lock file's.
+    watch_lock = not _project_storage.state_volume_configured()
     settled = False
+    noticed = False
     try:
         with pause_watcher(), repository_mutation(root):
-            if before_settle is not None:
-                before_settle()
-            if settle is not None:
-                settle_unrecorded(
-                    settle.choice, list(dict.fromkeys(settle.files)), settle.token, root
-                )
-                settled = True
-            yield
+            lock_before = _lock_notice.look(root) if watch_lock else None
+            try:
+                if before_settle is not None:
+                    before_settle()
+                if settle is not None:
+                    settle_unrecorded(
+                        settle.choice, list(dict.fromkeys(settle.files)), settle.token, root
+                    )
+                    settled = True
+                yield
+            finally:
+                if lock_before is not None:
+                    notice = _lock_notice.notice_for(lock_before, _lock_notice.look(root))
+                    if notice is not None:
+                        _lock_notice.record(root, notice)
+                        noticed = True
     except BaseException:
         # The files the settlement recorded or put back changed with the watcher paused:
         # say so although the action after it was refused, since no background task runs.
         if settled:
             default_bus.publish("git.tree.changed", {"pipelines_before": before})
+        if noticed:
+            default_bus.publish("git.branch.changed", {"lock_notice": True})
         raise
     background.add_task(default_bus.publish, "git.tree.changed", {"pipelines_before": before})
+    if noticed:
+        background.add_task(default_bus.publish, "git.branch.changed", {"lock_notice": True})
 
 
 @router.post("/working-branch", response_model=GitSetWorkingBranchResponse)

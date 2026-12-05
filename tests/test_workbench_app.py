@@ -39,7 +39,9 @@ from haute._workbench_form import (
     with_quote_details,
 )
 from haute._workbench_params import ParamFileError
+from haute.deploy._lock import uv_command as real_uv_command
 from haute.deploy._utils import shipped_graph
+from haute.errors import DeployError
 from haute.execution import ExecutionProfile
 from tests._failure_assertions import incident_in
 from tests._git_helpers import git_run, init_repo
@@ -1291,6 +1293,43 @@ def test_haute_app_serve_serves_the_release_on_loopback_as_the_analyst(
     assert "Set your git identity first" in unnamed.output
 
 
+def test_haute_app_serve_needs_no_uv_and_haute_app_test_runs_on_its_release(
+    project: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """On a computer without uv, a project whose base image is pinned (every Container Apps
+    project): `haute app serve` builds and serves its release, `haute app test` takes that
+    release through the app, and `haute app build`, which makes the image's build context,
+    refuses for want of uv."""
+    from click.testing import CliRunner
+
+    from haute.cli import cli
+
+    served = _serving(monkeypatch)
+    _declare_dev(project)
+    (project / "connections.toml").write_text(DEV_CONNECTION, encoding="utf-8")
+    elsewhere = tmp_path_factory.mktemp("release") / "app"
+    build_release(project, elsewhere)
+    _made(project / "quotes.sqlite", elsewhere)
+    _pin_base_image(project)
+    _without_uv(monkeypatch)
+
+    result = CliRunner().invoke(cli, ["app", "serve"])
+
+    assert result.exit_code == 0, result.output
+    release = project / ".haute" / "app" / "release"
+    assert (release / "release.json").is_file()
+    assert not (release / "Dockerfile").exists()
+    with TestClient(served["app"], base_url=LOOPBACK) as client:
+        assert client.get("/api/app/release").json()["quotes"]["open"] is True
+
+    tested = CliRunner().invoke(cli, ["app", "test"])
+    assert tested.exit_code == 0, tested.output
+
+    built = CliRunner().invoke(cli, ["app", "build"])
+    assert built.exit_code != 0
+    assert "needs uv, which is not on PATH" in built.output
+
+
 def test_haute_app_serve_prices_nothing_leaving_the_checks_to_haute_app_build(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1457,7 +1496,24 @@ def _pin_base_image(project: Path) -> None:
     toml.write_text(toml.read_text(encoding="utf-8") + PINNED, encoding="utf-8")
 
 
-def test_a_pinned_base_image_makes_the_release_the_images_build_context(project: Path) -> None:
+def _without_uv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real lock's uv lookup on a computer with no uv on PATH, as where a computer's policy
+    bars it: the suite's fake resolver (``tests/conftest.py``) is set aside, and nothing else
+    on PATH is hidden."""
+    import shutil
+
+    from haute.deploy import _lock
+
+    found = shutil.which
+    monkeypatch.setattr(_lock, "uv_command", real_uv_command)
+    monkeypatch.setattr(
+        _lock.shutil, "which", lambda name, *a, **k: None if name == "uv" else found(name, *a, **k)
+    )
+
+
+def test_a_pinned_base_image_makes_the_release_the_images_build_context(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     plain = build_release(project, project / "plain").release
     assert not (project / "plain" / "Dockerfile").exists()
     _pin_base_image(project)
@@ -1471,6 +1527,15 @@ def test_a_pinned_base_image_makes_the_release_the_images_build_context(project:
     assert (project / "image" / "app.py").read_text(encoding="utf-8") == APP_ENTRY
     # The image is how the release ships, not what it is.
     assert built.id == plain.id
+
+    # Without uv, the base image still pinned: no image's build context, nothing locked, and
+    # the same release; the image's build context still needs uv.
+    _without_uv(monkeypatch)
+    served = build_release(project, project / "served", image_context=False).release
+    assert not (project / "served" / "Dockerfile").exists()
+    assert served.id == plain.id
+    with pytest.raises(DeployError, match="needs uv, which is not on PATH"):
+        build_release(project, project / "image")
 
 
 def test_a_base_image_not_pinned_is_refused(project: Path) -> None:

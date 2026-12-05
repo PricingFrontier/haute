@@ -1159,7 +1159,8 @@ def handle_init(config: InitConfig) -> None:
     else:
         click.echo("  uv sync                # install dependencies")
         click.echo("  cp .env.example .env   # fill in credentials")
-        click.echo("  haute serve")
+        # Through the project's environment: `uv sync` makes it but activates nothing.
+        click.echo("  uv run haute serve")
     if uses_service_connection(credentials, ci):
         click.echo(
             f"\nBefore the first {first}, Azure DevOps needs a service connection to "

@@ -2457,7 +2457,11 @@ Out of scope:
   reader, so the sheets underwriters will see are checked before a merge. It builds that
   release without the checks a deploy runs: no test quote is priced and the pipeline is
   not dry-run, so the app opens whatever those would find, and `haute app build`, which CI
-  runs, and deploy still run them. Served so, the
+  runs, and deploy still run them. Nor does it make the image's build context, which locks
+  the image's dependencies with uv: `haute app serve` needs no uv, so it works on a
+  computer whose policy bars uv, and `haute app test` runs on the release it leaves.
+  `haute app build` still makes that context, and needs uv, so CI's build fails a pull
+  request whose dependencies cannot be locked for the image. Served so, the
   app binds loopback and takes a request only for a loopback host (`localhost`,
   `127.0.0.1` or `::1`, on any port) and only without forwarded metadata (`Forwarded` or
   an `X-Forwarded-*` header), refusing any other (400) before it signs the request in:

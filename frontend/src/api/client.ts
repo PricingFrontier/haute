@@ -2349,6 +2349,16 @@ export function retryInterruptedGit(
   return post<unknown>("/api/git/interrupted/retry", {}, options).then(async (data) => expectGeneratedContract("GitWorkingBranchResponse", (await gitValidators()).validateGitWorkingBranchResponse, data))
 }
 
+/**
+ * Forget the notice that a git action changed requirements.lock.txt, once the analyst has
+ * read it; answers the readiness after.
+ */
+export function dismissLockNotice(
+  options?: { signal?: AbortSignal },
+): Promise<GitWorkingBranchResponse> {
+  return post<unknown>("/api/git/lock-notice/dismiss", {}, options).then(async (data) => expectGeneratedContract("GitWorkingBranchResponse", (await gitValidators()).validateGitWorkingBranchResponse, data))
+}
+
 // The server bounds each step of a Push, Set from .env, Catch up, Spin off and every fetch (git's, gh's
 // and Databricks' own timeouts; a fetch may wait out a credential helper renewing what it
 // holds for up to 60 seconds), and a first publication runs several: a browser deadline would report a

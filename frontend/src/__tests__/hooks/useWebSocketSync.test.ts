@@ -1159,6 +1159,26 @@ describe("useWebSocketSync", () => {
       }
     })
 
+    it("a lock notice recorded or dismissed in another tab reads the readiness again", async () => {
+      const params = makeHookParams("rating/main.py")
+      const { loadStatus } = useGitStore.getState()
+      const readStatus = vi.fn(async () => ({ state: "ready" }) as never)
+      useGitStore.setState({ loadStatus: readStatus })
+      try {
+        renderHook(() => useWebSocketSync(params))
+
+        await act(async () => {
+          latestWS().onmessage?.(new MessageEvent("message", {
+            data: JSON.stringify({ type: "git_branch_changed", lock_notice: true }),
+          }))
+        })
+
+        expect(readStatus).toHaveBeenCalledWith({ refresh: true })
+      } finally {
+        useGitStore.setState({ loadStatus })
+      }
+    })
+
     it("reads the branch again when the socket reconnects, not at its first open", async () => {
       const params = makeHookParams("rating/main.py")
       const { loadStatus } = useGitStore.getState()

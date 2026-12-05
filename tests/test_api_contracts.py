@@ -387,6 +387,12 @@ EXPECTED_API_CONTRACT_FINGERPRINT = {
             "success_schema": {"$ref": "#/components/schemas/GitWorkingBranchResponse"},
         },
     },
+    "/api/git/lock-notice/dismiss": {
+        "POST": {
+            "request_ref": None,
+            "success_schema": {"$ref": "#/components/schemas/GitWorkingBranchResponse"},
+        },
+    },
     "/api/git/fast-forward": {
         "POST": {
             "request_ref": "#/components/schemas/GitFastForwardRequest",

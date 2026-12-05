@@ -630,7 +630,8 @@ class TestInitOutputSummary:
         use_project(tmp_path)
         result = runner.invoke(cli, ["init"], catch_exceptions=False)
         assert "uv sync" in result.output
-        assert "haute serve" in result.output
+        # Through the project's environment, which `uv sync` makes and nothing activates.
+        assert "  uv run haute serve\n" in result.output
 
 
 class TestEnsureHauteDependency:
@@ -2402,7 +2403,38 @@ class TestPreCommitHookFormatsWhatIsStaged:
         assert result.returncode != 0
         # At the lines of the content the hook wrote: the problem line, after formatting.
         assert "pricing.py:2:12: F821 Undefined name `undefined_rate`" in result.stderr
+        # Once: the fix pass's own report of it is kept, since that pass did not fail.
+        assert result.stderr.count("F821") == 1
         assert git_run(repo, "rev-parse", "HEAD") == head
+
+    def test_a_syntax_error_still_says_why_ruff_could_not_format(
+        self, repository: tuple[Path, dict[str, str]]
+    ):
+        repo, env = repository
+        (repo / "pricing.py").write_text("def price(:\n", encoding="utf-8", newline="\n")
+        git_run(repo, "add", "pricing.py")
+
+        result = self._commit(repo, env)
+
+        assert result.returncode != 0
+        assert "pre-commit: ruff could not fix and format pricing.py" in result.stderr
+        # The formatter's own words, which say where.
+        assert "pricing.py:1:" in result.stderr
+
+    def test_the_formatters_warnings_still_show(self, repository: tuple[Path, dict[str, str]]):
+        """A rule that conflicts with the formatter is warned of by `ruff format`, which
+        still passes: that warning is the analyst's to see."""
+        repo, env = repository
+        (repo / "pyproject.toml").write_text(
+            '[tool.ruff.lint]\nselect = ["COM812"]\n', encoding="utf-8", newline="\n"
+        )
+        (repo / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+        git_run(repo, "add", "pyproject.toml", "pricing.py")
+
+        result = self._commit(repo, env)
+
+        assert result.returncode == 0, result.stderr
+        assert "COM812" in result.stderr
 
     def test_safe_fixes_are_kept_when_a_problem_stops_the_commit(
         self, repository: tuple[Path, dict[str, str]]
@@ -2514,6 +2546,8 @@ def test_a_uv_that_cannot_run_stops_the_commit_and_says_once_how_to_skip(tmp_pat
     assert result.returncode != 0
     assert "ruff could not fix and format a.py" in result.stderr
     assert "ruff could not fix and format b.py" in result.stderr
+    # What the failing fix pass printed, kept until it failed, is shown for each file.
+    assert result.stderr.count("uv: blocked") == 2
     assert result.stderr.count(_UV_CANNOT_RUN_HINT) == 1
     assert CHECKS_LEFT_TO_CI_NOTE not in result.stderr
     assert git_run(repository, "rev-parse", "HEAD") == head

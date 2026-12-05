@@ -131,6 +131,8 @@ const StorageBindModal = lazy(() => import("./components/StorageBindModal"))
 const UpstreamSyncModal = lazy(() => import("./components/UpstreamSyncModal"))
 const IdentityPromptModal = lazy(() => import("./components/IdentityPromptModal"))
 const PipelineRepairDialog = lazy(() => import("./components/PipelineRepairDialog"))
+// Loaded only once a git action has changed requirements.lock.txt.
+const LockNoticeBanner = lazy(() => import("./components/LockNoticeBanner"))
 const ConnectionDropMenu = lazy(() => import("./components/ConnectionDropMenu"))
 const GitPanel = lazy(() => import("./panels/GitPanel"))
 const FilesPanel = lazy(() => import("./panels/FilesPanel"))
@@ -831,6 +833,7 @@ function FlowEditor() {
   const setRenameDialog = useUIStore((s) => s.setRenameDialog)
   // Git working-branch model (P2)
   const loadGitReadiness = useGitStore((s) => s.loadStatus)
+  const lockNoticeShown = useGitStore((s) => (s.status?.lock_notice ?? null) !== null)
   // Read-only comparison view (S11): when set, the dual-canvas overlay replaces
   // the editor's content row (the toolbar stays, remaining interactive).
   const comparison = useGitStore((s) => s.comparison)
@@ -2052,6 +2055,12 @@ function FlowEditor() {
   )
   return (
     <div className="h-full w-full flex flex-col" style={{ background: 'var(--bg-base)' }}>
+      {/* Above both views: a git action changed requirements.lock.txt (specs/frontend-git-ui). */}
+      {lockNoticeShown && (
+        <Suspense fallback={null}>
+          <LockNoticeBanner />
+        </Suspense>
+      )}
       {pipelineActive ? (
         <Toolbar
           nodeCount={nodes.length}

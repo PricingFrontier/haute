@@ -112,18 +112,26 @@ def _said() -> Iterator[None]:
 
 
 def _built(
-    project_dir: Path, release_dir: Path, *, report: bool = False, checks: bool = True
+    project_dir: Path,
+    release_dir: Path,
+    *,
+    report: bool = False,
+    checks: bool = True,
+    image_context: bool = True,
 ) -> None:
     """Build the release, printing each test quote that did not stay unchanged; with
     *report*, write the test quotes' report in the working directory once they were checked,
-    whether the build passes or fails. With *checks* false nothing is priced
+    whether the build passes or fails. With *checks* false nothing is priced, and with
+    *image_context* false no image's build context is made, so nothing is locked
     (:func:`haute._workbench_app.build_release`)."""
     from haute._workbench_app import TestQuotesFailedError, build_release
 
     try:
         with _said():
             try:
-                built = build_release(project_dir, release_dir, checks=checks)
+                built = build_release(
+                    project_dir, release_dir, checks=checks, image_context=image_context
+                )
             except TestQuotesFailedError as exc:
                 _told(exc.results, report=report)
                 raise
@@ -349,8 +357,9 @@ def handle_app_serve(config: AppServeConfig) -> None:
         )
     release_dir = (project_dir / RELEASE_DIR).resolve()
     # The checks a deploy runs (the dry run, the test quotes) are CI's: the app opens on the
-    # analyst's machine whatever they would find.
-    _built(project_dir, release_dir, checks=False)
+    # analyst's machine whatever they would find. No image is built here, so no image's build
+    # context is made: nothing is locked, and the app opens on a computer without uv.
+    _built(project_dir, release_dir, checks=False, image_context=False)
     with _said():
         from haute._workbench_import import project_source
 

@@ -433,6 +433,17 @@ def _one_training_thread_per_test(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_lock_notices() -> Iterator[None]:
+    """Forget the server's lock notices (``haute._lock_notice``) between tests: they live in
+    the process, keyed by project root, as a running server keeps them."""
+    from haute import _lock_notice
+
+    _lock_notice.clear()
+    yield
+    _lock_notice.clear()
+
+
+@pytest.fixture(autouse=True)
 def _clear_trace_caches():
     """Invalidate global trace, preview and inference caches between tests.
 
