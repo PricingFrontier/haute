@@ -19,14 +19,20 @@ import type { ToastMessage } from "../components/Toast"
 interface ToastState {
   toasts: ToastMessage[]
   _toastCounter: number
-  addToast: (type: ToastMessage["type"], text: string, action?: ToastMessage["action"]) => void
+  /** `options.sticky` keeps the toast until it is dismissed, as an error toast stays. */
+  addToast: (
+    type: ToastMessage["type"],
+    text: string,
+    action?: ToastMessage["action"],
+    options?: { sticky?: boolean },
+  ) => void
   dismissToast: (id: string) => void
 }
 
 const useToastStore = create<ToastState>()((set, get) => ({
   toasts: [],
   _toastCounter: 0,
-  addToast: (type, text, action) => {
+  addToast: (type, text, action, options) => {
     // Dedup: if an identical (type, text) toast is already on screen,
     // don't stack another copy — and don't advance the counter either,
     // so the absence of a new toast is fully observable.
@@ -35,9 +41,12 @@ const useToastStore = create<ToastState>()((set, get) => ({
       return
     }
     const id = String(get()._toastCounter + 1)
+    const toast: ToastMessage = { id, type, text }
+    if (action !== undefined) toast.action = action
+    if (options?.sticky) toast.sticky = true
     set((s) => ({
       _toastCounter: s._toastCounter + 1,
-      toasts: [...s.toasts.slice(-9), action === undefined ? { id, type, text } : { id, type, text, action }],
+      toasts: [...s.toasts.slice(-9), toast],
     }))
   },
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),

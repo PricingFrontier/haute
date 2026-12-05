@@ -41,6 +41,7 @@ describe("MilestoneCommitModal", () => {
       short_sha: "abc1234",
       working_branch: "dev",
       version_label: null,
+      checks_left_to_ci: false,
     })
     mockGetWorkingBranch.mockResolvedValue(WORKING_BRANCH)
     useGitStore.setState({
@@ -82,6 +83,42 @@ describe("MilestoneCommitModal", () => {
       expect(mockCommit).toHaveBeenCalledWith("New banding", "2.1", { allowFork: false }),
     )
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce())
+  })
+
+  it("says a commit succeeded with a toast that goes when ruff checked it", async () => {
+    useToastStore.setState({ toasts: [], _toastCounter: 0 })
+    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByTestId("milestone-message"), { target: { value: "Banding" } })
+    fireEvent.click(screen.getByTestId("milestone-confirm"))
+
+    await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1))
+    const [toast] = useToastStore.getState().toasts
+    expect(toast).toMatchObject({ type: "success", text: "Committed milestone abc1234" })
+    expect(toast.sticky).toBeUndefined()
+  })
+
+  it("says a commit ruff didn't check, for want of uv, with a warning that stays", async () => {
+    useToastStore.setState({ toasts: [], _toastCounter: 0 })
+    mockCommit.mockResolvedValue({
+      sha: "abc1234def",
+      short_sha: "abc1234",
+      working_branch: "dev",
+      version_label: "2.1",
+      checks_left_to_ci: true,
+    })
+    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByTestId("milestone-message"), { target: { value: "Banding" } })
+    fireEvent.change(screen.getByTestId("milestone-version"), { target: { value: "2.1" } })
+    fireEvent.click(screen.getByTestId("milestone-confirm"))
+
+    await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1))
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      type: "warning",
+      sticky: true,
+      text:
+        "Committed milestone abc1234 (2.1). uv wasn't found on this computer, so ruff didn't " +
+        "check this commit. Check it where uv is installed, such as CI, before merging.",
+    })
   })
 
   it("passes null version label when left blank", async () => {

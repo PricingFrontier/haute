@@ -51,6 +51,44 @@ done
 """
 
 
+#: What the hook :func:`without_uv` makes prints, and exits with, when it still finds uv.
+UV_STILL_FOUND = 97
+#: What the ``ruff`` :func:`without_uv` puts on PATH prints when anything runs it.
+RUFF_RAN = "no-uv test: ruff ran"
+
+
+def without_uv(repository: Path, hook: str) -> str:
+    """*hook*, a pre-commit hook's text, as it runs on a computer with no uv: after its first
+    line, PATH is narrowed to a folder in *repository*'s ``.git`` holding a ``git`` that runs
+    this git by its absolute path and a ``ruff`` that prints :data:`RUFF_RAN` and fails, and
+    the hook exits :data:`UV_STILL_FOUND` if ``command -v uv`` still finds one. The rest of
+    *hook* runs as written.
+
+    It does not depend on uv living apart from git or sh: neither is reached through PATH.
+    The folder is named from the hook's working directory, the repository's top level, in the
+    hook's own shell's form, since Git for Windows' sh takes no ``C:`` in PATH."""
+    import shutil
+
+    folder = repository / ".git" / "no-uv-bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    git = shutil.which("git")
+    assert git is not None
+    scripts = {
+        "git": f'#!/bin/sh\nexec "{Path(git).as_posix()}" "$@"\n',
+        "ruff": f'#!/bin/sh\necho "{RUFF_RAN}" >&2\nexit 98\n',
+    }
+    for name, script in scripts.items():
+        (folder / name).write_text(script, encoding="utf-8", newline="\n")
+        (folder / name).chmod(0o755)
+    shebang, rest = hook.split("\n", 1)
+    narrowed = (
+        'PATH="$(pwd)/.git/no-uv-bin"\n'
+        "if command -v uv >/dev/null 2>&1; then\n"
+        f'    echo "no-uv test: uv is still on PATH" >&2\n    exit {UV_STILL_FOUND}\nfi\n'
+    )
+    return f"{shebang}\n{narrowed}{rest}"
+
+
 def install_hook(repository: Path, name: str, script: str) -> Path:
     """Install *script* as the repository's *name* hook (``pre-commit``, ``commit-msg``)."""
     hook = repository / ".git" / "hooks" / name

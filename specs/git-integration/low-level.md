@@ -401,7 +401,7 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `POST /api/git/restore-version` | `GitRestoreVersionRequest {sha}` | `GitRestoreVersionResponse {sha,short_sha,restored_from,working_branch}`: `sha` is the new save on the ledger, `restored_from` the full SHA of the version restored |
 | `POST /api/git/identity` | `GitSetIdentityRequest {user_name,user_email,set_global=false}` | `GitSetIdentityResponse {user_name,user_email,scope}` |
 | `POST /api/git/capture` | `GitCaptureRequest {paths,working_branch=null}`, *working_branch* the branch the tab shows, refused 409 `branch_changed` as the pipeline save is (`refuse_another_branch`): at least one file, relative to the project in POSIX form, as writes reported it `uncaptured` | `SaveCapture {warnings,git_sha,identity_required,uncaptured}`: the paths committed on the ledger as they are on disk, through the save capture, under the repository lock; a path `_artifact_paths.ordinary_path_problem` refuses (absolute, a drive, `..`, `.git`, `.haute`, a link on the way) is 400, nothing captured |
-| `POST /api/git/commit` | `GitCommitRequest {message,version_label=null,allow_fork=false}` | `GitCommitResponse {sha,short_sha,working_branch,version_label?}`; would-fork is 409 |
+| `POST /api/git/commit` | `GitCommitRequest {message,version_label=null,allow_fork=false}` | `GitCommitResponse {sha,short_sha,working_branch,version_label?,checks_left_to_ci=false}`; would-fork is 409 |
 | `GET /api/git/milestones` | Query `limit=20` (1..500), `branch=null` | `GitMilestonesResponse {working_branch?,entries:[GitMilestoneEntry...]}` |
 | `GET /api/git/graph` | Query `limit=50` (1..500) | `GitGraphResponse {working_branch?,order:[],branches:[GitGraphBranch...]}` |
 | `GET /api/git/milestones/{sha}/saves` | Commit SHA path | `GitLedgerSavesResponse {saves:[GitLedgerSave...]}` |
@@ -706,7 +706,15 @@ characters) and ruff's message and code, then "Change each line, save, and commi
 keep a line as it is, end it with `# noqa: <code>` (its code). More: <docs URL>"
 (`REFUSAL_GUIDE_URL`); output holding no such line, another hook's or ruff failing to run,
 keeps the generic refusal; `commit-msg` gets the message in a file and may rewrite it,
-and a message it empties is refused. A hook that refuses, or anything else that ends the
+and a message it empties is refused. A hook that succeeds has `_run_hook` return what it
+printed, and `_run_commit_hooks` returns the message with `checks_left_to_ci`, true only
+when the pre-commit hook ran, its output holds `haute._scaffold.CHECKS_LEFT_TO_CI_NOTE` as a
+complete line (the scaffolded hook's line for finding no `uv` on its PATH), and the file git
+ran, `git rev-parse --git-path hooks/pre-commit`, is Haute's (`haute._scaffold.is_haute_hook`:
+it holds `PRE_COMMIT_HOOK_MARK`), read only once the line is there. Neither the tracked
+`.githooks/pre-commit` nor whether `uv` is on the server's PATH decides it, since neither says
+what the hook that ran did: a team's own hook printing the same line gives false.
+`commit_milestone` returns it on `GitCommitResponse.checks_left_to_ci`. A hook that refuses, or anything else that ends the
 hooks with an `Exception`, has the operation put HEAD back on the ledger; a server that
 stops in them leaves the record, and Retry puts HEAD back. The scratch files are removed in
 a `finally`. What `pre-commit` left changed

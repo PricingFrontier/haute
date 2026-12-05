@@ -9,6 +9,8 @@ export interface ToastMessage {
   text: string
   /** A button beside the text, such as Undo, which also dismisses the toast. */
   action?: { label: string; run: () => void }
+  /** Stays until dismissed, as an error toast does: a notice the reader must not miss. */
+  sticky?: boolean
 }
 
 const icons = {
@@ -30,10 +32,10 @@ function ToastItem({ toast, onDismiss }: { toast: ToastMessage; onDismiss: (id: 
   const accent = accentColors[toast.type]
 
   useEffect(() => {
-    if (toast.type === "error") return
+    if (toast.type === "error" || toast.sticky) return
     const timer = setTimeout(() => onDismiss(toast.id), 3000)
     return () => clearTimeout(timer)
-  }, [toast.id, toast.type, onDismiss])
+  }, [toast.id, toast.type, toast.sticky, onDismiss])
 
   return (
     <div

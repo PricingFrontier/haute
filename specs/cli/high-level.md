@@ -62,11 +62,16 @@ Out of scope, owned elsewhere:
   stops a commit (a milestone, or a person's own `git commit`; never a save) on a problem
   ruff cannot fix safely, recorded executable in git's index inside a repository on every
   system (Windows has no executable bit for git to read), so a clone on Linux or macOS can
-  run it,
+  run it. The hook runs ruff through uv: on a computer where it finds no `uv` on its PATH,
+  such as an analyst's laptop whose policy bars uv, it checks nothing, says in one line that
+  ruff didn't check the commit and to check it where uv is installed, such as CI, before
+  merging, and lets the commit through; a uv it finds but cannot run stops the commit as
+  ruff failing to run does. It writes
   `.gitignore` guard entries, and `.gitattributes` entries that pin LF line endings for the
-  `*.py`, `*.json`, `*.toml`, `*.yml` and `*.md` files and the extensionless
-  `.githooks/pre-commit` in every checkout, whatever `core.autocrlf` says, and mark `uv.lock`
-  generated (CSV files are left out: analysts save parameter files from other tools; a
+  `*.py`, `*.json`, `*.toml`, `*.yml` and `*.md` files, the extensionless
+  `.githooks/pre-commit` and `requirements.lock.txt` in every checkout, whatever
+  `core.autocrlf` says, and mark `uv.lock` and `requirements.lock.txt` generated (CSV files
+  are left out: analysts save parameter files from other tools; a
   team's own `.gitattributes` keeps its lines, the missing entries appended under
   `# Haute`). Every file `haute init` writes is UTF-8 with LF line endings on every
   platform (`haute._scaffold_files.write_lf`); a starter file of `rating/` or `tests/` is written only
@@ -196,9 +201,11 @@ Out of scope, owned elsewhere:
   the variables `connections.toml` names when the project has one, for the
   installed Haute and the project's `[ci]` table, so a project takes up fixed workflows, a
   changed `[ci.staging] endpoint_suffix`, a `[ci.production] environment` whose reviewers
-  then gate production, a `[ci] runner` its jobs then run on, or the `[ci]
-  service_connection` its Azure DevOps pipeline signs in to Azure through, without being
-  initialised again. A runner or a connection whose name the files cannot hold is refused,
+  then gate production, a `[ci] runner` its jobs then run on, the `[ci]
+  service_connection` its Azure DevOps pipeline signs in to Azure through, or a `[ci]
+  requirements_lock` whose check its lint job then runs, without being initialised again.
+  With `requirements_lock` on and no `requirements.lock.txt` yet, it prints the command that
+  exports one. A runner or a connection whose name the files cannot hold is refused,
   as is an Azure DevOps project that signs in to Azure and names no connection
   ([pipeline-config](../pipeline-config/high-level.md)). A workbench project's are the
   workbench's set, for its `[workbench.app] host`, which it refuses to run without; an

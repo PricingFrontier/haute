@@ -1847,6 +1847,7 @@ export interface GitRestoreVersionResponse {
   working_branch: string;
 }
 export interface GitCommitResponse {
+  checks_left_to_ci: boolean;
   sha: string;
   short_sha: string;
   version_label: string | null;

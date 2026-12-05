@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from haute._scaffold import (
+    _UV_CANNOT_RUN_HINT,
+    CHECKS_LEFT_TO_CI_NOTE,
     app_env_example,
     connection_variables,
     pre_commit_hook,
@@ -2420,3 +2422,97 @@ class TestPreCommitHookFormatsWhatIsStaged:
         # The unused import went; the reported line is the file's as it now is.
         assert module.read_text(encoding="utf-8") == "def price():\n    return undefined_rate\n"
         assert "pricing.py:2:12: F821" in result.stderr
+
+
+class TestPreCommitHookWithoutUv:
+    """Haute's pre-commit hook, run by a person's own ``git commit`` on a computer with no uv
+    on its PATH (``without_uv``): it checks nothing, says so, and lets the commit through, the
+    staged bytes and the unstaged changes as they were."""
+
+    @pytest.fixture
+    def repo(self, tmp_path: Path) -> Path:
+        from tests._git_helpers import install_hook, without_uv
+
+        (tmp_path / "repo").mkdir()
+        repository = init_repo(tmp_path / "repo")
+        git_run(repository, "config", "core.hooksPath", ".git/hooks")
+        install_hook(repository, "pre-commit", without_uv(repository, pre_commit_hook()))
+        return repository
+
+    @staticmethod
+    def _commit(repository: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["git", "commit", "-m", "change"], cwd=repository, capture_output=True, text=True
+        )
+
+    def test_staged_python_is_committed_unchecked_and_the_hook_says_so(self, repo: Path):
+        from tests._git_helpers import RUFF_RAN
+
+        module = repo / "pricing.py"
+        module.write_text("import os\nx  =  1\n", encoding="utf-8", newline="\n")
+        git_run(repo, "add", "pricing.py")
+        module.write_text("import os\nx  =  1\ny  =  2\n", encoding="utf-8", newline="\n")
+
+        result = self._commit(repo)
+
+        assert result.returncode == 0, result.stderr
+        assert CHECKS_LEFT_TO_CI_NOTE in result.stderr.splitlines()
+        assert RUFF_RAN not in result.stderr
+        assert git_run(repo, "show", "HEAD:pricing.py") == "import os\nx  =  1"
+        assert module.read_text(encoding="utf-8") == "import os\nx  =  1\ny  =  2\n"
+        assert "+y  =  2" in git_run(repo, "diff", "--", "pricing.py")
+
+    def test_a_commit_without_python_says_nothing(self, repo: Path):
+        (repo / "form.json").write_text('{"a": 1}\n', encoding="utf-8", newline="\n")
+        git_run(repo, "add", "form.json")
+
+        result = self._commit(repo)
+
+        assert result.returncode == 0, result.stderr
+        assert CHECKS_LEFT_TO_CI_NOTE not in result.stderr
+
+    def test_a_project_without_ci_gets_the_same_hook(self, runner: CliRunner, tmp_path: Path):
+        """The note promises no CI, so a project made with ``--ci none`` takes it as it is."""
+        use_project(tmp_path)
+        result = runner.invoke(cli, ["init", "--ci", "none"], catch_exceptions=False)
+
+        assert result.exit_code == 0, result.output
+        hook = (tmp_path / ".githooks" / "pre-commit").read_text(encoding="utf-8")
+        assert hook == pre_commit_hook()
+        assert CHECKS_LEFT_TO_CI_NOTE in hook
+
+
+def test_a_uv_that_cannot_run_stops_the_commit_and_says_once_how_to_skip(tmp_path: Path):
+    """A uv on PATH that fails, as one a computer's policy bars, is ruff failing to run: the
+    commit stops, each file is named, and the way round it is said once."""
+    from tests._git_helpers import install_hook
+
+    (tmp_path / "repo").mkdir()
+    repository = init_repo(tmp_path / "repo")
+    git_run(repository, "config", "core.hooksPath", ".git/hooks")
+    install_hook(repository, "pre-commit", pre_commit_hook())
+    failing = tmp_path / "failing-uv"
+    failing.mkdir()
+    (failing / "uv").write_text(
+        "#!/bin/sh\necho 'uv: blocked' >&2\nexit 1\n", encoding="utf-8", newline="\n"
+    )
+    (failing / "uv").chmod(0o755)
+    for name in ("a.py", "b.py"):
+        (repository / name).write_text("x = 1\n", encoding="utf-8", newline="\n")
+    git_run(repository, "add", "a.py", "b.py")
+    head = git_run(repository, "rev-parse", "HEAD")
+
+    result = subprocess.run(
+        ["git", "commit", "-m", "change"],
+        cwd=repository,
+        env={**os.environ, "PATH": f"{failing}{os.pathsep}{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode != 0
+    assert "ruff could not fix and format a.py" in result.stderr
+    assert "ruff could not fix and format b.py" in result.stderr
+    assert result.stderr.count(_UV_CANNOT_RUN_HINT) == 1
+    assert CHECKS_LEFT_TO_CI_NOTE not in result.stderr
+    assert git_run(repository, "rev-parse", "HEAD") == head

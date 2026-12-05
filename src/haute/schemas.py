@@ -6276,6 +6276,9 @@ class GitCommitResponse(BaseModel):
     short_sha: str
     working_branch: str
     version_label: str | None = None
+    # Haute's pre-commit hook found no uv on its PATH, so ruff didn't check the commit; the
+    # editor says so. Only the hook that ran, Haute's, printing its note line sets it.
+    checks_left_to_ci: bool = False
 
 
 class GitMilestoneFork(BaseModel):

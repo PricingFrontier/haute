@@ -837,14 +837,6 @@ def _is_uv_init_placeholder(path: Path) -> bool:
     return _UV_INIT_PLACEHOLDER.fullmatch(text.replace("\r\n", "\n")) is not None
 
 
-def _is_haute_hook(path: Path) -> bool:
-    """Whether the git hook at *path* is Haute's, of any version: it holds the comment that
-    marks Haute's hook. Another is the team's own, which ``haute init`` leaves as it is."""
-    from haute._scaffold import PRE_COMMIT_HOOK_MARK
-
-    return PRE_COMMIT_HOOK_MARK in read_user_text(path)
-
-
 #: What a change of the kind of project leaves in the pipeline to replace in the editor, by
 #: whether the project is now a workbench.
 _NODES_TO_REPLACE = {
@@ -889,6 +881,7 @@ def handle_init(config: InitConfig) -> None:
         connections_toml,
         env_example,
         haute_toml,
+        is_haute_hook,
         pre_commit_hook,
         starter_files,
         starter_form,
@@ -1091,7 +1084,7 @@ def handle_init(config: InitConfig) -> None:
     # Install into .git/hooks if inside a git repo, unless the team has a hook of its own there.
     git_hooks_dir = project_dir / ".git" / "hooks"
     installed = git_hooks_dir / "pre-commit"
-    own_hook = git_hooks_dir.is_dir() and installed.exists() and not _is_haute_hook(installed)
+    own_hook = git_hooks_dir.is_dir() and installed.exists() and not is_haute_hook(installed)
     hook_installed = git_hooks_dir.is_dir() and not own_hook
     if hook_installed:
         write_lf(installed, pre_commit_hook())

@@ -828,8 +828,8 @@ folder's files, path to text, under the pipeline folder's `workbench/`
 ([workbench](../workbench/low-level.md)). `[server].host`, the optional
 closed `[assistant]` plus `[assistant.egress]` tables and the optional `[workbench]` table are
 part of the whole-file schema the settings parse (`haute._project_settings._schema`) checks,
-which every reader shares, as are `[ci]`'s `provider`, `runner` and `service_connection`
-beside its `staging` and `production` tables. The assistant key sets are owned by `haute.assistant._config` and the
+which every reader shares, as are `[ci]`'s `provider`, `runner`, `service_connection` and
+`requirements_lock` beside its `staging` and `production` tables. The assistant key sets are owned by `haute.assistant._config` and the
 workbench's (with its retired keys) by `haute._workbench_config`, so the parse and each reader
 cannot drift.
 `env_example()`, `app_env_example()` and the CI-YAML generators (`github_ci_yml`/
@@ -923,6 +923,12 @@ made in one place:
   and nothing else, passing no secrets. The job that deploys or publishes `needs: validate`, so
   a failure in any of `ci.yml`'s jobs stops it. A called workflow can hold no more than its
   caller gives it, so `ci.yml` asks for `contents: read` alone.
+- **Ruff.** The `lint` job runs `_RUFF_CHECKS`, one POSIX snippet every provider's lint job
+  shares: `ruff check --output-format=concise .` and `ruff format --diff .`, each run whatever
+  the other found, so both reports are printed, and a failure of either fails the job. It
+  ends in a test, not `exit`: GitLab runs a job's `script:` entries as one shell, where an
+  `exit 0` would end the job as passed before its later checks. Each provider writes it as one
+  block scalar, a step (GitHub, Azure DevOps) or a script entry (GitLab).
 - **Secrets.** A job that reads the target's secrets declares them once, in a job-level `env:`
   (`_github_secrets_env`), and all its steps have them. No step declares its own, and no other
   job holds them.
@@ -938,7 +944,16 @@ stays out of the commit; a file with nothing unstaged takes the result in the wo
 too (`git checkout-index`). It then checks the result (`ruff check --output-format=concise`)
 and prints each problem left as `<file>:<line>:<column>: <code> <message>`, at the lines of
 the content it wrote; any problem, or ruff failing to fix or format, exits non-zero and stops
-the commit. A Haute save never runs it: it runs at a milestone and at a person's own `git
+the commit, and a failure to fix or format adds one line, once, saying that if uv can't run
+on this computer, taking it off PATH leaves ruff's checks to wherever uv is installed. It
+runs ruff through `uv run`, so after listing the staged Python (and exiting 0 when there is
+none) it looks for uv (`command -v uv`): where none is on its PATH it prints
+`CHECKS_LEFT_TO_CI_NOTE` ("pre-commit: uv wasn't found on this hook's PATH, so ruff didn't
+check this commit; check it where uv is installed, such as CI, before merging") to stderr and
+exits 0, the index and files untouched. It never runs a bare `ruff`, which may not be the
+project's. A uv that is on PATH but fails to run is ruff failing to run, which stops the
+commit: the hook tells apart only a uv it cannot find. The note promises no CI, since a
+project made with `--ci none` has none. A Haute save never runs it: it runs at a milestone and at a person's own `git
 commit` (specs/git-integration), and a milestone refusal says its problems node by node. It
 lists the staged files with `core.quotePath=false`, so a non-ASCII name is read as it is, and
 refuses a name git still quotes (one holding a quote, a backslash or a control character),
@@ -1000,6 +1015,23 @@ an ASCII letter or digit followed by up to 99 letters, digits, spaces, `.`, `-`,
 generated YAML, where it is written double-quoted. An empty runner names none;
 `service_connection_problem`, asked only where a pipeline uses the connection, refuses an
 empty one too.
+Both `ci_files` and `workbench_ci_files` take `requirements_lock` (`[ci] requirements_lock`,
+`CIConfig.requirements_lock`, a bool, default false). When it is true, `_with_lock_check`
+puts `_REQUIREMENTS_LOCK_CHECK` in the lint job, after its setup and before its ruff: the job
+installs from `uv.lock` with `uv sync --frozen`, which never writes it, and no `uv run` comes
+first, since `uv run` may re-lock. The check fails, printing `REQUIREMENTS_LOCK_EXPORT` and
+CI's `uv --version`, when `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`) is not tracked
+(`git ls-files --error-unmatch`: `git diff` passes an untracked file), when `uv.lock` does not
+match `pyproject.toml` (the export's `--locked`), or when a fresh export differs from the
+committed file (`git diff --exit-code`). `REQUIREMENTS_LOCK_EXPORT` is `uv export --locked
+--no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt`:
+every package's hash and markers, so one file serves Windows laptops and Linux CI, without the
+`dev` group (whose ruff is `ruff.exe`), the project itself, or the header that records the
+command line. It is the one command the check, its message, `haute ci update` and the docs
+give. The file is for installing with pip where uv is barred (the installation docs'
+"Managed Windows computers"). False, the files are
+as they were. `haute init` writes no `requirements_lock` and generates without the check, as
+it does without a runner; `haute ci update` passes the project's.
 `ci_files(target, ci, workbench=..., python_version=..., staging_suffix=..., production_environment=...)` returns exactly the files of the
 chosen `ci` value, path to content (`"none"` has none, an unknown provider raises), which
 `handle_init` and `haute ci update` both write through `write_generated_files`, `haute ci

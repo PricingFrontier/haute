@@ -2521,6 +2521,31 @@ def _workbench_ci_files(
 #: hook without it is the team's own, which it leaves as it is.
 PRE_COMMIT_HOOK_MARK = "# Haute pre-commit hook"
 
+#: The line the pre-commit hook prints, as a line of its own, when it finds no uv on its
+#: PATH and so leaves the staged Python unchecked; a milestone's Commit says so in the editor
+#: when Haute's hook printed it (``haute._git_transactions``). It promises no CI: a project
+#: made with ``--ci none`` has none.
+CHECKS_LEFT_TO_CI_NOTE = (
+    "pre-commit: uv wasn't found on this hook's PATH, so ruff didn't check this commit; "
+    "check it where uv is installed, such as CI, before merging"
+)
+
+#: What the hook adds, once, after ruff failed to fix or format a file: a uv that is on PATH
+#: but cannot run (barred by a computer's policy, say) is told apart from none only by
+#: being taken off PATH.
+_UV_CANNOT_RUN_HINT = (
+    "pre-commit: if uv can't run on this computer, take it off PATH; ruff's checks are "
+    "then left to wherever uv is installed, such as CI"
+)
+
+
+def is_haute_hook(path: Path) -> bool:
+    """Whether the git hook at *path* is Haute's, of any version: it holds the comment that
+    marks Haute's hook. Another is the team's own, which ``haute init`` leaves as it is."""
+    from haute._io import read_user_text
+
+    return PRE_COMMIT_HOOK_MARK in read_user_text(path)
+
 
 def pre_commit_hook() -> str:
     """Generate a Git pre-commit hook that fixes, formats and checks the staged Python.
@@ -2531,6 +2556,11 @@ def pre_commit_hook() -> str:
     takes the result in the working tree too. The result is then checked, and each problem
     left, printed as ``<file>:<line>:<column>: <code> <message>`` of the content written, stops
     the commit, as does ruff failing to run.
+
+    Ruff runs through uv. With Python staged and no uv on its PATH, as on a computer whose
+    policy bars uv, the hook checks nothing: it prints :data:`CHECKS_LEFT_TO_CI_NOTE` and
+    lets the commit through, the index and files untouched. A uv it finds but cannot run is
+    ruff failing to run.
     """
     return f"""\
 #!/bin/sh
@@ -2546,9 +2576,17 @@ def pre_commit_hook() -> str:
 files=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -- '*.py')
 [ -z "$files" ] && exit 0
 
+# ruff runs through uv. With none on PATH, as where a computer's policy bars uv, nothing is
+# checked here and the commit goes through, saying so; a uv found but unable to run stops it.
+if ! command -v uv >/dev/null 2>&1; then
+    echo "{CHECKS_LEFT_TO_CI_NOTE}" >&2
+    exit 0
+fi
+
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 status=0
+unrun=no
 while IFS= read -r file; do
     case $file in
         '"'*)
@@ -2564,6 +2602,7 @@ while IFS= read -r file; do
     then
         echo "pre-commit: ruff could not fix and format $file" >&2
         status=1
+        unrun=yes
         continue
     fi
     if ! cmp -s "$work/staged" "$work/fixed"; then
@@ -2580,6 +2619,7 @@ while IFS= read -r file; do
 done <<EOF
 $files
 EOF
+[ "$unrun" = yes ] && echo "{_UV_CANNOT_RUN_HINT}" >&2
 exit $status
 """
 

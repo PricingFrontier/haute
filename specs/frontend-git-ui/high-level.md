@@ -252,7 +252,11 @@ On a detached project, left on an earlier version by a checkout outside Haute:
 visible validation when exceeded) and version label (optional) against the accumulated
 ledger saves; a 409 from the server surfaces a "committing now
 would fork the remote" warning with an explicit "commit anyway" override rather than a
-dead-end error. `DivergenceModal` appears when the recorded working branch and the actual
+dead-end error. A commit whose pre-commit hook left ruff unchecked (`checks_left_to_ci`,
+[git integration](../git-integration/high-level.md)) is announced by a warning that stays
+until dismissed, in place of the success toast: "Committed milestone <short sha>. uv wasn't
+found on this computer, so ruff didn't check this commit. Check it where uv is installed,
+such as CI, before merging." `DivergenceModal` appears when the recorded working branch and the actual
 HEAD disagree (the repo was moved outside Haute) and offers three resolutions: return to
 the recorded branch, adopt the current one (only if attached and eligible), or defer to the
 branch manager. A detached HEAD reads "Viewing an earlier version", never a branch called
