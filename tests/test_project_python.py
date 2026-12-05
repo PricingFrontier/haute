@@ -107,7 +107,14 @@ def test_versions_match_at_the_declared_precision() -> None:
 
 
 def test_a_container_image_runs_the_projects_python() -> None:
-    assert container_base_image("3.13") == "python:3.13.1-slim"
+    # A minor alone takes the newest patch with a published official image, as refreshed at
+    # release; a patch the project names is kept.
+    assert {minor: container_base_image(minor) for minor in ("3.11", "3.12", "3.13", "3.14")} == {
+        "3.11": "python:3.11.18-slim",
+        "3.12": "python:3.12.16-slim",
+        "3.13": "python:3.13.18-slim",
+        "3.14": "python:3.14.10-slim",
+    }
     assert container_base_image("3.13.11") == "python:3.13.11-slim"
     assert base_image_python_version("docker.io/library/python:3.12.8-slim") == "3.12.8"
     assert base_image_python_version("myregistry/rating-base:1.2.3") is None
@@ -200,7 +207,7 @@ def test_init_gives_local_ci_and_deploy_one_python(
     assert deployed_python_version(tmp_path) == "3.13"
     toml = tomllib.loads((tmp_path / "haute.toml").read_text(encoding="utf-8"))
     if target == "container":
-        assert toml["deploy"]["container"]["base_image"] == "python:3.13.1-slim"
+        assert toml["deploy"]["container"]["base_image"] == "python:3.13.18-slim"
 
 
 def test_init_pins_the_lowest_release_a_range_splitting_a_minor_admits(

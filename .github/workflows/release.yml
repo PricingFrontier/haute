@@ -3,7 +3,10 @@ name: Release
 # Publishes the version pyproject.toml declares on main to PyPI, then tags it.
 #
 # Releasing: bump [project] version in a pull request (`uv version --bump patch`,
-# `--bump minor` or `--bump major`), merge it, wait for main's CI to pass, then
+# `--bump minor` or `--bump major`). In the same pull request, refresh
+# `_CONTAINER_PATCH` in src/haute/_project_python.py to the newest patch of each
+# minor whose official python:<patch>-slim image Docker Hub has published (a new
+# project's base image comes from it). Merge it, wait for main's CI to pass, then
 # run this workflow from the Actions tab (Release -> Run workflow, on main). It
 # never edits or commits to the repository, and it refuses a version PyPI
 # already has, so an unbumped main cannot be released twice. Tick "dry run" to
