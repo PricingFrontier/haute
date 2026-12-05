@@ -1349,6 +1349,7 @@ describe("git endpoints", () => {
       short_sha: "deadbee",
       working_branch: "pricing-dev",
       version_label: "2.0",
+      checks_left_to_ci: false,
     }
     mockFetch.mockReturnValue(jsonResponse(data))
     const result = await commitMilestone("My milestone", "2.0")

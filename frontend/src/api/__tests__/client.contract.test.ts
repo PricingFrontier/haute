@@ -1168,7 +1168,7 @@ describe("client runtime contracts", () => {
   })
 
   it("commitMilestone rejects malformed commit payloads", async () => {
-    mockFetch.mockReturnValue(jsonResponse({ sha: 42, short_sha: "x", working_branch: "dev", version_label: null }))
+    mockFetch.mockReturnValue(jsonResponse({ sha: 42, short_sha: "x", working_branch: "dev", version_label: null, checks_left_to_ci: false }))
     await expect(commitMilestone("m", null)).rejects.toThrow("GitCommitResponse: invalid contract at /sha: type")
   })
 

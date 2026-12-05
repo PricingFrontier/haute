@@ -2487,8 +2487,9 @@ def test_a_uv_that_cannot_run_stops_the_commit_and_says_once_how_to_skip(tmp_pat
     commit stops, each file is named, and the way round it is said once."""
     from tests._git_helpers import install_hook
 
-    (tmp_path / "repo").mkdir()
-    repository = init_repo(tmp_path / "repo")
+    repository = tmp_path / "repo"
+    repository.mkdir()
+    init_repo(repository)
     git_run(repository, "config", "core.hooksPath", ".git/hooks")
     install_hook(repository, "pre-commit", pre_commit_hook())
     failing = tmp_path / "failing-uv"
