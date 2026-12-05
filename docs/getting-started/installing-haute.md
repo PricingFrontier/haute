@@ -118,6 +118,10 @@ The project's pre-commit hook runs ruff through uv, so on a laptop without uv it
 
 To try the underwriter app on the laptop, `.\.venv\Scripts\python.exe -m haute app serve` works without uv ([Trying the app on your machine](../workbench-deployment/index.md#trying-the-app-on-your-machine)), and `python -m haute app test` runs your test quotes through the release it leaves. `haute app build`, which makes the image's build context, needs uv: CI runs it.
 
+**"Access is denied" when running the first line again**
+
+`python -m venv --clear .venv` stops with `[WinError 5] Access is denied`, naming a file under `.venv` (often a `.pyd`), when a Python process still holds files in that `.venv`: `haute serve` or `haute app serve`, or one of their worker processes. By then it has removed part of `.venv`. Stop every terminal running `haute serve` or `haute app serve` (and check Task Manager for a `python.exe` from that `.venv`), then run the first two lines again: they rebuild `.venv` whole.
+
 ### macOS: XGBoost or LightGBM will not load
 
 The macOS wheels of XGBoost and LightGBM use the system's OpenMP runtime, which macOS does not ship. If training or scoring an XGBoost or LightGBM model fails with an error mentioning `libomp.dylib`, install it with [Homebrew](https://brew.sh) and restart `haute serve`:

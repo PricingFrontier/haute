@@ -73,10 +73,18 @@ def test_a_clone_with_autocrlf_checks_out_lf(tmp_path: Path) -> None:
 
     checked = [
         clone / ".githooks" / "pre-commit",
+        clone / ".env.example",
         clone / "rating" / "main.py",
         clone / "haute.toml",
         clone / "pyproject.toml",
         *clone.glob(".github/workflows/*.yml"),
     ]
-    assert len(checked) > 4
+    assert len(checked) > 5
     assert [path for path in checked if b"\r" in path.read_bytes()] == []
+
+    # haute ci update writes .env.example LF: on such a clone it finds nothing to change,
+    # where a CRLF checkout once made it say "updated" for line endings alone.
+    use_project(clone)
+    result = CliRunner().invoke(cli, ["ci", "update"], catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+    assert "unchanged  .env.example" in result.output

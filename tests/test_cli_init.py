@@ -630,7 +630,8 @@ class TestInitOutputSummary:
         use_project(tmp_path)
         result = runner.invoke(cli, ["init"], catch_exceptions=False)
         assert "uv sync" in result.output
-        assert "haute serve" in result.output
+        # Through the project's environment, which `uv sync` makes and nothing activates.
+        assert "  uv run haute serve\n" in result.output
 
 
 class TestEnsureHauteDependency:

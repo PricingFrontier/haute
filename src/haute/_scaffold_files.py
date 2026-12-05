@@ -41,6 +41,9 @@ GITATTRIBUTES_ENTRIES: tuple[str, ...] = (
     "*.yml text eol=lf",
     "*.md text eol=lf",
     ".githooks/pre-commit text eol=lf",
+    # Written LF by haute init and haute ci update, which would otherwise find a Windows
+    # clone's CRLF copy "updated" for its line endings alone.
+    ".env.example text eol=lf",
     "uv.lock linguist-generated=true",
     # Exported from uv.lock, perhaps on Windows, and compared byte for byte by CI's check.
     f"{REQUIREMENTS_LOCK_FILE} text eol=lf linguist-generated=true",
