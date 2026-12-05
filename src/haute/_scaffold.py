@@ -2696,10 +2696,19 @@ while IFS= read -r file; do
             ;;
     esac
     git show ":$file" > "$work/staged" || {{ status=1; continue; }}
+    # The fix pass's report of what is left is the check's below, said once: it is kept
+    # and printed only when this pass fails. The formatter's warnings print as they come.
+    fixed=yes
     if ! uv run ruff check --fix --exit-zero --quiet --stdin-filename "$file" \\
-            < "$work/staged" > "$work/checked" ||
-        ! uv run ruff format --stdin-filename "$file" < "$work/checked" > "$work/fixed"
+            < "$work/staged" > "$work/checked" 2> "$work/fix-errors"
     then
+        cat "$work/fix-errors" >&2
+        fixed=no
+    elif ! uv run ruff format --stdin-filename "$file" < "$work/checked" > "$work/fixed"
+    then
+        fixed=no
+    fi
+    if [ "$fixed" = no ]; then
         echo "pre-commit: ruff could not fix and format $file" >&2
         status=1
         unrun=yes
