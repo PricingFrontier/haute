@@ -177,6 +177,18 @@ that line, so a team's own hook is never taken for it. A clone carries no instal
 so choosing its working branch installs the project's tracked `.githooks/pre-commit` where
 none is set up.
 
+**The lock file for pip.** On a computer that installs with pip from the project's
+`requirements.lock.txt`, a git action in the editor that changes that file (Bring in, a
+switch, a restore, opening a teammate's branch, Catch up, Spin off, a Retry: anything that
+rewrites the files) leaves the computer's packages behind it. The editor says so in a banner
+that stays until it is dismissed or `haute serve` restarts: the file changed, so stop
+`haute serve`, run the setup's first two lines again (or `uv sync` where uv is installed) and
+start it again; a file the action removed is said in its own words, naming the branch's
+setup instructions or whoever maintains the project's dependencies. It reports only that
+the file changed, never a comparison of what is installed. A change from a terminal `git
+pull` is not seen; git's own output names the file. A hosted session says nothing: its
+packages are its app's.
+
 **Signed commits.** When git is set to sign every commit (`commit.gpgsign`, in the
 repository's settings or the analyst's), every commit Haute makes is signed with the key and
 format git is set to use: a save, a milestone, a restore, a branch's first milestone made at

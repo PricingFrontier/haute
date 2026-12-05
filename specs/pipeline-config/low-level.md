@@ -30,7 +30,7 @@
 | `src/haute/_pipeline_recovery.py` | [server-api](../server-api/low-level.md)-owned editor-only recovery orchestration and availability diagnostics, forbidden to canonical parser consumers. |
 | `src/haute/_graph_shape.py` | Topology-only invariants independent of any single node's config (`validate_graph_shape_contracts`, `validate_pipeline_graph_shape_contracts`), including submodel child graphs. |
 | `src/haute/_scaffold.py` | `haute init` template strings: `haute.toml` (`haute_toml` for an automated project, `workbench_haute_toml` for a workbench one), `.env.example` (`env_example`, `app_env_example`), `connections.toml` (`connections_toml`), CI YAML for 3 providers × 7 deploy targets (`ci_files`, which `haute ci update` also writes) and a workbench project's for 3 providers (`workbench_ci_files`, likewise), the CI secrets a target or an app host needs and their `.env.example` placeholders (`ci_secret_names`, `env_example_placeholders`), whose of the two a project's CI reads (`ci_credentials`), starter pipeline/tests/utilities, pre-commit hook. |
-| `src/haute/_scaffold_files.py` | How `haute init` writes a project's files (READ-03): `lf_bytes` and `write_lf` write UTF-8 text with LF line endings whatever the platform, and `ensure_gitattributes` adds to the project's `.gitattributes` each of `GITATTRIBUTES_ENTRIES` it lacks (LF for the Python, JSON, TOML, YAML and Markdown files, the pre-commit hook Haute writes and `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`), CSV left out, `uv.lock` and `requirements.lock.txt` marked generated), answering what it added. |
+| `src/haute/_scaffold_files.py` | How `haute init` writes a project's files (READ-03): `lf_bytes` and `write_lf` write UTF-8 text with LF line endings whatever the platform, and `ensure_gitattributes` adds to the project's `.gitattributes` each of `GITATTRIBUTES_ENTRIES` it lacks (LF for the Python, JSON, TOML, YAML and Markdown files, the pre-commit hook and `.env.example` Haute writes, and `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`), CSV left out, `uv.lock` and `requirements.lock.txt` marked generated), answering what it added. |
 | `src/haute/_without_uv.py` | What a message suggesting a uv command adds for a computer whose policy bars uv: `ADD_WITHOUT_UV` after a `uv add` (ask whoever maintains the project's dependencies) and `SYNC_WITHOUT_UV` after a `uv sync` (reinstall from `requirements.lock.txt`), so no hint offers a pip command as doing what the uv one does. |
 | `src/haute/_project_python.py` | The project's Python, one version for local development, CI and the deployed model: `.python-version`'s pin or the lowest release `requires-python` admits, at minor precision only when it admits the whole minor (`project_python_version`, which `haute init` writes and pins CI and container base images to), the deployed model's Python (`deployed_python_version`), the checks deploy runs on the interpreter and a container's base image (`deploy_python_mismatch`, `admits`, `base_image_python_version`), and `ProjectPythonError` for a declaration it cannot read or that contradicts the other. |
 | `src/haute/_project_settings.py` | The one parse of `haute.toml`: `read_project_settings(folder)` (the file read now, none without one) returns `ProjectSettings` (`path`, `text` with a leading byte-order mark taken off, `table(name)` a copy of a top-level table, `document()`, `path_setting(table, key)` a path setting by the node-path rule (`PATH_SETTINGS`: `[project].pipeline`, `[test_quotes].dir`, `[mlflow].folder`; a backslash a separator), `configured_pipeline`); a file that is not UTF-8 (named by byte position), malformed TOML (TOML's line and column), an unknown table or key across the whole file (`_schema`, the assistant's and the workbench's key sets imported from their readers, a sub-table the project names, a workbench environment's, checked against one schema, a key refused in its reader's own words), a table that is not one, a path that is not text or starts or ends with a space, or a configured pipeline outside the project raises `ProjectSettingsError` (a `ConfigError` carrying `path`, `text`, `line`, `column`). `settings_path`/`has_settings` name the file; `write_settings_text` (a whole file, checked) and `write_settings_table` (one table replaced through tomlkit, the rest kept) are its writers. Nothing is cached: each call reads the file. |
@@ -924,7 +924,8 @@ made in one place:
   and nothing else, passing no secrets. The job that deploys or publishes `needs: validate`, so
   a failure in any of `ci.yml`'s jobs stops it. A called workflow can hold no more than its
   caller gives it, so `ci.yml` asks for `contents: read` alone.
-- **Ruff.** The `lint` job runs `_RUFF_CHECKS`, one POSIX snippet every provider's lint job
+- **Ruff.** The `lint` job runs `_RUFF_CHECKS` (with the lock check inside it when
+  `[ci] requirements_lock` is on, below), one POSIX snippet every provider's lint job
   shares: `ruff check --output-format=concise .` and `ruff format --diff .`, each run whatever
   the other found, so both reports are printed, and a failure of either fails the job. It
   ends in a test, not `exit`: GitLab runs a job's `script:` entries as one shell, where an
@@ -939,7 +940,10 @@ copies of the checks in the merge-to-main workflows. Nothing reads a workflow ba
 ci update` is the whole conversion.
 
 `pre_commit_hook` runs each staged Python file's staged content through ruff's standard input: the fixes ruff
-makes safely (`ruff check --fix --exit-zero`), then `ruff format`, and writes the result back
+makes safely (`ruff check --fix --exit-zero`, whose own report of what is left goes to a file
+the hook prints only when that pass fails, since the check below reports it once, concise),
+then `ruff format` (whose warnings, such as a rule that conflicts with the formatter, print as
+they come), and writes the result back
 to the index (`git update-index --cacheinfo`), so an unstaged hunk of a partially staged file
 stays out of the commit; a file with nothing unstaged takes the result in the working tree
 too (`git checkout-index`). It then checks the result (`ruff check --output-format=concise`)
@@ -964,7 +968,11 @@ GitLab's and Azure DevOps' CI generators also take `python_version`
 `_pin_ci_python` moves each job's Python pin (Azure's
 `versionSpec`, GitLab's job `image`) to it, and `haute_toml` takes the same
 `python_version` for a container target's `base_image` (`container_base_image`, a
-patch-pinned `python:<x.y.z>-slim`). `handle_init` passes the project's own Python
+patch-pinned `python:<x.y.z>-slim`: a version that names its patch keeps it, and a minor
+alone takes `_CONTAINER_PATCH`'s patch for it, the newest with a published official
+`python:<patch>-slim` image when haute was released. The table is refreshed at each release,
+`.github/workflows/release.yml` says so, since a running interpreter's patch may not have an
+image yet). `handle_init` passes the project's own Python
 (`project_python_version`: `.python-version` at the precision it is written in, else the
 lowest release from 3.11 that `requires-python` admits, written `3.x` when every release of
 that minor is admitted and `3.x.y` when the range splits it, so `>=3.13.5` pins `3.13.5`)
@@ -1018,13 +1026,22 @@ generated YAML, where it is written double-quoted. An empty runner names none;
 empty one too.
 Both `ci_files` and `workbench_ci_files` take `requirements_lock` (`[ci] requirements_lock`,
 `CIConfig.requirements_lock`, a bool, default false). When it is true, `_with_lock_check`
-puts `_REQUIREMENTS_LOCK_CHECK` in the lint job, after its setup and before its ruff: the job
-installs from `uv.lock` with `uv sync --frozen`, which never writes it, and no `uv run` comes
-first, since `uv run` may re-lock. The check fails, printing `REQUIREMENTS_LOCK_EXPORT` and
+makes the lint job's ruff block one block holding the lock check: `status=0` once, before
+every check; then `_REQUIREMENTS_LOCK_CHECK`; then the two ruff commands; then the final
+`[ "$status" -eq 0 ]`. The job installs from `uv.lock` with `uv sync --frozen`, which never
+writes it, and the check comes before any `uv run`, since `uv run` may re-lock. In one block,
+a failed lock check no longer hides ruff's reports: the check sets `status=1` where it once
+ended the step, so each provider (a job's script entries in one shell on GitLab, a step's
+last command on Azure DevOps, `bash -e` on GitHub) runs both and fails at the end, as the
+ruff snippet already did; the step is named "Lock file and ruff checks". The check fails,
+printing `REQUIREMENTS_LOCK_EXPORT` and
 CI's `uv --version`, when `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`) is not tracked
 (`git ls-files --error-unmatch`: `git diff` passes an untracked file), when `uv.lock` does not
 match `pyproject.toml` (the export's `--locked`), or when a fresh export differs from the
-committed file (`git diff --exit-code`). `REQUIREMENTS_LOCK_EXPORT` is `uv export --locked
+committed file (`git diff --exit-code`). It runs the export with its standard output sent to
+`/dev/null`: `uv export -o` also prints every line it writes, thousands for a real project,
+which buried the check's message; uv's own refusals go to stderr and still print, and the
+diff shows what changed. `REQUIREMENTS_LOCK_EXPORT` is `uv export --locked
 --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt`:
 every package's hash and markers, so one file serves Windows laptops and Linux CI, without the
 `dev` group (whose ruff is `ruff.exe`), the project itself, or the header that records the

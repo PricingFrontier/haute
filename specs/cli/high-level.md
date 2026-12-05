@@ -69,7 +69,9 @@ Out of scope, owned elsewhere:
   ruff failing to run does. It writes
   `.gitignore` guard entries, and `.gitattributes` entries that pin LF line endings for the
   `*.py`, `*.json`, `*.toml`, `*.yml` and `*.md` files, the extensionless
-  `.githooks/pre-commit` and `requirements.lock.txt` in every checkout, whatever
+  `.githooks/pre-commit` and `.env.example`, and `requirements.lock.txt` in every checkout
+  (so `haute ci update`, which writes `.env.example` LF, finds a Windows clone's copy
+  unchanged), whatever
   `core.autocrlf` says, and mark `uv.lock` and `requirements.lock.txt` generated (CSV files
   are left out: analysts save parameter files from other tools; a
   team's own `.gitattributes` keeps its lines, the missing entries appended under
