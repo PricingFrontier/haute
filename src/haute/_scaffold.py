@@ -959,6 +959,30 @@ _UPLOAD_ARTIFACT = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f364
 _GITHUB_SETUP_ACTION_DIR = ".github/actions/setup"
 #: What a job opens with: the project checked out, then that action.
 _GITHUB_SETUP_STEPS = f"      - uses: {_CHECKOUT}\n      - uses: ./{_GITHUB_SETUP_ACTION_DIR}"
+
+#: The lint job's ruff checks, one POSIX snippet every provider's lint job runs: both reports
+#: are printed whatever the other found, the fixes ruff wants as well as the formatting, since
+#: on a computer without uv CI is the first place ruff sees the code, and either failing fails
+#: the job. It ends in a test, not ``exit``: GitLab runs a job's script entries as one shell,
+#: where an ``exit 0`` would end the job as passed before its later checks, and Azure DevOps
+#: takes a step's result from its script's last command.
+_RUFF_CHECKS = (
+    "status=0",
+    "uv run ruff check --output-format=concise . || status=1",
+    "uv run ruff format --diff . || status=1",
+    '[ "$status" -eq 0 ]',
+)
+
+
+def _script_lines(lines: Sequence[str], indent: str) -> str:
+    """*lines*, each *indent* deep on a line of its own: a YAML block scalar's body."""
+    return "".join(f"{indent}{line}\n" for line in lines)
+
+
+#: GitHub's lint job's ruff step.
+_GITHUB_RUFF_STEP = "      - name: Ruff check and format\n        run: |\n" + _script_lines(
+    _RUFF_CHECKS, " " * 10
+)
 #: The job of a merge-to-main workflow that runs ci.yml's checks. It passes no secrets.
 _GITHUB_VALIDATE_JOB = """\
   validate:
@@ -1166,9 +1190,7 @@ jobs:
     timeout-minutes: 10
     steps:
 {_GITHUB_SETUP_STEPS}
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-
+{_GITHUB_RUFF_STEP}
   typecheck:
     name: Type Check
     runs-on: ubuntu-latest
@@ -1453,8 +1475,8 @@ lint:
   stage: validate
   timeout: 10 minutes
   script:
-    - uv run ruff check .
-    - uv run mypy .
+    - |
+{_script_lines(_RUFF_CHECKS, " " * 6)}    - uv run mypy .
     - uv run pytest -v
     - uv run haute lint
     - {check}
@@ -1681,10 +1703,8 @@ stages:
               versionSpec: "3.11"
           - script: pip install "uv>=0.5,<1" && uv sync --frozen
             displayName: Install dependencies
-          - script: uv run ruff check .
-            displayName: Ruff check
-          - script: uv run ruff format --check .
-            displayName: Ruff format check
+          - script: |
+{_script_lines(_RUFF_CHECKS, " " * 14)}            displayName: Ruff check and format
 
       - job: typecheck
         displayName: Type Check

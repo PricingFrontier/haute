@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ import yaml
 
 from haute._scaffold import (
     _CONTAINER_BASED_TARGETS,
+    _RUFF_CHECKS,
     BUILD_AND_PUSH_ONLY_TARGETS,
     TARGETS,
     _release_tag_script,
@@ -2642,8 +2644,7 @@ class TestGithubWorkflowsSayEachThingOnce:
             if "run" in step
         ]
         assert runs == [
-            "uv run ruff check .",
-            "uv run ruff format --check .",
+            "".join(f"{line}\n" for line in _RUFF_CHECKS),
             "uv run mypy .",
             "uv run pytest -v",
             "uv run haute lint",
@@ -2719,3 +2720,67 @@ def test_the_packaged_app_is_tested_on_productions_server_engine_or_on_sqlite_al
         text = "".join(workbench_ci_files("azure-container-apps", ci, store=None).values())
         assert "uv run haute app test" in text, ci
         assert "HAUTE_APP_TEST_URL" not in text, ci
+
+
+def _lint_job_ruff_scripts(ci: str, files: dict[str, str]) -> list[str]:
+    """Every script of *files*' lint job, *ci*'s, that runs ruff."""
+    if ci == "github":
+        steps = yaml.safe_load(files[CI_WORKFLOW])["jobs"]["lint"]["steps"]
+        scripts = [step["run"] for step in steps if "run" in step]
+    elif ci == "gitlab":
+        scripts = yaml.safe_load(files[".gitlab-ci.yml"])["lint"]["script"]
+    else:
+        stage = yaml.safe_load(files["azure-pipelines.yml"])["stages"][0]
+        lint = next(job for job in stage["jobs"] if job["job"] == "lint")
+        scripts = [step["script"] for step in lint["steps"] if "script" in step]
+    return [script for script in scripts if "ruff" in script]
+
+
+class TestTheLintJobsRuffChecks:
+    """``_RUFF_CHECKS``, every provider's lint job's ruff checks: both reports printed,
+    either failing the job, written once as one block (specs/pipeline-config/low-level.md)."""
+
+    @staticmethod
+    def _run(folder: Path, after: str) -> subprocess.CompletedProcess[str]:
+        """The checks on the real ruff (``uv run ruff`` as this interpreter's), as GitLab runs
+        a job's script entries: one shell, failing at a failed command, *after* the next."""
+        python = Path(sys.executable).as_posix()
+        script = "\n".join(
+            (
+                "set -eo pipefail",
+                f'uv() {{ shift 2; "{python}" -m ruff "$@" --no-cache; }}',
+                *_RUFF_CHECKS,
+                after,
+            )
+        )
+        return subprocess.run(
+            [posix_shell(), "-c", script], cwd=folder, capture_output=True, text=True
+        )
+
+    def test_both_reports_are_printed_and_either_fails_the_job(self, tmp_path: Path) -> None:
+        (tmp_path / "pricing.py").write_text("import os\nx  =  1\n", encoding="utf-8")
+
+        result = self._run(tmp_path, "echo after the checks")
+
+        assert result.returncode != 0
+        assert "pricing.py:1:8: F401" in result.stdout
+        assert "-x  =  1" in result.stdout
+        assert "+x = 1" in result.stdout
+        assert "after the checks" not in result.stdout
+
+    def test_clean_code_passes_and_the_script_goes_on(self, tmp_path: Path) -> None:
+        (tmp_path / "pricing.py").write_text("x = 1\n", encoding="utf-8")
+
+        result = self._run(tmp_path, "echo after the checks")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert result.stdout.splitlines()[-1] == "after the checks"
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_every_providers_lint_job_runs_them_as_one_block(self, ci: str) -> None:
+        checks = "".join(f"{line}\n" for line in _RUFF_CHECKS)
+        for files in (
+            ci_files("databricks", ci),
+            workbench_ci_files("azure-container-apps", ci, store="sqlserver"),
+        ):
+            assert _lint_job_ruff_scripts(ci, files) == [checks]
