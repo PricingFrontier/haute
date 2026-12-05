@@ -971,7 +971,13 @@ and `haute ci update` refuses one naming none. Such a pipeline holds no secret a
 variable group: each step that reaches Azure is an `AzureCLI@2` task under the connection,
 and whether the connection itself holds a secret or signs in by workload identity
 federation is the choice of whoever makes it. No other provider or target reads the key.
-Neither setting is asked by `haute init`. A company that asks more of a pipeline than
+`requirements_lock = true` is for a project whose analysts' computers bar uv: they install
+with pip from `requirements.lock.txt`, a copy of `uv.lock` with every package's hash, which
+someone with uv exports and commits. The generated lint job then checks that the committed
+file is tracked and matches a fresh export of `uv.lock`, and fails printing the export
+command when it doesn't. It is off by default, so a project whose computers have uv gets no
+file and no check.
+None of these settings is asked by `haute init`. A company that asks more of a pipeline than
 these, a template every pipeline must extend or an internal mirror of the package index,
 is not given a setting for it: its team owns the file, with `[ci] provider = "none"` and a
 pipeline of its own at the provider's path, without Haute's first line, running the same

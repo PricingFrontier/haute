@@ -11205,6 +11205,11 @@
     },
     "GitCommitResponse": {
       "properties": {
+        "checks_left_to_ci": {
+          "default": false,
+          "title": "Checks Left To Ci",
+          "type": "boolean"
+        },
         "sha": {
           "title": "Sha",
           "type": "string"
@@ -11234,7 +11239,8 @@
         "sha",
         "short_sha",
         "working_branch",
-        "version_label"
+        "version_label",
+        "checks_left_to_ci"
       ],
       "title": "GitCommitResponse",
       "type": "object"

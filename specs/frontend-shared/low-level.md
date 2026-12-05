@@ -289,8 +289,9 @@
   config, not this store, holds each node's choice (`mlflow_destination`,
   absent = the local folder); the store only says what the environment offers.
 - **`ToastMessage`** (`components/Toast.tsx`): `{id, type: "success"|
-  "error"|"info"|"warning", text, action?}`, `action` a `{label, run}` button beside the
-  text, given as `addToast`'s third argument. `id` is a monotonically increasing
+  "error"|"info"|"warning", text, action?, sticky?}`, `action` a `{label, run}` button beside the
+  text, given as `addToast`'s third argument, and `sticky` (`addToast`'s fourth, `{sticky:
+  true}`) keeping a toast of any type until it is dismissed, as an error toast is. `id` is a monotonically increasing
   string counter, not a UUID.
 - **`GraphPayload`** (`api/types.ts`): `{nodes, edges, submodels?,
   preamble?}` — the minimal canonical shape every pipeline-mutating endpoint
@@ -1365,7 +1366,8 @@ same Vitest config.
   `frontend/src/components/__tests__/ModalShell.test.tsx` and
   `frontend/src/components/__tests__/ModalShell.focusTrap.test.tsx` (focus trap and
   restore-on-close in particular; centred or top placement),
-  `frontend/src/components/__tests__/Toast.test.tsx`,
+  `frontend/src/components/__tests__/Toast.test.tsx` (a sticky toast staying past the
+  auto-dismiss while an ordinary one of its type goes),
   `frontend/src/components/__tests__/Tooltip.test.tsx`,
   `frontend/src/components/__tests__/ContextMenu.test.tsx`,
   `frontend/src/components/__tests__/NodeSearch.test.tsx`,

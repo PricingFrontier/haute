@@ -47,7 +47,17 @@ change which problems ruff checks for the whole project, edit the `[tool.ruff]` 
 left here also fails there.
 
 If the message instead says ruff could not run, the hook could not start `uv run ruff`:
-check that uv is installed and that `uv sync` succeeds in the project folder.
+check that uv is installed and that `uv sync` succeeds in the project folder. If your
+computer's policy blocks uv, take it off PATH: the hook then skips ruff, as below.
+
+## On a computer without uv
+
+The hook runs ruff through uv. Where it finds no uv, as on a laptop whose policy bars it,
+it checks nothing and lets the commit through, and the editor says so after the commit:
+"uv wasn't found on this computer, so ruff didn't check this commit. Check it where uv is
+installed, such as CI, before merging." A `git commit` from a terminal prints the same in
+one line. The project's CI, where it has one, runs ruff on every pull request, printing what
+ruff would fix and format, so a problem shows there instead.
 
 ## Sharing your work for review
 

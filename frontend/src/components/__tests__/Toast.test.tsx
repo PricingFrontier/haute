@@ -74,6 +74,22 @@ describe("ToastContainer", () => {
     expect(screen.getByText("Needs attention")).toBeInTheDocument()
   })
 
+  it("keeps a sticky toast after the auto-dismiss timeout while an ordinary one of its type goes", () => {
+    vi.useFakeTimers()
+    useToastStore.getState().addToast("warning", "Not checked", undefined, { sticky: true })
+    useToastStore.getState().addToast("warning", "Passing")
+    render(<ToastContainer />)
+
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+
+    expect(screen.getByText("Not checked")).toBeInTheDocument()
+    expect(screen.queryByText("Passing")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText("Dismiss notification"))
+    expect(screen.queryByText("Not checked")).not.toBeInTheDocument()
+  })
+
   it("shows correct text content", () => {
     useToastStore.getState().addToast("success", "Operation completed")
     render(<ToastContainer />)

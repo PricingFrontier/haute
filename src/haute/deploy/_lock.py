@@ -84,8 +84,10 @@ def uv_command() -> list[str]:
     uv = shutil.which("uv")
     if uv is None:
         raise DeployError(
-            "Locking a deployment's dependencies needs uv, which is not on PATH. Install uv "
-            "(https://docs.astral.sh/uv/), as the generated CI workflows do, and deploy again."
+            "Locking a deployment's dependencies needs uv, which is not on PATH. The generated "
+            "CI workflows install uv and build there; on a computer without uv, build and "
+            "deploy through CI. Elsewhere, install uv (https://docs.astral.sh/uv/) and deploy "
+            "again."
         )
     return [uv]
 

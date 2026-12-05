@@ -238,7 +238,8 @@ than closing with no feedback.
 
 **Toasts.** `useToastStore` deduplicates by exact `(type, text)` match while
 an identical toast is still on screen; the toast queue is capped at 10
-visible entries. Error toasts do not auto-dismiss; all other types dismiss
+visible entries. Error toasts, and a toast added as sticky (one the reader must not miss,
+such as a commit ruff didn't check), do not auto-dismiss; all others dismiss
 after ~3 seconds (enforced by `Toast.tsx`, not the store).
 
 **Chrome widgets.** `ErrorBoundary` wraps the root and each independently

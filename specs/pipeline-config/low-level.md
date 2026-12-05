@@ -30,7 +30,8 @@
 | `src/haute/_pipeline_recovery.py` | [server-api](../server-api/low-level.md)-owned editor-only recovery orchestration and availability diagnostics, forbidden to canonical parser consumers. |
 | `src/haute/_graph_shape.py` | Topology-only invariants independent of any single node's config (`validate_graph_shape_contracts`, `validate_pipeline_graph_shape_contracts`), including submodel child graphs. |
 | `src/haute/_scaffold.py` | `haute init` template strings: `haute.toml` (`haute_toml` for an automated project, `workbench_haute_toml` for a workbench one), `.env.example` (`env_example`, `app_env_example`), `connections.toml` (`connections_toml`), CI YAML for 3 providers × 7 deploy targets (`ci_files`, which `haute ci update` also writes) and a workbench project's for 3 providers (`workbench_ci_files`, likewise), the CI secrets a target or an app host needs and their `.env.example` placeholders (`ci_secret_names`, `env_example_placeholders`), whose of the two a project's CI reads (`ci_credentials`), starter pipeline/tests/utilities, pre-commit hook. |
-| `src/haute/_scaffold_files.py` | How `haute init` writes a project's files (READ-03): `lf_bytes` and `write_lf` write UTF-8 text with LF line endings whatever the platform, and `ensure_gitattributes` adds to the project's `.gitattributes` each of `GITATTRIBUTES_ENTRIES` it lacks (LF for the Python, JSON, TOML, YAML and Markdown files and the pre-commit hook Haute writes, CSV left out, `uv.lock` marked generated), answering what it added. |
+| `src/haute/_scaffold_files.py` | How `haute init` writes a project's files (READ-03): `lf_bytes` and `write_lf` write UTF-8 text with LF line endings whatever the platform, and `ensure_gitattributes` adds to the project's `.gitattributes` each of `GITATTRIBUTES_ENTRIES` it lacks (LF for the Python, JSON, TOML, YAML and Markdown files, the pre-commit hook Haute writes and `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`), CSV left out, `uv.lock` and `requirements.lock.txt` marked generated), answering what it added. |
+| `src/haute/_without_uv.py` | What a message suggesting a uv command adds for a computer whose policy bars uv: `ADD_WITHOUT_UV` after a `uv add` (ask whoever maintains the project's dependencies) and `SYNC_WITHOUT_UV` after a `uv sync` (reinstall from `requirements.lock.txt`), so no hint offers a pip command as doing what the uv one does. |
 | `src/haute/_project_python.py` | The project's Python, one version for local development, CI and the deployed model: `.python-version`'s pin or the lowest release `requires-python` admits, at minor precision only when it admits the whole minor (`project_python_version`, which `haute init` writes and pins CI and container base images to), the deployed model's Python (`deployed_python_version`), the checks deploy runs on the interpreter and a container's base image (`deploy_python_mismatch`, `admits`, `base_image_python_version`), and `ProjectPythonError` for a declaration it cannot read or that contradicts the other. |
 | `src/haute/_project_settings.py` | The one parse of `haute.toml`: `read_project_settings(folder)` (the file read now, none without one) returns `ProjectSettings` (`path`, `text` with a leading byte-order mark taken off, `table(name)` a copy of a top-level table, `document()`, `path_setting(table, key)` a path setting by the node-path rule (`PATH_SETTINGS`: `[project].pipeline`, `[test_quotes].dir`, `[mlflow].folder`; a backslash a separator), `configured_pipeline`); a file that is not UTF-8 (named by byte position), malformed TOML (TOML's line and column), an unknown table or key across the whole file (`_schema`, the assistant's and the workbench's key sets imported from their readers, a sub-table the project names, a workbench environment's, checked against one schema, a key refused in its reader's own words), a table that is not one, a path that is not text or starts or ends with a space, or a configured pipeline outside the project raises `ProjectSettingsError` (a `ConfigError` carrying `path`, `text`, `line`, `column`). `settings_path`/`has_settings` name the file; `write_settings_text` (a whole file, checked) and `write_settings_table` (one table replaced through tomlkit, the rest kept) are its writers. Nothing is cached: each call reads the file. |
 | `src/haute/_project.py` | The one finder (`find_project_root(start)`: the first folder at or above *start* holding a `haute.toml`, none without one, `ProjectOutsideGitError` for one outside a git repository; `get_project_root(start)`, which raises `NoProjectError` where none is found; `is_haute_project`), the configured pipeline checked (`configured_pipeline_file(root)`: `PipelineFileError` for a file missing, unreadable (with the system's reason), or, only for a file read without `haute.Pipeline`, not a pipeline; the extension in any letter case) and pipeline-file resolution (`resolve_pipeline_file(path)`, 4-tier fallback in a folder; the CLI passes the shell's working directory when no path is given). |
@@ -828,8 +829,8 @@ folder's files, path to text, under the pipeline folder's `workbench/`
 ([workbench](../workbench/low-level.md)). `[server].host`, the optional
 closed `[assistant]` plus `[assistant.egress]` tables and the optional `[workbench]` table are
 part of the whole-file schema the settings parse (`haute._project_settings._schema`) checks,
-which every reader shares, as are `[ci]`'s `provider`, `runner` and `service_connection`
-beside its `staging` and `production` tables. The assistant key sets are owned by `haute.assistant._config` and the
+which every reader shares, as are `[ci]`'s `provider`, `runner`, `service_connection` and
+`requirements_lock` beside its `staging` and `production` tables. The assistant key sets are owned by `haute.assistant._config` and the
 workbench's (with its retired keys) by `haute._workbench_config`, so the parse and each reader
 cannot drift.
 `env_example()`, `app_env_example()` and the CI-YAML generators (`github_ci_yml`/
@@ -923,6 +924,12 @@ made in one place:
   and nothing else, passing no secrets. The job that deploys or publishes `needs: validate`, so
   a failure in any of `ci.yml`'s jobs stops it. A called workflow can hold no more than its
   caller gives it, so `ci.yml` asks for `contents: read` alone.
+- **Ruff.** The `lint` job runs `_RUFF_CHECKS`, one POSIX snippet every provider's lint job
+  shares: `ruff check --output-format=concise .` and `ruff format --diff .`, each run whatever
+  the other found, so both reports are printed, and a failure of either fails the job. It
+  ends in a test, not `exit`: GitLab runs a job's `script:` entries as one shell, where an
+  `exit 0` would end the job as passed before its later checks. Each provider writes it as one
+  block scalar, a step (GitHub, Azure DevOps) or a script entry (GitLab).
 - **Secrets.** A job that reads the target's secrets declares them once, in a job-level `env:`
   (`_github_secrets_env`), and all its steps have them. No step declares its own, and no other
   job holds them.
@@ -938,7 +945,16 @@ stays out of the commit; a file with nothing unstaged takes the result in the wo
 too (`git checkout-index`). It then checks the result (`ruff check --output-format=concise`)
 and prints each problem left as `<file>:<line>:<column>: <code> <message>`, at the lines of
 the content it wrote; any problem, or ruff failing to fix or format, exits non-zero and stops
-the commit. A Haute save never runs it: it runs at a milestone and at a person's own `git
+the commit, and a failure to fix or format adds one line, once, saying that if uv can't run
+on this computer, taking it off PATH leaves ruff's checks to wherever uv is installed. It
+runs ruff through `uv run`, so after listing the staged Python (and exiting 0 when there is
+none) it looks for uv (`command -v uv`): where none is on its PATH it prints
+`CHECKS_LEFT_TO_CI_NOTE` ("pre-commit: uv wasn't found on this hook's PATH, so ruff didn't
+check this commit; check it where uv is installed, such as CI, before merging") to stderr and
+exits 0, the index and files untouched. It never runs a bare `ruff`, which may not be the
+project's. A uv that is on PATH but fails to run is ruff failing to run, which stops the
+commit: the hook tells apart only a uv it cannot find. The note promises no CI, since a
+project made with `--ci none` has none. A Haute save never runs it: it runs at a milestone and at a person's own `git
 commit` (specs/git-integration), and a milestone refusal says its problems node by node. It
 lists the staged files with `core.quotePath=false`, so a non-ASCII name is read as it is, and
 refuses a name git still quotes (one holding a quote, a backslash or a control character),
@@ -1000,6 +1016,23 @@ an ASCII letter or digit followed by up to 99 letters, digits, spaces, `.`, `-`,
 generated YAML, where it is written double-quoted. An empty runner names none;
 `service_connection_problem`, asked only where a pipeline uses the connection, refuses an
 empty one too.
+Both `ci_files` and `workbench_ci_files` take `requirements_lock` (`[ci] requirements_lock`,
+`CIConfig.requirements_lock`, a bool, default false). When it is true, `_with_lock_check`
+puts `_REQUIREMENTS_LOCK_CHECK` in the lint job, after its setup and before its ruff: the job
+installs from `uv.lock` with `uv sync --frozen`, which never writes it, and no `uv run` comes
+first, since `uv run` may re-lock. The check fails, printing `REQUIREMENTS_LOCK_EXPORT` and
+CI's `uv --version`, when `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`) is not tracked
+(`git ls-files --error-unmatch`: `git diff` passes an untracked file), when `uv.lock` does not
+match `pyproject.toml` (the export's `--locked`), or when a fresh export differs from the
+committed file (`git diff --exit-code`). `REQUIREMENTS_LOCK_EXPORT` is `uv export --locked
+--no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt`:
+every package's hash and markers, so one file serves Windows laptops and Linux CI, without the
+`dev` group (whose ruff is `ruff.exe`), the project itself, or the header that records the
+command line. It is the one command the check, its message, `haute ci update` and the docs
+give. The file is for installing with pip where uv is barred (the installation docs'
+"Managed Windows computers"). False, the files are
+as they were. `haute init` writes no `requirements_lock` and generates without the check, as
+it does without a runner; `haute ci update` passes the project's.
 `ci_files(target, ci, workbench=..., python_version=..., staging_suffix=..., production_environment=...)` returns exactly the files of the
 chosen `ci` value, path to content (`"none"` has none, an unknown provider raises), which
 `handle_init` and `haute ci update` both write through `write_generated_files`, `haute ci

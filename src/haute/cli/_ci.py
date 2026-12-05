@@ -152,11 +152,14 @@ def handle_ci_update() -> None:
     reads there. Reports each file as written, updated, unchanged or removed, a GitHub
     project's existing ``.python-version`` among them, and records those Git does not track
     yet in version history: Commit would never take them. One :class:`FileReport` holds what
-    it prints and what it records.
+    it prints and what it records. With ``[ci] requirements_lock`` on, the lint job checks
+    ``requirements.lock.txt``, and a project without one is told the command that exports it.
     """
     from haute._connections import ConnectionsError
     from haute._project_python import ProjectPythonError, project_python_version
     from haute._scaffold import (
+        REQUIREMENTS_LOCK_EXPORT,
+        REQUIREMENTS_LOCK_FILE,
         app_env_example,
         ci_credentials,
         ci_files,
@@ -185,6 +188,7 @@ def handle_ci_update() -> None:
     production_environment = deploy_config.ci.production_environment
     runner = deploy_config.ci.runner
     service_connection = deploy_config.ci.service_connection
+    requirements_lock = deploy_config.ci.requirements_lock
     # A workbench project's workflows deploy no endpoint, so neither key reaches them.
     endpoint_checks = (
         ()
@@ -217,6 +221,7 @@ def handle_ci_update() -> None:
                 python_version=python_version,
                 runner=runner,
                 service_connection=service_connection,
+                requirements_lock=requirements_lock,
             )
             if workbench
             else ci_files(
@@ -227,6 +232,7 @@ def handle_ci_update() -> None:
                 production_environment=production_environment,
                 runner=runner,
                 service_connection=service_connection,
+                requirements_lock=requirements_lock,
             )
         )
     except ValueError as exc:
@@ -259,6 +265,12 @@ def handle_ci_update() -> None:
         click.echo("Review the changes (git status, then git diff) and commit them.")
     else:
         click.echo("The CI files are up to date.")
+    if requirements_lock and not (project_dir / REQUIREMENTS_LOCK_FILE).exists():
+        click.echo(
+            f"[ci] requirements_lock is on and there is no {REQUIREMENTS_LOCK_FILE} yet; CI "
+            f"checks it. Where uv is installed, run:\n  {REQUIREMENTS_LOCK_EXPORT}\n"
+            f"then commit {REQUIREMENTS_LOCK_FILE}."
+        )
 
 
 def registry_host(registry: str) -> str:

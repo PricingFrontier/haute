@@ -216,8 +216,9 @@ its native extension `price_contour._price_contour` and collects **every** probl
 The message names the installed version, the required specifier, the module path, the install
 source (`editable checkout <path>` or `direct URL <url>` from PEP 610 `direct_url.json`, read by
 `haute._install_source.install_source`, which the served Databricks haute shares, else
-`wheel`) and the remedy: `uv sync --locked`, or `uv run maturin develop --release` in a
-checkout. A verified install logs one `price_contour_verified` INFO line with version, source
+`wheel`) and the remedy: `uv sync --locked` (without uv, a reinstall from
+`requirements.lock.txt`, `haute._without_uv.SYNC_WITHOUT_UV`), or `uv run maturin develop
+--release` in a checkout. A verified install logs one `price_contour_verified` INFO line with version, source
 and path. The test session verifies the real install once before any test patches it.
 
 The deploy container pins `price-contour==<verified version>` through

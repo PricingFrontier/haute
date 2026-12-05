@@ -919,9 +919,9 @@ def _git_path(path: str, cwd: Path | None) -> Path:
     return (cwd or current_project().root) / _run_git("rev-parse", "--git-path", path, cwd=cwd)
 
 
-def _run_hook(name: str, *args: str, env: dict[str, str], cwd: Path | None) -> None:
+def _run_hook(name: str, *args: str, env: dict[str, str], cwd: Path | None) -> str:
     """Run the project's *name* hook as ``git commit`` would, refusing the milestone when it
-    fails, with the end of what it printed."""
+    fails, with the end of what it printed, and returning what it printed when it succeeds."""
     try:
         result = _run_git_process(
             "hook",
@@ -940,7 +940,7 @@ def _run_hook(name: str, *args: str, env: dict[str, str], cwd: Path | None) -> N
             f"{_HOOK_TIMEOUT_SECONDS / 60:.0f} minutes, so nothing was committed."
         ) from None
     if result.returncode == 0:
-        return
+        return f"{result.stdout}\n{result.stderr}"
     output = (result.stderr.strip() or result.stdout.strip())[-2000:]
     if "'hook' is not a git command" in output:
         raise GitDomainError(
@@ -960,15 +960,30 @@ def _run_hook(name: str, *args: str, env: dict[str, str], cwd: Path | None) -> N
     )
 
 
+def _left_checks_to_ci(printed: str, cwd: Path | None) -> bool:
+    """Whether the pre-commit hook git ran, which printed *printed*, is Haute's and left the
+    staged Python unchecked for want of uv: its output holds
+    :data:`~haute._scaffold.CHECKS_LEFT_TO_CI_NOTE` as a line of its own, and the file git
+    ran (``--git-path`` follows ``core.hooksPath``) holds Haute's mark, read only then.
+    Neither the tracked ``.githooks/pre-commit`` nor whether uv is on this PATH says what the
+    hook that ran did, so neither decides it."""
+    from haute._scaffold import CHECKS_LEFT_TO_CI_NOTE, is_haute_hook
+
+    if CHECKS_LEFT_TO_CI_NOTE not in (line.strip() for line in printed.splitlines()):
+        return False
+    return is_haute_hook(_git_path("hooks/pre-commit", cwd))
+
+
 def _run_commit_hooks(
     working: str,
     message: str,
     project_root: Path,
     pipeline_folder: str | None,
     cwd: Path | None,
-) -> str:
+) -> tuple[str, bool]:
     """Run the project's ``pre-commit`` and ``commit-msg`` hooks on a milestone, as a
-    ``git commit`` of it would, and return its message, which ``commit-msg`` may rewrite.
+    ``git commit`` of it would, and return its message, which ``commit-msg`` may rewrite,
+    and whether Haute's pre-commit hook left its checks to CI (:func:`_left_checks_to_ci`).
 
     The milestone's saves are already on the ledger, so for the hooks HEAD names the
     working branch (its last milestone) and a scratch index holds the ledger's tree: the
@@ -977,17 +992,18 @@ def _run_commit_hooks(
     """
     hooks = [name for name in ("pre-commit", "commit-msg") if _hook_installed(name, cwd)]
     if not hooks:
-        return message
+        return message, False
     ledger = ledger_name(working)
     index = _git_path("haute-milestone-index", cwd)
     message_file = _git_path("HAUTE_MILESTONE_MSG", cwd)
     env = _git_env({"GIT_INDEX_FILE": str(index)})
     rewritten: list[str] = []
+    printed: list[str] = []
 
     def run_hooks() -> None:
         _run_git("read-tree", ledger, cwd=cwd, env=env)
         if "pre-commit" in hooks:
-            _run_hook("pre-commit", env=env, cwd=cwd)
+            printed.append(_run_hook("pre-commit", env=env, cwd=cwd))
         if "commit-msg" in hooks:
             message_file.write_text(f"{message}\n", encoding="utf-8")
             _run_hook("commit-msg", str(message_file), env=env, cwd=cwd)
@@ -1017,7 +1033,7 @@ def _run_commit_hooks(
             cwd=cwd,
             message="Changes made by the project's pre-commit hook",
         )
-    return message
+    return message, bool(printed) and _left_checks_to_ci(printed[0], cwd)
 
 
 @_serialized_mutation
@@ -1081,14 +1097,23 @@ def commit_milestone(
     if sweep:
         commit_save(sweep, working, cwd=cwd, message="Updated project files")
 
-    message = _run_commit_hooks(working, message, project_root, pipeline_folder, cwd)
+    message, checks_left_to_ci = _run_commit_hooks(
+        working, message, project_root, pipeline_folder, cwd
+    )
     sha = merge_to_working(working, message, tag_label=version_label, cwd=cwd)
-    logger.info("milestone_committed", working=working, sha=sha, tag=version_label or "")
+    logger.info(
+        "milestone_committed",
+        working=working,
+        sha=sha,
+        tag=version_label or "",
+        checks_left_to_ci=checks_left_to_ci,
+    )
     return GitCommitResponse(
         sha=sha,
         short_sha=sha[:8],
         working_branch=working,
         version_label=version_label,
+        checks_left_to_ci=checks_left_to_ci,
     )
 
 

@@ -167,7 +167,13 @@ fails refuses the Commit with what it printed. A refusal by the pre-commit hook 
 scaffolds, which reports each problem ruff cannot fix safely as `<file>:<line>:<column>:
 <code> <message>`, is said in the editor's terms instead: each problem under the node whose
 code holds it (by file and line outside a node), its line quoted, then how to fix it or keep
-it with `# noqa`, and the docs section on refused milestones. A clone carries no installed hooks,
+it with `# noqa`, and the docs section on refused milestones. Where that hook finds no `uv`
+on its PATH, a computer whose policy bars uv, it leaves the staged Python unchecked, prints
+one line saying ruff didn't check the commit, and lets it through
+([cli](../cli/high-level.md)). Commit then says so after it commits: the milestone was
+committed, uv wasn't found, so ruff didn't check it, and to check it where uv is installed,
+such as CI, before merging. It says so only when the pre-commit git ran is Haute's and printed
+that line, so a team's own hook is never taken for it. A clone carries no installed hooks,
 so choosing its working branch installs the project's tracked `.githooks/pre-commit` where
 none is set up.
 

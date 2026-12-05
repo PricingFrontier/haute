@@ -51,7 +51,7 @@ You edit your pipeline, update a model, or change a configuration. You push your
 
 The `Validate` stage runs immediately. It has four parallel jobs:
 
-- **Lint & Format** - checks your code style with `ruff`
+- **Lint & Format** - prints what `ruff check` finds and what `ruff format` would change, both every time
 - **Type Check** - runs `mypy` to catch type errors
 - **Test** - runs `pytest`
 - **Pipeline Validation** - runs `haute lint` and `haute deploy --dry-run`
@@ -433,4 +433,4 @@ Check that:
 
 ## Keeping the pipeline file up to date
 
-After upgrading Haute, or changing `[ci.staging] endpoint_suffix`, `[ci.production] environment`, `[ci] runner` or `[ci] service_connection` in `haute.toml`, run `haute ci update` and commit `azure-pipelines.yml`. It overwrites changes you made to the file by hand: see [Keeping the generated files up to date](../index.md#keeping-the-generated-files-up-to-date) for what it rewrites and removes.
+After upgrading Haute, or changing `[ci.staging] endpoint_suffix`, `[ci.production] environment`, `[ci] runner`, `[ci] service_connection` or `[ci] requirements_lock` in `haute.toml`, run `haute ci update` and commit `azure-pipelines.yml`. It overwrites changes you made to the file by hand: see [Keeping the generated files up to date](../index.md#keeping-the-generated-files-up-to-date) for what it rewrites and removes.

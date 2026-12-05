@@ -6,6 +6,7 @@ renames are staged as renames across saves, and the ledger's folded-in saves are
 Assertions read the commit graph directly through plumbing.
 """
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -33,7 +34,7 @@ from haute._git import (
     set_working_branch,
     working_milestones,
 )
-from haute._scaffold import CI_FILE_MARK
+from haute._scaffold import CHECKS_LEFT_TO_CI_NOTE, CI_FILE_MARK, pre_commit_hook
 from haute._types import GraphNode, NodeData, PipelineGraph
 from haute.graph_utils import _sanitize_func_name
 from haute.schemas import SavePipelineRequest, SavePipelineResponse
@@ -46,7 +47,7 @@ from tests._git_engine_helpers import (
     _tree,
     _write_and_save,
 )
-from tests._git_helpers import REWRITING_PRE_COMMIT_HOOK, install_hook
+from tests._git_helpers import REWRITING_PRE_COMMIT_HOOK, install_hook, without_uv
 from tests.conftest import current_source_revision
 
 # Fixtures shared with the other modules split from one suite.
@@ -541,6 +542,100 @@ class TestMilestoneMerge:
         response = commit_milestone("Rated", repo, cwd=repo)
 
         assert _git(repo, "log", "-1", "--format=%B", response.sha) == "Rated\n\nRefs: PRICE-42"
+
+    def test_hautes_hook_without_uv_commits_unchecked_and_says_so(self, repo: Path) -> None:
+        """On a computer with no uv, Haute's hook checks nothing and lets the milestone
+        through, which says so; the team's commit-msg hook still runs."""
+        from haute._git_state import write_working_branch
+
+        write_working_branch(repo, WORKING)
+        _write_and_save(repo, WORKING, {"rating.py": "import os\nx  =  1\n"})
+        install_hook(repo, "pre-commit", without_uv(repo, pre_commit_hook()))
+        install_hook(repo, "commit-msg", '#!/bin/sh\nprintf "\\nRefs: PRICE-42\\n" >> "$1"\n')
+
+        response = commit_milestone("Rated", repo, cwd=repo)
+
+        assert response.checks_left_to_ci is True
+        # Recorded as saved: neither fixed nor formatted.
+        assert _git(repo, "show", f"{response.sha}:rating.py") == "import os\nx  =  1"
+        assert _git(repo, "log", "-1", "--format=%B", response.sha) == "Rated\n\nRefs: PRICE-42"
+
+    def test_hautes_hook_without_uv_says_nothing_when_no_python_is_committed(
+        self, repo: Path
+    ) -> None:
+        from haute._git_state import write_working_branch
+
+        write_working_branch(repo, WORKING)
+        _write_and_save(repo, WORKING, {"form.json": '{"a": 1}\n'})
+        install_hook(repo, "pre-commit", without_uv(repo, pre_commit_hook()))
+
+        response = commit_milestone("Form", repo, cwd=repo)
+
+        assert response.checks_left_to_ci is False
+
+    @pytest.mark.parametrize("tracked_hook_is_hautes", [False, True])
+    def test_a_teams_own_hook_printing_the_note_is_not_hautes_skip(
+        self, repo: Path, tracked_hook_is_hautes: bool
+    ) -> None:
+        """Only Haute's hook skipping says so: a team's hook printing the same line does not,
+        whatever the tracked ``.githooks/pre-commit`` is."""
+        from haute._git_state import write_working_branch
+
+        write_working_branch(repo, WORKING)
+        files = {"rating.py": "# v2\n"}
+        if tracked_hook_is_hautes:
+            files[".githooks/pre-commit"] = pre_commit_hook()
+        _write_and_save(repo, WORKING, files)
+        install_hook(repo, "pre-commit", f'#!/bin/sh\necho "{CHECKS_LEFT_TO_CI_NOTE}" >&2\n')
+
+        response = commit_milestone("Rated", repo, cwd=repo)
+
+        assert response.checks_left_to_ci is False
+
+    def test_the_hook_git_runs_decides_not_the_one_in_git_hooks(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        """``core.hooksPath`` names the hook git runs: Haute's in ``.git/hooks`` is not it."""
+        from haute._git_state import write_working_branch
+
+        write_working_branch(repo, WORKING)
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+        install_hook(repo, "pre-commit", without_uv(repo, pre_commit_hook()))
+        teams = tmp_path / "team-hooks"
+        teams.mkdir()
+        (teams / "pre-commit").write_text(
+            f'#!/bin/sh\necho "{CHECKS_LEFT_TO_CI_NOTE}" >&2\n', encoding="utf-8", newline="\n"
+        )
+        (teams / "pre-commit").chmod(0o755)
+        _git(repo, "config", "core.hooksPath", teams.as_posix())
+
+        response = commit_milestone("Rated", repo, cwd=repo)
+
+        assert response.checks_left_to_ci is False
+
+    def test_a_uv_that_cannot_run_refuses_the_milestone_saying_how_to_skip(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A uv on PATH that fails, as one a computer's policy bars, is not taken for none."""
+        from haute._git_state import write_working_branch
+
+        failing = tmp_path / "failing-uv"
+        failing.mkdir()
+        (failing / "uv").write_text(
+            "#!/bin/sh\necho 'uv: blocked' >&2\nexit 1\n", encoding="utf-8", newline="\n"
+        )
+        (failing / "uv").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{failing}{os.pathsep}{os.environ['PATH']}")
+        write_working_branch(repo, WORKING)
+        _write_and_save(repo, WORKING, {"rating.py": "x = 1\n"})
+        install_hook(repo, "pre-commit", pre_commit_hook())
+        working_tip = _git(repo, "rev-parse", WORKING)
+
+        with pytest.raises(GitDomainError, match="take it off PATH") as refused:
+            commit_milestone("Rated", repo, cwd=repo)
+
+        assert "ruff could not fix and format rating.py" in str(refused.value)
+        assert _git(repo, "rev-parse", WORKING) == working_tip
 
     def test_milestone_refuses_a_pipeline_file_too_large_to_version(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
@@ -1150,6 +1245,24 @@ class TestTheProjectsOwnFiles:
         held = self._held(repo, save)
         assert "uv.lock" in held
         assert "tests/test_later.py" not in held
+
+    @pytest.mark.parametrize(
+        "setting", ["", "requirements_lock = false", "requirements_lock = true"]
+    )
+    def test_the_export_for_pip_is_taken_whatever_requirements_lock_says(
+        self, repo: Path, setting: str
+    ) -> None:
+        """``requirements.lock.txt`` is one of the project's own files, as ``uv.lock`` is: a
+        save takes one that appears with the setting on, off or unwritten."""
+        self._project(repo)
+        (repo / "haute.toml").write_text(f"{self.PROJECT['haute.toml']}\n[ci]\n{setting}\n")
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+        (repo / "requirements.lock.txt").write_text("polars==1.0.0\n")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v3\n"})
+
+        assert save is not None
+        assert "requirements.lock.txt" in self._held(repo, save)
 
     def test_a_ci_file_is_taken_only_when_haute_wrote_it(self, repo: Path) -> None:
         """A team's own workflow at one of Haute's paths lacks the line Haute heads its own

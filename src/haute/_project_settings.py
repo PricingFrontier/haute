@@ -333,6 +333,7 @@ def _schema() -> Mapping[str, _Table]:
             "provider",
             "runner",
             "service_connection",
+            "requirements_lock",
             staging=table("endpoint_suffix", "endpoint_url"),
             production=table("endpoint_url", "environment"),
         ),

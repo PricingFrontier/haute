@@ -580,7 +580,7 @@ beforeEach(() => {
   vi.mocked(api.getWorkingBranch).mockReset().mockResolvedValue(makeGitWorkingBranch({ working_branch: "dev", state: "ready", errors: [], current_branch: "dev-save", last_save_sha: "abc1234def", eligible_branches: ["dev"], identity_set: true, user_name: "Test User", user_email: "test@example.com" }))
   vi.mocked(api.setWorkingBranch).mockReset().mockResolvedValue({ working_branch: "dev", state: "ready", last_save_sha: null })
   vi.mocked(api.setGitIdentity).mockReset().mockResolvedValue({ user_name: "", user_email: "", scope: "local" })
-  vi.mocked(api.commitMilestone).mockReset().mockResolvedValue({ sha: "deadbeef0000", short_sha: "deadbee", working_branch: "dev", version_label: null })
+  vi.mocked(api.commitMilestone).mockReset().mockResolvedValue({ sha: "deadbeef0000", short_sha: "deadbee", working_branch: "dev", version_label: null, checks_left_to_ci: false })
   vi.mocked(api.getMilestones).mockReset().mockResolvedValue({ working_branch: "dev", entries: [] })
   vi.mocked(api.restoreVersion).mockReset().mockResolvedValue({ sha: "fed4321abc", short_sha: "fed4321", restored_from: "target-sha", working_branch: "dev" })
   useGitStore.setState({ status: null, loading: false, modal: null, pendingAction: null, restoreTarget: null, uncaptured: [] })

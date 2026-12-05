@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,10 @@ import yaml
 
 from haute._scaffold import (
     _CONTAINER_BASED_TARGETS,
+    _REQUIREMENTS_LOCK_CHECK,
+    _RUFF_CHECKS,
     BUILD_AND_PUSH_ONLY_TARGETS,
+    REQUIREMENTS_LOCK_EXPORT,
     TARGETS,
     _release_tag_script,
     app_env_example,
@@ -2642,8 +2646,7 @@ class TestGithubWorkflowsSayEachThingOnce:
             if "run" in step
         ]
         assert runs == [
-            "uv run ruff check .",
-            "uv run ruff format --check .",
+            "".join(f"{line}\n" for line in _RUFF_CHECKS),
             "uv run mypy .",
             "uv run pytest -v",
             "uv run haute lint",
@@ -2719,3 +2722,170 @@ def test_the_packaged_app_is_tested_on_productions_server_engine_or_on_sqlite_al
         text = "".join(workbench_ci_files("azure-container-apps", ci, store=None).values())
         assert "uv run haute app test" in text, ci
         assert "HAUTE_APP_TEST_URL" not in text, ci
+
+
+def _lint_job_scripts(ci: str, files: dict[str, str]) -> list[str]:
+    """Every script of *files*' lint job, *ci*'s, in order."""
+    if ci == "github":
+        steps = yaml.safe_load(files[CI_WORKFLOW])["jobs"]["lint"]["steps"]
+        scripts = [step["run"] for step in steps if "run" in step]
+    elif ci == "gitlab":
+        scripts = yaml.safe_load(files[".gitlab-ci.yml"])["lint"]["script"]
+    else:
+        stage = yaml.safe_load(files["azure-pipelines.yml"])["stages"][0]
+        lint = next(job for job in stage["jobs"] if job["job"] == "lint")
+        scripts = [step["script"] for step in lint["steps"] if "script" in step]
+    return scripts
+
+
+def _lint_job_ruff_scripts(ci: str, files: dict[str, str]) -> list[str]:
+    """Every script of *files*' lint job, *ci*'s, that runs ruff."""
+    return [script for script in _lint_job_scripts(ci, files) if "ruff" in script]
+
+
+class TestTheLintJobsRuffChecks:
+    """``_RUFF_CHECKS``, every provider's lint job's ruff checks: both reports printed,
+    either failing the job, written once as one block (specs/pipeline-config/low-level.md)."""
+
+    @staticmethod
+    def _run(folder: Path, after: str) -> subprocess.CompletedProcess[str]:
+        """The checks on the real ruff (``uv run ruff`` as this interpreter's), as GitLab runs
+        a job's script entries: one shell, failing at a failed command, *after* the next."""
+        python = Path(sys.executable).as_posix()
+        script = "\n".join(
+            (
+                "set -eo pipefail",
+                f'uv() {{ shift 2; "{python}" -m ruff "$@" --no-cache; }}',
+                *_RUFF_CHECKS,
+                after,
+            )
+        )
+        return subprocess.run(
+            [posix_shell(), "-c", script], cwd=folder, capture_output=True, text=True
+        )
+
+    def test_both_reports_are_printed_and_either_fails_the_job(self, tmp_path: Path) -> None:
+        (tmp_path / "pricing.py").write_text("import os\nx  =  1\n", encoding="utf-8")
+
+        result = self._run(tmp_path, "echo after the checks")
+
+        assert result.returncode != 0
+        assert "pricing.py:1:8: F401" in result.stdout
+        assert "-x  =  1" in result.stdout
+        assert "+x = 1" in result.stdout
+        assert "after the checks" not in result.stdout
+
+    def test_clean_code_passes_and_the_script_goes_on(self, tmp_path: Path) -> None:
+        (tmp_path / "pricing.py").write_text("x = 1\n", encoding="utf-8")
+
+        result = self._run(tmp_path, "echo after the checks")
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert result.stdout.splitlines()[-1] == "after the checks"
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_every_providers_lint_job_runs_them_as_one_block(self, ci: str) -> None:
+        checks = "".join(f"{line}\n" for line in _RUFF_CHECKS)
+        for files in (
+            ci_files("databricks", ci),
+            workbench_ci_files("azure-container-apps", ci, store="sqlserver"),
+        ):
+            assert _lint_job_ruff_scripts(ci, files) == [checks]
+
+
+class TestTheRequirementsLockCheck:
+    """``[ci] requirements_lock``: the lint job checks ``requirements.lock.txt``, the copy of
+    ``uv.lock`` computers barring uv install from, just before its ruff checks, and only then
+    (specs/pipeline-config/low-level.md). The check runs here on the real uv, offline, in a
+    project with no dependencies, whose export is empty."""
+
+    @pytest.fixture
+    def project(self, tmp_path: Path) -> Path:
+        from tests._git_helpers import git_run, init_repo
+
+        root = tmp_path / "project"
+        root.mkdir()
+        init_repo(root)
+        (root / "pyproject.toml").write_text(
+            '[project]\nname = "pricing"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
+            "dependencies = []\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["uv", "lock", "--quiet"], cwd=root, env=self._offline(), check=True)
+        subprocess.run(REQUIREMENTS_LOCK_EXPORT.split(), cwd=root, env=self._offline(), check=True)
+        git_run(root, "add", "pyproject.toml", "uv.lock", "requirements.lock.txt")
+        git_run(root, "commit", "-q", "-m", "locked")
+        return root
+
+    @staticmethod
+    def _offline() -> dict[str, str]:
+        return {**os.environ, "UV_OFFLINE": "1"}
+
+    def _check(self, project: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [posix_shell(), "-c", "\n".join(_REQUIREMENTS_LOCK_CHECK)],
+            cwd=project,
+            env=self._offline(),
+            capture_output=True,
+            text=True,
+        )
+
+    def test_an_export_that_matches_uv_lock_passes(self, project: Path) -> None:
+        result = self._check(project)
+
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_an_export_git_does_not_track_fails(self, project: Path) -> None:
+        from tests._git_helpers import git_run
+
+        git_run(project, "rm", "-q", "--cached", "requirements.lock.txt")
+
+        result = self._check(project)
+
+        assert result.returncode != 0
+        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+
+    def test_a_uv_lock_pyproject_has_moved_on_from_fails(self, project: Path) -> None:
+        pyproject = project / "pyproject.toml"
+        text = pyproject.read_text(encoding="utf-8")
+        pyproject.write_text(text.replace(">=3.11", ">=3.12"), encoding="utf-8")
+
+        result = self._check(project)
+
+        assert result.returncode != 0
+        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+
+    def test_an_export_other_than_uv_locks_fails(self, project: Path) -> None:
+        from tests._git_helpers import git_run
+
+        (project / "requirements.lock.txt").write_text(
+            "polars==1.0.0 \\n    --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8"
+        )
+        git_run(project, "commit", "-q", "-am", "an old export")
+
+        result = self._check(project)
+
+        assert result.returncode != 0
+        assert "-polars==1.0.0" in result.stdout
+        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_the_lint_job_checks_it_before_ruff_only_when_it_is_on(self, ci: str) -> None:
+        check = "".join(f"{line}\n" for line in _REQUIREMENTS_LOCK_CHECK)
+        ruff = "".join(f"{line}\n" for line in _RUFF_CHECKS)
+        for generate in (
+            lambda **on: ci_files("databricks", ci, **on),
+            lambda **on: workbench_ci_files("azure-container-apps", ci, store="sqlserver", **on),
+        ):
+            assert generate(requirements_lock=False) == generate()
+            assert not any("requirements.lock.txt" in text for text in generate().values())
+            on = generate(requirements_lock=True)
+            scripts = _lint_job_scripts(ci, on)
+            assert scripts.count(check) == 1
+            assert scripts[scripts.index(check) + 1] == ruff
+            # After setup, before any `uv run`, which may re-lock.
+            assert not any("uv run" in each for each in scripts[: scripts.index(check)])
+            assert sum(text.count(REQUIREMENTS_LOCK_EXPORT) for text in on.values()) == 2
+
+    def test_a_project_without_ci_has_nothing_to_check_in(self) -> None:
+        assert ci_files("databricks", "none", requirements_lock=True) == {}

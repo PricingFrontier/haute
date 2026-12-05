@@ -20,6 +20,7 @@ import click
 from haute._project import resolve_pipeline_file
 from haute._project_context import current_project
 from haute._scaffold import BUILD_AND_PUSH_ONLY_TARGETS
+from haute._without_uv import ADD_WITHOUT_UV
 from haute.cli._helpers import (
     ENDPOINT_SUFFIX_HELP,
     EXPECTED_FAILURES,
@@ -310,7 +311,8 @@ def handle_deploy(config: DeployCliConfig) -> None:
     except ImportError as e:
         click.echo(f"\n  \u2717 Missing dependency: {e}", err=True)
         click.echo(
-            "  Install the right extras for your target, e.g.: uv add 'haute[databricks]'",
+            "  Install the right extras for your target, e.g.: uv add 'haute[databricks]'; "
+            f"{ADD_WITHOUT_UV}",
             err=True,
         )
         raise SystemExit(1)

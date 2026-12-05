@@ -689,8 +689,9 @@ Library component/unit tests, with the Playwright journeys named below.
   pipeline.
 - **`frontend/src/components/__tests__/MilestoneCommitModal.test.tsx`** — submit gating on message
   presence, visible validation above the 500-character maximum, successful commit
-  with/without a version label, the 409 fork-warning → commit-anyway override flow, and
-  backing out of that warning.
+  with/without a version label, the 409 fork-warning → commit-anyway override flow,
+  backing out of that warning, and the warning that stays when `checks_left_to_ci` is true,
+  in place of the success toast, and only then.
 - **`frontend/src/components/__tests__/BringInDialog.test.tsx`** — the check's states
   (checking, up to date, each refusal said, incoming milestones listed), a `pending_saves`
   answer opening the milestone dialog and its commit running the check again, conflicts grouped

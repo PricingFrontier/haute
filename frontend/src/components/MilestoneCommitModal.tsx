@@ -17,6 +17,11 @@ interface MilestoneCommitModalProps {
 
 const MAX_MESSAGE_LENGTH = 500
 
+/** What a commit whose pre-commit hook found no uv says after its milestone is named. */
+const CHECKS_LEFT_TO_CI =
+  "uv wasn't found on this computer, so ruff didn't check this commit. " +
+  "Check it where uv is installed, such as CI, before merging."
+
 /**
  * Commit (S7/S18): record a milestone on the working branch by merging
  * the ledger's accumulated saves. The user supplies a required message (rides
@@ -56,12 +61,13 @@ export default function MilestoneCommitModal({ onConfirmed, onClose }: Milestone
         ok: (result, asked) => asked.answer(loadStatus({ refresh: true }), { // not a read begun before the action
           ok: () => {
             notifyMilestoneCommitted() // refresh an open Git panel + select the new milestone (S38)
-            addToast(
-              "success",
-              label
-                ? `Committed milestone ${result.short_sha} (${label})`
-                : `Committed milestone ${result.short_sha}`,
-            )
+            const committed = label
+              ? `Committed milestone ${result.short_sha} (${label})`
+              : `Committed milestone ${result.short_sha}`
+            // The project's hook found no uv, so ruff didn't check this commit: a warning that
+            // stays, since it is the editor's one sign of the skip.
+            if (result.checks_left_to_ci) addToast("warning", `${committed}. ${CHECKS_LEFT_TO_CI}`, undefined, { sticky: true })
+            else addToast("success", committed)
             here.apply(onConfirmed)
           },
         }),

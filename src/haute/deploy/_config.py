@@ -183,6 +183,9 @@ class CIConfig:
     # The service connection an Azure DevOps pipeline signs in to Azure through, which
     # ``haute ci update`` refuses empty where the pipeline needs one.
     service_connection: str = ""
+    # The lint job checks requirements.lock.txt, the copy of uv.lock that computers barring
+    # uv install from with pip (``haute._scaffold.REQUIREMENTS_LOCK_FILE``).
+    requirements_lock: bool = False
 
 
 _T = TypeVar("_T", str, int, bool)
@@ -383,6 +386,7 @@ class DeployConfig:
             production_environment=ci_production.get("environment", str, ""),
             runner=ci_raw.get("runner", str, ""),
             service_connection=ci_raw.get("service_connection", str, ""),
+            requirements_lock=ci_raw.get("requirements_lock", bool, False),
         )
 
         config = cls(

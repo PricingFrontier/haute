@@ -22,6 +22,7 @@ from haute._polars_environment import polars_process_environment, polars_spill_r
 from haute._price_contour import DISTRIBUTION as PRICE_CONTOUR_DISTRIBUTION
 from haute._price_contour import PriceContourCompatibilityError, price_contour_install
 from haute._project_imports import UTILITY_SKIPPED_DIRS
+from haute._without_uv import SYNC_WITHOUT_UV
 from haute.deploy._config import ResolvedDeploy
 from haute.deploy._lock import DOCKER_PLATFORM, TARGET_PLATFORM, lock_requirements
 from haute.deploy._mlflow import DeployResult
@@ -1265,7 +1266,7 @@ def _pinned_price_contour_dependency() -> str:
             f"Cannot pin price-contour for the scoring container: version {install.version} "
             f"is installed from {install.description}, which the container cannot "
             "reproduce from the package index. Install the released build with "
-            "`uv sync --locked` and deploy again."
+            f"`uv sync --locked` ({SYNC_WITHOUT_UV}) and deploy again."
         )
     return f"{PRICE_CONTOUR_DISTRIBUTION}=={install.version}"
 

@@ -36,6 +36,7 @@ from packaging.version import InvalidVersion, Version
 
 from haute._install_source import InstallKind, install_source
 from haute._logging import get_logger
+from haute._without_uv import SYNC_WITHOUT_UV
 
 logger = get_logger(component="price_contour")
 
@@ -146,7 +147,8 @@ REQUIRED_PARAMETERS: dict[str, tuple[str, ...]] = {
 }
 
 REMEDY = (
-    "Install the locked build with `uv sync --locked`, or, when developing against a "
+    f"Install the locked build with `uv sync --locked` ({SYNC_WITHOUT_UV}), or, when "
+    "developing against a "
     "price-contour checkout, rebuild it with `uv run maturin develop --release` from that "
     "checkout."
 )

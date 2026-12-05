@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from haute._workbench_config import StoreEnvironment
 
 from haute._project_python import DEFAULT_PYTHON, container_base_image
-from haute._scaffold_files import PRE_COMMIT_HOOK
+from haute._scaffold_files import PRE_COMMIT_HOOK, REQUIREMENTS_LOCK_FILE
 from haute._workbench_folder import folder_files
 from haute._workbench_form import blank_form
 from haute.deploy._config import DEFAULT_STAGING_ENDPOINT_SUFFIX, DEFAULT_TEST_QUOTES_DIR
@@ -959,6 +959,93 @@ _UPLOAD_ARTIFACT = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f364
 _GITHUB_SETUP_ACTION_DIR = ".github/actions/setup"
 #: What a job opens with: the project checked out, then that action.
 _GITHUB_SETUP_STEPS = f"      - uses: {_CHECKOUT}\n      - uses: ./{_GITHUB_SETUP_ACTION_DIR}"
+
+#: The lint job's ruff checks, one POSIX snippet every provider's lint job runs: both reports
+#: are printed whatever the other found, the fixes ruff wants as well as the formatting, since
+#: on a computer without uv CI is the first place ruff sees the code, and either failing fails
+#: the job. It ends in a test, not ``exit``: GitLab runs a job's script entries as one shell,
+#: where an ``exit 0`` would end the job as passed before its later checks, and Azure DevOps
+#: takes a step's result from its script's last command.
+_RUFF_CHECKS = (
+    "status=0",
+    "uv run ruff check --output-format=concise . || status=1",
+    "uv run ruff format --diff . || status=1",
+    '[ "$status" -eq 0 ]',
+)
+
+
+def _script_lines(lines: Sequence[str], indent: str) -> str:
+    """*lines*, each *indent* deep on a line of its own: a YAML block scalar's body."""
+    return "".join(f"{indent}{line}\n" for line in lines)
+
+
+#: Each provider's lint job's ruff checks: GitHub's step, GitLab's script entry and Azure
+#: DevOps' step, each :data:`_RUFF_CHECKS` as one block.
+_GITHUB_RUFF_STEP = "      - name: Ruff check and format\n        run: |\n" + _script_lines(
+    _RUFF_CHECKS, " " * 10
+)
+_GITLAB_RUFF_ENTRY = "    - |\n" + _script_lines(_RUFF_CHECKS, " " * 6)
+_AZURE_RUFF_STEP = (
+    "          - script: |\n"
+    + _script_lines(_RUFF_CHECKS, " " * 14)
+    + "            displayName: Ruff check and format\n"
+)
+
+#: The one command that exports :data:`REQUIREMENTS_LOCK_FILE`, run where uv is: CI's
+#: check, its message, ``haute ci update`` and the docs give this. ``--locked`` refuses a
+#: ``uv.lock`` that no longer matches ``pyproject.toml``; ``--no-dev`` leaves out the dev
+#: group, whose ruff is ``ruff.exe``; ``--no-header`` leaves out the comment recording the
+#: command line, so the bytes compared depend on the lock alone.
+REQUIREMENTS_LOCK_EXPORT = (
+    "uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt "
+    f"-o {REQUIREMENTS_LOCK_FILE}"
+)
+#: What a project's lint job runs before its ruff checks when ``[ci] requirements_lock`` is
+#: on, after setup's ``uv sync --frozen``, which never writes ``uv.lock``, and before any
+#: ``uv run``, which may re-lock: the export must be tracked (``git diff`` passes an untracked
+#: file), ``uv.lock`` must match ``pyproject.toml``, and a fresh export must be the committed
+#: one. A failure names the command and the uv CI ran, whose version an export's format
+#: follows.
+_REQUIREMENTS_LOCK_CHECK = (
+    f"if ! git ls-files --error-unmatch {REQUIREMENTS_LOCK_FILE} >/dev/null 2>&1 ||",
+    f"    ! {REQUIREMENTS_LOCK_EXPORT} ||",
+    f"    ! git diff --exit-code -- {REQUIREMENTS_LOCK_FILE}",
+    "then",
+    f'    echo "{REQUIREMENTS_LOCK_FILE} is not committed, or does not match uv.lock. Where'
+    f" uv is installed, run {REQUIREMENTS_LOCK_EXPORT}, then commit {REQUIREMENTS_LOCK_FILE}"
+    ' (CI ran $(uv --version))." >&2',
+    "    exit 1",
+    "fi",
+)
+_LOCK_CHECK_NAME = f"{REQUIREMENTS_LOCK_FILE} matches uv.lock"
+#: Per provider: the lint job's ruff checks, and the lock check that goes before them.
+_LOCK_CHECK_STEPS: Mapping[str, tuple[str, str]] = {
+    "github": (
+        _GITHUB_RUFF_STEP,
+        f"      - name: {_LOCK_CHECK_NAME}\n        run: |\n"
+        + _script_lines(_REQUIREMENTS_LOCK_CHECK, " " * 10),
+    ),
+    "gitlab": (_GITLAB_RUFF_ENTRY, "    - |\n" + _script_lines(_REQUIREMENTS_LOCK_CHECK, " " * 6)),
+    "azure-devops": (
+        _AZURE_RUFF_STEP,
+        "          - script: |\n"
+        + _script_lines(_REQUIREMENTS_LOCK_CHECK, " " * 14)
+        + f"            displayName: {_LOCK_CHECK_NAME}\n",
+    ),
+}
+
+
+def _with_lock_check(files: dict[str, str], ci: str) -> dict[str, str]:
+    """*files*, *ci*'s generated set, with :data:`_REQUIREMENTS_LOCK_CHECK` in the lint job
+    just before its ruff checks; ``"none"`` has no files to check in."""
+    if not files:
+        return files
+    ruff, check = _LOCK_CHECK_STEPS[ci]
+    if sum(text.count(ruff) for text in files.values()) != 1:
+        raise RuntimeError(f"{ci}'s generated files do not hold one lint job's ruff checks")
+    return {path: text.replace(ruff, check + ruff) for path, text in files.items()}
+
+
 #: The job of a merge-to-main workflow that runs ci.yml's checks. It passes no secrets.
 _GITHUB_VALIDATE_JOB = """\
   validate:
@@ -1166,9 +1253,7 @@ jobs:
     timeout-minutes: 10
     steps:
 {_GITHUB_SETUP_STEPS}
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-
+{_GITHUB_RUFF_STEP}
   typecheck:
     name: Type Check
     runs-on: ubuntu-latest
@@ -1453,8 +1538,7 @@ lint:
   stage: validate
   timeout: 10 minutes
   script:
-    - uv run ruff check .
-    - uv run mypy .
+{_GITLAB_RUFF_ENTRY}    - uv run mypy .
     - uv run pytest -v
     - uv run haute lint
     - {check}
@@ -1681,11 +1765,7 @@ stages:
               versionSpec: "3.11"
           - script: pip install "uv>=0.5,<1" && uv sync --frozen
             displayName: Install dependencies
-          - script: uv run ruff check .
-            displayName: Ruff check
-          - script: uv run ruff format --check .
-            displayName: Ruff format check
-
+{_AZURE_RUFF_STEP}
       - job: typecheck
         displayName: Type Check
         timeoutInMinutes: 10
@@ -2025,6 +2105,7 @@ def ci_files(
     production_environment: str = "",
     runner: str = "",
     service_connection: str = DEFAULT_SERVICE_CONNECTION,
+    requirements_lock: bool = False,
 ) -> dict[str, str]:
     """The CI files ``haute init`` and ``haute ci update`` write for *ci*: path -> content.
 
@@ -2037,7 +2118,9 @@ def ci_files(
     job runs on *runner*, its ``[ci] runner``, when it names one (:func:`_pin_ci_runner`),
     and an Azure DevOps pipeline that signs in to Azure does so through
     *service_connection*, its ``[ci] service_connection``, which ``haute init`` writes as
-    the default here. Each file is headed by :data:`CI_FILE_MARK`.
+    the default here. With *requirements_lock*, its ``[ci] requirements_lock``, the lint job
+    checks :data:`REQUIREMENTS_LOCK_FILE` (:func:`_with_lock_check`). Each file is headed by
+    :data:`CI_FILE_MARK`.
     """
     files = _automated_ci_files(
         target,
@@ -2047,6 +2130,8 @@ def ci_files(
         production_environment=production_environment,
         service_connection=service_connection,
     )
+    if requirements_lock:
+        files = _with_lock_check(files, ci)
     return _marked(_on_runner(files, ci, runner))
 
 
@@ -2464,6 +2549,7 @@ def workbench_ci_files(
     python_version: str = DEFAULT_CI_PYTHON,
     runner: str = "",
     service_connection: str = DEFAULT_SERVICE_CONNECTION,
+    requirements_lock: bool = False,
 ) -> dict[str, str]:
     """The CI files a workbench ``haute init`` and ``haute ci update`` write for *ci*: path ->
     content, in the order they are reported; ``"none"`` has none. They validate the project and
@@ -2476,7 +2562,9 @@ def workbench_ci_files(
     the one its ``.python-version`` names. Every job runs on *runner*, the project's ``[ci]
     runner``, when it names one (:func:`_pin_ci_runner`), and Azure DevOps' signs in to Azure
     through *service_connection*, its ``[ci] service_connection``, which ``haute init``
-    writes as the default here. Each file is headed by :data:`CI_FILE_MARK`."""
+    writes as the default here. With *requirements_lock*, its ``[ci] requirements_lock``, the
+    lint job checks :data:`REQUIREMENTS_LOCK_FILE` (:func:`_with_lock_check`). Each file is
+    headed by :data:`CI_FILE_MARK`."""
     from haute._workbench_config import APP_HOSTS
 
     if host not in APP_HOSTS:
@@ -2488,6 +2576,8 @@ def workbench_ci_files(
         python_version=python_version,
         service_connection=service_connection,
     )
+    if requirements_lock:
+        files = _with_lock_check(files, ci)
     return _marked(_on_runner(files, ci, runner))
 
 
@@ -2521,6 +2611,31 @@ def _workbench_ci_files(
 #: hook without it is the team's own, which it leaves as it is.
 PRE_COMMIT_HOOK_MARK = "# Haute pre-commit hook"
 
+#: The line the pre-commit hook prints, as a line of its own, when it finds no uv on its
+#: PATH and so leaves the staged Python unchecked; a milestone's Commit says so in the editor
+#: when Haute's hook printed it (``haute._git_transactions``). It promises no CI: a project
+#: made with ``--ci none`` has none.
+CHECKS_LEFT_TO_CI_NOTE = (
+    "pre-commit: uv wasn't found on this hook's PATH, so ruff didn't check this commit; "
+    "check it where uv is installed, such as CI, before merging"
+)
+
+#: What the hook adds, once, after ruff failed to fix or format a file: a uv that is on PATH
+#: but cannot run (barred by a computer's policy, say) is told apart from none only by
+#: being taken off PATH.
+_UV_CANNOT_RUN_HINT = (
+    "pre-commit: if uv can't run on this computer, take it off PATH; ruff's checks are "
+    "then left to wherever uv is installed, such as CI"
+)
+
+
+def is_haute_hook(path: Path) -> bool:
+    """Whether the git hook at *path* is Haute's, of any version: it holds the comment that
+    marks Haute's hook. Another is the team's own, which ``haute init`` leaves as it is."""
+    from haute._io import read_user_text
+
+    return PRE_COMMIT_HOOK_MARK in read_user_text(path)
+
 
 def pre_commit_hook() -> str:
     """Generate a Git pre-commit hook that fixes, formats and checks the staged Python.
@@ -2531,6 +2646,11 @@ def pre_commit_hook() -> str:
     takes the result in the working tree too. The result is then checked, and each problem
     left, printed as ``<file>:<line>:<column>: <code> <message>`` of the content written, stops
     the commit, as does ruff failing to run.
+
+    Ruff runs through uv. With Python staged and no uv on its PATH, as on a computer whose
+    policy bars uv, the hook checks nothing: it prints :data:`CHECKS_LEFT_TO_CI_NOTE` and
+    lets the commit through, the index and files untouched. A uv it finds but cannot run is
+    ruff failing to run.
     """
     return f"""\
 #!/bin/sh
@@ -2546,9 +2666,17 @@ def pre_commit_hook() -> str:
 files=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -- '*.py')
 [ -z "$files" ] && exit 0
 
+# ruff runs through uv. With none on PATH, as where a computer's policy bars uv, nothing is
+# checked here and the commit goes through, saying so; a uv found but unable to run stops it.
+if ! command -v uv >/dev/null 2>&1; then
+    echo "{CHECKS_LEFT_TO_CI_NOTE}" >&2
+    exit 0
+fi
+
 work=$(mktemp -d) || exit 1
 trap 'rm -rf "$work"' EXIT
 status=0
+unrun=no
 while IFS= read -r file; do
     case $file in
         '"'*)
@@ -2564,6 +2692,7 @@ while IFS= read -r file; do
     then
         echo "pre-commit: ruff could not fix and format $file" >&2
         status=1
+        unrun=yes
         continue
     fi
     if ! cmp -s "$work/staged" "$work/fixed"; then
@@ -2580,6 +2709,7 @@ while IFS= read -r file; do
 done <<EOF
 $files
 EOF
+[ "$unrun" = yes ] && echo "{_UV_CANNOT_RUN_HINT}" >&2
 exit $status
 """
 
@@ -2793,6 +2923,7 @@ PROJECT_FILES: tuple[str, ...] = tuple(
             "haute.toml",
             "pyproject.toml",
             "uv.lock",
+            REQUIREMENTS_LOCK_FILE,
             ".python-version",
             ".gitignore",
             ".gitattributes",

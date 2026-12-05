@@ -177,7 +177,8 @@ def deploy_python_mismatch(project_dir: Path) -> str | None:
         return (
             f"Haute is running on Python {running}, but the project pins Python {pinned} "
             "in .python-version. Run it on the pinned Python (uv does, through "
-            "`uv run`) so the deployed model runs the Python the pipeline was tested on."
+            "`uv run`; without uv, make the venv from the pinned Python) so the deployed "
+            "model runs the Python the pipeline was tested on."
         )
     allowed = required_python(project_dir)
     if allowed is None or allowed.contains(running):
