@@ -57,7 +57,7 @@ You edit your pipeline, update a model, or change a configuration. You push your
 
 The `ci.yml` workflow runs immediately:
 
-- **Lint & format** - checks your code style with `ruff`
+- **Lint & format** - prints what `ruff check` finds and what `ruff format` would change, both every time
 - **Type check** - runs `mypy` to catch type errors
 - **Tests** - runs `pytest`
 - **Pipeline validation** - runs `haute lint`, which refuses what the editor would refuse to save, and `haute deploy --dry-run`, which checks the test quotes pass
@@ -242,7 +242,7 @@ Each runner with that label needs Ubuntu or Debian with Docker, permission to in
 
     jobs:
       lint:
-        # Runs ruff check and ruff format --check
+        # Runs ruff check and ruff format --diff, printing both
       typecheck:
         # Runs mypy
       test:

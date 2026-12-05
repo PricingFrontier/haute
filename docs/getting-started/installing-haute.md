@@ -86,6 +86,34 @@ uv sync --no-managed-python --no-python-downloads
 
 Calling the environment's Python explicitly means activation is optional. Once it is activated, the shorter `python -m haute serve` is equivalent. Both module forms and `haute serve` invoke the same command implementation and accept the same options. The module form works for `haute init` too: `python -m haute init`. If the approved Python interpreter itself is blocked, IT must permit or provision that runtime; Haute does not bypass operating-system policy.
 
+#### When uv itself is barred
+
+Some organisations bar uv (and ruff) altogether. Haute runs without them: each laptop installs with pip from `requirements.lock.txt`, a copy of the project's `uv.lock` that lists every package with its hash. Whoever maintains the project makes it on a computer where uv is installed.
+
+**The maintainer, once.** Set `requirements_lock = true` under `[ci]` in `haute.toml` and run `uv run haute ci update`, which adds a check of the file to CI. Then export the file and commit it:
+
+```powershell
+uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
+```
+
+Export it again, and commit it, whenever the project's dependencies change: CI fails while it doesn't match `uv.lock`. The project must depend on a released Haute from PyPI, because pip refuses a path or editable dependency when it checks hashes.
+
+**Each laptop.** From the project folder, with the approved Python's path from IT. The same three lines set a laptop up and bring it up to date after `requirements.lock.txt` changes:
+
+```powershell
+& "C:\Path\To\Approved\python.exe" -m venv --clear .venv
+.\.venv\Scripts\python.exe -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt
+.\.venv\Scripts\python.exe -m haute serve
+```
+
+- `--clear` empties `.venv` first, so a package the lock dropped goes too. Stop `haute serve` before running it: Windows won't delete files in use.
+- `python -m pip` and `python -m haute` avoid the generated `pip.exe` and `haute.exe` launchers, which application control often blocks.
+- `--require-hashes` checks every download against the hash in the file, and `--only-binary=:all:` makes a package with no ready-built wheel fail clearly instead of being built from source, which needs a compiler.
+
+To add or change a dependency, ask whoever maintains the project: they change it where uv is, then lock, export and commit. `pip install` on a laptop changes that laptop, not the project.
+
+The project's pre-commit hook runs ruff through uv, so on a laptop without uv it leaves ruff to CI and says so ([Versions](../building-models/versions.md#on-a-computer-without-uv)). A copy you clone gets the hook when you open it in Haute and choose your working branch; if you only commit from a terminal, copy it in first with `cp .githooks/pre-commit .git/hooks/`. The project's tests, type checks and ruff run in CI: its `dev` group holds ruff, whose wheel is `ruff.exe`, so the lock leaves it out.
+
 ### macOS: XGBoost or LightGBM will not load
 
 The macOS wheels of XGBoost and LightGBM use the system's OpenMP runtime, which macOS does not ship. If training or scoring an XGBoost or LightGBM model fails with an error mentioning `libomp.dylib`, install it with [Homebrew](https://brew.sh) and restart `haute serve`:

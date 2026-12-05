@@ -5,8 +5,8 @@ Text-mode writes give CRLF on Windows, and a checkout with
 every scaffold file is written as UTF-8 bytes with LF endings (READ-03), and
 the project's ``.gitattributes`` pins LF for the formats Haute writes, in every
 checkout. CSV files are left out: analysts save parameter files from other
-tools. ``uv.lock`` is marked generated, so GitHub collapses it in a pull
-request.
+tools. ``uv.lock`` and its export for pip, ``requirements.lock.txt``, are marked
+generated, so GitHub collapses them in a pull request.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ __all__ = [
     "EXECUTABLE_FILES",
     "GITATTRIBUTES_ENTRIES",
     "PRE_COMMIT_HOOK",
+    "REQUIREMENTS_LOCK_FILE",
     "ensure_gitattributes",
     "lf_bytes",
     "write_lf",
@@ -28,6 +29,10 @@ PRE_COMMIT_HOOK = ".githooks/pre-commit"
 #: takes a new file's mode from it, and Windows has no executable bit, so a hook made there
 #: would reach a Linux or macOS clone as a file git does not run (CLI-07).
 EXECUTABLE_FILES: frozenset[str] = frozenset({PRE_COMMIT_HOOK})
+#: The copy of ``uv.lock`` a computer without uv installs from with pip, at the project root:
+#: every package's hash and markers, so one file serves Windows laptops and Linux CI
+#: (``haute._scaffold.REQUIREMENTS_LOCK_EXPORT`` makes it).
+REQUIREMENTS_LOCK_FILE = "requirements.lock.txt"
 
 GITATTRIBUTES_ENTRIES: tuple[str, ...] = (
     "*.py text eol=lf",
@@ -37,6 +42,8 @@ GITATTRIBUTES_ENTRIES: tuple[str, ...] = (
     "*.md text eol=lf",
     ".githooks/pre-commit text eol=lf",
     "uv.lock linguist-generated=true",
+    # Exported from uv.lock, perhaps on Windows, and compared byte for byte by CI's check.
+    f"{REQUIREMENTS_LOCK_FILE} text eol=lf linguist-generated=true",
 )
 
 

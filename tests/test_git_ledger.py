@@ -1246,6 +1246,24 @@ class TestTheProjectsOwnFiles:
         assert "uv.lock" in held
         assert "tests/test_later.py" not in held
 
+    @pytest.mark.parametrize(
+        "setting", ["", "requirements_lock = false", "requirements_lock = true"]
+    )
+    def test_the_export_for_pip_is_taken_whatever_requirements_lock_says(
+        self, repo: Path, setting: str
+    ) -> None:
+        """``requirements.lock.txt`` is one of the project's own files, as ``uv.lock`` is: a
+        save takes one that appears with the setting on, off or unwritten."""
+        self._project(repo)
+        (repo / "haute.toml").write_text(f"{self.PROJECT['haute.toml']}\n[ci]\n{setting}\n")
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+        (repo / "requirements.lock.txt").write_text("polars==1.0.0\n")
+
+        save = _write_and_save(repo, WORKING, {"rating.py": "# v3\n"})
+
+        assert save is not None
+        assert "requirements.lock.txt" in self._held(repo, save)
+
     def test_a_ci_file_is_taken_only_when_haute_wrote_it(self, repo: Path) -> None:
         """A team's own workflow at one of Haute's paths lacks the line Haute heads its own
         with, and is left like any other new file."""

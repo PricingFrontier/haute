@@ -18,6 +18,7 @@ from unittest.mock import patch
 import pytest
 
 from haute._scaffold import (
+    REQUIREMENTS_LOCK_EXPORT,
     app_env_example,
     ci_files,
     ci_secret_names,
@@ -745,6 +746,70 @@ def test_update_refuses_a_runner_the_files_cannot_name(
     assert result.exit_code == 1
     assert "runner" in result.output and reason in result.output
     assert "Traceback" not in result.output
+    assert checks.read_text(encoding="utf-8") == "name: edited\n"
+
+
+# ---------------------------------------------------------------------------
+# requirements.lock.txt, for computers whose policy bars uv
+# ---------------------------------------------------------------------------
+
+
+def _lint_step_names(project: Path) -> list[str]:
+    import yaml
+
+    workflow = (project / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    return [step.get("name", "") for step in yaml.safe_load(workflow)["jobs"]["lint"]["steps"]]
+
+
+def test_update_checks_the_export_before_ruff_and_says_how_to_make_it(
+    runner, project: Path
+) -> None:
+    _set_under_ci(project, "requirements_lock = true")
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    names = _lint_step_names(project)
+    assert names.index("requirements.lock.txt matches uv.lock") + 1 == names.index(
+        "Ruff check and format"
+    )
+    assert REQUIREMENTS_LOCK_EXPORT in result.output
+
+
+def test_update_says_nothing_of_an_export_the_project_has(runner, project: Path) -> None:
+    _set_under_ci(project, "requirements_lock = true")
+    (project / "requirements.lock.txt").write_text("", encoding="utf-8")
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    assert "requirements.lock.txt matches uv.lock" in _lint_step_names(project)
+    assert REQUIREMENTS_LOCK_EXPORT not in result.output
+
+
+def test_update_checks_no_export_while_the_setting_is_off(runner, project: Path) -> None:
+    _set_under_ci(project, "requirements_lock = false")
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    workflows = (project / ".github" / "workflows").glob("*.yml")
+    texts = [each.read_text(encoding="utf-8") for each in workflows]
+    assert not any("requirements.lock.txt" in text for text in texts)
+    assert REQUIREMENTS_LOCK_EXPORT not in result.output
+
+
+def test_update_refuses_a_requirements_lock_that_is_not_true_or_false(
+    runner, project: Path
+) -> None:
+    checks = project / ".github" / "workflows" / "ci.yml"
+    checks.write_text("name: edited\n", encoding="utf-8")
+    _set_under_ci(project, 'requirements_lock = "yes"')
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 1
+    assert "requirements_lock" in result.output and "true or false" in result.output
     assert checks.read_text(encoding="utf-8") == "name: edited\n"
 
 

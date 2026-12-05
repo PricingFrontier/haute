@@ -29,6 +29,12 @@ See [uv installation docs](https://docs.astral.sh/uv/getting-started/installatio
 
 If your organisation uses Windows Application Control, use a Python 3.11 or later installation approved by your IT team instead of allowing uv to download one. Ask IT for the full path to that `python.exe`; the [installation guide](installing-haute.md#managed-windows-computers) shows how to create the project environment from it. Haute then runs as an ordinary package inside that approved Python runtime.
 
+If uv itself is barred, you don't need it: the project's maintainer exports `requirements.lock.txt` where uv is installed, and you install from it with pip ([When uv itself is barred](installing-haute.md#when-uv-itself-is-barred)). Three things work differently:
+
+- **Dependencies** change only through the maintainer, who locks and exports them again; `pip install` changes your laptop, not the project.
+- **When `requirements.lock.txt` changes**, recreate the environment by running the setup's first two lines again.
+- **Commits** skip ruff, which runs through uv, and say so; the project's CI runs ruff instead.
+
 ---
 
 ## Troubleshooting

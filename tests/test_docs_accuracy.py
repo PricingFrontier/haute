@@ -328,6 +328,25 @@ def test_managed_windows_setup_uses_the_module_entrypoint_and_approved_python() 
     assert "approved by your IT team" in environment_guide
 
 
+def test_setup_without_uv_exports_and_installs_as_ci_checks() -> None:
+    """The guide's export is the command CI's check runs and names, and its laptop setup
+    installs that file by hash from a cleared environment through Python's own modules."""
+    from haute._scaffold import REQUIREMENTS_LOCK_EXPORT, REQUIREMENTS_LOCK_FILE
+
+    install_guide = INSTALLING_HAUTE_DOC.read_text(encoding="utf-8")
+    without_uv = install_guide.split("#### When uv itself is barred", 1)[1].split("\n### ", 1)[0]
+
+    assert f"```powershell\n{REQUIREMENTS_LOCK_EXPORT}\n```" in without_uv
+    assert "requirements_lock = true" in without_uv
+    for line in (
+        '& "C:\\Path\\To\\Approved\\python.exe" -m venv --clear .venv',
+        ".\\.venv\\Scripts\\python.exe -m pip install --require-hashes --only-binary=:all: "
+        f"-r {REQUIREMENTS_LOCK_FILE}",
+        ".\\.venv\\Scripts\\python.exe -m haute serve",
+    ):
+        assert f"\n{line}\n" in without_uv, line
+
+
 def test_edge_join_guide_matches_runtime_and_canvas_contract() -> None:
     guide = EDGE_JOIN_GUIDE.read_text(encoding="utf-8")
     normalised_guide = " ".join(guide.replace("**", "").split())

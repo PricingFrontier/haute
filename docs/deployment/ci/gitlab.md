@@ -51,7 +51,7 @@ You edit your pipeline, update a model, or change a configuration. You push your
 
 The `validate` stage runs immediately on your merge request, as one `lint` job that runs these checks in order:
 
-- **Lint** - checks your code with `ruff check`
+- **Lint & format** - prints what `ruff check` finds and what `ruff format` would change, both every time
 - **Type check** - runs `mypy` to catch type errors
 - **Tests** - runs `pytest`
 - **Pipeline validation** - runs `haute lint`, which refuses what the editor would refuse to save, and `haute deploy --dry-run`, which checks the test quotes pass
@@ -243,7 +243,7 @@ Each runner with that tag needs the Docker executor, and for a container target 
 
     | Stage | Command | Timeout |
     |---|---|---|
-    | validate (the `lint` job) | `ruff check .`, `mypy .`, `pytest -v`, `haute lint`, `haute deploy --dry-run` | 10 min |
+    | validate (the `lint` job) | `ruff check` and `ruff format --diff`, `mypy .`, `pytest -v`, `haute lint`, `haute deploy --dry-run` | 10 min |
     | deploy-staging | `haute deploy --endpoint-suffix "-staging"` | 60 min on Databricks, which waits for its endpoint; 15 min on the container targets |
     | smoke-test | `haute smoke --endpoint-suffix "-staging"` (container: `haute smoke`) | 10 min |
     | impact-analysis | `haute impact --endpoint-suffix "-staging"` (container: `haute impact`) | 10 min |
