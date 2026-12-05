@@ -13,6 +13,7 @@ import yaml
 
 from haute._scaffold import (
     _CONTAINER_BASED_TARGETS,
+    _LOCK_AND_RUFF_CHECKS,
     _REQUIREMENTS_LOCK_CHECK,
     _RUFF_CHECKS,
     BUILD_AND_PUSH_ONLY_TARGETS,
@@ -2794,26 +2795,64 @@ class TestTheLintJobsRuffChecks:
 
 
 class TestTheRequirementsLockCheck:
-    """``[ci] requirements_lock``: the lint job checks ``requirements.lock.txt``, the copy of
-    ``uv.lock`` computers barring uv install from, just before its ruff checks, and only then
-    (specs/pipeline-config/low-level.md). The check runs here on the real uv, offline, in a
-    project with no dependencies, whose export is empty."""
+    """``[ci] requirements_lock``: the lint job's one block checks ``requirements.lock.txt``,
+    the copy of ``uv.lock`` computers barring uv install from, then runs ruff, and fails at
+    the end if either failed, so a failed check never hides ruff's reports
+    (specs/pipeline-config/low-level.md). The block runs here as each provider runs it, on
+    the real uv, offline, in a project with one dependency from a wheel made for it."""
 
     @pytest.fixture
     def project(self, tmp_path: Path) -> Path:
+        import base64
+        import hashlib
+        import zipfile
+
         from tests._git_helpers import git_run, init_repo
 
         root = tmp_path / "project"
-        root.mkdir()
+        (root / "wheels").mkdir(parents=True)
         init_repo(root)
+        # One dependency, from a wheel made here, so the export has lines and no index is
+        # reached.
+        files = {
+            "tinydep/__init__.py": b"",
+            "tinydep-1.0.dist-info/METADATA": (
+                b"Metadata-Version: 2.1\nName: tinydep\nVersion: 1.0\n"
+            ),
+            "tinydep-1.0.dist-info/WHEEL": (
+                b"Wheel-Version: 1.0\nGenerator: haute-tests\nRoot-Is-Purelib: true\n"
+                b"Tag: py3-none-any\n"
+            ),
+        }
+        record = [
+            f"{path},sha256="
+            + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+            + f",{len(data)}"
+            for path, data in files.items()
+        ]
+        files["tinydep-1.0.dist-info/RECORD"] = (
+            "\n".join([*record, "tinydep-1.0.dist-info/RECORD,,"]) + "\n"
+        ).encode()
+        with zipfile.ZipFile(root / "wheels" / "tinydep-1.0-py3-none-any.whl", "w") as wheel:
+            for path, data in files.items():
+                wheel.writestr(path, data)
         (root / "pyproject.toml").write_text(
             '[project]\nname = "pricing"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
-            "dependencies = []\n",
+            'dependencies = ["tinydep"]\n\n[tool.uv]\nno-index = true\nfind-links = ["wheels"]\n',
             encoding="utf-8",
+            newline="\n",
         )
+        (root / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
         subprocess.run(["uv", "lock", "--quiet"], cwd=root, env=self._offline(), check=True)
-        subprocess.run(REQUIREMENTS_LOCK_EXPORT.split(), cwd=root, env=self._offline(), check=True)
-        git_run(root, "add", "pyproject.toml", "uv.lock", "requirements.lock.txt")
+        subprocess.run(
+            REQUIREMENTS_LOCK_EXPORT.split(),
+            cwd=root,
+            env=self._offline(),
+            check=True,
+            capture_output=True,
+        )
+        assert "tinydep==1.0" in (root / "requirements.lock.txt").read_text(encoding="utf-8")
+        git_run(root, "add", ".")
         git_run(root, "commit", "-q", "-m", "locked")
         return root
 
@@ -2821,57 +2860,106 @@ class TestTheRequirementsLockCheck:
     def _offline() -> dict[str, str]:
         return {**os.environ, "UV_OFFLINE": "1"}
 
-    def _check(self, project: Path) -> subprocess.CompletedProcess[str]:
+    def _block(self, project: Path, provider: str) -> subprocess.CompletedProcess[str]:
+        """The block as *provider* runs it: GitLab runs a job's script entries in one shell
+        that stops at a failed command, so the next entry is in it too (``echo after``); Azure
+        DevOps runs a step as a bash script of its own, whose exit status is the step's.
+        ``uv run ruff`` is this interpreter's ruff; every other uv command is the real uv."""
+        python = Path(sys.executable).as_posix()
+        lines = [
+            'uv() { if [ "$1" = run ] && [ "$2" = ruff ]; then shift 2; '
+            f'"{python}" -m ruff "$@" --no-cache; else command uv "$@"; fi; }}',
+        ]
+        if provider == "gitlab":
+            lines.append("set -eo pipefail")
+        lines.extend(_LOCK_AND_RUFF_CHECKS)
+        if provider == "gitlab":
+            lines.append("echo after")
         return subprocess.run(
-            [posix_shell(), "-c", "\n".join(_REQUIREMENTS_LOCK_CHECK)],
+            [posix_shell(), "-c", "\n".join(lines)],
             cwd=project,
             env=self._offline(),
             capture_output=True,
             text=True,
         )
 
-    def test_an_export_that_matches_uv_lock_passes(self, project: Path) -> None:
-        result = self._check(project)
+    @staticmethod
+    def _stale(project: Path) -> None:
+        """An export other than uv.lock's, committed: what a re-lock without an export leaves."""
+        from tests._git_helpers import git_run
+
+        (project / "requirements.lock.txt").write_text(
+            "polars==1.0.0\n", encoding="utf-8", newline="\n"
+        )
+        git_run(project, "commit", "-q", "-am", "an old export")
+
+    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
+    def test_a_current_export_and_clean_code_pass_printing_no_export(
+        self, project: Path, provider: str
+    ) -> None:
+        result = self._block(project, provider)
 
         assert result.returncode == 0, result.stdout + result.stderr
+        assert "tinydep==1.0" not in result.stdout
+        if provider == "gitlab":
+            assert result.stdout.splitlines()[-1] == "after"
+
+    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
+    def test_a_stale_export_with_clean_code_fails(self, project: Path, provider: str) -> None:
+        """The lock check alone fails the block: its status is not wiped by the ruff checks
+        that pass after it."""
+        self._stale(project)
+
+        result = self._block(project, provider)
+
+        assert result.returncode != 0
+        assert "-polars==1.0.0" in result.stdout
+        assert "+tinydep==1.0" in result.stdout
+        # The export itself is not printed: only the diff names its lines.
+        assert "tinydep==1.0" not in result.stdout.splitlines()
+        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+        assert "after" not in result.stdout.splitlines()
+
+    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
+    def test_a_stale_export_with_a_lint_problem_reports_both(
+        self, project: Path, provider: str
+    ) -> None:
+        self._stale(project)
+        (project / "pricing.py").write_text("import os\nx = 1\n", encoding="utf-8", newline="\n")
+
+        result = self._block(project, provider)
+
+        assert result.returncode != 0
+        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+        assert "pricing.py:1:8: F401" in result.stdout
 
     def test_an_export_git_does_not_track_fails(self, project: Path) -> None:
         from tests._git_helpers import git_run
 
         git_run(project, "rm", "-q", "--cached", "requirements.lock.txt")
 
-        result = self._check(project)
+        result = self._block(project, "azure-devops")
 
         assert result.returncode != 0
         assert REQUIREMENTS_LOCK_EXPORT in result.stderr
 
-    def test_a_uv_lock_pyproject_has_moved_on_from_fails(self, project: Path) -> None:
+    def test_a_uv_lock_pyproject_has_moved_on_from_fails_in_uvs_own_words(
+        self, project: Path
+    ) -> None:
         pyproject = project / "pyproject.toml"
         text = pyproject.read_text(encoding="utf-8")
-        pyproject.write_text(text.replace(">=3.11", ">=3.12"), encoding="utf-8")
+        pyproject.write_text(text.replace(">=3.11", ">=3.12"), encoding="utf-8", newline="\n")
 
-        result = self._check(project)
-
-        assert result.returncode != 0
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
-
-    def test_an_export_other_than_uv_locks_fails(self, project: Path) -> None:
-        from tests._git_helpers import git_run
-
-        (project / "requirements.lock.txt").write_text(
-            "polars==1.0.0 \\n    --hash=sha256:" + "0" * 64 + "\n", encoding="utf-8"
-        )
-        git_run(project, "commit", "-q", "-am", "an old export")
-
-        result = self._check(project)
+        result = self._block(project, "azure-devops")
 
         assert result.returncode != 0
-        assert "-polars==1.0.0" in result.stdout
+        # uv's refusal goes to stderr, which the check leaves alone.
+        assert "needs to be updated" in result.stderr
         assert REQUIREMENTS_LOCK_EXPORT in result.stderr
 
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
-    def test_the_lint_job_checks_it_before_ruff_only_when_it_is_on(self, ci: str) -> None:
-        check = "".join(f"{line}\n" for line in _REQUIREMENTS_LOCK_CHECK)
+    def test_the_lint_job_runs_it_in_its_ruff_block_only_when_it_is_on(self, ci: str) -> None:
+        block = "".join(f"{line}\n" for line in _LOCK_AND_RUFF_CHECKS)
         ruff = "".join(f"{line}\n" for line in _RUFF_CHECKS)
         for generate in (
             lambda **on: ci_files("databricks", ci, **on),
@@ -2881,10 +2969,16 @@ class TestTheRequirementsLockCheck:
             assert not any("requirements.lock.txt" in text for text in generate().values())
             on = generate(requirements_lock=True)
             scripts = _lint_job_scripts(ci, on)
-            assert scripts.count(check) == 1
-            assert scripts[scripts.index(check) + 1] == ruff
-            # After setup, before any `uv run`, which may re-lock.
-            assert not any("uv run" in each for each in scripts[: scripts.index(check)])
+            # One block: the lock check and ruff together, no ruff block beside it.
+            assert scripts.count(block) == 1
+            assert ruff not in scripts
+            # Once, first, so a lock-only failure is kept; the check before any `uv run`.
+            assert _LOCK_AND_RUFF_CHECKS.count("status=0") == 1
+            assert _LOCK_AND_RUFF_CHECKS[0] == "status=0"
+            lock_at = block.index("git ls-files")
+            assert "uv run" not in block[:lock_at]
+            assert block.index("uv run") > block.index(_REQUIREMENTS_LOCK_CHECK[-1])
+            assert not any("uv run" in each for each in scripts[: scripts.index(block)])
             assert sum(text.count(REQUIREMENTS_LOCK_EXPORT) for text in on.values()) == 2
 
     def test_a_project_without_ci_has_nothing_to_check_in(self) -> None:

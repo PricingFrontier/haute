@@ -966,12 +966,11 @@ _GITHUB_SETUP_STEPS = f"      - uses: {_CHECKOUT}\n      - uses: ./{_GITHUB_SETU
 #: the job. It ends in a test, not ``exit``: GitLab runs a job's script entries as one shell,
 #: where an ``exit 0`` would end the job as passed before its later checks, and Azure DevOps
 #: takes a step's result from its script's last command.
-_RUFF_CHECKS = (
-    "status=0",
+_RUFF_LINES = (
     "uv run ruff check --output-format=concise . || status=1",
     "uv run ruff format --diff . || status=1",
-    '[ "$status" -eq 0 ]',
 )
+_RUFF_CHECKS = ("status=0", *_RUFF_LINES, '[ "$status" -eq 0 ]')
 
 
 def _script_lines(lines: Sequence[str], indent: str) -> str:
@@ -979,17 +978,31 @@ def _script_lines(lines: Sequence[str], indent: str) -> str:
     return "".join(f"{indent}{line}\n" for line in lines)
 
 
-#: Each provider's lint job's ruff checks: GitHub's step, GitLab's script entry and Azure
-#: DevOps' step, each :data:`_RUFF_CHECKS` as one block.
-_GITHUB_RUFF_STEP = "      - name: Ruff check and format\n        run: |\n" + _script_lines(
-    _RUFF_CHECKS, " " * 10
-)
-_GITLAB_RUFF_ENTRY = "    - |\n" + _script_lines(_RUFF_CHECKS, " " * 6)
-_AZURE_RUFF_STEP = (
-    "          - script: |\n"
-    + _script_lines(_RUFF_CHECKS, " " * 14)
-    + "            displayName: Ruff check and format\n"
-)
+#: The name of the lint job's ruff step, and of the step it becomes with the lock check in it.
+_RUFF_STEP_NAME = "Ruff check and format"
+_LOCK_AND_RUFF_STEP_NAME = "Lock file and ruff checks"
+
+
+def _lint_block(ci: str, lines: Sequence[str], name: str) -> str:
+    """*lines* as one block of *ci*'s lint job: GitHub's step, GitLab's script entry or Azure
+    DevOps' step (*name* the step's; GitLab's entries have none)."""
+    if ci == "github":
+        return f"      - name: {name}\n        run: |\n" + _script_lines(lines, " " * 10)
+    if ci == "gitlab":
+        return "    - |\n" + _script_lines(lines, " " * 6)
+    if ci == "azure-devops":
+        return (
+            "          - script: |\n"
+            + _script_lines(lines, " " * 14)
+            + f"            displayName: {name}\n"
+        )
+    raise ValueError(f"Unknown CI provider: {ci}")
+
+
+#: Each provider's lint job's ruff checks, :data:`_RUFF_CHECKS` as one block.
+_GITHUB_RUFF_STEP = _lint_block("github", _RUFF_CHECKS, _RUFF_STEP_NAME)
+_GITLAB_RUFF_ENTRY = _lint_block("gitlab", _RUFF_CHECKS, _RUFF_STEP_NAME)
+_AZURE_RUFF_STEP = _lint_block("azure-devops", _RUFF_CHECKS, _RUFF_STEP_NAME)
 
 #: The one command that exports :data:`REQUIREMENTS_LOCK_FILE`, run where uv is: CI's
 #: check, its message, ``haute ci update`` and the docs give this. ``--locked`` refuses a
@@ -1000,50 +1013,47 @@ REQUIREMENTS_LOCK_EXPORT = (
     "uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt "
     f"-o {REQUIREMENTS_LOCK_FILE}"
 )
-#: What a project's lint job runs before its ruff checks when ``[ci] requirements_lock`` is
-#: on, after setup's ``uv sync --frozen``, which never writes ``uv.lock``, and before any
-#: ``uv run``, which may re-lock: the export must be tracked (``git diff`` passes an untracked
+#: The lock check, run in the lint job's ruff block when ``[ci] requirements_lock`` is on:
+#: after setup's ``uv sync --frozen``, which never writes ``uv.lock``, and before any ``uv
+#: run``, which may re-lock. The export must be tracked (``git diff`` passes an untracked
 #: file), ``uv.lock`` must match ``pyproject.toml``, and a fresh export must be the committed
-#: one. A failure names the command and the uv CI ran, whose version an export's format
-#: follows.
+#: one. The export's standard output goes to ``/dev/null``: ``uv export -o`` also prints
+#: every line it writes, thousands for a real project, while its refusals go to stderr. A
+#: failure names the command and the uv CI ran, whose version an export's format follows, and
+#: sets ``status`` as the ruff checks do, so their reports follow it.
 _REQUIREMENTS_LOCK_CHECK = (
     f"if ! git ls-files --error-unmatch {REQUIREMENTS_LOCK_FILE} >/dev/null 2>&1 ||",
-    f"    ! {REQUIREMENTS_LOCK_EXPORT} ||",
+    f"    ! {REQUIREMENTS_LOCK_EXPORT} >/dev/null ||",
     f"    ! git diff --exit-code -- {REQUIREMENTS_LOCK_FILE}",
     "then",
     f'    echo "{REQUIREMENTS_LOCK_FILE} is not committed, or does not match uv.lock. Where'
     f" uv is installed, run {REQUIREMENTS_LOCK_EXPORT}, then commit {REQUIREMENTS_LOCK_FILE}"
     ' (CI ran $(uv --version))." >&2',
-    "    exit 1",
+    "    status=1",
     "fi",
 )
-_LOCK_CHECK_NAME = f"{REQUIREMENTS_LOCK_FILE} matches uv.lock"
-#: Per provider: the lint job's ruff checks, and the lock check that goes before them.
-_LOCK_CHECK_STEPS: Mapping[str, tuple[str, str]] = {
-    "github": (
-        _GITHUB_RUFF_STEP,
-        f"      - name: {_LOCK_CHECK_NAME}\n        run: |\n"
-        + _script_lines(_REQUIREMENTS_LOCK_CHECK, " " * 10),
-    ),
-    "gitlab": (_GITLAB_RUFF_ENTRY, "    - |\n" + _script_lines(_REQUIREMENTS_LOCK_CHECK, " " * 6)),
-    "azure-devops": (
-        _AZURE_RUFF_STEP,
-        "          - script: |\n"
-        + _script_lines(_REQUIREMENTS_LOCK_CHECK, " " * 14)
-        + f"            displayName: {_LOCK_CHECK_NAME}\n",
-    ),
-}
+#: The lint job's one block with the lock check in it: ``status=0`` once, before every check,
+#: so a lock-only failure is not wiped; the lock check, ahead of any ``uv run``; the ruff
+#: checks; the final test, the step's result on every provider.
+_LOCK_AND_RUFF_CHECKS = (
+    "status=0",
+    *_REQUIREMENTS_LOCK_CHECK,
+    *_RUFF_LINES,
+    '[ "$status" -eq 0 ]',
+)
 
 
 def _with_lock_check(files: dict[str, str], ci: str) -> dict[str, str]:
-    """*files*, *ci*'s generated set, with :data:`_REQUIREMENTS_LOCK_CHECK` in the lint job
-    just before its ruff checks; ``"none"`` has no files to check in."""
+    """*files*, *ci*'s generated set, with the lint job's ruff block made
+    :data:`_LOCK_AND_RUFF_CHECKS`, one block, so a failed lock check never hides ruff's
+    reports; ``"none"`` has no files to check in."""
     if not files:
         return files
-    ruff, check = _LOCK_CHECK_STEPS[ci]
+    ruff = _lint_block(ci, _RUFF_CHECKS, _RUFF_STEP_NAME)
     if sum(text.count(ruff) for text in files.values()) != 1:
         raise RuntimeError(f"{ci}'s generated files do not hold one lint job's ruff checks")
-    return {path: text.replace(ruff, check + ruff) for path, text in files.items()}
+    checks = _lint_block(ci, _LOCK_AND_RUFF_CHECKS, _LOCK_AND_RUFF_STEP_NAME)
+    return {path: text.replace(ruff, checks) for path, text in files.items()}
 
 
 #: The job of a merge-to-main workflow that runs ci.yml's checks. It passes no secrets.

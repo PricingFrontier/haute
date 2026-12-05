@@ -754,14 +754,20 @@ def test_update_refuses_a_runner_the_files_cannot_name(
 # ---------------------------------------------------------------------------
 
 
-def _lint_step_names(project: Path) -> list[str]:
+def _lint_steps(project: Path) -> dict[str, str]:
+    """The ci.yml lint job's named steps: name -> what it runs."""
     import yaml
 
     workflow = (project / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    return [step.get("name", "") for step in yaml.safe_load(workflow)["jobs"]["lint"]["steps"]]
+    steps = yaml.safe_load(workflow)["jobs"]["lint"]["steps"]
+    return {step["name"]: step.get("run", "") for step in steps if "name" in step}
 
 
-def test_update_checks_the_export_before_ruff_and_says_how_to_make_it(
+def _lint_step_names(project: Path) -> list[str]:
+    return list(_lint_steps(project))
+
+
+def test_update_checks_the_export_in_the_ruff_step_and_says_how_to_make_it(
     runner, project: Path
 ) -> None:
     _set_under_ci(project, "requirements_lock = true")
@@ -769,10 +775,11 @@ def test_update_checks_the_export_before_ruff_and_says_how_to_make_it(
     result = runner.invoke(cli, ["ci", "update"])
 
     assert result.exit_code == 0, result.output
-    names = _lint_step_names(project)
-    assert names.index("requirements.lock.txt matches uv.lock") + 1 == names.index(
-        "Ruff check and format"
-    )
+    # One step: the lock check, then ruff, so a failed check never hides ruff's reports.
+    steps = _lint_steps(project)
+    assert "Ruff check and format" not in steps
+    checks = steps["Lock file and ruff checks"]
+    assert checks.index("requirements.lock.txt") < checks.index("uv run ruff")
     assert REQUIREMENTS_LOCK_EXPORT in result.output
 
 
@@ -783,7 +790,7 @@ def test_update_says_nothing_of_an_export_the_project_has(runner, project: Path)
     result = runner.invoke(cli, ["ci", "update"])
 
     assert result.exit_code == 0, result.output
-    assert "requirements.lock.txt matches uv.lock" in _lint_step_names(project)
+    assert "Lock file and ruff checks" in _lint_step_names(project)
     assert REQUIREMENTS_LOCK_EXPORT not in result.output
 
 
