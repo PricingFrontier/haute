@@ -6099,6 +6099,14 @@ class GitBrokenPair(BaseModel):
     working: str
 
 
+class GitLockNotice(BaseModel):
+    # A git action in the editor changed the project's requirements.lock.txt (changed or
+    # added), removed it, or left it unreadable (detail: why): a computer that installs with
+    # pip from it is behind it. Kept until dismissed or the server stops (haute._lock_notice).
+    state: Literal["changed", "removed", "unreadable"]
+    detail: str | None = None
+
+
 class GitWorkingBranchResponse(BaseModel):
     # The branch recorded against this clone in .haute/state.json, or None.
     working_branch: str | None = None
@@ -6137,6 +6145,9 @@ class GitWorkingBranchResponse(BaseModel):
     user_email: str | None = None
     # Pairs a crash left in two parts, reported at startup for Repair.
     broken_pairs: list[GitBrokenPair] = Field(default_factory=list)
+    # A git action changed requirements.lock.txt since the server started and nobody has
+    # dismissed it (a local session's alone; haute._lock_notice).
+    lock_notice: GitLockNotice | None = None
 
 
 class GitBindStorageRequest(BaseModel):

@@ -1712,6 +1712,7 @@ export interface GitWorkingBranchResponse {
   head_sha: string | null;
   identity_set: boolean;
   last_save_sha: string | null;
+  lock_notice: GitLockNotice | null;
   state:
     | 'git-unavailable'
     | 'no-repository'
@@ -1735,6 +1736,10 @@ export interface GitBrokenPair {
   kind: 'orphan-ledger' | 'half-archived';
   ledger: string;
   working: string;
+}
+export interface GitLockNotice {
+  detail: string | null;
+  state: 'changed' | 'removed' | 'unreadable';
 }
 /**
  * Progress of a bind running in the background.

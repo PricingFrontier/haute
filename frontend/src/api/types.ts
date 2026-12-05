@@ -880,6 +880,7 @@ export type {
   GitBringInCheck,
   GitBringInResponse,
   GitBrokenPair,
+  GitLockNotice,
   GitCiPipeline,
   GitCiSecrets,
   GitCommitContext,

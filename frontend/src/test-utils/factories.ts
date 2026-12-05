@@ -433,6 +433,7 @@ export function makeGitWorkingBranch(
     user_name: null,
     user_email: null,
     broken_pairs: [],
+    lock_notice: null,
     ...overrides,
   }
 }

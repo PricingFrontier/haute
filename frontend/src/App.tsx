@@ -42,6 +42,7 @@ import SubmodelDialog from "./components/SubmodelDialog"
 import RenameDialog from "./components/RenameDialog"
 import BackgroundJobPolling from "./components/BackgroundJobPolling"
 import PipelineLoadFailureView from "./components/PipelineLoadFailureView"
+import LockNoticeBanner from "./components/LockNoticeBanner"
 import PipelineRecoveryBanner from "./components/PipelineRecoveryBanner"
 import NameViolationsBanner from "./components/NameViolationsBanner"
 import { useNameViolationRevalidation } from "./hooks/useNameViolationRevalidation"
@@ -2052,6 +2053,8 @@ function FlowEditor() {
   )
   return (
     <div className="h-full w-full flex flex-col" style={{ background: 'var(--bg-base)' }}>
+      {/* Above both views: a git action changed requirements.lock.txt (specs/frontend-git-ui). */}
+      <LockNoticeBanner />
       {pipelineActive ? (
         <Toolbar
           nodeCount={nodes.length}
