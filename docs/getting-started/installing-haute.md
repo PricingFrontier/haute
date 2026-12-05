@@ -114,6 +114,8 @@ To add or change a dependency, ask whoever maintains the project: they change it
 
 The project's pre-commit hook runs ruff through uv, so on a laptop without uv it leaves ruff to CI and says so ([Versions](../building-models/versions.md#on-a-computer-without-uv)). A copy you clone gets the hook when you open it in Haute and choose your working branch; if you only commit from a terminal, copy it in first with `cp .githooks/pre-commit .git/hooks/`. The project's tests, type checks and ruff run in CI: its `dev` group holds ruff, whose wheel is `ruff.exe`, so the lock leaves it out.
 
+To try the underwriter app on the laptop, `.\.venv\Scripts\python.exe -m haute app serve` works without uv ([Trying the app on your machine](../workbench-deployment/index.md#trying-the-app-on-your-machine)), and `python -m haute app test` runs your test quotes through the release it leaves. `haute app build`, which makes the image's build context, needs uv: CI runs it.
+
 ### macOS: XGBoost or LightGBM will not load
 
 The macOS wheels of XGBoost and LightGBM use the system's OpenMP runtime, which macOS does not ship. If training or scoring an XGBoost or LightGBM model fails with an error mentioning `libomp.dylib`, install it with [Homebrew](https://brew.sh) and restart `haute serve`:
