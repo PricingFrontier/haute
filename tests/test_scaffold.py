@@ -2948,7 +2948,9 @@ class TestTheRequirementsLockCheck:
     ) -> None:
         pyproject = project / "pyproject.toml"
         text = pyproject.read_text(encoding="utf-8")
-        pyproject.write_text(text.replace(">=3.11", ">=3.12"), encoding="utf-8", newline="\n")
+        # Lowered, so every Python CI runs on still satisfies it: raised past the interpreter,
+        # uv refuses the interpreter before it reads the lock.
+        pyproject.write_text(text.replace(">=3.11", ">=3.10"), encoding="utf-8", newline="\n")
 
         result = self._block(project, "azure-devops")
 
