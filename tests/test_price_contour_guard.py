@@ -28,6 +28,7 @@ from haute._price_contour import (
     price_contour,
     price_contour_install,
 )
+from haute._without_uv import SYNC_WITHOUT_UV
 from tests._process_state import clear_price_contour_verification
 
 CHECKOUT = "/work/price-contour"
@@ -169,6 +170,7 @@ def test_an_old_version_names_version_specifier_path_source_and_remedy(
     assert f"Module path: {_FAKE_MODULE_DIR}" in message
     assert f"Installed from: editable checkout {CHECKOUT}" in message
     assert "uv sync --locked" in message
+    assert SYNC_WITHOUT_UV in message
     assert "uv run maturin develop --release" in message
 
 

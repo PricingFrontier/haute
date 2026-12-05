@@ -38,6 +38,7 @@ from unittest.mock import MagicMock, patch
 import polars as pl
 import pytest
 
+from haute._without_uv import ADD_WITHOUT_UV
 from haute.cli import cli
 from haute.cli._init_cmd import _ensure_haute_dependency
 from haute.deploy._impact import ImpactEndpointError
@@ -308,6 +309,7 @@ class TestStatusInstallInstructionIsCorrect:
         assert result.exit_code == 1
         # Must recommend ``uv add 'haute[databricks]'`` exactly
         assert "uv add 'haute[databricks]'" in result.output
+        assert ADD_WITHOUT_UV in " ".join(result.output.split())
         # Must NOT use the outdated ``uv pip install haute[databricks]`` form
         assert "uv pip install haute[databricks]" not in result.output
 

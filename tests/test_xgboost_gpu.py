@@ -19,6 +19,7 @@ import pytest
 from click.testing import CliRunner
 
 from haute._mlflow_io import load_local_model
+from haute._without_uv import SYNC_WITHOUT_UV
 from haute.errors import HauteValidationError
 from haute.modelling import _gpu
 from haute.modelling._train_config import TrainingConfigError, build_training_job_kwargs
@@ -261,7 +262,7 @@ def test_setup_swaps_the_cpu_build_for_the_cuda_build_at_the_same_version(setup_
     ]
     assert sys.executable in setup_env["ran"][0]
     assert "Restart `haute serve`" in result.output
-    assert "`uv sync`) restores xgboost-cpu" in result.output
+    assert f"(`uv sync`, {SYNC_WITHOUT_UV}) restores xgboost-cpu" in " ".join(result.output.split())
 
 
 def test_setup_reverts_to_the_cpu_build(setup_env) -> None:

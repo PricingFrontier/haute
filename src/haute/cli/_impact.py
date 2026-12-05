@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from haute._project_context import current_project
+from haute._without_uv import ADD_WITHOUT_UV
 from haute.cli._helpers import (
     ENDPOINT_SUFFIX_HELP,
     HauteCommand,
@@ -336,7 +337,8 @@ def _impact_databricks(
         import databricks.sdk  # noqa: F401 - the SDK must be installed
     except ImportError:
         click.echo(
-            "Error: databricks-sdk not installed. Install with: uv add 'haute[databricks]'",
+            "Error: databricks-sdk not installed. Install with: uv add 'haute[databricks]'; "
+            f"{ADD_WITHOUT_UV}",
             err=True,
         )
         raise SystemExit(1)

@@ -83,8 +83,10 @@ def test_a_closure_that_cannot_be_locked_from_wheels_fails_naming_the_target(
 def test_a_host_without_uv_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shutil, "which", lambda _name: None)
 
-    with pytest.raises(DeployError, match="needs uv, which is not on PATH"):
+    with pytest.raises(DeployError, match="needs uv, which is not on PATH") as refused:
         real_uv_command()
+
+    assert "on a computer without uv, build and deploy through CI" in str(refused.value)
 
 
 # ---------------------------------------------------------------------------

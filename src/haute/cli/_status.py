@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import click
 
+from haute._without_uv import ADD_WITHOUT_UV
 from haute.cli._helpers import HauteCommand, command_settings, resolve_model_name
 
 
@@ -58,7 +59,8 @@ def handle_status(config: StatusConfig) -> None:
         )
     except ImportError:
         click.echo(
-            "Error: mlflow is not installed. Install with: uv add 'haute[databricks]'",
+            "Error: mlflow is not installed. Install with: uv add 'haute[databricks]'; "
+            f"{ADD_WITHOUT_UV}",
             err=True,
         )
         raise SystemExit(1)

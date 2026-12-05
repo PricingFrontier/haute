@@ -17,6 +17,7 @@ from typing import Any
 import click
 
 from haute._project_context import current_project
+from haute._without_uv import ADD_WITHOUT_UV
 from haute.cli._helpers import (
     ENDPOINT_SUFFIX_HELP,
     HauteCommand,
@@ -119,19 +120,20 @@ def _smoke_databricks(endpoint_name: str, json_files: list[Path]) -> bool:
         if not (exc.name or "").startswith("databricks"):
             click.echo(
                 "Error: installed databricks-sdk is incomplete or incompatible. "
-                "Upgrade with: uv add --upgrade databricks-sdk",
+                f"Upgrade with: uv add --upgrade databricks-sdk; {ADD_WITHOUT_UV}",
                 err=True,
             )
             raise SystemExit(1)
         click.echo(
-            "Error: databricks-sdk not installed. Install with: uv add haute[databricks]",
+            "Error: databricks-sdk not installed. Install with: uv add 'haute[databricks]'; "
+            f"{ADD_WITHOUT_UV}",
             err=True,
         )
         raise SystemExit(1)
     except ImportError:
         click.echo(
             "Error: installed databricks-sdk is incomplete or incompatible. "
-            "Upgrade with: uv add --upgrade databricks-sdk",
+            f"Upgrade with: uv add --upgrade databricks-sdk; {ADD_WITHOUT_UV}",
             err=True,
         )
         raise SystemExit(1)
@@ -140,7 +142,7 @@ def _smoke_databricks(endpoint_name: str, json_files: list[Path]) -> bool:
     except ImportError:
         click.echo(
             "Error: installed databricks-sdk is too old for endpoint readiness checks. "
-            "Upgrade with: uv add --upgrade databricks-sdk",
+            f"Upgrade with: uv add --upgrade databricks-sdk; {ADD_WITHOUT_UV}",
             err=True,
         )
         raise SystemExit(1)

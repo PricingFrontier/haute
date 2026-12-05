@@ -29,6 +29,7 @@ from importlib.metadata import PackageNotFoundError, version
 import click
 
 from haute._host_memory import nvidia_gpu_name
+from haute._without_uv import SYNC_WITHOUT_UV
 from haute.cli._helpers import HauteCommand
 
 CPU_DISTRIBUTION = "xgboost-cpu"
@@ -104,7 +105,7 @@ def handle_gpu_setup(config: GpuSetupConfig, runner: Runner = _run) -> None:
     if installed is None:
         click.echo(
             "Error: expected exactly one of xgboost-cpu or xgboost to be installed; "
-            "reinstall Haute (for example `uv sync`) and retry.",
+            f"reinstall Haute (for example `uv sync`, {SYNC_WITHOUT_UV}) and retry.",
             err=True,
         )
         raise SystemExit(1)
@@ -177,7 +178,8 @@ def handle_gpu_setup(config: GpuSetupConfig, runner: Runner = _run) -> None:
         click.echo(
             "XGBoost's CUDA build is installed. Restart `haute serve`, then turn on "
             "GPU training in an XGBoost node's Train pane. Re-syncing the project "
-            "(`uv sync`) restores xgboost-cpu; run `haute gpu-setup` again afterwards."
+            f"(`uv sync`, {SYNC_WITHOUT_UV}) restores xgboost-cpu; run `haute gpu-setup` "
+            "again afterwards."
         )
     else:
         click.echo("The default xgboost-cpu build is installed. Restart `haute serve`.")
