@@ -397,7 +397,7 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | Method and path | Input | Success response |
 |---|---|---|
 | `GET /api/git/working-branch` | None | `GitWorkingBranchResponse` (nine-state readiness contract above, including `head_sha` when resolvable; augmented via `_with_storage_state` with durable-storage fields `storage`, `storage_remote`, `storage_forked_from`, `sync`, and `storage_bind` owned by [hosted-project-storage](../hosted-project-storage/low-level.md), and with `lock_notice: GitLockNotice {state: "changed" \| "removed" \| "unreadable", detail?} \| null`, the project's pending notice that a git action changed its `requirements.lock.txt` (The lock file, below)) |
-| `POST /api/git/lock-notice/dismiss` | None | `GitWorkingBranchResponse`, the readiness with the project's lock notice cleared |
+| `POST /api/git/lock-notice/dismiss` | None | `GitWorkingBranchResponse`, the readiness with the project's lock notice cleared; every tab is told to read it again (`git.branch.changed`) |
 | `POST /api/git/working-branch` | `GitSetWorkingBranchRequest {branch,create=false,remote=null,settle=null}`; *remote* opens a teammate's branch, the one that remote holds under *branch* (`open_remote_branch`), and with `create` is 400; files off version history are 409 `unrecorded_files`, and *settle* is the choice for them ("Files changed outside Haute" above), as for the archive, branch creation, fast-forward and branch-away requests | `GitSetWorkingBranchResponse {working_branch,state,last_save_sha?}` |
 | `POST /api/git/interrupted/retry` | None | `GitWorkingBranchResponse`, the readiness once `retry_interrupted` has finished the stopped operation or put it back and removed its record; files still held are 400 `GitFilesInUseError`, a file changed since it stopped is 400 naming it, and refs no step leaves are 400 `GitTransactionError`, the record kept in each case |
 | `POST /api/git/restore-version` | `GitRestoreVersionRequest {sha}` | `GitRestoreVersionResponse {sha,short_sha,restored_from,working_branch}`: `sha` is the new save on the ledger, `restored_from` the full SHA of the version restored |
@@ -856,7 +856,8 @@ file with HEAD the same. A recorded notice publishes `git.branch.changed`, so ev
 the readiness again (once the response is sent, or at once when the action failed). The notice
 is kept in the server's memory by project root until `POST /api/git/lock-notice/dismiss` or
 the server stops, which reinstalling needs anyway, so a reload, another tab, or a reload the
-action itself makes still sees it. `_with_storage_state` adds it to every readiness answer as
+action itself makes still sees it. Dismissing publishes `git.branch.changed` too, so it leaves
+every tab. `_with_storage_state` adds it to every readiness answer as
 `lock_notice`. A hosted session records none: its packages are its app's. A
 recorded save before Catch up is a save the remote lacks, so the catch-up refuses as for any
 local save and offers Spin off a copy, which keeps it on the set-aside line; putting the
@@ -2085,14 +2086,21 @@ process failures, and precise ref-movement races deterministic.
   append-only missing-entry repair, and non-UTF-8 input handling.
 - **`tests/test_lock_notice.py`** — the lock file: `look` and `notice_for` (bytes changed,
   added, removed, unreadable through a directory at the path, the same bytes, absent both
-  times); through the routes, a lock file that differs after a switch, Bring in, a restore
-  (one over an unrecorded edit to the file, HEAD's blob the same before and after), a Put
-  back, a Retry, archive and delete of the active branch, Catch up and Spin off records the
-  notice, and the same file records none; a nested project reads its own root's file; a
-  failed action whose change landed records it; an unreadable file never fails the action; a
-  new parallel branch, unarchive, undelete and pair repair record none; the notice survives a
-  second readiness read, is cleared by the dismiss route, and is never recorded in a hosted
-  session.
+  times); through each route that rewrites the files, a lock file that differs after a
+  switch (changed, and removed), opening a teammate's branch, Bring in, a restore (one over
+  an unrecorded edit to the file, HEAD's blob the same before and after), a Put back that
+  lands before a failed Catch up, a Retry that writes a stopped restore's files, archive and
+  delete of the active branch, Catch up and Spin off records the notice, and a restore that
+  leaves the file as it was and a new branch record none; through `_rewriting_tree`, a
+  nested project reads its own root's file, a failed action whose change landed records it,
+  an unreadable file never fails the action, and a hosted session records none; the notice
+  survives a second readiness read, is cleared by the dismiss route, and both recording and
+  dismissing tell every tab (`git.branch.changed`). A guard reads `routes/git.py`'s syntax
+  tree: every function it imports from `haute._git` is classed as able to rewrite the files
+  or not (unarchive, undelete and pair repair move refs only; a milestone's hook rewrites
+  staged Python only), and every call of one that can, and of the hosted upstream pull, runs
+  in the body of a `with _rewriting_tree(...)`; a call moved after the block or into its
+  items is found.
 - **`tests/test_git_routes.py`** — the HTTP layer: every route's happy path, that all
   handlers are genuinely sync `def` (not `async def`, to avoid event-loop blocking),
   general-exception-to-500 handling, the failure answers' status-code mapping

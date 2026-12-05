@@ -220,10 +220,12 @@ def git_get_working_branch() -> GitWorkingBranchResponse:
 
 
 @router.post("/lock-notice/dismiss", response_model=GitWorkingBranchResponse)
-def git_dismiss_lock_notice() -> GitWorkingBranchResponse:
+def git_dismiss_lock_notice(background: BackgroundTasks) -> GitWorkingBranchResponse:
     """Forget the project's notice that a git action changed its ``requirements.lock.txt``,
-    and answer the readiness without it."""
+    and answer the readiness without it. Every other tab is told to read its readiness
+    again, so the notice leaves them too."""
     _lock_notice.dismiss(current_project().root)
+    background.add_task(default_bus.publish, "git.branch.changed", {"lock_notice": True})
     return _with_storage_state(working_branch_status(current_project().root))
 
 
