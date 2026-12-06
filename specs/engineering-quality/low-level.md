@@ -232,6 +232,15 @@
   stays in threads even there. Every worker request carries the submitting
   call's project and the worker installs it for that request, so a test's
   project reaches a worker whatever the worker's working directory.
+- **Short temporary folders on Windows.** Windows refuses a path past 259
+  characters while its long paths are off, as they are by default, and a test
+  project's input cache reaches about 155 characters past the project's folder.
+  So on Windows `tests/conftest.py::_short_windows_basetemp` gives a run
+  without `--basetemp` the base temporary folder `<temp>\ht\r<n>\t` in place of
+  pytest's `<temp>\pytest-of-<user>\pytest-<n>`, about twenty characters
+  shorter. The numbered run folder is locked while the run lasts and the three
+  newest are kept, as pytest keeps its own; the base is a folder inside it,
+  since pytest empties a base folder it is given.
 - **E2E project reset** (`frontend/e2e/projectIsolation.ts`) verifies the git toplevel,
   restores `main`, deletes other branches, version tags and the deleted branches' pins under
   `refs/haute/`, scrubs untracked files with `git clean -fdx`, and reseeds the working
