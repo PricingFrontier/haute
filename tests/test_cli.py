@@ -347,9 +347,11 @@ class TestInit:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ):
-        """If .git/hooks exists, the pre-commit hook is installed there too."""
+        """In a git repository, the pre-commit hook is installed where git runs it too."""
+        from tests._git_helpers import git_run
+
         use_project(tmp_path)
-        (tmp_path / ".git" / "hooks").mkdir(parents=True)
+        git_run(tmp_path, "init", "-b", "main")
         result = runner.invoke(cli, ["init"], catch_exceptions=False)
         assert result.exit_code == 0, result.output
         installed = tmp_path / ".git" / "hooks" / "pre-commit"

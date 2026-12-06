@@ -53,6 +53,7 @@ from haute._execution_context import (
     ExecutionContext,
     ExecutionProfile,
     naming_nodes_from,
+    reading_for,
 )
 from haute._expression_parser import (
     assigns_column,
@@ -522,8 +523,9 @@ def execute_trace(
 
     def core(*, snapshot_plan: SeedPlan | None) -> TraceResult:
         # A trace's walk is no stage of its execution: what it raises, and what its
-        # planning raises, names nodes from the graph it traces.
-        with naming_nodes_from(graph):
+        # planning raises, names nodes from the graph it traces, and the inputs it reads
+        # are the execution's, released as it ends whether the trace answered or raised.
+        with naming_nodes_from(graph), reading_for(execution_context):
             return run_core(snapshot_plan=snapshot_plan)
 
     if not seed_plan:

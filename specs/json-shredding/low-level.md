@@ -544,8 +544,8 @@ read_snapshots=False, store=None, schema_tier_node=None)`:
 3. With `read_snapshots` (canvas execution: the executor's API Input builder passes
    it through `resolve_api_input_from_config`), lease each demanded table's current
    generation from the shared store (`lease_input_generation`, released by the
-   execution context's cleanup after collection, or owned by the returned plan
-   outside one) and select the demanded columns in declared order. The source file
+   cleanup of the execution it is read for, inside a stage or not, after collection,
+   or owned by the returned plan outside one) and select the demanded columns in declared order. The source file
    is never read. A table with no generation raises `PolarsIoConfigError`
    (`input_snapshot_missing: ...`): automatic preparation publishes the tables
    before an admitted execution, so this reaches only a run that was not prepared.

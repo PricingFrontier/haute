@@ -913,7 +913,8 @@ would have step 8 remove them.
 **The project's hook in a clone.** `set_working_branch`, once its arguments are valid and
 before it changes anything, installs the project's `.githooks/pre-commit` (which `haute init`
 scaffolds and the seed versions) as the repository's `pre-commit` hook, executable, when the
-file exists, no `core.hooksPath` is configured and git's hook path holds nothing: a clone
+file exists, no `core.hooksPath` is configured and git's hook path holds nothing
+(`pre_commit_location`, the one answer `haute init` installs the hook by too): a clone
 carries no `.git/hooks`, so its first working branch brings the hook its saves and milestones
 then run. A hook already there is left alone.
 

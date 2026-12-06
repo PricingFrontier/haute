@@ -494,6 +494,18 @@ class TestPreCommitChmodWindowsSkip:
         # system has not: the hook's record in git's index has tests of its own
         # (tests/test_cli_init.py::TestTheHookReachesEveryCloneExecutable).
         monkeypatch.setattr("haute.cli._init_cmd._record_executable_files", lambda _project: None)
+        # For the same reason git's answer is given: a repository whose hook path is
+        # .git/hooks, so the copy installed there is written here too (the install's own
+        # tests, in tests/test_cli_init.py, ask git).
+        from haute._git_setup import PreCommitLocation
+
+        monkeypatch.setattr("haute._git_core.git_binary_available", lambda: True)
+        monkeypatch.setattr("haute._git_core._is_git_repo", lambda _cwd=None: True)
+        hook = tmp_path / ".git" / "hooks" / "pre-commit"
+        monkeypatch.setattr(
+            "haute._git_setup.pre_commit_location",
+            lambda _cwd: PreCommitLocation(path=hook, hooks_path=None),
+        )
 
         chmod_spy = MagicMock(name="Path.chmod")
         with patch("pathlib.Path.chmod", chmod_spy):
@@ -509,6 +521,7 @@ class TestPreCommitChmodWindowsSkip:
         # Sanity check: the hook file should still exist so tests pinning
         # content continue to pass.
         assert (tmp_path / ".githooks" / "pre-commit").exists()
+        assert hook.exists()
 
     def test_chmod_still_called_on_non_win32(
         self,

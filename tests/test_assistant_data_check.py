@@ -12,6 +12,7 @@ lineage.
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 import threading
 import time
@@ -25,6 +26,7 @@ import pytest
 
 from haute._execution_admission import create_admitted_execution_context
 from haute._execution_context import ExecutionCancellationToken, ExecutionProfile
+from haute._input_providers import _cache_root
 from haute._mlflow_io import DiskCachedRunModel
 from haute._project_context import context_thread
 from haute._types import PipelineGraph
@@ -169,6 +171,22 @@ def _measure(graph: PipelineGraph, *changed: str, **kwargs: Any) -> data_check.W
         return measure_candidate(_job(graph, *changed, **kwargs), context)
     finally:
         context.release_admission()
+
+
+def _held_input_leases() -> list[str]:
+    """The snapshot generations some reader in this process still leases."""
+    root = Path(_cache_root())
+    return sorted(str(marker.parent.relative_to(root)) for marker in root.rglob(".lease-*"))
+
+
+@pytest.fixture()
+def no_collection() -> Iterator[None]:
+    """No cyclic garbage collection, so a lease the collector would free stays held."""
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
 
 
 def _findings(outcome: data_check.WorkerOutcome, kind: str) -> list[Mapping[str, Any]]:
@@ -436,6 +454,27 @@ def test_a_failing_ancestor_shared_by_two_checked_nodes_is_reported_once(project
     assert (failure["node"], failure["at_or_upstream"]) == ("as_number", True)
     assert failure["error"]["class"] == "authored_code"
     assert failure["error"]["text"] is None
+
+
+def test_a_check_releases_the_inputs_it_read_when_its_execution_ends(
+    project: Path, no_collection: None
+) -> None:
+    """The measuring walk builds its nodes outside a stage, but what it reads is its
+    execution's: a node's failure, kept with its traceback, holds no input's snapshot
+    once the check is over."""
+    graph = _graph(
+        project,
+        [
+            _csv_input(project, "quotes"),
+            _code("as_number", "df = quotes.with_columns(pl.col('region').cast(pl.Int64))"),
+        ],
+        [_edge("quotes", "as_number")],
+    )
+
+    outcome = _measure(graph, "as_number")
+
+    assert outcome.records["as_number"]["status"] == "failed"
+    assert _held_input_leases() == []
 
 
 def test_a_check_result_carries_no_data_or_configuration_value(project: Path) -> None:

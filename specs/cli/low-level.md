@@ -174,10 +174,16 @@ provider on that Python, `ci_files` for the target or `workbench_ci_files` for t
 (on a re-run removing first each CI file Haute wrote, its first line `CI_FILE_MARK`, that the
 new set does not hold: another provider's, or the other kind of project's, a team's own file at
 one of those paths left; a new project prunes none, since its
-folder's workflows are the team's own), installs a pre-commit hook into
-`.githooks/` and — if inside a git repo — `.git/hooks/`, unless a `pre-commit` there is not
-Haute's (`haute._scaffold.is_haute_hook`: it does not hold the Haute hook's header comment), which is kept
-and reported, and appends `.gitignore` guard entries via
+folder's workflows are the team's own), writes the pre-commit hook to
+`.githooks/` and, inside a git repository (`_install_hook`), installs it where git runs the
+repository's: `haute._git_setup.pre_commit_location`, git's own answer
+(`git rev-parse --git-path hooks/pre-commit`, the main repository's hooks for a linked
+worktree), which a clone's first working branch installs by too. A `pre-commit` there that is
+not Haute's (`haute._scaffold.is_haute_hook`: it does not hold the Haute hook's header
+comment) is kept and reported. With `core.hooksPath` set, the team's choice of where its hooks
+live, nothing is installed: the summary says git runs `.githooks/pre-commit` itself when that
+is where the path leads, else that git runs the hooks in that folder and Haute's is not
+installed. A `.git/hooks` folder outside any repository gets nothing. It appends `.gitignore` guard entries via
 `haute._gitignore_guard.ensure_gitignore_guards`. On a new project each starter file
 (`haute._scaffold.starter_files`: `rating/__init__.py`, `rating/main.py`,
 `rating/utility/__init__.py` and `features.py`,
@@ -191,7 +197,8 @@ creates nothing in `rating/` or `tests/` but the form folder. A re-run's summary
 was written or checked, `pyproject.toml`, `.python-version`, `haute.toml` (written afresh),
 the form folder and `connections.toml` when written, `.env.example`, the hook and the
 workflows (`FileReport.write_generated`), each workflow `_prune_stale_ci_files` removed (it
-returns them), the installed `.git/hooks/pre-commit`, `.gitignore` and `.gitattributes`
+returns them), the installed hook (shown from the project, or in full outside it),
+`.gitignore` and `.gitattributes`
 (`ensure_gitignore_guards` and `ensure_gitattributes` return the entries they added), each
 `written`, `updated`, `unchanged`, `removed` or `installed`; `FileReport.capture` hands
 every one but a removed or installed entry to `capture_new_files`. It says to copy back from
@@ -819,7 +826,9 @@ Key files and what they cover:
   shapes; `branch_file` reads a committed file with its path from the repository's root.
 - `test_cli_ux.py` — cross-cutting UX contracts: shared `ENDPOINT_SUFFIX_HELP` string reused across
   commands, `train` progress-bar flushing, `status --version-only` exit codes,
-  Windows pre-commit chmod skip. `test_cli_init.py::TestTheHookReachesEveryCloneExecutable`
+  Windows pre-commit chmod skip (for the tracked hook and the copy installed where git runs
+  hooks, git's answer given, since git runs through Windows' own process API under that
+  platform). `test_cli_init.py::TestTheHookReachesEveryCloneExecutable`
   holds the hook 100755 under `core.fileMode=false` after a first init, the editor's seed and
   a re-run (untracked, or tracked without its bit), and
   `test_git_core_commands.py` fails on a `git add` outside `stage_paths` or a save commit
@@ -842,7 +851,9 @@ Key files and what they cover:
   (including a real `mypy .` run under the scaffolded `[tool.mypy]` resolving `rating/main.py`'s
   imports of its own `utility` and `modules`), the extras added to a listed `haute`
   requirement, a new project keeping the starter files already there, a `pre-commit` hook
-  that is not Haute's kept, and
+  that is not Haute's kept, the hook installed where git runs it (a linked worktree's main
+  repository; nothing for a `.git/hooks` folder outside a repository, or with `core.hooksPath`
+  set, which the summary names), and
   the re-run: `rating/` and `tests/` left byte for byte, every file the re-run writes named and recorded from one list (`.gitattributes`, `.gitignore` and `.python-version` deleted and written again among them), `haute.toml` written afresh keeping
   `[project] name`, each question defaulting to the project's current answer (with and
   without a terminal) and one it holds no answer to refused without its flag, a malformed

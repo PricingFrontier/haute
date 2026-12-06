@@ -22,7 +22,7 @@ from haute._cache import canonical_json
 from haute._execution_context import (
     ExecutionContext,
     ExecutionProfile,
-    current_execution_context,
+    reading_execution,
 )
 from haute._hashing import content_hash_bytes
 from haute._json_shred._source_proof import file_signature, files_signature, source_files
@@ -483,9 +483,11 @@ def lease_input_generation(
 ) -> pl.LazyFrame:
     """Scan the current generation of *identity*, leased until execution cleanup.
 
-    Inside an execution context the lease is released by the context's
-    cleanup, after collection; outside one, the returned plan owns it. A
-    missing generation raises ``InputSnapshotMissingError`` with *missing_message*.
+    A read for an execution (inside one of its stages, or a block of
+    :func:`~haute._execution_context.reading_for`, as a walk given it is) has its
+    lease released by the context's cleanup, after collection; outside one, the
+    returned plan owns it. A missing generation raises
+    ``InputSnapshotMissingError`` with *missing_message*.
     """
     lease = store.lease(identity)
     try:
@@ -504,7 +506,7 @@ def lease_input_generation(
         lease.__exit__(None, None, None)
 
     frame = generation.lazy_frame
-    execution_context = current_execution_context()
+    execution_context = reading_execution()
     if execution_context is not None:
         try:
             execution_context.add_cleanup(release_lease)

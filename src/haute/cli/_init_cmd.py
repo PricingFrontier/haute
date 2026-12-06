@@ -399,6 +399,53 @@ def _record_executable_files(project_dir: Path) -> None:
         click.echo(f"Not recorded as executable in version history: {PRE_COMMIT_HOOK}")
 
 
+def _install_hook(project_dir: Path, report: FileReport) -> tuple[str | None, str | None]:
+    """Install Haute's pre-commit hook where git runs the repository's, the one place a
+    clone's first working branch installs it too (:func:`haute._git_setup.pre_commit_location`):
+    git's hook path, which is the main repository's for a linked worktree. Returns the hook as
+    shown once installed, and what the summary says when it is not: a hook there that is not
+    Haute's is kept, and a ``core.hooksPath`` is the team's choice of where its hooks live,
+    so nothing is installed there. Outside a repository, or without git, git runs no hook."""
+    from haute._git_core import GitBlockedError, _is_git_repo, git_binary_available
+    from haute._git_setup import pre_commit_location
+    from haute._scaffold import is_haute_hook, pre_commit_hook
+
+    if not git_binary_available():
+        return None, None
+    try:
+        if not _is_git_repo(project_dir):
+            return None, None
+        location = pre_commit_location(project_dir)
+    except GitBlockedError:
+        # Already said, with what it left unrecorded (_record_executable_files).
+        return None, f"Not installed where git runs hooks: {PRE_COMMIT_HOOK}"
+    hook = location.path.resolve()
+    try:
+        shown = hook.relative_to(project_dir.resolve()).as_posix()
+    except ValueError:
+        shown = str(hook)
+    if location.hooks_path is not None:
+        if hook == (project_dir / PRE_COMMIT_HOOK).resolve():
+            return None, (
+                f"git runs {PRE_COMMIT_HOOK} itself: core.hooksPath is {location.hooks_path}."
+            )
+        return None, (
+            f"core.hooksPath is {location.hooks_path}, so git runs the hooks there and "
+            f"Haute's ({PRE_COMMIT_HOOK}) is not installed."
+        )
+    if hook.exists() and not is_haute_hook(hook):
+        return None, (
+            f"{shown} is not Haute's, so it is left as it is (Haute's is {PRE_COMMIT_HOOK})."
+        )
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    write_lf(hook, pre_commit_hook())
+    # git on Windows runs a hook whatever its mode bits say; the copy is never tracked.
+    if sys.platform != "win32":
+        hook.chmod(0o755)
+    report.add(shown, "installed")
+    return shown, None
+
+
 def _not_in_version_history(paths: Sequence[str]) -> None:
     click.echo(f"Not yet in version history: {', '.join(paths)}")
     click.echo("  git status lists them (git diff does not): add them before you commit.")
@@ -881,7 +928,6 @@ def handle_init(config: InitConfig) -> None:
         connections_toml,
         env_example,
         haute_toml,
-        is_haute_hook,
         pre_commit_hook,
         starter_files,
         starter_form,
@@ -1081,17 +1127,7 @@ def handle_init(config: InitConfig) -> None:
         (project_dir / PRE_COMMIT_HOOK).chmod(0o755)
     _record_executable_files(project_dir)
 
-    # Install into .git/hooks if inside a git repo, unless the team has a hook of its own there.
-    git_hooks_dir = project_dir / ".git" / "hooks"
-    installed = git_hooks_dir / "pre-commit"
-    own_hook = git_hooks_dir.is_dir() and installed.exists() and not is_haute_hook(installed)
-    hook_installed = git_hooks_dir.is_dir() and not own_hook
-    if hook_installed:
-        write_lf(installed, pre_commit_hook())
-        # git on Windows runs a hook whatever its mode bits say; the copy is never tracked.
-        if sys.platform != "win32":
-            installed.chmod(0o755)
-        report.add(".git/hooks/pre-commit", "installed")
+    hook_installed, hook_note = _install_hook(project_dir, report)
 
     # -- .gitignore - append if exists, create if not --------------------------
     # The guard entries (and the stable-layer *.haute.json caveat) live in
@@ -1143,14 +1179,11 @@ def handle_init(config: InitConfig) -> None:
         for f in generated_ci:
             click.echo(f"  {f}")
         if hook_installed:
-            click.echo("  .git/hooks/pre-commit  (installed)")
+            click.echo(f"  {hook_installed}  (installed)")
         if kept:
             click.echo(f"\nAlready there, so kept: {', '.join(kept)}")
-    if own_hook:
-        click.echo(
-            "\n.git/hooks/pre-commit is not Haute's, so it is left as it is "
-            "(Haute's is .githooks/pre-commit)."
-        )
+    if hook_note:
+        click.echo(f"\n{hook_note}")
     click.echo("\nNext steps:")
     if rerun:
         if pyproject_changed:
