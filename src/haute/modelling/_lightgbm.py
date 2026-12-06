@@ -123,7 +123,10 @@ class LightGBMModel(NativeModel):
     def load(cls, path: str | Path) -> LightGBMModel:
         import lightgbm as lgb
 
-        text = Path(path).read_bytes().decode("utf-8")
+        # LF, as LightGBM writes it: its loader counts each tree's text in bytes and aborts
+        # the whole process on a CRLF copy, which git's line-ending conversion makes of a
+        # model checked out on Windows.
+        text = Path(path).read_bytes().decode("utf-8").replace("\r\n", "\n")
         records = [line for line in text.splitlines() if line.startswith(_META_PREFIX)]
         if not records:
             return cls._native_record(text, Path(path).name)

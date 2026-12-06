@@ -2415,8 +2415,10 @@ used for staged input.
   the `.lgbm` model text (LightGBM's loader ignores it). It exposes `encoded`, `baseline`,
   `predict_margin` (`raw_score=True` output plus the transformed offset), `predict_response`,
   `predict`, `predict_proba`, `contributions` (native `pred_contrib`, the adapter adding the
-  offset to the bias column), `save`, `load` (which refuses text with more than one `haute:`
-  record) and `objective` (the model text's `objective=` line). Text without the record, a model
+  offset to the bias column), `save`, `load` (which reads CRLF line ends as LF, since
+  LightGBM counts each tree's text in bytes and aborts the process on a CRLF copy, such as a
+  checkout git's line-ending conversion made on Windows, and refuses text with more than one
+  `haute:` record) and `objective` (the model text's `objective=` line). Text without the record, a model
   trained outside Haute, loads from what LightGBM records (`_native_record`): `feature_name()`,
   the categorical features `params["categorical_feature"]` names with their levels from
   `pandas_categorical` (a categorical feature trained on integer codes, with no levels recorded,

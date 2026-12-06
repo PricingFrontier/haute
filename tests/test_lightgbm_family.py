@@ -288,6 +288,21 @@ def test_the_adapter_trims_an_early_stopped_booster_to_its_selected_round() -> N
     assert result.stopping_reason == "validation"
 
 
+def test_a_model_checked_out_with_crlf_line_ends_loads_and_scores_as_saved(
+    tmp_path: Path,
+) -> None:
+    """Git's line-ending conversion, which Git for Windows turns on, checks a model's text
+    out CRLF. LightGBM counts each tree's text in bytes, and it aborted the whole process
+    on the copy; the load reads it as LF."""
+    data = frame()
+    path = tmp_path / "model.lgbm"
+    _fit_adapter(data).model.save(path)
+    saved = LightGBMModel.load(path).predict(data)
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+
+    assert np.array_equal(LightGBMModel.load(path).predict(data), saved)
+
+
 def test_a_constant_feature_stops_by_native_exhaustion() -> None:
     data = frame().with_columns(pl.lit(1.0).alias("age"))
     result = _fit_adapter(data, features=["age"], cat_features=[])

@@ -40,6 +40,9 @@ GITATTRIBUTES_ENTRIES: tuple[str, ...] = (
     "*.toml text eol=lf",
     "*.yml text eol=lf",
     "*.md text eol=lf",
+    # A trained LightGBM model's text, kept as LightGBM wrote it: its loader counts each
+    # tree's text in bytes (Haute's own load reads a CRLF copy as LF).
+    "*.lgbm text eol=lf",
     ".githooks/pre-commit text eol=lf",
     # Written LF by haute init and haute ci update, which would otherwise find a Windows
     # clone's CRLF copy "updated" for its line endings alone.
