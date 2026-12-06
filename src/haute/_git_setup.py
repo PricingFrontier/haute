@@ -6,6 +6,7 @@ import shutil
 import sys
 from collections import Counter
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 from haute._git_core import (
@@ -401,6 +402,26 @@ def set_working_branch(
     )
 
 
+@dataclass(frozen=True)
+class PreCommitLocation:
+    """Where git runs a repository's ``pre-commit`` hook from (:func:`pre_commit_location`)."""
+
+    #: The hook git runs: ``git rev-parse --git-path hooks/pre-commit``, which follows
+    #: ``core.hooksPath`` and is the main repository's for a linked worktree.
+    path: Path
+    #: ``core.hooksPath`` when set: the team chose where its hooks live, so Haute installs
+    #: nothing there.
+    hooks_path: str | None
+
+
+def pre_commit_location(cwd: Path) -> PreCommitLocation:
+    """Where git runs the pre-commit hook of the repository *cwd* is in. The one answer
+    ``haute init`` and a clone's first working branch install Haute's hook by."""
+    configured, hooks_path = _run_git_ok("config", "--get", "core.hooksPath", cwd=cwd)
+    path = cwd / _run_git("rev-parse", "--git-path", "hooks/pre-commit", cwd=cwd)
+    return PreCommitLocation(path=path, hooks_path=hooks_path.strip() if configured else None)
+
+
 def _install_project_hook(project_root: Path, cwd: Path | None) -> None:
     """Install the project's ``.githooks/pre-commit``, which ``haute init`` scaffolds and the
     repository tracks, where git runs hooks, when nothing is there: a clone carries no
@@ -409,13 +430,9 @@ def _install_project_hook(project_root: Path, cwd: Path | None) -> None:
     source = project_root / ".githooks" / "pre-commit"
     if not source.is_file():
         return
-    configured, _ = _run_git_ok("config", "--get", "core.hooksPath", cwd=cwd)
-    if configured:
-        return
-    target = (cwd or current_project().root) / _run_git(
-        "rev-parse", "--git-path", "hooks/pre-commit", cwd=cwd
-    )
-    if target.exists():
+    location = pre_commit_location(cwd or current_project().root)
+    target = location.path
+    if location.hooks_path is not None or target.exists():
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)

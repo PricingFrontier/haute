@@ -276,18 +276,19 @@ class TestInitCreatesProjectStructure:
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         use_project(tmp_path)
-        (tmp_path / ".git" / "hooks").mkdir(parents=True)
-        runner.invoke(cli, ["init"], catch_exceptions=False)
+        git_run(tmp_path, "init", "-b", "main")
+        result = runner.invoke(cli, ["init"], catch_exceptions=False)
         installed = tmp_path / ".git" / "hooks" / "pre-commit"
-        assert installed.exists()
-        assert "ruff format" in installed.read_text()
+        assert installed.read_text() == pre_commit_hook()
+        assert "  .git/hooks/pre-commit  (installed)" in result.output
 
     def test_a_git_hook_of_the_teams_own_is_kept_and_named(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         use_project(tmp_path)
+        git_run(tmp_path, "init", "-b", "main")
         hooks = tmp_path / ".git" / "hooks"
-        hooks.mkdir(parents=True)
+        hooks.mkdir(exist_ok=True)
         (hooks / "pre-commit").write_bytes(b"#!/bin/sh\nnpx lint-staged\n")
 
         result = runner.invoke(cli, ["init"], catch_exceptions=False)
@@ -302,8 +303,9 @@ class TestInitCreatesProjectStructure:
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         use_project(tmp_path)
+        git_run(tmp_path, "init", "-b", "main")
         hooks = tmp_path / ".git" / "hooks"
-        hooks.mkdir(parents=True)
+        hooks.mkdir(exist_ok=True)
         (hooks / "pre-commit").write_text("#!/bin/sh\n# Haute pre-commit hook - black\nblack .\n")
 
         result = runner.invoke(cli, ["init"], catch_exceptions=False)
@@ -318,6 +320,82 @@ class TestInitCreatesProjectStructure:
         use_project(tmp_path)
         runner.invoke(cli, ["init"], catch_exceptions=False)
         assert not (tmp_path / ".git" / "hooks" / "pre-commit").exists()
+
+    def test_a_hooks_folder_that_is_no_repositorys_gets_no_hook(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """git, not a folder's name, says where hooks run: a ``.git/hooks`` folder outside
+        any repository is no repository's."""
+        use_project(tmp_path)
+        (tmp_path / ".git" / "hooks").mkdir(parents=True)
+
+        result = runner.invoke(cli, ["init"], catch_exceptions=False)
+
+        assert result.exit_code == 0, result.output
+        assert not (tmp_path / ".git" / "hooks" / "pre-commit").exists()
+        assert "(installed)" not in result.output
+
+    def test_a_hooks_path_set_to_githooks_runs_haute_s_hook_where_it_is(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        use_project(tmp_path)
+        git_run(tmp_path, "init", "-b", "main")
+        git_run(tmp_path, "config", "core.hooksPath", ".githooks")
+
+        result = runner.invoke(cli, ["init"], catch_exceptions=False)
+
+        assert result.exit_code == 0, result.output
+        assert git_run(tmp_path, "rev-parse", "--git-path", "hooks/pre-commit") == (
+            ".githooks/pre-commit"
+        )
+        assert (tmp_path / ".githooks" / "pre-commit").read_text() == pre_commit_hook()
+        assert not (tmp_path / ".git" / "hooks" / "pre-commit").exists()
+        assert "git runs .githooks/pre-commit itself: core.hooksPath is .githooks." in (
+            result.output
+        )
+        assert "(installed)" not in result.output
+
+    def test_a_hooks_path_of_the_team_s_own_is_left_and_said(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Before, init wrote .git/hooks/pre-commit, which git never ran, and said it was
+        installed."""
+        use_project(tmp_path)
+        git_run(tmp_path, "init", "-b", "main")
+        git_run(tmp_path, "config", "core.hooksPath", "team-hooks")
+        (tmp_path / "team-hooks").mkdir()
+        (tmp_path / "team-hooks" / "pre-commit").write_bytes(b"#!/bin/sh\nnpx lint-staged\n")
+
+        result = runner.invoke(cli, ["init"], catch_exceptions=False)
+
+        assert result.exit_code == 0, result.output
+        assert (tmp_path / "team-hooks" / "pre-commit").read_bytes() == (
+            b"#!/bin/sh\nnpx lint-staged\n"
+        )
+        assert not (tmp_path / ".git" / "hooks" / "pre-commit").exists()
+        assert (
+            "core.hooksPath is team-hooks, so git runs the hooks there and Haute's "
+            "(.githooks/pre-commit) is not installed."
+        ) in result.output
+        assert "(installed)" not in result.output
+
+    def test_a_linked_worktree_gets_the_hook_its_repository_runs(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """A linked worktree's .git is a file; git runs the main repository's hooks. Before,
+        init installed nothing there and said nothing."""
+        (tmp_path / "main").mkdir()
+        main = init_repo(tmp_path / "main")
+        worktree = tmp_path / "worktree"
+        git_run(main, "worktree", "add", "-q", str(worktree), "-b", "work")
+        use_project(worktree)
+
+        result = runner.invoke(cli, ["init"], catch_exceptions=False)
+
+        assert result.exit_code == 0, result.output
+        installed = main / ".git" / "hooks" / "pre-commit"
+        assert installed.read_text() == pre_commit_hook()
+        assert f"  {installed.resolve()}  (installed)" in result.output
 
     @pytest.mark.parametrize(
         ("folder", "named"),
