@@ -890,10 +890,12 @@ class TestFileWatcherRecoverySidecars:
         sidecar = pipeline_dir / "test_pipeline.haute.json"
         broadcast_calls: list[dict] = []
 
+        batches = _FinishedBatches(monkeypatch)
+
         async def _fake_awatch(*_dirs, **_kwargs):
             sidecar.write_bytes(b'{"positions":')
             yield [(Change.modified, str(sidecar))]
-            await asyncio.sleep(0.02)
+            await batches.reach(1)  # read before the repair is written
             sidecar.write_text(
                 '{"positions": {}, "sources": ["live"], "active_source": "live"}',
                 encoding="utf-8",
@@ -1246,10 +1248,12 @@ class TestFileWatcherJsonConfig:
             def model_dump(self, **_kwargs: object) -> dict[str, object]:
                 return {"nodes": [{"id": "same-graph"}], "edges": []}
 
+        batches = _FinishedBatches(monkeypatch)
+
         async def _fake_awatch(*dirs, **kw):
             config_file.write_text('{"factor": 1.3}')
             yield [(Change.modified, str(config_file))]
-            await asyncio.sleep(0.02)
+            await batches.reach(1)  # read before the next write
             config_file.write_text('{"factor": 1.4}')
             yield [(Change.modified, str(config_file))]
 
@@ -1525,10 +1529,12 @@ class TestFileWatcherModuleChange:
             def model_dump(self, **_kwargs: object) -> dict[str, object]:
                 return {"nodes": [{"id": "same-graph"}], "edges": []}
 
+        batches = _FinishedBatches(monkeypatch)
+
         async def _fake_awatch(*dirs, **kw):
             module_path.write_text("def helper(): return 2")
             yield [(Change.modified, str(module_path))]
-            await asyncio.sleep(0.02)
+            await batches.reach(1)  # read before the next write
             module_path.write_text("def helper(): return 3")
             yield [(Change.modified, str(module_path))]
 
@@ -1634,13 +1640,16 @@ class TestFileWatcherParseError:
 
         py_file = str(pipeline_dir / "test_pipeline.py")
 
+        batches = _FinishedBatches(monkeypatch)
+
         async def _fake_awatch(*dirs, **kw):
             Path(py_file).write_text(
                 'import haute\npipeline = haute.Pipeline("test_pipeline")\ndef broken(:\n',
                 encoding="utf-8",
             )
             yield [(Change.modified, py_file)]
-            await asyncio.sleep(0.02)
+            # Read before the fix is written: a fixed sleep let a loaded run read the fix twice.
+            await batches.reach(1)
             Path(py_file).write_text(
                 'import haute\npipeline = haute.Pipeline("test_pipeline")\n',
                 encoding="utf-8",
@@ -1702,10 +1711,12 @@ class TestFileWatcherParseError:
         fp_key = str(py_path.resolve())
         _last_broadcast_fp[fp_key] = hashlib.sha256(good_bytes).hexdigest()
 
+        batches = _FinishedBatches(monkeypatch)
+
         async def _fake_awatch(*dirs, **kw):
             py_path.write_text("this is not valid python syntax !!!")
             yield [(Change.modified, str(py_path))]
-            await asyncio.sleep(0.02)
+            await batches.reach(1)  # read before the good bytes are restored
             py_path.write_bytes(good_bytes)
             yield [(Change.modified, str(py_path))]
 
