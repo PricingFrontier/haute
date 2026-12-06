@@ -732,24 +732,51 @@ def _as_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(_file_lock, "os", platform_os)
 
 
-@pytest.mark.parametrize("windows", [False, True])
-def test_a_lock_file_behind_a_link_is_never_removed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
-) -> None:
-    if windows:
-        _as_windows(monkeypatch)
+def _linked_lock_file(tmp_path: Path) -> tuple[Path, Path]:
+    """A lock file outside a project's input cache, and the cache folder beside it."""
     outside = tmp_path / "outside"
     outside.mkdir()
     target = outside / "publication.lock"
     target.write_bytes(b"\0")
     cache = tmp_path / "project" / ".haute_cache" / "inputs"
     cache.mkdir(parents=True)
-    (cache / ".locks").symlink_to(outside, target_is_directory=True)
-    linked_leaf = cache / "leaf.lock"
-    linked_leaf.symlink_to(target)
+    return target, cache
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_a_lock_file_behind_a_linked_folder_is_never_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    if windows:
+        _as_windows(monkeypatch)
+    target, cache = _linked_lock_file(tmp_path)
+    if os.name == "nt":
+        # A junction: a folder symlink needs a privilege Windows withholds by default.
+        import _winapi
+
+        _winapi.CreateJunction(str(target.parent), str(cache / ".locks"))
+    else:
+        (cache / ".locks").symlink_to(target.parent, target_is_directory=True)
 
     with pytest.raises(_file_lock.UnsafeCachePathError):
         _file_lock.remove_unheld_lock_file(cache / ".locks" / "publication.lock")
+
+    assert target.exists()
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_a_linked_lock_file_is_never_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows: bool
+) -> None:
+    if windows:
+        _as_windows(monkeypatch)
+    target, cache = _linked_lock_file(tmp_path)
+    linked_leaf = cache / "leaf.lock"
+    try:
+        linked_leaf.symlink_to(target)
+    except OSError:  # Windows withholds the symlink privilege by default (WinError 1314)
+        pytest.skip("a file symlink needs a privilege this platform withholds")
+
     with pytest.raises(_file_lock.UnsafeCachePathError):
         _file_lock.remove_unheld_lock_file(linked_leaf)
 

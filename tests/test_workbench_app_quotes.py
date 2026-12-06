@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import sqlite3
+import sys
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -1065,7 +1066,20 @@ def test_a_table_changed_under_the_app_to_no_longer_fit_closes_the_quotes(
     assert "policy_details.exposure is missing" in detail["differences"]
 
 
-@pytest.mark.parametrize("read_only", ["file", "folder"])
+@pytest.mark.parametrize(
+    "read_only",
+    [
+        "file",
+        pytest.param(
+            "folder",
+            marks=pytest.mark.skipif(
+                sys.platform == "win32",
+                reason="Windows ignores a folder's read-only attribute: chmod cannot make a "
+                "folder that refuses a new file",
+            ),
+        ),
+    ],
+)
 def test_a_store_the_app_cannot_write_to_is_reported_closed_naming_why(
     release_dir: Path, tmp_path: Path, read_only: str
 ) -> None:

@@ -1511,7 +1511,7 @@ failure sections above are the maintained answers.
   removed, or removed and replaced, before it locked ends up locking the file the path
   names, a lock file replaced while it was being opened is opened again, and one whose path
   keeps naming another file raises after five attempts; a lock file behind a link (leaf or
-  directory), on POSIX and on the Windows branch, is never removed; an unheld lock file is removed and a held one kept; Windows deletes without
+  directory, a junction on Windows), on POSIX and on the Windows branch, is never removed; an unheld lock file is removed and a held one kept; Windows deletes without
   locking and treats a refused or missing file as not removed; and a process waiting on a
   swept lock file excludes the next. `tests/test_source_cache.py` covers staging reclaimed at
   most once per interval, a token whose file was swept before it locked being replaced, a

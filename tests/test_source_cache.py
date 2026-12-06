@@ -1178,7 +1178,13 @@ def test_the_token_sweep_never_removes_through_a_linked_directory(tmp_path: Path
     outside = _dead_token_file(tmp_path / "outside")
     inputs = tmp_path / "project" / ".haute_cache" / "inputs"
     inputs.mkdir(parents=True)
-    (inputs / ".processes").symlink_to(outside.parent, target_is_directory=True)
+    if os.name == "nt":
+        # A junction: a folder symlink needs a privilege Windows withholds by default.
+        import _winapi
+
+        _winapi.CreateJunction(str(outside.parent), str(inputs / ".processes"))
+    else:
+        (inputs / ".processes").symlink_to(outside.parent, target_is_directory=True)
 
     SourceCacheStore(tmp_path / "project")
 
@@ -1195,7 +1201,10 @@ def test_the_token_sweep_leaves_entries_that_are_not_live_tokens_it_can_judge(
     target = tmp_path / "elsewhere.lock"
     target.write_bytes(b"\0")
     linked = processes / f"{'a' * source_cache_module._TOKEN_LENGTH}.lock"
-    linked.symlink_to(target)
+    try:
+        linked.symlink_to(target)
+    except OSError:  # Windows withholds the symlink privilege by default (WinError 1314)
+        pytest.skip("a file symlink needs a privilege this platform withholds")
     old = time.time() - 3600
     for path in (not_a_token, target):
         os.utime(path, (old, old))

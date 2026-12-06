@@ -322,6 +322,24 @@ _EXPECTED_DEBT_IDS = {
     # cases skip; Linux CI runs them. See tests/test_path_containment.py
     # ::_require_links.
     "4f163427364999ba",
+    # Windows symlink privilege — the input cache's token sweep leaves a token-named
+    # file symlink, but a file symlink needs a privilege Windows withholds by default
+    # (WinError 1314); its folder twin links by a junction and runs everywhere, and
+    # Linux CI runs both. See tests/test_source_cache.py
+    # ::test_the_token_sweep_leaves_entries_that_are_not_live_tokens_it_can_judge.
+    "09360694c1eb5d52",
+    # The same holds for the node-snapshot store's publication-lock sweep
+    # (tests/test_node_snapshot_retention.py
+    # ::test_the_publication_lock_sweep_leaves_entries_it_cannot_judge) and for the
+    # lock-file removal a linked leaf refuses (tests/test_file_lock.py
+    # ::test_a_linked_lock_file_is_never_removed); its folder twin links by a junction.
+    "f1b9cb56bf49e42c",
+    "7400c91b1807082c",
+    # Windows ignores a folder's read-only attribute, so chmod cannot make a folder
+    # that refuses a new file; the read-only file case runs everywhere, and Linux CI
+    # runs the folder case. See tests/test_workbench_app_quotes.py
+    # ::test_a_store_the_app_cannot_write_to_is_reported_closed_naming_why.
+    "862e914f599ac5b9",
     # Assistant containment uses real directory/file symlinks to prove that
     # project-knowledge reads/cache writes and durable-session revival cannot
     # escape the project. Windows without Developer Mode or symlink privilege
@@ -1207,8 +1225,9 @@ def _main(argv: list[str] | None = None) -> int:
 
 
 def _write_generated_summary(path: Path, summary: str) -> None:
-    """Write the explicitly requested tracked report outside pytest execution."""
-    path.write_text(summary, encoding="utf-8")
+    """Write the explicitly requested tracked report outside pytest execution, LF on every
+    platform (a text write ends each line CRLF on Windows)."""
+    path.write_bytes(summary.encode("utf-8"))
 
 
 if __name__ == "__main__":

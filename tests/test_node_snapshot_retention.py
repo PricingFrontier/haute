@@ -1591,7 +1591,10 @@ def test_the_publication_lock_sweep_leaves_entries_it_cannot_judge(tmp_path: Pat
     target = tmp_path / "elsewhere.lock"
     target.write_bytes(b"\0")
     linked = locks / f"publication-{'d' * 64}.lock"
-    linked.symlink_to(target)
+    try:
+        linked.symlink_to(target)
+    except OSError:  # Windows withholds the symlink privilege by default (WinError 1314)
+        pytest.skip("a file symlink needs a privilege this platform withholds")
 
     NodeSnapshotStore(tmp_path)
 
