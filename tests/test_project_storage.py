@@ -830,7 +830,7 @@ class TestContainerDeathSurvival:
         self, project: Path, bare_remote: Path, files_api: _FakeFiles
     ) -> None:
         outcome = _project_storage.bind_remote(
-            f"file://{bare_remote}", project, bound_by="someone@example.com"
+            bare_remote.as_uri(), project, bound_by="someone@example.com"
         )
         assert outcome == "adopted"
 
@@ -864,7 +864,7 @@ class TestContainerDeathSurvival:
 
         monkeypatch.setattr(_git, "push_working_pair", switch_then_push)
 
-        assert _project_storage.bind_remote(f"file://{bare_remote}", project) == "adopted"
+        assert _project_storage.bind_remote(bare_remote.as_uri(), project) == "adopted"
 
         binding = _project_storage.read_binding()
         assert binding is not None and binding.branch == ALT
@@ -884,7 +884,7 @@ class TestContainerDeathSurvival:
         rule.chmod(0o755)
 
         with pytest.raises(_git.GitError):
-            _project_storage.bind_remote(f"file://{bare_remote}", project)
+            _project_storage.bind_remote(bare_remote.as_uri(), project)
 
         assert _project_storage.read_binding() is None
         assert _project_storage.active_binding() is None
@@ -901,9 +901,9 @@ class TestContainerDeathSurvival:
         (other / "f.txt").write_text("x", encoding="utf-8")
         _run_git(other, "add", "-A")
         _run_git(other, "commit", "-m", "other project")
-        _run_git(other, "push", f"file://{bare_remote}", "main")
+        _run_git(other, "push", bare_remote.as_uri(), "main")
 
-        outcome = _project_storage.bind_remote(f"file://{bare_remote}", project)
+        outcome = _project_storage.bind_remote(bare_remote.as_uri(), project)
         assert outcome == "restart-required"
         # The binding is recorded, but this process is NOT publishing: the
         # local project is not the bound remote's project.
@@ -921,11 +921,11 @@ class TestContainerDeathSurvival:
         )
         rule.chmod(0o755)
         with pytest.raises(_git.GitBootstrapIncompleteError):
-            _project_storage.bind_remote(f"file://{bare_remote}", project)
+            _project_storage.bind_remote(bare_remote.as_uri(), project)
         assert _project_storage.read_binding() is None
         rule.unlink()
 
-        outcome = _project_storage.bind_remote(f"file://{bare_remote}", project)
+        outcome = _project_storage.bind_remote(bare_remote.as_uri(), project)
 
         assert outcome == "adopted"
         binding = _project_storage.read_binding()
@@ -945,7 +945,7 @@ class TestContainerDeathSurvival:
         Bind → save → publish → destroy the container → restore into a
         fresh directory → the save is there.
         """
-        _project_storage.bind_remote(f"file://{bare_remote}", project)
+        _project_storage.bind_remote(bare_remote.as_uri(), project)
 
         (project / "rating.py").write_text("# priced\n", encoding="utf-8")
         sha = _git.commit_save(["rating.py"], WORKING, cwd=project)
@@ -998,17 +998,17 @@ class TestContainerDeathSurvival:
     def test_existing_clone_is_reused_not_recloned(
         self, project: Path, bare_remote: Path, files_api: _FakeFiles
     ) -> None:
-        _project_storage.bind_remote(f"file://{bare_remote}", project)
+        _project_storage.bind_remote(bare_remote.as_uri(), project)
         assert _project_storage.restore_if_bound(project) == "present"
 
     def test_existing_clone_of_a_different_remote_is_refused(
         self, project: Path, bare_remote: Path, files_api: _FakeFiles, tmp_path: Path
     ) -> None:
         """Reusing a stale directory would publish one project into another."""
-        _project_storage.bind_remote(f"file://{bare_remote}", project)
+        _project_storage.bind_remote(bare_remote.as_uri(), project)
         elsewhere = tmp_path / "elsewhere.git"
         subprocess.run(["git", "init", "--bare", str(elsewhere)], check=True, capture_output=True)
-        _git.ensure_remote("origin", f"file://{elsewhere}", cwd=project)
+        _git.ensure_remote("origin", elsewhere.as_uri(), cwd=project)
         with pytest.raises(StorageUnavailableError, match="different repository"):
             _project_storage.restore_if_bound(project)
 
@@ -1016,11 +1016,11 @@ class TestContainerDeathSurvival:
         self, project: Path, bare_remote: Path, files_api: _FakeFiles, tmp_path: Path
     ) -> None:
         """Repointing origin under a live publisher would misdirect history."""
-        _project_storage.bind_remote(f"file://{bare_remote}", project)
+        _project_storage.bind_remote(bare_remote.as_uri(), project)
         other = tmp_path / "other.git"
         subprocess.run(["git", "init", "--bare", str(other)], check=True, capture_output=True)
         with pytest.raises(StorageConfigError, match="already bound"):
-            _project_storage.bind_remote(f"file://{other}", project)
+            _project_storage.bind_remote(other.as_uri(), project)
 
     def test_binding_naming_a_branch_the_remote_lacks_still_serves(
         self, project: Path, bare_remote: Path, files_api: _FakeFiles, tmp_path: Path
@@ -1033,9 +1033,9 @@ class TestContainerDeathSurvival:
         rebinding needs a running app. The project restored fine, so serve
         it with no working branch and let the startup modal ask.
         """
-        _project_storage.bind_remote(f"file://{bare_remote}", project)
+        _project_storage.bind_remote(bare_remote.as_uri(), project)
         _project_storage.write_binding(
-            StorageBinding(remote_url=f"file://{bare_remote}", branch="never-pushed")
+            StorageBinding(remote_url=bare_remote.as_uri(), branch="never-pushed")
         )
         restored = tmp_path / "fresh-container"
 
@@ -1063,9 +1063,9 @@ class TestContainerDeathSurvival:
         (other / "f.txt").write_text("x", encoding="utf-8")
         _run_git(other, "add", "-A")
         _run_git(other, "commit", "-m", "someone else's project")
-        _run_git(other, "push", f"file://{bare_remote}", "main")
+        _run_git(other, "push", bare_remote.as_uri(), "main")
 
-        assert _project_storage.bind_remote(f"file://{bare_remote}", project) == "restart-required"
+        assert _project_storage.bind_remote(bare_remote.as_uri(), project) == "restart-required"
 
         recorded = _project_storage.read_binding()
         assert recorded is not None
@@ -1074,7 +1074,7 @@ class TestContainerDeathSurvival:
     def test_binding_requires_a_state_volume(self, project: Path, bare_remote: Path) -> None:
         """Without somewhere durable to record it, a binding is a false promise."""
         with pytest.raises(StorageConfigError, match=STATE_VOLUME_ENV):
-            _project_storage.bind_remote(f"file://{bare_remote}", project)
+            _project_storage.bind_remote(bare_remote.as_uri(), project)
 
     def test_restore_resumes_the_branch_published_last(
         self,
@@ -1085,7 +1085,7 @@ class TestContainerDeathSurvival:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The restart target is the working branch published last, not bound first."""
-        outcome = _project_storage.bind_remote(f"file://{bare_remote}", project)
+        outcome = _project_storage.bind_remote(bare_remote.as_uri(), project)
         assert outcome == "adopted"
 
         _git.set_working_branch(ALT, project, cwd=project, create=True)
@@ -1131,10 +1131,10 @@ class TestContainerDeathSurvival:
         (other / "rating.py").write_text("# other project\n", encoding="utf-8")
         _run_git(other, "add", "-A")
         _run_git(other, "commit", "-m", "other project")
-        _run_git(other, "push", f"file://{bare_remote}", "main")
+        _run_git(other, "push", bare_remote.as_uri(), "main")
         _run_git(bare_remote, "symbolic-ref", "HEAD", "refs/heads/main")
 
-        assert _project_storage.bind_remote(f"file://{bare_remote}", project) == "restart-required"
+        assert _project_storage.bind_remote(bare_remote.as_uri(), project) == "restart-required"
         binding = _project_storage.read_binding()
         assert binding is not None
         assert binding.branch is None
@@ -1173,7 +1173,7 @@ class TestContainerDeathSurvival:
     ) -> None:
         """A failed publish leaves the previous restart target advertised until
         a publish succeeds."""
-        assert _project_storage.bind_remote(f"file://{bare_remote}", project) == "adopted"
+        assert _project_storage.bind_remote(bare_remote.as_uri(), project) == "adopted"
         _git.set_working_branch(ALT, project, cwd=project, create=True)
         (project / "rating.py").write_text("# alt priced\n", encoding="utf-8")
         sha = _git.commit_save(["rating.py"], ALT, cwd=project)
@@ -1210,7 +1210,7 @@ class TestContainerDeathSurvival:
         files_api: _FakeFiles,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        assert _project_storage.bind_remote(f"file://{bare_remote}", project) == "adopted"
+        assert _project_storage.bind_remote(bare_remote.as_uri(), project) == "adopted"
         binding = _project_storage.read_binding()
         assert binding is not None
         assert binding.branch == WORKING
@@ -1241,7 +1241,7 @@ class TestContainerDeathSurvival:
     ) -> None:
         """A restart target write failure leaves the history durable but surfaces
         as retryable transport so the queue does not report synced over an outdated target."""
-        assert _project_storage.bind_remote(f"file://{bare_remote}", project) == "adopted"
+        assert _project_storage.bind_remote(bare_remote.as_uri(), project) == "adopted"
         _git.set_working_branch(ALT, project, cwd=project, create=True)
         (project / "rating.py").write_text("# alt priced\n", encoding="utf-8")
         sha = _git.commit_save(["rating.py"], ALT, cwd=project)
