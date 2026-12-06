@@ -1,10 +1,10 @@
 # Test Health Summary
 
-Generated deterministically from the live test-debt scanners and mutation targets. Regenerate with `uv run python tests/test_test_debt.py --write-summary`.
+Generated deterministically from the live test-debt scanners and mutation targets. Regenerate with `uv run python -m tests.test_test_debt --write-summary`.
 
 | Signal | Count / max survivor rate | Enforcement/source |
 | --- | ---: | --- |
-| Backend skip/skipif | 68 | Backend AST scanner |
+| Backend skip/skipif | 72 | Backend AST scanner |
 | Backend importorskip | 61 | Backend AST scanner |
 | Backend xfail | 3 | Backend AST scanner |
 | Backend flaky | 0 | Backend AST scanner (zero-budget fingerprint ratchet) |

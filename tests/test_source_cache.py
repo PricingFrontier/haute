@@ -1178,7 +1178,13 @@ def test_the_token_sweep_never_removes_through_a_linked_directory(tmp_path: Path
     outside = _dead_token_file(tmp_path / "outside")
     inputs = tmp_path / "project" / ".haute_cache" / "inputs"
     inputs.mkdir(parents=True)
-    (inputs / ".processes").symlink_to(outside.parent, target_is_directory=True)
+    if os.name == "nt":
+        # A junction: a folder symlink needs a privilege Windows withholds by default.
+        import _winapi
+
+        _winapi.CreateJunction(str(outside.parent), str(inputs / ".processes"))
+    else:
+        (inputs / ".processes").symlink_to(outside.parent, target_is_directory=True)
 
     SourceCacheStore(tmp_path / "project")
 
@@ -1195,7 +1201,10 @@ def test_the_token_sweep_leaves_entries_that_are_not_live_tokens_it_can_judge(
     target = tmp_path / "elsewhere.lock"
     target.write_bytes(b"\0")
     linked = processes / f"{'a' * source_cache_module._TOKEN_LENGTH}.lock"
-    linked.symlink_to(target)
+    try:
+        linked.symlink_to(target)
+    except OSError:  # Windows withholds the symlink privilege by default (WinError 1314)
+        pytest.skip("a file symlink needs a privilege this platform withholds")
     old = time.time() - 3600
     for path in (not_a_token, target):
         os.utime(path, (old, old))
@@ -1248,6 +1257,48 @@ def test_a_parent_chosen_pair_names_the_staging_directory_and_the_generation(
     assert generation.generation_id == generation_id
     assert generation.directory.name == generation_id
     assert not list(store.identity_path(identity).glob(".staging-*"))
+
+
+@pytest.mark.parametrize("past_the_limit", [True, False])
+def test_a_generation_windows_could_not_open_is_refused_before_it_is_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, past_the_limit: bool
+) -> None:
+    """A generation is built in a staging folder 32 characters shorter than its own and
+    renamed into place, so one past Windows' path limit (long paths off) published files no
+    read could open, and each read took it for missing or corrupt. It is refused as too long
+    before its build reads anything; one at the limit builds."""
+    from haute import _file_ops
+
+    store = SourceCacheStore(tmp_path)
+    identity = _identity(path="deep.parquet")
+    generation_id = str(uuid.uuid4())
+    metadata = store.identity_path(identity) / "generations" / generation_id / "meta.json"
+    # The longest path the generation's folder holds: its metadata, as a redescription
+    # rewrites it under a longer staged name.
+    longest = max(len(os.path.abspath(path)) for path in _file_ops.atomic_write_names(metadata))
+    monkeypatch.setattr(_file_ops, "_IS_WINDOWS", True)
+    monkeypatch.setattr(_file_ops, "windows_long_paths_enabled", lambda: False)
+    monkeypatch.setattr(
+        _file_ops, "WINDOWS_MAX_PATH_CHARS", longest - 1 if past_the_limit else longest
+    )
+    builder = _LazyBuilder(pl.DataFrame({"id": [1]}).lazy())
+    context = SourceCacheBuildContext(
+        profile=ExecutionProfile.LAZY_SINK,
+        build_class="bounded",
+        generation_id=generation_id,
+        staging_token="0123abcd",
+    )
+
+    if not past_the_limit:
+        assert store.build(identity, builder, context=context).generation_id == generation_id
+        return
+    with pytest.raises(_file_ops.PathTooLongError) as refused:
+        store.build(identity, builder, context=context)
+
+    assert len(refused.value.filename) == longest
+    assert Path(refused.value.filename).parent == metadata.parent
+    assert builder.calls == 0
+    assert store.status(identity).state == "missing"
 
 
 @pytest.mark.parametrize(

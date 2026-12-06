@@ -202,6 +202,23 @@ def written_file_length_problem(
     return None
 
 
+def path_too_long_for_windows(paths: Iterable[Path]) -> PathTooLongError | None:
+    """The :class:`PathTooLongError` for the first of *paths* Windows would refuse for its
+    length, or ``None``: always ``None`` on other platforms and with long paths on.
+
+    For a path Windows does not check as it is made: a file a Rust writer such as Polars
+    creates (Rust takes the extended-length form, which ``MAX_PATH`` does not limit), or
+    one a folder's rename moves deeper, which no later read could then open.
+    """
+    if not _IS_WINDOWS or windows_long_paths_enabled():
+        return None
+    for path in paths:
+        absolute = os.path.abspath(path)
+        if name_units(absolute) > WINDOWS_MAX_PATH_CHARS:
+            return PathTooLongError(absolute)
+    return None
+
+
 def path_too_long_error(exc: BaseException) -> PathTooLongError | None:
     """The :class:`PathTooLongError` behind *exc*, or ``None`` when no path was too long.
 

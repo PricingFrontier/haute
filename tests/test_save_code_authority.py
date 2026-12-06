@@ -712,6 +712,7 @@ def _scoped_project(tmp_path: Path, body: str, sidecar: dict[str, Any] | None = 
             node_label="source_b",
         ),
         encoding="utf-8",
+        newline="\n",  # LF, as a save writes it: a text write ends each line CRLF on Windows
     )
     if sidecar is not None:
         (root / "main.haute.json").write_text(json.dumps(sidecar), encoding="utf-8")

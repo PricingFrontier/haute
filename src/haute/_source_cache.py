@@ -35,7 +35,13 @@ from haute._file_lock import (
     _release_file_lock,
     remove_unheld_lock_file,
 )
-from haute._file_ops import atomic_write_text, ensure_disk_headroom, rename_directory
+from haute._file_ops import (
+    atomic_write_names,
+    atomic_write_text,
+    ensure_disk_headroom,
+    path_too_long_for_windows,
+    rename_directory,
+)
 from haute._hashing import content_hash
 from haute._logging import get_logger
 from haute._map_columns import (
@@ -559,6 +565,19 @@ def _validate_staging_token(value: object) -> str:
 def new_staging_token() -> str:
     """Return a fresh parent-chosen staging token."""
     return uuid.uuid4().hex[:8]
+
+
+def _generation_paths(generation_dir: Path) -> list[Path]:
+    """The longest names a generation's folder holds, at their paths: a part (all are as
+    long), its metadata as a redescription rewrites it (under a longer staged name) and a
+    process's lease marker."""
+    metadata = generation_dir / "meta.json"
+    return [
+        generation_dir / part_name(0),
+        metadata,
+        *atomic_write_names(metadata),
+        generation_dir / f"{_LEASE_PREFIX}{'0' * _TOKEN_LENGTH}",
+    ]
 
 
 class SourceCacheStore:
@@ -1142,9 +1161,16 @@ class SourceCacheStore:
                 except (FileNotFoundError, SourceCacheLegacyLayoutError):
                     pass
             identity_dir = self.identity_path(identity)
+            generations_dir = identity_dir / "generations"
+            generation_id = context.generation_id or str(uuid.uuid4())
+            # Built in a staging folder 32 characters shorter and renamed into place, a
+            # generation past Windows' path limit would publish files no read could open,
+            # each read taking it for missing or corrupt: it is refused before the build.
+            too_long = path_too_long_for_windows(_generation_paths(generations_dir / generation_id))
+            if too_long is not None:
+                raise too_long
             identity_dir.mkdir(parents=True, exist_ok=True)
             _ensure_identity_marker(identity_dir, identity.provider)
-            generations_dir = identity_dir / "generations"
             generations_dir.mkdir(parents=True, exist_ok=True)
             ensure_disk_headroom(identity_dir)
             # Keep the staging sibling deliberately short: ``atomic_write_text``
@@ -1152,7 +1178,6 @@ class SourceCacheStore:
             # otherwise be exceeded beneath pytest's long temporary roots.
             staging_token = context.staging_token or uuid.uuid4().hex[:8]
             staging = identity_dir / f".staging-{staging_token}"
-            generation_id = context.generation_id or str(uuid.uuid4())
             final_dir: Path | None = None
             published = False
             try:

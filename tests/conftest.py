@@ -1386,7 +1386,40 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.timeout(REPOSITORY_SCAN_TIMEOUT_SECONDS))
 
 
+#: The folder in the system's temporary folder that holds a Windows run's temporary
+#: folders (``_short_windows_basetemp``): short, since it is part of every test's paths.
+_WINDOWS_TEMP_FOLDER = "ht"
+
+
+def _short_windows_basetemp(config: pytest.Config) -> None:
+    """On Windows, give the run a base temporary folder some twenty characters shorter
+    than pytest's ``pytest-of-<user>\\pytest-<n>``.
+
+    Windows refuses a path past 259 characters while its long paths are off, as they are
+    by default, and a project's input cache reaches some 155 characters past the project's
+    folder (``.haute_cache\\inputs\\<identity>\\generations\\<id>\\meta.<n>.tmp``). Under
+    pytest's folders and an xdist worker's, a test with a long name went past the limit.
+    The run's folder is numbered, locked while the run lasts, and the three newest are
+    kept, as pytest keeps its own; the base is a folder inside it, since pytest empties a
+    base folder it is given, lock and all. A ``--basetemp`` given is kept, and an xdist
+    worker is handed its own.
+    """
+    if sys.platform != "win32" or config.option.basetemp:
+        return
+    from _pytest.pathlib import LOCK_TIMEOUT, make_numbered_dir_with_cleanup
+
+    root = Path(tempfile.gettempdir()) / _WINDOWS_TEMP_FOLDER
+    root.mkdir(exist_ok=True)  # write-sandbox: deliberate
+    run = make_numbered_dir_with_cleanup(
+        root=root, prefix="r", keep=3, lock_timeout=LOCK_TIMEOUT, mode=0o700
+    )
+    config.option.basetemp = str(run / "t")
+
+
+# First, so the base temporary folder is chosen before pytest reads it.
+@pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
+    _short_windows_basetemp(config)
     # Every process registers the shard selection, xdist workers included:
     # workers are the processes that collect.
     _ci_shards.register(config)
