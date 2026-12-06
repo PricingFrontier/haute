@@ -78,8 +78,10 @@ Out of scope, owned elsewhere:
   `# Haute`). Every file `haute init` writes is UTF-8 with LF line endings on every
   platform (`haute._scaffold_files.write_lf`); a starter file of `rating/` or `tests/` is written only
   where the folder has none, so a `rating/main.py` already there is kept and the summary
-  names what was kept, and no workflow already in the folder is pruned. The hook is installed in `.git/hooks/` too inside a git repository,
-  unless a `pre-commit` there is not Haute's, which is left as it is and named. An automated project's `haute.toml` holds its deploy
+  names what was kept, and no workflow already in the folder is pruned. Inside a git repository the hook is installed where git runs the
+  repository's too (a linked worktree's is its main repository's), unless a `pre-commit` there
+  is not Haute's, which is left as it is and named; a `core.hooksPath` the team set is left
+  as well, and the summary says where git runs hooks from. An automated project's `haute.toml` holds its deploy
   target's settings and its workflows deploy the scoring endpoint. A workbench project hosts
   no scoring API: its `haute.toml` holds `[deploy.container]`, the app image's base image,
   registry and port, and no endpoint settings, and the `[workbench]` table with
