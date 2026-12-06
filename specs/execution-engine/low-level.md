@@ -69,6 +69,12 @@
   context-local stage stack. If the body is already propagating an exception, an
   exit-sampling or metric-recording failure is attached to that primary exception
   instead of replacing it; without a primary exception the exit failure remains loud.
+  A stage makes its context current (`current_execution_context()`). Work that runs for an
+  execution without being a stage of it (a trace's walk) reads for it inside
+  `reading_for(context)`, which sets nothing but the execution its input reads belong to
+  (`reading_execution()`: the running stage's, else `reading_for`'s, else none), so an
+  input's snapshot lease is released with the context (`ExecutionLease`) and not by the
+  garbage collector; no budget is checked there and nothing is recorded.
   `checkpoint(label=...)` is the cheap variant used between statements (no stage timing) — both call
   `cancellation_token.throw_if_cancelled()` first. `ExecutionMemoryBudget.effective_rss_limit_bytes` is
   `rss_limit_bytes` if set, else `memory_baseline_bytes + memory_limit_bytes`, else

@@ -269,8 +269,10 @@ platforms, and on Windows with long paths on, nothing is renamed.
    `SourceCacheBuildContext`, and calls `SourceCacheStore.build()`.
 6. Snapshot execution calls `resolve_data_input()`, which leases the current generation
    through `lease_input_generation(store, identity, missing_message=...)`: it opens a lease,
-   creates a Parquet scan, and attaches lease release to execution cleanup or an explicit
-   callable scan-plan token. A structured API Input's tables are read through the same
+   creates a Parquet scan, and attaches lease release to the cleanup of the execution the
+   read is for (`haute._execution_context.reading_execution`: a running stage's, or the one a
+   trace's walk reads for) or, for a read outside any execution, an explicit callable
+   scan-plan token. A structured API Input's tables are read through the same
    helper (see [JSON shredding](../json-shredding/low-level.md)).
 7. `resolve_data_input_from_config()` is the standalone-run sidecar entry point: a Data
    Input decorator calls it when a saved pipeline file runs on its own. It prepares the

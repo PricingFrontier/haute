@@ -144,6 +144,14 @@ text first (`exact_row`, owned by [io-layer](../io-layer/low-level.md)); the mod
 
 ### `execute_trace()` (`trace.py`)
 
+**What a trace reads.** A trace runs for an execution context: its caller's, or one it
+admits for itself and releases as it returns. Its walk is no stage of that context, so
+`_execute_trace_core` runs under `naming_nodes_from(graph)` and
+`reading_for(execution_context)`: each input snapshot the walk leases
+(`lease_input_generation`) is the execution's and is released with it, whether the trace
+answers or raises. It is never left to the garbage collector, as it was when a traceback
+held the walk's plans.
+
 **A Workbench Output's table.** A target that is a Workbench Output (its row in
 `src/haute/trace.py::_TABLE_TRACE_TARGETS`) is first replaced by
 `_workbench_output_trace_target` with the node connected to the table `port_label` names
@@ -1161,7 +1169,9 @@ integration/regression suites:
   than whichever edge's `sourceHandle` came last; a single polars node joining
   two frames of the same source via two edges resolves the correlated source row
   to the drivers frame or the vehicles frame depending on which column is
-  traced; and a banding node fed by one
+  traced; a trace holds no input snapshot's lease once it has answered, traced or
+  refused through the route, or raised to a caller keeping its traceback, with cyclic
+  garbage collection off; and a banding node fed by one
   frame of a multi-frame source resolves factor dtypes from that frame alone,
   not a dict-iteration-order merge across every frame the source emits; and an
   `edgeJoin` whose BASE is one named frame of a multi-frame source correlates
