@@ -1,6 +1,6 @@
 # Test Health Summary
 
-Generated deterministically from the live test-debt scanners and mutation targets. Regenerate with `uv run python tests/test_test_debt.py --write-summary`.
+Generated deterministically from the live test-debt scanners and mutation targets. Regenerate with `uv run python -m tests.test_test_debt --write-summary`.
 
 | Signal | Count / max survivor rate | Enforcement/source |
 | --- | ---: | --- |

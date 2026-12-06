@@ -581,7 +581,7 @@ def _test_health_summary() -> str:
         "",
         (
             "Generated deterministically from the live test-debt scanners and "
-            "mutation targets. Regenerate with `uv run python tests/test_test_debt.py "
+            "mutation targets. Regenerate with `uv run python -m tests.test_test_debt "
             "--write-summary`."
         ),
         "",
@@ -672,7 +672,8 @@ def test_test_health_summary_matches_regeneration() -> None:
     assert checked_in == regenerated, (
         "tests/test-health-summary.md is stale: it must match a fresh scan of the "
         "checked-in skip/xfail/flaky debt sites. Regenerate and commit it with "
-        "`uv run python tests/test_test_debt.py --write-summary`."
+        # As a module: run by its path, the script finds no `tests` package to import.
+        "`uv run python -m tests.test_test_debt --write-summary`."
     )
 
 
