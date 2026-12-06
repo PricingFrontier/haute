@@ -826,7 +826,9 @@ Key files and what they cover:
   shapes; `branch_file` reads a committed file with its path from the repository's root.
 - `test_cli_ux.py` — cross-cutting UX contracts: shared `ENDPOINT_SUFFIX_HELP` string reused across
   commands, `train` progress-bar flushing, `status --version-only` exit codes,
-  Windows pre-commit chmod skip. `test_cli_init.py::TestTheHookReachesEveryCloneExecutable`
+  Windows pre-commit chmod skip (for the tracked hook and the copy installed where git runs
+  hooks, git's answer given, since git runs through Windows' own process API under that
+  platform). `test_cli_init.py::TestTheHookReachesEveryCloneExecutable`
   holds the hook 100755 under `core.fileMode=false` after a first init, the editor's seed and
   a re-run (untracked, or tracked without its bit), and
   `test_git_core_commands.py` fails on a `git add` outside `stage_paths` or a save commit
