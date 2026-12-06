@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextvars
 import gc
 import io
+import stat
 import subprocess
 import tarfile
 import threading
@@ -382,11 +383,11 @@ class TestGitOutputIntegrity:
             "committer T <t@e.com> 1800000000 +0000\n"
             f"data 7\npending\nfrom :{previous_save}\n\n"
         )
+        # Bytes: a text-mode pipe ends each line CRLF on Windows, past each ``data``'s count.
         subprocess.run(
             ["git", "fast-import", "--quiet"],
             cwd=project,
-            input="".join(stream),
-            text=True,
+            input="".join(stream).encode("utf-8"),
             check=True,
         )
         write_working_branch(project, WORKING)
@@ -546,7 +547,9 @@ class TestHistoricalPipelineReads:
         # The milestone before the tip, and the save before the pending one.
         for missing in (f"{WORKING}~1", f"{WORKING}-save~1"):
             sha = _git(repo, "rev-parse", missing)
-            (repo / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+            loose = repo / ".git" / "objects" / sha[:2] / sha[2:]
+            loose.chmod(stat.S_IWRITE)  # git writes it read-only, which Windows will not delete
+            loose.unlink()
 
         with pytest.raises(GitHistoryReadError, match="history could not be read"):
             git_mod.working_milestones(repo, cwd=repo)

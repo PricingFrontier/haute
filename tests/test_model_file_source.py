@@ -502,12 +502,13 @@ def _rewrite_native_record(model_path: Path, change: Callable[[dict[str, Any]], 
         change(record)
         model_path.write_bytes(b"haute-ebm:" + json.dumps(record).encode() + b"\n" + rest)
     elif model_path.suffix == ".lgbm":
-        lines = model_path.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines = model_path.read_bytes().decode("utf-8").splitlines(keepends=True)
         index = next(i for i, line in enumerate(lines) if line.startswith("haute:"))
         record = json.loads(lines[index][len("haute:") :])
         change(record)
         lines[index] = "haute:" + json.dumps(record) + "\n"
-        model_path.write_text("".join(lines), encoding="utf-8")
+        # Bytes, as LightGBM wrote them: a text write would end each line CRLF on Windows.
+        model_path.write_bytes("".join(lines).encode("utf-8"))
     else:
         import xgboost as xgb
 
