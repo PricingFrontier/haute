@@ -18,6 +18,7 @@ edge happened to come last — silent-wrong lineage.
 from __future__ import annotations
 
 import copy
+import gc
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
+from haute._input_providers import _cache_root
 from haute._project_context import current_project
 from haute._trace_correlation import _correlate_rows_posthoc
 from haute._types import NodeType
@@ -319,6 +321,71 @@ def test_trace_route_multi_frame_not_opaque_500(project: Path) -> None:
     )
     assert resp.status_code == 400
     assert "frame" in resp.json()["detail"]
+
+
+def _held_input_leases() -> list[str]:
+    """The snapshot generations some reader in this process still leases."""
+    root = Path(_cache_root())
+    return sorted(str(marker.parent.relative_to(root)) for marker in root.rglob(".lease-*"))
+
+
+@pytest.fixture()
+def no_collection() -> Iterator[None]:
+    """No cyclic garbage collection, so a lease the collector would free stays held."""
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
+
+
+def test_a_trace_releases_the_inputs_it_read_when_it_answers(
+    project: Path, no_collection: None
+) -> None:
+    """A trace's walk is no stage of its execution, but what it reads is the execution's:
+    each input's snapshot lease is released when the trace answers, whether it traced the
+    row or refused, not when the garbage collector next runs."""
+    client = TestClient(project_app())
+    graph = _multi_frame_graph(
+        _api_input_config(project),
+        "df = policies.with_columns(pid2=pl.col('policy_id') * 2)",
+    )
+
+    def trace(target: str, column: str) -> int:
+        return client.post(
+            "/api/pipeline/trace",
+            json={
+                "seed_plan": [],
+                "graph": graph,
+                "row_index": 0,
+                "target": node_target(target),
+                "column": column,
+            },
+        ).status_code
+
+    assert trace("t", "pid2") == 200
+    assert _held_input_leases() == []
+    assert trace("api", "policy_id") == 400
+    assert _held_input_leases() == []
+
+
+def test_a_trace_that_raises_holds_no_input_once_it_has_raised(
+    project: Path, no_collection: None
+) -> None:
+    """The traceback a caller keeps holds the trace's frames, and with them its plans; the
+    leases are the trace's execution's, released as it ends."""
+    graph = make_graph(
+        _multi_frame_graph(
+            _api_input_config(project),
+            "df = policies.with_columns(pid2=pl.col('policy_id') * 2)",
+        )
+    )
+
+    with pytest.raises(ValueError, match="multiple frames") as refused:
+        execute_trace(graph, row_index=0, target_node_id="api", column="policy_id")
+
+    assert refused.value.__traceback__ is not None
+    assert _held_input_leases() == []
 
 
 # ---------------------------------------------------------------------------
