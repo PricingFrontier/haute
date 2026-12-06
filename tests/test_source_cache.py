@@ -1259,6 +1259,48 @@ def test_a_parent_chosen_pair_names_the_staging_directory_and_the_generation(
     assert not list(store.identity_path(identity).glob(".staging-*"))
 
 
+@pytest.mark.parametrize("past_the_limit", [True, False])
+def test_a_generation_windows_could_not_open_is_refused_before_it_is_built(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, past_the_limit: bool
+) -> None:
+    """A generation is built in a staging folder 32 characters shorter than its own and
+    renamed into place, so one past Windows' path limit (long paths off) published files no
+    read could open, and each read took it for missing or corrupt. It is refused as too long
+    before its build reads anything; one at the limit builds."""
+    from haute import _file_ops
+
+    store = SourceCacheStore(tmp_path)
+    identity = _identity(path="deep.parquet")
+    generation_id = str(uuid.uuid4())
+    metadata = store.identity_path(identity) / "generations" / generation_id / "meta.json"
+    # The longest path the generation's folder holds: its metadata, as a redescription
+    # rewrites it under a longer staged name.
+    longest = max(len(os.path.abspath(path)) for path in _file_ops.atomic_write_names(metadata))
+    monkeypatch.setattr(_file_ops, "_IS_WINDOWS", True)
+    monkeypatch.setattr(_file_ops, "windows_long_paths_enabled", lambda: False)
+    monkeypatch.setattr(
+        _file_ops, "WINDOWS_MAX_PATH_CHARS", longest - 1 if past_the_limit else longest
+    )
+    builder = _LazyBuilder(pl.DataFrame({"id": [1]}).lazy())
+    context = SourceCacheBuildContext(
+        profile=ExecutionProfile.LAZY_SINK,
+        build_class="bounded",
+        generation_id=generation_id,
+        staging_token="0123abcd",
+    )
+
+    if not past_the_limit:
+        assert store.build(identity, builder, context=context).generation_id == generation_id
+        return
+    with pytest.raises(_file_ops.PathTooLongError) as refused:
+        store.build(identity, builder, context=context)
+
+    assert len(refused.value.filename) == longest
+    assert Path(refused.value.filename).parent == metadata.parent
+    assert builder.calls == 0
+    assert store.status(identity).state == "missing"
+
+
 @pytest.mark.parametrize(
     ("generation_id", "staging_token"),
     [("00000000-0000-4000-8000-000000000001", None), (None, "0123abcd")],

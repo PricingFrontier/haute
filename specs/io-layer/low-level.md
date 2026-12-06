@@ -18,7 +18,7 @@
 | `src/haute/_polars_dtypes.py` | The one dtype vocabulary. `parse_dtype`/`dtype_to_spec` are the struct-capable JSON codec used by registry schema arguments, declared API-input source dtypes and, with renamed keys, rating descriptors; a name it does not define is rejected, never looked up as an arbitrary Polars attribute. Named coarser views serve the consumers that need one: `contract_dtype_name` (a model's feature contract, shared by training and deploy scoring), `contract_mlflow_type_name` (that contract's MLflow projection) and `rendered_dtype_mlflow_type_name` (the MLflow type of a rendered Polars dtype, as a deploy manifest records it). `parse_rendered_dtype` rebuilds a dtype from polars' own rendering (`str(dtype)`, as a preview reports a column's type) by reading it as a Python expression tree whose names must be Polars dtypes and whose arguments are literals, lists, tuples, dicts or nested dtypes; it never evaluates the text. `is_string_or_categorical` tests for text by base type, and `WIDE_INTEGER_DTYPES`, `holds_wide_integer`, `wide_integer_column` and `wide_integer_message` find and refuse a 128-bit integer; *Polars 2 dtypes* under Edge cases and invariants gives the rules. It is also the one answer to what kind of column a type is: `column_kind` and its groups `NUMBER_KINDS`, `DATE_KINDS` and `TEXT_KINDS`, `base_type_kind` for a type held by its base name, `polars_type_kinds` (the table the browser reads from the generated contract), `integer_range` and `numpy_float_type`; *Column kinds* under Edge cases and invariants gives the rules. |
 | `src/haute/_map_columns.py` | How a map column reaches a pipeline: as a list of `{key, value}` structs holding every entry. `map_entries_table` casts Arrow tables with pyarrow, sharing the map's buffers; `iter_parquet_map_entries` reads a Parquet file through pyarrow one row group at a time; `map_entries_frame` casts a frame Polars read; `parquet_map_column_names` finds a Parquet file's map columns from its footer. |
 | `src/haute/_polars_utils.py` | Shared context-aware automatic/streaming collection, bounded/atomic sink, Parquet metadata, chunk-size scope, and allocator trim helpers. |
-| `src/haute/_file_ops.py` | The one atomic-write primitive (`atomic_path`) and the byte/text writers built on it, used for pointer and metadata publication and, through `_polars_utils.atomic_write`, for every Parquet/CSV write-then-rename; `publish_staged_file` publishes a caller's staging file, replacing the target or only while none exists; `rename_directory` renames a directory, retrying for about four seconds while Windows refuses it because a scanner holds a file just written inside, and raising `FolderInUseError`, still a permission error, when the wait runs out; `remove_tree` removes a tree best-effort with the same retry; `PathTooLongError` and `path_too_long_error`, which name a path Windows refused for its length. |
+| `src/haute/_file_ops.py` | The one atomic-write primitive (`atomic_path`) and the byte/text writers built on it, used for pointer and metadata publication and, through `_polars_utils.atomic_write`, for every Parquet/CSV write-then-rename; `publish_staged_file` publishes a caller's staging file, replacing the target or only while none exists; `rename_directory` renames a directory, retrying for about four seconds while Windows refuses it because a scanner holds a file just written inside, and raising `FolderInUseError`, still a permission error, when the wait runs out; `remove_tree` removes a tree best-effort with the same retry; `PathTooLongError` and `path_too_long_error`, which name a path Windows refused for its length, and `path_too_long_for_windows`, which names one it would refuse before it is made. |
 | `src/haute/_path_resolution.py` | Shared runtime path containment/resolution owned by [sandbox-security](../sandbox-security/low-level.md) and consumed by I/O. |
 | `src/haute/_path_case_audit.py` | Cross-platform case-ambiguity warnings for user-facing paths. |
 | `src/haute/_temporal_text.py` | The one way a datetime, time or duration value reaches Haute's own Python code and the one way its text becomes a value again (*Temporal values reaching Python* under Edge cases and invariants): `temporal_text` writes a value's exact text inside the query, `exact_text` writes every temporal value of a frame so, nested ones included, `exact_rows` and `exact_row` read rows through it, and `temporal_physical` and `temporal_literal` read text back as the column's physical value and as a literal of its own type, refusing with `TemporalTextError`. |
@@ -166,9 +166,13 @@ a long path is that error (a refused permission, a full disk), and a path with t
 extended-length `\\?\` or device `\\.\` prefix, which `MAX_PATH` does not limit, is never
 named. `atomic_path` raises it, from the original, for a failed write whose cause it is; an
 isolated worker reports it as the child's exception (`_worker_error_envelope`), so the parent
-can classify the failure. Input preparation's reason code for it is `path_too_long`, including
-when the input cache's own folder cannot be created (`_open_cache_store`, which reports it for
-the first input that needed the cache), and an input-cache build job's `error_code` is
+can classify the failure. `path_too_long_for_windows(paths)` returns one for a path Windows
+would refuse before it is made, where nothing checks it as it is made: the input cache refuses a
+generation that way (see Snapshot publication). Input preparation's reason code for it is
+`path_too_long`, including when the input cache's own folder cannot be created
+(`_open_cache_store`, which reports it for the first input that needed the cache), or a
+generation's folder would hold a path past the limit, and an input-cache build job's
+`error_code` is
 `path_too_long`; both carry `PATH_TOO_LONG_REMEDIATION`, which names no path. On other
 platforms, and on Windows with long paths on, nothing is renamed.
 
@@ -446,6 +450,13 @@ whose thread (`routes/input_cache.py::_run_build`) never builds a Data Input its
 
 1. The per-identity process lock serialises same-process builders.
 2. A non-refresh build returns the current validated generation when present.
+   On Windows with long paths off, a build whose generation folder would hold a path past
+   Windows' limit is refused with `PathTooLongError` before the builder runs
+   (`path_too_long_for_windows` over `_generation_paths`: a part, `meta.json` as a
+   redescription rewrites it, and a lease marker). Its staging folder is 32 characters
+   shorter, and Polars writes through the extended-length form, so the build and rename
+   succeed. Its files would then publish where no read could open them, and each read
+   would take the generation for missing or corrupt.
 3. The builder writes part files into `.staging-<nonce>/` (`.staging-<staging_token>`, and
    the parent-chosen `generation_id` as the published generation, when the build context
    carries the parent-chosen pair): a LazyFrame through `write_parts`, sliced a chunk at a
@@ -1522,8 +1533,11 @@ failure sections above are the maintained answers.
 - `tests/test_source_cache.py` additionally covers a build context with the parent-chosen
   pair staging under `.staging-<staging_token>` and publishing `generation_id`, beneath a
   temporary root long enough that a full-UUID staging name would exceed Windows'
-  traditional path limit; a context carrying only one of the pair being rejected;
-  `reconcile_unpublished` returning `published` for a current generation (nothing removed),
+  traditional path limit; a context carrying only one of the pair being rejected; a build
+  whose generation folder would hold a path one character past Windows' limit refused with
+  `PathTooLongError` before its builder runs, leaving the identity missing, and one at the
+  limit built (Windows simulated: `_file_ops._IS_WINDOWS`, `windows_long_paths_enabled` and
+  `WINDOWS_MAX_PATH_CHARS` patched); `reconcile_unpublished` returning `published` for a current generation (nothing removed),
   removing an unreferenced renamed generation without touching the current one or another
   build's staging, removing the token's staging directory, and reporting `absent`
   otherwise.
