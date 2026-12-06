@@ -2110,7 +2110,14 @@ no longer has; and `InputSource` in
     named whole, `table[N]`, and left out whole, so its values never land on another value's
     row.
 
-    `build_release` calls `validate_deploy(resolved, test_quotes=False)` (structural checks
+    `build_release` takes `image_context` (default true): with `[deploy.container]
+    base_image` set and `image_context` true, the release's folder is the image's build
+    context (`prepare_build_directory`, which locks the image's dependencies through uv,
+    `deploy/_lock.py::uv_command`); with it false, or no base image, it is the plain bundle
+    (`write_bundle`). `haute app serve` builds with `image_context=False`, so it needs no
+    uv; `haute app build` with the default. The release id is the same either way for the
+    same pricing inputs and installed runtime (`_release_id`). It calls
+    `validate_deploy(resolved, test_quotes=False)` (structural checks
     alone), then, unless `checks=False` (`haute app serve`'s build, which prices none and
     answers no results), `check_folder(release, folder)`: each Preview test quote through
     `check_test_quote`, each other file through `score_test_quote_file` (deploy's scoring

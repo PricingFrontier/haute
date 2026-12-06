@@ -112,7 +112,15 @@ Export it again, and commit it, whenever the project's dependencies change: CI f
 
 To add or change a dependency, ask whoever maintains the project: they change it where uv is, then lock, export and commit. `pip install` on a laptop changes that laptop, not the project.
 
+When something you do in the editor's Git panel brings in a changed `requirements.lock.txt` (Bring in, switching branch, a restore, opening a teammate's branch), a banner at the top of the editor says so until you dismiss it or restart `haute serve`: stop `haute serve`, run the first two lines again, and start it again. A `git pull` in a terminal lists the files it changed; when `requirements.lock.txt` is among them, do the same.
+
 The project's pre-commit hook runs ruff through uv, so on a laptop without uv it leaves ruff to CI and says so ([Versions](../building-models/versions.md#on-a-computer-without-uv)). A copy you clone gets the hook when you open it in Haute and choose your working branch; if you only commit from a terminal, copy it in first with `cp .githooks/pre-commit .git/hooks/`. The project's tests, type checks and ruff run in CI: its `dev` group holds ruff, whose wheel is `ruff.exe`, so the lock leaves it out.
+
+To try the underwriter app on the laptop, `.\.venv\Scripts\python.exe -m haute app serve` works without uv ([Trying the app on your machine](../workbench-deployment/index.md#trying-the-app-on-your-machine)), and `.\.venv\Scripts\python.exe -m haute app test` runs your test quotes through the release it leaves. `haute app build`, which makes the image's build context, needs uv: CI runs it.
+
+**"Access is denied" when running the first line again**
+
+`python -m venv --clear .venv` stops with `[WinError 5] Access is denied`, naming a file under `.venv` (often a `.pyd`), when a Python process still holds files in that `.venv`: `haute serve` or `haute app serve`, or one of their worker processes. By then it has removed part of `.venv`. Stop every terminal running `haute serve` or `haute app serve` (and check Task Manager for a `python.exe` from that `.venv`), then run the first two lines again: they rebuild `.venv` whole.
 
 ### macOS: XGBoost or LightGBM will not load
 

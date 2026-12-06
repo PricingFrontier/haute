@@ -368,6 +368,7 @@ function makeWorkingBranchResponse(overrides: Record<string, unknown> = {}) {
     sync: null,
     storage_bind: null,
     broken_pairs: [],
+    lock_notice: null,
     ...overrides,
   }
 }

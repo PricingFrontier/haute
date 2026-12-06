@@ -410,16 +410,20 @@ def build_release(
     *,
     haute_requirement: str | None = None,
     checks: bool = True,
+    image_context: bool = True,
 ) -> BuiltRelease:
     """Build the project's release into *release_dir*: its pipeline resolved, validated and
     bundled as ``haute deploy`` does it, test quotes included, then the release beside it.
     With *checks* false, as ``haute app serve`` builds, nothing is priced: the pipeline is
     not dry-run and no test quote is priced, which a deploy's build runs, and the release is
     the one a checked build makes.
-    With ``[deploy.container] base_image`` set, pinned as a container deploy pins it, the
-    directory is the image's build context: the container's Dockerfile, copying the release
-    too, with the release's entry point in the scoring app's place; *haute_requirement* is the
-    ``haute`` the image installs, as the container target takes it.
+    With ``[deploy.container] base_image`` set, pinned as a container deploy pins it, and
+    *image_context*, the directory is the image's build context: the container's Dockerfile,
+    copying the release too, with the release's entry point in the scoring app's place;
+    *haute_requirement* is the ``haute`` the image installs, as the container target takes
+    it. Making it locks the image's dependencies, which needs uv. With *image_context* false,
+    as ``haute app serve`` builds, which serves the release and builds no image, the directory
+    is the plain bundle and nothing is locked; the release's id is the same either way.
 
     *release_dir* is replaced when it holds an earlier release (``_is_release``) and refused
     when it holds anything else, or is or holds the project or the working directory. The
@@ -477,7 +481,7 @@ def build_release(
                 raise WorkbenchAppError(
                     f"The runtime the pipeline prices on could not be read: {exc.message}"
                 ) from exc
-            if base_image:
+            if base_image and image_context:
                 prepare_build_directory(
                     resolved,
                     building,

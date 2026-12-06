@@ -36,8 +36,11 @@ _VERSION = re.compile(r"3\.(\d+)(?:\.\d+)?")
 
 # A released patch with an official ``python:<patch>-slim`` image, for a container's
 # base image when the project names its minor only (the base image must pin a patch,
-# and a minor-precision version admits every patch of its minor).
-_CONTAINER_PATCH = {"3.11": "3.11.9", "3.12": "3.12.8", "3.13": "3.13.1", "3.14": "3.14.0"}
+# and a minor-precision version admits every patch of its minor). Each is the newest
+# patch whose image Docker Hub had published when it was last refreshed (2026-12-05);
+# refresh it at each release (``.github/workflows/release.yml``). Not the running
+# interpreter's patch: a just-released Python can be installed before its image exists.
+_CONTAINER_PATCH = {"3.11": "3.11.18", "3.12": "3.12.16", "3.13": "3.13.18", "3.14": "3.14.10"}
 
 
 class ProjectPythonError(ConfigError):

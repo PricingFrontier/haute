@@ -1627,9 +1627,14 @@ def test_generation_parses_each_function_a_fixed_number_of_times(
     real_parse = ast.parse
     calls = 0
 
+    # Only haute's own parses count. pydantic builds a model's schema the first
+    # time it is needed, and inspect parses builtins' signatures to do it; how
+    # many of those land inside this window depends on what the worker ran
+    # before (CI saw 40 extra in the large run, failing the bound).
     def counting(*args: object, **kwargs: object) -> ast.AST:
         nonlocal calls
-        calls += 1
+        if sys._getframe(1).f_globals.get("__name__", "").startswith("haute"):
+            calls += 1
         return real_parse(*args, **kwargs)  # type: ignore[arg-type]
 
     def parses(length: int) -> int:

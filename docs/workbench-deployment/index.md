@@ -41,6 +41,10 @@ database is missing or holds wrongly, by its label and column, under its table. 
 page lists your quotes as long as `quote_details` fits. `haute app serve --reader` signs you in as an
 underwriter who may only read quotes.
 
+`haute app serve` works on a computer without uv too: it builds no image, so it locks nothing.
+`haute app test` then takes your test quotes through the release it left. `haute app build`,
+which makes the image's build context, needs uv; CI runs it.
+
 ## A release
 
 `haute app build` writes a **release** to `.haute/app/release` (or the folder you name):
