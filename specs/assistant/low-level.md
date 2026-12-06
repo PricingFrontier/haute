@@ -3236,11 +3236,11 @@ measurement belongs to the producer of that input, with `at_or_upstream`; a
 failure collecting the output measurement belongs to the node. A node whose
 lineage holds a recorded failure is `upstream_failed` naming it and is neither
 built nor collected, and nodes with no failed ancestor continue. The measuring
-walk returns one record per checked node, never a frame. It opens no stage, but the
-inputs it reads are its execution's (`walk_graph` reads for the context it is given),
-so a failure kept with its traceback holds no snapshot lease once the check's context
-is released. Its Model Scoring
-builds load a model only from the disk model cache: inside
+walk returns one record per checked node, never a frame. It builds its nodes outside a
+stage (only its collections are `eager_collect` stages), but the inputs it reads are its
+execution's (`walk_graph` reads for the context it is given), so a failure kept with
+its traceback holds no snapshot lease once the check's context is released. Its Model
+Scoring builds load a model only from the disk model cache: inside
 `disk_cache_only_model_loads`, `load_mlflow_model` answers a run artifact from the
 resolution record the last resolved load wrote and raises where a load would ask
 the store or download, so a cache file removed after eligibility is an execution

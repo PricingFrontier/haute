@@ -459,8 +459,9 @@ def test_a_failing_ancestor_shared_by_two_checked_nodes_is_reported_once(project
 def test_a_check_releases_the_inputs_it_read_when_its_execution_ends(
     project: Path, no_collection: None
 ) -> None:
-    """The measuring walk opens no stage, but what it reads is its execution's: a node's
-    failure, kept with its traceback, holds no input's snapshot once the check is over."""
+    """The measuring walk builds its nodes outside a stage, but what it reads is its
+    execution's: a node's failure, kept with its traceback, holds no input's snapshot
+    once the check is over."""
     graph = _graph(
         project,
         [
