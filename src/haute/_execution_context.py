@@ -49,7 +49,8 @@ _CURRENT_EXECUTION_CONTEXT: contextvars.ContextVar[ExecutionContext | None] = (
 _NAMING_GRAPH: contextvars.ContextVar[Any] = contextvars.ContextVar(
     "haute_naming_graph", default=None
 )
-# The execution that work outside its stages reads for (a trace's walk), for its reads only.
+# The execution that work outside its stages reads for (a walk given one, a trace), for its
+# reads only.
 _READING_FOR: contextvars.ContextVar[ExecutionContext | None] = contextvars.ContextVar(
     "haute_reading_for", default=None
 )
@@ -1871,9 +1872,9 @@ def current_execution_context() -> ExecutionContext | None:
 @contextlib.contextmanager
 def reading_for(context: ExecutionContext) -> Iterator[None]:
     """Make the inputs read inside the block *context*'s, for work that runs for an execution
-    without being a stage of it (a trace's walk): a read's snapshot lease is released with
-    *context*, not left to the garbage collector. It sets nothing else an execution reads:
-    no stage opens, so no budget is checked and nothing is recorded."""
+    without being a stage of it (a walk given an execution, a trace): a read's snapshot lease
+    is released with *context*, not left to the garbage collector. It sets nothing else an
+    execution reads: no stage opens, so no budget is checked and nothing is recorded."""
     token = _READING_FOR.set(context)
     try:
         yield

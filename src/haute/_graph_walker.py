@@ -71,6 +71,7 @@ from haute._execution_context import (
     ExecutionMemoryLimitExceededError,
     ExecutionProfile,
     naming_nodes_from,
+    reading_for,
 )
 from haute._frame_bytes import frame_bytes
 from haute._global_constants import node_code_globals
@@ -428,6 +429,9 @@ def walk_graph(
     generations, nothing above a seed is built, a pass-through node is its
     selected input, and every capture point is written to the shared store
     before anything below it reads it.
+
+    A walk given an ``execution_context`` reads for it, inside a stage or not:
+    each input's snapshot lease is released with that execution.
     """
     request = WalkRequest(
         graph=graph,
@@ -445,7 +449,12 @@ def walk_graph(
         runtime_source_frames_by_node=runtime_source_frames_by_node,
         prepare_inputs=prepare_inputs,
     )
-    return _Walk(request, policy).run()
+    with (
+        reading_for(execution_context)
+        if execution_context is not None
+        else contextlib.nullcontext()
+    ):
+        return _Walk(request, policy).run()
 
 
 class _Walk:

@@ -484,7 +484,7 @@ def lease_input_generation(
     """Scan the current generation of *identity*, leased until execution cleanup.
 
     A read for an execution (inside one of its stages, or a block of
-    :func:`~haute._execution_context.reading_for`, as a trace's walk is) has its
+    :func:`~haute._execution_context.reading_for`, as a walk given it is) has its
     lease released by the context's cleanup, after collection; outside one, the
     returned plan owns it. A missing generation raises
     ``InputSnapshotMissingError`` with *missing_message*.
