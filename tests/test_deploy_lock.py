@@ -123,6 +123,26 @@ def test_haute_scoring_omissions_are_reviewed_against_haute_s_requirements() -> 
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def _markers_evaluate_as_the_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check runs inside the Linux scoring image, so the images modelled here evaluate
+    requirement markers as Linux whatever the host: on Windows, haute's
+    ``pywin32; sys_platform == "win32"`` would otherwise be required of them."""
+    from packaging import markers
+
+    host = markers.default_environment
+
+    def linux() -> markers.Environment:
+        return {
+            **host(),
+            "os_name": "posix",
+            "sys_platform": "linux",
+            "platform_system": "Linux",
+        }
+
+    monkeypatch.setattr(markers, "default_environment", linux)
+
+
 def _install(site: Path, name: str, version: str, *requires: str) -> None:
     info = site / f"{name.replace('-', '_')}-{version}.dist-info"
     info.mkdir(parents=True)
