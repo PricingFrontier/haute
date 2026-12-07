@@ -425,7 +425,11 @@ the reference by digest it pushed, rolls the staging app to that reference with
 approval (GitHub's `release-production.yml`, GitLab's manual `deploy-production` job, Azure
 DevOps' `DeployProduction` stage, triggered by hand, under its `production` environment),
 that rolls production to the release staging runs for the commit with `haute app rollout prod --from
-staging`. It has no endpoint deploy or smoke test, and its impact prices quotes
+staging`. A project with a dev app (`[workbench.app.dev]` filled in) also has a dev stage, run
+by hand on any branch or pull request (GitHub's `release-dev.yml`, GitLab's manual
+`deploy-dev` job, Azure DevOps' `DeployDev` stage), that publishes that commit's image and
+rolls the dev app to it with `haute app rollout dev --image`, signed in with credentials of
+its own ([workbench](../workbench/high-level.md), The dev app). It has no endpoint deploy or smoke test, and its impact prices quotes
 production saved on both apps rather than a dataset on two endpoints
 ([workbench](../workbench/high-level.md)). Re-running `haute init` with a different
 `--ci`, or for the other kind of project, removes every workflow file Haute generated that the
@@ -971,6 +975,10 @@ and `haute ci update` refuses one naming none. Such a pipeline holds no secret a
 variable group: each step that reaches Azure is an `AzureCLI@2` task under the connection,
 and whether the connection itself holds a secret or signs in by workload identity
 federation is the choice of whoever makes it. No other provider or target reads the key.
+`[ci.dev] service_connection` names the one a workbench project's dev stage signs in
+through, kept apart from the other since a branch's run can change what the stage does with
+it: `haute init` writes `haute-azure-dev` for an Azure DevOps workbench project, and `haute
+ci update` refuses one naming none while the project has a dev app.
 `requirements_lock = true` is for a project whose analysts' computers bar uv: they install
 with pip from `requirements.lock.txt`, a copy of `uv.lock` with every package's hash, which
 someone with uv exports and commits. The generated lint job then checks that the committed

@@ -86,8 +86,10 @@ Out of scope, owned elsewhere:
   no scoring API: its `haute.toml` holds `[deploy.container]`, the app image's base image,
   registry and port, and no endpoint settings, and the `[workbench]` table with
   `[workbench.app] host` and the quote store's `dev`, `staging` and `prod` on the database
-  chosen and `[workbench.app.staging]` and `[workbench.app.prod]`, the Container Apps each
-  hosted environment runs as, left for IT to fill in; it also gets a blank form folder,
+  chosen and `[workbench.app.dev]`, `[workbench.app.staging]` and `[workbench.app.prod]`, the
+  Container Apps each hosted environment runs as, left for IT to fill in (dev's only when the
+  project has a dev app), and on Azure DevOps `[ci.dev] service_connection`; it also gets a
+  blank form folder,
   `rating/workbench/`, and `connections.toml`, the
   three environments' connections for the editor and `haute app serve`, on that database
   with the analyst's sign-in, whose variables `.env.example` names beside the host's
@@ -193,7 +195,8 @@ Out of scope, owned elsewhere:
 - `haute ci secrets [--check] [--no-verify]` sets the CI secrets the deploy target needs, or in
   a workbench project its `[workbench.app] host`, on the
   project's GitHub repository from `.env`, after checking Databricks accepts them; `--check`
-  reports which are set. On GitLab and Azure DevOps it names the secrets to add by hand; an
+  reports which are set. A workbench project with a dev app (`[workbench.app.dev]` filled in)
+  has the dev stage's own too, each of the host's named with `DEV_` before it. On GitLab and Azure DevOps it names the secrets to add by hand; an
   Azure DevOps project that signs in to Azure through its service connection has none, and is
   told so, naming `[ci] service_connection`. The
   editor's Push does the same for a GitHub repository it first publishes to, before the push,
@@ -206,13 +209,19 @@ Out of scope, owned elsewhere:
   installed Haute and the project's `[ci]` table, so a project takes up fixed workflows, a
   changed `[ci.staging] endpoint_suffix`, a `[ci.production] environment` whose reviewers
   then gate production, a `[ci] runner` its jobs then run on, the `[ci]
-  service_connection` its Azure DevOps pipeline signs in to Azure through, or a `[ci]
-  requirements_lock` whose check its lint job then runs, without being initialised again.
+  service_connection` its Azure DevOps pipeline signs in to Azure through, a `[ci]
+  requirements_lock` whose check its lint job then runs, or a `[workbench.app.dev]` filled in,
+  whose dev stage its workflows then hold, without being initialised again.
   With `requirements_lock` on and no `requirements.lock.txt` yet, it prints the command that
   exports one. A runner or a connection whose name the files cannot hold is refused,
   as is an Azure DevOps project that signs in to Azure and names no connection
   ([pipeline-config](../pipeline-config/high-level.md)). A workbench project's are the
-  workbench's set, for its `[workbench.app] host`, which it refuses to run without; an
+  workbench's set, for its `[workbench.app] host`, which it refuses to run without, with the
+  dev stage while `[workbench.app.dev]` names both its `resource_group` and its
+  `container_app` and without it while the table names neither; a table naming one alone is
+  refused, naming the empty key, as is, while the project has the stage on Azure DevOps, a
+  `[ci.dev] service_connection` the files cannot hold or that names none
+  ([workbench](../workbench/high-level.md), The dev app); an
   automated project's are the scoring endpoint's, for its `[deploy] target`. A generated
   file Git does not track yet, a workflow a newer Haute adds or one an earlier run left
   uncommitted, is recorded in version history as a save on the working branch, so the next

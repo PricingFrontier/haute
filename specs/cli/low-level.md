@@ -170,7 +170,8 @@ and the analyst's sign-in when `_writes_connections`),
 writes `.env.example` (`env_example` for the target, `app_env_example` for the app's host,
 each naming the variables `connections.toml` names), writes the starter tests on a new project, writes `.python-version` with the project's Python when it has none
 (`haute._project_python.project_python_version`), writes CI workflow files for the chosen
-provider on that Python, `ci_files` for the target or `workbench_ci_files` for the host
+provider on that Python, `ci_files` for the target or `workbench_ci_files` for the host,
+with `dev` false, since `[workbench.app.dev]` is written empty
 (on a re-run removing first each CI file Haute wrote, its first line `CI_FILE_MARK`, that the
 new set does not hold: another provider's, or the other kind of project's, a team's own file at
 one of those paths left; a new project prunes none, since its
@@ -371,7 +372,10 @@ no kind for a target without a transport.
 of its CI credentials (`ci_credentials`) are the secrets its generated steps read: an
 automated project's deploy target's, which its deploy, registry login, smoke, impact and tag
 steps read, or a workbench project's `[workbench.app] host`'s, which its publish job's
-registry login reads, a workbench project naming no host refused naming the key. On
+registry login reads, a workbench project naming no host refused naming the key, with the
+dev stage's beside them while `haute._workbench_config.dev_app` finds a dev app
+(`ci_secret_names(credentials, ci, dev=True)`, each of the host's with `DEV_SECRET_PREFIX`
+before it), a table filled in by half refused as `haute ci update` refuses it. On
 GitHub it needs `gh`: `--check` lists the repository's secrets (`gh secret list --json name`) and
 marks each name set or missing. Otherwise each value is read from `.env`, else the environment,
 refused unset or equal to `.env.example`'s placeholder, and for Databricks each pair is checked
@@ -394,7 +398,9 @@ without regard to case as GitHub's names are, since the secrets belong where `ma
 a repository of letters, digits, `.`, `_` and `-`; another host, a local path or another
 shape is not GitHub. Then the project's `haute.toml` must set `[ci] provider = "github"` and
 its CI credentials (`ci_credentials`: a workbench project's `[workbench.app] host`, else the
-deploy target) have secret names. Where they do not apply, the response carries no `ci_secrets`
+deploy target) have secret names, a workbench project's with the dev stage's beside them
+while it has a dev app, as `haute ci secrets` names them (`dev_app`; a table filled in by
+half is a setting that cannot be used). Where they do not apply, the response carries no `ci_secrets`
 and `gh` is never run. Settings that cannot be used (an unreadable or malformed `haute.toml`
 or `.env`, or a value `DeployConfig.from_settings`, the workbench's table or the target lookup
 refuses, an unknown target, an unpinned container image or a workbench naming no host, say)
@@ -554,8 +560,12 @@ deploy jobs read the last line in their login step
 
 **`ci update`**: `handle_ci_update` regenerates the CI files `haute init` would write for the
 project's `[ci] provider`: a workbench project's (`read_workbench_config` enables it) for its
-`[workbench.app] host`, refused naming the key when it names none, with its Python, plus
-`.env.example` through `app_env_example`; an automated project's for its `[deploy] target`,
+`[workbench.app] host`, refused naming the key when it names none, with its Python, and
+`dev` from `dev_app` (its `WorkbenchConfigError` for a table filled in by half a CLI error
+before any file is written), with it on Azure DevOps `CIConfig.dev_service_connection`
+(`[ci.dev] service_connection`) checked first by `service_connection_problem` and refused
+naming `[ci.dev] service_connection`, plus `.env.example` through `app_env_example` with the
+same `dev`; an automated project's for its `[deploy] target`,
 with its Python,
 `[ci.staging] endpoint_suffix` and `[ci.production] environment`, plus `.env.example`, and
 `.python-version` on a GitHub project that has none, so a
