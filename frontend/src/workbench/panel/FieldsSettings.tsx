@@ -1,14 +1,15 @@
 /** A Table's, a Collection's or a Chart's panel, in its panes (specs/workbench). */
 import { useState } from "react"
-import type { FormSpec, SchemaColumn, SchemaTable } from "../../api/types"
+import type { CollectionWidget, FormSpec, SchemaColumn, SchemaTable, TableInputWidget } from "../../api/types"
 import { CommittedTextField, ConfigCheckbox, FIELD_CLASS, INPUT_STYLE, LabelledRow, NumberField, SearchField } from "../../components/form"
 import useCollapsedSet from "../../hooks/useCollapsedSet"
 import PreviewPanelTabs, { type PreviewPanelTab } from "../../panels/PreviewPanelTabs"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
+import { COLLAPSE_CHOICES } from "../../utils/sectionCollapse"
 import { takesNothingTyped } from "../../utils/sheetVisibility"
 import useWorkbenchViewStore, { type WidgetPane } from "../../stores/useWorkbenchViewStore"
 import { sheetColumns } from "../../utils/quoteIdentity"
-import { chartGrain, COLLECTION_COLUMNS_MAX, fieldColumn, readableName, rowsShown, setTableRows, TABLE_ROWS_MAX, tableGrain, updateWidget, type FieldsWidget } from "../../utils/workbenchForm"
+import { chartGrain, COLLECTION_COLUMNS_MAX, fieldColumn, readableName, rowsShown, setTableRows, TABLE_OPTIONS, TABLE_ROWS_MAX, tableGrain, updateWidget, type FieldsWidget, type TableOptions } from "../../utils/workbenchForm"
 import ChartSettings from "../ChartSettings"
 import { columnMatches } from "../schema/schemaText"
 import { ShowWhenEditor } from "../ShowWhenEditor"
@@ -16,7 +17,8 @@ import { WIDGET_KINDS } from "../widgetKinds"
 import { CollectionLook } from "./CollectionLook"
 import { ComponentNameField } from "./ComponentNameField"
 import { FieldOrder } from "./FieldOrder"
-import { Section } from "./Section"
+import { changed, chartSummary, count, ticked, type FoldSummary, type SummaryRule } from "./foldSummary"
+import { Folds, Section } from "./Section"
 import { TableFields } from "./TableFields"
 import { TableLook } from "./TableLook"
 
@@ -25,6 +27,15 @@ export const WIDGET_PANES = [
   { key: "config", label: "Config" },
   { key: "display", label: "Display" },
 ] as const satisfies readonly PreviewPanelTab<WidgetPane>[]
+
+const TABLE_LAYOUT: readonly SummaryRule<TableOptions>[] = [
+  { key: "fixed_rows", word: ticked("Fixed rows", "Rows not fixed") },
+  { key: "transposed", word: ticked("Transposed", "Not transposed") },
+]
+
+/** A Table's or a Collection's Layout fold's summary: its rows, and whether fixed or transposed, or its columns. */
+const layoutSummary = (widget: TableInputWidget | CollectionWidget): FoldSummary =>
+  widget.type === "collection" ? [count(widget.columns, "column")] : [count(widget.rows, "row"), ...changed(widget, TABLE_OPTIONS, TABLE_LAYOUT)]
 
 export function FieldsSettings({ form, widget }: { form: FormSpec; widget: FieldsWidget }) {
   const change = useWorkbenchFormStore((s) => s.change)
@@ -98,59 +109,82 @@ export function FieldsSettings({ form, widget }: { form: FormSpec; widget: Field
             />
           </Section>
         )}
-        {shows("display") && widget.type !== "chart" && widget.fields.length > 0 && (
-          <Section title="Layout">
-            <LabelledRow label={widget.type === "collection" ? "Columns" : "Rows"}>
-              {widget.type === "collection" ? (
-                <NumberField
-                  data-testid="widget-columns"
-                  integer required min={1} max={COLLECTION_COLUMNS_MAX}
-                  value={widget.columns}
-                  onCommit={(columns) => { if (columns !== null) change((spec) => updateWidget(spec, widget.id, { columns })) }}
-                  containerClassName="w-16"
-                  className={`${FIELD_CLASS} w-full tabular-nums`}
-                  style={INPUT_STYLE}
-                  problemTestId="widget-columns-error"
-                  problemClassName="mt-0.5 block text-[10px] leading-snug"
-                />
-              ) : (
-                <NumberField
-                  data-testid="widget-rows"
-                  integer required min={1} max={TABLE_ROWS_MAX}
-                  value={widget.rows}
-                  onCommit={(rows) => { if (rows !== null) change((spec) => setTableRows(spec, widget.id, rows)) }}
-                  containerClassName="w-16"
-                  className={`${FIELD_CLASS} w-full tabular-nums`}
-                  style={INPUT_STYLE}
-                  problemTestId="widget-rows-error"
-                  problemClassName="mt-0.5 block text-[10px] leading-snug"
-                />
-              )}
-            </LabelledRow>
-            {widget.type === "tableInput" && (
-              <LabelledRow>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <ConfigCheckbox
-                    label="Fixed rows"
-                    checked={widget.fixed_rows}
-                    onChange={(fixed_rows) => change((spec) => updateWidget(spec, widget.id, { fixed_rows }))}
-                  />
-                  <ConfigCheckbox
-                    label="Transposed"
-                    checked={widget.transposed}
-                    onChange={(transposed) => change((spec) => updateWidget(spec, widget.id, { transposed }))}
-                  />
-                </div>
-              </LabelledRow>
-            )}
+        {shows("display") && widget.type !== "chart" && (
+          <Section title="Collapse">
+            <select
+              aria-label="Collapse"
+              value={widget.collapse}
+              onChange={(event) => {
+                const collapse = event.target.value as typeof widget.collapse
+                if (collapse !== widget.collapse) change((spec) => updateWidget(spec, widget.id, { collapse }))
+              }}
+              className={`${FIELD_CLASS} w-full`}
+              style={INPUT_STYLE}
+            >
+              {COLLAPSE_CHOICES.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </Section>
         )}
-        {shows("display") && widget.type === "tableInput" && widget.fields.length > 0 && <TableLook form={form} widget={widget} />}
-        {shows("display") && widget.type === "collection" && widget.fields.length > 0 && <CollectionLook form={form} widget={widget} />}
+        {shows("display") && widget.type !== "chart" && widget.fields.length > 0 && (
+          <Folds>
+            <Section title="Layout" folds={widget.type} summary={layoutSummary(widget)}>
+              <LabelledRow label={widget.type === "collection" ? "Columns" : "Rows"}>
+                {widget.type === "collection" ? (
+                  <NumberField
+                    data-testid="widget-columns"
+                    integer required min={1} max={COLLECTION_COLUMNS_MAX}
+                    value={widget.columns}
+                    onCommit={(columns) => { if (columns !== null) change((spec) => updateWidget(spec, widget.id, { columns })) }}
+                    containerClassName="w-16"
+                    className={`${FIELD_CLASS} w-full tabular-nums`}
+                    style={INPUT_STYLE}
+                    problemTestId="widget-columns-error"
+                    problemClassName="mt-0.5 block text-[10px] leading-snug"
+                  />
+                ) : (
+                  <NumberField
+                    data-testid="widget-rows"
+                    integer required min={1} max={TABLE_ROWS_MAX}
+                    value={widget.rows}
+                    onCommit={(rows) => { if (rows !== null) change((spec) => setTableRows(spec, widget.id, rows)) }}
+                    containerClassName="w-16"
+                    className={`${FIELD_CLASS} w-full tabular-nums`}
+                    style={INPUT_STYLE}
+                    problemTestId="widget-rows-error"
+                    problemClassName="mt-0.5 block text-[10px] leading-snug"
+                  />
+                )}
+              </LabelledRow>
+              {widget.type === "tableInput" && (
+                <LabelledRow>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <ConfigCheckbox
+                      label="Fixed rows"
+                      checked={widget.fixed_rows}
+                      onChange={(fixed_rows) => change((spec) => updateWidget(spec, widget.id, { fixed_rows }))}
+                    />
+                    <ConfigCheckbox
+                      label="Transposed"
+                      checked={widget.transposed}
+                      onChange={(transposed) => change((spec) => updateWidget(spec, widget.id, { transposed }))}
+                    />
+                  </div>
+                </LabelledRow>
+              )}
+            </Section>
+            {widget.type === "tableInput" ? <TableLook form={form} widget={widget} /> : <CollectionLook form={form} widget={widget} />}
+          </Folds>
+        )}
         {widget.type === "chart" && widget.fields.length > 0 && (
-          <Section title="Chart">
-            <ChartSettings form={form} widget={widget} />
-          </Section>
+          <Folds>
+            <Section title="Chart" folds="chart" summary={chartSummary(form, widget)}>
+              <ChartSettings form={form} widget={widget} />
+            </Section>
+          </Folds>
         )}
         {shows("config") && widget.fields.length > 0 && (
           <Section title="Order">

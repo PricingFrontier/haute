@@ -1392,6 +1392,36 @@ def test_the_components_of_a_section_are_kept_in_the_order_they_are_drawn(
     assert spec == spec_of(reordered)
 
 
+def test_a_section_that_collapses_writes_how_it_starts_and_its_description(
+    project: Path,
+) -> None:
+    before = files_of(FORM, project)
+    folding = copy.deepcopy(FORM)
+    cover = folding["pages"][0]["sections"][0]
+    cover["collapse"] = "closed"
+    cover["description"] = "IM 7062 and IM 7080"
+
+    after = files_of(folding, project)
+
+    # Only the sheet changes, its section holding both after its Show when; a section that
+    # never collapses, the default, writes neither.
+    assert changes(before, after) == (["sheets/br_coverages.json"], [])
+    sections = json.loads(after["sheets/br_coverages.json"])["sections"]
+    assert list(sections[0]) == ["title", "height", "collapse", "description", "components"]
+    assert (sections[0]["collapse"], sections[0]["description"]) == (
+        "closed",
+        "IM 7062 and IM 7080",
+    )
+    assert "collapse" not in sections[1] and "description" not in sections[1]
+    put(form_folder(project), after)
+    spec = read_form_document(config(project)).spec
+    assert (spec.pages[0].sections[0].collapse, spec.pages[0].sections[0].description) == (
+        "closed",
+        "IM 7062 and IM 7080",
+    )
+    assert spec == spec_of(folding)
+
+
 def test_a_sheet_deleted_deletes_its_file_and_its_components_files(project: Path) -> None:
     before = files_of(FORM, project)
     deleted = copy.deepcopy(FORM)

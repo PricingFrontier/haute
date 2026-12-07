@@ -441,6 +441,8 @@ def _sheet_file(page: Any) -> SheetFile:
                     "title": section.title,
                     "height": section.height,
                     "show_when": _show_when_file(section.show_when),
+                    "collapse": section.collapse,
+                    "description": section.description,
                     "components": [
                         {
                             "component": widget.name,
@@ -873,6 +875,8 @@ def _page(
                 "title": section.title,
                 "height": section.height,
                 "show_when": _show_when(section.show_when),
+                "collapse": section.collapse,
+                "description": section.description,
                 "widgets": [
                     _component(
                         _parse(config, files, _component_path(placed.component), COMPONENT),

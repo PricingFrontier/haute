@@ -515,9 +515,10 @@ rename onto another group commits only when that group's axis and normalisation 
 nothing. Axis titles commit at blur or Enter; an axis bound that is not a finite number, or
 that would not leave the minimum below the maximum, is refused inline with its draft kept.
 
-The colour control is a swatch row — an Automatic reset, the theme series palette, and a native
+The colour control is a button showing the colour, or "Auto", that opens a swatch row under it
+(the shared `ColourButton`) — an Automatic reset, the theme series palette, and a native
 colour input for custom values — persisting `#RRGGBB` or null with no free-text entry. Swatch
-and Automatic clicks commit immediately; the custom input is a committed control that tracks the
+and Automatic clicks commit immediately and close the row; the custom input is a committed control that tracks the
 picker's streamed change events as a local draft and persists once on blur, so a drag through
 the native picker never commits per tick.
 

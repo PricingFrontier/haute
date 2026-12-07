@@ -547,8 +547,9 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     // What was typed into the cells the sheets hide, which the store keeps nothing of, stays.
     const values = form === null ? (answer.values as Values) : withHiddenCells(form, answer.values as Values, sent)
     if (form !== null && valuesKey(preview.quote) === valuesKey(sent)) {
-      // Read only still, when someone else took the quote while the save was made.
-      preview.open(values, savedPrice(form, values, answer.tables, answer.request), readOnlyReason(get()) !== null)
+      // Read only still, when someone else took the quote while the save was made; the
+      // sections the underwriter opened and closed stay so.
+      preview.adopt(values, savedPrice(form, values, answer.tables, answer.request), readOnlyReason(get()) !== null)
     } else if (form !== null) {
       // Typed over since: what was typed stays, and the details the app set reach the sheets.
       takeAppDetails(form, values)
@@ -776,7 +777,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       // what has no place on them named.
       const kept = onSheets(form, recovered.values)
       const values = withAppDetails(kept, useWorkbenchPreviewStore.getState().quote, referenceName(form))
-      useWorkbenchPreviewStore.getState().open(values, null, false)
+      useWorkbenchPreviewStore.getState().adopt(values, null, false)
       set({ dropped: lostPlaces(recovered.values, kept, recovered.places) })
     },
 

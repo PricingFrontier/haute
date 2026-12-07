@@ -136,6 +136,7 @@ export type ColumnType = SchemaColumn["type"]
  */
 export type TableOptions = Pick<
   Extract<Widget, { type: "tableInput" }>,
+  | "collapse"
   | "row_numbers"
   | "density"
   | "gridlines"
@@ -169,6 +170,7 @@ export type ColumnLookOptions = Omit<ColumnLook, "table" | "column">
  */
 export type CollectionOptions = Pick<
   Extract<Widget, { type: "collection" }>,
+  | "collapse"
   | "labels"
   | "density"
   | "frame"
@@ -999,14 +1001,17 @@ function pageOf(spec: FormSpec, id: string): Page {
 const alwaysShown = (): ShowWhen => ({ match: "all", conditions: [] })
 
 /**
- * A new section of `page`, named in turn on it, `height` tall, always shown and empty, its
- * id none of `taken`, the form's own (`formPartIds`).
+ * A new section of `page`, named in turn on it, `height` tall, always shown, never
+ * collapsing, with no description and empty, its id none of `taken`, the form's own
+ * (`formPartIds`).
  */
 export const createSection = (page: Page, height: number = NEW_SECTION_HEIGHT, taken: Iterable<string> = []): Section => ({
   id: newPartId("section", taken),
   title: uniqueName(`Section ${page.sections.length + 1}`, page.sections.map((section) => section.title)),
   height,
   show_when: alwaysShown(),
+  collapse: "never",
+  description: "",
   widgets: [],
 })
 
@@ -1138,6 +1143,22 @@ export const setSectionShowWhen = (spec: FormSpec, id: string, showWhen: ShowWhe
     sectionOf(draft, id).show_when = structuredClone(showWhen)
   })
 
+/** Whether the underwriter can close a section, and how it starts; the form as given while it is so already. */
+export const setSectionCollapse = (spec: FormSpec, id: string, collapse: Section["collapse"]): FormSpec =>
+  sectionOf(spec, id).collapse === collapse
+    ? spec
+    : edit(spec, (draft) => {
+        sectionOf(draft, id).collapse = collapse
+      })
+
+/** The description after a section's title on its bar; the form as given while it is that already. */
+export const setSectionDescription = (spec: FormSpec, id: string, description: string): FormSpec =>
+  sectionOf(spec, id).description === description
+    ? spec
+    : edit(spec, (draft) => {
+        sectionOf(draft, id).description = description
+      })
+
 /**
  * A section's height set; the form as given while it is that already, so no edit is
  * recorded, and for a height that is not a safe whole number, which the file cannot hold.
@@ -1219,6 +1240,7 @@ function fieldsWidgetOf(spec: FormSpec, id: string): FieldsWidget {
  * column with a look of its own.
  */
 export const TABLE_OPTIONS: Readonly<TableOptions> = {
+  collapse: "never",
   row_numbers: true,
   density: "compact",
   gridlines: "rows",
@@ -1337,6 +1359,7 @@ export const setColumnLook = (spec: FormSpec, widgetId: string, field: FieldRef,
  * no field with a look of its own and no spacers among them.
  */
 export const COLLECTION_OPTIONS: Readonly<CollectionOptions> = {
+  collapse: "never",
   labels: "above",
   density: "comfortable",
   frame: true,
@@ -1384,14 +1407,19 @@ export function createWidget(type: WidgetType, rect: Rect, spec: FormSpec): Widg
   const placed = { id: newPartId(partKind(type), formPartIds(spec)), name: nextWidgetName(spec, type), x, y, w, h }
   const showing = { title: "", fields: [] as FieldRef[], show_when: alwaysShown() }
   switch (type) {
-    case "collection":
-      // Column looks and spacers of its own, not the options' one lists.
-      return { ...placed, type, ...showing, columns: 3, ...COLLECTION_OPTIONS, column_looks: [], spacers: [] }
+    case "collection": {
+      // Column looks and spacers of its own, not the options' one lists; `collapse` before
+      // `columns`, in the file's order.
+      const { collapse, ...look } = COLLECTION_OPTIONS
+      return { ...placed, type, ...showing, collapse, columns: 3, ...look, column_looks: [], spacers: [] }
+    }
     case "chart":
       return { ...placed, type, ...showing, ...CHART_OPTIONS }
-    case "tableInput":
-      // Column looks of its own, not the options' one list.
-      return { ...placed, type, ...showing, rows: 3, ...TABLE_OPTIONS, column_looks: [] }
+    case "tableInput": {
+      // Column looks of its own, not the options' one list; `collapse` before `rows`.
+      const { collapse, ...look } = TABLE_OPTIONS
+      return { ...placed, type, ...showing, collapse, rows: 3, ...look, column_looks: [] }
+    }
     case "heading":
       return { ...placed, type, text: "", description: "", show_when: alwaysShown(), ...HEADING_OPTIONS }
     case "textBox":

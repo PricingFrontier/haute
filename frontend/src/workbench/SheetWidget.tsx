@@ -1,12 +1,13 @@
 import { memo, useMemo } from "react"
 import type { FormSchema } from "../api/types"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
+import { widgetCollapses } from "../utils/sectionCollapse"
 import { HANDLES, type Handle } from "../utils/sheetGeometry"
 import { widgetName, type Widget } from "../utils/workbenchForm"
 import { drawnFields, HIDDEN_OPACITY } from "./sheet/fieldCells"
 import { startTransform } from "./sheetInteractions"
 import { ShowWhenMark } from "./ShowWhenEditor"
-import WidgetBody from "./WidgetBody"
+import WidgetBody, { type WidgetFold } from "./WidgetBody"
 
 const HANDLE_CLASS: Record<Handle, string> = {
   nw: "-top-1.5 -left-1.5 cursor-nw-resize",
@@ -42,6 +43,9 @@ export default memo(function SheetWidget({
   hidden,
   conditions,
   fieldsShowing,
+  closed = false,
+  changed = 0,
+  broken = 0,
   layer,
 }: {
   widget: Widget
@@ -57,6 +61,11 @@ export default memo(function SheetWidget({
   conditions: string | null
   /** The fields that show for the sheet's values, by `fieldKey`, the form's whole. */
   fieldsShowing: ReadonlySet<string>
+  /** In Preview, a Table or a Collection the underwriter has closed: drawn as its title row alone, the space under it kept. */
+  closed?: boolean
+  /** In Preview, how many of its fields have changed from a new quote's, and how many of its cells break their rules, for its title row while closed. */
+  changed?: number
+  broken?: number
   /**
    * Its place in the stack: what it covers where it overlaps another, the form's order of
    * the components and the selected one above them, apart from the order they are read in.
@@ -71,6 +80,12 @@ export default memo(function SheetWidget({
         ? "border-transparent group-hover:border-[var(--border-bright)]"
         : "border-transparent"
   const select = useWorkbenchViewStore((s) => s.select)
+  const setWidgetOpen = useWorkbenchViewStore((s) => s.setWidgetOpen)
+  // In Preview a Table or a Collection the underwriter can close opens and closes from its title row.
+  const fold = useMemo<WidgetFold | null>(
+    () => (!editable && widgetCollapses(widget) ? { open: !closed, changed, broken, onToggle: () => setWidgetOpen(widget.id, closed) } : null),
+    [editable, widget, closed, changed, broken, setWidgetOpen],
+  )
   const drawn = useMemo(() => drawnFields(schema, widget, fieldsShowing, editable, hidden), [schema, widget, fieldsShowing, editable, hidden])
   const problemId = `${widget.id}-problem`
   return (
@@ -84,7 +99,7 @@ export default memo(function SheetWidget({
       data-widget={widget.id}
       data-selected={selected ? "true" : undefined}
       className={`group focus-ring absolute ${editable ? "cursor-move" : ""}`}
-      style={{ left: widget.x, top: widget.y, width: widget.w, height: widget.h, zIndex: layer }}
+      style={{ left: widget.x, top: widget.y, width: widget.w, height: fold !== null && !fold.open ? undefined : widget.h, zIndex: layer }}
       onPointerDown={
         editable
           ? (event) => {
@@ -102,7 +117,7 @@ export default memo(function SheetWidget({
         data-hidden={hidden ? "true" : undefined}
         style={hidden ? { opacity: HIDDEN_OPACITY } : undefined}
       >
-        <WidgetBody widget={widget} drawn={drawn} problem={problem} />
+        <WidgetBody widget={widget} drawn={drawn} problem={problem} fold={fold} />
       </div>
       <div className={`pointer-events-none absolute -inset-1 rounded-md border ${frame}`} />
       {conditions !== null && (

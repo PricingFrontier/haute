@@ -438,8 +438,8 @@ describe("WidgetBody", () => {
     expect(screen.getAllByRole("columnheader").slice(0, 3).map((header) => header.getAttribute("scope"))).toEqual(["col", "col", "col"])
     expect(bodyRows()[0].children).toHaveLength(3)
     expect(bodyRows()[0].children[0]).toHaveTextContent("1")
-    expect(bodyRows()[0]).toHaveClass("even:bg-[var(--chip-rest)]")
-    expect(bodyRows()[0].style.borderBottom).toBe("1px solid var(--border-subtle)")
+    expect(bodyRows()[0]).toHaveClass("even:bg-[var(--workbench-stripe)]")
+    expect(bodyRows()[0].style.borderBottom).toBe("1px solid var(--workbench-gridline)")
     expect(screen.getByRole("textbox", { name: "Item row 1" })).toHaveClass("h-7")
     expect(cellOf("Value row 1")?.style.borderLeft).toBe("")
     cleanup()
@@ -450,10 +450,10 @@ describe("WidgetBody", () => {
     renderBody("w_grid")
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Item", "Value"])
     expect(bodyRows()[0].children).toHaveLength(2)
-    expect(bodyRows()[0]).not.toHaveClass("even:bg-[var(--chip-rest)]")
+    expect(bodyRows()[0]).not.toHaveClass("even:bg-[var(--workbench-stripe)]")
     expect(screen.getByRole("textbox", { name: "Item row 1" })).toHaveClass("h-9")
     // A line between the columns as well as the rows, but none at the grid's left edge.
-    expect(cellOf("Value row 1")?.style.borderLeft).toBe("1px solid var(--border-subtle)")
+    expect(cellOf("Value row 1")?.style.borderLeft).toBe("1px solid var(--workbench-gridline)")
     expect(cellOf("Item row 1")?.style.borderLeft).toBe("")
     // Every row typed shows, one more than the grid's 3, though none can be inserted or deleted.
     expect(bodyRows()).toHaveLength(4)
@@ -496,15 +496,24 @@ describe("WidgetBody", () => {
     const cellOf = (name: string) => screen.getByRole("textbox", { name }).closest("td")
 
     // The rows' numbers across the top; a line per field under them, labelled at its start
-    // in the header's look, holding the field's cell in each row.
+    // in the header's look but not bold, holding the field's cell in each row.
     expect(lines()).toHaveLength(4)
     expect(within(lines()[0]).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["#", "1", "2", "3"])
     expect(screen.getAllByRole("rowheader").map((header) => header.textContent)).toEqual(["Item", "Value", "Premium"])
     expect(screen.getAllByRole("rowheader")[0]).toHaveClass("uppercase")
+    expect(screen.getAllByRole("rowheader").map((header) => header.style.fontWeight)).toEqual(["400", "400", "400"])
     expect(within(lines()[1]).getAllByRole("textbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Item row 1", "Item row 2", "Item row 3"])
-    // Shaded every other line and lined between them as drawn, an output field ruled off above its line.
-    expect(lines()[1]).toHaveClass("even:bg-[var(--chip-rest)]")
-    expect(lines()[1].style.borderBottom).toBe("1px solid var(--border-subtle)")
+    // Each row's column as wide as the others, the grid as wide as its labels and columns, not its frame.
+    expect(screen.getByRole("table")).toHaveClass("w-max")
+    expect(cellOf("Item row 3")).toHaveStyle({ width: "160px", minWidth: "160px", maxWidth: "160px" })
+    expect(within(lines()[0]).getAllByRole("columnheader")[1]).toHaveStyle({ width: "160px" })
+    // Shaded every other line; lined between its columns, the rows as drawn, not between its
+    // lines; an output field ruled off above its line.
+    expect(lines()[1]).toHaveClass("even:bg-[var(--workbench-stripe)]")
+    expect(lines()[1].style.borderBottom).toBe("")
+    expect(cellOf("Item row 1")?.style.borderLeft).toBe("")
+    expect(cellOf("Item row 2")?.style.borderLeft).toBe("1px solid var(--workbench-gridline)")
+    expect(within(lines()[0]).getAllByRole("columnheader")[2].style.borderLeft).toBe("1px solid var(--workbench-gridline)")
     expect(screen.getByTestId("priced-premiums:premium-1").style.borderTop).toBe("1px solid var(--border)")
     expect(cellOf("Value row 1")?.style.borderTop).toBe("")
 
@@ -546,13 +555,72 @@ describe("WidgetBody", () => {
     expect(currentForm().sample.equipment).toEqual([{}, {}])
     cleanup()
 
-    // Fixed, no menu; a full grid lines the rows' columns, the first ruled off by the labels alone.
+    // Fixed, no menu; a full grid lines its lines as well as the rows' columns, the first
+    // column ruled off by the labels alone.
     loadForm(updateWidget(form, "w_grid", { fixed_rows: true, row_numbers: false, gridlines: "all" }))
     renderBody("w_grid")
     expect(screen.queryAllByRole("columnheader")).toHaveLength(0)
     expectNoRowMenu(screen.getByRole("textbox", { name: "Item row 1" }))
     expect(cellOf("Item row 1")?.style.borderLeft).toBe("")
-    expect(cellOf("Item row 2")?.style.borderLeft).toBe("1px solid var(--border-subtle)")
+    expect(cellOf("Item row 2")?.style.borderLeft).toBe("1px solid var(--workbench-gridline)")
+    expect(lines()[0].style.borderBottom).toBe("1px solid var(--workbench-gridline)")
+    cleanup()
+
+    // No gridlines: none between its columns either.
+    loadForm(updateWidget(form, "w_grid", { gridlines: "none" }))
+    renderBody("w_grid")
+    expect(cellOf("Item row 2")?.style.borderLeft).toBe("")
+  })
+
+  it("heads a transposed Table's columns with the index it shows, in a header row of its own, typed there while typed", () => {
+    const index = { table: "equipment", column: "row_number" }
+    const headerRows = () => screen.getAllByRole("row").filter((row) => row.closest("thead") !== null)
+    const bodyLabels = () => screen.getAllByRole("rowheader").filter((header) => header.closest("tbody") !== null).map((header) => header.textContent)
+    const form = updateWidget(toggleField(sheetForm(), "w_grid", index), "w_grid", { transposed: true })
+    loadForm(form)
+    renderBody("w_grid")
+
+    // A numbered index: a row of its own under the numbers, its label in the corner, bold as
+    // the header is, each row's number centred over its column; it takes no line of its own.
+    expect(headerRows()).toHaveLength(2)
+    const [corner, ...numbers] = [...headerRows()[1].children] as HTMLElement[]
+    expect(corner).toHaveAttribute("scope", "row")
+    expect(corner).toHaveTextContent("Row number")
+    expect(corner.style.fontWeight).toBe("600")
+    expect(numbers.map((cell) => [cell.tagName, cell.getAttribute("scope"), cell.textContent])).toEqual([
+      ["TH", "col", "1"],
+      ["TH", "col", "2"],
+      ["TH", "col", "3"],
+    ])
+    expect(numbers[0]).toHaveStyle({ textAlign: "center", fontWeight: "600", width: "160px" })
+    expect(numbers[0].style.background).toBe("var(--bg-elevated)")
+    expect(numbers[1].style.borderLeft).toBe("1px solid var(--workbench-gridline)")
+    expect(bodyLabels()).toEqual(["Item", "Value"])
+    // The header's rule under its last row alone, the header kept in view as the fields scroll.
+    expect(numbers[0].style.boxShadow).toBe("inset 0 -1px 0 var(--border-bright)")
+    expect((headerRows()[0].children[1] as HTMLElement).style.boxShadow).toBe("")
+    expect(headerRows()[0].closest("thead")).toHaveClass("sticky", "top-0")
+    cleanup()
+
+    // Unnumbered, the index's row alone heads the columns; the header not bold, nor is it.
+    loadForm(updateWidget(form, "w_grid", { row_numbers: false, header_bold: false }))
+    renderBody("w_grid")
+    expect(headerRows()).toHaveLength(1)
+    expect([...headerRows()[0].children].map((cell) => (cell as HTMLElement).style.fontWeight)).toEqual(["400", "400", "400", "400"])
+    expect((headerRows()[0].children[1] as HTMLElement).style.boxShadow).toBe("inset 0 -1px 0 var(--border-bright)")
+    cleanup()
+
+    // A typed index is typed where it heads its column, its own look over the header's.
+    loadForm(setColumnLook(updateWidget(setIndexKind(toggleField(sheetForm(), "w_grid", index), "equipment", "typed"), "w_grid", { transposed: true }), "w_grid", index, { align: "left", cell_color: "#D1D5DB" }))
+    renderBody("w_grid")
+    const key = screen.getByRole("textbox", { name: "Row number row 2" })
+    const heading = key.closest("th") as HTMLElement
+    expect(heading.closest("thead")).not.toBeNull()
+    expect(heading).toHaveStyle({ textAlign: "left", background: "#D1D5DB" })
+    expect(key).toHaveStyle({ fontWeight: "600", textAlign: "left" })
+    fireEvent.change(key, { target: { value: "7" } })
+    fireEvent.keyDown(key, { key: "Enter" })
+    expect(currentForm().sample.equipment).toEqual([{}, { row_number: "7" }, {}])
   })
 
   it("heads a Table's fields side by side in a schema group with one cell naming it, over their labels or beside them transposed", () => {
@@ -1089,7 +1157,8 @@ describe("WidgetBody", () => {
     cleanup()
 
     // Transposed, a column's look is its line's: its label's fill and font, its cells' fill
-    // and place; it has no width, and its label turns as the header says.
+    // and place; its width is not its cells', every row's column as wide as the others, and
+    // its label turns as the header says.
     let form = setColumnLook(sheetForm(), "w_grid", value, { header_color: "#DC2626", header_font_color: "#FFFFFF", cell_color: "#D1D5DB", align: "right", width: 100 })
     form = updateWidget(form, "w_grid", { transposed: true, header_orientation: "up" })
     loadForm(form)
@@ -1099,7 +1168,7 @@ describe("WidgetBody", () => {
     expect(within(line).getByText("Value")).toHaveStyle({ writingMode: "vertical-rl" })
     const cell = screen.getByRole("textbox", { name: "Value row 1" }).closest("td") as HTMLElement
     expect(cell).toHaveStyle({ background: "#D1D5DB", textAlign: "right" })
-    expect(cell.style.width).toBe("")
+    expect(cell.style.width).toBe("160px")
     cleanup()
 
     // A column's label given a place of its own sits there, apart from its cells, level and transposed.

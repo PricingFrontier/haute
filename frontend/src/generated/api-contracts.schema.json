@@ -2593,6 +2593,16 @@
           "default": null,
           "title": "Box Width"
         },
+        "collapse": {
+          "default": "never",
+          "enum": [
+            "never",
+            "open",
+            "closed"
+          ],
+          "title": "Collapse",
+          "type": "string"
+        },
         "column_looks": {
           "items": {
             "$ref": "#/$defs/ColumnLook"
@@ -2826,6 +2836,7 @@
         "title",
         "fields",
         "show_when",
+        "collapse",
         "columns",
         "labels",
         "density",
@@ -24820,8 +24831,23 @@
     },
     "Section": {
       "additionalProperties": false,
-      "description": "A section of a sheet: a strip across the sheet's whole width, ``height`` pixels tall,\nunder the sections before it; when it shows; and its widgets, each placed freely inside\nit.",
+      "description": "A section of a sheet: a strip across the sheet's whole width, ``height`` pixels tall,\nunder the sections before it; when it shows; whether the underwriter can close it to a\nbar naming it; and its widgets, each placed freely inside it. Closing it changes only\nwhat the sheets draw, never what is priced.",
       "properties": {
+        "collapse": {
+          "default": "never",
+          "enum": [
+            "never",
+            "open",
+            "closed"
+          ],
+          "title": "Collapse",
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "title": "Description",
+          "type": "string"
+        },
         "height": {
           "exclusiveMinimum": 0,
           "title": "Height",
@@ -24873,6 +24899,8 @@
         "title",
         "height",
         "show_when",
+        "collapse",
+        "description",
         "widgets"
       ],
       "title": "Section",
@@ -25528,6 +25556,16 @@
       "additionalProperties": false,
       "description": "A Table: a grid showing columns of many-row schema tables, each of its columns given\na look of its own looking as its ``column_looks`` entry says.",
       "properties": {
+        "collapse": {
+          "default": "never",
+          "enum": [
+            "never",
+            "open",
+            "closed"
+          ],
+          "title": "Collapse",
+          "type": "string"
+        },
         "column_looks": {
           "items": {
             "$ref": "#/$defs/ColumnLook"
@@ -25809,6 +25847,7 @@
         "title",
         "fields",
         "show_when",
+        "collapse",
         "rows",
         "row_numbers",
         "density",

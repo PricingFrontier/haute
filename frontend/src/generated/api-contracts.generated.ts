@@ -5910,10 +5910,13 @@ export interface Page {
 }
 /**
  * A section of a sheet: a strip across the sheet's whole width, ``height`` pixels tall,
- * under the sections before it; when it shows; and its widgets, each placed freely inside
- * it.
+ * under the sections before it; when it shows; whether the underwriter can close it to a
+ * bar naming it; and its widgets, each placed freely inside it. Closing it changes only
+ * what the sheets draw, never what is priced.
  */
 export interface Section {
+  collapse: 'never' | 'open' | 'closed';
+  description: string;
   height: number;
   id: string;
   show_when: ShowWhen;
@@ -6048,6 +6051,7 @@ export interface ConditionGroup {
  * a look of its own looking as its ``column_looks`` entry says.
  */
 export interface TableInputWidget {
+  collapse: 'never' | 'open' | 'closed';
   column_looks: ColumnLook[];
   density: 'compact' | 'comfortable';
   fields: FieldRef[];
@@ -6117,6 +6121,7 @@ export interface CollectionWidget {
   box_style: 'solid' | 'dashed' | 'dotted';
   box_weight: 'thin' | 'medium' | 'thick';
   box_width: number | null;
+  collapse: 'never' | 'open' | 'closed';
   column_looks: ColumnLook[];
   columns: number;
   density: 'compact' | 'comfortable';

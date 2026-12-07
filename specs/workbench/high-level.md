@@ -689,7 +689,9 @@ Out of scope:
   shows (`show_when`) and its sections (`sections`, at least one): strips across the sheet's
   whole width, stacked in
   their order, each with a `title`, its `height` in pixels, when it shows
-  (`show_when`) and its components (`widgets` in the document): a Table (`tableInput`, a grid of at
+  (`show_when`), whether the underwriter can close it to a bar naming it and how it
+  starts (`collapse`: `never`, the default, `open` or `closed`), the `description` after
+  its title on that bar (`""` for none), and its components (`widgets` in the document): a Table (`tableInput`, a grid of at
   least `rows` rows showing columns of many-row tables, with its look, whether its rows
   are fixed and whether it is transposed: `row_numbers`, `density` (`compact` or
   `comfortable`), `gridlines` (`rows`, `all` or `none`), `striped`, `fixed_rows`,
@@ -832,7 +834,7 @@ Out of scope:
     nothing is written as a `key`.
   - `sheets/<sheet>.json` for each sheet the index names, named by its title made a name
     (below): its `title`, `width`, `show_when` and `sections`, each section its `title`,
-    `height`, `show_when` and `components`, where its components sit: each by its name
+    `height`, `show_when`, `collapse`, `description` and `components`, where its components sit: each by its name
     with its place, `{"component": "layers", "x": 8, "y": 312, "w": 832, "h": 192}` on one
     line, in the section's order, which is the order they are drawn in where two overlap.
   - `components/<component>.json` for each component a sheet places, named by the
@@ -1476,7 +1478,8 @@ Out of scope:
   section until another is added. A
   section is added from the palette (below) like a component, and drawn on the sheet:
   while building, each section sits under a bar 24 tall across the sheet that names it,
-  with a grip, its title, an eye while it has conditions (Shown when, below) and a mark in
+  with a grip, its title, an eye while it has conditions (Shown when, below), a fold mark
+  while the underwriter can close it (Collapsing, below) and a mark in
   the warning colour while it has a problem, so the sheet is 24 taller per section while
   building than in Preview. Pressing a bar, or Enter or Space on it, selects its section
   and opens the section's panel, the section outlined in the accent colour; a bar dragged
@@ -1514,17 +1517,23 @@ Out of scope:
   (`rows`), between every column too (`all`) or none at all (`none`), every other row
   shaded unless `striped` is off;
   transposed (`transposed`), the same grid on its side: a line
-  per field, labelled at its start in the header's look, the labels staying in view as
-  the rows scroll across and ruled off from them, and a column per row, numbered above
-  unless `row_numbers` is off, the numbers staying in view as the fields scroll down; its
-  stripes and gridlines are its lines' as drawn, a full grid lining its columns too, and
-  an output field is ruled off above its line; showing groups (`groups`), while a field
+  per field, labelled at its start in the header's look but never bold, the labels
+  staying in view as the rows scroll across and ruled off from them, and a column per
+  row, 160 pixels wide, the grid as wide as its labels and columns rather than its frame,
+  numbered above unless `row_numbers` is off; an index it shows heads the columns instead
+  of taking a line, its label starting a header row under the numbers and each row's
+  value, typed there while the index is typed, centred over its column in the header's
+  weight; the numbers and the index's row stay in view as the fields scroll down, ruled
+  off from them under the last; its stripes are its lines', its gridlines run between its
+  columns, the rows as drawn (`rows`), between its lines too (`all`) or nowhere (`none`),
+  and an output field is ruled off above its line; showing groups (`groups`), while a field
   it shows is in a schema group, each run of fields side by side in one group headed
   by one cell naming it, the name centred whatever its `header_align`, a row of them
   over the labels with each name ruled under inside its cell, so groups side by side
   stay apart, and a blank cell over a field in none and the numbers, or, transposed, a
   column of them before the labels, which stay in view beside it; and its look as a spreadsheet's is set: its values
-  at its `font_size`; its labels at their size, bold unless `header_bold` is off, wrapping
+  at its `font_size`; its labels at their size, bold unless `header_bold` is off (transposed,
+  the index's row heading its columns bold and the labels down its side not), wrapping
   across their column with whole words kept rather than cut off while `header_wrap`, and
   turned as `header_orientation` says, reading upwards, downwards or their letters stacked
   one under another, at the header's foot, centred across their column and setting it no
@@ -1541,8 +1550,9 @@ Out of scope:
   label does, as the Table's `header_align` says while its own is `auto`, and as its values
   do while both are, and its width, exactly that wide, the
   grid as wide as its columns rather than its frame once every column has one;
-  transposed, a column's look is its field's line, its label the line's label, and it
-  has no width; a Collection as boxes, its columns across, their labels above
+  transposed, a column's look is its field's line, or an index's row heading the columns,
+  its values there centred while its `align` is `auto`, its label the line's label, and
+  it has no width; a Collection as boxes, its columns across, their labels above
   them or, while `labels` is `beside`, beside them, a tick box in a box as the other fields
   are, the boxes compact (28px) or comfortable (36px) as its `density` says, and each
   spacer a gap across its whole width where it sits among the fields, the fields after it
@@ -1846,7 +1856,9 @@ Out of scope:
   sheet, and Delete deletes it as one undo step, the first sheet left showing and its
   panel closed. A section's
   bar opens the section's panel there: its
-  title, committed on blur or Enter (a blank one kept out), its Show when, and its layout,
+  title, committed on blur or Enter (a blank one kept out), its Show when, its Collapse,
+  a select of Never, Starts open and Starts closed, with, while it is not Never, its
+  Description, committed on blur or Enter, and its layout,
   its height in whole pixels (no less than 48 or than its components reach, a value below
   that refused at the field) with Fit beside it, Add section below, adding a section 160 tall
   under it, selected, and Delete section, asking first when components are in it, disabled
@@ -1936,13 +1948,40 @@ Out of scope:
   Ctrl/Cmd+C and the arrows act on the selected component only from the sheet, or with
   nothing focused, as after a press on a component; from the properties panel, the
   toolbar or a tab they are the focused element's own.
+- **The panel's folds.** Every panel keeps at its top, always open, what its part is and
+  when it shows: its Component name, its title, text, description, field or label, its
+  Show when and its Collapse. A Table's and a Collection's Config pane, a Chart's Order
+  and Fields, and an Import's and an Export's panes stay open too. The settings that size
+  a part or set how it looks are folds under them: a sheet's and a section's **Layout**; a
+  Table's **Layout**, **Text and rows**, **Header**, **Lines**, **Frame** and **Columns**;
+  a Collection's **Layout**, **Text and spacing**, **Labels**, **Boxes**, **Frame** and
+  **Fields**; a Chart's **Chart**; and a Heading's **Look**. A fold's header opens and
+  closes it. A fold is closed until it is opened, and then stays as it was last left for
+  that kind of panel while the editor is open: a Table's Header opened stays open as the
+  next Table is selected, while a Collection's Labels stays closed until it is opened. A
+  fold's header shows, after its title, what in it differs from a new part's, a word or
+  two each: a choice by its label, a box ticked away from how it starts
+  by what that means ("No row numbers", "Wrap"), and a colour by its label with a swatch
+  of it. Its sizes and counts always show ("6 rows", "1280 × 2400 px"), as they have no
+  start of their own, and a Table's Columns and a Collection's Fields count those with a
+  look of their own and those with conditions. A Table's columns, and a Collection's
+  fields, open to their looks one at a time: opening one closes the one open.
+- **Colours.** Every colour the panel sets, and each of the sheets' colours, is a button
+  showing it, a swatch of the colour or Auto while it is Automatic, that opens its
+  swatches under it: Automatic, the swatches and a colour of its own from the rainbow
+  square, as an Explore chart's colour is chosen. Choosing Automatic or a swatch closes
+  them, the focus back on the button. A colour of its own shows on the sheet at each step
+  of its pick, and the whole pick is one undo step, committed as its picker is left;
+  a press outside the swatches, Escape, or a scroll that moves the button closes them,
+  committing a pick under way first. Escape gives the focus back to the button and goes
+  no further, so the box or panel the colour is in stays open.
 - **The sheets' colours.** While building, Display in the toolbar opens a box under it,
   Haute's toolbar dropdown rather than a dialog so the sheet stays in view, holding the
   sheets' colours: the sheet's background, the components' background, their borders, the
-  font, the input cells and the output cells, each Automatic (the editor's own), one of the
-  swatches, white, light grey, dark grey and black and then Haute's eight hues, or a colour
-  of its own from a square of a colour wheel's rainbow, chosen as an Explore chart's colour
-  is; a colour
+  font, the input cells and the output cells, each a colour button (above) whose swatches
+  offer Automatic (the editor's own), white, light grey, dark grey and black and then
+  Haute's eight hues, or a colour of its own from a square of a colour wheel's rainbow; a
+  colour
   of its own shows on the sheet at each step of its pick, and the whole pick is one undo
   step. Pressing outside the box, or Escape, closes it. The colours are the form's `theme`,
   each `#RRGGBB` in capitals or null for the editor's own, and colour the sheets wherever
@@ -2677,7 +2716,9 @@ Out of scope:
   naming who is editing it offers Try again, which takes the quote once it is free, and says
   what was typed is kept only when something was. Back to Quotes returns to the list as it
   was last shown, its list, stage, search and order. The bar names the environment the app
-  keeps its quotes in beside the release. Mark final on a quote saved without a price says
+  keeps its quotes in beside the release. Once the release is read, an app whose environment
+  is not `prod` (dev, staging, any other name, or none named) is framed in a thin red border
+  on every page, so a test app is never taken for production; prod's has none. Mark final on a quote saved without a price says
   the quote has no price yet. The quote is on the sheets,
   under its bar: back to Quotes, its reference and option, its name (its
   `quote_details.quote_name`, given in the New quote window as the quote is made and
@@ -2943,6 +2984,49 @@ Out of scope:
     table's columns but the index) is on no Table or Collection, or only on
     itself, on its own components or on components or fields that cannot show without it,
     as a tick box in the very section it shows is. None is refused: the form is saved as it is.
+- **Collapsing.** A section whose `collapse` is `open` or `closed` is one the underwriter
+  closes and opens, in Preview and in the underwriter app. It is drawn under a bar 32 tall
+  across the sheet, part of what the underwriter reads, in the sheets' colours (the
+  components' background, the border colour, the font colour): a chevron, pointing down
+  while the section is open and right while it is closed, its `title`, its `description`
+  after it while it has one, and, while it is closed, how many of its fields have
+  changed from what a new quote starts them with, "3 changed": a value where none starts,
+  a default changed, cleared or, for a True/false column ticked to start, unticked, but
+  never a box left unticked or text left blank where nothing starts, a table holding no
+  row, an index the sheets give or a column the app sets, a field counting once however
+  many rows change it, and a mark in the warning colour while
+  a value in one of its fields breaks its column's rules, titled with how many do. The
+  bar is a button, its section's first stop for Tab and a screen reader, telling whether
+  the section is open (`aria-expanded`); pressing it, or Enter or Space on it, closes or
+  opens the section. Closed, the section is its bar alone: its components are not drawn
+  and the sections under it move up, as they do for a hidden section, the underwriter's
+  place kept as it is then (In Preview, above). A section whose `collapse` is `never`, the
+  default, has no bar and cannot close. Closing changes only what is drawn: a closed
+  section's components and fields still show for every other purpose, their values kept,
+  priced, saved and exported as typed, where a hidden section's are left out (In Preview,
+  above), and a section that does not show has no bar. Each section starts as its
+  `collapse` says, and one that starts closed opens of itself once a field of it that
+  shows has changed as "changed" counts it, so a quote opened with changes there shows
+  them, a default unticked among them, and a value an Import puts there comes into view;
+  from then it stays as the underwriter leaves it, opened or closed, changed back or not. Opening another quote in the underwriter app starts
+  every section again as its `collapse` says, and saving the quote, or restoring what this
+  browser kept of it, does not; Preview keeps the sample's sections as they were left.
+  Pressing a bar first leaves the field being typed into, so what was typed in a section
+  being closed is entered, whichever browser. Which sections are open is no part of the form or the quote, so it is never
+  saved or undone, and a quote saved or exported is the same whichever are. While
+  building, every section is drawn open under its building bar, which carries a fold mark
+  while the section collapses, titled with how it starts, Build's layout unchanged.
+- **Collapsing a Table or a Collection.** A Table or a Collection has a `collapse` too,
+  `never` by default, set on its Display pane after Show when. One that collapses always
+  has its title row, titled or not, marked while building with how it starts; in Preview
+  and the underwriter app the row is a button, a chevron before its title, telling
+  whether it is open (`aria-expanded`), and pressing it closes or opens the component.
+  Closed, it is drawn as that row alone, ending in its count and warning mark as a closed
+  section's bar does, counted over its own fields; the space it leaves under it is kept,
+  nothing on the sheet moving, so a component that should close up as well is put in a
+  collapsing section. Closing is display only, as a section's is, and it starts, opens of
+  itself and starts again for a quote the app opens as a section does (`widgetsOpen` in
+  the view store, beside `sectionsOpen`).
 - **Saved.** A successful save of the form adopts the folder's new revision; the project
   save then fetches the tables afresh, so the Workbench Input's and Workbench Output's
   ports follow the schema, as after any fetch, and saves the pipeline. A save refused
@@ -3942,7 +4026,9 @@ Out of scope:
   and hide together; it is the Heading's, never a heading of its own, so a Heading without
   text is a problem whatever its description says. A section's own title is the builder's,
   for its bar and its panel; what the underwriter reads at its top is a Heading in it,
-  which hides with it.
+  which hides with it. A section the underwriter can close is the exception: its title
+  and description are on the bar the underwriter presses, so a Heading at its top would
+  say them twice.
 - **Sections close up, components keep their place.** A component hidden in the middle of
   a freely laid out sheet leaves a hole. Working out from free positions what may close up
   fails somewhere in every rule tried: a hole stays beside a tall component that still
@@ -3965,6 +4051,25 @@ Out of scope:
   never shrinks of its own accord. While building, every section keeps its place under its
   bar, faded while hidden, so it can be edited; Preview stacks those that show, with no
   bars.
+- **Sections collapse and close up; Tables and Collections collapse in place.**
+  Underwriters found the sheets busy: many tables are filled for some risks only, and
+  some seldom at all. Show when hides what a value already says does not apply; what may
+  apply but is seldom filled has no value to decide it, so the underwriter closes and
+  opens it. Only a section closes up the space it leaves, for the reason it is what
+  closes up under Show when: closing up the height a component leaves is the free-canvas
+  inference set aside above. A Table or a Collection collapses to its title row with the
+  space under it kept, which tidies the sheet without moving anything else on it; one
+  that should close up as well is given a collapsing section of its own. Closing changes
+  what is drawn, never what is priced, which keeps it apart from Show when: a closed
+  section's values are priced as typed, so its bar counts what has changed from a new
+  quote and marks a broken rule, and one that starts closed opens of itself once
+  something in it changes, so nothing the underwriter changed is out of sight unless they
+  closed it. A change is counted against what a new quote starts with, not against
+  blank, so a default unticked or cleared opens the section too, where the pricing's
+  count of typing (`quoteTyped`) would see nothing typed. It stays open once opened,
+  changed back or not, so clearing the last value never closes the section under the
+  underwriter's pointer. The bar sits above the section's components rather than over them, so their
+  places are the same open, in Build and in Preview.
 - **Fields close up within their component.** A field that applies only while a box is
   ticked, such as the four earthquake fields of a building's rating under its earthquake
   box, would otherwise need a section of its own for each such box, a dozen for one table.
@@ -4269,6 +4374,16 @@ Out of scope:
   nothing, yet leave the reader without it and no one told. So the Export keeps it,
   named as a problem, which stops the export until the analyst picks another or takes it
   out.
+- **The panel's looks in closed folds, its colours behind buttons.** A Table's Display
+  pane held some thirty settings at once, among them four colours each drawn as two lines
+  of swatches, so finding one meant reading the pane from the top. Folds that start closed
+  turn the pane into a list of its parts, each header saying what in it was changed, and a
+  colour drawn as one button keeps a row to a line. What a part is and when it shows stay
+  open, as they are set on nearly every part and are one or two rows each. A fold is
+  remembered for its kind of panel rather than for its part, so styling one Table after
+  another keeps the fold being worked in open. Grouping by part (Header, Lines, Frame)
+  rather than by kind of setting (all the colours together) follows the sheet, where a
+  header is changed as one thing, and the columns' own looks could not follow the other.
 
 ## Interactions
 

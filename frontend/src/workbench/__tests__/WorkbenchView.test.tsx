@@ -285,7 +285,7 @@ describe("WorkbenchView", () => {
           title: "Sheet 1",
           width: 1280,
           show_when: { match: "all" as const, conditions: [] },
-          sections: [{ id: "section_1", title: "Section 1", height: 560, show_when: { match: "all" as const, conditions: [] }, widgets: [] }],
+          sections: [{ id: "section_1", title: "Section 1", height: 560, show_when: { match: "all" as const, conditions: [] }, collapse: "never" as const, description: "", widgets: [] }],
         },
       ],
       sample: {},

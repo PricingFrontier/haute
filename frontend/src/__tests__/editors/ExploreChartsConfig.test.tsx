@@ -1199,9 +1199,14 @@ describe("ExploreChartsConfig", () => {
     )
     expect(persisted.charts[0].axes.primary.minimum).toBe(-5)
 
+    // The colour is a button showing it, opening its swatches; a swatch closes them.
+    const colourButton = screen.getByRole("button", { name: "Colour for Paid" })
+    expect(colourButton).toHaveAccessibleDescription("Automatic")
+    fireEvent.click(colourButton)
     fireEvent.click(
       screen.getAllByRole("button", { name: /Colour #[0-9A-F]{6} for Paid/ })[0],
     )
+    expect(screen.queryByRole("dialog", { name: "Colours for Paid" })).not.toBeInTheDocument()
     persisted = JSON.parse(
       screen.getByTestId("persisted-config").textContent ?? "{}",
     )
@@ -1210,6 +1215,7 @@ describe("ExploreChartsConfig", () => {
 
     // The native picker streams change events while dragging; only blur
     // commits, so a drag-in-progress persists nothing.
+    fireEvent.click(colourButton)
     const custom = screen.getByLabelText("Custom colour for Paid")
     fireEvent.change(custom, { target: { value: "#118822" } })
     fireEvent.change(custom, { target: { value: "#aabbcc" } })

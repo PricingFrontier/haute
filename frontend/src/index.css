@@ -233,6 +233,11 @@
      tint behind a column the pricing engine fills, under its green header. */
   --workbench-output-cell-bg: var(--success-soft-subtle);
 
+  /* A workbench Table's gridlines and the shade on every other row (WidgetBody's grid):
+     its own, so a grid's lines show without strengthening the app's subtle borders. */
+  --workbench-gridline: rgba(255,255,255,.08);
+  --workbench-stripe: rgba(255,255,255,.035);
+
   /* Diff highlight (read-only comparison view, S11): added / removed / changed
      components.  Aliased onto the semantic palette so they theme together.
      -soft is the added-state soft background behind comparison chips; the

@@ -195,6 +195,8 @@ const section = (id: string, title: string, height: number, widgets: Widget[] = 
   title,
   height,
   show_when: showWhen,
+  collapse: "never",
+  description: "",
   widgets,
 })
 
@@ -967,7 +969,7 @@ describe("what the sheets show", () => {
     expect(second.width).toBe(1280)
     // The whole sheet is one section until another is added.
     expect(second.sections).toEqual([
-      { id: expect.stringMatching(/^section_/), title: "Section 1", height: 560, show_when: { match: "all", conditions: [] }, widgets: [] },
+      { id: expect.stringMatching(/^section_/), title: "Section 1", height: 560, show_when: { match: "all", conditions: [] }, collapse: "never", description: "", widgets: [] },
     ])
     spec = addPage(spec, second)
     spec = renamePage(spec, second.id, "Equipment")
@@ -1046,6 +1048,7 @@ describe("what the sheets show", () => {
       "title",
       "fields",
       "show_when",
+      "collapse",
       "rows",
       "row_numbers",
       "density",
@@ -1084,6 +1087,7 @@ describe("what the sheets show", () => {
       "title",
       "fields",
       "show_when",
+      "collapse",
       "columns",
       "labels",
       "density",
@@ -1553,7 +1557,7 @@ describe("sections", () => {
   it("creates sections named in turn on their sheet, 160 tall unless said otherwise, always shown and empty", () => {
     let spec = blank()
     const second = createSection(spec.pages[0])
-    expect(second).toEqual({ id: expect.stringMatching(/^section_/), title: "Section 2", height: 160, show_when: always(), widgets: [] })
+    expect(second).toEqual({ id: expect.stringMatching(/^section_/), title: "Section 2", height: 160, show_when: always(), collapse: "never", description: "", widgets: [] })
     spec = addSection(spec, "p", second)
     expect(createSection(spec.pages[0]).title).toBe("Section 3")
     expect(createSection(spec.pages[0]).id).not.toBe(createSection(spec.pages[0]).id)

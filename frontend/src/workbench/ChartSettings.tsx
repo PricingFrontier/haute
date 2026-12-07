@@ -7,20 +7,8 @@ import type { ChartWidget, FormSpec } from "../api/types"
 import { ConfigCheckbox, FIELD_CLASS, INPUT_STYLE, LabelledRow } from "../components/form"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import { chartGrain, fieldColumn, labelColumns, readableName, updateWidget, type ChartOptions } from "../utils/workbenchForm"
+import { CHART_TYPES as TYPES, LEGENDS } from "./panel/lookChoices"
 
-const TYPES: ReadonlyArray<{ value: ChartOptions["chart_type"]; label: string }> = [
-  { value: "column", label: "Column" },
-  { value: "line", label: "Line" },
-  { value: "area", label: "Area" },
-  { value: "pie", label: "Pie" },
-]
-const LEGENDS: ReadonlyArray<{ value: ChartOptions["legend"]; label: string }> = [
-  { value: "bottom", label: "Bottom" },
-  { value: "top", label: "Top" },
-  { value: "left", label: "Left" },
-  { value: "right", label: "Right" },
-  { value: "none", label: "None" },
-]
 /** The Rows select's value while no column labels the rows: they are numbered. */
 const ROW_NUMBER = ""
 

@@ -18,6 +18,9 @@ import useNewQuoteStore, { type WindowOrigin } from "./useNewQuoteStore"
 
 type Loaded = { ready: true } | { error: string }
 
+/** The environment production's app runs in: an app in any other is framed (specs/workbench). */
+const PRODUCTION_ENVIRONMENT = "prod"
+
 /**
  * The underwriter app (specs/workbench): the release's sheets drawn as Preview draws them,
  * with nothing of the builder. It opens on the Quotes page and opens each quote at its own
@@ -54,11 +57,32 @@ export default function UnderwriterApp() {
           Could not open the sheets: {loaded.error}
         </div>
       ) : (
-        <Routed />
+        <>
+          <Routed />
+          <EnvironmentFrame />
+        </>
       )}
       <QuestionDialog />
       <ToastContainer />
     </div>
+  )
+}
+
+/**
+ * A thin red border round every page of an app whose environment is not production's, so a
+ * dev or staging app is never taken for it. It is drawn over the page's windows, below
+ * tooltips, and takes no clicks.
+ */
+function EnvironmentFrame() {
+  const environment = useAppStore((s) => s.release?.environment)
+  if (environment === PRODUCTION_ENVIRONMENT) return null
+  return (
+    <div
+      aria-hidden
+      data-testid="app-environment-frame"
+      className="pointer-events-none fixed inset-0 z-[100]"
+      style={{ border: "3px solid var(--danger)" }}
+    />
   )
 }
 

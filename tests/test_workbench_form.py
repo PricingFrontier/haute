@@ -151,6 +151,8 @@ FORM: dict[str, Any] = {
                     "title": "Cover",
                     "height": 376,
                     "show_when": ALWAYS,
+                    "collapse": "never",
+                    "description": "",
                     "widgets": [
                         {
                             "name": "policy",
@@ -165,6 +167,8 @@ FORM: dict[str, Any] = {
                                 {"table": "pricing_output", "column": "premium"},
                             ],
                             "show_when": ALWAYS,
+                            # It can be closed to its title row, and starts closed.
+                            "collapse": "closed",
                             "columns": 2,
                             # Its labels beside its boxes, compact and without a frame, a
                             # gap between its two fields.
@@ -244,6 +248,8 @@ FORM: dict[str, Any] = {
                                     }
                                 ],
                             },
+                            # It can be closed to its title row, and starts open.
+                            "collapse": "open",
                             "rows": 5,
                             # The layer index numbers the rows, and the layers are a set structure.
                             "row_numbers": False,
@@ -329,6 +335,8 @@ FORM: dict[str, Any] = {
                             }
                         ],
                     },
+                    "collapse": "never",
+                    "description": "",
                     "widgets": [
                         {
                             "name": "equipment",
@@ -484,7 +492,15 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
                 "title": "Sheet 1",
                 "width": 1280,
                 "show_when": ALWAYS,
-                "sections": [{**section, "show_when": ALWAYS, "widgets": []}],
+                "sections": [
+                    {
+                        **section,
+                        "show_when": ALWAYS,
+                        "collapse": "never",
+                        "description": "",
+                        "widgets": [],
+                    }
+                ],
             }
         ],
         "sample": {},

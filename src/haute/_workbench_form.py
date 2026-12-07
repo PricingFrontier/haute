@@ -130,6 +130,10 @@ HeadingSize = Literal["large", "medium", "small"]
 #: Where a Heading's text sits across its width.
 HeadingAlign = Literal["left", "center", "right"]
 
+#: Whether the underwriter can close a section to a bar naming it, and how it starts: never
+#: closed, open, or closed.
+SectionCollapse = Literal["never", "open", "closed"]
+
 #: How an Import fills a many-row table: its rows replaced, added to, or updated by the
 #: table's keys, the rows no key matches added.
 ImportMode = Literal["replace", "append", "update"]
@@ -428,6 +432,9 @@ class TableInputWidget(_Placed):
     title: str = ""
     fields: list[FieldRef] = Field(default_factory=list)
     show_when: ShowWhen = Field(default_factory=ShowWhen)
+    #: Whether the underwriter can close it to its title row, and how it starts: display
+    #: only, the space under it kept.
+    collapse: SectionCollapse = "never"
     rows: int = Field(default=3, ge=1, le=TABLE_ROWS_MAX)
     # How the grid looks, whether its rows are a set structure, none inserted or
     # deleted, whether it is transposed, its fields down its side and its rows across, and
@@ -479,6 +486,9 @@ class CollectionWidget(_Placed):
     title: str = ""
     fields: list[FieldRef] = Field(default_factory=list)
     show_when: ShowWhen = Field(default_factory=ShowWhen)
+    #: Whether the underwriter can close it to its title row, and how it starts: display
+    #: only, the space under it kept.
+    collapse: SectionCollapse = "never"
     columns: int = Field(default=3, ge=1, le=COLLECTION_COLUMNS_MAX)
     # How its boxes look: by default labelled above, comfortable and framed.
     labels: CollectionLabels = "above"
@@ -804,14 +814,19 @@ Widget = Annotated[
 
 class Section(_Strict):
     """A section of a sheet: a strip across the sheet's whole width, ``height`` pixels tall,
-    under the sections before it; when it shows; and its widgets, each placed freely inside
-    it."""
+    under the sections before it; when it shows; whether the underwriter can close it to a
+    bar naming it; and its widgets, each placed freely inside it. Closing it changes only
+    what the sheets draw, never what is priced."""
 
     id: str
-    #: The builder's name for it; what an underwriter reads at its top is a Heading in it.
+    #: The builder's name for it; what an underwriter reads at its top is a Heading in it,
+    #: or, while it collapses, this on its bar.
     title: str
     height: int = Field(gt=0)
     show_when: ShowWhen = Field(default_factory=ShowWhen)
+    collapse: SectionCollapse = "never"
+    #: After its title on its bar while it collapses; empty for none.
+    description: str = ""
     widgets: list[Widget] = Field(default_factory=list)
 
     @model_validator(mode="after")

@@ -516,6 +516,8 @@
               "title": "Section 1",
               "height": 656,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_policy",
@@ -533,6 +535,7 @@
                     {"table": "policy", "column": "sum_insured"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -567,6 +570,7 @@
                   "title": "",
                   "fields": [{"table": "pricing", "column": "premium"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -640,6 +644,8 @@
               "title": "Section 1",
               "height": 120,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_bi",
@@ -652,6 +658,7 @@
                   "title": "",
                   "fields": [{"table": "business_interruption", "column": "bi_sum_insured"}, {"table": "business_interruption", "column": "bi_extensions"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -693,6 +700,8 @@
               "title": "Section 1",
               "height": 120,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_ext",
@@ -705,6 +714,7 @@
                   "title": "",
                   "fields": [{"table": "extensions", "column": "extension_days"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -743,6 +753,8 @@
               "title": "Section 1",
               "height": 360,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_items",
@@ -762,6 +774,7 @@
                     "match": "all",
                     "conditions": [{"table": "policy", "column": "class_of_business", "op": "one_of", "values": ["Property"], "field": null, "days": 0}]
                   },
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -801,6 +814,7 @@
                     "match": "all",
                     "conditions": [{"table": "policy", "column": "class_of_business", "op": "equals", "values": ["Fleet"], "field": null, "days": 0}]
                   },
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1259,6 +1273,8 @@
               "title": "Section 1",
               "height": 520,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_in",
@@ -1278,6 +1294,7 @@
                     {"table": "inputs", "column": "day"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1312,6 +1329,7 @@
                   "title": "",
                   "fields": [{"table": "lines", "column": "key"}, {"table": "lines", "column": "v"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -1348,6 +1366,7 @@
                   "title": "",
                   "fields": [{"table": "outputs", "column": "o"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1386,6 +1405,8 @@
               "title": "Section 1",
               "height": 120,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_target",
@@ -1398,6 +1419,7 @@
                   "title": "",
                   "fields": [{"table": "target", "column": "x"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1789,6 +1811,8 @@
               "title": "Policy",
               "height": 256,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_policy",
@@ -1806,6 +1830,7 @@
                     {"table": "policy", "column": "name"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1840,6 +1865,7 @@
                   "title": "",
                   "fields": [{"table": "out", "column": "premium"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1875,6 +1901,8 @@
                   {"table": "policy", "column": "flood", "op": "ticked", "values": [], "field": null, "days": 0}
                 ]
               },
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_flood_heading",
@@ -1904,6 +1932,7 @@
                     {"table": "flood", "column": "barrier"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1950,6 +1979,7 @@
                       }
                     ]
                   },
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -1985,6 +2015,8 @@
                   {"table": "flood", "column": "barrier", "op": "ticked", "values": [], "field": null, "days": 0}
                 ]
               },
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_barrier",
@@ -2000,6 +2032,7 @@
                     {"table": "policy", "column": "name"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -2035,6 +2068,8 @@
                   {"table": "policy", "column": "note", "op": "filled", "values": [], "field": null, "days": 0}
                 ]
               },
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_note",
@@ -2047,6 +2082,7 @@
                   "title": "",
                   "fields": [{"table": "policy", "column": "note"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -2090,6 +2126,8 @@
               "title": "Other",
               "height": 120,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_other",
@@ -2102,6 +2140,7 @@
                   "title": "",
                   "fields": [{"table": "policy", "column": "class"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -2724,6 +2763,8 @@
               "title": "Section 1",
               "height": 520,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_policy",
@@ -2740,6 +2781,7 @@
                     {"table": "policy", "column": "extras"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -2778,6 +2820,7 @@
                     {"table": "drivers", "column": "age"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -2814,6 +2857,7 @@
                   "title": "",
                   "fields": [{"table": "perils", "column": "peril"}, {"table": "perils", "column": "limit"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -2849,6 +2893,8 @@
                 "match": "all",
                 "conditions": [{"table": "policy", "column": "extras", "op": "ticked", "values": [], "field": null, "days": 0}]
               },
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_occupations",
@@ -2861,6 +2907,7 @@
                   "title": "",
                   "fields": [{"table": "drivers", "column": "occupation"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -2897,6 +2944,7 @@
                   "title": "",
                   "fields": [{"table": "claims", "column": "amount"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -2937,6 +2985,8 @@
               "title": "Section 1",
               "height": 160,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_target",
@@ -2949,6 +2999,7 @@
                   "title": "",
                   "fields": [{"table": "target", "column": "x"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -3320,6 +3371,8 @@
               "title": "Section 1",
               "height": 400,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_rating",
@@ -3339,6 +3392,7 @@
                     {"table": "rating", "column": "cat_limit_combined"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -3377,6 +3431,7 @@
                     {"table": "perils", "column": "deductible"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -3413,6 +3468,7 @@
                   "title": "",
                   "fields": [{"table": "rating", "column": "flood_limit"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -3443,6 +3499,8 @@
               "title": "Section 2",
               "height": 160,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_note",
@@ -3455,6 +3513,7 @@
                   "title": "",
                   "fields": [{"table": "rating", "column": "note"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -3873,6 +3932,8 @@
               "title": "Section 1",
               "height": 520,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_policy",
@@ -3893,6 +3954,7 @@
                     {"table": "policy", "column": "flag"}
                   ],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -3927,6 +3989,7 @@
                   "title": "",
                   "fields": [{"table": "items", "column": "value"}, {"table": "items", "column": "cap"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -3967,6 +4030,8 @@
               "title": "Section 1",
               "height": 120,
               "show_when": {"match": "all", "conditions": []},
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_target",
@@ -3979,6 +4044,7 @@
                   "title": "",
                   "fields": [{"table": "target", "column": "x"}],
                   "show_when": {"match": "all", "conditions": []},
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",
@@ -4237,6 +4303,8 @@
                 "match": "all",
                 "conditions": []
               },
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_equipment",
@@ -4265,6 +4333,7 @@
                     "match": "all",
                     "conditions": []
                   },
+                  "collapse": "never",
                   "rows": 3,
                   "row_numbers": true,
                   "density": "compact",
@@ -4311,6 +4380,8 @@
                 "match": "all",
                 "conditions": []
               },
+              "collapse": "never",
+              "description": "",
               "widgets": [
                 {
                   "id": "w_target",
@@ -4331,6 +4402,7 @@
                     "match": "all",
                     "conditions": []
                   },
+                  "collapse": "never",
                   "columns": 3,
                   "labels": "above",
                   "density": "comfortable",

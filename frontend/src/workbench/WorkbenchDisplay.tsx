@@ -1,11 +1,13 @@
 /**
  * Display in the workbench's toolbar (specs/workbench), `disabled` in Preview and until the
  * form is read, and the box it opens under it, as the pipeline toolbar's Source dropdown
- * opens one, rather than a dialog over the sheet: the sheets' colours, the form's `theme`, each Automatic (the editor's own), one
- * of the swatches, the neutrals then Haute's hues, or a colour of its own from the rainbow
+ * opens one, rather than a dialog over the sheet: the sheets' colours, the form's `theme`, each
+ * a line of its label and a colour button opening Automatic (the editor's own), the
+ * swatches, the neutrals then Haute's hues, and a colour of its own from the rainbow
  * square. A colour of its own shows on the sheet at each
  * step of its pick, and the whole pick is one undo step. Pressing outside the box, or
- * Escape, closes it, Escape giving the focus back to Display. While open the box holds the
+ * Escape, closes it, Escape giving the focus back to Display; Escape in a colour's
+ * swatches closes them alone. While open the box holds the
  * focus and is modal to the keyboard: a key pressed in it, Delete on a swatch among them,
  * never reaches the sheet's shortcuts.
  */
@@ -79,7 +81,7 @@ export default function WorkbenchDisplay({ disabled }: { disabled: boolean }) {
           aria-label="Display"
           tabIndex={-1}
           data-testid="workbench-display"
-          className="absolute top-full left-0 z-50 mt-1 flex w-[26rem] flex-col gap-3 rounded-lg p-3 text-xs shadow-2xl"
+          className="absolute top-full left-0 z-50 mt-1 flex w-72 flex-col gap-2 rounded-lg p-3 text-xs shadow-2xl"
           style={{ background: "var(--bg-panel)", border: "1px solid var(--border)" }}
         >
           <EditorLabel as="div">Colours</EditorLabel>

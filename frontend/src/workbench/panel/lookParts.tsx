@@ -20,6 +20,7 @@ import {
   type SharedLook,
 } from "../../utils/workbenchForm"
 import { fieldLabel } from "../sheet/fieldCells"
+import { leaveField } from "../sheetInteractions"
 import { ShowWhenEditor, ShowWhenMark } from "../ShowWhenEditor"
 import { ColourRow } from "./ColourRow"
 import { ALIGNS, CASES, HEADER_SIZES, WEIGHTS } from "./lookChoices"
@@ -136,31 +137,30 @@ export interface LookHeadings {
 }
 
 /**
- * Its fields in its order, each opened to its own look, its label's and its values' as
- * `headings` names them, with a width while `sized`, and its Show when; one that has a look
- * is marked with a dot, and one with conditions with an eye.
+ * Its fields in its order, each opened to its own look, one at a time, its label's and its
+ * values' as `headings` names them, with a width while `sized`, and its Show when; one that
+ * has a look is marked with a dot, and one with conditions with an eye.
  */
 export function ColumnLooks({ form, widget, headings, sized }: { form: FormSpec; widget: LookWidget; headings: LookHeadings; sized: boolean }) {
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
-  const toggle = (key: string) =>
-    setOpen((was) => {
-      const next = new Set(was)
-      if (!next.delete(key)) next.add(key)
-      return next
-    })
+  const [open, setOpen] = useState<string | null>(null)
+  const toggle = (key: string) => setOpen((was) => (was === key ? null : key))
   return (
     <div className="flex flex-col gap-0.5 rounded-md p-1" style={{ border: "1px solid var(--border)", background: "var(--bg-elevated)" }}>
       {widget.fields.map((field) => {
         const key = columnKey(field.table, field.column)
         const label = fieldLabel(fieldColumn(form, field))
         const look = columnLook(widget, field)
-        const opened = open.has(key)
+        const opened = open === key
         return (
           <div key={key} className="flex flex-col">
             <button
               type="button"
               aria-expanded={opened}
-              onClick={() => toggle(key)}
+              onClick={(event) => {
+                // What was typed into the look open commits before it closes.
+                leaveField(event.currentTarget)
+                toggle(key)
+              }}
               className="focus-ring flex h-6 items-center gap-1.5 rounded px-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
             >
               {opened ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}

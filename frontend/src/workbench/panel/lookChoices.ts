@@ -1,5 +1,22 @@
-/** The choices a Table's and a Collection's looks are set from in the panel (specs/workbench). */
-import type { CollectionOptions, ColumnLookOptions, TableOptions } from "../../utils/workbenchForm"
+/** The choices a Table's, a Collection's and a Chart's looks are set from in the panel (specs/workbench). */
+import type { ChartOptions, CollectionOptions, ColumnLookOptions, TableOptions } from "../../utils/workbenchForm"
+
+/** A Chart's types. */
+export const CHART_TYPES: ReadonlyArray<{ value: ChartOptions["chart_type"]; label: string }> = [
+  { value: "column", label: "Column" },
+  { value: "line", label: "Line" },
+  { value: "area", label: "Area" },
+  { value: "pie", label: "Pie" },
+]
+
+/** Where a Chart's legend sits. */
+export const LEGENDS: ReadonlyArray<{ value: ChartOptions["legend"]; label: string }> = [
+  { value: "bottom", label: "Bottom" },
+  { value: "top", label: "Top" },
+  { value: "left", label: "Left" },
+  { value: "right", label: "Right" },
+  { value: "none", label: "None" },
+]
 
 /** Where a Collection's labels sit. */
 export const POSITIONS: ReadonlyArray<{ value: CollectionOptions["labels"]; label: string }> = [

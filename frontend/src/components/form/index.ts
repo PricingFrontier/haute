@@ -2,7 +2,7 @@ export { default as CommittedTextField, CommittedTextArea, DraftTextArea, DraftT
 export { commitOpenDrafts, isDraftOpen, useCommittedDraft, type CommittedDraft } from "./useCommittedDraft"
 export { NumberField } from "./NumberField"
 export type { NumberRule } from "../../utils/numberRule"
-export { default as ColourSwatches } from "./ColourSwatches"
+export { default as ColourButton } from "./ColourButton"
 export { default as ConfigCheckbox } from "./ConfigCheckbox"
 export { default as EditorLabel } from "./EditorLabel"
 export { default as ConfigSection } from "./ConfigSection"

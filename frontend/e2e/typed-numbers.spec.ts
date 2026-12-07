@@ -124,6 +124,8 @@ for (const locale of ["en-GB", "de-DE"]) {
       await page.reload()
       await page.getByTestId("view-switcher-workbench").click()
       await page.getByRole("button", { name: "Settings of sheet Sheet 1" }).click()
+      // The width is in the sheet panel's Layout fold, closed to start.
+      await page.getByTestId("workbench-properties").getByRole("button", { name: "Layout", exact: true }).click()
       await typeEachCase(page, page.getByTestId("sheet-width"), [["1500,5", null], ["1,5", null], ["1,500", 1500], ["1 600", 1600], ["1E3", 1000]], () => readFormFile("sheets/sheet_1.json").width)
     })
   })

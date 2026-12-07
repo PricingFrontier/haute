@@ -32,6 +32,8 @@ export const SECTION_FIT_GAP = GRID * 2
 export const NEW_SECTION_HEIGHT = 160
 /** The bar above each section while building, naming it; Preview has none. */
 export const SECTION_HEADER = 24
+/** The bar above a section the underwriter can close, in Preview: four grid steps, so what is under it stays on the grid. */
+export const COLLAPSE_BAR = GRID * 4
 /**
  * The selected section's handle under the middle of its bottom, which sets its height, and
  * each of the sheet's on its edges: 40 along the edge and 8 across it.
@@ -138,12 +140,13 @@ export interface Stacked<T> {
 
 /**
  * Sections one under the next, each with its top on the sheet: the heights above it summed,
- * with a `header` above each, the bar that names it while building (none in Preview).
+ * with a `header` above each, the same for each, as the bar that names it while building,
+ * or each section's own, as Preview draws a bar above those the underwriter can close.
  */
-export function stackSections<T extends { height: number }>(sections: readonly T[], header = 0): Stacked<T>[] {
+export function stackSections<T extends { height: number }>(sections: readonly T[], header: number | ((section: T) => number) = 0): Stacked<T>[] {
   let top = 0
   return sections.map((section) => {
-    top += header
+    top += typeof header === "number" ? header : header(section)
     const stacked = { section, top }
     top += section.height
     return stacked

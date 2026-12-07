@@ -89,7 +89,7 @@ const form = (...tables: SchemaTable[]): FormSpec => ({
       title: "Sheet 1",
       width: 1280,
       show_when: { match: "all", conditions: [] },
-      sections: [{ id: "section_1", title: "Section 1", height: 560, show_when: { match: "all", conditions: [] }, widgets: [] }],
+      sections: [{ id: "section_1", title: "Section 1", height: 560, show_when: { match: "all", conditions: [] }, collapse: "never", description: "", widgets: [] }],
     },
   ],
   sample: {},
@@ -1054,6 +1054,8 @@ describe("SchemaEditor", () => {
             title: "Extras",
             height: 560,
             show_when: tests,
+            collapse: "never",
+            description: "",
             widgets: [
               {
                 ...createWidget("import", rect, spec),
@@ -1067,7 +1069,7 @@ describe("SchemaEditor", () => {
           },
         ],
       },
-      { id: "page_3", title: "Notes", width: 1280, show_when: always, sections: [{ id: "section_3", title: "Section 3", height: 560, show_when: always, widgets: [] }] },
+      { id: "page_3", title: "Notes", width: 1280, show_when: always, sections: [{ id: "section_3", title: "Section 3", height: 560, show_when: always, collapse: "never", description: "", widgets: [] }] },
     )
     load(spec)
     render(<SchemaEditor readOnly={readOnly} />)
@@ -1113,7 +1115,7 @@ describe("SchemaEditor", () => {
     const state = { table: "policy_details", column: "state", op: "filled" as const, values: [], field: null, days: 0 }
     const exposure = { table: "policy_details", column: "exposure", op: "above" as const, values: ["100"], field: null, days: 0 }
     tested.pages[0].show_when = { match: "all", conditions: [state] }
-    tested.pages[0].sections.push({ id: "section_2", title: "Section 2", height: 160, show_when: { match: "all", conditions: [state, exposure] }, widgets: [] })
+    tested.pages[0].sections.push({ id: "section_2", title: "Section 2", height: 160, show_when: { match: "all", conditions: [state, exposure] }, collapse: "never", description: "", widgets: [] })
     load(tested)
     render(<SchemaEditor />)
     const sectionConditions = () => current().pages[0].sections[1].show_when.conditions

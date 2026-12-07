@@ -14,8 +14,8 @@ export function sheetColours(theme: Theme) {
     frame: border ?? "var(--border)",
     /** The rule under a Table's header. */
     headRule: border ?? "var(--border-bright)",
-    /** A Table's gridlines. */
-    gridline: border ?? "var(--border-subtle)",
+    /** A Table's gridlines: its own colour, stronger than the app's subtle borders. */
+    gridline: border ?? "var(--workbench-gridline)",
     /** The text, or null for each text's own colour. */
     font: theme.font_color,
     /** The fill of input cells and boxes, or null for their own. */

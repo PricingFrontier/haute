@@ -428,9 +428,11 @@ while the Export has a problem.
 While building, **Display** in the toolbar opens the sheets' colours: the **Sheet
 background**, the **Component background** of framed Tables, Collections and Charts, their
 **Borders**, the **Font** of Headings and of components' titles, labels and values, and the
-fill of **Input cells** and **Output cells**. Each is Automatic, one of the swatches (white,
-light grey, dark grey and black, then eight hues) or a colour of your own from the rainbow
-square, and the sheet shows a colour as you pick it. They apply wherever the
+fill of **Input cells** and **Output cells**. Each is a button showing its colour, **Auto**
+until you choose one: press it for **Automatic**, the swatches (white, light grey, dark grey
+and black, then eight hues) or a colour of your own from the rainbow square, and the sheet
+shows a colour as you pick it. Choosing a swatch closes them; Escape closes them too. Every
+colour in a component's properties is the same kind of button. They apply wherever the
 sheets show, Preview and the underwriter app included.
 
 Select a component to open its properties on the right. Each starts with its **Component
@@ -447,7 +449,7 @@ Table starts with, whether they are **fixed**, with no rows inserted or deleted,
 [A Collection's look](#a-collections-look)), the **order** of the fields it shows (drag, or
 Alt+Up and Alt+Down), and its **fields**, ticked from the schema tables of its kind;
 **Search fields** over them shows only the columns whose name or label holds what you type. A
-Chart's settings are its **Type** (Column, Line, Area or Pie), **Rows** (what labels the
+Chart's settings, under **Chart**, are its **Type** (Column, Line, Area or Pie), **Rows** (what labels the
 rows of many-row tables, or Row number), its **Legend**, and whether it is **Stacked**,
 **Horizontal** and shows **Data labels**; its fields come from any table, number columns
 other than a numbered index. A grid holds one kind of row, so once a Table or a Chart shows a
@@ -455,8 +457,13 @@ field, tables whose rows do not line up with it are greyed out. A table's inputs
 outputs always line up; a numbered index lines up with no other table, two typed indexes
 of the same name and type line up, and two indexes taking a row for each value of the same
 params file's column, of the same type, line up, so each row can show its premium. Output columns are shaded. A transposed Table turns its grid on its side: each
-field is a line, labelled at its left, and each row is a column, numbered along the top;
-its stripes and gridlines follow the lines as drawn. With **groups** ticked, the columns side by side
+field is a line, labelled at its left, and each row is a column of the same width, numbered
+along the top. If the Table shows its table's index, the index heads the columns instead of
+taking a line: its label sits in the top-left corner and each row's value sits over its
+column, where a typed index is typed. Stripes shade every other line; **Between rows**
+draws a line between the columns, because those are the rows, and **Full grid** draws a
+line between the lines too. The grid is as wide as its labels and columns, so a wide
+frame leaves space to its right. With **groups** ticked, the columns side by side
 in one schema group share a heading over their labels, as merged cells over a table's
 headers would in Excel; a column in no group has none. Transposed, the groups sit in a
 column before the labels. Order the fields so each group's columns are together. To
@@ -466,8 +473,19 @@ there, and the fields after it start a new row. Two spacers together make a wide
 and a spacer's cross removes it. A
 Table's and a Collection's properties are in two
 panes: **Config**, the fields it shows and their order, and **Display**, its title, when it
-shows, its layout and its look. A Heading's properties are its **Text** and
-**Description**, when it shows, its **Size** and its **Align**ment. A Text Box's are its
+shows, its layout and its look.
+
+On **Display**, the title, when it shows and whether it collapses are always open. Its
+**Layout** and each part of its look are folds under them, closed to start: press a fold's
+header to open or close it. A fold you open stays open as you select the next component of
+the same kind, so you can style one Table after another without opening it again. Each
+fold's header says what in it differs from a new component's, such as "Capitals · Fill"
+on a Table's **Header**, so you can see at a glance where a look was changed; **Layout**
+always says the size, such as "6 rows". A sheet's and a section's **Layout**, a Chart's
+**Chart** and a Heading's **Look** fold the same way.
+
+A Heading's properties are its **Text** and
+**Description**, when it shows, and under **Look** its **Size** and its **Align**ment. A Text Box's are its
 **Field**, a Text input of a one-row table, and when it shows.
 
 An Import's and an Export's properties are in the same two panes: **Display** holds its
@@ -592,18 +610,40 @@ section, keeping its place; dropped on a section's bar it goes in above
 that section, and below the last section it adds an empty one at the end. While building,
 each section sits under a slim bar with its title, so the sheet is a little taller than in
 Preview. Click a bar to open the section's panel: its **Title** (yours, for finding your
-way; put a Heading in the section for what the underwriter reads), when it **shows**, its
+way; put a Heading in the section for what the underwriter reads), when it **shows**,
+whether it **collapses**, under **Layout** its
 **Height** with **Fit**, **Add section below** and **Delete section**. Drag a bar up or
 down, or press Alt+Up and Alt+Down on it, to move its section; Delete removes it (asking
 first when components are in it; a sheet keeps at least one section). A selected section
 has a handle under the middle of its bottom: drag it to set the section's height, and
 double-click it to fit the section to what it holds. A section never shrinks by itself.
 
+To keep a busy sheet tidy, let the underwriter close the sections they only sometimes
+fill in. Set the section's **Collapse** to **Starts open** or **Starts closed**. In Preview
+and the app, the section then sits under a bar showing its title and its **Description**
+(set in the same panel). Clicking the bar, or pressing Enter or Space on it, opens or closes
+the section, and the sections below move up when it closes. A closed bar shows how many of
+its fields have changed from a new quote, with a warning mark when a value breaks its rules. Closing a
+section only hides it from view: its values are still priced, saved and exported. A
+section that starts closed opens by itself once one of its fields changes from a new
+quote (unticking a box that starts ticked, or clearing a default, counts), so a saved
+quote opens showing what was changed. Opening another quote in the app returns every
+section to how it starts. The title and description are what the underwriter reads, so
+a Heading at the top of a collapsing section isn't needed. While building, every
+section is drawn open, and a collapsing section's bar carries a fold mark.
+
+A Table or a Collection can collapse on its own too: set its **Collapse** on the
+**Display** pane. In Preview and the app its title row then opens and closes it, and
+closed it shrinks to that row, showing the same count and warning mark as a section's bar.
+The space under it stays as it is, so nothing else on the sheet moves; to close the space
+up as well, put it in a collapsing section instead. It starts, opens by itself and resets
+as a section does. While building it is drawn open, with a fold mark on its title row.
+
 Sheets have tabs along the top: **+** adds one, the Left and Right arrows (and Home and
 End) go from tab to tab, double-click (or F2) renames one, dragging
 a tab onto another moves its sheet there (or press Alt+Left and Alt+Right on a tab), the
 settings mark on the showing tab opens the sheet's own panel (its title, when it shows,
-its width and its height). The height is the sections' heights added up, and changing it
+and under **Layout** its width and its height). The height is the sections' heights added up, and changing it
 changes the last section's. While that panel is open, the sheet has a handle on the
 middle of its right edge and one under the middle of its bottom: drag them to set its
 width and height. **Delete sheet** at the foot of that panel deletes the sheet once you
@@ -612,11 +652,12 @@ and the sample stay, and Ctrl+Z brings the sheet back. The last sheet cannot be 
 
 ### A Table's look
 
-A Table's **Display** pane sets its look much as you would format a range in Excel. Any
+A Table's **Display** pane sets its look much as you would format a range in Excel, a fold
+for each part. Any
 colour you leave on **Automatic** follows the sheets' colours from **Display** in the
 toolbar; a colour you set on a Table, or on one of its columns, is drawn over them.
 
-- **Look**: compact or comfortable rows, the **Text size** of its values, and row
+- **Text and rows**: compact or comfortable rows, the **Text size** of its values, and row
   numbers, **groups** and striped rows.
 - **Header**: labels **As written** or in **Capitals**, their **Size** (**Auto** is the
   values' size, a pixel smaller in capitals), their **Direction**, their **Align** (Auto
@@ -633,7 +674,7 @@ toolbar; a colour you set on a Table, or on one of its columns, is drawn over th
   output columns, which stay solid.
 - **Frame**: whether it is framed and, if so, the frame's **Weight** and **Colour** (the
   rule under its title takes the colour too).
-- **Columns**: click a column to open its own look: its header's **Fill**, **Font** and
+- **Columns**: click a column to open its own look, one column at a time: its header's **Fill**, **Font** and
   **Align** (Auto follows the header's Align, else sits the header as its cells sit, though
   a transposed Table's label sits at its start while its cells' Align is Auto too), its cells' **Fill**, **Font** and
   **Align** (Auto puts numbers on the right), **Width** in pixels (blank for Auto, from 24
@@ -646,8 +687,10 @@ toolbar; a colour you set on a Table, or on one of its columns, is drawn over th
   showing a column, its look and its Show when go with it.
 
 On a transposed Table, a column's look applies along its field's line: its header colours
-on the line's label and its cell colours across the line. Widths don't apply to a
-transposed Table, so **Width** is hidden there.
+on the line's label and its cell colours across the line. An index's look applies to the
+row heading the columns, its values centred while its cells' Align is Auto. The header's
+**Bold** makes that row bold; the labels down the side are never bold. Widths don't apply
+to a transposed Table, so **Width** is hidden there.
 
 ### A Collection's look
 
@@ -655,7 +698,7 @@ A Collection's **Display** pane sets its look the way a Table's does. Any colour
 on **Automatic** follows the sheets' colours from **Display** in the toolbar; a colour you
 set on a Collection, or on one of its fields, is drawn over them.
 
-- **Look**: compact or comfortable boxes, and the **Text size** of the values in them.
+- **Text and spacing**: compact or comfortable boxes, and the **Text size** of the values in them.
 - **Labels**: their **Position**, **Above** or **Beside** the boxes; while beside, their
   **Width** as a percentage of the field (blank for Auto, from 1 to 99), always leaving the
   box at least 24 pixels; **As written** or
@@ -670,7 +713,7 @@ set on a Collection, or on one of its fields, is drawn over them.
   boxes align apart: labels on the left with values centred, say.
 - **Frame**: whether it is framed and, if so, the frame's **Weight** and **Colour** (the
   rule under its title takes the colour too).
-- **Fields**: click a field to open its own look: its label's **Fill**, **Font** and
+- **Fields**: click a field to open its own look, one field at a time: its label's **Fill**, **Font** and
   **Align**, its box's **Fill**, **Font** and **Align** (each Align on Auto follows the
   Collection's), its box's **Width** in pixels (blank for the Collection's) and **Bold**. **Clear** takes the
   field's look away; a dot marks a field that has one. A field's fill covers the output
@@ -928,6 +971,11 @@ Preview draws them, priced by the pipeline packed into the same app, with nothin
 builder on screen. With a quote store it is where they manage their quotes too. How the app
 is tried on your machine, hosted and released, and where its quotes are kept, is in
 [Workbench Deployment](../workbench-deployment/index.md).
+
+The bar at the top names the release and, beside it, the environment the app keeps its
+quotes in. An app that is not production's, the dev and staging apps and the app you try on
+your machine, has a thin red border round the page, so nobody takes it for the one
+underwriters quote in; the prod app has none.
 
 ### The Quotes page
 The app opens on the Quotes page. On the left are **My work** (the quotes with you),
