@@ -134,10 +134,10 @@ describe("PropertiesPanel", () => {
     expect(config).toHaveStyle({ color: COMPONENT_COLOR })
     expect(pane()).toHaveAttribute("aria-labelledby", "component-config-tab")
     expect(regions()).toEqual(["Component name", "Order", "Fields"])
-    // Display: its title, when it shows, its layout and its look: its header, its lines,
-    // its frame and its columns' own looks.
+    // Display: its title, when it shows, whether it collapses, its layout and its look: its
+    // header, its lines, its frame and its columns' own looks.
     showPane("Display")
-    expect(regions()).toEqual(["Title", "Show when", "Layout", "Look", "Header", "Lines", "Frame", "Columns"])
+    expect(regions()).toEqual(["Title", "Show when", "Collapse", "Layout", "Look", "Header", "Lines", "Frame", "Columns"])
 
     // Each component keeps its own: a Collection opens on Config.
     select("w_boxes")
@@ -145,7 +145,7 @@ describe("PropertiesPanel", () => {
     expect(screen.getByRole("tablist", { name: "Collection panes" })).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Config" })).toHaveAttribute("aria-selected", "true")
     showPane("Display")
-    expect(regions()).toEqual(["Title", "Show when", "Layout", "Look", "Labels", "Boxes", "Frame", "Fields"])
+    expect(regions()).toEqual(["Title", "Show when", "Collapse", "Layout", "Look", "Labels", "Boxes", "Frame", "Fields"])
     select("w_grid")
     rerender(<PropertiesPanel />)
     expect(screen.getByRole("tab", { name: "Display" })).toHaveAttribute("aria-selected", "true")
@@ -1093,6 +1093,30 @@ describe("PropertiesPanel", () => {
     expect(screen.queryByTestId("workbench-properties")).not.toBeInTheDocument()
   })
 
+  it("sets whether the underwriter can close a section and how it starts, and while they can its description, each one undo step", () => {
+    loadForm(sectionedForm())
+    openSection("s_flood")
+    render(<PropertiesPanel />)
+    const undoSteps = () => useWorkbenchFormStore.getState().undoStack.length
+    const collapse = screen.getByRole("combobox", { name: "Collapse" })
+
+    expect(collapse).toHaveValue("never")
+    expect(within(collapse).getAllByRole("option").map((option) => option.textContent)).toEqual(["Never", "Starts open", "Starts closed"])
+    expect(screen.queryByRole("textbox", { name: "Section description" })).not.toBeInTheDocument()
+
+    fireEvent.change(collapse, { target: { value: "closed" } })
+    expect(sectionOf("s_flood").collapse).toBe("closed")
+    const description = screen.getByRole("textbox", { name: "Section description" })
+    fireEvent.change(description, { target: { value: "IM 7086" } })
+    fireEvent.blur(description)
+    expect(sectionOf("s_flood").description).toBe("IM 7086")
+    expect(undoSteps()).toBe(2)
+
+    // Choosing what it is already records nothing.
+    fireEvent.change(collapse, { target: { value: "closed" } })
+    expect(undoSteps()).toBe(2)
+  })
+
   it("sets a section's height in whole pixels, refusing less than its components reach, and fits it to them", () => {
     loadForm(sectionedForm())
     openSection("s_flood")
@@ -1178,7 +1202,7 @@ describe("PropertiesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add section below" }))
     const added = currentForm().pages[0].sections[1]
     expect(sectionIds()).toEqual(["s_policy", added.id, "s_flood", "s_notes"])
-    expect(added).toMatchObject({ title: "Section 4", height: 160, show_when: { match: "all", conditions: [] }, widgets: [] })
+    expect(added).toMatchObject({ title: "Section 4", height: 160, show_when: { match: "all", conditions: [] }, collapse: "never", description: "", widgets: [] })
     expect(useWorkbenchViewStore.getState()).toMatchObject({ sectionId: added.id, selectedId: null, sheetSelected: false })
     expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
 
@@ -1195,7 +1219,7 @@ describe("PropertiesPanel", () => {
 
   it("deletes a section with its components, asking first while it holds any, and closes its panel", async () => {
     const form = sectionedForm()
-    form.pages[0].sections.push({ id: "s_empty", title: "Empty", height: 48, show_when: { match: "all", conditions: [] }, widgets: [] })
+    form.pages[0].sections.push({ id: "s_empty", title: "Empty", height: 48, show_when: { match: "all", conditions: [] }, collapse: "never", description: "", widgets: [] })
     loadForm(form)
     openSection("s_flood")
     render(<PropertiesPanel />)

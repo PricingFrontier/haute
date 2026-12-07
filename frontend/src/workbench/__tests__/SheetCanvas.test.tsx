@@ -12,7 +12,8 @@
  * sections and components the sample shows, the sections under a hidden one closing up its
  * space and a hidden component's place in its section left empty, with their cells taking
  * the sample, what shows held while a pointer is pressed on the sheet and the section
- * holding the focus kept in place on the screen.
+ * holding the focus kept in place on the screen, and a section the underwriter can close
+ * under its bar, drawn as its bar alone while closed, its values kept and its changes counted.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -36,6 +37,7 @@ import {
 import PropertiesPanel from "../PropertiesPanel"
 import SheetCanvas from "../SheetCanvas"
 import WorkbenchPalette from "../WorkbenchPalette"
+import { sheetVisibility } from "../../utils/sheetVisibility"
 import { addTo, coverForm, currentForm, drag, headingWidget, loadForm, releasePointer, sectionedForm, sheet, sheetForm, stubLayout, topOnSheet, widgetsOf } from "./fixtures"
 
 const widget = (id: string) => findWidget(currentForm(), id)?.widget
@@ -1532,6 +1534,93 @@ describe("SheetCanvas", () => {
     fireEvent.change(within(frame("w_boxes")).getByRole("combobox", { name: "State" }), { target: { value: "NY" } })
     expect(frame("w_grid")).toHaveStyle({ top: "160px" })
     expect(frame("w_after")).toHaveStyle({ top: "384px" })
+  })
+
+  /** `sectionedForm` with Flood always shown, the underwriter closing it as `collapse` says, its bar described. */
+  const foldingForm = (collapse: "open" | "closed") => {
+    const form = sectionedForm()
+    const flood = form.pages[0].sections[1]
+    flood.show_when = { match: "all", conditions: [] }
+    flood.collapse = collapse
+    flood.description = "IM 7086"
+    return form
+  }
+  const bar = () => screen.getByRole("button", { name: "Flood" })
+  const sampleCell = (column: string, value: string) =>
+    act(() => useWorkbenchFormStore.getState().change((spec) => withSampleCell(spec, "equipment", 0, column, value)))
+
+  it("in Preview draws a section the underwriter can close under its bar, closed as it starts, the sections under it moved up, and a press on the bar opens and closes it, recording nothing", () => {
+    loadForm(foldingForm("closed"))
+    useWorkbenchViewStore.setState({ mode: "preview" })
+    render(<SheetCanvas />)
+
+    // Closed: its bar alone, 32 under the policy's section, its Table not drawn and Notes straight under the bar.
+    expect(bar()).toHaveAttribute("aria-expanded", "false")
+    expect(bar()).toHaveAccessibleDescription("IM 7086")
+    expect(band("s_flood")).toHaveStyle({ top: "184px", height: "0px" })
+    expect(screen.queryByTestId("sheet-widget-w_grid")).not.toBeInTheDocument()
+    expect(band("s_notes")).toHaveStyle({ top: "184px" })
+    // A section that does not collapse has no bar.
+    expect(screen.queryByTestId("collapse-bar-s_policy")).not.toBeInTheDocument()
+
+    fireEvent.click(bar())
+    expect(bar()).toHaveAttribute("aria-expanded", "true")
+    expect(band("s_flood")).toHaveStyle({ top: "184px", height: "232px" })
+    expect(within(band("s_flood")).getByTestId("sheet-widget-w_grid")).toBeInTheDocument()
+    expect(band("s_notes")).toHaveStyle({ top: "416px" })
+
+    fireEvent.click(bar())
+    expect(bar()).toHaveAttribute("aria-expanded", "false")
+    expect(band("s_notes")).toHaveStyle({ top: "184px" })
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(0)
+  })
+
+  it("while building draws a section the underwriter can close open under its building bar, a fold mark titled with how it starts", () => {
+    loadForm(foldingForm("closed"))
+    render(<SheetCanvas />)
+
+    expect(screen.queryByRole("button", { name: "Flood" })).not.toBeInTheDocument()
+    expect(within(band("s_flood")).getByTestId("sheet-widget-w_grid")).toBeInTheDocument()
+    expect(screen.getByTestId("section-folds-s_flood")).toHaveAttribute("title", "Starts closed")
+    expect(screen.getByTestId("section-header-s_flood")).toHaveAccessibleDescription("Starts closed")
+    expect(screen.queryByTestId("section-folds-s_policy")).not.toBeInTheDocument()
+  })
+
+  it("in Preview opens a section that starts closed once one of its fields changes and keeps it open changed back, and counts a closed one's changes and broken rules on its bar, still priced", () => {
+    loadForm(foldingForm("closed"))
+    useWorkbenchViewStore.setState({ mode: "preview" })
+    render(<SheetCanvas />)
+    expect(bar()).toHaveAttribute("aria-expanded", "false")
+
+    // A value in it opens it, and emptied it stays open.
+    sampleCell("item", "Crane")
+    expect(bar()).toHaveAttribute("aria-expanded", "true")
+    sampleCell("item", "")
+    expect(bar()).toHaveAttribute("aria-expanded", "true")
+
+    // Closed by the underwriter with two values typed, one not a number: the bar counts both changes and marks the one.
+    sampleCell("item", "Crane")
+    sampleCell("value", "lots")
+    fireEvent.click(bar())
+    expect(bar()).toHaveAttribute("aria-expanded", "false")
+    expect(within(bar()).getByText("2 changed")).toBeInTheDocument()
+    expect(bar()).toHaveAccessibleDescription("IM 7086 2 changed 1 value breaks its rules")
+    // Closing only draws less: the values stay in the sample, their fields still showing for its pricing.
+    const form = currentForm()
+    expect(form.sample.equipment).toEqual([{ item: "Crane", value: "lots" }])
+    expect(sheetVisibility(form, form.sample).fields.has("w_grid:equipment:item")).toBe(true)
+  })
+
+  it("in the app starts each section again as its collapse says when another quote is opened", () => {
+    loadForm(foldingForm("open"))
+    useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true })
+    render(<SheetCanvas />)
+    expect(bar()).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(bar())
+    expect(bar()).toHaveAttribute("aria-expanded", "false")
+
+    act(() => useWorkbenchPreviewStore.getState().open({}, null, true))
+    expect(bar()).toHaveAttribute("aria-expanded", "true")
   })
 
   it("in Preview says so while no sheet shows", () => {

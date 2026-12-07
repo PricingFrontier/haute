@@ -5,14 +5,19 @@ import { CommittedTextField, FIELD_CLASS, INPUT_STYLE, LabelledRow, NumberField,
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import { takesNothingTyped } from "../../utils/sheetVisibility"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
+import { COLLAPSE_CHOICES } from "../../utils/sectionCollapse"
 import { leastSectionHeight } from "../../utils/sheetGeometry"
-import { addSection, createSection, fitSection, formPartIds, renameSection, setSectionHeight, setSectionShowWhen } from "../../utils/workbenchForm"
+import { addSection, createSection, fitSection, formPartIds, renameSection, setSectionCollapse, setSectionDescription, setSectionHeight, setSectionShowWhen } from "../../utils/workbenchForm"
 import { deleteSection } from "../sheetInteractions"
 import { ShowWhenEditor } from "../ShowWhenEditor"
 import { Section } from "./Section"
 
+/** Whether the underwriter can close a section, and how it starts, as the panel offers them. */
+
 /**
- * A section's panel: its title (a blank one kept out), when it shows, its height in whole
+ * A section's panel: its title (a blank one kept out), when it shows, whether the
+ * underwriter can close it and how it starts, with the description on its bar while they
+ * can, its height in whole
  * pixels, never under what its components reach, with Fit, and adding a section under it
  * or deleting it, asking first when components are in it, while it is not the sheet's only
  * section.
@@ -49,6 +54,33 @@ export function SectionSettings({ form, page, section, index }: { form: FormSpec
           onChange={(next) => change((spec) => setSectionShowWhen(spec, section.id, next))}
         />
       </Section>
+      <Section title="Collapse">
+        <select
+          aria-label="Collapse"
+          value={section.collapse}
+          onChange={(event) => change((spec) => setSectionCollapse(spec, section.id, event.target.value as SheetSection["collapse"]))}
+          className={`${FIELD_CLASS} w-full`}
+          style={INPUT_STYLE}
+        >
+          {COLLAPSE_CHOICES.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </Section>
+      {section.collapse !== "never" && (
+        <Section title="Description">
+          <CommittedTextField
+            aria-label="Section description"
+            value={section.description}
+            placeholder="None"
+            onCommit={(description) => change((spec) => setSectionDescription(spec, section.id, description))}
+            className={`${FIELD_CLASS} w-full`}
+            style={INPUT_STYLE}
+          />
+        </Section>
+      )}
       <Section title="Layout">
         <div className="flex items-start gap-2">
           <LabelledRow label="Height">

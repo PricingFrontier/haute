@@ -7,7 +7,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import { SHEET_PADDING, fitZoom } from "../../utils/sheetGeometry"
 import { sheetVisibility } from "../../utils/sheetVisibility"
-import { removeWidget, withSampleCell } from "../../utils/workbenchForm"
+import { removeSection, removeWidget, withSampleCell } from "../../utils/workbenchForm"
 import { coverForm, loadForm, sectionedForm, sheetForm, widgetsOf } from "../../workbench/__tests__/fixtures"
 import useWorkbenchFormStore from "../useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../useWorkbenchPreviewStore"
@@ -253,6 +253,20 @@ describe("useWorkbenchViewStore", () => {
     expect(view().widgetPanes).toEqual({ w_boxes: "display" })
     expect(view().exportSheets).toEqual({ w_boxes: ["Slip"] })
     expect(view().exportCollapsed).toEqual({ w_boxes: ["slip"] })
+  })
+
+  it("keeps the sections the underwriter opened and closed, forgetting one the form no longer has, and starts them all again as the app opens a quote", () => {
+    loadForm(sectionedForm())
+    const view = useWorkbenchViewStore.getState
+    view().setSectionOpen("s_flood", false)
+    view().setSectionOpen("s_notes", true)
+    expect(view().sectionsOpen).toEqual({ s_flood: false, s_notes: true })
+
+    useWorkbenchFormStore.getState().change((form) => removeSection(form, "s_notes"))
+    expect(view().sectionsOpen).toEqual({ s_flood: false })
+
+    useWorkbenchPreviewStore.getState().open({}, null, false)
+    expect(view().sectionsOpen).toEqual({})
   })
 
   it("keeps the properties panel's width between openings", () => {

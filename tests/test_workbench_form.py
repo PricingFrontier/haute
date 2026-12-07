@@ -151,6 +151,8 @@ FORM: dict[str, Any] = {
                     "title": "Cover",
                     "height": 376,
                     "show_when": ALWAYS,
+                    "collapse": "never",
+                    "description": "",
                     "widgets": [
                         {
                             "name": "policy",
@@ -329,6 +331,8 @@ FORM: dict[str, Any] = {
                             }
                         ],
                     },
+                    "collapse": "never",
+                    "description": "",
                     "widgets": [
                         {
                             "name": "equipment",
@@ -484,7 +488,15 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
                 "title": "Sheet 1",
                 "width": 1280,
                 "show_when": ALWAYS,
-                "sections": [{**section, "show_when": ALWAYS, "widgets": []}],
+                "sections": [
+                    {
+                        **section,
+                        "show_when": ALWAYS,
+                        "collapse": "never",
+                        "description": "",
+                        "widgets": [],
+                    }
+                ],
             }
         ],
         "sample": {},

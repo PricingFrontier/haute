@@ -3,16 +3,21 @@ import type { Page, Section } from "../api/types"
 import useRefocusAfterMove from "../hooks/useRefocusAfterMove"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore, { activePage, previewSections, shownPage } from "../stores/useWorkbenchViewStore"
-import { EDGE_HANDLE, GRID, readingOrder, SECTION_HEADER, SHEET_PADDING, sheetHeight, stackBottom, stackSections } from "../utils/sheetGeometry"
+import { closedSection, collapses, sectionFill, sectionOpen, widgetCollapses, widgetsFill, type SectionFill } from "../utils/sectionCollapse"
+import { COLLAPSE_BAR, EDGE_HANDLE, GRID, readingOrder, SECTION_HEADER, SHEET_PADDING, sheetHeight, stackBottom, stackSections } from "../utils/sheetGeometry"
 import { pageWidgets, sectionProblems, showWhenText, widgetProblems } from "../utils/workbenchForm"
-import { SectionBar, SectionMoveLine } from "./SectionHeaders"
+import { CollapseBar, SectionBar, SectionMoveLine } from "./SectionHeaders"
 import { dropAt, leaveField, sectionDropAt, startSheetResize } from "./sheetInteractions"
+import { sheetColours } from "./sheet/sheetColours"
 import SheetWidget from "./SheetWidget"
 import { useHeldWhilePressed, useKeptPlace } from "./steadyPreview"
 import { SheetValuesContext, useNewQuoteValues, useQuoteValues, useSampleValues } from "./useSheetValues"
 import { paletteKind } from "./widgetKinds"
 
 const NO_SECTIONS: readonly Section[] = []
+const NO_FILLS: ReadonlyMap<string, SectionFill> = new Map()
+const NO_IDS: ReadonlySet<string> = new Set()
+const EMPTY: SectionFill = { changed: 0, broken: 0 }
 
 /**
  * The sheet showing, in a scrolling viewport (specs/workbench): a snap grid as wide as the
@@ -28,8 +33,11 @@ const NO_SECTIONS: readonly Section[] = []
  * it, and while the sheet's own panel is open its handles (`SheetHandles`); in
  * Preview only the sections and components the values show, on
  * the first sheet that shows when the chosen one does not, the sections that show closing
- * up the space of those that do not, held while a pointer is pressed on the sheet and kept
- * in the underwriter's view as they move. The components are drawn in the order they are
+ * up the space of those that do not, each the underwriter can close under its bar
+ * (`CollapseBar`), drawn as its bar alone while closed, held while a pointer is pressed on
+ * the sheet and kept in the underwriter's view as they move. A section that starts closed
+ * is marked open once a field of it changes from a new quote's, so changing it back never
+ * closes it. The components are drawn in the order they are
  * read, section by section and, within each, row by row and left to right along each row
  * (`readingOrder`), so a screen reader and Tab follow the layout, each section's bar before
  * its components while building, on the sheet's background
@@ -60,6 +68,10 @@ export default function SheetCanvas() {
   const viewport = useWorkbenchViewStore((s) => s.viewport)
   const fitZoom = useWorkbenchViewStore((s) => s.fitZoom)
   const fitted = useWorkbenchViewStore((s) => s.fitted)
+  const sectionsOpen = useWorkbenchViewStore((s) => s.sectionsOpen)
+  const setSectionOpen = useWorkbenchViewStore((s) => s.setSectionOpen)
+  const widgetsOpen = useWorkbenchViewStore((s) => s.widgetsOpen)
+  const setWidgetOpen = useWorkbenchViewStore((s) => s.setWidgetOpen)
   const newQuote = useNewQuoteValues(!previewing)
   const sample = useSampleValues(previewing && !underwriterApp)
   const quote = useQuoteValues(previewing && underwriterApp)
@@ -87,19 +99,55 @@ export default function SheetCanvas() {
   const { visibility } = values
   let showing: Page | null = null
   if (form !== null) showing = previewing ? shownPage(form, pageId, visibility.pages) : activePage(form, pageId)
-  const live = useMemo(
-    () => ({
-      page: showing,
-      sections: showing === null ? NO_SECTIONS : previewing ? previewSections(showing, visibility) : showing.sections,
-      fields: visibility.fields,
-    }),
-    [showing, previewing, visibility],
+  const schema = form?.schema ?? null
+  const live = useMemo(() => {
+    if (showing === null || schema === null || !previewing) {
+      return { page: showing, sections: showing === null ? NO_SECTIONS : showing.sections, fields: visibility.fields, fills: NO_FILLS, closed: NO_IDS, widgetFills: NO_FILLS, closedWidgets: NO_IDS }
+    }
+    // Preview: what shows, each section the underwriter can close with its fill, drawn closed unless open.
+    const shown = previewSections(showing, visibility)
+    const fills = new Map(shown.filter(collapses).map((section) => [section.id, sectionFill(schema, section, values)] as const))
+    const closed = new Set(shown.filter((section) => !sectionOpen(section, sectionsOpen, fills.get(section.id))).map((section) => section.id))
+    // Each Table and Collection the underwriter can close in a section drawn open, with its own fill.
+    const widgetFills = new Map<string, SectionFill>()
+    const closedWidgets = new Set<string>()
+    for (const section of shown) {
+      if (closed.has(section.id)) continue
+      for (const widget of section.widgets) {
+        if (!widgetCollapses(widget)) continue
+        const fill = widgetsFill(schema, [widget], values)
+        widgetFills.set(widget.id, fill)
+        if (!sectionOpen(widget, widgetsOpen, fill)) closedWidgets.add(widget.id)
+      }
+    }
+    const sections = shown.map((section) => (closed.has(section.id) ? closedSection(section) : section))
+    return { page: showing, sections, fields: visibility.fields, fills, closed, widgetFills, closedWidgets }
+  }, [showing, schema, previewing, visibility, values, sectionsOpen, widgetsOpen])
+  // A section that starts closed and comes to hold a change from a new quote stays open, changed back or not.
+  useLayoutEffect(() => {
+    for (const [id, fill] of live.fills) {
+      const section = live.sections.find((candidate) => candidate.id === id)
+      if (section?.collapse === "closed" && !(id in sectionsOpen) && fill.changed > 0) setSectionOpen(id, true)
+    }
+    // And so does a Table or a Collection.
+    for (const section of live.sections) {
+      for (const widget of section.widgets) {
+        const fill = live.widgetFills.get(widget.id)
+        if (fill !== undefined && widgetCollapses(widget) && widget.collapse === "closed" && !(widget.id in widgetsOpen) && fill.changed > 0) setWidgetOpen(widget.id, true)
+      }
+    }
+  }, [live, sectionsOpen, setSectionOpen, widgetsOpen, setWidgetOpen])
+  // In Preview nothing moves under a pressed pointer, the sheet showing, which sections are
+  // closed and the fields that show included, and the underwriter's place is kept.
+  const { page, sections, fields, fills, closed, widgetFills, closedWidgets } = useHeldWhilePressed(live, previewing, viewport)
+  // While building each section sits under the bar that names it; in Preview a section the
+  // underwriter can close sits under its own bar, and the rest under none.
+  const stack = useMemo(
+    () => stackSections(sections, previewing ? (section: Section) => (collapses(section) ? COLLAPSE_BAR : 0) : SECTION_HEADER),
+    [sections, previewing],
   )
-  // In Preview nothing moves under a pressed pointer, the sheet showing and the fields that
-  // show included, and the underwriter's place is kept.
-  const { page, sections, fields } = useHeldWhilePressed(live, previewing, viewport)
-  // While building each section sits under the bar that names it; Preview has none.
-  const stack = useMemo(() => stackSections(sections, previewing ? 0 : SECTION_HEADER), [sections, previewing])
+  const theme = form?.theme ?? null
+  const colours = useMemo(() => (theme === null ? null : sheetColours(theme)), [theme])
   useKeptPlace(viewport, stack, zoom, previewing && page !== null ? page.id : null)
   if (form === null) throw new Error("The sheet needs the form loaded")
   const width = page === null ? 0 : page.width
@@ -152,6 +200,15 @@ export default function SheetCanvas() {
             <SheetValuesContext value={values}>
               {stack.map(({ section, top: sectionTop }, index) => (
                 <SheetSection key={section.id} section={section} top={sectionTop} building={!previewing} selected={!previewing && selectedSection === section.id} zoom={zoom}>
+                  {previewing && collapses(section) && colours !== null && (
+                    <CollapseBar
+                      section={section}
+                      open={!closed.has(section.id)}
+                      fill={fills.get(section.id) ?? EMPTY}
+                      colours={colours}
+                      onToggle={() => setSectionOpen(section.id, closed.has(section.id))}
+                    />
+                  )}
                   {!previewing && (
                     <SectionBar
                       page={page}
@@ -180,6 +237,9 @@ export default function SheetCanvas() {
                         hidden={!previewing && !visibility.widgets.has(widget.id)}
                         conditions={previewing || widget.show_when.conditions.length === 0 ? null : showWhenText(form, widget.show_when)}
                         fieldsShowing={fields}
+                        closed={closedWidgets.has(widget.id)}
+                        changed={widgetFills.get(widget.id)?.changed ?? 0}
+                        broken={widgetFills.get(widget.id)?.broken ?? 0}
                         layer={selected ? top : (layers.get(widget.id) ?? top)}
                       />
                     )

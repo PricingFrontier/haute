@@ -112,6 +112,8 @@ const motorForm = (): FormSpec => ({
           title: "Section 1",
           height: 700,
           show_when: always,
+          collapse: "never",
+          description: "",
           widgets: [
             { name: "w_policy", id: "w_policy", type: "collection", x: 0, y: 0, w: 400, h: 120, title: "Policy", columns: 3, ...COLLECTION_OPTIONS, fields: [field("policy", "state"), field("policy", "sum_insured"), field("policy", "cover")], show_when: always },
             { name: "w_excess", id: "w_excess", type: "collection", x: 0, y: 140, w: 400, h: 120, title: "Excess", columns: 1, ...COLLECTION_OPTIONS, fields: [field("policy", "excess")], show_when: whileCovered },

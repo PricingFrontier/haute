@@ -600,6 +600,8 @@
               "match": "all",
               "conditions": []
             },
+            "collapse": "never",
+            "description": "",
             "widgets": []
           }
         ]

@@ -5,6 +5,7 @@ import { CommittedTextField, ConfigCheckbox, FIELD_CLASS, INPUT_STYLE, LabelledR
 import useCollapsedSet from "../../hooks/useCollapsedSet"
 import PreviewPanelTabs, { type PreviewPanelTab } from "../../panels/PreviewPanelTabs"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
+import { COLLAPSE_CHOICES } from "../../utils/sectionCollapse"
 import { takesNothingTyped } from "../../utils/sheetVisibility"
 import useWorkbenchViewStore, { type WidgetPane } from "../../stores/useWorkbenchViewStore"
 import { sheetColumns } from "../../utils/quoteIdentity"
@@ -96,6 +97,26 @@ export function FieldsSettings({ form, widget }: { form: FormSpec; widget: Field
               priced={takesNothingTyped(form, widget)}
               onChange={(next) => change((spec) => updateWidget(spec, widget.id, { show_when: next }))}
             />
+          </Section>
+        )}
+        {shows("display") && widget.type !== "chart" && (
+          <Section title="Collapse">
+            <select
+              aria-label="Collapse"
+              value={widget.collapse}
+              onChange={(event) => {
+                const collapse = event.target.value as typeof widget.collapse
+                if (collapse !== widget.collapse) change((spec) => updateWidget(spec, widget.id, { collapse }))
+              }}
+              className={`${FIELD_CLASS} w-full`}
+              style={INPUT_STYLE}
+            >
+              {COLLAPSE_CHOICES.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
           </Section>
         )}
         {shows("display") && widget.type !== "chart" && widget.fields.length > 0 && (

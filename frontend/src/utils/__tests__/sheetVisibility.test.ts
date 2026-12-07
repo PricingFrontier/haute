@@ -165,6 +165,8 @@ const section = (id: string, widgets: Widget[], showWhen: ShowWhen = ALWAYS): Se
   title: id,
   height: Math.max(48, ...widgets.map((widget) => widget.y + widget.h)),
   show_when: showWhen,
+  collapse: "never",
+  description: "",
   widgets,
 })
 /** A sheet of `sections`. */

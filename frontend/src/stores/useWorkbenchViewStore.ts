@@ -8,14 +8,15 @@
  * panel's width and the pane it last showed for each component, the schema's pane's width
  * and how it was left (its tables collapsed, the column whose details are open, its scroll
  * and its search),
- * the component copied, and the sheet and viewport elements that drops are placed on and
+ * the component copied, the sections the underwriter opened or closed, and the sheet and
+ * viewport elements that drops are placed on and
  * the zoom fits to, and the schema's pane, where nothing drops. None of it is part of the form, so none is saved or undone.
  */
 import { create } from "zustand"
 import type { FormSpec, Page, Section } from "../api/types"
 import { SHEET_PADDING, fitZoom as zoomToFit, type Size } from "../utils/sheetGeometry"
 import { sheetVisibility, type SheetVisibility } from "../utils/sheetVisibility"
-import { findWidget, type PaletteType, type Widget } from "../utils/workbenchForm"
+import { findSection, findWidget, type PaletteType, type Widget } from "../utils/workbenchForm"
 import useWorkbenchFormStore from "./useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "./useWorkbenchPreviewStore"
 
@@ -134,6 +135,14 @@ interface WorkbenchViewState {
   exportCollapsed: Record<string, readonly string[]>
   /** The component Ctrl/Cmd+C copied, which Ctrl/Cmd+V pastes, or null. */
   copied: Copied | null
+  /**
+   * The sections the underwriter opened (true) or closed (false) in Preview and the app, by
+   * id; one not here is as its `collapse` starts it (`sectionOpen`). A quote opened in the
+   * app starts them all again.
+   */
+  sectionsOpen: Readonly<Record<string, boolean>>
+  /** The Tables and Collections the underwriter opened or closed, by id, as `sectionsOpen` holds the sections. */
+  widgetsOpen: Readonly<Record<string, boolean>>
   /** The sheet element and its scrolling viewport, while the sheets show. */
   sheet: HTMLElement | null
   viewport: HTMLElement | null
@@ -175,6 +184,10 @@ interface WorkbenchViewState {
   setExportSheets: (id: string, sheets: readonly string[]) => void
   setExportCollapsed: (id: string, sheets: readonly string[]) => void
   setCopied: (copied: Copied | null) => void
+  /** Open or close a section the underwriter can close. */
+  setSectionOpen: (id: string, open: boolean) => void
+  /** Open or close a Table or a Collection the underwriter can close. */
+  setWidgetOpen: (id: string, open: boolean) => void
   setSheet: (element: HTMLElement | null) => void
   setViewport: (element: HTMLElement | null) => void
   setSchemaPane: (element: HTMLElement | null) => void
@@ -203,6 +216,8 @@ const useWorkbenchViewStore = create<WorkbenchViewState>()((set, get) => ({
   exportSheets: {},
   exportCollapsed: {},
   copied: null,
+  sectionsOpen: {},
+  widgetsOpen: {},
   sheet: null,
   viewport: null,
   schemaPane: null,
@@ -259,6 +274,8 @@ const useWorkbenchViewStore = create<WorkbenchViewState>()((set, get) => ({
   setExportSheets: (id, sheets) => set((s) => ({ exportSheets: { ...s.exportSheets, [id]: sheets } })),
   setExportCollapsed: (id, sheets) => set((s) => ({ exportCollapsed: { ...s.exportCollapsed, [id]: sheets } })),
   setCopied: (copied) => set({ copied }),
+  setSectionOpen: (id, open) => set((s) => (s.sectionsOpen[id] === open ? {} : { sectionsOpen: { ...s.sectionsOpen, [id]: open } })),
+  setWidgetOpen: (id, open) => set((s) => (s.widgetsOpen[id] === open ? {} : { widgetsOpen: { ...s.widgetsOpen, [id]: open } })),
   setSheet: (sheet) => set({ sheet }),
   setViewport: (viewport) => set({ viewport }),
   setSchemaPane: (schemaPane) => set({ schemaPane }),
@@ -267,16 +284,25 @@ const useWorkbenchViewStore = create<WorkbenchViewState>()((set, get) => ({
 // A form read anew, on the view's first showing or after a branch switch, is fitted when its
 // sheets next show; the zoom chosen for the form before is nobody's. A save or an undo is no
 // read, however the history looks after it. The pane remembered for a component the form no
-// longer has, deleted or read away, is forgotten, with the sheets added to it and those closed.
+// longer has, deleted or read away, is forgotten, with the sheets added to it and those closed,
+// and so is a section's opening or closing.
 useWorkbenchFormStore.subscribe((state, previous) => {
   if (state.reads !== previous.reads) useWorkbenchViewStore.setState({ fitted: false })
   if (state.form === previous.form) return
-  const { widgetPanes, exportSheets, exportCollapsed } = useWorkbenchViewStore.getState()
+  const { widgetPanes, exportSheets, exportCollapsed, sectionsOpen, widgetsOpen } = useWorkbenchViewStore.getState()
   const form = state.form
   const isGone = (id: string) => form === null || findWidget(form, id) === null
   if (Object.keys(widgetPanes).some(isGone)) useWorkbenchViewStore.setState({ widgetPanes: Object.fromEntries(Object.entries(widgetPanes).filter(([id]) => !isGone(id))) })
   if (Object.keys(exportSheets).some(isGone)) useWorkbenchViewStore.setState({ exportSheets: Object.fromEntries(Object.entries(exportSheets).filter(([id]) => !isGone(id))) })
   if (Object.keys(exportCollapsed).some(isGone)) useWorkbenchViewStore.setState({ exportCollapsed: Object.fromEntries(Object.entries(exportCollapsed).filter(([id]) => !isGone(id))) })
+  if (Object.keys(widgetsOpen).some(isGone)) useWorkbenchViewStore.setState({ widgetsOpen: Object.fromEntries(Object.entries(widgetsOpen).filter(([id]) => !isGone(id))) })
+  const sectionGone = (id: string) => form === null || findSection(form, id) === null
+  if (Object.keys(sectionsOpen).some(sectionGone)) useWorkbenchViewStore.setState({ sectionsOpen: Object.fromEntries(Object.entries(sectionsOpen).filter(([id]) => !sectionGone(id))) })
+})
+
+// A quote opened in the underwriter app starts each section again as its `collapse` says.
+useWorkbenchPreviewStore.subscribe((state, previous) => {
+  if (state.opened !== previous.opened) useWorkbenchViewStore.setState({ sectionsOpen: {}, widgetsOpen: {} })
 })
 
 export default useWorkbenchViewStore

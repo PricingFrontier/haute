@@ -592,12 +592,34 @@ section, keeping its place; dropped on a section's bar it goes in above
 that section, and below the last section it adds an empty one at the end. While building,
 each section sits under a slim bar with its title, so the sheet is a little taller than in
 Preview. Click a bar to open the section's panel: its **Title** (yours, for finding your
-way; put a Heading in the section for what the underwriter reads), when it **shows**, its
+way; put a Heading in the section for what the underwriter reads), when it **shows**,
+whether it **collapses**, its
 **Height** with **Fit**, **Add section below** and **Delete section**. Drag a bar up or
 down, or press Alt+Up and Alt+Down on it, to move its section; Delete removes it (asking
 first when components are in it; a sheet keeps at least one section). A selected section
 has a handle under the middle of its bottom: drag it to set the section's height, and
 double-click it to fit the section to what it holds. A section never shrinks by itself.
+
+To keep a busy sheet tidy, let the underwriter close the sections they only sometimes
+fill in. Set the section's **Collapse** to **Starts open** or **Starts closed**. In Preview
+and the app, the section then sits under a bar showing its title and its **Description**
+(set in the same panel). Clicking the bar, or pressing Enter or Space on it, opens or closes
+the section, and the sections below move up when it closes. A closed bar shows how many of
+its fields have changed from a new quote, with a warning mark when a value breaks its rules. Closing a
+section only hides it from view: its values are still priced, saved and exported. A
+section that starts closed opens by itself once one of its fields changes from a new
+quote (unticking a box that starts ticked, or clearing a default, counts), so a saved
+quote opens showing what was changed. Opening another quote in the app returns every
+section to how it starts. The title and description are what the underwriter reads, so
+a Heading at the top of a collapsing section isn't needed. While building, every
+section is drawn open, and a collapsing section's bar carries a fold mark.
+
+A Table or a Collection can collapse on its own too: set its **Collapse** on the
+**Display** pane. In Preview and the app its title row then opens and closes it, and
+closed it shrinks to that row, showing the same count and warning mark as a section's bar.
+The space under it stays as it is, so nothing else on the sheet moves; to close the space
+up as well, put it in a collapsing section instead. It starts, opens by itself and resets
+as a section does. While building it is drawn open, with a fold mark on its title row.
 
 Sheets have tabs along the top: **+** adds one, the Left and Right arrows (and Home and
 End) go from tab to tab, double-click (or F2) renames one, dragging

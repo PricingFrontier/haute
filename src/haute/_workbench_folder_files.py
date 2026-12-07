@@ -45,6 +45,7 @@ from haute._workbench_form import (
     ImportWidget,
     Match,
     SchemaColumn,
+    SectionCollapse,
     SqlImport,
     TableInputWidget,
     TextBoxWidget,
@@ -430,6 +431,8 @@ class SectionFile(_File):
     title: str
     height: Annotated[_Whole, Field(gt=0)]
     show_when: ShowWhenFile = Field(default_factory=ShowWhenFile)
+    collapse: SectionCollapse = "never"
+    description: str = ""
     components: list[PlacementFile]
 
 

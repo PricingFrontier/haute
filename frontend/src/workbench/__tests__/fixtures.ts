@@ -32,6 +32,8 @@ export const section = (id: string, widgets: Widget[] = [], overrides: Partial<S
   title: id,
   height: Math.max(BLANK_SECTION_HEIGHT, ...widgets.map((widget) => widget.y + widget.h)),
   show_when: ALWAYS,
+  collapse: "never",
+  description: "",
   widgets,
   ...overrides,
 })
@@ -290,6 +292,8 @@ export function loadForm(form: FormSpec = sheetForm()): void {
     movingSection: null,
     widgetPanes: {},
     copied: null,
+    sectionsOpen: {},
+    widgetsOpen: {},
     sheet: null,
     viewport: null,
     schemaPane: null,

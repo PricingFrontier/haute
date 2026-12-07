@@ -33,6 +33,11 @@ interface WorkbenchPreviewState {
    * itself. They are not what makes a quote typed.
    */
   locked: ReadonlySet<string>
+  /**
+   * How many quotes have been opened (`open`): what the view keeps for one quote, the
+   * sections the underwriter opened and closed, starts again at the next.
+   */
+  opened: number
   /** Set one cell, adding empty rows up to it, and price it; a locked column's is not set. */
   setCell: (tableId: string, row: number, columnId: string, value: SampleValue) => void
   /** Replace tables' rows, as a grid adds and deletes a row in every table it shows, and price them. */
@@ -118,6 +123,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     pricing: false,
     readOnly: false,
     locked: NOTHING_LOCKED,
+    opened: 0,
     exporter: null,
     importer: null,
     setCell: (tableId, row, columnId, value) => {
@@ -134,7 +140,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     open: (quote, price, readOnly) => {
       pricings.bump()
       loop.cancel()
-      set({ quote, price, error: null, pricing: false, readOnly })
+      set((s) => ({ quote, price, error: null, pricing: false, readOnly, opened: s.opened + 1 }))
       if (!readOnly && price === null) get().schedule()
     },
     setReadOnly: (readOnly) => {

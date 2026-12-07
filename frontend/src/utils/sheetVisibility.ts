@@ -12,9 +12,11 @@ import { isDay } from "./isoDate"
 import {
   filled,
   type IndexProblem,
+  isTyping,
   presetRows,
   quoteTyped,
   rowFilled,
+  startingValue,
   typedIndexProblems,
   valuesBasis,
   withPresetRows,
@@ -458,7 +460,7 @@ export interface SheetVisibility {
 }
 
 /** Whether a component takes values typed into its fields: a Table, a Collection or a Text Box. */
-const takesTyping = (widget: Widget): widget is Extract<Widget, { type: "tableInput" | "collection" | "textBox" }> =>
+export const takesTyping = (widget: Widget): widget is Extract<Widget, { type: "tableInput" | "collection" | "textBox" }> =>
   widget.type === "tableInput" || widget.type === "collection" || widget.type === "textBox"
 
 /**
@@ -899,6 +901,34 @@ export function quoteEligible(form: FormSpec, values: RowsByTable, locked: Reado
     return !locked.has(key) && !STORE_ONLY_KEYS.has(key)
       && (ofDetails(key) || column.index !== null || !hidden.has(key))
   })
+}
+
+/** A value as entered, to compare with another: text without the spaces around it, a tick, or null for a box unticked, blank text or nothing. */
+const enteredValue = (value: string | boolean | null | undefined): string | true | null =>
+  value === true ? true : typeof value === "string" && trimTyped(value) !== "" ? trimTyped(value) : null
+
+/**
+ * The columns among `keys`, by `columnKey`, whose values in `values` differ from what a new
+ * quote starts them with (`startingValue`), in any row: a tick taken off a column ticked to
+ * start, or text cleared from a default, counts, as does a value where none starts; a box
+ * left unticked or text left blank where nothing starts does not, nor does a table holding
+ * no row, a column the app sets (`locked`) or the store keeps, a numbered index or an index
+ * of values. What a closed section's bar counts, and what opens one that starts closed.
+ */
+export function changedColumns(schema: FormSchema, values: RowsByTable, keys: Iterable<string>, locked: ReadonlySet<string>): Set<string> {
+  const wanted = new Set(keys)
+  const changed = new Set<string>()
+  for (const table of schema.tables) {
+    for (const column of table.inputs) {
+      const key = columnKey(table.name, column.name)
+      if (!wanted.has(key) || locked.has(key) || STORE_ONLY_KEYS.has(key) || !isTyping(column)) continue
+      const held = values[table.name] ?? []
+      const rows = table.rows === "one" ? held.slice(0, 1) : presetRows(table, held)
+      const start = enteredValue(startingValue(table, column))
+      if (rows.some((row) => enteredValue(row[column.name]) !== start)) changed.add(key)
+    }
+  }
+  return changed
 }
 
 /**

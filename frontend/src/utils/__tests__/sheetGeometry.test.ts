@@ -17,6 +17,7 @@ import {
   clearLine,
   contentBottom,
   contentRight,
+  COLLAPSE_BAR,
   cutRun,
   fittedSectionHeight,
   fitZoom,
@@ -153,6 +154,18 @@ describe("sheetGeometry", () => {
     expect(stack[1].section).toBe(sections[1])
     expect(stackBottom(stack)).toBe(528)
     expect(stackSections([], SECTION_HEADER)).toEqual([])
+  })
+
+  it("stacks sections each under a bar of its own height, Preview's for a section the underwriter can close and none for the rest", () => {
+    expect(COLLAPSE_BAR).toBe(32)
+    const stack = stackSections(sections, (section) => (section.id === "flood" ? COLLAPSE_BAR : 0))
+
+    expect(stack.map(({ section, top }) => [section.id, top])).toEqual([
+      ["policy", 0],
+      ["flood", 184],
+      ["notes", 416],
+    ])
+    expect(stackBottom(stack)).toBe(488)
   })
 
   it("finds, over a bar, the section under it: a bar is in its section's band", () => {
