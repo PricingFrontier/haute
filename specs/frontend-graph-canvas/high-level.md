@@ -239,8 +239,9 @@ toast.
   Workbench Input's frames, a Workbench Output's tables, a submodel
   occurrence's outputs, a drilled Input boundary's ports) the highlight
   narrows to the edges on that row's handle: the card and the cards at their
-  other ends stay lit and everything else dims. The header and a submodel's
-  `inputs` socket keep the whole-card highlight; the narrow gap between two
+  other ends stay lit and everything else dims. The header and the left end
+  of a submodel's first row, where its `inputs` socket sits, keep the
+  whole-card highlight; the narrow gap between two
   rows keeps the row last pointed at, so moving down a list does not flash
   every edge. A click on a card clears the highlight until the pointer next
   enters a card.
