@@ -1517,17 +1517,23 @@ Out of scope:
   (`rows`), between every column too (`all`) or none at all (`none`), every other row
   shaded unless `striped` is off;
   transposed (`transposed`), the same grid on its side: a line
-  per field, labelled at its start in the header's look, the labels staying in view as
-  the rows scroll across and ruled off from them, and a column per row, numbered above
-  unless `row_numbers` is off, the numbers staying in view as the fields scroll down; its
-  stripes and gridlines are its lines' as drawn, a full grid lining its columns too, and
-  an output field is ruled off above its line; showing groups (`groups`), while a field
+  per field, labelled at its start in the header's look but never bold, the labels
+  staying in view as the rows scroll across and ruled off from them, and a column per
+  row, 160 pixels wide, the grid as wide as its labels and columns rather than its frame,
+  numbered above unless `row_numbers` is off; an index it shows heads the columns instead
+  of taking a line, its label starting a header row under the numbers and each row's
+  value, typed there while the index is typed, centred over its column in the header's
+  weight; the numbers and the index's row stay in view as the fields scroll down, ruled
+  off from them under the last; its stripes are its lines', its gridlines run between its
+  columns, the rows as drawn (`rows`), between its lines too (`all`) or nowhere (`none`),
+  and an output field is ruled off above its line; showing groups (`groups`), while a field
   it shows is in a schema group, each run of fields side by side in one group headed
   by one cell naming it, the name centred whatever its `header_align`, a row of them
   over the labels with each name ruled under inside its cell, so groups side by side
   stay apart, and a blank cell over a field in none and the numbers, or, transposed, a
   column of them before the labels, which stay in view beside it; and its look as a spreadsheet's is set: its values
-  at its `font_size`; its labels at their size, bold unless `header_bold` is off, wrapping
+  at its `font_size`; its labels at their size, bold unless `header_bold` is off (transposed,
+  the index's row heading its columns bold and the labels down its side not), wrapping
   across their column with whole words kept rather than cut off while `header_wrap`, and
   turned as `header_orientation` says, reading upwards, downwards or their letters stacked
   one under another, at the header's foot, centred across their column and setting it no
@@ -1544,8 +1550,9 @@ Out of scope:
   label does, as the Table's `header_align` says while its own is `auto`, and as its values
   do while both are, and its width, exactly that wide, the
   grid as wide as its columns rather than its frame once every column has one;
-  transposed, a column's look is its field's line, its label the line's label, and it
-  has no width; a Collection as boxes, its columns across, their labels above
+  transposed, a column's look is its field's line, or an index's row heading the columns,
+  its values there centred while its `align` is `auto`, its label the line's label, and
+  it has no width; a Collection as boxes, its columns across, their labels above
   them or, while `labels` is `beside`, beside them, a tick box in a box as the other fields
   are, the boxes compact (28px) or comfortable (36px) as its `density` says, and each
   spacer a gap across its whole width where it sits among the fields, the fields after it

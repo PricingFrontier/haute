@@ -455,8 +455,13 @@ field, tables whose rows do not line up with it are greyed out. A table's inputs
 outputs always line up; a numbered index lines up with no other table, two typed indexes
 of the same name and type line up, and two indexes taking a row for each value of the same
 params file's column, of the same type, line up, so each row can show its premium. Output columns are shaded. A transposed Table turns its grid on its side: each
-field is a line, labelled at its left, and each row is a column, numbered along the top;
-its stripes and gridlines follow the lines as drawn. With **groups** ticked, the columns side by side
+field is a line, labelled at its left, and each row is a column of the same width, numbered
+along the top. If the Table shows its table's index, the index heads the columns instead of
+taking a line: its label sits in the top-left corner and each row's value sits over its
+column, where a typed index is typed. Stripes shade every other line; **Between rows**
+draws a line between the columns, because those are the rows, and **Full grid** draws a
+line between the lines too. The grid is as wide as its labels and columns, so a wide
+frame leaves space to its right. With **groups** ticked, the columns side by side
 in one schema group share a heading over their labels, as merged cells over a table's
 headers would in Excel; a column in no group has none. Transposed, the groups sit in a
 column before the labels. Order the fields so each group's columns are together. To
@@ -668,8 +673,10 @@ toolbar; a colour you set on a Table, or on one of its columns, is drawn over th
   showing a column, its look and its Show when go with it.
 
 On a transposed Table, a column's look applies along its field's line: its header colours
-on the line's label and its cell colours across the line. Widths don't apply to a
-transposed Table, so **Width** is hidden there.
+on the line's label and its cell colours across the line. An index's look applies to the
+row heading the columns, its values centred while its cells' Align is Auto. The header's
+**Bold** makes that row bold; the labels down the side are never bold. Widths don't apply
+to a transposed Table, so **Width** is hidden there.
 
 ### A Collection's look
 

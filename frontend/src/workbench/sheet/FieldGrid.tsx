@@ -41,6 +41,15 @@ import { type SheetColours } from "./sheetColours"
 /** How wide a transposed grid's column of groups is, so its labels stay in view beside it. */
 const GROUP_COLUMN_WIDTH = 96
 
+/** How wide each row's column of a transposed grid is: room for a date, a choice or a limit, the grid no wider than its labels and columns. */
+const RECORD_COLUMN_WIDTH = 160
+
+/** A cell exactly `width` pixels wide, its least and most widths too, so a grid wider than its frame neither squeezes nor stretches it. */
+const exactly = (width: number): CSSProperties => ({ width, minWidth: width, maxWidth: width })
+
+/** Whether a field heads a transposed grid's columns rather than taking a line: its table's index, whatever its kind. */
+const headsColumns = ({ found }: ShownField): boolean => found !== null && found.column.index !== null
+
 /** How a turned label's letters run: up the column, down it, or upright one under another. */
 const TURNS: Record<Exclude<TableOptions["header_orientation"], "horizontal">, CSSProperties> = {
   up: { writingMode: "vertical-rl", transform: "rotate(180deg)" },
@@ -84,9 +93,11 @@ function groupRuns(fields: ShownField[]): { group: string; start: number; size: 
  * gives a row for each value, it shows those rows, fixed, that column's cells holding each
  * row's value as text, and a value typed writes them whole; beside a table whose rows
  * differ, it shows every row of each, a table's cells past its own rows taking no typing.
- * Transposed, its fields run down its side, each labelled at the start of its line, and its
- * rows across, numbered above, a row's menu opening on its column;
- * the shading and the lines are the grid's as drawn, an output field ruled off above its line. Showing
+ * Transposed, its fields run down its side, each labelled at the start of its line, never
+ * bold, and its rows across, each column `RECORD_COLUMN_WIDTH` wide, numbered above and
+ * headed by any index it shows (`headsColumns`), a row's menu opening on its column; the
+ * stripes are its lines', its gridlines run between its columns, the rows as drawn, and
+ * between its lines too in a full grid, an output field ruled off above its line. Showing
  * groups, while a field it shows is in one, each run of fields side by side in a schema
  * group is headed by one cell naming it, over their labels, or beside them when
  * transposed (`groupRuns`).
@@ -101,7 +112,8 @@ function groupRuns(fields: ShownField[]): { group: string; start: number; size: 
  * its values do while the Table gives none, and, unless transposed, its width. A colour it
  * sets is drawn over the theme's, and a
  * column's over the Table's; a column's fill hides the stripes and the output shade in its
- * cells. Transposed, a column's look is its field's line, its label the line's label.
+ * cells. Transposed, a column's look is its field's line, or an index's row heading the
+ * columns, its values there centred while it places them nowhere, its label the line's label.
  *
  * It draws the fields it is given, in Preview those that show, its rows those of the input
  * tables of every field it shows (`rowFields`), so a row inserted or deleted goes from each
@@ -224,10 +236,11 @@ export function FieldGrid({
   // header or at the grid's top edge; the lines between fields are the rows' as drawn.
   const ruleAbove = (found: Found, position: number): string | undefined =>
     gridlines === "none" || position === 0 || found === null || !isOutputColumn(found.table, found.column) ? undefined : outputLine
-  // Transposed, the line before a row's column in a full grid, but for the first, after the labels.
-  const columnLine = (row: number): string | undefined => (gridlines === "all" && row > 0 ? gridLine : undefined)
-  const rowLine = gridlines === "none" ? undefined : gridLine
-  const rowClass = `transition-colors ${striped ? "even:bg-[var(--chip-rest)] " : ""}hover:bg-[var(--bg-hover)]`
+  // Transposed, the line before a row's column, its rows' lines as drawn, but for the first, after the labels.
+  const columnLine = (row: number): string | undefined => (gridlines !== "none" && row > 0 ? gridLine : undefined)
+  // The line under a row, or transposed under a field's line, in a full grid alone.
+  const rowLine = gridlines === "all" || (gridlines === "rows" && !transposed) ? gridLine : undefined
+  const rowClass = `transition-colors ${striped ? "even:bg-[var(--workbench-stripe)] " : ""}hover:bg-[var(--bg-hover)]`
   const headRule = `${weight}px solid ${ruleColour}`
   const headFill = options.header_color ?? (options.frame ? colours.componentFill : colours.sheetFill) ?? "var(--bg-elevated)"
   const { className: headText, style: headStyle } = headerText(options)
@@ -236,15 +249,15 @@ export function FieldGrid({
   // A rule along the inner edge of a header that stays in view is its cells' shadow: a table's
   // own border there stays behind as the grid scrolls under it.
   const ruleUnder = `inset 0 -${weight}px 0 ${ruleColour}`
-  // The fields under their groups, while it shows them and a field it shows is in one.
-  const runs = options.groups && fields.some(({ found }) => (found?.column.group ?? "") !== "") ? groupRuns(fields) : null
+  // Fields under their groups, while it shows them and a field among them is in one.
+  const runsOf = (grouped: ShownField[]) => (options.groups && grouped.some(({ found }) => (found?.column.group ?? "") !== "") ? groupRuns(grouped) : null)
   const groupColour = options.header_font_color ?? colours.font ?? "var(--text-secondary)"
   const lookOf = looksByKey(options)
   // Every column set to a width: the grid is as wide as they are, not its frame.
   const sized = !transposed && fields.length > 0 && fields.every(({ key }) => lookOf(key).width !== null)
-  // A column of a set width, unless transposed: exactly that wide.
+  // A column of a set width exactly that wide; transposed, every row's column alike.
   const widthOf = (look: ColumnLookOptions): CSSProperties =>
-    transposed || look.width === null ? {} : { width: look.width, minWidth: look.width, maxWidth: look.width }
+    transposed ? exactly(RECORD_COLUMN_WIDTH) : look.width === null ? {} : exactly(look.width)
   const labelColour = (found: Found, look: ColumnLookOptions): string => labelFont(found, look, options, colours.font)
   // Where a column's label sits across it, while anything sets it: its own place, else the
   // Table's, else its values'.
@@ -279,10 +292,27 @@ export function FieldGrid({
     ...(look.align === "auto" ? {} : { textAlign: look.align }),
   })
 
-  /** A field's cell in one of the grid's rows, ruled as `rules` say: one in its line, opening its row's menu, when transposed. */
-  const valueCell = ({ key, found }: ShownField, row: number, rules: CSSProperties) => {
+  // How an index's value heading a transposed grid's column sits: at the values' size, in the
+  // header's weight unless its column is bold, and centred unless its column places it.
+  const headingText = (look: ColumnLookOptions): CSSProperties => ({
+    fontSize: options.font_size,
+    fontWeight: look.bold ? 600 : headStyle.fontWeight,
+    textAlign: look.align === "auto" ? "center" : look.align,
+  })
+
+  /**
+   * A field's cell in one of the grid's rows, ruled as `rules` say: one in its line, opening
+   * its row's menu, when transposed; and transposed, an index's heading its row's column
+   * (`heading`), a header cell in the header's fill and weight and its label's font, its
+   * column's own look over them.
+   */
+  const valueCell = ({ key, found }: ShownField, row: number, rules: CSSProperties, heading = false) => {
     const look = lookOf(key)
-    const text = valueText(look)
+    const text = heading ? headingText(look) : valueText(look)
+    const Tag = heading ? "th" : "td"
+    const scope = heading ? "col" : undefined
+    const headingFill = heading ? headFill : undefined
+    const headingFont = heading ? labelColour(found, look) : undefined
     const menuHere = transposed ? menuOn(row) : undefined
     const fade = fadedOf(key) ? HIDDEN_OPACITY : 1
     if (found !== null && valuesIndex(found.table)?.name === found.column.name) {
@@ -290,33 +320,35 @@ export function FieldGrid({
       const source = sourceAt(found.table.name, row)
       const value = source === undefined ? undefined : held[found.table.name]?.[source]?.[found.column.name]
       return (
-        <td
+        <Tag
           key={transposed ? row : key}
+          scope={scope}
           className={`${height} px-2.5 ${isNumeric(found.column.type) ? "text-right tabular-nums" : ""}`}
           style={{
             ...rules,
             ...widthOf(look),
             ...text,
-            background: look.cell_color ?? undefined,
-            color: look.font_color ?? colours.font ?? "var(--text-primary)",
+            background: look.cell_color ?? headingFill,
+            color: look.font_color ?? headingFont ?? colours.font ?? "var(--text-primary)",
             opacity: fade,
           }}
         >
           {typeof value === "string" ? (formattedNumber(found.column, value) ?? value) : null}
-        </td>
+        </Tag>
       )
     }
     if (found !== null && fillable(found) && !past(found, row)) {
       const at = oneRow(found) ? 0 : sourceAt(found.table.name, row)
       return (
-        <td
+        <Tag
           key={transposed ? row : key}
+          scope={scope}
           className={`pointer-events-auto p-0 ${found.column.type === "bool" ? `${height} text-center` : ""}`}
           style={{
             ...rules,
             ...widthOf(look),
-            ...(look.align === "auto" ? {} : { textAlign: look.align }),
-            background: look.cell_color ?? colours.input ?? undefined,
+            textAlign: text.textAlign,
+            background: look.cell_color ?? headingFill ?? colours.input ?? undefined,
             opacity: fade,
           }}
           onPointerDown={typeHere}
@@ -329,19 +361,20 @@ export function FieldGrid({
             label={`${fieldLabel(found)} row ${row + 1}`}
             height={height}
             box={null}
-            font={look.font_color ?? colours.font}
+            font={look.font_color ?? headingFont ?? colours.font}
             textStyle={text}
             problem={at === undefined ? null : problems[cellKey(found.table.name, at, found.column.name)] ?? null}
             disabled={readOnly || locked.has(columnKey(found.table.name, found.column.name))}
           />
-        </td>
+        </Tag>
       )
     }
     const output = found !== null && isOutputColumn(found.table, found.column)
     const priced = output ? pricedAt(found, row) : undefined
     return (
-      <td
+      <Tag
         key={transposed ? row : key}
+        scope={scope}
         data-testid={output ? `priced-${key}-${row + 1}` : undefined}
         data-stale={output && stale && priced !== undefined ? "true" : undefined}
         className={`${height} px-2.5 text-right tabular-nums transition-opacity`}
@@ -349,16 +382,16 @@ export function FieldGrid({
           ...rules,
           ...widthOf(look),
           ...text,
-          background: look.cell_color ?? (output ? (colours.output ?? "var(--workbench-output-cell-bg)") : undefined),
+          background: look.cell_color ?? headingFill ?? (output ? (colours.output ?? "var(--workbench-output-cell-bg)") : undefined),
           // The column's own font on anything it shows, an index's numbers and a dash too.
-          color: look.font_color ?? (priced === undefined || priced === null ? "var(--text-secondary)" : (colours.font ?? "var(--text-primary)")),
+          color: look.font_color ?? headingFont ?? (priced === undefined || priced === null ? "var(--text-secondary)" : (colours.font ?? "var(--text-primary)")),
           opacity: (output && stale ? 0.5 : 1) * fade,
         }}
         onContextMenu={menuHere}
       >
         {/* A numbered index of an input table is the grid's row number; a table of outputs alone's index is its answer row's, as its other outputs are. */}
         {output ? shown(priced, found) : found?.column.index === "numbered" ? (past(found, row) ? null : row + 1) : null}
-      </td>
+      </Tag>
     )
   }
 
@@ -376,47 +409,107 @@ export function FieldGrid({
   )
 
   if (transposed) {
-    // The labels stay in view as the rows scroll across, and the numbers as the fields scroll
-    // down, the corner over both and all of them under the component's marks.
+    // An index heads the columns, in a row under the numbers; the other fields are the lines.
+    const heads = fields.filter(headsColumns)
+    const lines = fields.filter((field) => !headsColumns(field))
+    const runs = runsOf(lines)
+    // The labels stay in view as the rows scroll across, and the header rows as the fields
+    // scroll down, the corner over both and all of them under the component's marks.
     const ruleRight = `inset -${weight}px 0 0 ${ruleColour}`
     const ruleLeft = `inset ${weight}px 0 0 ${ruleColour}`
+    // The header's rule goes under its last row: the index's last, else the numbers.
+    const headerRows = (numbered ? 1 : 0) + heads.length
+    const ruledUnder = (headerRow: number): boolean => headerRow === headerRows - 1
+    /**
+     * A field's label at the start of its line, never bold, or of the index's row heading
+     * the columns (`heading`), bold as the header is, spanning the group column; kept in view at the left.
+     */
+    const labelCell = (field: ShownField, { heading, above, shadow }: { heading: boolean; above?: string; shadow: string }) => {
+      const look = lookOf(field.key)
+      return (
+        <th
+          scope="row"
+          colSpan={heading && runs !== null ? 2 : undefined}
+          title={fieldTitle(field.found)}
+          className={`sticky z-[1] w-px px-2.5 ${turn === null ? (wrap ? "" : "whitespace-nowrap") : "py-1.5"} ${headText}`}
+          style={{
+            ...headStyle,
+            fontWeight: heading ? headStyle.fontWeight : 400,
+            left: heading || runs === null ? 0 : GROUP_COLUMN_WIDTH - 1,
+            textAlign: labelAcross(look) ?? (turn === null ? "left" : "center"),
+            background: look.header_color ?? headFill,
+            boxShadow: shadow,
+            borderTop: above,
+            color: labelColour(field.found, look),
+            opacity: fadedOf(field.key) ? HIDDEN_OPACITY : undefined,
+          }}
+          data-hidden={fadedOf(field.key) ? "true" : undefined}
+        >
+          {turn === null && wrap ? (
+            // A level label that wraps does so past a set width, as the line's labels are as wide as the widest.
+            <span className="block max-w-40 min-w-24 break-words">
+              <FieldLabel found={field.found} />
+            </span>
+          ) : (
+            labelText(field.found)
+          )}
+          {eyeOf(field.key)}
+        </th>
+      )
+    }
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full border-collapse" style={{ fontSize: options.font_size }}>
-            {numbered && (
-              <thead>
-                <tr>
-                  <th
-                    scope="col"
-                    colSpan={runs === null ? undefined : 2}
-                    className="sticky top-0 left-0 z-10 h-7 w-px px-2.5 text-left font-semibold"
-                    style={{ background: headFill, boxShadow: `${ruleRight}, ${ruleUnder}`, color: "var(--text-disabled)" }}
-                  >
-                    #
-                  </th>
-                  {Array.from({ length: count }, (_, row) => (
+          <table className="w-max border-collapse" style={{ fontSize: options.font_size }}>
+            {headerRows > 0 && (
+              <thead className="sticky top-0 z-10" style={{ background: headFill }}>
+                {numbered && (
+                  <tr>
                     <th
-                      key={row}
                       scope="col"
-                      className="sticky top-0 z-[1] h-7 min-w-32 px-2 text-center text-[11px] font-normal tabular-nums"
-                      style={{ background: headFill, boxShadow: ruleUnder, borderLeft: columnLine(row), color: "var(--text-disabled)" }}
-                      onContextMenu={menuOn(row)}
+                      colSpan={runs === null ? undefined : 2}
+                      className="sticky left-0 z-[1] h-7 w-px px-2.5 text-left font-semibold"
+                      style={{ background: headFill, boxShadow: ruledUnder(0) ? `${ruleRight}, ${ruleUnder}` : ruleRight, color: "var(--text-disabled)" }}
                     >
-                      {row + 1}
+                      #
                     </th>
-                  ))}
-                </tr>
+                    {Array.from({ length: count }, (_, row) => (
+                      <th
+                        key={row}
+                        scope="col"
+                        className="h-7 px-2 text-center text-[11px] font-normal tabular-nums"
+                        style={{
+                          ...exactly(RECORD_COLUMN_WIDTH),
+                          background: headFill,
+                          boxShadow: ruledUnder(0) ? ruleUnder : undefined,
+                          borderLeft: columnLine(row),
+                          color: "var(--text-disabled)",
+                        }}
+                        onContextMenu={menuOn(row)}
+                      >
+                        {row + 1}
+                      </th>
+                    ))}
+                  </tr>
+                )}
+                {heads.map((field, at) => {
+                  const under = ruledUnder((numbered ? 1 : 0) + at) ? ruleUnder : undefined
+                  return (
+                    <tr key={field.key}>
+                      {labelCell(field, { heading: true, shadow: under === undefined ? ruleRight : `${ruleRight}, ${under}` })}
+                      {Array.from({ length: count }, (_, row) => valueCell(field, row, { borderLeft: columnLine(row), boxShadow: under }, true))}
+                    </tr>
+                  )
+                })}
               </thead>
             )}
             <tbody>
-              {fields.map((field, position) => {
+              {lines.map((field, position) => {
                 const above = ruleAbove(field.found, position)
                 const run = runs?.find(({ start }) => start === position)
                 // A label in a group is ruled off from it on its own edge, so the label can
                 // overlap the group's column by a pixel and leave no seam as the rows scroll under.
                 const grouped = runs !== null && (field.found?.column.group ?? "") !== ""
-                const look = lookOf(field.key)
                 return (
                   <tr key={field.key} className={rowClass} style={{ borderBottom: rowLine }}>
                     {run !== undefined && (
@@ -437,32 +530,7 @@ export function FieldGrid({
                         {run.group}
                       </th>
                     )}
-                    <th
-                      scope="row"
-                      title={fieldTitle(field.found)}
-                      className={`sticky z-[1] w-px px-2.5 ${turn === null ? (wrap ? "" : "whitespace-nowrap") : "py-1.5"} ${headText}`}
-                      style={{
-                        ...headStyle,
-                        left: runs === null ? 0 : GROUP_COLUMN_WIDTH - 1,
-                        textAlign: labelAcross(look) ?? (turn === null ? "left" : "center"),
-                        background: look.header_color ?? headFill,
-                        boxShadow: grouped ? `${ruleLeft}, ${ruleRight}` : ruleRight,
-                        borderTop: above,
-                        color: labelColour(field.found, look),
-                        opacity: fadedOf(field.key) ? HIDDEN_OPACITY : undefined,
-                      }}
-                      data-hidden={fadedOf(field.key) ? "true" : undefined}
-                    >
-                      {turn === null && wrap ? (
-                        // A level label that wraps does so past a set width, as the line's labels are as wide as the widest.
-                        <span className="block max-w-40 min-w-24 break-words">
-                          <FieldLabel found={field.found} />
-                        </span>
-                      ) : (
-                        labelText(field.found)
-                      )}
-                      {eyeOf(field.key)}
-                    </th>
+                    {labelCell(field, { heading: false, above, shadow: grouped ? `${ruleLeft}, ${ruleRight}` : ruleRight })}
                     {Array.from({ length: count }, (_, row) => valueCell(field, row, { borderTop: above, borderLeft: columnLine(row) }))}
                   </tr>
                 )
@@ -475,6 +543,7 @@ export function FieldGrid({
     )
   }
 
+  const runs = runsOf(fields)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-auto">
