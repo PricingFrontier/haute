@@ -230,6 +230,8 @@ vi.mock("../api/client", async () => {
       }),
     ),
     getMilestones: vi.fn(() => Promise.resolve({ working_branch: "dev", entries: [] })),
+    // What the Commit dialog reads when it opens.
+    getVersionLabels: vi.fn(() => Promise.resolve({ labels: [] })),
     // What the Git panel reads when it opens.
     getMilestoneSaves: vi.fn(() => Promise.resolve({ saves: [] })),
     getPendingSaves: vi.fn(() => Promise.resolve({ saves: [] })),
