@@ -96,6 +96,18 @@ describe("ColourButton", () => {
     expect(swatches()).not.toBeInTheDocument()
     expect(document.activeElement).toBe(button())
     expect(parentKeys).not.toHaveBeenCalled()
+
+    // Opened again and the focus taken back to its button (Shift+Tab): Escape there closes it alone too.
+    fireEvent.click(button())
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Automatic colour for Font" }))
+    act(() => button().focus())
+    expect(swatches()).toBeInTheDocument()
+    expect(fireEvent.keyDown(button(), { key: "Escape" })).toBe(false)
+    expect(swatches()).not.toBeInTheDocument()
+    expect(parentKeys).not.toHaveBeenCalled()
+    // Closed, Escape on the button is the box's or the panel's to hear.
+    fireEvent.keyDown(button(), { key: "Escape" })
+    expect(parentKeys).toHaveBeenCalledTimes(1)
   })
 
   it("closes as the focus moves to a control outside it, not as the window takes the focus for a native picker", () => {
@@ -110,6 +122,13 @@ describe("ColourButton", () => {
     fireEvent.blur(automatic, { relatedTarget: null })
     expect(swatches()).toBeInTheDocument()
     fireEvent.blur(automatic, { relatedTarget: screen.getByRole("button", { name: "Elsewhere" }) })
+    expect(swatches()).not.toBeInTheDocument()
+
+    // Nor from its own button, the focus taken back there first (Shift+Tab twice).
+    fireEvent.click(button())
+    fireEvent.blur(screen.getByRole("button", { name: "Automatic colour for Font" }), { relatedTarget: button() })
+    expect(swatches()).toBeInTheDocument()
+    fireEvent.blur(button(), { relatedTarget: screen.getByRole("button", { name: "Elsewhere" }) })
     expect(swatches()).not.toBeInTheDocument()
   })
 })

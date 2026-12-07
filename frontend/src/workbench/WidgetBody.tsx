@@ -20,6 +20,7 @@ import { COLLAPSE_STARTS } from "../utils/sectionCollapse"
 import { BLANK_THEME, isButton, widgetName, type Widget } from "../utils/workbenchForm"
 import ChartBody from "./ChartBody"
 import { FillNote } from "./SectionHeaders"
+import { leaveField } from "./sheetInteractions"
 import { ButtonBody } from "./sheet/ButtonBody"
 import { FieldBoxes } from "./sheet/FieldBoxes"
 import { LINE_WIDTH, type DrawnFields } from "./sheet/fieldCells"
@@ -65,7 +66,11 @@ export default function WidgetBody({ widget, drawn, problem = null, fold = null 
           aria-expanded={fold.open}
           aria-label={widget.title || widgetName(widget)}
           aria-describedby={closed && (fold.changed > 0 || fold.broken > 0) ? `${widget.id}-fill` : undefined}
-          onClick={fold.onToggle}
+          onClick={(event) => {
+            // What was typed into one of its cells commits before it closes.
+            leaveField(event.currentTarget)
+            fold.onToggle()
+          }}
           className="focus-ring flex w-full shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2 text-left text-xs font-semibold"
           style={{ borderBottom: closed ? undefined : `1px solid ${frame}`, color: titleColour }}
         >

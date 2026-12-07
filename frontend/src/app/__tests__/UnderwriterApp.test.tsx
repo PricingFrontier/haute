@@ -205,14 +205,20 @@ describe("UnderwriterApp", () => {
     ["uat", true],
     [null, true],
     ["prod", false],
-  ] as const)("frames the page in red, taking no clicks, unless the app runs in prod: %s framed %s", async (environment, framed) => {
+  ] as const)("frames the whole window in red, taking no clicks, unless the app runs in prod: %s framed %s", async (environment, framed) => {
     vi.mocked(fetchAppRelease).mockResolvedValue({ ...release, environment })
 
     await opened()
 
     const frame = screen.queryByTestId("app-environment-frame")
-    if (framed) expect(frame).toHaveClass("pointer-events-none")
-    else expect(frame).toBeNull()
+    if (!framed) {
+      expect(frame).toBeNull()
+      return
+    }
+    // Fixed over the window's every edge, above the page's windows, a 3px border in the danger colour.
+    expect(frame).toHaveClass("pointer-events-none", "fixed", "inset-0", "z-[100]")
+    expect(frame?.style.border).toBe("3px solid var(--danger)")
+    expect(frame).toHaveAttribute("aria-hidden")
   })
 
   it("opens on the Quotes page while its quotes are open, and a quote at its own address", async () => {

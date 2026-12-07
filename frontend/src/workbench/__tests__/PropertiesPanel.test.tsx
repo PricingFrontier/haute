@@ -947,6 +947,35 @@ describe("PropertiesPanel", () => {
     expect(fold("Layout")).toHaveAccessibleDescription("660 px")
   })
 
+  it("enters what was typed in a fold or a column's look as its header closes it, the focus left in the field as a press on a button leaves it in some browsers", () => {
+    loadForm(sheetForm())
+    useWorkbenchViewStore.setState({ pageId: "p1", sheetSelected: true })
+    const { rerender } = render(<PropertiesPanel />)
+    // fireEvent presses without moving the focus, as Safari and Firefox on macOS do.
+    openFold("Layout")
+    const width = screen.getByTestId("sheet-width")
+    width.focus()
+    fireEvent.change(width, { target: { value: "1200" } })
+    fireEvent.click(screen.getByRole("button", { name: "Layout" }))
+    expect(screen.queryByTestId("sheet-width")).not.toBeInTheDocument()
+    expect(currentForm().pages[0].width).toBe(1200)
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
+
+    act(() => useWorkbenchViewStore.getState().select("w_grid"))
+    rerender(<PropertiesPanel />)
+    showPane("Display")
+    openFold("Columns")
+    const columns = screen.getByRole("region", { name: "Columns" })
+    fireEvent.click(within(columns).getByRole("button", { name: "Item" }))
+    const columnWidth = screen.getByTestId("column-width-equipment:item")
+    columnWidth.focus()
+    fireEvent.change(columnWidth, { target: { value: "120" } })
+    fireEvent.click(within(columns).getByRole("button", { name: "Value" }))
+    expect(screen.queryByTestId("column-width-equipment:item")).not.toBeInTheDocument()
+    expect((grid() as Extract<ReturnType<typeof grid>, { type: "tableInput" }>).column_looks).toMatchObject([{ table: "equipment", column: "item", width: 120 }])
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(2)
+  })
+
   it("sets when a component shows, each change one undo step", () => {
     select("w_grid")
     render(<PropertiesPanel />)

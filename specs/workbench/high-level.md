@@ -3009,8 +3009,10 @@ Out of scope:
   shows has changed as "changed" counts it, so a quote opened with changes there shows
   them, a default unticked among them, and a value an Import puts there comes into view;
   from then it stays as the underwriter leaves it, opened or closed, changed back or not. Opening another quote in the underwriter app starts
-  every section again as its `collapse` says; Preview keeps the sample's sections as they
-  were left. Which sections are open is no part of the form or the quote, so it is never
+  every section again as its `collapse` says, and saving the quote, or restoring what this
+  browser kept of it, does not; Preview keeps the sample's sections as they were left.
+  Pressing a bar first leaves the field being typed into, so what was typed in a section
+  being closed is entered, whichever browser. Which sections are open is no part of the form or the quote, so it is never
   saved or undone, and a quote saved or exported is the same whichever are. While
   building, every section is drawn open under its building bar, which carries a fold mark
   while the section collapses, titled with how it starts, Build's layout unchanged.

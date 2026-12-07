@@ -20,6 +20,7 @@ import {
   type SharedLook,
 } from "../../utils/workbenchForm"
 import { fieldLabel } from "../sheet/fieldCells"
+import { leaveField } from "../sheetInteractions"
 import { ShowWhenEditor, ShowWhenMark } from "../ShowWhenEditor"
 import { ColourRow } from "./ColourRow"
 import { ALIGNS, CASES, HEADER_SIZES, WEIGHTS } from "./lookChoices"
@@ -155,7 +156,11 @@ export function ColumnLooks({ form, widget, headings, sized }: { form: FormSpec;
             <button
               type="button"
               aria-expanded={opened}
-              onClick={() => toggle(key)}
+              onClick={(event) => {
+                // What was typed into the look open commits before it closes.
+                leaveField(event.currentTarget)
+                toggle(key)
+              }}
               className="focus-ring flex h-6 items-center gap-1.5 rounded px-1 text-left transition-colors hover:bg-[var(--bg-hover)]"
             >
               {opened ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}

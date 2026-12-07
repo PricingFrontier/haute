@@ -114,10 +114,11 @@ describe("useOpenQuoteStore", () => {
     expect(store().dropped).toEqual(["equipment row 2 (Crane)"])
   })
 
-  it("saves a quote priced when the sheets show a price for the values as they are", async () => {
+  it("saves a quote priced when the sheets show a price for the values as they are, still the quote opened on them", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     vi.mocked(saveAppQuote).mockResolvedValue(answer({ version: 2 }))
     await store().openQuote("Q-000001", 1, "edit")
+    const opened = preview().opened
 
     await store().save()
 
@@ -126,6 +127,8 @@ describe("useOpenQuoteStore", () => {
     expect(body).toMatchObject({ form_revision: "rev-9", release: "rel-1", values: VALUES, shown: TABLES })
     expect(store()).toMatchObject({ saving: false, pending: null, base: 2 })
     expect(store().quote?.version).toBe(2)
+    // Its saved values put back are no other quote opened: the sections closed stay so.
+    expect(preview().opened).toBe(opened)
   })
 
   it("does not send a save while a typed index is duplicated, then saves the corrected values", async () => {
@@ -525,11 +528,14 @@ describe("useOpenQuoteStore", () => {
     await store().openQuote("Q-000001", 1, "edit")
     expect(openDraftKey(store())).toBe(KEY)
     expect(store().recovered?.values).toEqual(typed("CA"))
+    const opened = preview().opened
 
     store().restoreDraft()
     expect(preview().quote).toEqual(typed("CA"))
+    expect(preview().opened).toBe(opened)
 
     await store().openQuote("Q-000001", 1, "edit")
+    expect(preview().opened).toBeGreaterThan(opened)
     store().discardDraft()
     expect(readDraft(KEY)).toBeNull()
     expect(store().recovered).toBeNull()

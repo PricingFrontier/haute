@@ -18,9 +18,10 @@ type Place = { left: number; top: number } | { left: number; bottom: number }
  * `ColumnSelector`'s compact menu is, and stays inside its button's element, so a box or
  * a dialog the button is in counts a press on it as its own. It takes the focus as it
  * opens, on the colour chosen; a swatch or Automatic closes it, the focus back on the
- * button. A press outside it and its button, Escape, a scroll that moves the button, or
- * the window's resize closes it, the focused control left first so a colour of its own
- * being picked commits before its picker goes; Escape goes no further than the box.
+ * button. A press outside it and its button, the focus leaving both for another control,
+ * Escape on either, a scroll that moves the button, or the window's resize closes it, the
+ * focused control left first so a colour of its own being picked commits before its picker
+ * goes; Escape goes no further than the box.
  */
 export default function ColourButton({
   name,
@@ -95,21 +96,23 @@ export default function ColourButton({
     }
   }, [open, close])
 
+  // On the button and the box alike, so the focus taken back to the button (Shift+Tab) is
+  // still in it: Escape there closes the box alone too.
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return
+    if (!open || event.key !== "Escape") return
     // Not the box or the panel it is in, nor the sheet's own Escape.
     event.preventDefault()
     event.stopPropagation()
     close(true)
   }
-  // The focus leaving for another control closes it; leaving the window, as a native
-  // picker's own window takes it, does not.
+  // The focus leaving the button and the box for another control closes it; leaving the
+  // window, as a native picker's own window takes it, does not.
   const onBlur = (event: FocusEvent) => {
-    if (event.relatedTarget instanceof Node && !box.current?.contains(event.relatedTarget) && !button.current?.contains(event.relatedTarget)) close(false)
+    if (open && event.relatedTarget instanceof Node && !box.current?.contains(event.relatedTarget) && !button.current?.contains(event.relatedTarget)) close(false)
   }
 
   return (
-    <span className="relative inline-flex">
+    <span className="relative inline-flex" onKeyDown={onKeyDown} onBlur={onBlur}>
       <button
         ref={button}
         type="button"
@@ -137,8 +140,6 @@ export default function ColourButton({
           role="dialog"
           aria-modal="true"
           aria-label={`Colours for ${name}`}
-          onKeyDown={onKeyDown}
-          onBlur={onBlur}
           className="fixed z-50 rounded-lg p-2 shadow-2xl"
           style={{
             background: "var(--bg-elevated)",

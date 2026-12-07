@@ -3,13 +3,15 @@ import { ChevronDown, ChevronRight } from "lucide-react"
 import { Fragment, useId, type ReactNode } from "react"
 import { EditorLabel } from "../../components/form"
 import useWorkbenchViewStore, { foldKey, type PanelKind } from "../../stores/useWorkbenchViewStore"
+import { leaveField } from "../sheetInteractions"
 import type { FoldSummary } from "./foldSummary"
 
 /**
  * A titled part of a panel, with `aside` after its title. Given `folds`, its panel's kind,
  * it is a fold: a header that opens and closes it, closed until it is opened and then as
  * it was last left for that kind of panel (the view store's `openFolds`), saying after its
- * title its `summary`, what in it differs from a new part's.
+ * title its `summary`, what in it differs from a new part's. Its header leaves the field
+ * being typed into first (`leaveField`), so what was typed commits before the fold closes.
  */
 export function Section({
   title,
@@ -73,7 +75,10 @@ function Fold({ kind, title, summary, children }: { kind: PanelKind; title: stri
         aria-expanded={open}
         aria-controls={open ? `${id}-body` : undefined}
         aria-describedby={summary.length > 0 ? `${id}-summary` : undefined}
-        onClick={() => toggleFold(key)}
+        onClick={(event) => {
+          leaveField(event.currentTarget)
+          toggleFold(key)
+        }}
         className="focus-ring flex h-8 w-full items-center gap-1.5 px-3 text-left hover-bg"
       >
         <Chevron size={12} className="shrink-0" style={{ color: "var(--text-muted)" }} aria-hidden="true" />

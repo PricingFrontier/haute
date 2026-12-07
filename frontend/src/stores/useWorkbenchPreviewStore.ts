@@ -34,8 +34,8 @@ interface WorkbenchPreviewState {
    */
   locked: ReadonlySet<string>
   /**
-   * How many quotes have been opened (`open`): what the view keeps for one quote, the
-   * sections the underwriter opened and closed, starts again at the next.
+   * How many quotes have been opened (`open`, never `adopt`): what the view keeps for one
+   * quote, the sections the underwriter opened and closed, starts again at the next.
    */
   opened: number
   /** Set one cell, adding empty rows up to it, and price it; a locked column's is not set. */
@@ -48,6 +48,11 @@ interface WorkbenchPreviewState {
    * change and has no price is priced once the pause has passed.
    */
   open: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean) => void
+  /**
+   * As `open`, for the quote open already: its own values put back, as a save's answer or a
+   * draft restored leaves them, so the view keeps what it keeps for it (`opened` unmoved).
+   */
+  adopt: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean) => void
   /** Hold the quote read only, or let it change, pricing it then if it has no price. */
   setReadOnly: (readOnly: boolean) => void
   setLocked: (locked: ReadonlySet<string>) => void
@@ -115,6 +120,13 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     }, { pending: (pricing) => set({ pricing }) })
   }
   const loop = pricingLoop(priceOnce)
+  // A quote put on the sheets, another than the one there (`opened` counting it) or its own values back.
+  const put = (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean, another: boolean) => {
+    pricings.bump()
+    loop.cancel()
+    set((s) => ({ quote, price, error: null, pricing: false, readOnly, opened: another ? s.opened + 1 : s.opened }))
+    if (!readOnly && price === null) get().schedule()
+  }
 
   return {
     quote: {},
@@ -137,12 +149,8 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
       set((s) => ({ quote: { ...s.quote, ...withLocked(s.quote, rowsByTable, s.locked) } }))
       get().schedule()
     },
-    open: (quote, price, readOnly) => {
-      pricings.bump()
-      loop.cancel()
-      set((s) => ({ quote, price, error: null, pricing: false, readOnly, opened: s.opened + 1 }))
-      if (!readOnly && price === null) get().schedule()
-    },
+    open: (quote, price, readOnly) => put(quote, price, readOnly, true),
+    adopt: (quote, price, readOnly) => put(quote, price, readOnly, false),
     setReadOnly: (readOnly) => {
       set({ readOnly })
       if (!readOnly) get().schedule()

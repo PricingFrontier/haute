@@ -7,7 +7,7 @@ import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { COLLAPSE_STARTS, type SectionFill } from "../utils/sectionCollapse"
 import { COLLAPSE_BAR, EDGE_HANDLE, SECTION_HEADER, type Stacked } from "../utils/sheetGeometry"
 import { fitSection, moveSection } from "../utils/workbenchForm"
-import { deleteSection, startSectionMove, startSectionResize } from "./sheetInteractions"
+import { deleteSection, leaveField, startSectionMove, startSectionResize } from "./sheetInteractions"
 import type { SheetColours } from "./sheet/sheetColours"
 import { ShowWhenMark } from "./ShowWhenEditor"
 import { SECTION_KIND } from "./widgetKinds"
@@ -160,7 +160,8 @@ export function SectionBar({
  * while it is closed, its `fill`: how many of its fields have changed from a new quote's, and a mark in the
  * warning colour titled with how many values break their rules while any do, the
  * description and the fill also its descriptions to a screen reader. Pressing it, or Enter
- * or Space on it, calls `onToggle`.
+ * or Space on it, calls `onToggle`, the field being typed into left first (`leaveField`), so
+ * what was typed commits before the section closes.
  */
 export function CollapseBar({ section, open, fill, colours, onToggle }: { section: Section; open: boolean; fill: SectionFill; colours: SheetColours; onToggle: () => void }) {
   const Chevron = open ? ChevronDown : ChevronRight
@@ -175,7 +176,10 @@ export function CollapseBar({ section, open, fill, colours, onToggle }: { sectio
       aria-expanded={open}
       aria-label={section.title}
       aria-describedby={described || undefined}
-      onClick={onToggle}
+      onClick={(event) => {
+        leaveField(event.currentTarget)
+        onToggle()
+      }}
       className="focus-ring absolute left-0 flex w-full cursor-pointer items-center gap-2 px-2 text-left"
       style={{
         top: -COLLAPSE_BAR,
