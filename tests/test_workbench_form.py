@@ -167,6 +167,8 @@ FORM: dict[str, Any] = {
                                 {"table": "pricing_output", "column": "premium"},
                             ],
                             "show_when": ALWAYS,
+                            # It can be closed to its title row, and starts closed.
+                            "collapse": "closed",
                             "columns": 2,
                             # Its labels beside its boxes, compact and without a frame, a
                             # gap between its two fields.
@@ -246,6 +248,8 @@ FORM: dict[str, Any] = {
                                     }
                                 ],
                             },
+                            # It can be closed to its title row, and starts open.
+                            "collapse": "open",
                             "rows": 5,
                             # The layer index numbers the rows, and the layers are a set structure.
                             "row_numbers": False,
