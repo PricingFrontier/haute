@@ -1,14 +1,18 @@
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { AlertTriangle } from "lucide-react"
 
-import { ApiError, commitMilestone, parseGitMilestoneFork } from "../api/client"
-import type { GitMilestoneFork } from "../api/types"
+import { ApiError, commitMilestone, getVersionLabels, parseGitMilestoneFork } from "../api/client"
+import type { GitMilestoneFork, GitVersionLabel } from "../api/types"
 import { useRequestKind } from "../hooks/useRequestKind"
 import useGitStore, { gitStorePart } from "../stores/useGitStore"
 import useToastStore from "../stores/useToastStore"
 import { apiErrorMessage } from "../api/errors"
 import { answer, ask, under } from "../utils/answers"
+import { relativeTime } from "../utils/relativeTime"
+import { BUMP_SIZES, nextVersionLabels, type BumpSize } from "../utils/versionLabels"
 import ModalShell from "./ModalShell"
+
+const BUMP_NAMES: Record<BumpSize, string> = { major: "Major", minor: "Minor", patch: "Patch" }
 
 interface MilestoneCommitModalProps {
   onConfirmed: () => void
@@ -40,7 +44,21 @@ export default function MilestoneCommitModal({ onConfirmed, onClose }: Milestone
   // U4/D4: set when committing would fork the remote — drives the warn +
   // "commit anyway (creates a fork)" confirm instead of a generic error.
   const [fork, setFork] = useState<GitMilestoneFork | null>(null)
+  // The labels taken, newest first: listed under the box and numbered from by the bump
+  // buttons, which wait for them. A read that fails leaves the box to be typed in.
+  const [labels, setLabels] = useState<GitVersionLabel[] | null>(null)
   const life = useRequestKind()
+
+  useEffect(() => {
+    const asked = ask([under(life)])
+    void asked.answer((signal) => getVersionLabels({ signal }), {
+      ok: (res) => setLabels(res.labels),
+      failed: (err) => addToast("error", `Could not read the version labels: ${apiErrorMessage(err, "unknown error")}`),
+    })
+    return () => asked.release()
+  }, [life, addToast])
+
+  const next = useMemo(() => labels && nextVersionLabels(labels.map((l) => l.label)), [labels])
 
   const trimmed = message.trim()
   // The flow only opens this modal once the working branch is ready, but guard
@@ -159,20 +177,61 @@ export default function MilestoneCommitModal({ onConfirmed, onClose }: Milestone
           >
             Version label (optional)
           </label>
-          <input
-            id="milestone-version"
-            data-testid="milestone-version"
-            value={versionLabel}
-            onChange={(e) => setVersionLabel(e.target.value)}
-            placeholder="e.g. 2.1"
-            className="w-full px-3 py-1.5 text-[13px] rounded-md focus:outline-none focus:ring-2"
-            style={{
-              background: "var(--bg-input)",
-              border: "1px solid var(--border)",
-              color: "var(--text-primary)",
-              caretColor: "var(--accent)",
-            }}
-          />
+          <div className="flex items-center gap-1.5">
+            <input
+              id="milestone-version"
+              data-testid="milestone-version"
+              value={versionLabel}
+              onChange={(e) => setVersionLabel(e.target.value)}
+              className="flex-1 min-w-0 px-3 py-1.5 text-[13px] rounded-md focus:outline-none focus:ring-2"
+              style={{
+                background: "var(--bg-input)",
+                border: "1px solid var(--border)",
+                color: "var(--text-primary)",
+                caretColor: "var(--accent)",
+              }}
+            />
+            {next &&
+              BUMP_SIZES.map((size) => {
+                const pressed = versionLabel.trim() === next[size]
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    data-testid={`milestone-bump-${size}`}
+                    aria-pressed={pressed}
+                    title={next[size]}
+                    onClick={() => setVersionLabel(next[size])}
+                    className="shrink-0 px-2 py-1.5 text-[11px] rounded-md"
+                    style={{
+                      border: `1px solid ${pressed ? "var(--accent)" : "var(--border)"}`,
+                      background: pressed ? "var(--accent-soft)" : "transparent",
+                      color: "var(--text-primary)",
+                    }}
+                  >
+                    {BUMP_NAMES[size]}
+                  </button>
+                )
+              })}
+          </div>
+          {labels && labels.length > 0 && (
+            <ul
+              aria-label="Version labels taken"
+              data-testid="milestone-labels-taken"
+              className="flex flex-wrap gap-1 mt-1.5 max-h-14 overflow-y-auto"
+            >
+              {labels.map((l) => (
+                <li
+                  key={l.label}
+                  title={`${relativeTime(new Date(l.timestamp))} · ${l.message}`}
+                  className="px-1.5 py-0.5 text-[11px] font-mono rounded"
+                  style={{ border: "1px solid var(--border)", color: "var(--text-muted)" }}
+                >
+                  {l.label}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         {fork ? (

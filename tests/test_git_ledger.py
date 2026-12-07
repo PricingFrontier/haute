@@ -32,6 +32,7 @@ from haute._git import (
     retry_interrupted,
     set_identity,
     set_working_branch,
+    version_labels,
     working_milestones,
 )
 from haute._scaffold import CHECKS_LEFT_TO_CI_NOTE, CI_FILE_MARK, pre_commit_hook
@@ -1435,6 +1436,47 @@ class TestWorkingMilestones:
         assert "ledger save A" not in messages
         assert "ledger save B" not in messages
         assert "the milestone" in messages
+
+
+def _annotated_label(repo: Path, ref: str, sha: str, date: str) -> None:
+    """Point *ref* at an annotated tag of *sha* dated *date*, as a commit or a fetch leaves one."""
+    scratch = "refs/tags/version/scratch"
+    subprocess.run(
+        ["git", "tag", "-a", "version/scratch", "-m", "label", sha],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        env={**os.environ, "GIT_COMMITTER_DATE": date},
+    )
+    _git(repo, "update-ref", ref, _git(repo, "rev-parse", scratch))
+    _git(repo, "update-ref", "-d", scratch)
+
+
+class TestVersionLabels:
+    def test_none_taken(self, repo: Path) -> None:
+        assert version_labels(repo).labels == []
+
+    def test_every_label_taken_once_newest_first_with_its_milestone(self, repo: Path) -> None:
+        set_working_branch(WORKING, repo, cwd=repo)
+        _write_and_save(repo, WORKING, {"rating.py": "# v2\n"})
+        base = commit_milestone("Base rates", repo, version_label="1.0", cwd=repo).sha
+        _write_and_save(repo, WORKING, {"rating.py": "# v3\n"})
+        banding = commit_milestone("Age banding", repo, cwd=repo).sha
+        fetched = f"{git_core.LABELS_NAMESPACE}/origin/version"
+        # A colleague's label the last fetch brought, and the clone's own name held there too.
+        _annotated_label(repo, f"{fetched}/2.0", banding, "2099-01-02T00:00:00+00:00")
+        _annotated_label(repo, f"{fetched}/1.0", base, "2000-01-01T00:00:00+00:00")
+        # A lightweight label made outside Haute names its commit directly.
+        _git(repo, "update-ref", "refs/tags/version/hotfix", banding)
+
+        labels = version_labels(repo).labels
+
+        assert (labels[0].label, labels[0].message) == ("2.0", "Age banding")
+        assert labels[0].timestamp.startswith("2099-01-02T00:00:00")
+        assert sorted((entry.label, entry.message) for entry in labels[1:]) == [
+            ("1.0", "Base rates"),
+            ("hotfix", "Age banding"),
+        ]
 
 
 class TestCommitContext:

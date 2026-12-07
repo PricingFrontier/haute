@@ -52,6 +52,7 @@ import {
   gitArchiveBranch,
   gitDeleteBranch,
   getMilestones,
+  getVersionLabels,
   getMilestoneSaves,
   getPendingSaves,
   getGitGraph,
@@ -1300,6 +1301,14 @@ describe("git endpoints", () => {
     mockFetch.mockReturnValue(jsonResponse({ working_branch: null, entries: [] }))
     await getMilestones(0)
     expect(mockFetch.mock.calls[0][0]).toBe("/api/git/milestones?limit=0")
+  })
+
+  it("getVersionLabels GETs /api/git/version-labels", async () => {
+    const data = { labels: [{ label: "2.0", timestamp: "2026-12-03T10:00:00+00:00", message: "Banding" }] }
+    mockFetch.mockReturnValue(jsonResponse(data))
+    const result = await getVersionLabels()
+    expect(mockFetch.mock.calls[0][0]).toBe("/api/git/version-labels")
+    expect(result).toEqual(data)
   })
 
   it("getMilestoneSaves GETs /api/git/milestones/{sha}/saves", async () => {

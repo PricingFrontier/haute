@@ -67,6 +67,7 @@ from haute._git_history import (
     graph_topology,
     milestone_saves,
     pending_ledger_saves,
+    version_labels,
     working_milestones,
 )
 from haute._git_merge import (
@@ -263,6 +264,7 @@ __all__ = [
     "set_working_branch",
     "sign_in",
     "undelete_working_pair",
+    "version_labels",
     "working_branch_status",
     "working_branches",
     "working_milestones",

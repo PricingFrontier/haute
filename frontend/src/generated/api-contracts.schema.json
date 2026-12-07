@@ -12945,6 +12945,45 @@
       "title": "GitUpstreamStatusResponse",
       "type": "object"
     },
+    "GitVersionLabel": {
+      "properties": {
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "timestamp": {
+          "title": "Timestamp",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "timestamp",
+        "message"
+      ],
+      "title": "GitVersionLabel",
+      "type": "object"
+    },
+    "GitVersionLabelsResponse": {
+      "properties": {
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/GitVersionLabel"
+          },
+          "title": "Labels",
+          "type": "array"
+        }
+      },
+      "required": [
+        "labels"
+      ],
+      "title": "GitVersionLabelsResponse",
+      "type": "object"
+    },
     "GitWorkingBranchResponse": {
       "properties": {
         "broken_pairs": {
@@ -31767,6 +31806,9 @@
     "GitUpstreamStatusResponse": {
       "$ref": "#/$defs/GitUpstreamStatusResponse"
     },
+    "GitVersionLabelsResponse": {
+      "$ref": "#/$defs/GitVersionLabelsResponse"
+    },
     "GitWorkingBranchResponse": {
       "$ref": "#/$defs/GitWorkingBranchResponse"
     },
@@ -32186,6 +32228,7 @@
     "GitCommitResponse",
     "GitCommitContext",
     "GitMilestonesResponse",
+    "GitVersionLabelsResponse",
     "GitGraphResponse",
     "GitLedgerSavesResponse",
     "GitRestoreResponse",
@@ -32467,6 +32510,7 @@
       "GitCommitResponse",
       "GitCommitContext",
       "GitMilestonesResponse",
+      "GitVersionLabelsResponse",
       "GitGraphResponse",
       "GitLedgerSavesResponse",
       "GitRestoreResponse",

@@ -15,6 +15,7 @@ from haute._failure_answers import record_incident
 # explicitly into this domain's namespace so extracted functions retain their
 # original signatures and semantics without a facade dependency.
 from haute._git_core import (
+    LABELS_NAMESPACE,
     GitDomainError,
     GitError,
     GitHistoryReadError,
@@ -48,6 +49,8 @@ from haute.schemas import (
     GitLedgerSavesResponse,
     GitMilestoneEntry,
     GitMilestonesResponse,
+    GitVersionLabel,
+    GitVersionLabelsResponse,
 )
 
 logger = get_logger(component="git")
@@ -76,6 +79,7 @@ __all__ = [
     "pending_ledger_saves",
     "graph_topology",
     "archive_commit",
+    "version_labels",
 ]
 
 
@@ -464,6 +468,35 @@ def _version_label_map(cwd: Path | None = None) -> dict[str, str]:
         if sha and sha not in labels:
             labels[sha] = label
     return labels
+
+
+def version_labels(cwd: Path | None = None) -> GitVersionLabelsResponse:
+    """Every version label a new one must not reuse, newest first: the clone's own
+    (``refs/tags/version/*``, which Commit refuses) and those the last fetch kept beside a
+    remote's branches (``LABELS_NAMESPACE``, which Push refuses at another milestone). One
+    entry per name, its newest; *message* is the subject of the milestone the label names,
+    peeled through the annotated tag. One ``for-each-ref``; nothing is fetched."""
+    _assert_git_repo(cwd)
+    raw = _run_git(
+        "for-each-ref",
+        "--sort=-creatordate",
+        "--format=%(refname)%00%(creatordate:iso-strict)%00%(*subject)%00%(subject)",
+        "refs/tags/version/",
+        f"{LABELS_NAMESPACE}/",
+        cwd=cwd,
+    )
+    labels: dict[str, GitVersionLabel] = {}
+    for line in raw.splitlines():
+        ref, timestamp, milestone_subject, subject = line.split("\0")
+        if ref.startswith("refs/tags/version/"):
+            label = ref.removeprefix("refs/tags/version/")
+        else:  # refs/remotes/haute-labels/<namespace>/version/<label>
+            label = ref.removeprefix(f"{LABELS_NAMESPACE}/").partition("/version/")[2]
+        labels.setdefault(
+            label,
+            GitVersionLabel(label=label, timestamp=timestamp, message=milestone_subject or subject),
+        )
+    return GitVersionLabelsResponse(labels=list(labels.values()))
 
 
 def _fork_source_and_credit(

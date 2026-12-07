@@ -20,7 +20,8 @@
 | `frontend/src/components/GitNavigationConfirm.tsx` | The question `useDirtyNavigation` opens before a navigation would replace unsaved edits, "You have unsaved changes." and the guard's `question`, placed by each caller (the git panel above its branch manager, the branch manager in its own section, the push control on its row or inside the rejection dialog): Cancel, Discard, and Save first. |
 | `frontend/src/components/BackdropMenu.tsx` | The git surfaces' right-click menu: `MenuBackdrop`, a full-window layer under a menu or popover whose click closes it, as does a right-click, which calls `preventDefault`; `BackdropMenu`, that backdrop and, as its next sibling, the menu at the pointer (`testId`, an optional title line naming its branch, its items); `MenuItem`, one item's icon and label (`danger` for Delete). The git panel's row, rail-dot and rail-lane menus and the branch manager's row menu are `BackdropMenu`s; the fork naming step uses `MenuBackdrop` alone. |
 | `frontend/src/components/CommitBreadcrumb.tsx` | `CommitBreadcrumb` (version-relative label for a comparison canvas, its time by `relativeTime`) and `ComparisonDelta` (historic↔current commit-count chip). |
-| `frontend/src/components/MilestoneCommitModal.tsx` | Commit modal: required message (500-character maximum with visible validation) + version label form, and the 409 fork-warning override flow. |
+| `frontend/src/components/MilestoneCommitModal.tsx` | Commit modal: required message (500-character maximum with visible validation) + version label form, the labels taken read once on open (`getVersionLabels`, under the dialog's own request kind) and listed under the box, the **Major**/**Minor**/**Patch** buttons from `nextVersionLabels`, and the 409 fork-warning override flow. |
+| `frontend/src/utils/versionLabels.ts` | `nextVersionLabels(labels)`: the label each size of bump gives, one past the highest numbered label (`v` optional, one to three dot-separated numbers), keeping its `v` and its number of parts where the size allows; labels of any other shape are not counted. |
 | `frontend/src/components/RestoreConfirmModal.tsx` | The save/discard/confirm prompt before a restore: reads `useGitStore.restoreTarget` for the target label and `useProjectDirty` (the canvas's or the workbench's form's unsaved edits) to decide single-confirm vs. save-or-discard, and locks buttons plus Escape/backdrop close (`busy`) once clicked while the caller performs the actual restore. |
 | `frontend/src/components/LockNoticeBanner.tsx` | The readiness's `lock_notice`: a warning banner at the top of the app, above both views, while it is set (`App.tsx` loads it lazily, mounting it only then), worded by its state (`changed` asks to stop `haute serve`, run the setup's first two lines again or `uv sync`, and start it again; `removed` names the branch's setup instructions or the dependencies' maintainer; `unreadable` gives the reason), with Dismiss calling `dismissLockNotice()` and reading the readiness again. |
 | `frontend/src/utils/lockNotice.ts` | `lockNoticeText(notice)`, the lock notice in the analyst's words: a changed file means reinstalling from it; a removed one is never offered as the thing to install from. |
@@ -693,7 +694,12 @@ Library component/unit tests, with the Playwright journeys named below.
   presence, visible validation above the 500-character maximum, successful commit
   with/without a version label, the 409 fork-warning → commit-anyway override flow,
   backing out of that warning, and the warning that stays when `checks_left_to_ci` is true,
-  in place of the success toast, and only then.
+  in place of the success toast, and only then; the labels taken listed under the box (no row
+  when none), a bump button filling the box and showing pressed, and a failed label read said
+  in a toast with Commit still working.
+- **`frontend/src/utils/__tests__/versionLabels.test.ts`** — each bump size from one, two and
+  three-part labels, the `v` kept, the highest by number not by order or text, labels of other
+  shapes ignored, and the start with none.
 - **`frontend/src/components/__tests__/LockNoticeBanner.test.tsx`** — no banner while
   `lock_notice` is null; the changed, removed and unreadable wordings; Dismiss calling the
   dismiss route and taking its readiness; and the banner shown from the readiness a page

@@ -250,7 +250,15 @@ On a detached project, left on an earlier version by a checkout outside Haute:
 - the branch it creates starts at that version, as an anchoring milestone when the version
   is a save. `MilestoneCommitModal` records a message (required, at most 500 characters with
 visible validation when exceeded) and version label (optional) against the accumulated
-ledger saves; a 409 from the server surfaces a "committing now
+ledger saves. Under the label box sit the labels already taken (`getVersionLabels`), newest
+first, each showing its date and milestone message on hover; there is no row when there are
+none. **Major**, **Minor** and **Patch** fill the box with one past the highest numbered label
+(an optional `v` and up to three dot-separated numbers; other labels are listed and not
+counted), keeping its `v` and its number of parts where the size allows: from 2.0 they give
+3.0, 2.1 and 2.0.1; from 2.0.1, 3.0.0, 2.1.0 and 2.0.2; with no numbered label, 1.0, 0.1 and
+0.0.1. The button whose label is in the box shows pressed. The buttons wait for the labels, and a
+read that fails is said in a toast and leaves the box to be typed in; Commit is never held
+by it. A typed label that is taken is refused by the server, as before; a 409 from the server surfaces a "committing now
 would fork the remote" warning with an explicit "commit anyway" override rather than a
 dead-end error. A commit whose pre-commit hook left ruff unchecked (`checks_left_to_ci`,
 [git integration](../git-integration/high-level.md)) is announced by a warning that stays

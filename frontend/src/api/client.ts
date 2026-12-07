@@ -42,6 +42,7 @@ import type {
   GitDeleteBranchResponse,
   GitCommitResponse,
   GitMilestonesResponse,
+  GitVersionLabelsResponse,
   GitLedgerSavesResponse,
   GitWorkingBranchesResponse,
   GitRepairPairResponse,
@@ -2497,6 +2498,11 @@ export function getMilestones(
   if (branch) p.set("branch", branch)
   const qs = p.toString()
   return request<unknown>(`/api/git/milestones${qs ? `?${qs}` : ""}`, options).then(async (data) => expectGeneratedContract("GitMilestonesResponse", (await gitValidators()).validateGitMilestonesResponse, data))
+}
+
+/** The version labels taken, the clone's own and those the last fetch brought, newest first. */
+export function getVersionLabels(options?: { signal?: AbortSignal }): Promise<GitVersionLabelsResponse> {
+  return request<unknown>("/api/git/version-labels", options).then(async (data) => expectGeneratedContract("GitVersionLabelsResponse", (await gitValidators()).validateGitVersionLabelsResponse, data))
 }
 
 export function getMilestoneSaves(

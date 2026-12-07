@@ -6319,6 +6319,20 @@ class GitMilestonesResponse(BaseModel):
     entries: list[GitMilestoneEntry] = Field(default_factory=list)
 
 
+class GitVersionLabel(BaseModel):
+    # A version label taken: the name after ``version/``, the tag's date and the
+    # subject of the milestone it names.
+    label: str
+    timestamp: str
+    message: str
+
+
+class GitVersionLabelsResponse(BaseModel):
+    # Every label a new one must not reuse, the clone's own and those the last
+    # fetch brought from a remote, one per name, newest first.
+    labels: list[GitVersionLabel]
+
+
 class GitGraphEntry(GitMilestoneEntry):
     # One commit on a branch's first-parent spine, for the graph rail: the
     # milestone fields plus the topology the rail draws edges from.
