@@ -67,18 +67,17 @@ describe("NodePalette", () => {
     expect(screen.getByText("Rating Step")).toBeInTheDocument()
   })
 
-  it("renders all palette node type templates", () => {
+  it("renders all palette node type templates in order", () => {
     render(<NodePalette />)
-    const expectedNames = [
-      "Quote Input", "Source Switch", "Quote Response",
+    const names = [...document.querySelectorAll("[data-testid^='node-palette-item-']")]
+      .map((item) => item.textContent)
+    expect(names).toEqual([
+      "Quote Input", "Quote Response", "Source Switch",
       "Data Input", "Data Output", "Load File", "Constant",
       "Transform", "Expander", "Banding", "Rating Step", "Explore",
       "Model Training", "Model Scoring",
       "Optimisation", "Apply Optimisation",
-    ]
-    for (const name of expectedNames) {
-      expect(screen.getByText(name)).toBeInTheDocument()
-    }
+    ])
   })
 
   it("disabled singleton shows visual disabled state", () => {
@@ -133,6 +132,7 @@ describe("NodePalette", () => {
       expect(screen.queryByText("Quote Response")).not.toBeInTheDocument()
       const items = [...document.querySelectorAll("[data-testid^='node-palette-item-']")]
       expect(items[0]).toHaveAttribute("data-testid", `node-palette-item-${NODE_TYPES.WORKBENCH_INPUT}`)
+      expect(items[1]).toHaveAttribute("data-testid", `node-palette-item-${NODE_TYPES.WORKBENCH_OUTPUT}`)
     })
 
     it("drags a Workbench Input and a Workbench Output with their plain default config, holding nothing of the tables fetched", () => {
