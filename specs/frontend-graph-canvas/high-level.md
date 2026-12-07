@@ -233,6 +233,17 @@ toast.
   unavailable card (`UnavailablePipelineNode`) rather than falling back to a
   Transform card. Edge-join status and warning dots stay within the visible
   marker ellipse.
+- **Hover highlight.** While no trace is shown, the pointer over a card
+  brightens every edge into or out of it and dims the other edges and the
+  cards none of its edges reach. Over one of a card's frame rows (a Quote or
+  Workbench Input's frames, a Workbench Output's tables, a submodel
+  occurrence's outputs, a drilled Input boundary's ports) the highlight
+  narrows to the edges on that row's handle: the card and the cards at their
+  other ends stay lit and everything else dims. The header and a submodel's
+  `inputs` socket keep the whole-card highlight; the narrow gap between two
+  rows keeps the row last pointed at, so moving down a list does not flash
+  every edge. A click on a card clears the highlight until the pointer next
+  enters a card.
 - **Submodel nodes** use the same opaque card, full-width coloured header,
   and frame-row presentation as a full-detail API-input node. The header
   keeps the package icon and is titled with the occurrence alias in

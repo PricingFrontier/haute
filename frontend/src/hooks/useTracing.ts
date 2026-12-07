@@ -19,6 +19,7 @@ import useSettingsStore from "../stores/useSettingsStore"
 import useDocumentStatusStore from "../stores/useDocumentStatusStore"
 import useGraphStore from "../stores/useGraphStore"
 import useNodeDataStore from "../stores/useNodeDataStore"
+import type { HoveredFramePort } from "../stores/useUIStore"
 import { apiErrorCode, apiErrorMessage } from "../api/errors"
 import { canonicalJson } from "../utils/canonicalJson"
 import { ask, newest, type Part } from "../utils/answers"
@@ -37,6 +38,8 @@ interface TracingParams {
   activeSubmodelIdentity: DrilledOccurrenceIdentity | null
   nodeStatuses: Record<string, NodeStatus>
   hoveredNodeId: string | null
+  /** The frame row under the pointer; on the hovered node it narrows the hover to its edges. */
+  hoveredFramePort: HoveredFramePort | null
   /** The node a trace card or derivation row points at, ringed while a trace shows. */
   traceFocusNodeId?: string | null
   /** The nodes the latest assistant change or undo touched, ringed while set. */
@@ -71,9 +74,13 @@ export interface TracingReturn {
   resolveTraceNodeId: (key: string) => string | null
 }
 
+/** A node's edge ids by the handle they leave from (`source`) or arrive at (`target`). */
+type EdgeIdsByHandle = Record<HoveredFramePort["direction"], Map<string, Set<string>>>
+
 export interface EdgeAdjacency {
   nodesByNodeId: Map<string, Set<string>>
   edgeIdsByNodeId: Map<string, Set<string>>
+  edgeIdsByHandle: Map<string, EdgeIdsByHandle>
   endpointsByEdgeId: Map<string, { source: string; target: string }>
 }
 
@@ -86,13 +93,23 @@ function addToSetMap(map: Map<string, Set<string>>, key: string, value: string) 
   map.set(key, new Set([value]))
 }
 
+function nodeHandles(map: Map<string, EdgeIdsByHandle>, nodeId: string): EdgeIdsByHandle {
+  let handles = map.get(nodeId)
+  if (!handles) {
+    handles = { source: new Map(), target: new Map() }
+    map.set(nodeId, handles)
+  }
+  return handles
+}
+
 export function buildEdgeAdjacency(edges: Edge[]): EdgeAdjacency {
   const nodesByNodeId = new Map<string, Set<string>>()
   const edgeIdsByNodeId = new Map<string, Set<string>>()
+  const edgeIdsByHandle = new Map<string, EdgeIdsByHandle>()
   const endpointsByEdgeId = new Map<string, { source: string; target: string }>()
 
   for (const edge of edges) {
-    const { id, source, target } = edge
+    const { id, source, target, sourceHandle, targetHandle } = edge
     endpointsByEdgeId.set(id, { source, target })
     addToSetMap(nodesByNodeId, source, source)
     addToSetMap(nodesByNodeId, source, target)
@@ -100,9 +117,11 @@ export function buildEdgeAdjacency(edges: Edge[]): EdgeAdjacency {
     addToSetMap(nodesByNodeId, target, source)
     addToSetMap(edgeIdsByNodeId, source, id)
     addToSetMap(edgeIdsByNodeId, target, id)
+    if (sourceHandle) addToSetMap(nodeHandles(edgeIdsByHandle, source).source, sourceHandle, id)
+    if (targetHandle) addToSetMap(nodeHandles(edgeIdsByHandle, target).target, targetHandle, id)
   }
 
-  return { nodesByNodeId, edgeIdsByNodeId, endpointsByEdgeId }
+  return { nodesByNodeId, edgeIdsByNodeId, edgeIdsByHandle, endpointsByEdgeId }
 }
 
 function mergeClassName(existing: string | undefined, added: string | undefined): string | undefined {
@@ -241,6 +260,7 @@ export default function useTracing({
   activeSubmodelIdentity,
   nodeStatuses,
   hoveredNodeId,
+  hoveredFramePort,
   traceFocusNodeId = null,
   changeFocusNodeIds = null,
   refreshPreview,
@@ -520,16 +540,33 @@ export default function useTracing({
     return { traceValueMap: valMap, relevantNodeIds: relIds }
   }, [traceResult, resolveTraceId])
 
+  // A frame row hovered on the hovered node narrows the hover to the edges on its handle.
+  // A row still reported after a click cleared the node hover belongs to no hovered node.
+  const hoveredRowEdgeIds = useMemo(() => {
+    if (!hoveredNodeId || hoveredFramePort?.nodeId !== hoveredNodeId) return null
+    return edgeAdjacency.edgeIdsByHandle.get(hoveredNodeId)?.[hoveredFramePort.direction].get(hoveredFramePort.handleId)
+      ?? new Set<string>()
+  }, [hoveredNodeId, hoveredFramePort, edgeAdjacency])
+
   // Hover highlight: set of node IDs connected to the hovered node (including itself)
   const hoverConnectedIds = useMemo(() => {
     if (!hoveredNodeId) return null
+    if (hoveredRowEdgeIds) {
+      const ids = new Set<string>([hoveredNodeId])
+      for (const edgeId of hoveredRowEdgeIds) {
+        const endpoints = edgeAdjacency.endpointsByEdgeId.get(edgeId)!
+        ids.add(endpoints.source)
+        ids.add(endpoints.target)
+      }
+      return ids
+    }
     return edgeAdjacency.nodesByNodeId.get(hoveredNodeId) ?? new Set<string>([hoveredNodeId])
-  }, [hoveredNodeId, edgeAdjacency])
+  }, [hoveredNodeId, hoveredRowEdgeIds, edgeAdjacency])
 
   const hoverConnectedEdgeIds = useMemo(() => {
     if (!hoveredNodeId) return null
-    return edgeAdjacency.edgeIdsByNodeId.get(hoveredNodeId) ?? new Set<string>()
-  }, [hoveredNodeId, edgeAdjacency])
+    return hoveredRowEdgeIds ?? edgeAdjacency.edgeIdsByNodeId.get(hoveredNodeId) ?? new Set<string>()
+  }, [hoveredNodeId, hoveredRowEdgeIds, edgeAdjacency])
 
   const traceConnectedEdgeIds = useMemo(() => {
     if (!traceResult) return new Set<string>()

@@ -1,7 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ReactFlowProvider } from "@xyflow/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import FramePortRows from "../../nodes/FramePortRows"
+import useUIStore from "../../stores/useUIStore"
 
 afterEach(cleanup)
 
@@ -15,6 +16,7 @@ function renderRows(
   return render(
     <ReactFlowProvider>
       <FramePortRows
+        nodeId="card"
         ports={ports}
         direction={direction}
         accent="#56B4E9"
@@ -23,6 +25,29 @@ function renderRows(
     </ReactFlowProvider>,
   )
 }
+
+function renderRowsSharingInput() {
+  return render(
+    <ReactFlowProvider>
+      <FramePortRows
+        nodeId="card"
+        ports={[
+          { id: "frame-a", label: "frame_a" },
+          { id: "frame-b", label: "frame_b" },
+        ]}
+        direction="source"
+        accent="#56B4E9"
+        testIdPrefix="shared"
+        firstRowInput={{
+          handleId: "create-input",
+          handleTestId: "create-input-handle",
+        }}
+      />
+    </ReactFlowProvider>,
+  )
+}
+
+const hoveredFramePort = () => useUIStore.getState().hoveredFramePort
 
 describe("FramePortRows", () => {
   it("renders ordered source rows with API-input typography and row-owned handles", () => {
@@ -66,23 +91,7 @@ describe("FramePortRows", () => {
   })
 
   it("can share the first source row with a default input target", () => {
-    render(
-      <ReactFlowProvider>
-        <FramePortRows
-          ports={[
-            { id: "frame-a", label: "frame_a" },
-            { id: "frame-b", label: "frame_b" },
-          ]}
-          direction="source"
-          accent="#56B4E9"
-          testIdPrefix="shared"
-          firstRowInput={{
-            handleId: "create-input",
-            handleTestId: "create-input-handle",
-          }}
-        />
-      </ReactFlowProvider>,
-    )
+    renderRowsSharingInput()
 
     const firstRow = screen.getByTestId("shared-frame-row-frame-a")
     const secondRow = screen.getByTestId("shared-frame-row-frame-b")
@@ -114,5 +123,45 @@ describe("FramePortRows", () => {
         .getByTestId("shared-frame-row-source-b:quote")
         .querySelector('[data-handleid="source-b:quote"]'),
     ).toBeTruthy()
+  })
+
+  describe("the hovered frame row", () => {
+    beforeEach(() => useUIStore.setState({ hoveredFramePort: null }))
+
+    it("is the row whose name or handle is under the pointer, in its direction", () => {
+      renderRows("target")
+
+      fireEvent.pointerOver(screen.getByTestId("shared-body-label-frame-b"))
+      expect(hoveredFramePort()).toEqual({ nodeId: "card", direction: "target", handleId: "frame-b" })
+
+      const firstRow = screen.getByTestId("shared-frame-row-frame-a")
+      fireEvent.pointerOver(firstRow.querySelector('[data-handleid="frame-a"]')!)
+      expect(hoveredFramePort()).toEqual({ nodeId: "card", direction: "target", handleId: "frame-a" })
+    })
+
+    it("is none over a default input sharing the first row", () => {
+      renderRowsSharingInput()
+      fireEvent.pointerOver(screen.getByTestId("shared-body-label-frame-a"))
+      expect(hoveredFramePort()?.handleId).toBe("frame-a")
+
+      fireEvent.pointerOver(screen.getByText("inputs"))
+      expect(hoveredFramePort()).toBeNull()
+
+      fireEvent.pointerOver(screen.getByTestId("shared-body-label-frame-a"))
+      fireEvent.pointerOver(screen.getByTestId("create-input-handle"))
+      expect(hoveredFramePort()).toBeNull()
+    })
+
+    it("stays on the last row over the gap between rows and clears on leaving the rows", () => {
+      renderRows("source")
+      const rows = screen.getByTestId("shared-frame-row-frame-a").parentElement!
+
+      fireEvent.pointerOver(screen.getByTestId("shared-body-label-frame-a"))
+      fireEvent.pointerOver(rows)
+      expect(hoveredFramePort()).toEqual({ nodeId: "card", direction: "source", handleId: "frame-a" })
+
+      fireEvent.pointerLeave(rows)
+      expect(hoveredFramePort()).toBeNull()
+    })
   })
 })

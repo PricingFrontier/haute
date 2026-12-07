@@ -438,6 +438,7 @@ function PipelineNode(props: NodeProps<PipelineFlowNode>) {
         {isWorkbenchOutput ? (
           tableLabels.length > 0 ? (
             <FramePortRows
+              nodeId={id}
               ports={tableLabels.map((label) => ({ id: label, label }))}
               direction="target"
               accent={accent}
@@ -455,6 +456,7 @@ function PipelineNode(props: NodeProps<PipelineFlowNode>) {
               <NodeTraceValuePill accent={accent} value={traceValue} className="mb-1" />
             )}
             <FramePortRows
+              nodeId={id}
               ports={frameLabels.map((label) => ({ id: label, label }))}
               direction="source"
               accent={accent}

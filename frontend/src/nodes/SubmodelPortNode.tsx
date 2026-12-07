@@ -90,6 +90,7 @@ function SubmodelPortNode({
         {isInput ? (
           nodeData.ports.length > 0 ? (
             <FramePortRows
+              nodeId={id}
               ports={nodeData.ports}
               direction="source"
               accent={portColor}

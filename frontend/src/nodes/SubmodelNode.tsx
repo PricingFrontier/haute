@@ -152,6 +152,7 @@ function SubmodelNode({
           )}
           {outputFrames.length > 0 && (
             <FramePortRows
+              nodeId={id}
               ports={outputFrames}
               direction="source"
               accent={accent}

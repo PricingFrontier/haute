@@ -73,6 +73,7 @@ function makeParams(overrides: Partial<TracingParams> = {}): TracingParams {
     activeSubmodelIdentity: null,
     nodeStatuses: {} as Record<string, NodeStatus>,
     hoveredNodeId: null,
+    hoveredFramePort: null,
     ...overrides,
   }
 }

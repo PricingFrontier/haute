@@ -93,6 +93,7 @@ function makeParams(overrides: Partial<Parameters<typeof useTracing>[0]> = {}) {
     activeSubmodelIdentity: null,
     nodeStatuses: {} as Record<string, NodeStatus>,
     hoveredNodeId: null,
+    hoveredFramePort: null,
     // The preview shown for the selected node read its one output.
     previewTarget: selectedNode ? nodeFrame(rootAddress(selectedNode.id)) : undefined,
     ...overrides,
@@ -959,6 +960,20 @@ describe("useTracing", () => {
       expect(adjacency.endpointsByEdgeId.get("e_n1_n2")).toEqual({ source: "n1", target: "n2" })
     })
 
+    it("indexes edge ids by the handle they leave from and arrive at", () => {
+      const adjacency = buildEdgeAdjacency([
+        makeEdge("wb_in", "rate", { id: "a", sourceHandle: "quote" }),
+        makeEdge("wb_in", "score", { id: "b", sourceHandle: "quote" }),
+        makeEdge("rate", "wb_out", { id: "c", targetHandle: "premiums" }),
+        makeEdge("rate", "score", { id: "d" }),
+      ] as Edge[])
+
+      expect([...adjacency.edgeIdsByHandle.get("wb_in")!.source.get("quote")!]).toEqual(["a", "b"])
+      expect([...adjacency.edgeIdsByHandle.get("wb_out")!.target.get("premiums")!]).toEqual(["c"])
+      // An edge on a node's unnamed handle is in no handle's list.
+      expect(adjacency.edgeIdsByHandle.get("score")).toBeUndefined()
+    })
+
     it("reuses precomputed adjacency for same-edge hover changes without rereading edge endpoints", () => {
       const counters = { sourceReads: 0, targetReads: 0 }
       const n1 = makeNode("n1")
@@ -979,6 +994,11 @@ describe("useTracing", () => {
 
       rerender({ ...params, hoveredNodeId: "n2" })
       rerender({ ...params, hoveredNodeId: "n3" })
+      rerender({
+        ...params,
+        hoveredNodeId: "n2",
+        hoveredFramePort: { nodeId: "n2", direction: "source", handleId: "frame" },
+      })
 
       expect(counters.sourceReads).toBe(sourceReadsAfterBuild)
       expect(counters.targetReads).toBe(targetReadsAfterBuild)
@@ -1060,6 +1080,74 @@ describe("useTracing", () => {
     // n2→n3 is NOT connected to hovered node → dim
     expect(edgeStyles["n2-n3"]?.strokeWidth).toBe(1)
     expect(edgeStyles["n2-n3"]?.stroke).toBe("rgba(255,255,255,.06)")
+  })
+
+  describe("a hovered frame row", () => {
+    const workbenchInputGraph = () => ({
+      nodes: [
+        makeNode("wb_in", NODE_TYPES.WORKBENCH_INPUT),
+        makeNode("quote"),
+        makeNode("drivers"),
+      ] as Node[],
+      edges: [
+        makeEdge("wb_in", "quote", { id: "e_quote", sourceHandle: "quote" }),
+        makeEdge("wb_in", "drivers", { id: "e_drivers", sourceHandle: "drivers" }),
+        makeEdge("quote", "drivers", { id: "e_inner" }),
+      ] as Edge[],
+    })
+    const strokeWidths = (edges: Edge[]) =>
+      Object.fromEntries(edges.map((edge) => [edge.id, edge.style?.strokeWidth]))
+    const hoverDims = (nodes: Node[]) =>
+      Object.fromEntries(nodes.map((node) => [node.id, node.data._hoverDimmed]))
+
+    it("lights only that row's edges and dims the nodes they do not reach, until the pointer leaves it", () => {
+      const params = makeParams({
+        ...workbenchInputGraph(),
+        hoveredNodeId: "wb_in",
+        hoveredFramePort: { nodeId: "wb_in", direction: "source", handleId: "quote" },
+      })
+      const { result, rerender } = renderHook((p) => useTracing(p), { initialProps: params })
+
+      expect(strokeWidths(result.current.edgesWithTrace)).toEqual({ e_quote: 2, e_drivers: 1, e_inner: 1 })
+      expect(hoverDims(result.current.nodesWithStatus)).toEqual({ wb_in: false, quote: false, drivers: true })
+
+      // Back on the card's header: every edge of the card again.
+      rerender({ ...params, hoveredFramePort: null })
+
+      expect(strokeWidths(result.current.edgesWithTrace)).toEqual({ e_quote: 2, e_drivers: 2, e_inner: 1 })
+      expect(hoverDims(result.current.nodesWithStatus)).toEqual({ wb_in: false, quote: false, drivers: false })
+    })
+
+    it("lights an input row's edges on a Workbench Output", () => {
+      const params = makeParams({
+        nodes: [
+          makeNode("quote"),
+          makeNode("premium"),
+          makeNode("wb_out", NODE_TYPES.WORKBENCH_OUTPUT),
+        ] as Node[],
+        edges: [
+          makeEdge("quote", "wb_out", { id: "e_quotes", targetHandle: "quotes" }),
+          makeEdge("premium", "wb_out", { id: "e_premiums", targetHandle: "premiums" }),
+        ] as Edge[],
+        hoveredNodeId: "wb_out",
+        hoveredFramePort: { nodeId: "wb_out", direction: "target", handleId: "premiums" },
+      })
+      const { result } = renderHook(() => useTracing(params))
+
+      expect(strokeWidths(result.current.edgesWithTrace)).toEqual({ e_quotes: 1, e_premiums: 2 })
+      expect(hoverDims(result.current.nodesWithStatus)).toEqual({ quote: true, premium: false, wb_out: false })
+    })
+
+    it("is ignored when it belongs to a node other than the hovered one", () => {
+      const params = makeParams({
+        ...workbenchInputGraph(),
+        hoveredNodeId: "quote",
+        hoveredFramePort: { nodeId: "wb_in", direction: "source", handleId: "drivers" },
+      })
+      const { result } = renderHook(() => useTracing(params))
+
+      expect(strokeWidths(result.current.edgesWithTrace)).toEqual({ e_quote: 2, e_drivers: 1, e_inner: 2 })
+    })
   })
 
   it("does not add hover arrowheads when hovering an edgeJoin node", () => {
