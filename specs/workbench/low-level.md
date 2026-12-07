@@ -374,7 +374,8 @@ and, with `dev` true, the dev stage run by hand on any branch (GitHub's
 `release-dev.yml`, `github_release_dev_yml`, `workflow_dispatch` alone, its one job `dev`
 naming no `needs` and no branch condition; GitLab's `deploy-dev` job in its own `dev` stage
 after `validate`, `needs: []`, its rules those of the validate jobs, a merge request's
-pipeline and the default branch, each `when: manual` with `allow_failure: true`; Azure
+pipeline and the default branch, and a third, a pipeline run by hand (`$CI_PIPELINE_SOURCE ==
+"web"`), which no other job's rules take, each `when: manual` with `allow_failure: true`; Azure
 DevOps' `DeployDev` stage, `trigger: manual`, with no `dependsOn` and no `condition`, a
 `deployment` under the environment `dev`), which logs in to the registry, runs `haute app
 build --push` to `publish.log` and `haute app rollout dev --image` with its last line
@@ -383,8 +384,12 @@ Azure DevOps two `AzureCLI@2` steps as the publish and staging rollout are, unde
 `dev_service_connection`), signed in with the dev credentials alone: on GitHub a job-level
 `env:` (`_github_dev_secrets_env`) giving each of the host's secrets its value from the
 secret `dev_secret_name` names, `DEV_SECRET_PREFIX` (`DEV_`) before it
-(`AZURE_CLIENT_ID: ${{ secrets.DEV_AZURE_CLIENT_ID }}`), on GitLab the same mapping in the
-job's `variables:` (`_gitlab_dev_secrets_env`, `AZURE_CLIENT_ID: $DEV_AZURE_CLIENT_ID`), and
+(`AZURE_CLIENT_ID: ${{ secrets.DEV_AZURE_CLIENT_ID }}`), on GitLab exported at the head of the
+job's first script entry, before the registry login (`_gitlab_dev_sign_in_lines`: `:
+"${DEV_AZURE_CLIENT_ID:?...}"`, which ends the job naming the variable when it is unset or
+empty, then `export AZURE_CLIENT_ID="$DEV_AZURE_CLIENT_ID"`; GitLab runs a job's entries in one
+shell), never as the job's `variables:`, which lose to a project variable of the same name
+and so, on a protected branch's pipeline, to staging's and production's; and
 no other job naming a `DEV_` secret nor the dev stage a secret without it;
 every job that rolls out given the host's credentials (the dev stage, dev's), an hour
 (publish, dev) or forty-five minutes (production), and serialised per environment: GitHub's
@@ -3932,13 +3937,17 @@ no longer has; and `InputSource` in
   holding no dev stage and no `DEV_` name, as they were, and with it parsed: GitHub's
   `release-dev.yml` run by `workflow_dispatch` alone, its job on no branch condition and no
   `needs`, in the `haute-app-dev` concurrency group; GitLab's `deploy-dev` with `needs: []`,
-  the `haute-app-dev` resource group and every rule manual and allowed to fail; Azure
+  the `haute-app-dev` resource group, rules for a merge request's pipeline, the default
+  branch and a pipeline run by hand (`web`, which no other job takes), every one manual and
+  allowed to fail; Azure
   DevOps' `DeployDev` started by hand with no `dependsOn` and no `condition`, a deployment
   under `dev`, its two `AzureCLI@2` tasks under the dev connection and no other task under
   it; on GitHub and GitLab the dev job given each of the host's secrets from its `DEV_`
   secret and no unprefixed one, and no other job naming a `DEV_` secret; the dev stage's
   script run in a shell with `uv` and `docker` stood in for, rolling dev out to the digest
-  the publish printed last; and `app_env_example` and `ci_secret_names` naming the `DEV_`
+  the publish printed last, on GitLab with the unprefixed variables also set, as a
+  protected branch's pipeline sets them, and the commands still given the `DEV_` values, and
+  a `DEV_` variable unset ending the job naming it before the registry login; and `app_env_example` and `ci_secret_names` naming the `DEV_`
   secrets with `dev` alone, none on Azure DevOps.
 - `tests/test_workbench_config.py` covers `dev_app`: None for no table and for both keys
   empty, the app for both named, and one named alone refused naming the other;

@@ -842,8 +842,9 @@ each provider's two sets share) all pull the same `secrets`
 list out of `TARGETS` through provider-specific formatters (`_github_secrets_env`,
 `_gitlab_secrets_env`, `_azure_devops_secrets_env`) so a target's credential list is defined
 once and rendered three ways, and a workbench's dev stage reads the same list under its own
-names (`dev_secret_name`, `DEV_SECRET_PREFIX` before each: `_github_dev_secrets_env` and
-`_gitlab_dev_secrets_env` give each name the commands read the value of its `DEV_` secret);
+names (`dev_secret_name`, `DEV_SECRET_PREFIX` before each: `_github_dev_secrets_env`, a
+job-level `env:`, and `_gitlab_dev_sign_in_lines`, exports at the head of the job's script,
+give each name the commands read the value of its `DEV_` secret);
 `ci_secret_names(target, ci, *, dev=False)` hands the same list, and with `dev` the `DEV_`
 names after it, to `haute ci secrets` and
 to `haute init`'s next steps, empty where the provider's jobs read none: `azure-container-apps`
