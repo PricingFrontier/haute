@@ -588,6 +588,7 @@ def test_update_rewrites_a_workbench_projects_own_set(runner, workbench_project:
     assert release.read_text(encoding="utf-8") == expected[".github/workflows/release.yml"]
     assert sorted(path.name for path in workflows.iterdir()) == [
         "ci.yml",
+        "release-dev.yml",
         "release-production.yml",
         "release.yml",
     ]
@@ -625,6 +626,77 @@ def test_a_workbench_projects_secrets_are_its_app_hosts(runner, workbench_projec
     for name in names:
         assert f"✓ {name}" in result.output
     assert "DATABRICKS" not in result.output
+
+
+_EMPTY_DEV_APP = '[workbench.app.dev]\nresource_group = ""\ncontainer_app = ""\n'
+
+
+def _set_dev_app(project: Path, resource_group: str, container_app: str) -> None:
+    """Fill ``[workbench.app.dev]`` in, as IT gives its names, from the table init wrote."""
+    toml = project / "haute.toml"
+    text = toml.read_text(encoding="utf-8")
+    assert _EMPTY_DEV_APP in text
+    filled = (
+        f'[workbench.app.dev]\nresource_group = "{resource_group}"\n'
+        f'container_app = "{container_app}"\n'
+    )
+    toml.write_text(text.replace(_EMPTY_DEV_APP, filled), encoding="utf-8")
+
+
+def test_the_ci_files_are_the_same_whatever_the_dev_app_holds(
+    runner, workbench_project: Path
+) -> None:
+    """specs/workbench, The dev app: the workflows always hold the dev stage, which fails when
+    run without a dev app, so filling ``[workbench.app.dev]`` in changes no CI file."""
+    generated = [
+        workbench_project / ".github" / "workflows" / name
+        for name in ("ci.yml", "release.yml", "release-production.yml", "release-dev.yml")
+    ] + [workbench_project / ".env.example"]
+    before = [path.read_bytes() for path in generated]
+
+    for resource_group, container_app in (("pricing-rg", "motor-dev"), ("pricing-rg", "")):
+        _set_dev_app(workbench_project, resource_group, container_app)
+        result = runner.invoke(cli, ["ci", "update"])
+        assert result.exit_code == 0, result.output
+        assert [path.read_bytes() for path in generated] == before
+        toml = workbench_project / "haute.toml"
+        filled = (
+            f'[workbench.app.dev]\nresource_group = "{resource_group}"\n'
+            f'container_app = "{container_app}"\n'
+        )
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace(filled, _EMPTY_DEV_APP), encoding="utf-8"
+        )
+
+
+def test_a_dev_apps_secrets_are_set_from_env_beside_the_hosts(
+    runner, workbench_project: Path
+) -> None:
+    names = ci_secret_names("azure-container-apps", "github", dev=True)
+    values = {name: f"value-of-{name.lower()}" for name in names}
+    _env_file(workbench_project, values)
+    _set_dev_app(workbench_project, "pricing-rg", "motor-dev")
+    gh = _Gh()
+
+    result, _ = _invoke(runner, ["secrets"], gh)
+
+    assert result.exit_code == 0, result.output
+    assert gh.secrets == values
+    assert any(name.startswith("DEV_AZURE_") for name in gh.secrets)
+    for value in values.values():
+        assert value not in result.output
+
+
+def test_a_dev_apps_secrets_are_checked_beside_the_hosts(runner, workbench_project: Path) -> None:
+    names = ci_secret_names("azure-container-apps", "github")
+    _set_dev_app(workbench_project, "pricing-rg", "motor-dev")
+
+    result, _ = _invoke(runner, ["secrets", "--check"], _Gh(existing=tuple(names)))
+
+    assert result.exit_code == 1
+    for name in names:
+        assert f"✓ {name}" in result.output
+        assert f"✗ DEV_{name}" in result.output
 
 
 def _set_staging_suffix(project: Path, toml_value: str) -> None:
@@ -855,7 +927,11 @@ def test_init_names_the_connection_an_azure_devops_workbench_signs_in_through(
     assert "Azure DevOps needs a service connection to Azure named haute-azure" in result.output
     assert "needs these CI secrets" not in result.output
     settings = tomllib.loads((tmp_path / "haute.toml").read_text(encoding="utf-8"))
-    assert settings["ci"] == {"provider": "azure-devops", "service_connection": "haute-azure"}
+    assert settings["ci"] == {
+        "provider": "azure-devops",
+        "service_connection": "haute-azure",
+        "dev": {"service_connection": "haute-azure-dev"},
+    }
     # CI holds no secret, so .env.example names only the analyst's own sign-ins.
     env = (tmp_path / ".env.example").read_text(encoding="utf-8")
     assert "AZURE_" not in env and "HAUTE_DEV_PASSWORD=" in env
@@ -877,7 +953,7 @@ def test_update_signs_in_through_the_recorded_connection(
     assert result.exit_code == 0, result.output
     pipeline = (azure_devops_workbench / "azure-pipelines.yml").read_text(encoding="utf-8")
     assert pipeline.count('azureSubscription: "pricing (prod)"') == 4
-    assert "haute-azure" not in pipeline
+    assert '"haute-azure"' not in pipeline
     env = (azure_devops_workbench / ".env.example").read_text(encoding="utf-8")
     assert "AZURE_" not in env
 
@@ -905,6 +981,47 @@ def test_update_refuses_an_azure_devops_workbench_whose_connection_it_cannot_nam
 
     assert result.exit_code == 1
     assert "[ci] service_connection" in result.output and reason in result.output
+    assert pipeline.read_text(encoding="utf-8") == "edited\n"
+
+
+def test_update_signs_the_dev_stage_in_through_its_own_connection(
+    runner, azure_devops_workbench: Path
+) -> None:
+    toml = azure_devops_workbench / "haute.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace('"haute-azure-dev"', '"pricing (dev)"'),
+        encoding="utf-8",
+    )
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    pipeline = (azure_devops_workbench / "azure-pipelines.yml").read_text(encoding="utf-8")
+    assert pipeline.count('azureSubscription: "pricing (dev)"') == 2
+    assert pipeline.count('azureSubscription: "haute-azure"') == 4
+    assert "- stage: DeployDev" in pipeline
+
+
+@pytest.mark.parametrize(
+    ("new", "reason"),
+    [('""', "is empty"), ("'quo\"ted'", "may hold only")],
+    ids=["empty", "quoted"],
+)
+def test_update_refuses_a_dev_connection_it_cannot_name(
+    runner, azure_devops_workbench: Path, new: str, reason: str
+) -> None:
+    """The pipeline always holds the dev stage, so it always names the dev connection."""
+    pipeline = azure_devops_workbench / "azure-pipelines.yml"
+    pipeline.write_text("edited\n", encoding="utf-8")
+    toml = azure_devops_workbench / "haute.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8").replace('"haute-azure-dev"', new), encoding="utf-8"
+    )
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 1
+    assert "[ci.dev] service_connection" in result.output and reason in result.output
     assert pipeline.read_text(encoding="utf-8") == "edited\n"
 
 

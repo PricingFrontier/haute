@@ -38,6 +38,39 @@ you promote, and is refused when staging runs another. Each app's Azure tags
 A page opened before a new release is refused when it prices or saves, and offers
 **Reload**, which picks up the release; its unsaved values stay in the browser.
 
+## Trying a branch on the dev app
+
+With a dev app ([The apps](hosting.md#the-apps)), you can try a branch on a hosted app
+before you merge it. The dev stage runs only when someone starts it, on the branch or pull
+request to try:
+
+- **GitHub**: under **Actions**, choose **Release → Dev**, then **Run workflow** on the
+  branch.
+- **GitLab**: press ▶ on the `deploy-dev` job of the merge request's pipeline, or use
+  **Run pipeline** on the branch.
+- **Azure DevOps**: choose **Run pipeline**, pick the branch and tick **Deploy this branch
+  to the dev app**.
+
+Without a dev app set up, the stage fails at once, naming what is missing: the `DEV_`
+secret on GitHub and GitLab, the `dev` environment or the dev service connection on Azure
+DevOps. A dev app named by
+half in `haute.toml` fails at the rollout, naming the empty value.
+
+It builds that commit's release, its test quotes included, pushes its image and rolls the
+dev app out to it, checked as any rollout is. There is one dev app, so it runs whichever
+branch was rolled out last, and its `haute-commit` tag names the commit. Two branches
+started together are rolled out one after the other.
+
+The dev app keeps its quotes in the `dev` database, the one `haute app serve` uses. A
+branch whose schema adds a field needs its SQL run on `dev` first, or the dev app's quotes
+stay closed ([Changing an environment's tables](#changing-an-environments-tables)).
+
+Nothing waits on the dev stage: a pull request's checks run as before, and a dev stage
+nobody starts holds up nothing. One that fails holds up nothing either: on GitHub and Azure
+DevOps it runs in a run of its own, not the pull request's, and on GitLab it is allowed to
+fail. A branch made before the dev stage was added has no dev stage until you merge `main`
+into it. GitHub lists **Release → Dev** only once the change that adds it is on `main`.
+
 ## Comparing staging with production
 
 Once staging is rolled out, the same run compares it with production on quotes your

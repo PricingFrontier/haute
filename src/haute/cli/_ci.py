@@ -69,16 +69,15 @@ def handle_ci_secrets(config: CiSecretsConfig) -> None:
     missing.
     """
     from haute import _ci_secrets
-    from haute._scaffold import ci_credentials, ci_secret_names, uses_service_connection
+    from haute._scaffold import project_ci_secrets, uses_service_connection
     from haute._workbench_config import WorkbenchConfigError
 
     project_dir, deploy_config = _project()
+    provider = deploy_config.ci.provider
     try:
-        target = ci_credentials(project_dir, deploy_config.target)
+        target, names = project_ci_secrets(project_dir, deploy_config.target, provider)
     except WorkbenchConfigError as exc:
         raise click.ClickException(str(exc)) from exc
-    provider = deploy_config.ci.provider
-    names = ci_secret_names(target, provider)
     if not names:
         if uses_service_connection(target, provider):
             click.echo(
@@ -179,7 +178,8 @@ def handle_ci_update() -> None:
     project_dir, deploy_config = _project()
     provider = deploy_config.ci.provider
     try:
-        workbench = read_workbench_config(project_dir).enabled
+        workbench_config = read_workbench_config(project_dir)
+        workbench = workbench_config.enabled
         # A workbench project's CI reads its app host's credentials, a host it must name.
         credentials = ci_credentials(project_dir, deploy_config.target)
     except WorkbenchConfigError as exc:
@@ -198,11 +198,26 @@ def handle_ci_update() -> None:
             ("[ci.production] environment", production_environment_problem(production_environment)),
         )
     )
-    # Only a pipeline that signs in to Azure through a service connection reads its name.
+    # Only a pipeline that signs in to Azure through a service connection reads its name, and
+    # a workbench project's, which always holds the dev stage, the dev stage's too.
+    dev_service_connection = deploy_config.ci.dev_service_connection
+    connected = uses_service_connection(credentials, provider)
     connection_checks = (
-        (("[ci] service_connection", service_connection_problem(service_connection)),)
-        if uses_service_connection(credentials, provider)
-        else ()
+        *(
+            (("[ci] service_connection", service_connection_problem(service_connection)),)
+            if connected
+            else ()
+        ),
+        *(
+            (
+                (
+                    "[ci.dev] service_connection",
+                    service_connection_problem(dev_service_connection),
+                ),
+            )
+            if connected and workbench
+            else ()
+        ),
     )
     checked = (*endpoint_checks, ("[ci] runner", runner_problem(runner)), *connection_checks)
     for key, problem in checked:
@@ -217,11 +232,12 @@ def handle_ci_update() -> None:
             workbench_ci_files(
                 credentials,
                 provider,
-                store=ci_server_engine(read_workbench_config(project_dir).store),
+                store=ci_server_engine(workbench_config.store),
                 python_version=python_version,
                 runner=runner,
                 service_connection=service_connection,
                 requirements_lock=requirements_lock,
+                dev_service_connection=dev_service_connection,
             )
             if workbench
             else ci_files(

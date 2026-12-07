@@ -14,6 +14,7 @@ from haute._project_settings import read_project_settings
 from haute._workbench_config import (
     AppEnvironment,
     WorkbenchConfigError,
+    dev_app,
     read_workbench_config,
     store_environments,
 )
@@ -99,6 +100,44 @@ def test_each_hosted_environment_names_the_container_app_it_runs_as(tmp_path: Pa
         AppEnvironment("staging", "pricing-rg", "motor-staging"),
         AppEnvironment("prod", "", ""),
     )
+
+
+def _dev(project: Path, app: str) -> AppEnvironment | None:
+    """The dev app of a project whose ``[workbench.app]`` holds *app* beside its host."""
+    enable(
+        project,
+        "[workbench]\nenabled = true\n\n[workbench.store.dev]\nprovider = 'sqlite'\n\n"
+        f"[workbench.app]\nhost = 'azure-container-apps'\n{app}",
+    )
+    return dev_app(read_workbench_config(project))
+
+
+def test_a_dev_app_is_the_projects_once_both_keys_name_it(tmp_path: Path) -> None:
+    """A filled-in ``[workbench.app.dev]`` gives the project the dev stage; absent, or empty as
+    ``haute init`` writes it, the project has no dev app (specs/workbench, The dev app)."""
+    assert _dev(tmp_path, "") is None
+    assert _dev(tmp_path, "[workbench.app.dev]\n") is None
+    assert _dev(tmp_path, "[workbench.app.dev]\nresource_group = ''\ncontainer_app = ' '\n") is None
+
+    named = _dev(
+        tmp_path, "[workbench.app.dev]\nresource_group = 'rg'\ncontainer_app = 'motor-dev'\n"
+    )
+
+    assert named == AppEnvironment("dev", "rg", "motor-dev")
+
+
+@pytest.mark.parametrize(
+    ("app", "empty"),
+    [
+        ("resource_group = 'rg'\n", "container_app"),
+        ("container_app = 'motor-dev'\nresource_group = ''\n", "resource_group"),
+    ],
+)
+def test_a_dev_app_named_by_half_is_refused_naming_the_empty_key(
+    tmp_path: Path, app: str, empty: str
+) -> None:
+    with pytest.raises(WorkbenchConfigError, match=re.escape(f"leaves {empty} empty")):
+        _dev(tmp_path, f"[workbench.app.dev]\n{app}")
 
 
 @pytest.mark.parametrize(

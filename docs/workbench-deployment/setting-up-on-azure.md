@@ -134,3 +134,18 @@ On each app, built-in authentication with Microsoft as its identity provider:
 - Start the production stage from the run's page
   ([Setting up](ci/azure-devops.md#setting-up)).
 - Open each app's address and sign in as an underwriter would.
+
+## 10. A dev app, if you want one
+
+A dev app lets your team try a branch on a hosted app before merging it
+([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)):
+
+- A third Container App, `motor-dev`, made as step 4's are, with `HAUTE_ENVIRONMENT` `dev`
+  and `dev`'s database, its address a redirect URI on step 5's registration and its
+  built-in authentication set as the others'.
+- In `dev`'s database, a user for the dev app's identity (step 7).
+- The second service connection, a branch control check on `haute-azure` and the `dev`
+  environment ([A dev app](ci/azure-devops.md#a-dev-app)).
+- Name the app and its resource group in `[workbench.app.dev]`, commit, and merge to
+  `main`; merge `main` into the branches you want to try. The pipeline already holds the dev
+  stage ([A dev app](ci/azure-devops.md#a-dev-app)).

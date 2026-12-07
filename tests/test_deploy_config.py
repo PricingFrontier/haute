@@ -372,12 +372,14 @@ class TestTomlSchemaSyncWithDataclasses:
         assert {f.name for f in dataclasses.fields(SafetyConfig)} == flat_keys
 
     def test_ci_fields_in_schema(self) -> None:
-        """``provider`` in [ci]; [ci.staging] and [ci.production] keys by their prefix."""
+        """``provider`` in [ci]; each sub-table's keys ([ci.staging], [ci.production],
+        [ci.dev]) by the table's name as their prefix, every sub-table the schema declares."""
         ci = _schema()["ci"]
         assert ci.tables is not None
         flat_keys = set(ci.keys)
-        flat_keys |= {f"staging_{k}" for k in ci.tables["staging"].keys}
-        flat_keys |= {f"production_{k}" for k in ci.tables["production"].keys}
+        for name, table in ci.tables.items():
+            flat_keys |= {f"{name}_{k}" for k in table.keys}
+        assert {"staging", "production", "dev"} <= set(ci.tables)
         assert {f.name for f in dataclasses.fields(CIConfig)} == flat_keys
 
 

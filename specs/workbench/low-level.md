@@ -329,14 +329,18 @@ store read shares. Which of an environment's keys its provider and sign-in take 
 `store_environments`' to check; a refusal the parse makes is a `ConfigError` (422).
 `src/haute/_scaffold.py` renders a workbench project's `haute.toml`, `workbench_haute_toml`
 (`[project]`, `[deploy.container]` with the base image on the project's Python and no setting at
-its default, `[ci]`, holding `service_connection`, `DEFAULT_SERVICE_CONNECTION` (`haute-azure`), beside an Azure DevOps `provider`, and the table, `workbench_table`, its `[workbench.app] host`, `HOSTED_ENVIRONMENTS`'
-`[workbench.app.<name>]` with `resource_group` and `container_app` empty, and the quote store's
+its default, `[ci]`, holding `service_connection`, `DEFAULT_SERVICE_CONNECTION` (`haute-azure`), and `[ci.dev]` holding `service_connection`, `DEFAULT_DEV_SERVICE_CONNECTION` (`haute-azure-dev`), beside an Azure DevOps `provider`, and the table, `workbench_table`, its `[workbench.app] host`, `WORKBENCH_ENVIRONMENTS`'
+`[workbench.app.<name>]` with `resource_group` and `container_app` empty (`HOSTED_ENVIRONMENTS`, staging and prod, are the environments the default branch's jobs roll out and `ci_server_engine` reads; dev's app is rolled out by the dev stage alone), and the quote store's
 `WORKBENCH_ENVIRONMENTS` declared on the one provider, `STORE_USERNAME_ENV` naming the role on
 `postgresql`), `connections_toml`, their connections on that provider with the analyst's
 sign-in (`connection_sign_in`, each environment's variables `HAUTE_<ENVIRONMENT>_<KEY>`),
 `connection_variables`, the variables a project's `connections.toml` names, which
-`app_env_example` adds to `.env.example` beside the host's credentials (none for a provider whose jobs read none, `ci_secret_names(host, ci)` empty), the workbench's
-workflows, `workbench_ci_files` (`.github/workflows/ci.yml` and `release.yml`, or
+`app_env_example` adds to `.env.example` beside the host's credentials, and the dev stage's
+beside them (`dev_secret_name` of each), under a comment of their own, the workflows always
+reading them (none for a provider whose jobs read none, `ci_secret_names(host, ci)` empty), the workbench's
+workflows, `workbench_ci_files(host, ci, *, store, dev_service_connection, ...)`, the same
+whether or not the project has a dev app (`.github/workflows/ci.yml`, `release.yml`,
+`release-production.yml` and `release-dev.yml`, or
 `.gitlab-ci.yml`, or `azure-pipelines.yml`: the validate job ending in `haute app build`, on
 GitHub the jobs of `ci.yml`, which `release.yml` calls ([pipeline-config](../pipeline-config/low-level.md)), its
 `test_quotes_report.md` kept as the job's artifact whether it passes or fails (GitHub's
@@ -366,15 +370,58 @@ refuses to queue beside it, and the `condition` `eq(variables['Build.SourceBranc
 'refs/heads/main')`), rolling production with `haute app
 rollout prod --from staging`, on Azure DevOps one more `AzureCLI@2` step under the connection,
 exporting `AZURE_SUBSCRIPTION_ID` as the staging rollout's does, so a subscription `az account
-show` cannot read fails the step before the rollout runs; every job that rolls out given the host's credentials, an hour
-(publish) or forty-five minutes (production), and serialised per environment: GitHub's
-`concurrency` group, GitLab's `resource_group`, Azure DevOps' `lockBehavior: sequential`; every job run where `runner` says, `[ci] runner`, when it names one
+show` cannot read fails the step before the rollout runs;
+and the dev stage run by hand on any branch (GitHub's
+`release-dev.yml`, `github_release_dev_yml`, `workflow_dispatch` alone, its one job `dev`
+naming no `needs` and no branch condition, its login step opening with
+`_github_dev_sign_in_lines`, a `: "${AZURE_CLIENT_ID:?Set the repository secret
+DEV_AZURE_CLIENT_ID: ...}"` for each of the host's secrets, so a `DEV_` secret the repository
+lacks, which GitHub gives as empty, ends the job naming it before the login; GitLab's
+`deploy-dev` job in its own `dev` stage
+after `validate`, `needs: []`, its rules those of the validate jobs, a merge request's
+pipeline and the default branch, and a third, a pipeline run by hand (`$CI_PIPELINE_SOURCE ==
+"web"`), which no other job's rules name, so a pipeline run by hand on a branch other than the
+default holds it alone and one on the default branch holds the default branch's jobs beside
+it, each `when: manual` with `allow_failure: true`; Azure
+DevOps' `DeployDev` stage, `dependsOn: []`, no `trigger` and no `condition`, a `deployment`
+under the environment `dev`, the last item of `stages:` under the template expression
+`${{ if eq(parameters.deployToDev, true) }}` on the run parameter
+`AZURE_DEVOPS_DEV_PARAMETER` (`deployToDev`, a boolean, `false` by default, shown as Deploy
+this branch to the dev app), which the file declares under `parameters:` before its
+triggers, so the stage is in a run started by hand with the box ticked and in no other,
+Azure DevOps checking a run's service connections as it is queued), which logs in to the registry, runs `haute app
+build --push` to `publish.log` and `haute app rollout dev --image` with its last line
+(`_publish_and_dev_script`, the publish line and the staging lines' image read shared, on
+Azure DevOps two `AzureCLI@2` steps as the publish and staging rollout are, under
+`dev_service_connection`), signed in with the dev credentials alone: on GitHub a job-level
+`env:` (`_github_dev_secrets_env`) giving each of the host's secrets its value from the
+secret `dev_secret_name` names, `DEV_SECRET_PREFIX` (`DEV_`) before it
+(`AZURE_CLIENT_ID: ${{ secrets.DEV_AZURE_CLIENT_ID }}`), on GitLab exported at the head of the
+job's first script entry, before the registry login (`_gitlab_dev_sign_in_lines`: `:
+"${DEV_AZURE_CLIENT_ID:?...}"`, which ends the job naming the variable when it is unset or
+empty, then `export AZURE_CLIENT_ID="$DEV_AZURE_CLIENT_ID"`; GitLab runs a job's entries in one
+shell), never as the job's `variables:`, which lose to a project variable of the same name
+and so, on a protected branch's pipeline, to staging's and production's; and
+no other job naming a `DEV_` secret nor the dev stage a secret without it;
+every job that rolls out given the host's credentials (the dev stage, dev's), an hour
+(publish, dev) or forty-five minutes (production), and serialised per environment: GitHub's
+`concurrency` group, GitLab's `resource_group` (`_STAGING_GROUP`, `_PRODUCTION_GROUP`,
+`_DEV_GROUP`, `haute-app-dev`), Azure DevOps' `lockBehavior: sequential`; every job run where `runner` says, `[ci] runner`, when it names one
 (`_pin_ci_runner`, [pipeline-config](../pipeline-config/low-level.md))),
 `ci_credentials` (the
 `TARGETS` key whose credentials a project's CI reads: a workbench project's host, refused
 naming `[workbench.app] host` when it names none), and the blank form as `starter_form`;
 `src/haute/cli/_init_cmd.py` writes them for `haute init` answered for workbench pricing, and
-`src/haute/cli/_ci.py` the workflows and `.env.example` again for `haute ci update`;
+`src/haute/cli/_ci.py` the workflows and `.env.example` again for `haute ci update`, which
+reads no `[workbench.app.dev]` and refuses, in a workbench project whose Azure DevOps
+pipeline signs in through service connections, a `[ci.dev] service_connection` that
+`service_connection_problem` refuses, empty included, under that key's name, the pipeline
+always naming it; `haute ci secrets` and the Push's secrets name and set the dev secrets
+while the project has a dev app, `src/haute/_workbench_config.py::dev_app` (the
+`AppEnvironment` of `[workbench.app.dev]` when it names both `resource_group` and
+`container_app`; None when the table is absent or names neither; a `WorkbenchConfigError`
+naming the empty key, and that emptying both leaves the project without a dev app, when it
+names one alone), so a project without one is never asked for them;
 `src/haute/_git_setup.py` seeds the pipeline folder's `workbench/` and `connections.toml` into an unborn repository's root commit.
 
 The view's host is in files other components own. `frontend/src/App.tsx`
@@ -3897,6 +3944,40 @@ no longer has; and `InputSource` in
   before the rollout or the impact runs;
   and each provider's files with a runner named, every job on it, and without one, as
   they were.
+- `tests/test_scaffold.py` also covers the dev stage: `workbench_table` writing
+  `[workbench.app.dev]` empty beside staging's and production's, and `workbench_haute_toml`
+  `[ci.dev] service_connection` for Azure DevOps alone; an automated project's files holding
+  no dev stage and no `DEV_` name, and a workbench's parsed: GitHub's
+  `release-dev.yml` run by `workflow_dispatch` alone, its job on no branch condition and no
+  `needs`, in the `haute-app-dev` concurrency group, a `DEV_` secret the repository lacks
+  ending its login step naming the secret before any login or build; GitLab's `deploy-dev` with `needs: []`,
+  the `haute-app-dev` resource group, rules for a merge request's pipeline, the default
+  branch and a pipeline run by hand (`web`), every one manual and allowed to fail, and the
+  jobs each pipeline holds, found by evaluating every job's rules: a pipeline run by hand on a
+  feature branch holding `deploy-dev` alone, one run by hand on the default branch holding
+  the default branch's jobs and `deploy-dev`, and a merge request's the validate jobs and
+  `deploy-dev`; Azure DevOps' file declaring the `deployToDev` boolean parameter, false by
+  default, every stage but `DeployDev` in every run and `DeployDev` alone under the template
+  expression on it, with `dependsOn: []`, no `trigger` and no `condition`, a deployment
+  under `dev`, its two `AzureCLI@2` tasks under the dev connection and no other task under
+  it; on GitHub and GitLab the dev job given each of the host's secrets from its `DEV_`
+  secret and no unprefixed one, and no other job naming a `DEV_` secret; the dev stage's
+  script run in a shell with `uv` and `docker` stood in for, rolling dev out to the digest
+  the publish printed last, on GitLab with the unprefixed variables also set, as a
+  protected branch's pipeline sets them, and the commands still given the `DEV_` values, and
+  a `DEV_` variable unset ending the job naming it before the registry login; and
+  `app_env_example` naming the `DEV_` secrets and `ci_secret_names` with `dev` alone, none on
+  Azure DevOps.
+- `tests/test_workbench_config.py` covers `dev_app`: None for no table and for both keys
+  empty, the app for both named, and one named alone refused naming the other;
+  `tests/test_cli_ci.py` covers `haute ci update` writing the same CI files and
+  `.env.example` whatever `[workbench.app.dev]` holds, filled in, by half or empty, and, on
+  Azure DevOps, refusing an empty or unusable `[ci.dev] service_connection`, nothing
+  written, and `haute ci secrets` checking and setting the `DEV_` secrets from `.env` with a
+  dev app;
+  `tests/test_ci_secrets.py` covers the Push's secrets (`remote_secrets`) naming the `DEV_`
+  secrets once the dev app is filled in, and a dev app named by half refused as settings
+  that cannot be used.
 - `tests/test_api_contracts.py` holds the three workbench paths, five routes, in the API's
   fingerprint.
 - `frontend/e2e/workbench.spec.ts` drives the journey in a browser against the real server:

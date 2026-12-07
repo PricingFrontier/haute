@@ -172,8 +172,14 @@ class TestHauteToml:
         unnamed = {"resource_group": "", "container_app": ""}
         assert doc["workbench"] == {
             "enabled": True,
-            # Each hosted environment's Container App, left for IT to name.
-            "app": {"host": "azure-container-apps", "staging": unnamed, "prod": unnamed},
+            # Each environment's Container App, left for IT to name; dev's, left empty, gives
+            # the project no dev app.
+            "app": {
+                "host": "azure-container-apps",
+                "dev": unnamed,
+                "staging": unnamed,
+                "prod": unnamed,
+            },
             "store": {"dev": hosted, "staging": hosted, "prod": hosted},
         }
         # Declared as the project's workbench config reads them.
@@ -1741,6 +1747,7 @@ class TestWorkbenchCiFiles:
             ".github/workflows/ci.yml",
             ".github/workflows/release.yml",
             ".github/workflows/release-production.yml",
+            ".github/workflows/release-dev.yml",
             ".github/actions/setup/action.yml",
         ]
         checks = files[".github/workflows/ci.yml"]
@@ -1815,7 +1822,7 @@ class TestWorkbenchCiFiles:
 
     def test_gitlab_publishes_and_stages_on_main_and_promotes_by_hand(self) -> None:
         pipeline = self._parsed("gitlab")[".gitlab-ci.yml"]
-        assert pipeline["stages"] == ["validate", "publish", "production"]
+        assert pipeline["stages"] == ["validate", "dev", "publish", "production"]
         assert pipeline["lint"]["script"][-2:] == [
             "uv run haute app build",
             "uv run haute app test",
@@ -1852,8 +1859,8 @@ class TestWorkbenchCiFiles:
         pipeline = self._parsed("azure-devops")["azure-pipelines.yml"]
         # One deployment of an environment at a time, under its exclusive lock.
         assert pipeline["lockBehavior"] == "sequential"
-        stages = {stage["stage"]: stage for stage in pipeline["stages"]}
-        assert list(stages) == ["Validate", "Publish", "DeployProduction"]
+        stages = {stage["stage"]: stage for stage in _azure_stages(pipeline)}
+        assert list(stages) == ["Validate", "Publish", "DeployProduction", "DeployDev"]
         jobs = {job["job"]: job for job in stages["Validate"]["jobs"]}
         validate = jobs["pipeline_validate"]["steps"]
         assert [step["script"] for step in validate[-3:-1]] == [
@@ -1959,11 +1966,26 @@ class TestWorkbenchCiFiles:
         assert "lockBehavior" not in text
 
 
+def _azure_stages(pipeline: str | dict[str, Any]) -> list[dict[str, Any]]:
+    """The stages of an Azure DevOps pipeline, a stage a template expression inserts (the dev
+    stage, ``${{ if eq(parameters.deployToDev, true) }}``) read as if the expression held."""
+    document = yaml.safe_load(pipeline) if isinstance(pipeline, str) else pipeline
+    stages: list[dict[str, Any]] = []
+    for item in document["stages"]:
+        if "stage" in item:
+            stages.append(item)
+            continue
+        [(expression, inserted)] = item.items()
+        assert expression.startswith("${{ if "), expression
+        stages.extend(inserted)
+    return stages
+
+
 def _azure_cli_scripts(pipeline: str) -> dict[str, str]:
     """Each ``AzureCLI@2`` step's script in an Azure DevOps pipeline, by its display name,
     every one checked to run bash inline."""
     scripts: dict[str, str] = {}
-    for stage in yaml.safe_load(pipeline)["stages"]:
+    for stage in _azure_stages(pipeline):
         for job in stage["jobs"]:
             steps = job.get("steps") or job["strategy"]["runOnce"]["deploy"]["steps"]
             for step in steps:
@@ -2053,13 +2075,13 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
         from haute._scaffold import _azure_devops_app_yml
 
         with pytest.raises(ValueError, match="Azure DevOps has no sign-in for the app host"):
-            _azure_devops_app_yml("databricks", None, "haute-azure")
+            _azure_devops_app_yml("databricks", None, "haute-azure", "haute-azure-dev")
 
     def test_every_step_that_reaches_azure_is_a_task_under_the_connection(self) -> None:
         text = self._workbench()
         tasks = [
             step
-            for stage in yaml.safe_load(text)["stages"]
+            for stage in _azure_stages(text)
             for job in stage["jobs"]
             for step in job.get("steps") or job["strategy"]["runOnce"]["deploy"]["steps"]
             if "task" in step and step["task"].startswith("AzureCLI")
@@ -2070,11 +2092,17 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
             "Roll staging out",
             "Compare staging with production on saved quotes",
             "Roll production out",
+            "Publish the branch's image",
+            "Roll dev out",
         ]
-        assert {task["inputs"]["azureSubscription"] for task in tasks} == {"pricing azure (prod)"}
+        # The dev stage's under its own (specs/workbench, The dev app).
+        assert [task["inputs"]["azureSubscription"] for task in tasks] == [
+            *["pricing azure (prod)"] * 4,
+            *["haute-azure-dev"] * 2,
+        ]
         # And no other step reaches Azure: every step of every job is walked, so a plain
         # script that called the Azure CLI or a Haute command that signs in would be found.
-        for stage in yaml.safe_load(text)["stages"]:
+        for stage in _azure_stages(text):
             for job in stage["jobs"]:
                 for step in job.get("steps") or job["strategy"]["runOnce"]["deploy"]["steps"]:
                     script = str(step.get("script") or step.get("bash") or "")
@@ -2210,11 +2238,17 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
 
     @pytest.mark.parametrize("name", ["true", "001", "1e3", "null", "Azure (pricing) 1.2_a-b"])
     def test_a_name_yaml_would_read_as_another_type_stays_a_string(self, name: str) -> None:
-        text = self._workbench(name)
+        text = workbench_ci_files(
+            "azure-container-apps",
+            "azure-devops",
+            store="sqlserver",
+            service_connection=name,
+            dev_service_connection=name,
+        )["azure-pipelines.yml"]
 
         tasks = [
             step
-            for stage in yaml.safe_load(text)["stages"]
+            for stage in _azure_stages(text)
             for job in stage["jobs"]
             for step in job.get("steps") or job["strategy"]["runOnce"]["deploy"]["steps"]
             if step.get("task") == "AzureCLI@2"
@@ -2239,8 +2273,14 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
         )
         automated = tomllib.loads(haute_toml("motor", "azure-container-apps", "azure-devops"))
 
-        assert workbench["ci"] == {"provider": "azure-devops", "service_connection": "haute-azure"}
+        # And the dev stage's own, kept apart from it (specs/workbench, The dev app).
+        assert workbench["ci"] == {
+            "provider": "azure-devops",
+            "service_connection": "haute-azure",
+            "dev": {"service_connection": "haute-azure-dev"},
+        }
         assert automated["ci"]["service_connection"] == "haute-azure"
+        assert "dev" not in automated["ci"]
         for ci in ("github", "gitlab", "none"):
             written = tomllib.loads(
                 workbench_haute_toml("motor", ci, host="azure-container-apps", store="sqlserver")
@@ -2261,6 +2301,321 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
         assert "AZURE_CLIENT_SECRET=" in app_env_example("azure-container-apps", ci="github")
         assert "AZURE_" not in env_example("azure-container-apps", ci="azure-devops")
         assert "AZURE_CLIENT_SECRET=" in env_example("azure-container-apps", ci="gitlab")
+
+
+_HOST = "azure-container-apps"
+_HOST_SECRETS = ci_secret_names(_HOST, "github")
+_DEV_SECRETS = [f"DEV_{name}" for name in _HOST_SECRETS]
+
+
+def _dev_files(ci: str, **options: Any) -> dict[str, str]:
+    return workbench_ci_files(_HOST, ci, store="sqlserver", **options)
+
+
+def _run_dev_script(
+    script: str, cwd: Path, environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run a dev job's *script* with ``uv`` and ``docker`` as shell functions, in an environment
+    of *environment* alone besides ``PATH``.
+
+    ``uv`` answers ``haute ci registry-host`` with a log line and the registry, as the command
+    prints them, and writes any other command to ``haute.log`` with the client id it was given,
+    the publish printing its digest last; ``docker`` writes its arguments, then what it reads,
+    to ``docker.log``.
+    """
+    fakes = (
+        "uv() {\n"
+        "  if [ \"$*\" = 'run haute ci registry-host' ]; then\n"
+        "    printf '%s\\n' '2026-10-29 12:00:00 [info] process_high_qos_configured'\n"
+        "    printf '%s\\n' 'pricing.azurecr.io'\n"
+        "    return 0\n"
+        "  fi\n"
+        '  printf \'%s|%s\\n\' "$*" "$AZURE_CLIENT_ID" >> haute.log\n'
+        "  if [ \"$*\" = 'run haute app build --push' ]; then\n"
+        f"    printf '%s\\n' '{_DIGEST}'\n"
+        "  fi\n"
+        "}\n"
+        "docker() { printf '%s\\n' \"$*\" > docker.log; cat >> docker.log; }\n"
+    )
+    return subprocess.run(
+        [posix_shell(), "-c", fakes + script],
+        cwd=cwd,
+        env={"PATH": os.environ["PATH"], **environment},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _gitlab_jobs_in(pipeline: dict[str, Any], *, source: str, branch: str) -> set[str]:
+    """The jobs a GitLab pipeline of *source* on *branch* holds, the default branch ``main``,
+    found by evaluating each job's rules as GitLab does: the first rule whose ``if`` holds
+    decides, and a job none holds is left out. Only the conditions the generated files use are
+    read; any other is refused, so a new one is never taken for false."""
+    known = {
+        '$CI_PIPELINE_SOURCE == "merge_request_event"': source == "merge_request_event",
+        '$CI_PIPELINE_SOURCE == "web"': source == "web",
+        # A merge request's pipeline names no branch of its own.
+        "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH": source != "merge_request_event"
+        and branch == "main",
+    }
+    held: set[str] = set()
+    for name, job in pipeline.items():
+        if name.startswith(".") or not isinstance(job, dict) or "script" not in job:
+            continue
+        for rule in job["rules"]:
+            assert rule["if"] in known, (name, rule["if"])
+            if known[rule["if"]]:
+                if rule.get("when") != "never":
+                    held.add(name)
+                break
+    return held
+
+
+class TestTheDevStage:
+    """The workbench's workflows always hold a dev stage, run by hand on any branch, rolling the
+    dev app out to that branch's image signed in with its own credentials, and failing where
+    the project has no dev app set up (specs/workbench, The dev app)."""
+
+    def test_init_writes_the_dev_app_empty_and_on_azure_devops_its_connection(self) -> None:
+        for ci in ("github", "gitlab", "azure-devops", "none"):
+            written = tomllib.loads(
+                workbench_haute_toml("motor", ci, host=_HOST, store="sqlserver")
+            )
+            apps = written["workbench"]["app"]
+            assert [name for name in apps if name != "host"] == ["dev", "staging", "prod"]
+            for name in ("dev", "staging", "prod"):
+                assert apps[name] == {"resource_group": "", "container_app": ""}
+            dev = written["ci"].get("dev")
+            assert dev == (
+                {"service_connection": "haute-azure-dev"} if ci == "azure-devops" else None
+            )
+
+    def test_an_automated_project_has_no_dev_stage(self) -> None:
+        for ci in ("github", "gitlab", "azure-devops"):
+            for text in ci_files("azure-container-apps", ci).values():
+                for held in ("release-dev", "deploy-dev", "DeployDev", "DEV_", "deployToDev"):
+                    assert held not in text, (ci, held)
+
+    def test_github_runs_it_by_hand_on_the_branch_chosen(self) -> None:
+        files = _dev_files("github")
+        assert ".github/workflows/release-dev.yml" in files
+        dev = yaml.safe_load(files[".github/workflows/release-dev.yml"])
+
+        # PyYAML reads the bare key "on" as True.
+        assert dev[True] == {"workflow_dispatch": None}
+        assert dev["concurrency"] == {"group": "haute-app-dev", "cancel-in-progress": False}
+        [(name, job)] = dev["jobs"].items()
+        assert name == "dev"
+        # No check to wait on and no branch it is held to.
+        assert "needs" not in job and "if" not in job
+        assert job["timeout-minutes"] == 60
+        assert job["env"] == {name: f"${{{{ secrets.DEV_{name} }}}}" for name in _HOST_SECRETS}
+        names = [step.get("name") for step in job["steps"]]
+        assert names[-2:] == ["Log in to the registry", "Publish the app's image and roll dev out"]
+        # No other workflow reads the dev stage's secrets.
+        for path, text in files.items():
+            if path != ".github/workflows/release-dev.yml":
+                assert "DEV_" not in text, path
+
+    def test_gitlabs_job_is_manual_waits_on_nothing_and_holds_up_nothing(self) -> None:
+        pipeline = yaml.safe_load(_dev_files("gitlab")[".gitlab-ci.yml"])
+
+        assert pipeline["stages"] == ["validate", "dev", "publish", "production"]
+        dev = pipeline["deploy-dev"]
+        assert dev["extends"] == ".docker"
+        assert dev["stage"] == "dev"
+        assert dev["needs"] == []
+        assert dev["resource_group"] == "haute-app-dev"
+        assert dev["timeout"] == "60 minutes"
+        assert dev["rules"] == [
+            {
+                "if": '$CI_PIPELINE_SOURCE == "merge_request_event"',
+                "when": "manual",
+                "allow_failure": True,
+            },
+            {
+                "if": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH",
+                "when": "manual",
+                "allow_failure": True,
+            },
+            # A pipeline run by hand on a branch with no merge request.
+            {"if": '$CI_PIPELINE_SOURCE == "web"', "when": "manual", "allow_failure": True},
+        ]
+        validate = {"lint", "app-test-sqlserver"}
+        main = {*validate, "publish", "deploy-production"}
+        # Run by hand on a feature branch, the dev job is the pipeline's only job; on main the
+        # default branch's jobs run beside it, as they did before it.
+        assert _gitlab_jobs_in(pipeline, source="web", branch="feature") == {"deploy-dev"}
+        assert _gitlab_jobs_in(pipeline, source="web", branch="main") == {*main, "deploy-dev"}
+        assert _gitlab_jobs_in(pipeline, source="push", branch="main") == {*main, "deploy-dev"}
+        assert _gitlab_jobs_in(pipeline, source="merge_request_event", branch="feature") == {
+            *validate,
+            "deploy-dev",
+        }
+        # A push to a feature branch with no merge request runs no pipeline's job.
+        assert _gitlab_jobs_in(pipeline, source="push", branch="feature") == set()
+        # Exported in the script, never as variables, which a project's would override.
+        assert "variables" not in dev
+        for job, settings in pipeline.items():
+            if job != "deploy-dev" and isinstance(settings, dict):
+                assert "DEV_" not in str(settings), job
+
+    def test_azure_devops_holds_it_only_in_a_run_by_hand_with_its_box_ticked(self) -> None:
+        """Azure DevOps checks every service connection a run names as it is queued, so the
+        dev stage is in a run only when its box is ticked: a project with no dev connection
+        fails only that run, never a pull request's or main's."""
+        text = _dev_files(
+            "azure-devops", service_connection="pricing-main", dev_service_connection="pricing-dev"
+        )["azure-pipelines.yml"]
+        document = yaml.safe_load(text)
+
+        assert document["parameters"] == [
+            {
+                "name": "deployToDev",
+                "displayName": "Deploy this branch to the dev app",
+                "type": "boolean",
+                "default": False,
+            }
+        ]
+        # Every stage but the dev one is in every run; the dev one under the parameter alone.
+        inserted = [item for item in document["stages"] if "stage" not in item]
+        assert [list(item) for item in inserted] == [["${{ if eq(parameters.deployToDev, true) }}"]]
+        [[dev]] = [list(item.values())[0] for item in inserted]
+        assert dev["stage"] == "DeployDev"
+        # Waits on no check, and needs no trigger of its own: the run is started by hand.
+        assert dev["dependsOn"] == []
+        assert "trigger" not in dev and "condition" not in dev
+        stages = {stage["stage"]: stage for stage in _azure_stages(document)}
+        [job] = dev["jobs"]
+        assert job["deployment"] == "dev"
+        assert job["environment"] == "dev"
+        assert job["timeoutInMinutes"] == 60
+        tasks = {
+            stage_name: [
+                step["inputs"]["azureSubscription"]
+                for job in stage["jobs"]
+                for step in job.get("steps") or job["strategy"]["runOnce"]["deploy"]["steps"]
+                if step.get("task") == "AzureCLI@2"
+            ]
+            for stage_name, stage in stages.items()
+        }
+        assert tasks.pop("DeployDev") == ["pricing-dev", "pricing-dev"]
+        assert {connection for each in tasks.values() for connection in each} == {"pricing-main"}
+        assert list(_azure_cli_scripts(text)) == [
+            "Publish the app's image",
+            "Roll staging out",
+            "Compare staging with production on saved quotes",
+            "Roll production out",
+            "Publish the branch's image",
+            "Roll dev out",
+        ]
+
+    def test_azure_devops_rolls_dev_out_to_the_digest_published(self, tmp_path: Path) -> None:
+        scripts = _azure_cli_scripts(_dev_files("azure-devops")["azure-pipelines.yml"])
+        assert _run_azure_cli_step(scripts["Publish the branch's image"], tmp_path).returncode == 0
+        assert (tmp_path / "az.log").read_text() == "acr login --name pricing.azurecr.io\n"
+        (tmp_path / "haute.log").unlink()
+
+        result = _run_azure_cli_step(scripts["Roll dev out"], tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "haute.log").read_text() == (
+            f"run haute app rollout dev --image {_DIGEST}|sub-1\n"
+        )
+
+    @pytest.mark.parametrize("name", ["", 'quo"ted', " led"])
+    def test_a_dev_connection_the_pipeline_cannot_name_is_refused(self, name: str) -> None:
+        with pytest.raises(ValueError, match="service connection"):
+            _dev_files("azure-devops", dev_service_connection=name)
+        # The other providers read none.
+        for ci in ("github", "gitlab"):
+            assert _dev_files(ci, dev_service_connection=name) == _dev_files(ci)
+
+    def test_github_names_a_dev_secret_the_repository_lacks_before_logging_in(
+        self, tmp_path: Path
+    ) -> None:
+        """GitHub gives a secret the repository lacks as empty: a project with no dev app set
+        up stops at once, naming the secret, before anything is built."""
+        job = yaml.safe_load(_dev_files("github")[".github/workflows/release-dev.yml"])["jobs"][
+            "dev"
+        ]
+        login, publish = (step["run"] for step in job["steps"][-2:])
+        given = {name: "set" for name in _HOST_SECRETS} | {"AZURE_CLIENT_SECRET": ""}
+
+        result = _run_dev_script(login + "\n" + publish, tmp_path, given)
+
+        assert result.returncode != 0
+        assert "DEV_AZURE_CLIENT_SECRET" in result.stderr
+        assert not (tmp_path / "docker.log").exists()
+        assert not (tmp_path / "haute.log").exists()
+
+    def test_github_rolls_dev_out_to_the_digest_published(self, tmp_path: Path) -> None:
+        job = yaml.safe_load(_dev_files("github")[".github/workflows/release-dev.yml"])["jobs"][
+            "dev"
+        ]
+        login, publish = (step["run"] for step in job["steps"][-2:])
+        given = {name: f"dev-{name.lower()}" for name in _HOST_SECRETS}
+
+        result = _run_dev_script(login + "\n" + publish, tmp_path, given)
+
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "docker.log").read_text() == (
+            "login pricing.azurecr.io --username dev-azure_client_id --password-stdin\n"
+            "dev-azure_client_secret"
+        )
+        assert (tmp_path / "haute.log").read_text() == (
+            "run haute app build --push|dev-azure_client_id\n"
+            f"run haute app rollout dev --image {_DIGEST}|dev-azure_client_id\n"
+        )
+
+    def test_gitlab_signs_in_as_dev_even_where_staging_is_given(self, tmp_path: Path) -> None:
+        """A protected branch's pipeline is given staging's and production's variables under
+        the names the commands read: the dev job still signs in with its own."""
+        script = "\n".join(
+            yaml.safe_load(_dev_files("gitlab")[".gitlab-ci.yml"])["deploy-dev"]["script"]
+        )
+        given = {
+            **{name: f"prod-{name.lower()}" for name in _HOST_SECRETS},
+            **{f"DEV_{name}": f"dev-{name.lower()}" for name in _HOST_SECRETS},
+        }
+
+        result = _run_dev_script(script, tmp_path, given)
+
+        assert result.returncode == 0, result.stderr
+        assert "--username dev-azure_client_id" in (tmp_path / "docker.log").read_text()
+        assert (tmp_path / "haute.log").read_text() == (
+            "run haute app build --push|dev-azure_client_id\n"
+            f"run haute app rollout dev --image {_DIGEST}|dev-azure_client_id\n"
+        )
+
+    def test_gitlab_names_a_dev_variable_left_unset_before_logging_in(self, tmp_path: Path) -> None:
+        script = "\n".join(
+            yaml.safe_load(_dev_files("gitlab")[".gitlab-ci.yml"])["deploy-dev"]["script"]
+        )
+        given = {f"DEV_{name}": "set" for name in _HOST_SECRETS if name != "AZURE_CLIENT_ID"}
+        given["AZURE_CLIENT_ID"] = "prod-client"
+
+        result = _run_dev_script(script, tmp_path, given)
+
+        assert result.returncode != 0
+        assert "DEV_AZURE_CLIENT_ID" in result.stderr
+        assert not (tmp_path / "docker.log").exists()
+        assert not (tmp_path / "haute.log").exists()
+
+    def test_the_dev_secrets_are_in_env_example_and_set_with_a_dev_app_alone(self) -> None:
+        """``.env.example`` names the dev stage's secrets, which the workflows always read;
+        ``haute ci secrets`` sets them only with a dev app (``dev``), so a project without one
+        is never asked for them."""
+        for ci in ("github", "gitlab"):
+            assert ci_secret_names(_HOST, ci, dev=True) == [*_HOST_SECRETS, *_DEV_SECRETS]
+            assert ci_secret_names(_HOST, ci) == _HOST_SECRETS
+            text = app_env_example(_HOST, ci=ci)
+            for name in _DEV_SECRETS:
+                assert f"\n{name}=\n" in text
+        # Azure DevOps signs in through its service connections: it reads no secret.
+        assert ci_secret_names(_HOST, "azure-devops", dev=True) == []
+        assert "AZURE_" not in app_env_example(_HOST, ci="azure-devops")
 
 
 def _ci_sets(runner: str) -> list[tuple[str, str, dict[str, str]]]:
@@ -2292,7 +2647,7 @@ def _where_jobs_run(ci: str, files: dict[str, str]) -> dict[str, Any]:
     elif ci == "azure-devops":
         document = yaml.safe_load(files["azure-pipelines.yml"])
         assert "pool" not in document
-        for stage in document["stages"]:
+        for stage in _azure_stages(document):
             assert "pool" not in stage, stage["stage"]
             for job in stage["jobs"]:
                 found[f"{stage['stage']}:{job.get('job') or job['deployment']}"] = job["pool"]
@@ -2370,7 +2725,7 @@ def test_no_azure_devops_stage_started_by_hand_names_a_dependency() -> None:
     for label, ci, files in _ci_sets(""):
         if ci != "azure-devops":
             continue
-        for stage in yaml.safe_load(files["azure-pipelines.yml"])["stages"]:
+        for stage in _azure_stages(files["azure-pipelines.yml"]):
             if stage.get("trigger") == "manual":
                 assert "dependsOn" not in stage, (label, stage["stage"])
 

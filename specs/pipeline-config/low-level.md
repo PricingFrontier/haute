@@ -830,17 +830,23 @@ folder's files, path to text, under the pipeline folder's `workbench/`
 closed `[assistant]` plus `[assistant.egress]` tables and the optional `[workbench]` table are
 part of the whole-file schema the settings parse (`haute._project_settings._schema`) checks,
 which every reader shares, as are `[ci]`'s `provider`, `runner`, `service_connection` and
-`requirements_lock` beside its `staging` and `production` tables. The assistant key sets are owned by `haute.assistant._config` and the
+`requirements_lock` beside its `staging`, `production` and `dev` tables (`dev` holding
+`service_connection` alone, `CIConfig.dev_service_connection`, default empty). The assistant key sets are owned by `haute.assistant._config` and the
 workbench's (with its retired keys) by `haute._workbench_config`, so the parse and each reader
 cannot drift.
 `env_example()`, `app_env_example()` and the CI-YAML generators (`github_ci_yml`/
 `github_deploy_yml`/`github_deploy_prod_yml`, `gitlab_ci_yml`, `azure_devops_yml`, and the
-workbench's `github_app_ci_yml`/`github_release_yml`/`github_release_production_yml`,
-`gitlab_app_ci_yml`, `azure_devops_app_yml`, whose validate stage each provider's two
-sets share) all pull the same `secrets`
+workbench's `github_app_ci_yml`/`github_release_yml`/`github_release_production_yml`/
+`github_release_dev_yml`, `gitlab_app_ci_yml`, `azure_devops_app_yml`, whose validate stage
+each provider's two sets share) all pull the same `secrets`
 list out of `TARGETS` through provider-specific formatters (`_github_secrets_env`,
 `_gitlab_secrets_env`, `_azure_devops_secrets_env`) so a target's credential list is defined
-once and rendered three ways; `ci_secret_names(target, ci)` hands the same list to `haute ci secrets` and
+once and rendered three ways, and a workbench's dev stage reads the same list under its own
+names (`dev_secret_name`, `DEV_SECRET_PREFIX` before each: `_github_dev_secrets_env`, a
+job-level `env:`, and `_gitlab_dev_sign_in_lines`, exports at the head of the job's script,
+give each name the commands read the value of its `DEV_` secret);
+`ci_secret_names(target, ci, *, dev=False)` hands the same list, and with `dev` the `DEV_`
+names after it, to `haute ci secrets` and
 to `haute init`'s next steps, empty where the provider's jobs read none: `azure-container-apps`
 on Azure DevOps (`uses_service_connection(target, ci)`), whose pipeline signs in to Azure
 through `[ci] service_connection`, so its stages name no `haute-credentials` group, its
@@ -922,7 +928,9 @@ made in one place:
   `pipeline-validate`. It runs on a pull request and, through `workflow_call`, as the `validate`
   job of `deploy-staging.yml` and `release.yml`, which is `uses: ./.github/workflows/ci.yml`
   and nothing else, passing no secrets. The job that deploys or publishes `needs: validate`, so
-  a failure in any of `ci.yml`'s jobs stops it. A called workflow can hold no more than its
+  a failure in any of `ci.yml`'s jobs stops it; a workbench's `release-dev.yml` calls no
+  `ci.yml`, since it runs by hand on a branch whose pull request runs the checks, and its
+  publish runs the release's own (`haute app build`). A called workflow can hold no more than its
   caller gives it, so `ci.yml` asks for `contents: read` alone.
 - **Ruff.** The `lint` job runs `_RUFF_CHECKS` (with the lock check inside it when
   `[ci] requirements_lock` is on, below), one POSIX snippet every provider's lint job
@@ -1023,7 +1031,14 @@ an ASCII letter or digit followed by up to 99 letters, digits, spaces, `.`, `-`,
 `)`, the last no space (`_CI_NAME_PATTERN`): a name each provider takes, inert in the
 generated YAML, where it is written double-quoted. An empty runner names none;
 `service_connection_problem`, asked only where a pipeline uses the connection, refuses an
-empty one too.
+empty one too. `workbench_ci_files` also takes `dev_service_connection` (`[ci.dev]
+service_connection`, `CIConfig.dev_service_connection`), read only where the pipeline uses
+service connections: there it is the dev stage's two `AzureCLI@2` steps' `azureSubscription`,
+written quoted, and no other step's, an empty one raising `ValueError` as an empty
+`service_connection` does. Its generator default is
+`DEFAULT_DEV_SERVICE_CONNECTION` (`haute-azure-dev`), which `workbench_haute_toml` writes
+under `[ci.dev]` beside `[ci] service_connection` for an Azure DevOps project, and
+`haute ci update` passes the project's after `service_connection_problem` has passed it.
 Both `ci_files` and `workbench_ci_files` take `requirements_lock` (`[ci] requirements_lock`,
 `CIConfig.requirements_lock`, a bool, default false). When it is true, `_with_lock_check`
 makes the lint job's ruff block one block holding the lock check: `status=0` once, before

@@ -117,16 +117,18 @@ Out of scope:
   (SQL Server or PostgreSQL) and how the analyst signs in to it (a password, their Microsoft
   Entra ID sign-in or a service principal) asked with it, or given as `--store` and
   `--sign-in` ([cli](../cli/high-level.md)). It writes the table (with `[workbench.app] host`,
-  the host answered, `[workbench.app.staging]` and `[workbench.app.prod]`, the Container App
-  each hosted environment's app runs as, their `resource_group` and `container_app` left empty
-  for the project's IT team to fill in, and `[workbench.store]` declaring `dev`, `staging` and
-  `prod`, all three
+  the host answered, `[workbench.app.dev]`, `[workbench.app.staging]` and
+  `[workbench.app.prod]`, the Container App each hosted environment's app runs as, their
+  `resource_group` and `container_app` left empty for the project's IT team to fill in (dev's
+  app is the project's choice: while both are empty it has none, The dev app below), and
+  `[workbench.store]` declaring `dev`, `staging` and `prod`, all three
   on the one database answered, each signed in to by the hosted app's managed identity, which
   on `postgresql` also names `username_env`, `HAUTE_STORE_USERNAME`, the role the identity is
   mapped to), `[deploy.container]` (the app image's base image, on the project's Python, its
   registry and port) and no endpoint settings, `[ci]` (the repository's `provider`, and for
   Azure DevOps `service_connection`, `haute-azure`, the service connection its pipeline signs
-  in to Azure through), a blank form folder and `connections.toml` (a
+  in to Azure through, and `[ci.dev] service_connection`, `haute-azure-dev`, the one its dev
+  stage signs in through), a blank form folder and `connections.toml` (a
   `[dev]`, `[staging]` and `[prod]` connection on that database with its server and database
   left empty for the analyst to fill in and the analyst's sign-in, each naming its own
   variables, `HAUTE_<ENVIRONMENT>_USERNAME` and the like, which `.env.example` names beside
@@ -217,6 +219,68 @@ Out of scope:
   where `UsePythonVersion` finds it.
   An export template's change starting the release waits on templates
   ([WB-08](../roadmap/workbench.md#wb-08--the-workbench-projects-cicd)).
+- **The dev app.** A branch is tried on a hosted app before it is merged by the dev stage,
+  which rolls out the Container App `[workbench.app.dev]` names to that branch's release. It
+  runs only when someone starts it, on any branch or pull request: several may be open at
+  once, and the one dev app runs one of them, whichever was rolled out last, its record (the
+  Container App's `haute-commit` tag, Rolling the hosted app out, below) naming the commit.
+  The workflows hold the stage whether or not the project has a dev app, so filling in
+  `[workbench.app.dev]` (which `haute init` writes empty) changes no CI file. Run where the
+  project has none set up, the stage fails: on GitHub and GitLab at once, before anything is
+  built, naming the first `DEV_` secret the repository lacks; on Azure DevOps as the run is
+  queued, naming the first of the `dev` environment and the dev service connection that does
+  not exist; and where the credentials
+  are there but `[workbench.app.dev]` names no app, or one of its keys alone, at the rollout,
+  after the build, `haute app rollout dev` refusing it naming the empty keys. A branch runs
+  the stage as it holds it, so a branch made before the stage was added has none until it
+  takes the default branch's change; GitHub offers a workflow to run by hand only once the
+  default branch holds it. The stage builds and pushes the image of the
+  commit it runs on as the publish job does (`haute app build --push`, its checks and test
+  quotes' report included) and rolls dev out to it with `haute app rollout dev --image`, which
+  checks the release there and puts the one before it back when it fails, as staging's
+  rollout does; nothing compares it with another app. It does not wait on the validate job
+  and nothing waits on it: a pull request's checks run as before, and a dev stage left unrun
+  holds up no merge, nor one that failed on GitHub, where it is a run of its own, or on
+  GitLab, where it is allowed to fail; on Azure DevOps it is in a run started by hand for it,
+  never in a pull request's own run. On GitHub it is
+  `release-dev.yml`, run from the Actions tab on the branch chosen there; on GitLab the manual
+  `deploy-dev` job, in a merge request's pipeline, on the default branch and in a pipeline run
+  by hand on any branch (Run pipeline, where on a branch other than the default it is the
+  only job, and on the default branch's the default branch's jobs run beside it as they do
+  today), allowed to fail; on Azure DevOps the `DeployDev` stage, in a run of the pipeline
+  started by hand on any branch with its box, Deploy this branch to the dev app, ticked, and
+  in no other run, as a deployment under its `dev` environment. Azure DevOps checks every
+  environment and service connection a run names as the run is queued, so a stage in every
+  run, started by hand when wanted, would fail every run of a project with no dev app, its
+  pull requests' and main's included (rehearsed on 7 December 2026: such a pipeline was
+  refused, `Job dev: Environment dev could not be found`, before any stage ran): the stage is
+  put in the run by a template expression on that run parameter instead, and waits on no
+  other stage. Dev's
+  rollouts run one at a time, as staging's and production's do (GitHub's concurrency group,
+  GitLab's resource group, the exclusive lock IT sets on the `dev` environment), in the order
+  the provider takes them up, which need not be the order they were started in. The dev app keeps its quotes in the `dev`
+  environment, the database `[workbench.store.dev]` names, where `haute app serve` keeps the
+  analyst's, so its tables must fit the branch's form, as staging's must fit main's: a release
+  whose form they do not fit stays, its quotes closed, and the stage fails naming each
+  difference (Rolling the hosted app out, below).
+  A branch's pipeline runs the workflow as that branch holds it, which whoever pushes the
+  branch can change. The dev stage therefore signs in with credentials of its own, which IT
+  gives rights on the dev app and the registry alone, and no other job reads them, so that the
+  release credentials, staging's and production's, can stay held to the default branch where
+  the provider holds them, which a dev stage signing in with them would have to open to every
+  branch: on GitHub and GitLab the host's secrets each named with `DEV_` before it
+  (`DEV_AZURE_CLIENT_ID` and the rest), which the job gives its commands under the names they
+  read; on GitLab they are left unprotected, since a merge request's pipeline on an
+  unprotected branch is given no protected variable, while staging's and production's stay
+  protected; on Azure DevOps the service connection `[ci.dev] service_connection` names,
+  which `haute ci update` refuses empty, the pipeline always naming it, apart from
+  `[ci] service_connection`'s, which a branch control check IT sets on that connection holds
+  to the default branch. Haute does not hold the release credentials to the default branch:
+  that is the provider's setting (GitLab's protected variables, Azure DevOps' branch control
+  check), which the workbench deployment guide names as IT's to make. GitHub gives repository
+  secrets to a workflow on any branch, so there the dev stage's own keep the release ones out
+  of the dev stage but not out of a branch's reach; holding them to main would take
+  environment secrets, which the generated workflows do not use.
 - **Testing the packaged app.** `haute app test [RELEASE]` (`.haute/app/release` unless
   another is named) serves the release `haute app build` wrote, through the app it ships
   as its `app.py` serves it, on loopback, signed in as the run, on a quote store made for
@@ -4078,6 +4142,23 @@ Out of scope:
   a quote reads differs, and a refusal names each table and column that does not fit by its
   label and name. Nothing is keyed or priced that could not be saved still: a quote the store
   cannot take is neither made, opened nor priced.
+- **The dev app is deployed by CI, by hand, with credentials of its own.** Decided with the
+  owner on 7 December 2026, for a client whose analysts' computers have no uv. Publishing to
+  dev from the analyst's computer was set aside: an image's build locks its dependencies with
+  uv, builds with Docker or asks the registry to build, and rolls out signed in to Azure with
+  rights on the app and the registry, each of which a company's computers and IT may refuse,
+  and the first client's refuse uv. CI holds all of them already and publishes staging with
+  them, so dev is one more stage of the same commands. It runs by hand because several
+  branches and pull requests are open at once and one dev app shows one of them: a stage on
+  every push would put each over the others. Its credentials are its own because a branch's
+  pipeline runs that branch's workflow file, which anyone who pushes a branch can change: had
+  it staging's or production's, they could not be held to the default branch, and any branch
+  could roll those apps out. Turned on by filling in the
+  table IT's other apps are named in, with no question at `haute init` and no workflow
+  written again (the owner, the same day): the workflows hold the dev stage with a dev app or
+  without one, and it fails when run without one. On Azure DevOps, which checks a run's
+  service connections as it is queued, the stage is in a run only when the box asking for it
+  is ticked, so a project with no dev connection fails only that run.
 - **The rules gate final, never a save.** An underwriter saves whenever they like, a draft
   with any field empty or out of its range; only a value the store cannot hold as its
   column's type refuses a save, since writing it would lose it. The rules are what a quote
