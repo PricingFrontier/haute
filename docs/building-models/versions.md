@@ -8,8 +8,8 @@ name in the toolbar to open the Git panel, which shows that history.
 Every save (Ctrl+S) is a save on your working branch. **Commit a milestone** gathers the
 saves since the last milestone under a message and, if you like, a version label.
 
-Under the label box, **Current version** shows the highest numbered label used so far and how
-many days ago it was made; hover over it for its milestone. **Major**, **Minor** and **Patch**
+Under the label box, **Current version** shows the highest numbered label used so far and when
+it was made; hover over it for its milestone. **Major**, **Minor** and **Patch**
 fill the box with the next number after it: after 2.0 they give 3.0, 2.1 and 2.0.1. A label
 names one milestone, so one already used is refused. A version label is a git tag on the
 milestone and changes no file, the version in `pyproject.toml` included.

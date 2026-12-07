@@ -88,8 +88,7 @@ In scope:
   the git panel, the assistant's chats, the Files panel, Explore and the
   underwriter app: "just now" under a minute, then whole minutes, hours and days
   ago ("5m ago", "3h ago", "2d ago") below a week, then the day and month, with
-  the year when it is not this year. The Commit dialog's current version alone
-  is counted in calendar days ("today", "1 day ago", "12 days ago").
+  the year when it is not this year.
 - The application bootstrap (`main.tsx`).
 
 Explicitly out of scope (owned elsewhere, even though the files live under

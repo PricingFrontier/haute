@@ -8,7 +8,6 @@ import useGitStore, { gitStorePart } from "../stores/useGitStore"
 import useToastStore from "../stores/useToastStore"
 import { apiErrorMessage } from "../api/errors"
 import { answer, ask, under } from "../utils/answers"
-import { daysAgo } from "../utils/relativeTime"
 import { BUMP_SIZES, currentVersion, nextVersionLabels, type BumpSize } from "../utils/versionLabels"
 import ModalShell from "./ModalShell"
 
@@ -223,7 +222,7 @@ export default function MilestoneCommitModal({ onConfirmed, onClose }: Milestone
               style={{ color: "var(--text-muted)" }}
             >
               Current version: <span className="font-mono">{current.label}</span> ·{" "}
-              {daysAgo(new Date(current.timestamp))}
+              {new Date(current.timestamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
             </p>
           )}
         </div>
