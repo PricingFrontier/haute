@@ -375,7 +375,9 @@ and, with `dev` true, the dev stage run by hand on any branch (GitHub's
 naming no `needs` and no branch condition; GitLab's `deploy-dev` job in its own `dev` stage
 after `validate`, `needs: []`, its rules those of the validate jobs, a merge request's
 pipeline and the default branch, and a third, a pipeline run by hand (`$CI_PIPELINE_SOURCE ==
-"web"`), which no other job's rules take, each `when: manual` with `allow_failure: true`; Azure
+"web"`), which no other job's rules name, so a pipeline run by hand on a branch other than the
+default holds it alone and one on the default branch holds the default branch's jobs beside
+it, each `when: manual` with `allow_failure: true`; Azure
 DevOps' `DeployDev` stage, `trigger: manual`, with no `dependsOn` and no `condition`, a
 `deployment` under the environment `dev`), which logs in to the registry, runs `haute app
 build --push` to `publish.log` and `haute app rollout dev --image` with its last line
@@ -3938,8 +3940,11 @@ no longer has; and `InputSource` in
   `release-dev.yml` run by `workflow_dispatch` alone, its job on no branch condition and no
   `needs`, in the `haute-app-dev` concurrency group; GitLab's `deploy-dev` with `needs: []`,
   the `haute-app-dev` resource group, rules for a merge request's pipeline, the default
-  branch and a pipeline run by hand (`web`, which no other job takes), every one manual and
-  allowed to fail; Azure
+  branch and a pipeline run by hand (`web`), every one manual and allowed to fail, and the
+  jobs each pipeline holds, found by evaluating every job's rules: a pipeline run by hand on a
+  feature branch holding `deploy-dev` alone, one run by hand on the default branch holding
+  the default branch's jobs and `deploy-dev`, and a merge request's the validate jobs and
+  `deploy-dev`; Azure
   DevOps' `DeployDev` started by hand with no `dependsOn` and no `condition`, a deployment
   under `dev`, its two `AzureCLI@2` tasks under the dev connection and no other task under
   it; on GitHub and GitLab the dev job given each of the host's secrets from its `DEV_`

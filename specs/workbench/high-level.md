@@ -242,7 +242,9 @@ Out of scope:
   on, whose result is that run's as Azure DevOps records it. On GitHub it is
   `release-dev.yml`, run from the Actions tab on the branch chosen there; on GitLab the manual
   `deploy-dev` job, in a merge request's pipeline, on the default branch and in a pipeline run
-  by hand on any branch (Run pipeline, where it is the only job), allowed to fail; on Azure
+  by hand on any branch (Run pipeline, where on a branch other than the default it is the
+  only job, and on the default branch's the default branch's jobs run beside it as they do
+  today), allowed to fail; on Azure
   DevOps the `DeployDev` stage, started by hand (`trigger: manual`) on any run of the
   pipeline, a pull request's included, as a deployment under its `dev` environment. Dev's
   rollouts run one at a time, as staging's and production's do (GitHub's concurrency group,
