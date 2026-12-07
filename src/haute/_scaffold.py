@@ -2665,11 +2665,13 @@ parameters:
 def _azure_devops_dev_stage(host: str, connection: str) -> str:
     """The dev stage on Azure DevOps: ``DeployDev``, in a run only when the pipeline is run by
     hand with :data:`AZURE_DEVOPS_DEV_PARAMETER` ticked, inserted by a template expression,
-    since Azure DevOps checks every service connection a run names as it is queued: a stage
-    always there, started by hand, would fail every run of a project whose dev connection does
-    not exist. ``dependsOn: []``, so it waits on no check, and a deployment under the ``dev``
-    environment whose exclusive lock keeps its rollouts one at a time. Its two ``AzureCLI@2``
-    steps, the publish and the rollout, sign in through *connection*, the dev stage's own."""
+    since Azure DevOps checks every environment and service connection a run names as it is
+    queued: a stage always there, started by hand, would fail every run of a project without
+    the ``dev`` environment and the dev connection (rehearsed: ``Job dev: Environment dev
+    could not be found`` refused such a pipeline before any stage ran). ``dependsOn: []``, so
+    it waits on no check, and a deployment under the ``dev`` environment whose exclusive lock
+    keeps its rollouts one at a time. Its two ``AzureCLI@2`` steps, the publish and the
+    rollout, sign in through *connection*, the dev stage's own."""
     # The steps sit two deeper than the publish stage's, the stage being nested under the
     # template expression.
     step = " " * 18
@@ -2712,9 +2714,9 @@ def _azure_devops_dev_stage(host: str, connection: str) -> str:
     inserted = textwrap.indent(stage, " " * 4) + publish + roll
     return f"""
   # ── Publish → Dev (a run by hand with the box ticked, on any branch) ──
-  # In the run only when the box is ticked: Azure DevOps checks every service connection a
-  # run names as it is queued, so a stage always there would fail every run while the dev
-  # connection does not exist. It waits on no check.
+  # In the run only when the box is ticked: Azure DevOps checks every environment and
+  # service connection a run names as it is queued, so a stage always there would fail
+  # every run while the dev environment or connection does not exist. It waits on no check.
   - ${{{{ if eq(parameters.{AZURE_DEVOPS_DEV_PARAMETER}, true) }}}}:
 {inserted}"""
 

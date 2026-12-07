@@ -52,7 +52,8 @@ request to try:
   to the dev app**.
 
 Without a dev app set up, the stage fails at once, naming what is missing: the `DEV_`
-secret on GitHub and GitLab, the service connection on Azure DevOps. A dev app named by
+secret on GitHub and GitLab, the `dev` environment or the dev service connection on Azure
+DevOps. A dev app named by
 half in `haute.toml` fails at the rollout, naming the empty value.
 
 It builds that commit's release, its test quotes included, pushes its image and rolls the

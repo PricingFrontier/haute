@@ -228,7 +228,8 @@ Out of scope:
   `[workbench.app.dev]` (which `haute init` writes empty) changes no CI file. Run where the
   project has none set up, the stage fails: on GitHub and GitLab at once, before anything is
   built, naming the first `DEV_` secret the repository lacks; on Azure DevOps as the run is
-  queued, naming the dev service connection that does not exist; and where the credentials
+  queued, naming the first of the `dev` environment and the dev service connection that does
+  not exist; and where the credentials
   are there but `[workbench.app.dev]` names no app, or one of its keys alone, at the rollout,
   after the build, `haute app rollout dev` refusing it naming the empty keys. A branch runs
   the stage as it holds it, so a branch made before the stage was added has none until it
@@ -249,10 +250,12 @@ Out of scope:
   today), allowed to fail; on Azure DevOps the `DeployDev` stage, in a run of the pipeline
   started by hand on any branch with its box, Deploy this branch to the dev app, ticked, and
   in no other run, as a deployment under its `dev` environment. Azure DevOps checks every
-  service connection a run names as the run is queued, so a stage in every run, started by
-  hand when wanted, would fail every run of a project with no dev connection, its pull
-  requests' and main's included: the stage is put in the run by a template expression on
-  that run parameter instead, and waits on no other stage. Dev's
+  environment and service connection a run names as the run is queued, so a stage in every
+  run, started by hand when wanted, would fail every run of a project with no dev app, its
+  pull requests' and main's included (rehearsed on 7 December 2026: such a pipeline was
+  refused, `Job dev: Environment dev could not be found`, before any stage ran): the stage is
+  put in the run by a template expression on that run parameter instead, and waits on no
+  other stage. Dev's
   rollouts run one at a time, as staging's and production's do (GitHub's concurrency group,
   GitLab's resource group, the exclusive lock IT sets on the `dev` environment), in the order
   the provider takes them up, which need not be the order they were started in. The dev app keeps its quotes in the `dev`

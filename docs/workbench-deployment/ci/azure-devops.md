@@ -45,9 +45,10 @@ to it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-d
 waiting on no other stage. The rest of the run is as any run of that branch: **Validate**
 runs beside it, and on `main` the run also publishes staging, so pick the branch you want
 to try. No other run holds it, a pull request's or main's included,
-because Azure DevOps checks every service connection a run names as it is queued: until
-the dev service connection below exists, a run with the box ticked fails at once, naming
-it, and every other run is unaffected. What your IT team adds, once you want a dev app
+because Azure DevOps checks every environment and service connection a run names as it is
+queued: until the `dev` environment and the second service connection below exist, a run
+with the box ticked is refused at once, naming the first one missing, and every other run
+is unaffected. What your IT team adds, once you want a dev app
 ([The apps](../hosting.md#the-apps)):
 
 - **A second service connection**, the one `[ci.dev] service_connection` names

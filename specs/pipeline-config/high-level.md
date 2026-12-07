@@ -979,9 +979,10 @@ federation is the choice of whoever makes it. No other provider or target reads 
 `[ci.dev] service_connection` names the one a workbench project's dev stage signs in
 through, kept apart from the other since a branch's run can change what the stage does with
 it: `haute init` writes `haute-azure-dev` for an Azure DevOps workbench project, and `haute
-ci update` refuses one naming none. The connection need exist only once the project has a
-dev app: the stage naming it is in a run only when that run is started by hand to deploy
-to dev, since Azure DevOps checks a run's service connections as it is queued.
+ci update` refuses one naming none. The connection, and the `dev` environment, need exist
+only once the project has a dev app: the stage naming them is in a run only when that run
+is started by hand to deploy to dev, since Azure DevOps checks a run's environments and
+service connections as it is queued.
 `requirements_lock = true` is for a project whose analysts' computers bar uv: they install
 with pip from `requirements.lock.txt`, a copy of `uv.lock` with every package's hash, which
 someone with uv exports and commits. The generated lint job then checks that the committed
