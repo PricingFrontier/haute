@@ -60,10 +60,12 @@ The dev app keeps its quotes in the `dev` database, the one `haute app serve` us
 branch whose schema adds a field needs its SQL run on `dev` first, or the dev app's quotes
 stay closed ([Changing an environment's tables](#changing-an-environments-tables)).
 
-Nothing waits on the dev stage: a pull request's checks run as before, and merging never
-needs it. A branch made before the dev stage was added has no dev stage until you merge
-`main` into it. GitHub lists **Release → Dev** only once the change that adds it is on
-`main`.
+Nothing waits on the dev stage: a pull request's checks run as before, and a dev stage
+nobody starts holds up nothing. One that fails holds up nothing on GitHub, where it is a
+run of its own, or on GitLab, where it is allowed to fail. On Azure DevOps it is a stage of
+the run you started it on, so that run's result includes it. A branch made before the dev
+stage was added has no dev stage until you merge `main` into it. GitHub lists
+**Release → Dev** only once the change that adds it is on `main`.
 
 ## Comparing staging with production
 

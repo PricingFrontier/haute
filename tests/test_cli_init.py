@@ -1344,7 +1344,7 @@ class TestInitWorkbench:
         variables: list[str],
     ):
         from haute._connections import read_connections
-        from haute._workbench_config import read_workbench_config
+        from haute._workbench_config import dev_app, read_workbench_config
         from haute.deploy._config import DeployConfig
 
         project_dir = tmp_path / "motor"
@@ -1368,13 +1368,16 @@ class TestInitWorkbench:
         # one database, each signed in to by the app's managed identity.
         config = read_workbench_config(project_dir)
         assert config.enabled and config.app_host == "azure-container-apps"
-        # Each hosted environment's Container App, left for IT to name.
+        # Each environment's Container App, left for IT to name; dev's left empty gives the
+        # project no dev app, so no dev stage is written.
         assert [
             (each.name, each.resource_group, each.container_app) for each in config.app_environments
         ] == [
+            ("dev", "", ""),
             ("staging", "", ""),
             ("prod", "", ""),
         ]
+        assert dev_app(config) is None
         assert [(env.name, env.provider, env.auth) for env in config.store] == [
             (name, store, "managed-identity") for name in ("dev", "staging", "prod")
         ]

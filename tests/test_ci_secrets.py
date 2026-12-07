@@ -593,6 +593,44 @@ def test_remote_secrets_of_a_workbench_project_are_its_app_hosts(
     assert list(secrets.names) == ci_secret_names("azure-container-apps", "github")
 
 
+def test_remote_secrets_of_a_workbench_project_with_a_dev_app_name_its_own_too(
+    runner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The dev stage signs in with ``DEV_`` secrets of its own, so Push names them beside the
+    host's once the dev app is filled in, and a dev app named by half is a setting that
+    cannot be used (specs/workbench, The dev app)."""
+    from haute._scaffold import ci_secret_names
+
+    use_project(tmp_path)
+    result = runner.invoke(
+        cli, ["init", "--workbench", "--store", "sqlserver", "--sign-in", "password"]
+    )
+    assert result.exit_code == 0, result.output
+    init_repo(tmp_path)
+    _git(tmp_path, "remote", "add", "origin", "https://github.com/acme/motor.git")
+    toml = tmp_path / "haute.toml"
+    empty = '[workbench.app.dev]\nresource_group = ""\ncontainer_app = ""\n'
+    text = toml.read_text(encoding="utf-8")
+    assert empty in text
+
+    toml.write_text(
+        text.replace(empty, '[workbench.app.dev]\nresource_group = "rg"\ncontainer_app = "dev"\n'),
+        encoding="utf-8",
+    )
+    secrets = _ci_secrets.remote_secrets("origin", tmp_path)
+
+    assert secrets is not None
+    assert list(secrets.names) == ci_secret_names("azure-container-apps", "github", dev=True)
+    assert "DEV_AZURE_CLIENT_ID" in secrets.names
+
+    toml.write_text(
+        text.replace(empty, '[workbench.app.dev]\nresource_group = "rg"\ncontainer_app = ""\n'),
+        encoding="utf-8",
+    )
+    with pytest.raises(CiSecretsError, match=r"leaves container_app empty"):
+        _ci_secrets.remote_secrets("origin", tmp_path)
+
+
 def test_remote_secrets_need_haute_toml(tmp_path: Path) -> None:
     init_repo(tmp_path)
     _git(tmp_path, "remote", "add", "origin", "https://github.com/acme/motor.git")

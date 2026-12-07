@@ -46,6 +46,15 @@ IT team has made one, fill both in, run `haute ci update` to add the dev stage t
 workflows, and commit the two together. Fill in both or neither: `haute ci update` refuses
 one alone.
 
+A project made before Haute wrote `[workbench.app.dev]` adds the table itself, as above. On
+Azure DevOps it also names the dev stage's service connection
+([A dev app](ci/azure-devops.md#a-dev-app)):
+
+```toml
+[ci.dev]
+service_connection = "haute-azure-dev"
+```
+
 ## The image
 
 The app's image is built on the base image `haute init` pinned to your project's Python

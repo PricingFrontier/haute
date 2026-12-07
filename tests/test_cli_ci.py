@@ -693,6 +693,24 @@ def test_update_refuses_a_dev_app_filled_in_by_half(
     assert not (release.parent / "release-dev.yml").exists()
 
 
+def test_a_dev_apps_secrets_are_set_from_env_beside_the_hosts(
+    runner, workbench_project: Path
+) -> None:
+    names = ci_secret_names("azure-container-apps", "github", dev=True)
+    values = {name: f"value-of-{name.lower()}" for name in names}
+    _env_file(workbench_project, values)
+    _set_dev_app(workbench_project, "pricing-rg", "motor-dev")
+    gh = _Gh()
+
+    result, _ = _invoke(runner, ["secrets"], gh)
+
+    assert result.exit_code == 0, result.output
+    assert gh.secrets == values
+    assert any(name.startswith("DEV_AZURE_") for name in gh.secrets)
+    for value in values.values():
+        assert value not in result.output
+
+
 def test_a_dev_apps_secrets_are_checked_beside_the_hosts(runner, workbench_project: Path) -> None:
     names = ci_secret_names("azure-container-apps", "github")
     _set_dev_app(workbench_project, "pricing-rg", "motor-dev")

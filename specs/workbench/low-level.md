@@ -3959,9 +3959,11 @@ no longer has; and `InputSource` in
   `tests/test_cli_ci.py` covers `haute ci update` adding the dev stage once
   `[workbench.app.dev]` is filled in, removing GitHub's `release-dev.yml` once it is emptied,
   refusing a table filled in by half and, on Azure DevOps, an empty or unusable
-  `[ci.dev] service_connection` while the project has a dev app, nothing written either way;
-  `tests/test_ci_secrets.py` covers `haute ci secrets` naming and setting the `DEV_` secrets
-  with a dev app and not without.
+  `[ci.dev] service_connection` while the project has a dev app, nothing written either way,
+  and `haute ci secrets` checking and setting the `DEV_` secrets from `.env` with a dev app;
+  `tests/test_ci_secrets.py` covers the Push's secrets (`remote_secrets`) naming the `DEV_`
+  secrets once the dev app is filled in, and a dev app named by half refused as settings
+  that cannot be used.
 - `tests/test_api_contracts.py` holds the three workbench paths, five routes, in the API's
   fingerprint.
 - `frontend/e2e/workbench.spec.ts` drives the journey in a browser against the real server:
