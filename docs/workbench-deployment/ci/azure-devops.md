@@ -36,4 +36,25 @@ In `haute.toml`, fill in what `haute init` left empty: the registry in `[deploy.
 
 The production stage is started by hand, which needs Azure DevOps Services: Azure DevOps Server does not offer stages started by hand.
 
+## A dev app
+
+With a dev app ([The apps](../hosting.md#the-apps)), `haute ci update` adds a
+**DeployDev** stage, started by hand on any run of the pipeline, a pull request's
+included, as a deployment to the `dev` environment. It builds that run's image, pushes it
+and rolls the dev app out to it
+([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)). It
+waits on no other stage. What your IT team adds, once:
+
+- **A second service connection**, the one `[ci.dev] service_connection` names
+  (`haute-azure-dev` as `haute init` writes it), its identity with AcrPush and Reader on the
+  registry and Container Apps Contributor on the dev app alone, signing in to the dev app
+  through its built-in authentication as the first connection does to the others.
+- **A branch control check on the first connection**, under its **Approvals and checks**,
+  allowing `refs/heads/main` alone. The dev stage runs on any branch, whose pipeline file
+  whoever pushes the branch can change, so only `main`'s runs should reach the identity
+  that rolls out staging and production.
+- **The `dev` environment**, with Resource **None** and an Exclusive lock, so one dev
+  rollout runs at a time.
+- **The pipeline's permission** to use the second connection and the `dev` environment.
+
 To release: merge to main, read the `impact-report` artifact of the **Publish → Staging** stage, then start the **Staging → Production** stage from the run's page. The run itself finishes once staging is rolled out, and the production stage waits there until someone starts it. It can only release from a run of main: started from a pull request's run, it is skipped, and it refuses a commit that staging is not running.

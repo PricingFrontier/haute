@@ -14,7 +14,7 @@ builder on screen. With a quote store it is where they manage their quotes too.
 | [Setting Up on Azure](setting-up-on-azure.md) | Every step on Azure DevOps, Azure Container Apps and Azure SQL before the first release, in order |
 | [Hosting](hosting.md) | Where the app runs, how underwriters sign in to it, its image, and what your IT team sets up |
 | [Quote Store](quote-store.md) | The databases the app keeps quotes in, how the app and your team sign in to them, and reading quotes with SQL |
-| [Releasing](releasing.md) | How a merged change reaches staging and production, the impact report, and changing an environment's tables |
+| [Releasing](releasing.md) | How a merged change reaches staging and production, trying a branch on the dev app, the impact report, and changing an environment's tables |
 | CI/CD: [GitHub Actions](ci/github-actions.md), [GitLab](ci/gitlab.md), [Azure DevOps](ci/azure-devops.md) | The workflows `haute init` writes for where your repository is, and what to set up there |
 
 ## From a change to underwriters

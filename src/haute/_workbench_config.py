@@ -76,6 +76,9 @@ STORE_SCHEMA_ENV = "HAUTE_STORE_SCHEMA"
 STORE_URL_ENV = "HAUTE_STORE_URL"
 #: The keys of a hosted environment's ``[workbench.app.<name>]``: where the host runs its app.
 APP_ENVIRONMENT_KEYS: tuple[str, ...] = ("resource_group", "container_app")
+#: The environment whose app the dev stage rolls out to a branch's release, run by hand
+#: (specs/workbench, The dev app).
+DEV_ENVIRONMENT = "dev"
 #: The form folder's name in the pipeline folder.
 FORM_FOLDER = "workbench"
 
@@ -392,6 +395,26 @@ def _app_environment(
             raise WorkbenchConfigError(f"{at}.{key} must be text", path=str(toml_path))
         values[key] = value.strip()
     return AppEnvironment(name=name, **values)
+
+
+def dev_app(config: WorkbenchConfig) -> AppEnvironment | None:
+    """The project's dev app, ``[workbench.app.dev]``, when it names both its resource group and
+    its Container App; None when the table is absent or names neither, as ``haute init`` writes
+    it, the project then having no dev app. Raises :class:`WorkbenchConfigError` for a table
+    naming one alone, naming the empty key, which would otherwise read as no dev app."""
+    found = next((each for each in config.app_environments if each.name == DEV_ENVIRONMENT), None)
+    if found is None:
+        return None
+    empty = [key for key in APP_ENVIRONMENT_KEYS if not getattr(found, key)]
+    if not empty:
+        return found
+    if len(empty) == len(APP_ENVIRONMENT_KEYS):
+        return None
+    raise WorkbenchConfigError(
+        f"[workbench.app.{DEV_ENVIRONMENT}] leaves {' and '.join(empty)} empty: fill it in "
+        "with the dev app your IT team made, or empty every key for a project without a dev "
+        "app."
+    )
 
 
 def _form_folder(project_root: Path, toml_path: Path) -> str:

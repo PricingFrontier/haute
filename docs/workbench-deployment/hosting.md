@@ -1,7 +1,8 @@
 # Hosting
 
 Where the app runs is in `haute.toml`, as `haute init` wrote it. Azure Container Apps is
-the host so far: the staging app and the production app are a Container App each.
+the host so far: the staging app and the production app are a Container App each, and so
+is the dev app, if you have one.
 
 ## Signing underwriters in
 
@@ -25,6 +26,10 @@ edit_role = "Quotes.Edit"
 Name the Container App each environment's app runs as, which your IT team gives you:
 
 ```toml
+[workbench.app.dev]
+resource_group = ""
+container_app = ""
+
 [workbench.app.staging]
 resource_group = "pricing-rg"
 container_app = "motor-staging"
@@ -33,6 +38,13 @@ container_app = "motor-staging"
 resource_group = "pricing-rg"
 container_app = "motor"
 ```
+
+The dev app is optional: it lets you try a branch on a hosted app before you merge it
+([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). While
+both of its values are empty, as `haute init` writes them, the project has none. Once your
+IT team has made one, fill both in, run `haute ci update` to add the dev stage to your
+workflows, and commit the two together. Fill in both or neither: `haute ci update` refuses
+one alone.
 
 ## The image
 
@@ -66,6 +78,14 @@ Your IT team sets up, once, for each app, in the order
 | A managed identity on each app, with AcrPull on the registry, and the registry set on the app to pull with it | the app pulls each release's image as itself: without it a new release never starts |
 | The ingress target port of each app, the `port` in `[deploy.container]` | the image serves the app on that port |
 | `HAUTE_ENVIRONMENT`, `HAUTE_STORE_SERVER` and `HAUTE_STORE_DATABASE` on each app | which environment the app is and where its database is ([Where the database is](quote-store.md#where-the-database-is)) |
+
+For a dev app, also:
+
+| What | Why |
+|---|---|
+| The dev app, made as the others are, with `HAUTE_ENVIRONMENT` `dev` and the `dev` database | branches are tried on it |
+| A second identity for CI, the dev stage's own, with AcrPush on the registry and Container Apps Contributor on the dev app alone, signing in to the dev app as the first does to the others. On GitHub and GitLab its values go in the secrets `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID`, `DEV_AZURE_CLIENT_SECRET` and `DEV_AZURE_SUBSCRIPTION_ID`; on Azure DevOps it is the service connection `[ci.dev] service_connection` names | the dev stage runs on any branch, whose workflow whoever pushes the branch can change, so it holds no rights on staging or production |
+| The first identity held to `main` where your CI provider can hold it: protected variables on GitLab, a branch control check on the service connection on Azure DevOps | only `main`'s runs should roll out staging and production. GitHub gives repository secrets to a workflow on any branch, so there the first identity stays within reach of a branch |
 
 And looks after, from then on:
 

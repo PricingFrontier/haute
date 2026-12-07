@@ -69,16 +69,15 @@ def handle_ci_secrets(config: CiSecretsConfig) -> None:
     missing.
     """
     from haute import _ci_secrets
-    from haute._scaffold import ci_credentials, ci_secret_names, uses_service_connection
+    from haute._scaffold import project_ci_secrets, uses_service_connection
     from haute._workbench_config import WorkbenchConfigError
 
     project_dir, deploy_config = _project()
+    provider = deploy_config.ci.provider
     try:
-        target = ci_credentials(project_dir, deploy_config.target)
+        target, names = project_ci_secrets(project_dir, deploy_config.target, provider)
     except WorkbenchConfigError as exc:
         raise click.ClickException(str(exc)) from exc
-    provider = deploy_config.ci.provider
-    names = ci_secret_names(target, provider)
     if not names:
         if uses_service_connection(target, provider):
             click.echo(
@@ -173,15 +172,18 @@ def handle_ci_update() -> None:
         uses_service_connection,
         workbench_ci_files,
     )
-    from haute._workbench_config import WorkbenchConfigError, read_workbench_config
+    from haute._workbench_config import WorkbenchConfigError, dev_app, read_workbench_config
     from haute.cli._init_cmd import FileReport, _prune_stale_ci_files
 
     project_dir, deploy_config = _project()
     provider = deploy_config.ci.provider
     try:
-        workbench = read_workbench_config(project_dir).enabled
+        workbench_config = read_workbench_config(project_dir)
+        workbench = workbench_config.enabled
         # A workbench project's CI reads its app host's credentials, a host it must name.
         credentials = ci_credentials(project_dir, deploy_config.target)
+        # The dev stage while the project has a dev app; a table filled in by half is refused.
+        dev = workbench and dev_app(workbench_config) is not None
     except WorkbenchConfigError as exc:
         raise click.ClickException(str(exc)) from exc
     staging_suffix = deploy_config.ci.staging_endpoint_suffix
@@ -198,11 +200,26 @@ def handle_ci_update() -> None:
             ("[ci.production] environment", production_environment_problem(production_environment)),
         )
     )
-    # Only a pipeline that signs in to Azure through a service connection reads its name.
+    # Only a pipeline that signs in to Azure through a service connection reads its name, and
+    # the dev stage's only while the project has one.
+    dev_service_connection = deploy_config.ci.dev_service_connection
+    connected = uses_service_connection(credentials, provider)
     connection_checks = (
-        (("[ci] service_connection", service_connection_problem(service_connection)),)
-        if uses_service_connection(credentials, provider)
-        else ()
+        *(
+            (("[ci] service_connection", service_connection_problem(service_connection)),)
+            if connected
+            else ()
+        ),
+        *(
+            (
+                (
+                    "[ci.dev] service_connection",
+                    service_connection_problem(dev_service_connection),
+                ),
+            )
+            if connected and dev
+            else ()
+        ),
     )
     checked = (*endpoint_checks, ("[ci] runner", runner_problem(runner)), *connection_checks)
     for key, problem in checked:
@@ -217,11 +234,13 @@ def handle_ci_update() -> None:
             workbench_ci_files(
                 credentials,
                 provider,
-                store=ci_server_engine(read_workbench_config(project_dir).store),
+                store=ci_server_engine(workbench_config.store),
                 python_version=python_version,
                 runner=runner,
                 service_connection=service_connection,
                 requirements_lock=requirements_lock,
+                dev=dev,
+                dev_service_connection=dev_service_connection,
             )
             if workbench
             else ci_files(
@@ -242,7 +261,7 @@ def handle_ci_update() -> None:
     except ConnectionsError as exc:
         raise click.ClickException(str(exc)) from exc
     env_text = (
-        app_env_example(credentials, variables, ci=provider)
+        app_env_example(credentials, variables, ci=provider, dev=dev)
         if workbench
         else env_example(credentials, variables, ci=provider)
     )

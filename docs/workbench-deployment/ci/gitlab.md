@@ -22,3 +22,14 @@ read your host's variables, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`,
 container target does. Tick **Protect variable** on all four, not optionally: GitLab gives a
 project's variables to every job, so only protection keeps them from merge-request pipelines
 on unprotected branches.
+
+With a dev app ([The apps](../hosting.md#the-apps)), `haute ci update` adds a **dev**
+stage: a manual `deploy-dev` job, in a merge request's pipeline, on main, and in a pipeline
+you run by hand on any branch, that builds the branch's image, pushes it and rolls the dev
+app out to it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)).
+It waits on no other job and is allowed to fail, so no pipeline waits on it. It reads
+variables of its own, `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`,
+`DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`, a service principal with rights on the
+dev app and the registry alone. Leave those four unprotected, since the dev job runs on
+unprotected branches, and keep the other four protected. A dev variable left unset stops
+the job, naming it.

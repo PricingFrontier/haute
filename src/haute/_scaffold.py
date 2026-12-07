@@ -404,6 +404,18 @@ def _pin_ci_runner(text: str, ci: str, runner: str) -> str:
 #: The service connection ``haute init`` names for an Azure DevOps project that signs in to
 #: Azure: the project's IT team makes one under this name, or names theirs in ``haute.toml``.
 DEFAULT_SERVICE_CONNECTION = "haute-azure"
+#: The service connection ``haute init`` names for an Azure DevOps workbench project's dev
+#: stage (``[ci.dev] service_connection``): one of its own, since a branch's run can change
+#: what the stage does with it (specs/workbench, The dev app).
+DEFAULT_DEV_SERVICE_CONNECTION = "haute-azure-dev"
+#: What names the dev stage's own secret for each of the host's: ``DEV_AZURE_CLIENT_ID`` holds
+#: the ``AZURE_CLIENT_ID`` the dev stage's commands read.
+DEV_SECRET_PREFIX = "DEV_"
+
+
+def dev_secret_name(name: str) -> str:
+    """The secret the dev stage reads the host's secret *name* from."""
+    return f"{DEV_SECRET_PREFIX}{name}"
 
 
 def uses_service_connection(target: str, ci: str) -> bool:
@@ -430,6 +442,17 @@ def _ci_table(target: str, ci: str) -> str:
         else ""
     )
     return f'[ci]\nprovider = "{ci}"\n{connection}'
+
+
+def _workbench_ci_table(host: str, ci: str) -> str:
+    """A workbench project's ``[ci]`` table: :func:`_ci_table`, and where the pipeline signs in
+    to Azure through a service connection, ``[ci.dev]`` naming the dev stage's own."""
+    if not uses_service_connection(host, ci):
+        return _ci_table(host, ci)
+    return (
+        f"{_ci_table(host, ci)}\n"
+        f'[ci.dev]\nservice_connection = "{DEFAULT_DEV_SERVICE_CONNECTION}"\n'
+    )
 
 
 def _github_trigger_paths() -> str:
@@ -633,16 +656,17 @@ pipeline = "{PIPELINE_FILE}"
 registry = ""
 base_image = "{container_base_image(python_version)}"
 
-{_ci_table(host, ci)}
+{_workbench_ci_table(host, ci)}
 {workbench_table(host, store)}"""
 
 
 # ── The workbench's table and its connections ─────────────────────────
 
-#: The quote store's environments a new workbench declares: ``dev`` for ``haute app serve``,
-#: ``staging`` and ``prod`` for the hosted app.
+#: The quote store's environments a new workbench declares, ``dev`` for ``haute app serve`` and
+#: the dev app, ``staging`` and ``prod`` for the hosted app, each with a Container App IT names.
 WORKBENCH_ENVIRONMENTS = ("dev", "staging", "prod")
-#: The environments whose app the host runs, which the workbench's CI rolls out.
+#: The environments whose app the default branch's jobs roll out; dev's is rolled out by the
+#: dev stage alone, run by hand (specs/workbench, The dev app).
 HOSTED_ENVIRONMENTS = ("staging", "prod")
 #: The databases a new workbench's quote store can be on, the servers of
 #: ``haute._workbench_config.STORE_PROVIDERS``: all three environments are on one.
@@ -661,9 +685,10 @@ def _sign_in_variables(prefix: str, keys: Sequence[str]) -> str:
 
 def workbench_table(host: str, store: str) -> str:
     """``haute.toml``'s ``[workbench]`` table as a workbench ``haute init`` writes it: the
-    workbench enabled, the underwriter app run on *host*, each hosted environment's Container
-    App left for IT to name, and the quote store's environments declared, each on *store* and
-    signed in to by the hosted app's managed identity (specs/workbench)."""
+    workbench enabled, the underwriter app run on *host*, each environment's Container App
+    left for IT to name (dev's, left empty, gives the project no dev app), and the quote
+    store's environments declared, each on *store* and signed in to by the hosted app's
+    managed identity (specs/workbench)."""
     from haute._workbench_config import APP_HOSTS, store_sign_in_keys
 
     if host not in APP_HOSTS:
@@ -679,7 +704,7 @@ def workbench_table(host: str, store: str) -> str:
     )
     apps = "\n".join(
         f'[workbench.app.{name}]\nresource_group = ""\ncontainer_app = ""\n'
-        for name in HOSTED_ENVIRONMENTS
+        for name in WORKBENCH_ENVIRONMENTS
     )
     return f"""\
 [workbench]
@@ -689,7 +714,8 @@ enabled = true
 host = "{host}"
 
 # The Container App each hosted environment's app runs as, which haute app rollout rolls out:
-# your IT team fills them in.
+# your IT team fills them in. Dev's is optional: once it is filled in, haute ci update adds
+# a dev stage, run by hand, that deploys a branch to it.
 {apps}
 # The quote store's environments. A hosted app finds its database through the host's
 # HAUTE_STORE_* variables; the editor and haute app serve through connections.toml.
@@ -782,13 +808,17 @@ def env_example(
 
 
 def app_env_example(
-    host: str, connection_variables: Sequence[str] = (), *, ci: str | None = None
+    host: str,
+    connection_variables: Sequence[str] = (),
+    *,
+    ci: str | None = None,
+    dev: bool = False,
 ) -> str:
     """A workbench project's ``.env.example``: the credentials its CI publishes the underwriter
-    app's image to *host*'s registry with, left out for *ci*, a provider whose jobs read none
-    (:func:`ci_secret_names`), and the variables ``connections.toml``'s sign-ins read,
-    *connection_variables*."""
-    return _env_example_text(host, "", connection_variables, ci)
+    app's image to *host*'s registry with, and with *dev* the dev stage's own beside them,
+    left out for *ci*, a provider whose jobs read none (:func:`ci_secret_names`), and the
+    variables ``connections.toml``'s sign-ins read, *connection_variables*."""
+    return _env_example_text(host, "", connection_variables, ci, dev=dev)
 
 
 # What stands in the credentials' place where a provider's jobs sign in to Azure through a
@@ -799,16 +829,33 @@ _NO_CREDENTIALS = """#
 """
 
 
+#: What heads the dev stage's own credentials in a workbench's ``.env.example``.
+_DEV_CREDENTIALS = """
+# The dev stage's own sign-in, which IT gives rights on the dev app and the
+# registry alone: each of the above with DEV_ before it
+"""
+
+
 def _env_example_text(
-    key: str, notice: str, connection_variables: Sequence[str], ci: str | None
+    key: str,
+    notice: str,
+    connection_variables: Sequence[str],
+    ci: str | None,
+    *,
+    dev: bool = False,
 ) -> str:
-    """``.env.example`` with *key*'s credentials, :data:`TARGETS`' entry, under *notice*; with
-    :data:`_NO_CREDENTIALS` in their place where *ci*'s jobs read none."""
+    """``.env.example`` with *key*'s credentials, :data:`TARGETS`' entry, under *notice*, and
+    with *dev* the dev stage's own after them; with :data:`_NO_CREDENTIALS` in their place
+    where *ci*'s jobs read none."""
     cfg = _get_target(key)
     label = cfg["label"]
     assert isinstance(label, str)
     env_body = cfg["env_body"]
     assert isinstance(env_body, str)
+    secrets = cfg["secrets"]
+    assert isinstance(secrets, list)
+    if dev:
+        env_body += _DEV_CREDENTIALS + "".join(f"{dev_secret_name(name)}=\n" for name in secrets)
     if ci is not None and uses_service_connection(key, ci):
         env_body = _NO_CREDENTIALS
     text = _ENV_EXAMPLE_HEADER.format(label=label) + (f"#\n{notice}" if notice else "") + env_body
@@ -848,15 +895,16 @@ def env_example_placeholders(target: str) -> dict[str, str]:
 # ── CI secrets helpers ────────────────────────────────────────────────
 
 
-def ci_secret_names(target: str, ci: str) -> list[str]:
+def ci_secret_names(target: str, ci: str, *, dev: bool = False) -> list[str]:
     """The CI secrets *target*'s generated deploy, registry login, smoke, impact and tag
-    steps read on *ci*, or, for an app host, its publish and rollout jobs: none where the
-    jobs sign in through a service connection (:func:`uses_service_connection`)."""
+    steps read on *ci*, or, for an app host, its publish and rollout jobs, and with *dev* its
+    dev stage's own after them (:func:`dev_secret_name`): none where the jobs sign in through
+    a service connection (:func:`uses_service_connection`)."""
     if uses_service_connection(target, ci):
         return []
     secrets = _get_target(target)["secrets"]
     assert isinstance(secrets, list)
-    return list(secrets)
+    return [*secrets, *(dev_secret_name(name) for name in secrets if dev)]
 
 
 def ci_credentials(project_root: Path, target: str) -> str:
@@ -880,36 +928,82 @@ def ci_credentials(project_root: Path, target: str) -> str:
     return config.app_host
 
 
-def _format_secrets(target: str, indent: str, fmt: str) -> str:
+def project_ci_secrets(project_root: Path, target: str, ci: str) -> tuple[str, list[str]]:
+    """The :data:`TARGETS` key whose credentials *project_root*'s generated CI reads on *ci*
+    (:func:`ci_credentials`, *target* its ``[deploy] target``) and the secrets its jobs read
+    (:func:`ci_secret_names`), the dev stage's among them while a workbench project has a dev
+    app (``haute._workbench_config.dev_app``).
+
+    Raises :class:`~haute._workbench_config.WorkbenchConfigError` as :func:`ci_credentials`
+    does, and for a ``[workbench.app.dev]`` filled in by half.
+    """
+    from haute._workbench_config import dev_app, read_workbench_config
+
+    credentials = ci_credentials(project_root, target)
+    config = read_workbench_config(project_root)
+    dev = config.enabled and dev_app(config) is not None
+    return credentials, ci_secret_names(credentials, ci, dev=dev)
+
+
+def _format_secrets(target: str, indent: str, fmt: str, *, dev: bool = False) -> str:
     """Build an indented env-var block for any CI provider.
 
-    *fmt* is a format string with ``{key}`` placeholder, e.g.
-    ``"{key}: ${{{{ secrets.{key} }}}}"`` for GitHub Actions.
+    *fmt* is a format string with a ``{key}`` placeholder, the name the commands read, and a
+    ``{secret}`` one, the secret it is read from, e.g. ``"{key}: ${{{{ secrets.{secret} }}}}"``
+    for GitHub Actions: the same name, or with *dev* the dev stage's own
+    (:func:`dev_secret_name`).
     """
     cfg = _get_target(target)
     secrets = cfg["secrets"]
     assert isinstance(secrets, list)
-    lines = [f"{indent}{fmt.format(key=s)}" for s in secrets]
+    lines = [
+        f"{indent}{fmt.format(key=s, secret=dev_secret_name(s) if dev else s)}" for s in secrets
+    ]
     return "\n".join(lines)
 
 
 def _github_secrets_env(target: str) -> str:
     """The ``env:`` of a GitHub job that reads *target*'s secrets, which all its steps have."""
+    return _github_env(target, dev=False)
+
+
+def _github_dev_secrets_env(target: str) -> str:
+    """The ``env:`` of the dev job: each of *target*'s secrets under the name the commands
+    read, its value the dev stage's own secret (:func:`dev_secret_name`)."""
+    return _github_env(target, dev=True)
+
+
+def _github_env(target: str, *, dev: bool) -> str:
     secrets = _format_secrets(
         target,
         indent="      ",
-        fmt="{key}: ${{{{ secrets.{key} }}}}",
+        fmt="{key}: ${{{{ secrets.{secret} }}}}",
+        dev=dev,
     )
     return f"    env:\n{secrets}"
 
 
 def _gitlab_secrets_env(target: str) -> str:
     """Return the variables: block for GitLab CI, indented for YAML."""
-    return _format_secrets(
-        target,
-        indent="    ",
-        fmt="{key}: ${key}",
-    )
+    return _format_secrets(target, indent="    ", fmt="{key}: ${secret}")
+
+
+def _gitlab_dev_sign_in_lines(target: str) -> list[str]:
+    """Shell lines giving the dev job's commands each of *target*'s secrets under the name they
+    read, its value the dev stage's own variable (:func:`dev_secret_name`), one unset or empty
+    ending the job naming it. Exported in the script, not given as the job's ``variables:``,
+    which lose to a project variable of the same name: a pipeline on a protected branch is
+    given staging's and production's, so the dev job would sign in as them."""
+    secrets = _get_target(target)["secrets"]
+    assert isinstance(secrets, list)
+    lines: list[str] = []
+    for name in secrets:
+        dev = dev_secret_name(name)
+        lines += [
+            f': "${{{dev}:?Set the CI/CD variable {dev}: the dev stage signs in with it}}"',
+            f'export {name}="${dev}"',
+        ]
+    return lines
 
 
 def _azure_devops_secrets_env(target: str, indent: str = "              ") -> str:
@@ -925,7 +1019,7 @@ def _azure_devops_secrets_env(target: str, indent: str = "              ") -> st
     return _format_secrets(
         target,
         indent=indent,
-        fmt="{key}: $({key})",
+        fmt="{key}: $({secret})",
     )
 
 
@@ -1167,9 +1261,13 @@ _APP_IMPACT = "uv run haute app impact"
 # rollout and a recovery.
 _PUBLISH_TIMEOUT_MINUTES = 60
 _PRODUCTION_TIMEOUT_MINUTES = 45
+# Minutes the dev stage may run: it builds and pushes one image and rolls dev out, a recovery
+# included.
+_DEV_TIMEOUT_MINUTES = 60
 # The groups each environment's rollouts are serialised in, one at a time.
 _STAGING_GROUP = "haute-app-staging"
 _PRODUCTION_GROUP = "haute-app-prod"
+_DEV_GROUP = "haute-app-dev"
 
 
 def github_setup_action_yml() -> str:
@@ -2074,6 +2172,7 @@ GENERATED_CI_FILES: tuple[str, ...] = (
     ".github/workflows/deploy-production.yml",
     ".github/workflows/release.yml",
     ".github/workflows/release-production.yml",
+    ".github/workflows/release-dev.yml",
     ".github/actions/setup/action.yml",
     ".gitlab-ci.yml",
     "azure-pipelines.yml",
@@ -2219,13 +2318,33 @@ def _app_publish_notice(host: str) -> str:
 #: GitLab, a step each on Azure DevOps (:func:`_azure_devops_app_yml`): defined once, so no
 #: provider's release reads the digest or names the rollout another way.
 _PUBLISH_LINE = f"{_APP_PUBLISH} | tee publish.log"
-_STAGE_LINES = ('image="$(tail -n 1 publish.log)"', f'{_APP_ROLLOUT} staging --image "$image"')
+
+
+def _rollout_lines(environment: str) -> tuple[str, str]:
+    """Shell lines rolling *environment*'s app out to the image by digest ``publish.log``'s
+    last line names, what the publish printed last."""
+    return ('image="$(tail -n 1 publish.log)"', f'{_APP_ROLLOUT} {environment} --image "$image"')
+
+
+_STAGE_LINES = _rollout_lines("staging")
+#: The dev stage's rollout: the dev app rolled out to the branch's image (specs/workbench, The
+#: dev app).
+_DEV_LINES = _rollout_lines("dev")
 
 
 def _publish_and_stage_script(indent: str) -> str:
     """Shell lines, indented, that publish the app's image and roll staging out to the image by
     digest the publish prints last, its output shown as it runs and kept in ``publish.log``."""
-    lines = ["set -eo pipefail", _PUBLISH_LINE, *_STAGE_LINES]
+    return _publish_and_roll_script(_STAGE_LINES, indent)
+
+
+def _publish_and_dev_script(indent: str) -> str:
+    """:func:`_publish_and_stage_script` for the dev app."""
+    return _publish_and_roll_script(_DEV_LINES, indent)
+
+
+def _publish_and_roll_script(rollout: Sequence[str], indent: str) -> str:
+    lines = ["set -eo pipefail", _PUBLISH_LINE, *rollout]
     return "\n".join(indent + line for line in lines)
 
 
@@ -2328,11 +2447,82 @@ jobs:
 """
 
 
+def github_release_dev_yml(host: str) -> str:
+    """A workbench project's dev stage for GitHub Actions, run by hand from the Actions tab on
+    the branch chosen there: that commit's image published and the dev app rolled out to it,
+    signed in with the dev stage's own secrets (:func:`_github_dev_secrets_env`), one dev
+    rollout at a time. It waits on no check: the branch's pull request runs them, and the
+    publish runs the release's own."""
+    return f"""\
+# Run by hand from the Actions tab on the branch to try: builds that commit's underwriter
+# app image, pushes it to the registry [deploy.container] names and rolls the dev app
+# [workbench.app.dev] names out to it (haute app rollout dev), signed in with the DEV_
+# secrets.
+name: Release → Dev
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: {_DEV_GROUP}
+  cancel-in-progress: false
+
+jobs:
+  dev:
+    name: Publish → Dev
+    runs-on: ubuntu-latest
+    timeout-minutes: {_DEV_TIMEOUT_MINUTES}
+{_github_dev_secrets_env(host)}
+    steps:
+{_GITHUB_SETUP_STEPS}
+{_github_login_step(host)}      - name: Publish the app's image and roll dev out
+        run: |
+{_publish_and_dev_script(" " * 10)}
+"""
+
+
 def gitlab_app_ci_yml(
-    host: str, store: str | None, *, python_version: str = DEFAULT_CI_PYTHON
+    host: str,
+    store: str | None,
+    *,
+    python_version: str = DEFAULT_CI_PYTHON,
+    dev: bool = False,
 ) -> str:
     """:func:`_gitlab_app_ci_yml` on *python_version*."""
-    return _pin_ci_python(_gitlab_app_ci_yml(host, store), python_version)
+    return _pin_ci_python(_gitlab_app_ci_yml(host, store, dev=dev), python_version)
+
+
+def _gitlab_dev_job(host: str) -> str:
+    """The dev stage on GitLab: ``deploy-dev``, run by hand in a merge request's pipeline, on
+    the default branch, or in a pipeline run by hand on any branch (Run pipeline, the source
+    ``web``, which no other job's rules name: on a branch other than the default it is the only
+    job), waiting on no job and allowed to fail so no pipeline waits on it, signed in with the
+    dev stage's own variables
+    (:func:`_gitlab_dev_sign_in_lines`), which its script's first entry exports before the
+    registry login; GitLab runs a job's entries in one shell, so the later ones have them."""
+    manual = "      when: manual\n      allow_failure: true\n"
+    # An unset variable's `${NAME:?...}` ends the shell whatever its options.
+    login = [*_gitlab_dev_sign_in_lines(host), *_registry_login_lines(host)]
+    login_script = "\n".join(" " * 6 + line for line in login)
+    return f"""\
+# ── Publish → Dev (by hand) ───────────────────────────────────
+deploy-dev:
+  extends: .docker
+  stage: dev
+  needs: []
+  timeout: {_DEV_TIMEOUT_MINUTES} minutes
+  resource_group: {_DEV_GROUP}
+  script:
+    - |
+{login_script}
+    - |
+{_publish_and_dev_script(" " * 6)}
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+{manual}    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+{manual}    - if: $CI_PIPELINE_SOURCE == "web"
+{manual}
+"""
 
 
 def _gitlab_app_test_job(store: str | None) -> str:
@@ -2362,23 +2552,26 @@ app-test-{store}:
 """
 
 
-def _gitlab_app_ci_yml(host: str, store: str | None) -> str:
+def _gitlab_app_ci_yml(host: str, store: str | None, *, dev: bool = False) -> str:
     """A workbench project's pipeline for GitLab CI/CD: validate on a merge request and on the
     default branch; on the default branch publish the underwriter app's image once and roll
     staging out to it, and roll production out by hand, logged in with *host*'s credentials,
-    each environment's rollouts one at a time."""
+    each environment's rollouts one at a time; with *dev*, the dev stage
+    (:func:`_gitlab_dev_job`)."""
     secrets_env = _gitlab_secrets_env(host)
+    stages = ["validate", *(["dev"] if dev else []), "publish", "production"]
+    dev_job = _gitlab_dev_job(host) if dev else ""
     return (
         _app_publish_notice(host)
         + _gitlab_head(
-            ["validate", "publish", "production"],
+            stages,
             _APP_BUILD_CHECK[1],
             report=True,
             after=[_APP_TEST],
         )
         + _gitlab_app_test_job(store)
         + f"""\
-{_gitlab_docker_job(host)}# ── Publish → Staging ─────────────────────────────────────────
+{_gitlab_docker_job(host)}{dev_job}# ── Publish → Staging ─────────────────────────────────────────
 publish:
   extends: .docker
   stage: publish
@@ -2422,16 +2615,67 @@ def azure_devops_app_yml(
     *,
     python_version: str = DEFAULT_CI_PYTHON,
     service_connection: str = DEFAULT_SERVICE_CONNECTION,
+    dev: bool = False,
+    dev_service_connection: str = DEFAULT_DEV_SERVICE_CONNECTION,
 ) -> str:
     """:func:`_azure_devops_app_yml` on *python_version*, signed in to Azure through
-    *service_connection*."""
+    *service_connection*, and with *dev* the dev stage, through *dev_service_connection*."""
+    dev_connection = _service_connection(dev_service_connection) if dev else None
     return _pin_ci_python(
-        _azure_devops_app_yml(host, store, _service_connection(service_connection)),
+        _azure_devops_app_yml(host, store, _service_connection(service_connection), dev_connection),
         python_version,
     )
 
 
-def _azure_devops_app_yml(host: str, store: str | None, connection: str) -> str:
+def _azure_devops_dev_stage(host: str, connection: str) -> str:
+    """The dev stage on Azure DevOps: ``DeployDev``, started by hand on any run of the
+    pipeline, a pull request's included, with no ``dependsOn`` (refused beside
+    ``trigger: manual``) and no ``condition``, a deployment under the ``dev`` environment whose
+    exclusive lock keeps its rollouts one at a time. Its two ``AzureCLI@2`` steps, the publish
+    and the rollout, sign in through *connection*, the dev stage's own."""
+    step = " " * 16
+    publish = _azure_cli_step(
+        "Publish the branch's image",
+        connection,
+        [*_registry_login_lines(host, "azure-devops"), _PUBLISH_LINE],
+        step,
+    )
+    roll = _azure_cli_step(
+        "Roll dev out",
+        connection,
+        ["set -eo pipefail", *_AZURE_CLI_SUBSCRIPTION, *_DEV_LINES],
+        step,
+    )
+    return f"""
+  # ── Publish → Dev (by hand, on any branch) ───────────────────
+  # Started by hand on the run of the branch or pull request to try; it takes no
+  # dependsOn, which Azure DevOps refuses beside `trigger: manual`, and waits on no check.
+  - stage: DeployDev
+    displayName: Publish → Dev
+    trigger: manual
+    jobs:
+      - deployment: dev
+        displayName: Publish the app's image and roll dev out
+        timeoutInMinutes: {_DEV_TIMEOUT_MINUTES}
+        pool:
+          vmImage: ubuntu-latest
+        environment: "dev"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: UsePythonVersion@0
+                  inputs:
+                    versionSpec: "3.11"
+                - script: pip install "uv>=0.5,<1" && uv sync --frozen
+                  displayName: Install dependencies
+{publish}{roll}"""
+
+
+def _azure_devops_app_yml(
+    host: str, store: str | None, connection: str, dev_connection: str | None = None
+) -> str:
     """A workbench project's pipeline for Azure DevOps: validate on a pull request and on a push
     to main; on main publish the underwriter app's image once and roll staging out to it, and
     roll production out by hand (``trigger: manual``), each a deployment under its
@@ -2443,7 +2687,8 @@ def _azure_devops_app_yml(host: str, store: str | None, connection: str) -> str:
     The pipeline holds no secret: each step that reaches Azure is an ``AzureCLI@2`` task under
     the service connection *connection* (:func:`_azure_cli_step`), the publish, the rollout
     and the impact each a step of its own, so each command asks for its tokens within
-    seconds of its step's sign-in.
+    seconds of its step's sign-in. With *dev_connection*, the dev stage follows
+    (:func:`_azure_devops_dev_stage`), its steps under that connection alone.
     """
     if not uses_service_connection(host, "azure-devops"):
         raise ValueError(f"Azure DevOps has no sign-in for the app host {host}")
@@ -2479,6 +2724,7 @@ def _azure_devops_app_yml(host: str, store: str | None, connection: str) -> str:
         ["set -eo pipefail", *_AZURE_CLI_SUBSCRIPTION, _APP_PROMOTE],
         step,
     )
+    dev_stage = "" if dev_connection is None else _azure_devops_dev_stage(host, dev_connection)
     return (
         _app_publish_notice(host)
         + head
@@ -2534,7 +2780,7 @@ def _azure_devops_app_yml(host: str, store: str | None, connection: str) -> str:
                     versionSpec: "3.11"
                 - script: pip install "uv>=0.5,<1" && uv sync --frozen
                   displayName: Install dependencies
-{promote}"""
+{promote}{dev_stage}"""
     )
 
 
@@ -2560,13 +2806,19 @@ def workbench_ci_files(
     runner: str = "",
     service_connection: str = DEFAULT_SERVICE_CONNECTION,
     requirements_lock: bool = False,
+    dev: bool = False,
+    dev_service_connection: str = DEFAULT_DEV_SERVICE_CONNECTION,
 ) -> dict[str, str]:
     """The CI files a workbench ``haute init`` and ``haute ci update`` write for *ci*: path ->
     content, in the order they are reported; ``"none"`` has none. They validate the project and
     the app's release on every change; on the default branch they publish the underwriter
     app's image, roll staging out to it and compare it with production on saved quotes, and
     roll production out by hand, logged in with *host*'s credentials; none deploys an
-    endpoint. Each tests the packaged app before any host sees it, on SQLite and on *store*'s
+    endpoint. With *dev*, while the project has a dev app (``_workbench_config.dev_app``), they
+    also hold the dev stage, run by hand on any branch, rolling the dev app out to that
+    branch's image signed in with its own credentials: the ``DEV_`` secrets, or on Azure
+    DevOps *dev_service_connection* (specs/workbench, The dev app). Each tests the packaged
+    app before any host sees it, on SQLite and on *store*'s
     server engine, none when *store* is None (``haute app test``, :func:`ci_server_engine`).
     GitLab's and Azure DevOps' jobs run *python_version*, the project's Python, and GitHub's
     the one its ``.python-version`` names. Every job runs on *runner*, the project's ``[ci]
@@ -2585,6 +2837,8 @@ def workbench_ci_files(
         store=store,
         python_version=python_version,
         service_connection=service_connection,
+        dev=dev,
+        dev_service_connection=dev_service_connection,
     )
     if requirements_lock:
         files = _with_lock_check(files, ci)
@@ -2592,21 +2846,37 @@ def workbench_ci_files(
 
 
 def _workbench_ci_files(
-    host: str, ci: str, *, store: str | None, python_version: str, service_connection: str
+    host: str,
+    ci: str,
+    *,
+    store: str | None,
+    python_version: str,
+    service_connection: str,
+    dev: bool,
+    dev_service_connection: str,
 ) -> dict[str, str]:
     if ci == "github":
-        return {
+        files = {
             ".github/workflows/ci.yml": github_app_ci_yml(store),
             ".github/workflows/release.yml": github_release_yml(host),
             ".github/workflows/release-production.yml": github_release_production_yml(host),
-            f"{_GITHUB_SETUP_ACTION_DIR}/action.yml": github_setup_action_yml(),
         }
+        if dev:
+            files[".github/workflows/release-dev.yml"] = github_release_dev_yml(host)
+        return {**files, f"{_GITHUB_SETUP_ACTION_DIR}/action.yml": github_setup_action_yml()}
     if ci == "gitlab":
-        return {".gitlab-ci.yml": gitlab_app_ci_yml(host, store, python_version=python_version)}
+        return {
+            ".gitlab-ci.yml": gitlab_app_ci_yml(host, store, python_version=python_version, dev=dev)
+        }
     if ci == "azure-devops":
         return {
             "azure-pipelines.yml": azure_devops_app_yml(
-                host, store, python_version=python_version, service_connection=service_connection
+                host,
+                store,
+                python_version=python_version,
+                service_connection=service_connection,
+                dev=dev,
+                dev_service_connection=dev_service_connection,
             )
         }
     if ci == "none":

@@ -183,6 +183,10 @@ class CIConfig:
     # The service connection an Azure DevOps pipeline signs in to Azure through, which
     # ``haute ci update`` refuses empty where the pipeline needs one.
     service_connection: str = ""
+    # The one a workbench's dev stage signs in through (``[ci.dev]``), kept apart from it
+    # since a branch's run can change what the stage does with it; ``haute ci update``
+    # refuses it empty while the project has a dev app.
+    dev_service_connection: str = ""
     # The lint job checks requirements.lock.txt, the copy of uv.lock that computers barring
     # uv install from with pip (``haute._scaffold.REQUIREMENTS_LOCK_FILE``).
     requirements_lock: bool = False
@@ -325,6 +329,7 @@ class DeployConfig:
         ci_raw = root.table("ci")
         ci_staging = ci_raw.table("staging")
         ci_production = ci_raw.table("production")
+        ci_dev = ci_raw.table("dev")
 
         pipeline_file = Path(settings.path_setting("project", "pipeline") or "main.py")
         model_name = deploy.get("model_name", str, project.get("name", str, pipeline_file.stem))
@@ -386,6 +391,7 @@ class DeployConfig:
             production_environment=ci_production.get("environment", str, ""),
             runner=ci_raw.get("runner", str, ""),
             service_connection=ci_raw.get("service_connection", str, ""),
+            dev_service_connection=ci_dev.get("service_connection", str, ""),
             requirements_lock=ci_raw.get("requirements_lock", bool, False),
         )
 
