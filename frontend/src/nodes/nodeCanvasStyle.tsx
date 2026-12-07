@@ -64,6 +64,9 @@ export function deriveNodeCanvasFlags(
     ? `0 0 12px ${options.accent}40, var(--node-shadow)`
     : "var(--node-shadow)"
   const containerStyle: CSSProperties = {
+    // The header tint is translucent; an opaque card base keeps edges that run
+    // under the card hidden behind the header too, not only behind the body.
+    background: "var(--bg-canvas)",
     border,
     boxShadow: [focusShadow, diffShadow, shadow].filter(Boolean).join(", "),
     ...diffOutline,

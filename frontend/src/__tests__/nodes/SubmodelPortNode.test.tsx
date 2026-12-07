@@ -184,6 +184,12 @@ describe("SubmodelPortNode", () => {
     expect(wrapper.style.border).not.toContain("dashed")
   })
 
+  it("puts an opaque base under the translucent header so edges stay hidden", () => {
+    renderPortNode({ portDirection: "input", portName: "opaque" })
+    const wrapper = screen.getByTestId("submodel-boundary-card")
+    expect(wrapper.style.background).toBe("var(--bg-canvas)")
+  })
+
   it("draws the solid accent selection border when selected", () => {
     renderPortNode(
       { portDirection: "input", portName: "selected_port" },

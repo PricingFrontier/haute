@@ -551,6 +551,12 @@ describe("SubmodelNode", () => {
     expect(header.style.background).not.toBe("")
   })
 
+  it("puts an opaque base under the translucent header so edges stay hidden", () => {
+    const { container } = renderNode({ label: "Opaque" })
+    const wrapper = container.querySelector(".rounded-xl") as HTMLElement
+    expect(wrapper.style.background).toBe("var(--bg-canvas)")
+  })
+
   it("renders no source handle when no output frames are defined", () => {
     const { container } = renderNode({ label: "No Ports" })
     expect(container.querySelector(".react-flow__handle-right")).toBeNull()
