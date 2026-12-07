@@ -42,7 +42,9 @@ The pipeline has a box, **Deploy this branch to the dev app**, shown when you ch
 **Run pipeline**. A run started with it ticked holds a **DeployDev** stage, a deployment to
 the `dev` environment that builds the branch's image, pushes it and rolls the dev app out
 to it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)),
-waiting on no other stage. No other run holds it, a pull request's or main's included,
+waiting on no other stage. The rest of the run is as any run of that branch: **Validate**
+runs beside it, and on `main` the run also publishes staging, so pick the branch you want
+to try. No other run holds it, a pull request's or main's included,
 because Azure DevOps checks every service connection a run names as it is queued: until
 the dev service connection below exists, a run with the box ticked fails at once, naming
 it, and every other run is unaffected. What your IT team adds, once you want a dev app

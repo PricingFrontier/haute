@@ -715,8 +715,8 @@ enabled = true
 host = "{host}"
 
 # The Container App each hosted environment's app runs as, which haute app rollout rolls out:
-# your IT team fills them in. Dev's is optional: once it is filled in, haute ci update adds
-# a dev stage, run by hand, that deploys a branch to it.
+# your IT team fills them in. Dev's is optional: once it is filled in, the workflows' dev
+# stage, run by hand, deploys a branch to it.
 {apps}
 # The quote store's environments. A hosted app finds its database through the host's
 # HAUTE_STORE_* variables; the editor and haute app serve through connections.toml.
