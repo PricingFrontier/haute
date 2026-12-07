@@ -94,6 +94,24 @@ describe("WorkbenchDisplay", () => {
     expect(currentForm().theme.font_color).toBeNull()
   })
 
+  it("lets a swatch chosen while a colour of its own is being picked win, the whole as one undo step", () => {
+    render(<WorkbenchDisplay disabled={false} />)
+    fireEvent.click(display())
+    fireEvent.click(colourButton("Font"))
+    const custom = within(box()).getByLabelText("Custom colour for Font")
+    act(() => custom.focus())
+    fireEvent.change(custom, { target: { value: "#118822" } })
+    expect(currentForm().theme.font_color).toBe("#118822")
+
+    // Pressed with the focus left in the picker, as some browsers press a button.
+    fireEvent.click(within(box()).getByRole("button", { name: "Colour #2563EB for Font" }))
+    expect(currentForm().theme.font_color).toBe("#2563EB")
+    expect(screen.queryByRole("dialog", { name: "Colours for Font" })).not.toBeInTheDocument()
+    expect(undoSteps()).toBe(1)
+    act(() => useWorkbenchFormStore.getState().undo())
+    expect(currentForm().theme.font_color).toBeNull()
+  })
+
   it("closes on Escape, keeping the key from the sheet, and on a press outside it, a component's too, a colour being picked recorded first", () => {
     render(
       <>

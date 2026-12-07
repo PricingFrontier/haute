@@ -72,6 +72,18 @@ describe("ColourButton", () => {
     expect(swatches()).not.toBeInTheDocument()
   })
 
+  it("drops a colour of its own still being picked when a swatch is chosen with the focus left in the picker", () => {
+    const onCommit = vi.fn()
+    render(<ColourButton name="Font" value={null} onCommit={onCommit} />)
+    fireEvent.click(button())
+    const picker = screen.getByLabelText("Custom colour for Font")
+    act(() => picker.focus())
+    fireEvent.change(picker, { target: { value: "#112233" } })
+    fireEvent.click(screen.getByRole("button", { name: "Colour #D97706 for Font" }))
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith("#D97706")
+    expect(swatches()).not.toBeInTheDocument()
+  })
+
   it("closes on Escape alone, the box or panel it is in never hearing the key", () => {
     const parentKeys = vi.fn()
     render(

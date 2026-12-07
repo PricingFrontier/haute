@@ -1,3 +1,4 @@
+import { useRef, type RefObject } from "react"
 import { COLOUR_WHEEL_GRADIENT, PIVOT_CHART_COLORS } from "../../theme/colors"
 import { useCommittedDraft } from "./useCommittedDraft"
 
@@ -8,8 +9,10 @@ import { useCommittedDraft } from "./useCommittedDraft"
  * rainbow square, outlined while the colour is one no swatch holds. `name` says what the
  * colour is for, in each control's label. Given `onPreview`, each step of a colour being
  * picked is handed up as it is made, so what it colours can show it, and the pick is
- * committed as the picker is left. `onChosen` hears a swatch or Automatic once committed,
- * the whole of that choice.
+ * committed as the picker is left. A swatch or Automatic chosen while the picker still holds
+ * the focus, as a press on a button leaves it in some browsers, drops the pick under way
+ * rather than committing it after the choice. `onChosen` hears a swatch or Automatic once
+ * committed, the whole of that choice.
  */
 export default function ColourSwatches({
   name,
@@ -27,7 +30,14 @@ export default function ColourSwatches({
   swatches?: readonly string[]
 }) {
   const swatch = "h-5 w-5 rounded border"
+  const pickerRef = useRef<HTMLInputElement>(null)
+  // Set while the picker is left for a choice, so its pick is dropped, not committed.
+  const droppingRef = useRef(false)
   const choose = (colour: string | null) => {
+    if (pickerRef.current !== null && document.activeElement === pickerRef.current) {
+      droppingRef.current = true
+      pickerRef.current.blur()
+    }
     onCommit(colour)
     onChosen?.()
   }
@@ -63,6 +73,8 @@ export default function ColourSwatches({
           />
         ))}
         <CustomColourInput
+          pickerRef={pickerRef}
+          droppingRef={droppingRef}
           name={name}
           value={value}
           own={value !== null && !swatches.includes(value)}
@@ -75,12 +87,17 @@ export default function ColourSwatches({
 }
 
 function CustomColourInput({
+  pickerRef,
+  droppingRef,
   name,
   value,
   own,
   onCommit,
   onPreview,
 }: {
+  pickerRef: RefObject<HTMLInputElement | null>
+  /** Set as the picker is left for a swatch or Automatic: its pick is dropped as it goes. */
+  droppingRef: RefObject<boolean>
   name: string
   value: string | null
   /** The colour is one no swatch holds: the square is outlined as a chosen swatch is. */
@@ -102,6 +119,7 @@ function CustomColourInput({
       style={{ background: COLOUR_WHEEL_GRADIENT, borderColor: own ? "var(--text-primary)" : "var(--border)" }}
     >
       <input
+        ref={pickerRef}
         type="color"
         aria-label={`Custom colour for ${name}`}
         className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -115,7 +133,14 @@ function CustomColourInput({
           draft.preview(picked)
           onPreview(picked)
         }}
-        onBlur={() => draft.commit()}
+        onBlur={() => {
+          if (droppingRef.current) {
+            droppingRef.current = false
+            draft.discard()
+            return
+          }
+          draft.commit()
+        }}
       />
     </span>
   )
