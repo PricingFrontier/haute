@@ -3,7 +3,8 @@
  * its quote's values rather than a sample, nothing of the builder, the release and who is
  * signed in, a quote priced as it is typed through the app's own route on the form
  * revision the page was drawn from, `/quotes/new` the Quotes page with the New quote window
- * open, and a creation kept in the tab offered back as the app opens.
+ * open, a creation kept in the tab offered back as the app opens, and an app outside prod
+ * framed in red.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
@@ -195,6 +196,23 @@ describe("UnderwriterApp", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(`Could not open the sheets: ${refusal}`)
     expect(useWorkbenchPricingStore.getState().quotePricer).toBeNull()
+    expect(screen.queryByTestId("app-environment-frame")).toBeNull()
+  })
+
+  it.each([
+    ["dev", true],
+    ["staging", true],
+    ["uat", true],
+    [null, true],
+    ["prod", false],
+  ] as const)("frames the page in red, taking no clicks, unless the app runs in prod: %s framed %s", async (environment, framed) => {
+    vi.mocked(fetchAppRelease).mockResolvedValue({ ...release, environment })
+
+    await opened()
+
+    const frame = screen.queryByTestId("app-environment-frame")
+    if (framed) expect(frame).toHaveClass("pointer-events-none")
+    else expect(frame).toBeNull()
   })
 
   it("opens on the Quotes page while its quotes are open, and a quote at its own address", async () => {

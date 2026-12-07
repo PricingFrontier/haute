@@ -2677,7 +2677,9 @@ Out of scope:
   naming who is editing it offers Try again, which takes the quote once it is free, and says
   what was typed is kept only when something was. Back to Quotes returns to the list as it
   was last shown, its list, stage, search and order. The bar names the environment the app
-  keeps its quotes in beside the release. Mark final on a quote saved without a price says
+  keeps its quotes in beside the release. Once the release is read, an app whose environment
+  is not `prod` (dev, staging, any other name, or none named) is framed in a thin red border
+  on every page, so a test app is never taken for production; prod's has none. Mark final on a quote saved without a price says
   the quote has no price yet. The quote is on the sheets,
   under its bar: back to Quotes, its reference and option, its name (its
   `quote_details.quote_name`, given in the New quote window as the quote is made and

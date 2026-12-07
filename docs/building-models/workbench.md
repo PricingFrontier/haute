@@ -929,6 +929,11 @@ builder on screen. With a quote store it is where they manage their quotes too. 
 is tried on your machine, hosted and released, and where its quotes are kept, is in
 [Workbench Deployment](../workbench-deployment/index.md).
 
+The bar at the top names the release and, beside it, the environment the app keeps its
+quotes in. An app that is not production's, the dev and staging apps and the app you try on
+your machine, has a thin red border round the page, so nobody takes it for the one
+underwriters quote in; the prod app has none.
+
 ### The Quotes page
 The app opens on the Quotes page. On the left are **My work** (the quotes with you),
 **Team** and **Archived**, and the stages of the list showing, **Draft** and **Final**,
