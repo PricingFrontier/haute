@@ -1,7 +1,7 @@
 /** A colour of the sheets', or of a component's, chosen with the swatches and shown as it is picked (specs/workbench). */
 import { useRef } from "react"
 import type { FormSpec } from "../../api/types"
-import { ColourSwatches } from "../../components/form"
+import { ColourButton } from "../../components/form"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import { NEUTRAL_SWATCHES, PIVOT_CHART_COLORS } from "../../theme/colors"
 
@@ -9,8 +9,9 @@ import { NEUTRAL_SWATCHES, PIVOT_CHART_COLORS } from "../../theme/colors"
 const SHEET_SWATCHES: readonly string[] = [...NEUTRAL_SWATCHES, ...PIVOT_CHART_COLORS.defaultSeries]
 
 /**
- * One colour: its label above Automatic, the swatches and a colour of its own, or, `beside`,
- * in the label column of the panel's rows. The sheet shows a colour of its own at each step
+ * One colour on a line: its label, in the label column of the panel's rows while `beside`,
+ * else as wide as the line leaves, then its `ColourButton`, opening Automatic, the swatches
+ * and a colour of its own. The sheet shows a colour of its own at each step
  * of its pick, a gesture of the form store's made from the form as the pick found it, so
  * the whole pick is one undo step; a pick an undo, a redo or another edit finishes first is
  * not committed again as the picker is left (an undo or a redo moves the colour, which lets
@@ -59,11 +60,11 @@ export function ColourRow({
     store.endGesture()
   }
   return (
-    <div className={beside ? "flex items-start gap-2" : "flex flex-col gap-1"}>
-      <span className={beside ? "w-14 shrink-0 pt-0.5" : undefined} style={{ color: "var(--text-muted)" }}>
+    <div className="flex items-center gap-2">
+      <span className={beside ? "w-14 shrink-0" : "min-w-0 flex-1"} style={{ color: "var(--text-muted)" }}>
         {label}
       </span>
-      <ColourSwatches name={name} value={value} onCommit={commit} onPreview={preview} swatches={SHEET_SWATCHES} />
+      <ColourButton name={name} value={value} onCommit={commit} onPreview={preview} swatches={SHEET_SWATCHES} />
     </div>
   )
 }

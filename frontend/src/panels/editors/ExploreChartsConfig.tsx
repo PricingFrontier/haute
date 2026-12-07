@@ -11,7 +11,7 @@ import useNodeResultsStore, { explorePivotResultKey } from "../../stores/useNode
 import useSettingsStore from "../../stores/useSettingsStore"
 import { exploreDataView } from "../explore/exploreDataView"
 import useUIStore from "../../stores/useUIStore"
-import { ColourSwatches, CommittedTextField, ValidatedTextField } from "../../components/form"
+import { ColourButton, CommittedTextField, ValidatedTextField } from "../../components/form"
 import { NODE_GROUP_COLORS } from "../../theme/colors"
 import {
   applyChartPreset,
@@ -590,10 +590,10 @@ function ColourControl({
   onCommit: (value: string | null) => void
 }) {
   return (
-    <div className="col-span-2">
-      <Field label={`Colour for ${suffix}`}>
-        <ColourSwatches name={suffix} value={value} onCommit={onCommit} />
-      </Field>
+    // Not a Field's label, whose press on the open swatches' padding would press the button.
+    <div className="col-span-2 flex flex-col items-start gap-1 text-[11px]" style={{ color: "var(--text-secondary)" }}>
+      <span aria-hidden="true">Colour for {suffix}</span>
+      <ColourButton name={suffix} value={value} onCommit={onCommit} />
     </div>
   )
 }

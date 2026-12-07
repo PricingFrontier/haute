@@ -10,14 +10,13 @@ import { leastSectionHeight } from "../../utils/sheetGeometry"
 import { addSection, createSection, fitSection, formPartIds, renameSection, setSectionCollapse, setSectionDescription, setSectionHeight, setSectionShowWhen } from "../../utils/workbenchForm"
 import { deleteSection } from "../sheetInteractions"
 import { ShowWhenEditor } from "../ShowWhenEditor"
-import { Section } from "./Section"
-
-/** Whether the underwriter can close a section, and how it starts, as the panel offers them. */
+import { pixels } from "./foldSummary"
+import { Folds, Section } from "./Section"
 
 /**
  * A section's panel: its title (a blank one kept out), when it shows, whether the
  * underwriter can close it and how it starts, with the description on its bar while they
- * can, its height in whole
+ * can, in its Layout fold its height in whole
  * pixels, never under what its components reach, with Fit, and adding a section under it
  * or deleting it, asking first when components are in it, while it is not the sheet's only
  * section.
@@ -81,31 +80,33 @@ export function SectionSettings({ form, page, section, index }: { form: FormSpec
           />
         </Section>
       )}
-      <Section title="Layout">
-        <div className="flex items-start gap-2">
-          <LabelledRow label="Height">
-            <NumberField
-              data-testid="section-height"
-              integer required min={least} unit="pixels"
-              value={section.height}
-              onCommit={(height) => { if (height !== null) change((spec) => setSectionHeight(spec, section.id, height)) }}
-              containerClassName="w-20"
-              className={`${FIELD_CLASS} w-full tabular-nums`}
-              style={INPUT_STYLE}
-              problemTestId="section-height-error"
-              problemClassName="mt-0.5 block text-[10px] leading-snug"
-            />
-          </LabelledRow>
-          <button
-            type="button"
-            onClick={() => change((spec) => fitSection(spec, section.id))}
-            title="Fit the section to its components"
-            className="quiet-action focus-ring rounded px-1.5 py-1 text-[11px] font-medium"
-          >
-            Fit
-          </button>
-        </div>
-      </Section>
+      <Folds>
+        <Section title="Layout" folds="section" summary={[pixels(section.height)]}>
+          <div className="flex items-start gap-2">
+            <LabelledRow label="Height">
+              <NumberField
+                data-testid="section-height"
+                integer required min={least} unit="pixels"
+                value={section.height}
+                onCommit={(height) => { if (height !== null) change((spec) => setSectionHeight(spec, section.id, height)) }}
+                containerClassName="w-20"
+                className={`${FIELD_CLASS} w-full tabular-nums`}
+                style={INPUT_STYLE}
+                problemTestId="section-height-error"
+                problemClassName="mt-0.5 block text-[10px] leading-snug"
+              />
+            </LabelledRow>
+            <button
+              type="button"
+              onClick={() => change((spec) => fitSection(spec, section.id))}
+              title="Fit the section to its components"
+              className="quiet-action focus-ring rounded px-1.5 py-1 text-[11px] font-medium"
+            >
+              Fit
+            </button>
+          </div>
+        </Section>
+      </Folds>
       <div className="flex flex-col items-start gap-1">
         <QuietAction onClick={addBelow}>Add section below</QuietAction>
         <button

@@ -13,12 +13,12 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
-import { createWidget, findSection, findWidget, removeSchemaColumn, removeSchemaTable, setExportCellColumn, updateSchemaColumn, updateWidget } from "../../utils/workbenchForm"
+import { createWidget, findSection, findWidget, removeSchemaColumn, removeSchemaTable, setColumnLook, setExportCellColumn, updateSchemaColumn, updateWidget } from "../../utils/workbenchForm"
 import { answerQuestion, asked } from "../../test-utils/question"
 import PropertiesPanel from "../PropertiesPanel"
 import type { ExcelCellsExport, ExportBlock, ExportWidget, FieldRef, FormSpec, HttpImport, ImportWidget, Section, TextBoxWidget } from "../../api/types"
 import { COMPONENT_COLOR } from "../widgetKinds"
-import { addTo, chartWidget, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
+import { addTo, chartWidget, chooseColour, column, coverForm, currentForm, fieldsWidget, headingWidget, loadForm, openColour, openFold, sectionedForm, sheetForm, table, widgetsOf } from "./fixtures"
 
 const grid = () => fieldsWidget(currentForm(), "w_grid")
 const select = (id: string | null) => useWorkbenchViewStore.setState({ selectedId: id })
@@ -85,6 +85,7 @@ describe("PropertiesPanel", () => {
     fireEvent.blur(title)
     expect(grid().title).toBe("Schedule")
 
+    openFold("Layout")
     const rows = screen.getByTestId("widget-rows")
     fireEvent.change(rows, { target: { value: "60" } })
     fireEvent.blur(rows)
@@ -109,6 +110,8 @@ describe("PropertiesPanel", () => {
     useWorkbenchViewStore.getState().setWidgetPane("w_grid_2", "display")
     select("w_grid")
     render(<PropertiesPanel />)
+    // Left open for the first Table, the Layout fold stays open for the next.
+    openFold("Layout")
     const rows = () => screen.getByTestId("widget-rows") as HTMLInputElement
 
     // Past the 50 a Table may start with: refused, the draft kept on screen.
@@ -137,7 +140,7 @@ describe("PropertiesPanel", () => {
     // Display: its title, when it shows, whether it collapses, its layout and its look: its
     // header, its lines, its frame and its columns' own looks.
     showPane("Display")
-    expect(regions()).toEqual(["Title", "Show when", "Collapse", "Layout", "Look", "Header", "Lines", "Frame", "Columns"])
+    expect(regions()).toEqual(["Title", "Show when", "Collapse", "Layout", "Text and rows", "Header", "Lines", "Frame", "Columns"])
 
     // Each component keeps its own: a Collection opens on Config.
     select("w_boxes")
@@ -145,7 +148,7 @@ describe("PropertiesPanel", () => {
     expect(screen.getByRole("tablist", { name: "Collection panes" })).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: "Config" })).toHaveAttribute("aria-selected", "true")
     showPane("Display")
-    expect(regions()).toEqual(["Title", "Show when", "Collapse", "Layout", "Look", "Labels", "Boxes", "Frame", "Fields"])
+    expect(regions()).toEqual(["Title", "Show when", "Collapse", "Layout", "Text and spacing", "Labels", "Boxes", "Frame", "Fields"])
     select("w_grid")
     rerender(<PropertiesPanel />)
     expect(screen.getByRole("tab", { name: "Display" })).toHaveAttribute("aria-selected", "true")
@@ -204,6 +207,7 @@ describe("PropertiesPanel", () => {
     select("w_grid")
     render(<PropertiesPanel />)
     showPane("Display")
+    openFold("Layout")
     const setRows = (text: string) => {
       const rows = screen.getByTestId("widget-rows")
       fireEvent.change(rows, { target: { value: text } })
@@ -227,10 +231,11 @@ describe("PropertiesPanel", () => {
     select("w_grid")
     const { rerender } = render(<PropertiesPanel />)
     showPane("Display")
+    for (const fold of ["Layout", "Text and rows", "Header", "Lines", "Frame"]) openFold(fold)
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Fixed rows" }))
     fireEvent.click(within(screen.getByRole("region", { name: "Layout" })).getByRole("checkbox", { name: "Transposed" }))
-    const look = screen.getByRole("region", { name: "Look" })
+    const look = screen.getByRole("region", { name: "Text and rows" })
     fireEvent.change(within(look).getByRole("combobox", { name: "Density" }), { target: { value: "comfortable" } })
     fireEvent.change(within(screen.getByRole("region", { name: "Lines" })).getByRole("combobox", { name: "Gridlines" }), { target: { value: "none" } })
     const header = within(screen.getByRole("region", { name: "Header" })).getByRole("combobox", { name: "Case" })
@@ -260,6 +265,9 @@ describe("PropertiesPanel", () => {
     select("w_boxes")
     rerender(<PropertiesPanel />)
     showPane("Display")
+    // A Table's folds left open are a Table's alone: a Collection's start closed.
+    expect(screen.getByRole("button", { name: "Layout" })).toHaveAttribute("aria-expanded", "false")
+    for (const fold of ["Layout", "Text and spacing", "Labels", "Frame"]) openFold(fold)
     expect(screen.getByTestId("widget-columns")).toHaveValue("2")
     expect(screen.queryByRole("checkbox", { name: "Fixed rows" })).not.toBeInTheDocument()
     expect(screen.queryByRole("checkbox", { name: "Transposed" })).not.toBeInTheDocument()
@@ -276,7 +284,7 @@ describe("PropertiesPanel", () => {
       ["beside", "Beside"],
     ])
     expect(labels).toHaveValue("above")
-    const boxesLook = screen.getByRole("region", { name: "Look" })
+    const boxesLook = screen.getByRole("region", { name: "Text and spacing" })
     expect(within(boxesLook).getByRole("combobox", { name: "Density" })).toHaveValue("comfortable")
     fireEvent.change(labels, { target: { value: "beside" } })
     fireEvent.change(within(boxesLook).getByRole("combobox", { name: "Density" }), { target: { value: "compact" } })
@@ -291,12 +299,13 @@ describe("PropertiesPanel", () => {
     showPane("Display")
     const region = (name: string) => screen.getByRole("region", { name })
     const boxes = () => fieldsWidget(currentForm(), "w_boxes") as Extract<ReturnType<typeof grid>, { type: "collection" }>
+    for (const fold of ["Text and spacing", "Labels", "Boxes", "Frame", "Fields"]) openFold(fold)
     const type = (testId: string, text: string) => {
       fireEvent.change(screen.getByTestId(testId), { target: { value: text } })
       fireEvent.blur(screen.getByTestId(testId))
     }
 
-    fireEvent.change(within(region("Look")).getByRole("combobox", { name: "Text size" }), { target: { value: "14" } })
+    fireEvent.change(within(region("Text and spacing")).getByRole("combobox", { name: "Text size" }), { target: { value: "14" } })
 
     // A label's width is set only beside its box, a whole percentage of its field from 1 to 99.
     const labels = region("Labels")
@@ -310,8 +319,8 @@ describe("PropertiesPanel", () => {
     fireEvent.change(within(labels).getByRole("combobox", { name: "Case" }), { target: { value: "caps" } })
     fireEvent.change(within(labels).getByRole("combobox", { name: "Size" }), { target: { value: "11" } })
     fireEvent.change(within(labels).getByRole("combobox", { name: "Align" }), { target: { value: "left" } })
-    fireEvent.click(within(labels).getByRole("button", { name: "Colour #4B5563 for the labels' fill" }))
-    fireEvent.click(within(labels).getByRole("button", { name: "Colour #FFFFFF for the labels' font" }))
+    chooseColour("the labels' fill", "#4B5563", labels)
+    chooseColour("the labels' font", "#FFFFFF", labels)
     fireEvent.click(within(labels).getByRole("checkbox", { name: "Bold" }))
     fireEvent.click(within(labels).getByRole("checkbox", { name: "Wrap" }))
 
@@ -319,13 +328,13 @@ describe("PropertiesPanel", () => {
     const boxRegion = region("Boxes")
     fireEvent.change(within(boxRegion).getByRole("combobox", { name: "Style" }), { target: { value: "dotted" } })
     fireEvent.change(within(boxRegion).getByRole("combobox", { name: "Weight" }), { target: { value: "medium" } })
-    fireEvent.click(within(boxRegion).getByRole("button", { name: "Colour #000000 for the boxes" }))
+    chooseColour("the boxes", "#000000", boxRegion)
     fireEvent.change(within(boxRegion).getByRole("combobox", { name: "Align" }), { target: { value: "center" } })
     type("box-width", "96")
 
     const frame = region("Frame")
     fireEvent.change(within(frame).getByRole("combobox", { name: "Weight" }), { target: { value: "thick" } })
-    fireEvent.click(within(frame).getByRole("button", { name: "Colour #000000 for the frame" }))
+    chooseColour("the frame", "#000000", frame)
     expect(boxes()).toMatchObject({
       font_size: 14,
       labels: "beside",
@@ -351,10 +360,10 @@ describe("PropertiesPanel", () => {
     const fields = region("Fields")
     fireEvent.click(within(fields).getByRole("button", { name: "State" }))
     const state = within(fields).getByRole("group", { name: "State's look" })
-    fireEvent.click(within(state).getByRole("button", { name: "Colour #2563EB for State's label fill" }))
-    fireEvent.click(within(state).getByRole("button", { name: "Colour #FFFFFF for State's label font" }))
-    fireEvent.click(within(state).getByRole("button", { name: "Colour #D1D5DB for State's fill" }))
-    fireEvent.click(within(state).getByRole("button", { name: "Colour #000000 for State's font" }))
+    chooseColour("State's label fill", "#2563EB", state)
+    chooseColour("State's label font", "#FFFFFF", state)
+    chooseColour("State's fill", "#D1D5DB", state)
+    chooseColour("State's font", "#000000", state)
     fireEvent.change(within(state).getByRole("combobox", { name: "State's label align" }), { target: { value: "center" } })
     fireEvent.change(within(state).getByRole("combobox", { name: "State's align" }), { target: { value: "right" } })
     type("column-width-policy:state", "64")
@@ -391,8 +400,9 @@ describe("PropertiesPanel", () => {
     render(<PropertiesPanel />)
     showPane("Display")
     const region = (name: string) => screen.getByRole("region", { name })
+    for (const fold of ["Text and rows", "Header", "Lines", "Frame"]) openFold(fold)
 
-    const size = within(region("Look")).getByRole("combobox", { name: "Text size" })
+    const size = within(region("Text and rows")).getByRole("combobox", { name: "Text size" })
     expect(choices(size).map(([value]) => value)).toEqual(["10", "11", "12", "13", "14", "16", "18"])
     expect(size).toHaveValue("12")
     fireEvent.change(size, { target: { value: "14" } })
@@ -411,8 +421,8 @@ describe("PropertiesPanel", () => {
     ])
     fireEvent.change(direction, { target: { value: "up" } })
     fireEvent.change(within(header).getByRole("combobox", { name: "Align" }), { target: { value: "center" } })
-    fireEvent.click(within(header).getByRole("button", { name: "Colour #4B5563 for the header's fill" }))
-    fireEvent.click(within(header).getByRole("button", { name: "Colour #FFFFFF for the header's font" }))
+    chooseColour("the header's fill", "#4B5563", header)
+    chooseColour("the header's font", "#FFFFFF", header)
     fireEvent.click(within(header).getByRole("checkbox", { name: "Bold" }))
     fireEvent.click(within(header).getByRole("checkbox", { name: "Wrap" }))
 
@@ -424,12 +434,12 @@ describe("PropertiesPanel", () => {
     ])
     fireEvent.change(within(lines).getByRole("combobox", { name: "Style" }), { target: { value: "dashed" } })
     fireEvent.change(within(lines).getByRole("combobox", { name: "Weight" }), { target: { value: "medium" } })
-    fireEvent.click(within(lines).getByRole("button", { name: "Colour #000000 for the lines" }))
+    chooseColour("the lines", "#000000", lines)
 
     // The frame's weight and colour while it is framed.
     const frame = region("Frame")
     fireEvent.change(within(frame).getByRole("combobox", { name: "Weight" }), { target: { value: "thick" } })
-    fireEvent.click(within(frame).getByRole("button", { name: "Colour #000000 for the frame" }))
+    chooseColour("the frame", "#000000", frame)
     expect(grid()).toMatchObject({
       font_size: 14,
       header_font_size: 16,
@@ -449,17 +459,19 @@ describe("PropertiesPanel", () => {
 
     fireEvent.change(headerSize, { target: { value: "auto" } })
     expect(grid()).toMatchObject({ header_font_size: null })
-    fireEvent.click(within(lines).getByRole("button", { name: "Automatic colour for the lines" }))
+    chooseColour("the lines", null, lines)
     expect(grid()).toMatchObject({ grid_color: null })
     fireEvent.click(within(frame).getByRole("checkbox", { name: "Frame" }))
     expect(within(frame).queryByRole("combobox", { name: "Weight" })).not.toBeInTheDocument()
-    expect(within(frame).queryByRole("button", { name: "Automatic colour for the frame" })).not.toBeInTheDocument()
+    expect(within(frame).queryByRole("button", { name: "Colour for the frame" })).not.toBeInTheDocument()
   })
 
   it("shows a colour as it is picked, one undo step as the picker is left, and commits nothing again for a pick an undo finished first", () => {
     select("w_grid")
     render(<PropertiesPanel />)
     showPane("Display")
+    openFold("Header")
+    openColour("the header's fill")
     const picker = screen.getByLabelText("Custom colour for the header's fill")
     const store = useWorkbenchFormStore.getState
 
@@ -487,7 +499,7 @@ describe("PropertiesPanel", () => {
     fireEvent.change(picker, { target: { value: "#AABBCC" } })
     fireEvent.blur(picker)
     expect(grid()).toMatchObject({ header_color: "#AABBCC" })
-    fireEvent.click(screen.getByRole("button", { name: "Automatic colour for the header's fill" }))
+    fireEvent.click(screen.getByLabelText("Automatic colour for the header's fill"))
     expect(grid()).toMatchObject({ header_color: null })
   })
 
@@ -495,6 +507,7 @@ describe("PropertiesPanel", () => {
     select("w_grid")
     const { rerender } = render(<PropertiesPanel />)
     showPane("Display")
+    openFold("Columns")
     const columns = screen.getByRole("region", { name: "Columns" })
     const columnButton = (name: string | RegExp) => within(columns).getByRole("button", { name })
     const looks = () => (grid() as Extract<ReturnType<typeof grid>, { type: "tableInput" }>).column_looks
@@ -506,10 +519,10 @@ describe("PropertiesPanel", () => {
     expect(columnButton("Item")).toHaveAttribute("aria-expanded", "true")
     expect(within(item).queryByRole("button", { name: "Clear" })).not.toBeInTheDocument()
 
-    fireEvent.click(within(item).getByRole("button", { name: "Colour #2563EB for Item's header fill" }))
-    fireEvent.click(within(item).getByRole("button", { name: "Colour #FFFFFF for Item's header font" }))
-    fireEvent.click(within(item).getByRole("button", { name: "Colour #D1D5DB for Item's fill" }))
-    fireEvent.click(within(item).getByRole("button", { name: "Colour #000000 for Item's font" }))
+    chooseColour("Item's header fill", "#2563EB", item)
+    chooseColour("Item's header font", "#FFFFFF", item)
+    chooseColour("Item's fill", "#D1D5DB", item)
+    chooseColour("Item's font", "#000000", item)
     // Its header and its cells each placed apart.
     const align = within(item).getByRole("combobox", { name: "Item's align" })
     expect(choices(align)).toEqual([
@@ -569,6 +582,7 @@ describe("PropertiesPanel", () => {
     select("w_grid")
     render(<PropertiesPanel />)
     showPane("Display")
+    openFold("Columns")
     const columns = screen.getByRole("region", { name: "Columns" })
     const looks = () => (grid() as Extract<ReturnType<typeof grid>, { type: "tableInput" }>).column_looks
     fireEvent.click(within(columns).getByRole("button", { name: "Item" }))
@@ -615,6 +629,7 @@ describe("PropertiesPanel", () => {
     select("w_chart")
     rerender(<PropertiesPanel />)
     expect(screen.queryByRole("region", { name: "Layout" })).not.toBeInTheDocument()
+    openFold("Chart")
     const settings = screen.getByRole("region", { name: "Chart" })
     const undoSteps = () => useWorkbenchFormStore.getState().undoStack.length
 
@@ -650,6 +665,7 @@ describe("PropertiesPanel", () => {
     loadForm(chartForm([{ table: "policy", column: "year" }]))
     select("w_chart")
     rerender(<PropertiesPanel />)
+    openFold("Chart")
     expect(screen.getByRole("combobox", { name: "Chart type" })).toBeInTheDocument()
     expect(screen.queryByRole("combobox", { name: "Label rows by" })).not.toBeInTheDocument()
   })
@@ -850,6 +866,87 @@ describe("PropertiesPanel", () => {
     expect(useWorkbenchViewStore.getState()).toMatchObject({ schemaOpen: true, selectedId: "w_boxes" })
   })
 
+  it("folds what sizes a part and how it looks: closed to start, as left for the next of its kind and not another, each saying what differs from a new one's", () => {
+    const form = sheetForm()
+    form.pages[0].sections[0].widgets.push({ ...structuredClone(fieldsWidget(form, "w_grid")), id: "w_grid_2", name: "w_grid_2" })
+    loadForm(form)
+    select("w_grid")
+    const { rerender } = render(<PropertiesPanel />)
+    const show = (id: string) => {
+      select(id)
+      rerender(<PropertiesPanel />)
+    }
+    const fold = (title: string) => screen.getByRole("button", { name: title })
+    const pane = () => screen.getByRole("tabpanel")
+
+    // The data it shows is never folded.
+    expect(within(pane()).queryAllByRole("button", { name: /^(Order|Fields)$/ })).toEqual([])
+    expect(screen.getByRole("textbox", { name: "Search fields" })).toBeInTheDocument()
+
+    // What it is and when it shows stay open; each fold is closed, its settings out of the panel.
+    showPane("Display")
+    expect(screen.getByRole("textbox", { name: "Title" })).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Collapse" })).toBeInTheDocument()
+    for (const title of ["Layout", "Text and rows", "Header", "Lines", "Frame", "Columns"]) expect(fold(title)).toHaveAttribute("aria-expanded", "false")
+    for (const name of ["Density", "Case", "Gridlines"]) expect(screen.queryByRole("combobox", { name })).not.toBeInTheDocument()
+    // Its sizes and counts always said; else only what differs from a new Table's.
+    expect(fold("Layout")).toHaveAccessibleDescription("3 rows")
+    expect(fold("Header")).not.toHaveAccessibleDescription()
+    act(() =>
+      useWorkbenchFormStore.getState().change((spec) => updateWidget(spec, "w_grid", { fixed_rows: true, header: "caps", header_color: "#2563EB", header_bold: false, frame: false, grid_style: "dashed" })),
+    )
+    act(() => useWorkbenchFormStore.getState().change((spec) => setColumnLook(spec, "w_grid", { table: "equipment", column: "item" }, { bold: true })))
+    expect(fold("Layout")).toHaveAccessibleDescription("3 rows · Fixed rows")
+    expect(fold("Header")).toHaveAccessibleDescription("Capitals · Fill #2563EB · Not bold")
+    expect(fold("Lines")).toHaveAccessibleDescription("Dashed")
+    expect(fold("Frame")).toHaveAccessibleDescription("No frame")
+    expect(fold("Columns")).toHaveAccessibleDescription("1 with a look")
+
+    // Opened, it stays open for the next Table, and the view's alone: nothing to undo.
+    const undone = useWorkbenchFormStore.getState().undoStack.length
+    openFold("Header")
+    expect(screen.getByRole("combobox", { name: "Case" })).toHaveValue("caps")
+    show("w_grid_2")
+    showPane("Display")
+    expect(fold("Header")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("combobox", { name: "Case" })).toHaveValue("plain")
+    // A Collection's folds are its own, closed until opened.
+    show("w_boxes")
+    showPane("Display")
+    expect(fold("Frame")).toHaveAttribute("aria-expanded", "false")
+    expect(fold("Layout")).toHaveAccessibleDescription("2 columns")
+    show("w_grid")
+    fireEvent.click(fold("Header"))
+    expect(screen.queryByRole("combobox", { name: "Case" })).not.toBeInTheDocument()
+    expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(undone)
+
+    // A Table's columns open one at a time.
+    openFold("Columns")
+    const columns = screen.getByRole("region", { name: "Columns" })
+    fireEvent.click(within(columns).getByRole("button", { name: /^Item/ }))
+    fireEvent.click(within(columns).getByRole("button", { name: "Value" }))
+    expect(within(columns).getByRole("button", { name: /^Item/ })).toHaveAttribute("aria-expanded", "false")
+    expect(within(columns).getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["Value's look"])
+
+    // A Chart's chart, a Heading's look, a sheet's and a section's layout fold as well.
+    const charted = chartForm([{ table: "equipment", column: "value" }])
+    addTo(charted, headingWidget("w_head", "Cover", { size: "large" }))
+    loadForm(charted)
+    show("w_chart")
+    expect(fold("Chart")).toHaveAttribute("aria-expanded", "false")
+    act(() => useWorkbenchFormStore.getState().change((spec) => updateWidget(spec, "w_chart", { chart_type: "line", legend: "none", category: { table: "equipment", column: "item" } })))
+    expect(fold("Chart")).toHaveAccessibleDescription("Line · Rows by Item · No legend")
+    show("w_head")
+    expect(fold("Look")).toHaveAttribute("aria-expanded", "false")
+    expect(fold("Look")).toHaveAccessibleDescription("Large")
+    act(() => useWorkbenchViewStore.setState({ pageId: "p1", selectedId: null, sheetSelected: true }))
+    expect(fold("Layout")).toHaveAttribute("aria-expanded", "false")
+    expect(fold("Layout")).toHaveAccessibleDescription("936 × 660 px")
+    openSection(charted.pages[0].sections[0].id)
+    expect(fold("Layout")).toHaveAttribute("aria-expanded", "false")
+    expect(fold("Layout")).toHaveAccessibleDescription("660 px")
+  })
+
   it("sets when a component shows, each change one undo step", () => {
     select("w_grid")
     render(<PropertiesPanel />)
@@ -900,6 +997,7 @@ describe("PropertiesPanel", () => {
     expect(undoSteps()).toBe(3)
 
     // Large, Medium or Small, each the size it names.
+    openFold("Look")
     const look = screen.getByRole("region", { name: "Look" })
     const size = within(look).getByRole("combobox", { name: "Size" })
     expect([...size.querySelectorAll("option")].map((option) => [option.value, option.textContent])).toEqual([
@@ -967,6 +1065,7 @@ describe("PropertiesPanel", () => {
     loadForm(sheetForm())
     useWorkbenchViewStore.setState({ pageId: "p1", sheetSelected: true })
     render(<PropertiesPanel />)
+    openFold("Layout")
     const width = within(screen.getByRole("region", { name: "Layout" })).getByTestId("sheet-width")
     expect(width).toHaveValue("936")
 
@@ -989,6 +1088,7 @@ describe("PropertiesPanel", () => {
     loadForm(sectionedForm())
     useWorkbenchViewStore.setState({ pageId: "p1", sheetSelected: true })
     render(<PropertiesPanel />)
+    openFold("Layout")
     const height = within(screen.getByRole("region", { name: "Layout" })).getByTestId("sheet-height")
     const heights = () => currentForm().pages[0].sections.map((section) => section.height)
     // 152 + 232 + 72: the bars drawn while building are no part of it.
@@ -1121,6 +1221,7 @@ describe("PropertiesPanel", () => {
     loadForm(sectionedForm())
     openSection("s_flood")
     render(<PropertiesPanel />)
+    openFold("Layout")
     const height = within(screen.getByRole("region", { name: "Layout" })).getByTestId("section-height")
     expect(height).toHaveValue("232")
 
@@ -1148,6 +1249,7 @@ describe("PropertiesPanel", () => {
     loadForm(sectionedForm())
     openSection("s_notes")
     render(<PropertiesPanel />)
+    openFold("Layout")
     const height = within(screen.getByRole("region", { name: "Layout" })).getByTestId("section-height")
     expect(height).toHaveValue("72")
 
@@ -1177,6 +1279,7 @@ describe("PropertiesPanel", () => {
     loadForm(form)
     openSection("s_flood")
     render(<PropertiesPanel />)
+    openFold("Layout")
     const height = () => screen.getByTestId("section-height")
 
     fireEvent.change(height(), { target: { value: "200" } })
@@ -1208,6 +1311,7 @@ describe("PropertiesPanel", () => {
 
     // Its panel shows now: empty, it can be as little as 48 tall, which Fit makes it.
     expect(screen.getByRole("textbox", { name: "Section title" })).toHaveValue("Section 4")
+    openFold("Layout")
     const height = screen.getByTestId("section-height")
     expect(height).toHaveValue("160")
     fireEvent.change(height, { target: { value: "40" } })
@@ -1889,6 +1993,7 @@ describe("PropertiesPanel", () => {
 
     openSection("s_notes")
     expect(screen.getByRole("textbox", { name: "Section title" })).toHaveValue("Notes")
+    openFold("Layout")
     expect(screen.getByTestId("section-height")).toHaveValue("72")
 
     act(() => useWorkbenchViewStore.getState().select("w_grid"))

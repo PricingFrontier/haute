@@ -9,10 +9,11 @@ import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { leastSheetHeight, leastSheetWidth, sectionsHeight } from "../../utils/sheetGeometry"
 import { pageWidgets, removePage, renamePage, setPageHeight, setPageShowWhen, setPageWidth } from "../../utils/workbenchForm"
 import { ShowWhenEditor } from "../ShowWhenEditor"
-import { Section } from "./Section"
+import { Folds, Section } from "./Section"
 
 /**
- * The showing sheet's panel: its title (a blank one kept out), when it shows, its width in
+ * The showing sheet's panel: its title (a blank one kept out), when it shows, and in its
+ * Layout fold, summarised as its width × its height, its width in
  * whole pixels, never under what its components reach, its height, its sections' heights
  * summed, set through its last section's, never under what that one's components reach,
  * and at its foot Delete sheet, asking first what goes with it and what stays
@@ -55,34 +56,36 @@ export function SheetSettings({ form, page }: { form: FormSpec; page: Page }) {
           onChange={(next) => change((spec) => setPageShowWhen(spec, page.id, next))}
         />
       </Section>
-      <Section title="Layout">
-        <LabelledRow label="Width">
-          <NumberField
-            data-testid="sheet-width"
-            integer required min={least} unit="pixels"
-            value={page.width}
-            onCommit={(width) => { if (width !== null) change((spec) => setPageWidth(spec, page.id, width)) }}
-            containerClassName="w-20"
-            className={`${FIELD_CLASS} w-full tabular-nums`}
-            style={INPUT_STYLE}
-            problemTestId="sheet-width-error"
-            problemClassName="mt-0.5 block text-[10px] leading-snug"
-          />
-        </LabelledRow>
-        <LabelledRow label="Height">
-          <NumberField
-            data-testid="sheet-height"
-            integer required min={leastHeight} unit="pixels"
-            value={sectionsHeight(page.sections)}
-            onCommit={(height) => { if (height !== null) change((spec) => setPageHeight(spec, page.id, height)) }}
-            containerClassName="w-20"
-            className={`${FIELD_CLASS} w-full tabular-nums`}
-            style={INPUT_STYLE}
-            problemTestId="sheet-height-error"
-            problemClassName="mt-0.5 block text-[10px] leading-snug"
-          />
-        </LabelledRow>
-      </Section>
+      <Folds>
+        <Section title="Layout" folds="sheet" summary={[`${page.width} × ${sectionsHeight(page.sections)} px`]}>
+          <LabelledRow label="Width">
+            <NumberField
+              data-testid="sheet-width"
+              integer required min={least} unit="pixels"
+              value={page.width}
+              onCommit={(width) => { if (width !== null) change((spec) => setPageWidth(spec, page.id, width)) }}
+              containerClassName="w-20"
+              className={`${FIELD_CLASS} w-full tabular-nums`}
+              style={INPUT_STYLE}
+              problemTestId="sheet-width-error"
+              problemClassName="mt-0.5 block text-[10px] leading-snug"
+            />
+          </LabelledRow>
+          <LabelledRow label="Height">
+            <NumberField
+              data-testid="sheet-height"
+              integer required min={leastHeight} unit="pixels"
+              value={sectionsHeight(page.sections)}
+              onCommit={(height) => { if (height !== null) change((spec) => setPageHeight(spec, page.id, height)) }}
+              containerClassName="w-20"
+              className={`${FIELD_CLASS} w-full tabular-nums`}
+              style={INPUT_STYLE}
+              problemTestId="sheet-height-error"
+              problemClassName="mt-0.5 block text-[10px] leading-snug"
+            />
+          </LabelledRow>
+        </Section>
+      </Folds>
       <div className="mt-auto pt-3" style={{ borderTop: "1px solid var(--border)" }}>
         <button
           type="button"

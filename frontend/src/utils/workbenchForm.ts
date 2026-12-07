@@ -1407,14 +1407,19 @@ export function createWidget(type: WidgetType, rect: Rect, spec: FormSpec): Widg
   const placed = { id: newPartId(partKind(type), formPartIds(spec)), name: nextWidgetName(spec, type), x, y, w, h }
   const showing = { title: "", fields: [] as FieldRef[], show_when: alwaysShown() }
   switch (type) {
-    case "collection":
-      // Column looks and spacers of its own, not the options' one lists.
-      return { ...placed, type, ...showing, collapse: COLLECTION_OPTIONS.collapse, columns: 3, ...COLLECTION_OPTIONS, column_looks: [], spacers: [] }
+    case "collection": {
+      // Column looks and spacers of its own, not the options' one lists; `collapse` before
+      // `columns`, in the file's order.
+      const { collapse, ...look } = COLLECTION_OPTIONS
+      return { ...placed, type, ...showing, collapse, columns: 3, ...look, column_looks: [], spacers: [] }
+    }
     case "chart":
       return { ...placed, type, ...showing, ...CHART_OPTIONS }
-    case "tableInput":
-      // Column looks of its own, not the options' one list.
-      return { ...placed, type, ...showing, collapse: TABLE_OPTIONS.collapse, rows: 3, ...TABLE_OPTIONS, column_looks: [] }
+    case "tableInput": {
+      // Column looks of its own, not the options' one list; `collapse` before `rows`.
+      const { collapse, ...look } = TABLE_OPTIONS
+      return { ...placed, type, ...showing, collapse, rows: 3, ...look, column_looks: [] }
+    }
     case "heading":
       return { ...placed, type, text: "", description: "", show_when: alwaysShown(), ...HEADING_OPTIONS }
     case "textBox":

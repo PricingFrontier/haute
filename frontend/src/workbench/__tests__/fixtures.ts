@@ -5,6 +5,7 @@
  * the one section of one sheet, with a second sheet whose one section is empty.
  */
 import { vi } from "vitest"
+import { fireEvent, screen, within } from "@testing-library/react"
 import type { ChartWidget, FieldRef, FormSpec, HeadingWidget, Page, SchemaColumn, SchemaTable, Section, ShowWhen } from "../../api/types"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
@@ -291,6 +292,7 @@ export function loadForm(form: FormSpec = sheetForm()): void {
     creating: null,
     movingSection: null,
     widgetPanes: {},
+    openFolds: new Set(),
     copied: null,
     sectionsOpen: {},
     widgetsOpen: {},
@@ -357,4 +359,20 @@ export function topOnSheet(element: HTMLElement): number {
 /** Release any press a test left unreleased, so its tracker never acts on the next test. */
 export function releasePointer(): void {
   window.dispatchEvent(new MouseEvent("pointerup", { bubbles: true }))
+}
+
+/** Open the properties panel's closed fold `title`, as pressing its header does. */
+export function openFold(title: string): void {
+  fireEvent.click(screen.getByRole("button", { name: title, expanded: false }))
+}
+
+/** Open the swatches of the colour for `name`, as pressing its colour button does. */
+export function openColour(name: string): void {
+  fireEvent.click(screen.getByRole("button", { name: `Colour for ${name}` }))
+}
+
+/** Choose the swatch `hex`, or Automatic (null), for the colour for `name` in `scope`, opening its swatches first. */
+export function chooseColour(name: string, hex: string | null, scope: HTMLElement = document.body): void {
+  fireEvent.click(within(scope).getByRole("button", { name: `Colour for ${name}` }))
+  fireEvent.click(within(scope).getByRole("button", { name: hex === null ? `Automatic colour for ${name}` : `Colour ${hex} for ${name}` }))
 }

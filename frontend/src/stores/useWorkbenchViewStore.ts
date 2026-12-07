@@ -5,7 +5,8 @@
  * quote), which sheet, the selected component, the selected section or the sheet's own
  * panel, the sheet's zoom, a component being dragged out of the palette, a section being
  * moved by its header, the sheet's size as pressed while an edge is dragged, the properties
- * panel's width and the pane it last showed for each component, the schema's pane's width
+ * panel's width, the pane it last showed for each component and the folds left open in each
+ * kind of panel, the schema's pane's width
  * and how it was left (its tables collapsed, the column whose details are open, its scroll
  * and its search),
  * the component copied, the sections the underwriter opened or closed, and the sheet and
@@ -16,7 +17,7 @@ import { create } from "zustand"
 import type { FormSpec, Page, Section } from "../api/types"
 import { SHEET_PADDING, fitZoom as zoomToFit, type Size } from "../utils/sheetGeometry"
 import { sheetVisibility, type SheetVisibility } from "../utils/sheetVisibility"
-import { findSection, findWidget, type PaletteType, type Widget } from "../utils/workbenchForm"
+import { findSection, findWidget, type PaletteType, type Widget, type WidgetType } from "../utils/workbenchForm"
 import useWorkbenchFormStore from "./useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "./useWorkbenchPreviewStore"
 
@@ -38,6 +39,12 @@ export interface MovingSection {
 
 /** A Table's or a Collection's properties pane: the data it shows, or how it shows it. */
 export type WidgetPane = "config" | "display"
+
+/** A kind of properties panel: the sheet's, a section's, or a component's by its type. */
+export type PanelKind = "sheet" | "section" | WidgetType
+
+/** A panel's fold, by its kind of panel and its title, as `openFolds` holds it. */
+export const foldKey = (kind: PanelKind, title: string): string => `${kind}/${title}`
 
 /** The schema row's open details, one at a time: its configuration, its database's or where it is used. */
 export interface SchemaDetails {
@@ -127,6 +134,11 @@ interface WorkbenchViewState {
   /** The pane each component's properties panel last showed, by component id; Config until another is chosen. */
   widgetPanes: Record<string, WidgetPane>
   /**
+   * The properties panel's folds open, by `foldKey`: none to start, and each as it was left
+   * for its kind of panel while the editor is open, whatever is selected.
+   */
+  openFolds: ReadonlySet<string>
+  /**
    * The sheets added to each Export's workbook of cells, by component id, that may hold no
    * cells yet: kept here so they outlast its Config pane; a sheet holding no cells is not saved.
    */
@@ -181,6 +193,8 @@ interface WorkbenchViewState {
   setSchemaScroll: (top: number) => void
   setSchemaSearch: (text: string) => void
   setWidgetPane: (id: string, pane: WidgetPane) => void
+  /** Open a fold closed, or close one open, by its `foldKey`. */
+  toggleFold: (key: string) => void
   setExportSheets: (id: string, sheets: readonly string[]) => void
   setExportCollapsed: (id: string, sheets: readonly string[]) => void
   setCopied: (copied: Copied | null) => void
@@ -213,6 +227,7 @@ const useWorkbenchViewStore = create<WorkbenchViewState>()((set, get) => ({
   schemaScroll: 0,
   schemaSearch: "",
   widgetPanes: {},
+  openFolds: new Set(),
   exportSheets: {},
   exportCollapsed: {},
   copied: null,
@@ -271,6 +286,12 @@ const useWorkbenchViewStore = create<WorkbenchViewState>()((set, get) => ({
   setSchemaScroll: (schemaScroll) => set({ schemaScroll }),
   setSchemaSearch: (schemaSearch) => set({ schemaSearch }),
   setWidgetPane: (id, pane) => set((s) => ({ widgetPanes: { ...s.widgetPanes, [id]: pane } })),
+  toggleFold: (key) =>
+    set((s) => {
+      const openFolds = new Set(s.openFolds)
+      if (!openFolds.delete(key)) openFolds.add(key)
+      return { openFolds }
+    }),
   setExportSheets: (id, sheets) => set((s) => ({ exportSheets: { ...s.exportSheets, [id]: sheets } })),
   setExportCollapsed: (id, sheets) => set((s) => ({ exportCollapsed: { ...s.exportCollapsed, [id]: sheets } })),
   setCopied: (copied) => set({ copied }),

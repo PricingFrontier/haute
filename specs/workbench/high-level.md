@@ -1948,13 +1948,40 @@ Out of scope:
   Ctrl/Cmd+C and the arrows act on the selected component only from the sheet, or with
   nothing focused, as after a press on a component; from the properties panel, the
   toolbar or a tab they are the focused element's own.
+- **The panel's folds.** Every panel keeps at its top, always open, what its part is and
+  when it shows: its Component name, its title, text, description, field or label, its
+  Show when and its Collapse. A Table's and a Collection's Config pane, a Chart's Order
+  and Fields, and an Import's and an Export's panes stay open too. The settings that size
+  a part or set how it looks are folds under them: a sheet's and a section's **Layout**; a
+  Table's **Layout**, **Text and rows**, **Header**, **Lines**, **Frame** and **Columns**;
+  a Collection's **Layout**, **Text and spacing**, **Labels**, **Boxes**, **Frame** and
+  **Fields**; a Chart's **Chart**; and a Heading's **Look**. A fold's header opens and
+  closes it. A fold is closed until it is opened, and then stays as it was last left for
+  that kind of panel while the editor is open: a Table's Header opened stays open as the
+  next Table is selected, while a Collection's Labels stays closed until it is opened. A
+  fold's header shows, after its title, what in it differs from a new part's, a word or
+  two each: a choice by its label, a box ticked away from how it starts
+  by what that means ("No row numbers", "Wrap"), and a colour by its label with a swatch
+  of it. Its sizes and counts always show ("6 rows", "1280 × 2400 px"), as they have no
+  start of their own, and a Table's Columns and a Collection's Fields count those with a
+  look of their own and those with conditions. A Table's columns, and a Collection's
+  fields, open to their looks one at a time: opening one closes the one open.
+- **Colours.** Every colour the panel sets, and each of the sheets' colours, is a button
+  showing it, a swatch of the colour or Auto while it is Automatic, that opens its
+  swatches under it: Automatic, the swatches and a colour of its own from the rainbow
+  square, as an Explore chart's colour is chosen. Choosing Automatic or a swatch closes
+  them, the focus back on the button. A colour of its own shows on the sheet at each step
+  of its pick, and the whole pick is one undo step, committed as its picker is left;
+  a press outside the swatches, Escape, or a scroll that moves the button closes them,
+  committing a pick under way first. Escape gives the focus back to the button and goes
+  no further, so the box or panel the colour is in stays open.
 - **The sheets' colours.** While building, Display in the toolbar opens a box under it,
   Haute's toolbar dropdown rather than a dialog so the sheet stays in view, holding the
   sheets' colours: the sheet's background, the components' background, their borders, the
-  font, the input cells and the output cells, each Automatic (the editor's own), one of the
-  swatches, white, light grey, dark grey and black and then Haute's eight hues, or a colour
-  of its own from a square of a colour wheel's rainbow, chosen as an Explore chart's colour
-  is; a colour
+  font, the input cells and the output cells, each a colour button (above) whose swatches
+  offer Automatic (the editor's own), white, light grey, dark grey and black and then
+  Haute's eight hues, or a colour of its own from a square of a colour wheel's rainbow; a
+  colour
   of its own shows on the sheet at each step of its pick, and the whole pick is one undo
   step. Pressing outside the box, or Escape, closes it. The colours are the form's `theme`,
   each `#RRGGBB` in capitals or null for the editor's own, and colour the sheets wherever
@@ -4345,6 +4372,16 @@ Out of scope:
   nothing, yet leave the reader without it and no one told. So the Export keeps it,
   named as a problem, which stops the export until the analyst picks another or takes it
   out.
+- **The panel's looks in closed folds, its colours behind buttons.** A Table's Display
+  pane held some thirty settings at once, among them four colours each drawn as two lines
+  of swatches, so finding one meant reading the pane from the top. Folds that start closed
+  turn the pane into a list of its parts, each header saying what in it was changed, and a
+  colour drawn as one button keeps a row to a line. What a part is and when it shows stay
+  open, as they are set on nearly every part and are one or two rows each. A fold is
+  remembered for its kind of panel rather than for its part, so styling one Table after
+  another keeps the fold being worked in open. Grouping by part (Header, Lines, Frame)
+  rather than by kind of setting (all the colours together) follows the sheet, where a
+  header is changed as one thing, and the columns' own looks could not follow the other.
 
 ## Interactions
 

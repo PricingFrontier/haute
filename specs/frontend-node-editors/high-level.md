@@ -218,7 +218,8 @@ backend API modules own validation and persistence.
   never change the preview; the configured subview is per-node view state that survives pane
   switches and clears when its card is deleted. Per-series controls use user-facing vocabulary — chart type, series,
   stacking (None / Stacked / 100% stacked with valid-by-construction group transitions), and a
-  swatch-based colour control with an Automatic reset — and unused formatting is described by
+  swatch-based colour control behind a button showing the colour, with an Automatic reset —
+  and unused formatting is described by
   the series or Value name it belonged to, never by an internal id. A pivot Value the chart
   does not yet encode is reconciled with seeded
   defaults (surfaced as such, persisted with the next committed edit) instead of blocking the

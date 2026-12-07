@@ -38,7 +38,7 @@ import PropertiesPanel from "../PropertiesPanel"
 import SheetCanvas from "../SheetCanvas"
 import WorkbenchPalette from "../WorkbenchPalette"
 import { sheetVisibility } from "../../utils/sheetVisibility"
-import { addTo, coverForm, currentForm, drag, headingWidget, loadForm, releasePointer, sectionedForm, sheet, sheetForm, stubLayout, topOnSheet, widgetsOf } from "./fixtures"
+import { addTo, coverForm, currentForm, drag, headingWidget, loadForm, openFold, releasePointer, sectionedForm, sheet, sheetForm, stubLayout, topOnSheet, widgetsOf } from "./fixtures"
 
 const widget = (id: string) => findWidget(currentForm(), id)?.widget
 /** The section a component is in. */
@@ -542,6 +542,7 @@ describe("SheetCanvas", () => {
     fireEvent.pointerDown(frame("w_grid"), { button: 0 })
     releasePointer()
     fireEvent.click(screen.getByRole("tab", { name: "Display" }))
+    openFold("Layout")
     const rows = screen.getByTestId("widget-rows")
     act(() => rows.focus())
     fireEvent.change(rows, { target: { value: "5" } })
@@ -580,6 +581,7 @@ describe("SheetCanvas", () => {
     expect(undoSteps()).toBe(2)
 
     // Its height typed, then its handle, under its bottom (608 + 160), dragged 16 down: from what was typed.
+    openFold("Layout")
     typeInto(screen.getByTestId("section-height"), "304")
     pointer("pointerdown", 500, 766, screen.getByTestId(`section-edge-${added.id}`))
     pointer("pointermove", 500, 782)
