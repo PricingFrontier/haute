@@ -682,6 +682,8 @@
               "match": "all",
               "conditions": []
             },
+            "collapse": "never",
+            "description": "",
             "widgets": [
               {
                 "id": "w_policy",
@@ -718,6 +720,7 @@
                   "match": "all",
                   "conditions": []
                 },
+                "collapse": "never",
                 "columns": 3,
                 "labels": "above",
                 "density": "comfortable",
@@ -771,6 +774,7 @@
                     }
                   ]
                 },
+                "collapse": "never",
                 "columns": 3,
                 "labels": "above",
                 "density": "comfortable",
@@ -825,6 +829,7 @@
                   "match": "all",
                   "conditions": []
                 },
+                "collapse": "never",
                 "rows": 3,
                 "row_numbers": true,
                 "density": "compact",

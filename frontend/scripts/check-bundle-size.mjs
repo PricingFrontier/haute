@@ -330,8 +330,11 @@ const indexHtmlPath = path.join(staticDir, "index.html")
 // 4.0 KiB headroom. The notice that a git action changed requirements.lock.txt (the lazy
 // LockNoticeBanner, kept out of the first chunk, and its dismiss call) brings it to
 // 1,855.4 KiB (initial 309.8 KiB); 1,858 KiB (approved, 5 December 2026) restores about
-// 2.6 KiB headroom.
-const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1858
+// 2.6 KiB headroom. The workbench's sections, Tables and Collections that collapse, the
+// properties panel's folds and their summaries, the shared ColourButton and the transposed
+// Table's look bring it to 1,860.9 KiB (initial 309.8 KiB, unchanged); 1,863 KiB
+// (7 December 2026, PR #504) restores about 2.1 KiB headroom.
+const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1863
 const DEFAULT_MAX_SINGLE_JS_GZIP_KIB = 650
 const DEFAULT_MAX_CHART_VENDOR_JS_GZIP_KIB = 205
 // Initial JS is ~240 KiB gzip after the version-control feature merged in. All

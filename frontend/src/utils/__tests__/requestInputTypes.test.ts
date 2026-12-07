@@ -22,7 +22,7 @@ const SOURCE_KIND = /node_type\??: "apiInput"|node_type [!=]== "apiInput"|node_t
 const LISTING_SETS = /export const (?:REQUEST_INPUT_TYPES|SOURCE_ONLY_TYPES|SINGLETON_TYPES) = new Set<\w+>\(\[([\s\S]*?)\]\)/g
 const ALLOWED: Record<string, RegExp[]> = {
   "types/node.ts": [/^\s*API_INPUT: "apiInput",$/],
-  "utils/nodeTypes.ts": [/^\s*\[NODE_TYPES\.API_INPUT\]:/, /^\s*NODE_TYPES\.API_INPUT, NODE_TYPES\.LIVE_SWITCH, NODE_TYPES\.OUTPUT,$/],
+  "utils/nodeTypes.ts": [/^\s*\[NODE_TYPES\.API_INPUT\]:/, /^\s*NODE_TYPES\.API_INPUT, NODE_TYPES\.OUTPUT, NODE_TYPES\.LIVE_SWITCH,$/],
   "utils/nodeTypeRegistry.ts": [/^\s*\[NODE_TYPES\.API_INPUT\]: PipelineNode,$/],
   "panels/NodeConfigEditor.tsx": [/^\s*case NODE_TYPES\.API_INPUT:$/],
   "panels/NodePalette.tsx": [/if \(workbench && type === NODE_TYPES\.API_INPUT\) return NODE_TYPES\.WORKBENCH_INPUT$/],
