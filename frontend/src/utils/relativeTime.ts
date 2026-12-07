@@ -20,3 +20,18 @@ export function relativeTime(when: Date, now: Date = new Date()): string {
     year: when.getFullYear() === now.getFullYear() ? undefined : "numeric",
   })
 }
+
+/**
+ * How many calendar days, by the browser's clock, `when` fell before `now`: "today" (a time
+ * ahead of `now` included), "1 day ago", then "12 days ago" however many. Only the Commit
+ * dialog's current version is counted in days; every other time reads by `relativeTime`. An
+ * invalid date reads as nothing.
+ */
+export function daysAgo(when: Date, now: Date = new Date()): string {
+  if (Number.isNaN(when.getTime())) return ""
+  const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  // Rounded, as a day a clock change shortens or lengthens is still one day.
+  const days = Math.round((midnight(now) - midnight(when)) / 86_400_000)
+  if (days < 1) return "today"
+  return days === 1 ? "1 day ago" : `${days} days ago`
+}

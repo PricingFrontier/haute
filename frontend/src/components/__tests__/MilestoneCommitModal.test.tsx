@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockCommit = vi.fn()
@@ -124,23 +124,34 @@ describe("MilestoneCommitModal", () => {
     })
   })
 
-  it("lists the labels taken under the box, and no row when there are none", async () => {
-    mockGetVersionLabels.mockResolvedValueOnce({
-      labels: [
-        { label: "2.0", timestamp: "2026-12-03T10:00:00+00:00", message: "Age banding" },
-        { label: "1.1", timestamp: "2026-11-14T10:00:00+00:00", message: "Base rates" },
-      ],
-    })
-    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
-    const taken = await screen.findByTestId("milestone-labels-taken")
-    const items = within(taken).getAllByRole("listitem")
-    expect(items.map((item) => item.textContent)).toEqual(["2.0", "1.1"])
-    expect(items[0].getAttribute("title")).toMatch(/· Age banding$/)
-    cleanup()
+  it("names the current version under the box and how many days ago, and no line without one", async () => {
+    // Only the clock is pinned; local times, so the days are the same in every time zone.
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-12-15T12:00:00"))
+    try {
+      mockGetVersionLabels.mockResolvedValueOnce({
+        labels: [
+          { label: "1.9.4", timestamp: "2026-12-14T09:00:00", message: "Hotfix" },
+          { label: "2024-Q3", timestamp: "2026-12-10T09:00:00", message: "Quarter" },
+          { label: "1.10", timestamp: "2026-12-03T10:00:00", message: "Age banding" },
+        ],
+      })
+      render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+      const line = await screen.findByTestId("milestone-current-version")
+      expect(line).toHaveTextContent(/^Current version: 1\.10 · 12 days ago$/)
+      expect(line).toHaveAttribute("title", "Age banding")
+      expect(screen.getByTestId("milestone-bump-minor")).toHaveAttribute("title", "1.11")
+      cleanup()
 
-    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
-    await screen.findByTestId("milestone-bump-major")
-    expect(screen.queryByTestId("milestone-labels-taken")).not.toBeInTheDocument()
+      mockGetVersionLabels.mockResolvedValueOnce({
+        labels: [{ label: "launch", timestamp: "2026-12-14T09:00:00", message: "Launch" }],
+      })
+      render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+      expect(await screen.findByTestId("milestone-bump-major")).toHaveAttribute("title", "1.0")
+      expect(screen.queryByTestId("milestone-current-version")).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("fills the box from a bump button, past the highest label, and shows it pressed", async () => {
@@ -171,6 +182,7 @@ describe("MilestoneCommitModal", () => {
       ),
     )
     expect(screen.queryByTestId("milestone-bump-major")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("milestone-current-version")).not.toBeInTheDocument()
     fireEvent.change(screen.getByTestId("milestone-message"), { target: { value: "Banding" } })
     fireEvent.change(screen.getByTestId("milestone-version"), { target: { value: "3.0" } })
     fireEvent.click(screen.getByTestId("milestone-confirm"))

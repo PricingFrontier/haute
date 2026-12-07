@@ -122,7 +122,7 @@ ref transaction, so a rejected or failed label cannot leave an unlabelled milest
 A label names one milestone in the whole project: Commit refuses a label the clone already
 has, and Push one the remote holds at another milestone. The labels taken, the clone's own and
 those the last fetch brought from a remote, are read newest first, each with its date and its
-milestone's message, so the Commit dialog can show them and offer the next number. The
+milestone's message, so the Commit dialog can name the current version and offer the next. The
 read fetches nothing. A label is only a tag: it changes no file, `pyproject.toml`'s version
 included.
 The working

@@ -28,20 +28,30 @@ function above(a: readonly number[], b: readonly number[]): boolean {
 }
 
 /**
- * The label each size of bump gives: one past the highest numbered label, keeping its `v`
- * and its number of parts where the size allows (from 2.0: 3.0, 2.1, 2.0.1). Labels of any
- * other shape are not counted; with no numbered label the start is 0.0. One past the highest
- * is above every label taken, so no bump names a label that exists.
+ * The current version: the highest numbered label by number, the first of equal ones (2.0
+ * and v2.0), or null when no label is numbered. Labels of any other shape are not counted.
  */
-export function nextVersionLabels(labels: readonly string[]): Record<BumpSize, string> {
-  let highest: Numbered = { prefix: "", parts: [0, 0] }
-  for (const label of labels) {
-    const candidate = numbered(label)
-    if (candidate && above(candidate.parts, highest.parts)) highest = candidate
+export function currentVersion<T extends { label: string }>(labels: readonly T[]): T | null {
+  let current: { entry: T; parts: number[] } | null = null
+  for (const entry of labels) {
+    const candidate = numbered(entry.label)
+    if (candidate && (!current || above(candidate.parts, current.parts))) {
+      current = { entry, parts: candidate.parts }
+    }
   }
-  const [major, minor, patch] = padded(highest.parts)
-  const count = highest.parts.length
-  const name = (parts: number[]) => highest.prefix + parts.join(".")
+  return current?.entry ?? null
+}
+
+/**
+ * The label each size of bump gives: one past the current version, keeping its `v` and its
+ * number of parts where the size allows (from 2.0: 3.0, 2.1, 2.0.1); from 0.0 when there is
+ * none. The current version is the highest label taken, so no bump names a label that exists.
+ */
+export function nextVersionLabels(current: string | null): Record<BumpSize, string> {
+  const base = (current !== null && numbered(current)) || { prefix: "", parts: [0, 0] }
+  const [major, minor, patch] = padded(base.parts)
+  const count = base.parts.length
+  const name = (parts: number[]) => base.prefix + parts.join(".")
   return {
     major: name([major + 1, ...Array<number>(Math.max(count, 1) - 1).fill(0)]),
     minor: name([major, minor + 1, ...Array<number>(Math.max(count, 2) - 2).fill(0)]),

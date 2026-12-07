@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useState } from "react"
 import { AlertTriangle } from "lucide-react"
 
 import { ApiError, commitMilestone, getVersionLabels, parseGitMilestoneFork } from "../api/client"
@@ -8,8 +8,8 @@ import useGitStore, { gitStorePart } from "../stores/useGitStore"
 import useToastStore from "../stores/useToastStore"
 import { apiErrorMessage } from "../api/errors"
 import { answer, ask, under } from "../utils/answers"
-import { relativeTime } from "../utils/relativeTime"
-import { BUMP_SIZES, nextVersionLabels, type BumpSize } from "../utils/versionLabels"
+import { daysAgo } from "../utils/relativeTime"
+import { BUMP_SIZES, currentVersion, nextVersionLabels, type BumpSize } from "../utils/versionLabels"
 import ModalShell from "./ModalShell"
 
 const BUMP_NAMES: Record<BumpSize, string> = { major: "Major", minor: "Minor", patch: "Patch" }
@@ -44,8 +44,8 @@ export default function MilestoneCommitModal({ onConfirmed, onClose }: Milestone
   // U4/D4: set when committing would fork the remote — drives the warn +
   // "commit anyway (creates a fork)" confirm instead of a generic error.
   const [fork, setFork] = useState<GitMilestoneFork | null>(null)
-  // The labels taken, newest first: listed under the box and numbered from by the bump
-  // buttons, which wait for them. A read that fails leaves the box to be typed in.
+  // The labels taken, newest first: the current version named under the box and the bump
+  // buttons wait for them. A read that fails leaves the box to be typed in.
   const [labels, setLabels] = useState<GitVersionLabel[] | null>(null)
   const life = useRequestKind()
 
@@ -58,7 +58,8 @@ export default function MilestoneCommitModal({ onConfirmed, onClose }: Milestone
     return () => asked.release()
   }, [life, addToast])
 
-  const next = useMemo(() => labels && nextVersionLabels(labels.map((l) => l.label)), [labels])
+  const current = labels && currentVersion(labels)
+  const next = labels && nextVersionLabels(current?.label ?? null)
 
   const trimmed = message.trim()
   // The flow only opens this modal once the working branch is ready, but guard
@@ -214,23 +215,16 @@ export default function MilestoneCommitModal({ onConfirmed, onClose }: Milestone
                 )
               })}
           </div>
-          {labels && labels.length > 0 && (
-            <ul
-              aria-label="Version labels taken"
-              data-testid="milestone-labels-taken"
-              className="flex flex-wrap gap-1 mt-1.5 max-h-14 overflow-y-auto"
+          {current && (
+            <p
+              data-testid="milestone-current-version"
+              title={current.message}
+              className="text-[11px] mt-1"
+              style={{ color: "var(--text-muted)" }}
             >
-              {labels.map((l) => (
-                <li
-                  key={l.label}
-                  title={`${relativeTime(new Date(l.timestamp))} · ${l.message}`}
-                  className="px-1.5 py-0.5 text-[11px] font-mono rounded"
-                  style={{ border: "1px solid var(--border)", color: "var(--text-muted)" }}
-                >
-                  {l.label}
-                </li>
-              ))}
-            </ul>
+              Current version: <span className="font-mono">{current.label}</span> ·{" "}
+              {daysAgo(new Date(current.timestamp))}
+            </p>
           )}
         </div>
 
