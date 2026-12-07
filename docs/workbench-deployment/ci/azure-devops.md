@@ -5,7 +5,7 @@ The rest, what Azure DevOps is, signing in to Azure through a service connection
 
 ## What Haute generates
 
-A workbench project's `azure-pipelines.yml` has three stages: **Validate**, which lints, type-checks and
+A workbench project's `azure-pipelines.yml` has three release stages, and a dev stage ([A dev app](#a-dev-app)): **Validate**, which lints, type-checks and
 runs tests, then builds the app's release, which checks your pipeline and schema and scores
 your test quotes, and tests the packaged app (`haute app test`) on SQLite and, in a job of
 its own, on your production store's database engine in a throwaway container, on every pull
@@ -38,12 +38,15 @@ The production stage is started by hand, which needs Azure DevOps Services: Azur
 
 ## A dev app
 
-With a dev app ([The apps](../hosting.md#the-apps)), `haute ci update` adds a
-**DeployDev** stage, started by hand on any run of the pipeline, a pull request's
-included, as a deployment to the `dev` environment. It builds that run's image, pushes it
-and rolls the dev app out to it
-([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)). It
-waits on no other stage. What your IT team adds, once:
+The pipeline has a box, **Deploy this branch to the dev app**, shown when you choose
+**Run pipeline**. A run started with it ticked holds a **DeployDev** stage, a deployment to
+the `dev` environment that builds the branch's image, pushes it and rolls the dev app out
+to it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)),
+waiting on no other stage. No other run holds it, a pull request's or main's included,
+because Azure DevOps checks every service connection a run names as it is queued: until
+the dev service connection below exists, a run with the box ticked fails at once, naming
+it, and every other run is unaffected. What your IT team adds, once you want a dev app
+([The apps](../hosting.md#the-apps)):
 
 - **A second service connection**, the one `[ci.dev] service_connection` names
   (`haute-azure-dev` as `haute init` writes it), its identity with AcrPush and Reader on the

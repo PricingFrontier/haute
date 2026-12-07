@@ -5,15 +5,14 @@ The rest, what GitHub Actions is, adding secrets by hand and running the jobs on
 
 ## What Haute generates
 
-For a workbench project, `haute init` writes three workflow files, and `haute ci update` a
-fourth once you have a dev app ([The apps](../hosting.md#the-apps)):
+For a workbench project, `haute init` writes four workflow files:
 
 | File | When it runs | What it does |
 |---|---|---|
 | `ci.yml` | On every pull request | Lints, type-checks and runs tests, then builds the app's release, which checks your pipeline and schema and scores your test quotes, and tests the packaged app (`haute app test`) on SQLite and, in a job of its own, on your production store's database engine in a throwaway container |
 | `release.yml` | On a push to main or manual dispatch | Runs the same checks, then, on main only, builds the app's image once, pushes it to the registry `[deploy.container]` names, rolls the staging app out to it, and compares staging with production on saved quotes, keeping `impact_report.md` as the `impact-report` artifact |
 | `release-production.yml` | When you click "Run workflow" manually | Rolls the production app out to the release staging runs, for the commit you give (main's head when blank) |
-| `release-dev.yml` | When you click "Run workflow" manually, on the branch to try | Builds that branch's image, pushes it and rolls the dev app out to it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)) |
+| `release-dev.yml` | When you click "Run workflow" manually, on the branch to try | Builds that branch's image, pushes it and rolls the dev app out to it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)); without a dev app it stops at once, naming the secret it lacks |
 
 Each rollout starts the new release beside the old one, which keeps serving until the new one
 is ready, checks the app, and puts the

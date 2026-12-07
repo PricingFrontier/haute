@@ -41,13 +41,13 @@ container_app = "motor"
 
 The dev app is optional: it lets you try a branch on a hosted app before you merge it
 ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). While
-both of its values are empty, as `haute init` writes them, the project has none. Once your
-IT team has made one, fill both in, run `haute ci update` to add the dev stage to your
-workflows, and commit the two together. Fill in both or neither: `haute ci update` refuses
-one alone.
+both of its values are empty, as `haute init` writes them, the project has none. Your
+workflows hold the dev stage either way, and it fails, saying what is missing, until your
+IT team has made the dev app and you have filled both values in and committed them.
 
-A project made before Haute wrote `[workbench.app.dev]` adds the table itself, as above. On
-Azure DevOps it also names the dev stage's service connection
+A project made before Haute wrote `[workbench.app.dev]` adds the table itself, as above,
+and runs `haute ci update`, as after any upgrade of Haute, to get the dev stage. On Azure
+DevOps it also names the dev stage's service connection
 ([A dev app](ci/azure-devops.md#a-dev-app)):
 
 ```toml

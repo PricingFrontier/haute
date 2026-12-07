@@ -146,5 +146,6 @@ A dev app lets your team try a branch on a hosted app before merging it
 - In `dev`'s database, a user for the dev app's identity (step 7).
 - The second service connection, a branch control check on `haute-azure` and the `dev`
   environment ([A dev app](ci/azure-devops.md#a-dev-app)).
-- Name the app and its resource group in `[workbench.app.dev]`, run `haute ci update`, and
-  commit both. Merge to `main`, then merge `main` into the branches you want to try.
+- Name the app and its resource group in `[workbench.app.dev]`, commit, and merge to
+  `main`; merge `main` into the branches you want to try. The pipeline already holds the dev
+  stage ([A dev app](ci/azure-devops.md#a-dev-app)).

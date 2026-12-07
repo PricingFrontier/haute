@@ -48,8 +48,12 @@ request to try:
   branch.
 - **GitLab**: press ▶ on the `deploy-dev` job of the merge request's pipeline, or use
   **Run pipeline** on the branch.
-- **Azure DevOps**: on the pull request's run, or a run of the pipeline on the branch,
-  start the **Publish → Dev** stage.
+- **Azure DevOps**: choose **Run pipeline**, pick the branch and tick **Deploy this branch
+  to the dev app**.
+
+Without a dev app set up, the stage fails at once, naming what is missing: the `DEV_`
+secret on GitHub and GitLab, the service connection on Azure DevOps. A dev app named by
+half in `haute.toml` fails at the rollout, naming the empty value.
 
 It builds that commit's release, its test quotes included, pushes its image and rolls the
 dev app out to it, checked as any rollout is. There is one dev app, so it runs whichever
@@ -61,11 +65,10 @@ branch whose schema adds a field needs its SQL run on `dev` first, or the dev ap
 stay closed ([Changing an environment's tables](#changing-an-environments-tables)).
 
 Nothing waits on the dev stage: a pull request's checks run as before, and a dev stage
-nobody starts holds up nothing. One that fails holds up nothing on GitHub, where it is a
-run of its own, or on GitLab, where it is allowed to fail. On Azure DevOps it is a stage of
-the run you started it on, so that run's result includes it. A branch made before the dev
-stage was added has no dev stage until you merge `main` into it. GitHub lists
-**Release → Dev** only once the change that adds it is on `main`.
+nobody starts holds up nothing. One that fails holds up nothing either: on GitHub and Azure
+DevOps it runs in a run of its own, not the pull request's, and on GitLab it is allowed to
+fail. A branch made before the dev stage was added has no dev stage until you merge `main`
+into it. GitHub lists **Release → Dev** only once the change that adds it is on `main`.
 
 ## Comparing staging with production
 

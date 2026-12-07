@@ -1033,9 +1033,9 @@ generated YAML, where it is written double-quoted. An empty runner names none;
 `service_connection_problem`, asked only where a pipeline uses the connection, refuses an
 empty one too. `workbench_ci_files` also takes `dev_service_connection` (`[ci.dev]
 service_connection`, `CIConfig.dev_service_connection`), read only where the pipeline uses
-service connections and the project has a dev app: there it is the dev stage's two
-`AzureCLI@2` steps' `azureSubscription`, written quoted, and no other step's, an empty one
-raising `ValueError` as an empty `service_connection` does. Its generator default is
+service connections: there it is the dev stage's two `AzureCLI@2` steps' `azureSubscription`,
+written quoted, and no other step's, an empty one raising `ValueError` as an empty
+`service_connection` does. Its generator default is
 `DEFAULT_DEV_SERVICE_CONNECTION` (`haute-azure-dev`), which `workbench_haute_toml` writes
 under `[ci.dev]` beside `[ci] service_connection` for an Azure DevOps project, and
 `haute ci update` passes the project's after `service_connection_problem` has passed it.

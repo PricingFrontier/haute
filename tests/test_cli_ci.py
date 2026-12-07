@@ -588,6 +588,7 @@ def test_update_rewrites_a_workbench_projects_own_set(runner, workbench_project:
     assert release.read_text(encoding="utf-8") == expected[".github/workflows/release.yml"]
     assert sorted(path.name for path in workflows.iterdir()) == [
         "ci.yml",
+        "release-dev.yml",
         "release-production.yml",
         "release.yml",
     ]
@@ -642,55 +643,30 @@ def _set_dev_app(project: Path, resource_group: str, container_app: str) -> None
     toml.write_text(text.replace(_EMPTY_DEV_APP, filled), encoding="utf-8")
 
 
-def test_update_adds_the_dev_stage_once_the_dev_app_is_filled_in_and_removes_it_after(
+def test_the_ci_files_are_the_same_whatever_the_dev_app_holds(
     runner, workbench_project: Path
 ) -> None:
-    """specs/workbench, The dev app: the stage is generated while ``[workbench.app.dev]``
-    names both keys, and goes once they are emptied."""
-    workflows = workbench_project / ".github" / "workflows"
-    toml = workbench_project / "haute.toml"
-    empty = toml.read_text(encoding="utf-8")
-    _set_dev_app(workbench_project, "pricing-rg", "motor-dev")
+    """specs/workbench, The dev app: the workflows always hold the dev stage, which fails when
+    run without a dev app, so filling ``[workbench.app.dev]`` in changes no CI file."""
+    generated = [
+        workbench_project / ".github" / "workflows" / name
+        for name in ("ci.yml", "release.yml", "release-production.yml", "release-dev.yml")
+    ] + [workbench_project / ".env.example"]
+    before = [path.read_bytes() for path in generated]
 
-    added = runner.invoke(cli, ["ci", "update"])
-
-    assert added.exit_code == 0, added.output
-    expected = workbench_ci_files(
-        "azure-container-apps", "github", store="sqlserver", python_version="3.11", dev=True
-    )
-    dev = workflows / "release-dev.yml"
-    assert dev.read_text(encoding="utf-8") == expected[".github/workflows/release-dev.yml"]
-    assert (workbench_project / ".env.example").read_text(encoding="utf-8") == app_env_example(
-        "azure-container-apps", connection_variables(workbench_project), ci="github", dev=True
-    )
-
-    toml.write_text(empty, encoding="utf-8")
-    removed = runner.invoke(cli, ["ci", "update"])
-
-    assert removed.exit_code == 0, removed.output
-    assert not dev.exists()
-    assert "release-dev.yml" in removed.output
-    assert "DEV_AZURE" not in (workbench_project / ".env.example").read_text(encoding="utf-8")
-
-
-@pytest.mark.parametrize(
-    ("resource_group", "container_app", "empty"),
-    [("pricing-rg", "", "container_app"), ("", "motor-dev", "resource_group")],
-)
-def test_update_refuses_a_dev_app_filled_in_by_half(
-    runner, workbench_project: Path, resource_group: str, container_app: str, empty: str
-) -> None:
-    release = workbench_project / ".github" / "workflows" / "release.yml"
-    release.write_text("name: edited\n", encoding="utf-8")
-    _set_dev_app(workbench_project, resource_group, container_app)
-
-    refused = runner.invoke(cli, ["ci", "update"])
-
-    assert refused.exit_code == 1
-    assert f"[workbench.app.dev] leaves {empty} empty" in refused.output
-    assert "Traceback" not in refused.output
-    assert release.read_text(encoding="utf-8") == "name: edited\n"
-    assert not (release.parent / "release-dev.yml").exists()
+    for resource_group, container_app in (("pricing-rg", "motor-dev"), ("pricing-rg", "")):
+        _set_dev_app(workbench_project, resource_group, container_app)
+        result = runner.invoke(cli, ["ci", "update"])
+        assert result.exit_code == 0, result.output
+        assert [path.read_bytes() for path in generated] == before
+        toml = workbench_project / "haute.toml"
+        filled = (
+            f'[workbench.app.dev]\nresource_group = "{resource_group}"\n'
+            f'container_app = "{container_app}"\n'
+        )
+        toml.write_text(
+            toml.read_text(encoding="utf-8").replace(filled, _EMPTY_DEV_APP), encoding="utf-8"
+        )
 
 
 def test_a_dev_apps_secrets_are_set_from_env_beside_the_hosts(
@@ -977,7 +953,7 @@ def test_update_signs_in_through_the_recorded_connection(
     assert result.exit_code == 0, result.output
     pipeline = (azure_devops_workbench / "azure-pipelines.yml").read_text(encoding="utf-8")
     assert pipeline.count('azureSubscription: "pricing (prod)"') == 4
-    assert "haute-azure" not in pipeline
+    assert '"haute-azure"' not in pipeline
     env = (azure_devops_workbench / ".env.example").read_text(encoding="utf-8")
     assert "AZURE_" not in env
 
@@ -1011,7 +987,6 @@ def test_update_refuses_an_azure_devops_workbench_whose_connection_it_cannot_nam
 def test_update_signs_the_dev_stage_in_through_its_own_connection(
     runner, azure_devops_workbench: Path
 ) -> None:
-    _set_dev_app(azure_devops_workbench, "pricing-rg", "motor-dev")
     toml = azure_devops_workbench / "haute.toml"
     toml.write_text(
         toml.read_text(encoding="utf-8").replace('"haute-azure-dev"', '"pricing (dev)"'),
@@ -1032,18 +1007,16 @@ def test_update_signs_the_dev_stage_in_through_its_own_connection(
     [('""', "is empty"), ("'quo\"ted'", "may hold only")],
     ids=["empty", "quoted"],
 )
-def test_update_refuses_a_dev_connection_it_cannot_name_while_the_project_has_a_dev_app(
+def test_update_refuses_a_dev_connection_it_cannot_name(
     runner, azure_devops_workbench: Path, new: str, reason: str
 ) -> None:
+    """The pipeline always holds the dev stage, so it always names the dev connection."""
     pipeline = azure_devops_workbench / "azure-pipelines.yml"
+    pipeline.write_text("edited\n", encoding="utf-8")
     toml = azure_devops_workbench / "haute.toml"
     toml.write_text(
         toml.read_text(encoding="utf-8").replace('"haute-azure-dev"', new), encoding="utf-8"
     )
-    # Without a dev app the dev stage's connection is not read.
-    assert runner.invoke(cli, ["ci", "update"]).exit_code == 0
-    pipeline.write_text("edited\n", encoding="utf-8")
-    _set_dev_app(azure_devops_workbench, "pricing-rg", "motor-dev")
 
     result = runner.invoke(cli, ["ci", "update"])
 

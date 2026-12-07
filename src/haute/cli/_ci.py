@@ -172,7 +172,7 @@ def handle_ci_update() -> None:
         uses_service_connection,
         workbench_ci_files,
     )
-    from haute._workbench_config import WorkbenchConfigError, dev_app, read_workbench_config
+    from haute._workbench_config import WorkbenchConfigError, read_workbench_config
     from haute.cli._init_cmd import FileReport, _prune_stale_ci_files
 
     project_dir, deploy_config = _project()
@@ -182,8 +182,6 @@ def handle_ci_update() -> None:
         workbench = workbench_config.enabled
         # A workbench project's CI reads its app host's credentials, a host it must name.
         credentials = ci_credentials(project_dir, deploy_config.target)
-        # The dev stage while the project has a dev app; a table filled in by half is refused.
-        dev = workbench and dev_app(workbench_config) is not None
     except WorkbenchConfigError as exc:
         raise click.ClickException(str(exc)) from exc
     staging_suffix = deploy_config.ci.staging_endpoint_suffix
@@ -201,7 +199,7 @@ def handle_ci_update() -> None:
         )
     )
     # Only a pipeline that signs in to Azure through a service connection reads its name, and
-    # the dev stage's only while the project has one.
+    # a workbench project's, which always holds the dev stage, the dev stage's too.
     dev_service_connection = deploy_config.ci.dev_service_connection
     connected = uses_service_connection(credentials, provider)
     connection_checks = (
@@ -217,7 +215,7 @@ def handle_ci_update() -> None:
                     service_connection_problem(dev_service_connection),
                 ),
             )
-            if connected and dev
+            if connected and workbench
             else ()
         ),
     )
@@ -239,7 +237,6 @@ def handle_ci_update() -> None:
                 runner=runner,
                 service_connection=service_connection,
                 requirements_lock=requirements_lock,
-                dev=dev,
                 dev_service_connection=dev_service_connection,
             )
             if workbench
@@ -261,7 +258,7 @@ def handle_ci_update() -> None:
     except ConnectionsError as exc:
         raise click.ClickException(str(exc)) from exc
     env_text = (
-        app_env_example(credentials, variables, ci=provider, dev=dev)
+        app_env_example(credentials, variables, ci=provider)
         if workbench
         else env_example(credentials, variables, ci=provider)
     )
