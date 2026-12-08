@@ -3,15 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockCommit = vi.fn()
 const mockGetWorkingBranch = vi.fn()
+const mockGetVersionLabels = vi.fn()
 
 // Spread the real module so `ApiError` (used for the 409 fork-gate path) stays
-// the genuine class; only the two network calls are stubbed.
+// the genuine class; only the network calls are stubbed.
 vi.mock("../../api/client", async () => {
   const actual = await vi.importActual<typeof import("../../api/client")>("../../api/client")
   return {
     ...actual,
     commitMilestone: (...a: unknown[]) => mockCommit(...a),
     getWorkingBranch: (...a: unknown[]) => mockGetWorkingBranch(...a),
+    getVersionLabels: (...a: unknown[]) => mockGetVersionLabels(...a),
   }
 })
 
@@ -44,6 +46,7 @@ describe("MilestoneCommitModal", () => {
       checks_left_to_ci: false,
     })
     mockGetWorkingBranch.mockResolvedValue(WORKING_BRANCH)
+    mockGetVersionLabels.mockResolvedValue({ labels: [] })
     useGitStore.setState({
       status: WORKING_BRANCH,
       modal: "milestone",
@@ -119,6 +122,69 @@ describe("MilestoneCommitModal", () => {
         "Committed milestone abc1234 (2.1). uv wasn't found on this computer, so ruff didn't " +
         "check this commit. Check it where uv is installed, such as CI, before merging.",
     })
+  })
+
+  it("names the current version under the box and when it was made, and no line without one", async () => {
+    mockGetVersionLabels.mockResolvedValueOnce({
+      labels: [
+        { label: "1.9.4", timestamp: "2026-12-14T09:00:00Z", message: "Hotfix" },
+        { label: "2024-Q3", timestamp: "2026-12-10T09:00:00Z", message: "Quarter" },
+        { label: "1.10", timestamp: "2026-12-03T10:00:00Z", message: "Age banding" },
+      ],
+    })
+    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+    const line = await screen.findByTestId("milestone-current-version")
+    // In the browser's locale and time zone, whichever the run has.
+    const made = new Date("2026-12-03T10:00:00Z").toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+    expect(made).toMatch(/2026/)
+    expect(line.textContent).toBe(`Current version: 1.10 · ${made}`)
+    expect(line).toHaveAttribute("title", "Age banding")
+    expect(screen.getByTestId("milestone-bump-minor")).toHaveAttribute("title", "1.11")
+    cleanup()
+
+    mockGetVersionLabels.mockResolvedValueOnce({
+      labels: [{ label: "launch", timestamp: "2026-12-14T09:00:00Z", message: "Launch" }],
+    })
+    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+    expect(await screen.findByTestId("milestone-bump-major")).toHaveAttribute("title", "1.0")
+    expect(screen.queryByTestId("milestone-current-version")).not.toBeInTheDocument()
+  })
+
+  it("fills the box from a bump button, past the highest label, and shows it pressed", async () => {
+    mockGetVersionLabels.mockResolvedValueOnce({
+      labels: [{ label: "2.0", timestamp: "2026-12-03T10:00:00+00:00", message: "Age banding" }],
+    })
+    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+    fireEvent.change(screen.getByTestId("milestone-message"), { target: { value: "Banding" } })
+    fireEvent.click(await screen.findByTestId("milestone-bump-minor"))
+
+    expect(screen.getByTestId("milestone-version")).toHaveValue("2.1")
+    expect(screen.getByTestId("milestone-bump-minor")).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByTestId("milestone-bump-major")).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(screen.getByTestId("milestone-confirm"))
+    await waitFor(() =>
+      expect(mockCommit).toHaveBeenCalledWith("Banding", "2.1", { allowFork: false }),
+    )
+  })
+
+  it("says a failed label read in a toast, offers no bump and still commits", async () => {
+    useToastStore.setState({ toasts: [], _toastCounter: 0 })
+    mockGetVersionLabels.mockRejectedValueOnce(new Error("disk unreadable"))
+    render(<MilestoneCommitModal onConfirmed={vi.fn()} onClose={vi.fn()} />)
+
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.map((toast) => toast.text)).toContain(
+        "Could not read the version labels: disk unreadable",
+      ),
+    )
+    expect(screen.queryByTestId("milestone-bump-major")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("milestone-current-version")).not.toBeInTheDocument()
+    fireEvent.change(screen.getByTestId("milestone-message"), { target: { value: "Banding" } })
+    fireEvent.change(screen.getByTestId("milestone-version"), { target: { value: "3.0" } })
+    fireEvent.click(screen.getByTestId("milestone-confirm"))
+    await waitFor(() =>
+      expect(mockCommit).toHaveBeenCalledWith("Banding", "3.0", { allowFork: false }),
+    )
   })
 
   it("passes null version label when left blank", async () => {

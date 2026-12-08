@@ -63,6 +63,7 @@ from haute._git import (
     spin_off_from_snapshot,
     start_from_default,
     undelete_working_pair,
+    version_labels,
     working_branch_status,
     working_branches,
     working_milestones,
@@ -140,6 +141,7 @@ from haute.schemas import (
     GitUndeleteResponse,
     GitUpstreamPullRequest,
     GitUpstreamStatusResponse,
+    GitVersionLabelsResponse,
     GitWorkingBranchesResponse,
     GitWorkingBranchResponse,
     SaveCapture,
@@ -444,6 +446,13 @@ def git_milestones(
     """Milestone history (first-parent chain). Defaults to the working branch;
     ``?branch=`` peeks at another branch without switching."""
     return working_milestones(current_project().root, limit=limit, branch=branch)
+
+
+@router.get("/version-labels", response_model=GitVersionLabelsResponse)
+def git_version_labels() -> GitVersionLabelsResponse:
+    """The version labels taken, the clone's own and those the last fetch brought,
+    newest first: what the Commit dialog lists and numbers its next label from."""
+    return version_labels(current_project().root)
 
 
 # ---------------------------------------------------------------------------

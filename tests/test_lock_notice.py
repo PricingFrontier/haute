@@ -346,6 +346,7 @@ _LEAVES_THE_FILES = frozenset(
         "sign_in",
         "snapshot_for_bring_in",
         "undelete_working_pair",  # refs only, no checkout
+        "version_labels",
         "working_branch_status",
         "working_branches",
         "working_milestones",

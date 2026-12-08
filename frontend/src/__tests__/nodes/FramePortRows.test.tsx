@@ -1,7 +1,8 @@
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { ReactFlowProvider } from "@xyflow/react"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import FramePortRows from "../../nodes/FramePortRows"
+import useUIStore from "../../stores/useUIStore"
 
 afterEach(cleanup)
 
@@ -15,6 +16,7 @@ function renderRows(
   return render(
     <ReactFlowProvider>
       <FramePortRows
+        nodeId="card"
         ports={ports}
         direction={direction}
         accent="#56B4E9"
@@ -23,6 +25,29 @@ function renderRows(
     </ReactFlowProvider>,
   )
 }
+
+function renderRowsSharingInput() {
+  return render(
+    <ReactFlowProvider>
+      <FramePortRows
+        nodeId="card"
+        ports={[
+          { id: "frame-a", label: "frame_a" },
+          { id: "frame-b", label: "frame_b" },
+        ]}
+        direction="source"
+        accent="#56B4E9"
+        testIdPrefix="shared"
+        firstRowInput={{
+          handleId: "create-input",
+          handleTestId: "create-input-handle",
+        }}
+      />
+    </ReactFlowProvider>,
+  )
+}
+
+const hoveredFramePort = () => useUIStore.getState().hoveredFramePort
 
 describe("FramePortRows", () => {
   it("renders ordered source rows with API-input typography and row-owned handles", () => {
@@ -66,23 +91,7 @@ describe("FramePortRows", () => {
   })
 
   it("can share the first source row with a default input target", () => {
-    render(
-      <ReactFlowProvider>
-        <FramePortRows
-          ports={[
-            { id: "frame-a", label: "frame_a" },
-            { id: "frame-b", label: "frame_b" },
-          ]}
-          direction="source"
-          accent="#56B4E9"
-          testIdPrefix="shared"
-          firstRowInput={{
-            handleId: "create-input",
-            handleTestId: "create-input-handle",
-          }}
-        />
-      </ReactFlowProvider>,
-    )
+    renderRowsSharingInput()
 
     const firstRow = screen.getByTestId("shared-frame-row-frame-a")
     const secondRow = screen.getByTestId("shared-frame-row-frame-b")
@@ -114,5 +123,61 @@ describe("FramePortRows", () => {
         .getByTestId("shared-frame-row-source-b:quote")
         .querySelector('[data-handleid="source-b:quote"]'),
     ).toBeTruthy()
+  })
+
+  describe("the hovered frame row", () => {
+    beforeEach(() => useUIStore.setState({ hoveredFramePort: null }))
+
+    it("is the row whose name, padding or handle is under the pointer, in its direction", () => {
+      renderRows("target")
+
+      fireEvent.pointerMove(screen.getByTestId("shared-body-label-frame-b"))
+      expect(hoveredFramePort()).toEqual({ nodeId: "card", direction: "target", handleId: "frame-b" })
+
+      const firstRow = screen.getByTestId("shared-frame-row-frame-a")
+      fireEvent.pointerMove(firstRow.querySelector('[data-handleid="frame-a"]')!)
+      expect(hoveredFramePort()).toEqual({ nodeId: "card", direction: "target", handleId: "frame-a" })
+
+      fireEvent.pointerMove(screen.getByTestId("shared-frame-row-frame-b"))
+      expect(hoveredFramePort()?.handleId).toBe("frame-b")
+    })
+
+    it("is none left of the name on a first row shared with the card's inputs socket", () => {
+      renderRowsSharingInput()
+      const firstRow = screen.getByTestId("shared-frame-row-frame-a")
+      const name = screen.getByTestId("shared-body-label-frame-a")
+      name.getBoundingClientRect = () => new DOMRect(100, 0, 80, 16)
+
+      fireEvent.pointerMove(name, { clientX: 120 })
+      expect(hoveredFramePort()?.handleId).toBe("frame-a")
+      // The row's own padding and the strips above and below `inputs`, left of the name.
+      fireEvent.pointerMove(firstRow, { clientX: 60 })
+      expect(hoveredFramePort()).toBeNull()
+
+      fireEvent.pointerMove(firstRow, { clientX: 140 })
+      expect(hoveredFramePort()?.handleId).toBe("frame-a")
+      fireEvent.pointerMove(screen.getByText("inputs"), { clientX: 30 })
+      expect(hoveredFramePort()).toBeNull()
+
+      fireEvent.pointerMove(name, { clientX: 120 })
+      fireEvent.pointerMove(screen.getByTestId("create-input-handle"), { clientX: 0 })
+      expect(hoveredFramePort()).toBeNull()
+
+      // Only the shared row has a socket end: the second row is its row at any x.
+      fireEvent.pointerMove(screen.getByTestId("shared-frame-row-frame-b"), { clientX: 10 })
+      expect(hoveredFramePort()?.handleId).toBe("frame-b")
+    })
+
+    it("stays on the last row over the gap between rows and clears on leaving the rows", () => {
+      renderRows("source")
+      const rows = screen.getByTestId("shared-frame-row-frame-a").parentElement!
+
+      fireEvent.pointerMove(screen.getByTestId("shared-body-label-frame-a"))
+      fireEvent.pointerMove(rows)
+      expect(hoveredFramePort()).toEqual({ nodeId: "card", direction: "source", handleId: "frame-a" })
+
+      fireEvent.pointerLeave(rows)
+      expect(hoveredFramePort()).toBeNull()
+    })
   })
 })

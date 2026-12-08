@@ -1231,6 +1231,22 @@ class TestCommitAndMilestonesRoutes:
         assert body["working_branch"] == "pricing-dev"
         assert any(e["message"] == "Milestone one" for e in body["entries"])
 
+    def test_version_labels_lists_a_committed_label(
+        self, client: TestClient, tmp_path: Path
+    ) -> None:
+        self._set_branch(client)
+        (tmp_path / "thing.py").write_text("x = 1\n")
+        from haute._git import commit_save
+
+        commit_save(["thing.py"], "pricing-dev", cwd=tmp_path)
+        client.post("/api/git/commit", json={"message": "Milestone one", "version_label": "2.0"})
+
+        res = client.get("/api/git/version-labels")
+        assert res.status_code == 200
+        [label] = res.json()["labels"]
+        assert label["label"] == "2.0"
+        assert label["message"] == "Milestone one"
+
 
 # ---------------------------------------------------------------------------
 # GET /api/git/pending-saves and /api/git/milestones/{sha}/saves (P5 ledger view)

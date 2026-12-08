@@ -34,6 +34,18 @@ function setNodeIdEntry<T>(map: Record<string, T>, nodeId: string, value: T): Re
   return { ...map, [nodeId]: value }
 }
 
+/** One frame row of a card: the handle `handleId` on `nodeId`, an output row or an input row. */
+export interface HoveredFramePort {
+  nodeId: string
+  direction: "source" | "target"
+  handleId: string
+}
+
+function sameFramePort(a: HoveredFramePort | null, b: HoveredFramePort | null): boolean {
+  if (a === null || b === null) return a === b
+  return a.nodeId === b.nodeId && a.direction === b.direction && a.handleId === b.handleId
+}
+
 interface UIState {
   // Modals / panels
   paletteOpen: boolean
@@ -137,6 +149,9 @@ interface UIState {
   // Hover highlight — when set, connected edges glow and unconnected nodes/edges dim
   hoveredNodeId: string | null
   setHoveredNodeId: (id: string | null) => void
+  /** The frame row under the pointer; on the hovered node it narrows the highlight to its edges. */
+  hoveredFramePort: HoveredFramePort | null
+  setHoveredFramePort: (port: HoveredFramePort | null) => void
 
   // Trace focus — the node a trace card or derivation row points at: ringed on the
   // canvas while set, and centred on each request (a new object, so asking for the
@@ -300,6 +315,10 @@ const useUIStore = create<UIState>()((set, get) => ({
   // Hover highlight
   hoveredNodeId: null,
   setHoveredNodeId: (id) => set({ hoveredNodeId: id }),
+  hoveredFramePort: null,
+  setHoveredFramePort: (port) => set((state) => (
+    sameFramePort(state.hoveredFramePort, port) ? state : { hoveredFramePort: port }
+  )),
 
   // Trace focus
   traceFocusNodeId: null,

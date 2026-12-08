@@ -25,6 +25,7 @@ function reset() {
     optimiserPanes: {},
     bandingRuleStash: {},
     hoveredNodeId: null,
+    hoveredFramePort: null,
     nodeSearchOpen: false,
   })
 }
@@ -406,6 +407,28 @@ describe("useUIStore", () => {
       useUIStore.getState().setHoveredNodeId("node-1")
       useUIStore.getState().setHoveredNodeId("node-2")
       expect(useUIStore.getState().hoveredNodeId).toBe("node-2")
+    })
+  })
+
+  // A frame row reports itself on every pointerover inside it (its name, padding and
+  // handle), so reporting the row already held must not wake the canvas projection.
+  describe("hoveredFramePort", () => {
+    it("keeps the state when the row already held is reported again", () => {
+      useUIStore.getState().setHoveredFramePort({ nodeId: "wb", direction: "source", handleId: "quote" })
+      const held = useUIStore.getState()
+
+      useUIStore.getState().setHoveredFramePort({ nodeId: "wb", direction: "source", handleId: "quote" })
+
+      expect(useUIStore.getState()).toBe(held)
+    })
+
+    it("replaces the row when another is reported, and clears with null", () => {
+      useUIStore.getState().setHoveredFramePort({ nodeId: "wb", direction: "source", handleId: "quote" })
+      useUIStore.getState().setHoveredFramePort({ nodeId: "wb", direction: "source", handleId: "drivers" })
+      expect(useUIStore.getState().hoveredFramePort).toEqual({ nodeId: "wb", direction: "source", handleId: "drivers" })
+
+      useUIStore.getState().setHoveredFramePort(null)
+      expect(useUIStore.getState().hoveredFramePort).toBeNull()
     })
   })
 

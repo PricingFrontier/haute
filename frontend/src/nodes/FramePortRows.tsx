@@ -1,5 +1,7 @@
+import { useRef, type PointerEvent } from "react"
 import { Handle, Position } from "@xyflow/react"
 import type { SubmodelBoundaryPort } from "../types/node"
+import useUIStore from "../stores/useUIStore"
 import {
   DEFAULT_TARGET_HANDLE,
   INPUT_ORIGIN_HANDLE_CLASS,
@@ -89,6 +91,8 @@ export function DefaultInputPortRow({
 }
 
 interface FramePortRowsProps {
+  /** The card the rows belong to, named in the hovered frame row. */
+  nodeId: string
   ports: readonly SubmodelBoundaryPort[]
   direction: "source" | "target"
   accent: string
@@ -100,6 +104,7 @@ interface FramePortRowsProps {
 }
 
 export default function FramePortRows({
+  nodeId,
   ports,
   direction,
   accent,
@@ -109,14 +114,36 @@ export default function FramePortRows({
   firstRowInput,
 }: FramePortRowsProps) {
   const isSource = direction === "source"
+  const setHoveredFramePort = useUIStore((state) => state.setHoveredFramePort)
+  const sharedRowId = isSource && firstRowInput !== undefined ? ports[0]?.id : undefined
+  const sharedRowNameRef = useRef<HTMLSpanElement>(null)
+
+  // Read on every move, since the zones are not all elements: a row's name, padding and
+  // handle are the row; the first row's left end, up to its name, is the card's shared
+  // `inputs` socket and so the whole card's; and the 2px gap between rows (the container
+  // itself, in no row) keeps the row last reported, so moving down the list never flashes
+  // every edge of the card.
+  const reportHoveredRow = (event: PointerEvent<HTMLDivElement>) => {
+    const row = (event.target as Element).closest("[data-frame-port]")
+    if (row === null) return
+    const handleId = row.getAttribute("data-frame-port")!
+    const onCardInput = handleId === sharedRowId
+      && event.clientX < sharedRowNameRef.current!.getBoundingClientRect().left
+    setHoveredFramePort(onCardInput ? null : { nodeId, direction, handleId })
+  }
 
   return (
-    <div className="flex flex-col gap-0.5">
+    <div
+      className="flex flex-col gap-0.5"
+      onPointerMove={reportHoveredRow}
+      onPointerLeave={() => setHoveredFramePort(null)}
+    >
       {ports.map((port, index) => {
-        const sharesFirstInput = isSource && index === 0 && firstRowInput !== undefined
+        const sharesFirstInput = port.id === sharedRowId
         return (
           <div
             key={port.id}
+            data-frame-port={port.id}
             data-testid={`${testIdPrefix}-frame-row-${port.id}`}
             className={
               isSource
@@ -131,9 +158,12 @@ export default function FramePortRows({
               : { marginLeft: "-12px" }}
           >
             {sharesFirstInput && <DefaultInputPort accent={accent} {...firstRowInput} />}
+            {/* As wide as its text (shrinking to an ellipsis), never stretched across the row:
+                its left edge is where the name starts, the end of the shared row's card zone. */}
             <span
+              ref={sharesFirstInput ? sharedRowNameRef : undefined}
               data-testid={`${testIdPrefix}-body-label-${port.id}`}
-              className={`min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-pre font-semibold text-[13px] leading-tight ${isSource ? "text-right" : "text-left"}`}
+              className={`min-w-0 overflow-hidden text-ellipsis whitespace-pre font-semibold text-[13px] leading-tight ${isSource ? "ml-auto text-right" : "text-left"}`}
               style={{ color: "var(--text-primary)", whiteSpace: "pre" }}
               title={port.label}
             >

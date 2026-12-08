@@ -7,7 +7,7 @@
 | `frontend/src/panels/TracePanel.tsx` | Ready panel: trace header, focused/full story state, omissions, correlation diagnostics, export controls, and card list. `App.tsx` loads it lazily (its chunk kept out of startup preloads by `check-bundle-size.mjs` and guarded by `frontend/src/__tests__/App.tracePanelLazy.test.ts`) and fetches the chunk when a trace request starts. |
 | `frontend/src/panels/TraceStatePanel.tsx` | The request's loading/error surface, eager so a request's progress and errors never wait for the panel's chunk. |
 | `frontend/src/panels/trace/traceGrouping.ts`, `frontend/src/panels/trace/traceStoryView.ts` | Target selection, pass-through collapsing and dependency/default-expansion sets. |
-| `frontend/src/hooks/useTracing.ts` | Semantic-context-bound trace request state (`idle/loading/ready/error`), delayed progress, cancellation/recovery, and canvas trace/hover projection. |
+| `frontend/src/hooks/useTracing.ts` | Semantic-context-bound trace request state (`idle/loading/ready/error`), delayed progress, cancellation/recovery, and canvas trace/hover projection. `buildEdgeAdjacency` indexes edge ids by node and by node, direction and handle, so a hovered frame row on the hovered node (`hoveredFramePort`) lights only its handle's edges and the nodes at their ends without rereading edges. |
 | `frontend/src/trace/traceExport.ts` | Lazily loaded deterministic projection of a validated `TraceResult` into Markdown and CSV, reused by download, clipboard, and print without adding export-only code to the initial application bundle. A row names its node by address (its `occurrence`, empty for a pipeline node, and its own `node_id`) with the step's `node_name`, or a submodel child's authored label from its address since the occurrence has a column of its own, never by the key the trace runs it under, and the print shows the occurrence beside the node; the evidence keeps the keys it names nodes by (a derivation's sources, a diagnostic's nodes), and a provenance row `node_addresses` gives each its address and label. The target, the title and the filename use the target's label. |
 | `frontend/src/trace/StepCard.tsx` | Expandable trace-step presentation and primary-detail selection. |
 | `frontend/src/trace/CalculationHero.tsx`, `frontend/src/trace/ExpressionChain.tsx`, `frontend/src/trace/InputSourceTree.tsx` | Calculation/result hero, expression-chain rows and input-source hierarchy. |
@@ -223,7 +223,9 @@ behaviour, alerts and detail variants. `frontend/src/panels/trace/__tests__/trac
 tests grouping and preservation rules. Focused helper/error suites are under
 `frontend/src/trace/__tests__/` for calculations, formatting, banding, model score and rating.
 `frontend/src/hooks/__tests__/useTracing.test.ts` covers semantic request binding,
-abort/clear races, progress, and recovery, including a node not traced above a snapshot kept on the
+abort/clear races, progress, and recovery, the hover projection (a hovered node lights all its
+edges; a hovered frame row on it lights only its handle's edges, in either direction, and dims
+the nodes they do not reach; a row reported on another node is ignored), including a node not traced above a snapshot kept on the
 canvas trace path while other omissions dim, a completed trace hidden and an in-flight
 one aborted with its late response discarded when the node-data epoch changes, a trace hidden
 when the explained preview reads other generations, and `preview_seed_plan_expired` refreshing

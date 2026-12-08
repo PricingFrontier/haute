@@ -844,6 +844,7 @@ function FlowEditor() {
   const syncBanner = useUIStore((s) => s.syncBanner)
   const setSyncBanner = useUIStore((s) => s.setSyncBanner)
   const hoveredNodeId = useUIStore((s) => s.hoveredNodeId)
+  const hoveredFramePort = useUIStore((s) => s.hoveredFramePort)
   const setHoveredNodeId = useUIStore((s) => s.setHoveredNodeId)
   const traceFocusNodeId = useUIStore((s) => s.traceFocusNodeId)
   const changeFocus = useUIStore((s) => s.changeFocus)
@@ -1114,6 +1115,7 @@ function FlowEditor() {
     activeSubmodelIdentity,
     nodeStatuses,
     hoveredNodeId,
+    hoveredFramePort,
     traceFocusNodeId,
     changeFocusNodeIds: changeFocus?.nodeIds ?? null,
     refreshPreview,

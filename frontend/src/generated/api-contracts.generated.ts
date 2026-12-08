@@ -1889,6 +1889,14 @@ export interface GitMilestoneEntry {
   timestamp: string;
   version_label: string | null;
 }
+export interface GitVersionLabelsResponse {
+  labels: GitVersionLabel[];
+}
+export interface GitVersionLabel {
+  label: string;
+  message: string;
+  timestamp: string;
+}
 export interface GitGraphResponse {
   branches: GitGraphBranch[];
   order: string[];

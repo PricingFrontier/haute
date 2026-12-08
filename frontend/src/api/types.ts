@@ -918,6 +918,8 @@ export type {
   GitSetWorkingBranchResponse,
   GitStorageBind,
   GitUndeleteResponse,
+  GitVersionLabel,
+  GitVersionLabelsResponse,
   GitWorkingBranchesResponse,
   GitWorkingBranchResponse,
   GitUpstreamStatusResponse as GitUpstreamStatus,

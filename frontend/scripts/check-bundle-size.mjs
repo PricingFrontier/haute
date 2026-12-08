@@ -496,7 +496,12 @@ const DEFAULT_MAX_CHART_VENDOR_JS_GZIP_KIB = 205
 // its write boundary, the shared cycle check, the submodel definitions context and the
 // sync banner's Reload file bring the merged initial bundle to 307.9 KiB; 310 KiB (approved)
 // restores ~2.1 KiB of headroom.
-const DEFAULT_MAX_INITIAL_JS_GZIP_KIB = 310
+// Per-row hover highlight (8 December 2026): the frame row under the pointer reported by
+// `FramePortRows`, held in `useUIStore` and narrowed to its handle's edges by `useTracing`'s
+// per-handle edge index, with the client's version-labels read, bring the merged initial
+// bundle to 310.4 KiB; the Commit dialog that shows the labels stays lazy. 312 KiB
+// (approved) restores ~1.6 KiB of headroom.
+const DEFAULT_MAX_INITIAL_JS_GZIP_KIB = 312
 
 // Chunks that should only be fetched when their preview or editor is needed.
 // If one appears as a startup modulepreload, the app has likely
