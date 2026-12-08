@@ -46,7 +46,7 @@ The pipeline has a box, **Deploy this branch to the dev app**, shown when you ch
 - The rest of the run is as any run of that branch: **Validate** runs beside it, and on `main` the run also publishes staging, so pick the branch you want to try.
 - No other run holds the dev stage, a pull request's or main's included, because Azure DevOps checks every environment and service connection a run names as it is queued. Until the `dev` environment and the second service connection below exist, a run with the box ticked is refused at once, naming the first one missing, and every other run is unaffected.
 
-What your IT team adds, once you want a dev app ([The apps](../hosting.md#the-apps)):
+What your IT team adds, once you want a dev app ([The apps](../targets/azure-container-apps.md#the-apps)):
 
 - **A second service connection**, the one `[ci.dev] service_connection` names (`haute-azure-dev` as `haute init` writes it). Its identity has AcrPush and Reader on the registry and Container Apps Contributor on the dev app alone, and signs in to the dev app through its built-in authentication as the first connection does to the others.
 - **A branch control check on the first connection**, under its **Approvals and checks**, allowing `refs/heads/main` alone. The dev stage runs on any branch, whose pipeline file whoever pushes the branch can change, so only `main`'s runs should reach the identity that rolls out staging and production.

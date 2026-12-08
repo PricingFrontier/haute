@@ -83,7 +83,7 @@ A column of your own named like the reference or **quote_option** keeps its valu
 
 A many-row table also has an **index**, `table_index` until you rename it. Haute adds it when the table switches to **Many rows**, and it goes when the table switches back to one row. It is the table's only other key, with no key toggle to set: the first input, or the first output in a table of outputs alone. It moves between the two as the table gains or loses its inputs, keeping its name, its type and how it gets its values.
 
-The index is also each row's key in the saved quotes ([Reading quotes with SQL](../workbench-deployment/quote-store.md#reading-quotes-with-sql)), so name it for what the rows are, such as `item_number`, `location_name` or `peril`. Its label is what the sheets show. It takes a label, a group, help, an Integer's number format and a typed one's placeholder, but no Required, range or default. It can be renamed but not moved or removed.
+The index is also each row's key in the saved quotes ([Reading quotes with SQL](../workbench-deployment/database/reading-quotes.md)), so name it for what the rows are, such as `item_number`, `location_name` or `peril`. Its label is what the sheets show. It takes a label, a group, help, an Integer's number format and a typed one's placeholder, but no Required, range or default. It can be renamed but not moved or removed.
 
 An index is an Integer or Text, and gets its values in one of three ways, chosen under **Index values** in its config panel (the sliders button beside the field):
 
@@ -163,7 +163,7 @@ After a rename:
 
 - A step in the pipeline that names the old column, such as a join on **quote_reference**, fails naming the column it can't find until you change it.
 - A test quote saved before the rename fails to price, naming the new reference, until you open it and replace it.
-- A database that already holds quotes needs its columns renamed. The schema pane's **Compare** marks the reference renamed in every table, and **Export SQL** writes the rename, which keeps every quote. See [Renaming the quote's reference](../workbench-deployment/quote-store.md#renaming-the-quotes-reference).
+- A database that already holds quotes needs its columns renamed. The schema pane's **Compare** marks the reference renamed in every table, and **Export SQL** writes the rename, which keeps every quote. See [Renaming the quote's reference](../workbench-deployment/database/changes.md#renaming-the-quotes-reference).
 
 ## Joining the schema's tables
 

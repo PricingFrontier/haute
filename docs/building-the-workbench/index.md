@@ -26,7 +26,7 @@ The workbench is saved in the pipeline folder, versioned beside the pipeline, an
 
 Answer **Workbench** to `haute init`'s first question (or pass `--workbench`) when you start the project. It then asks which database holds the saved quotes and how you sign in to it, and writes:
 
-- the workbench's settings in `haute.toml`, with where the app runs and the quote store's `dev`, `staging` and `prod` environments on that database ([Quote Store](../workbench-deployment/quote-store.md));
+- the workbench's settings in `haute.toml`, with where the app runs and the quote store's `dev`, `staging` and `prod` environments on that database ([Quote Store](../workbench-deployment/database/quote-store.md));
 - a blank workbench, `connections.toml`, and the workflows that check, publish and roll out the app;
 - your sign-in variables in `.env.example`.
 

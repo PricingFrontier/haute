@@ -22,7 +22,7 @@ In Preview and the underwriter app, press the Import. A file Import asks for the
 - An Import reads at most 10,000 rows.
 - It is greyed out while it has a problem, and while a quote in the app may not change.
 
-An Import runs on the server, signed in as the server is: in the editor and `haute app serve` with your sign-in, its connections in `connections.toml` ([An Import's connections](../workbench-deployment/quote-store.md#an-imports-connections)), and in the hosted app with the app's own. When a database or an API fails, the editor says what it answered, and the hosted app gives an incident to pass on, its details in the app's log.
+An Import runs on the server, signed in as the server is: in the editor and `haute app serve` with your sign-in, its connections in `connections.toml` ([An Import's connections](../workbench-deployment/database/quote-store.md#an-imports-connections)), and in the hosted app with the app's own. When a database or an API fails, the editor says what it answered, and the hosted app gives an incident to pass on, its details in the app's log.
 
 ## Import settings
 

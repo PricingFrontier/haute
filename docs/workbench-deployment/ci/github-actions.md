@@ -25,6 +25,6 @@ Each rollout starts the new release beside the old one, which keeps serving unti
 
 ## Secrets
 
-The jobs read your host's secrets, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, which `haute ci secrets` sets from `.env`. The service principal needs the AcrPush role on the registry ([What your IT team sets up](../hosting.md#what-your-it-team-sets-up)).
+The jobs read your host's secrets, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, which `haute ci secrets` sets from `.env`. The service principal needs the AcrPush role on the registry ([What your IT team sets up](../targets/azure-container-apps.md#what-your-it-team-sets-up)).
 
 `release-dev.yml` reads secrets of its own instead: `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`, a service principal with rights on the dev app and the registry alone. `haute ci secrets` also sets them from `.env` once you have a dev app. GitHub gives repository secrets to a workflow on any branch, so the dev secrets keep the others out of the dev workflow, not out of a branch's reach.

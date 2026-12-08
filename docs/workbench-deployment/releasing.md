@@ -24,7 +24,7 @@ A rollout starts the new release beside the one the app runs, so the app is neve
 
 **When the check fails**, the release before it is put back. The failed release has taken the app's requests while it was checked, for five minutes at most.
 
-**When its quotes are closed** because the environment's tables don't fit your schema yet, the release stays, and the run fails naming each difference. Underwriters are told the database doesn't match the form, and can open no quote. Once the database's owners run the schema's SQL, its quotes open within seconds with no new run, and running the failed stage again passes without changing the app. To add a field without closing quotes at all, have the SQL run first ([A new field without closed quotes](database-changes.md#a-new-field-without-closed-quotes)).
+**When its quotes are closed** because the environment's tables don't fit your schema yet, the release stays, and the run fails naming each difference. Underwriters are told the database doesn't match the form, and can open no quote. Once the database's owners run the schema's SQL, its quotes open within seconds with no new run, and running the failed stage again passes without changing the app. To add a field without closing quotes at all, have the SQL run first ([A new field without closed quotes](database/changes.md#a-new-field-without-closed-quotes)).
 
 **Production** takes the release staging runs for the commit you promote, and is refused when staging runs another. Each app's Azure tags `haute-image`, `haute-release` and `haute-commit` say what it runs.
 
@@ -56,13 +56,13 @@ A release that fails its rollout is replaced by the one before it on its own ([R
 
 Production runs the wrong release until then. If a later change touched the same lines, the site can't make the revert: undo the change by hand on a new branch ([Starting your next change](../building-models/versions.md#starting-your-next-change)).
 
-Undoing a release changes no table. A column it added stays, and the earlier release takes no notice of it. A type or key change run in SQL for it stays too, and the earlier release may find its tables don't fit, so its quotes close ([When the tables don't fit the release](database-changes.md#when-the-tables-dont-fit-the-release)): agree with the database's owners when to change it back.
+Undoing a release changes no table. A column it added stays, and the earlier release takes no notice of it. A type or key change run in SQL for it stays too, and the earlier release may find its tables don't fit, so its quotes close ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)): agree with the database's owners when to change it back.
 
 Quotes saved while the wrong release ran keep the prices it gave them. A draft is priced again by the earlier release when it is next opened to edit, and must be saved again before it can be marked final. A final quote keeps its price until someone amends it.
 
 ## Trying a branch on the dev app
 
-With a dev app ([The apps](hosting.md#the-apps)), you can try a branch on a hosted app before you merge it. The dev stage runs only when someone starts it, on the branch or pull request to try:
+With a dev app ([The apps](targets/azure-container-apps.md#the-apps)), you can try a branch on a hosted app before you merge it. The dev stage runs only when someone starts it, on the branch or pull request to try:
 
 | Where | How |
 |---|---|
@@ -73,7 +73,7 @@ With a dev app ([The apps](hosting.md#the-apps)), you can try a branch on a host
 The stage builds that commit's release, its test quotes included, pushes its image and rolls the dev app out to it, checked as any rollout is.
 
 - **One dev app.** It runs whichever branch was rolled out last, and its `haute-commit` tag names the commit. Two branches started together are rolled out one after the other.
-- **The `dev` database.** The dev app keeps its quotes in `dev`, the one `haute app serve` uses. A branch whose schema adds a field needs its SQL run on `dev` first, or the dev app's quotes stay closed ([Changing an environment's tables](database-changes.md#changing-an-environments-tables)).
+- **The `dev` database.** The dev app keeps its quotes in `dev`, the one `haute app serve` uses. A branch whose schema adds a field needs its SQL run on `dev` first, or the dev app's quotes stay closed ([Changing an environment's tables](database/changes.md#changing-an-environments-tables)).
 - **Nothing waits on it.** A pull request's checks run as before, and a dev stage nobody starts holds up nothing. One that fails holds up nothing either: on GitHub and Azure DevOps it runs in a run of its own, not the pull request's, and on GitLab it is allowed to fail.
 - **Without a dev app set up**, the stage fails at once, naming what is missing: the `DEV_` secret on GitHub and GitLab, the `dev` environment or the dev service connection on Azure DevOps. A dev app named by half in `haute.toml` fails at the rollout, naming the empty value.
 - **Older branches.** A branch made before the dev stage was added has no dev stage until you merge `main` into it. GitHub lists **Release → Dev** only once the change that adds it is on `main`.

@@ -1,6 +1,6 @@
 # Database Changes
 
-Haute never changes an environment's tables, `dev` included. When your schema changes, the database's owners change each environment's tables in SQL, from a script the editor's **Schema** pane writes. This page covers what the app does while its tables don't fit, how to get the script, and the order that keeps quotes open.
+Haute never changes an environment's tables, `dev` included. When your schema changes, the database's owners change each environment's tables in SQL, from a script the editor's **Schema** pane writes. This page covers what the app does while its tables don't fit, how to get the script, the order that keeps quotes open, and renaming the quote's reference.
 
 ---
 
@@ -82,3 +82,19 @@ A field you add to the schema needs a column in each environment's database. Rel
 The release that is running takes no notice of a column it doesn't know, so it keeps taking quotes while the databases are changed, and the new release finds its tables ready. Quotes saved before the field existed open with it empty, so give the pipeline something to price them with: `pl.col("deductible").fill_null(0)`, for example.
 
 This order is for a field you add. Changing a field's type alters a column the running release reads, so agree the moment with the database's owners, and expect quotes to be closed between the script and the release.
+
+## Renaming the quote's reference
+
+A schema that [names the reference](../../building-the-workbench/schema.md#naming-the-quotes-reference) **policy_number** holds it under that name in every table and in `haute_activity`. **source_reference** and **source_option** keep their names: they say which quote this one was made from.
+
+In a database that already holds quotes, the columns are renamed in SQL, as every change to its tables is. In the schema pane, **Compare** against the environment marks the reference renamed in every table, and **Export SQL** writes one script that renames it:
+
+- in `quote_details`, in every other table (those the schema no longer has included) and in `haute_activity`;
+- keeping every quote, the keys and each table's link to its quote;
+- as one transaction: a statement that fails leaves every table as it was.
+
+Views, triggers, procedures and reports of your own that name the old column are yours to check: SQL Server's rename rewrites none of them.
+
+The app checks its tables against the release it runs, so an environment's quotes are closed while the two name the reference differently. To keep that short, roll the release out first, then run the script: the app opens its quotes again within ten seconds, with nothing to restart. Run the script first instead, and the old release's quotes are closed until the new one is out.
+
+The script is refused, saying why, when a table still has another column under the new name, or when a table links to `quote_details` by two foreign keys and Haute can't tell which column holds the reference. Rename or drop the column, or drop the extra foreign key, and export again.

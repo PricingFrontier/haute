@@ -7,7 +7,7 @@ The examples name the staging app `motor-staging` and the production app `motor`
 !!! note "On GitHub or GitLab"
     These steps follow a repository on Azure DevOps. On GitHub or GitLab, CI signs in as a
     service principal held in the repository's secrets or variables in place of step 6's
-    service connection ([What your IT team sets up](hosting.md#what-your-it-team-sets-up)),
+    service connection ([What your IT team sets up](targets/azure-container-apps.md#what-your-it-team-sets-up)),
     and the workflows are set up as [GitHub Actions](ci/github-actions.md) or
     [GitLab](ci/gitlab.md) says.
 
@@ -20,13 +20,13 @@ The examples name the staging app `motor-staging` and the production app `motor`
 
 ## 2. The registry
 
-- An Azure Container Registry, where each release's image is pushed. Name it in `[deploy.container]` as `registry` ([The image](hosting.md#the-image)).
+- An Azure Container Registry, where each release's image is pushed. Name it in `[deploy.container]` as `registry` ([The image](targets/azure-container-apps.md#the-image)).
 
 ## 3. The databases
 
-- **A server**: an Azure SQL logical server with a Microsoft Entra ID administrator, or a Managed Instance ([Azure SQL Managed Instance](quote-store.md#azure-sql-managed-instance)). **Microsoft Entra-only authentication** can be on ([Signing in on Azure](quote-store.md#signing-in-on-azure)).
+- **A server**: an Azure SQL logical server with a Microsoft Entra ID administrator, or a Managed Instance ([Azure SQL Managed Instance](database/access.md#azure-sql-managed-instance)). **Microsoft Entra-only authentication** can be on ([Signing in on Azure](database/access.md#signing-in-on-azure)).
 - **A database for each environment**: `dev`, `staging` and `prod`. Environments can instead share a database, each in a SQL schema of its own (`HAUTE_STORE_SCHEMA`).
-- **A way in** from the apps' Container Apps environment, and from your team's machines to `dev` and to whichever databases they compare in **Schema** ([What the database's owners set up](quote-store.md#what-the-databases-owners-set-up)).
+- **A way in** from the apps' Container Apps environment, and from your team's machines to `dev` and to whichever databases they compare in **Schema** ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
 
 ## 4. The Container Apps environment and the two apps
 
@@ -41,10 +41,10 @@ The examples name the staging app `motor-staging` and the production app `motor`
 | Revision mode | Single |
 | Identity | A managed identity: its system-assigned one, or a user-assigned one attached to it |
 | Registry | **AcrPull** on the registry for that identity, and the registry set on the app to pull with it (`az containerapp registry set --server <registry> --identity system`). Without it a new release never starts |
-| Environment variables | `HAUTE_ENVIRONMENT` (`staging` or `prod`), `HAUTE_STORE_SERVER` and `HAUTE_STORE_DATABASE`, and `HAUTE_STORE_SCHEMA` or a user-assigned identity's client ID when you use them ([Where the database is](quote-store.md#where-the-database-is)) |
+| Environment variables | `HAUTE_ENVIRONMENT` (`staging` or `prod`), `HAUTE_STORE_SERVER` and `HAUTE_STORE_DATABASE`, and `HAUTE_STORE_SCHEMA` or a user-assigned identity's client ID when you use them ([Where the database is](database/quote-store.md#where-the-database-is)) |
 | CPU and memory | Enough for your pipeline's models. An app may scale to zero: its first request then waits while a replica starts |
 
-Name each app and its resource group in `[workbench.app.staging]` and `[workbench.app.prod]` ([The apps](hosting.md#the-apps)).
+Name each app and its resource group in `[workbench.app.staging]` and `[workbench.app.prod]` ([The apps](targets/azure-container-apps.md#the-apps)).
 
 ## 5. Underwriters' sign-in
 
@@ -52,8 +52,8 @@ One app registration in Microsoft Entra ID signs underwriters in to both apps. I
 
 - a redirect URI for each app, `https://<the app's address>/.auth/login/aad/callback`, with ID tokens issued;
 - version 2 access tokens (`api.requestedAccessTokenVersion` 2 in its manifest), so that a token CI asks for names the registration's client ID as its audience;
-- a client secret, which the apps' built-in authentication holds. It expires, so note the date ([What your IT team looks after](hosting.md#what-your-it-team-looks-after));
-- if you set `edit_role`, that app role, for users and groups, given to the underwriters who quote ([Signing underwriters in](hosting.md#signing-underwriters-in)).
+- a client secret, which the apps' built-in authentication holds. It expires, so note the date ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after));
+- if you set `edit_role`, that app role, for users and groups, given to the underwriters who quote ([Signing underwriters in](targets/azure-container-apps.md#signing-underwriters-in)).
 
 On each app, turn on built-in authentication with Microsoft as its identity provider:
 
@@ -72,13 +72,13 @@ On each app, turn on built-in authentication with Microsoft as its identity prov
 
 ## 7. The databases' users
 
-- In each hosted database, a user for its app's identity, with the privileges the app checks for as it starts ([What the database's owners set up](quote-store.md#what-the-databases-owners-set-up)).
-- Your team's access, best given to a Microsoft Entra ID group ([Signing in on Azure](quote-store.md#signing-in-on-azure)).
+- In each hosted database, a user for its app's identity, with the privileges the app checks for as it starts ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
+- Your team's access, best given to a Microsoft Entra ID group ([Signing in on Azure](database/access.md#signing-in-on-azure)).
 
 ## 8. Your machine and the tables
 
-- Fill in each server and database in `connections.toml`: `dev` first, and the staging and production databases if you compare your schema with them ([On your machine](quote-store.md#on-your-machine)).
-- Make the tables before the first release. Open **Schema**, choose `dev` in **Database**, press **Export SQL** and download the script, and have the database's owners run it on `dev`, staging and production. One script serves all three when their tables are in the same SQL schema; an environment with a schema of its own needs its own script ([Changing an environment's tables](database-changes.md#changing-an-environments-tables)). A release whose database lacks its tables opens no quote, and its run fails ([When the tables don't fit the release](database-changes.md#when-the-tables-dont-fit-the-release)).
+- Fill in each server and database in `connections.toml`: `dev` first, and the staging and production databases if you compare your schema with them ([On your machine](database/quote-store.md#on-your-machine)).
+- Make the tables before the first release. Open **Schema**, choose `dev` in **Database**, press **Export SQL** and download the script, and have the database's owners run it on `dev`, staging and production. One script serves all three when their tables are in the same SQL schema; an environment with a schema of its own needs its own script ([Changing an environment's tables](database/changes.md#changing-an-environments-tables)). A release whose database lacks its tables opens no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 - `haute app serve` then opens the app on `dev`'s database, signed in as you ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
 
 ## 9. The first release

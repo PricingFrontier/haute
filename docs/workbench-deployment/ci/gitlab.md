@@ -32,4 +32,4 @@ The publish and production jobs read your host's variables, `AZURE_SUBSCRIPTION_
     variables to every job, so only protection keeps them from merge-request pipelines on
     unprotected branches.
 
-The dev job reads variables of its own, `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`, a service principal with rights on the dev app and the registry alone, which you add once you have a dev app ([The apps](../hosting.md#the-apps)). Leave those four unprotected, since the dev job runs on unprotected branches, and keep the other four protected. Until they are set, the job stops at once, naming the first it lacks.
+The dev job reads variables of its own, `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`, a service principal with rights on the dev app and the registry alone, which you add once you have a dev app ([The apps](../targets/azure-container-apps.md#the-apps)). Leave those four unprotected, since the dev job runs on unprotected branches, and keep the other four protected. Until they are set, the job stops at once, naming the first it lacks.

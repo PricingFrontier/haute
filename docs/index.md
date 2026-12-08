@@ -58,8 +58,9 @@ hide:
 
     Release a workbench project as the underwriter app, with its quote store.
 
-    - [Overview](workbench-deployment/index.md), [Setting up on Azure](workbench-deployment/setting-up-on-azure.md)
-    - [Hosting](workbench-deployment/hosting.md), [Quote store](workbench-deployment/quote-store.md), [Releasing](workbench-deployment/releasing.md), [Database changes](workbench-deployment/database-changes.md)
+    - [Overview](workbench-deployment/index.md), [Setting up on Azure](workbench-deployment/setting-up-on-azure.md), [Releasing](workbench-deployment/releasing.md)
+    - Targets: [Azure Container Apps](workbench-deployment/targets/azure-container-apps.md)
+    - Database: [Quote store](workbench-deployment/database/quote-store.md), [Access](workbench-deployment/database/access.md), [Reading quotes with SQL](workbench-deployment/database/reading-quotes.md), [Changes](workbench-deployment/database/changes.md)
     - CI/CD: [GitHub Actions](workbench-deployment/ci/github-actions.md), [GitLab](workbench-deployment/ci/gitlab.md), [Azure DevOps](workbench-deployment/ci/azure-devops.md)
 
 </div>

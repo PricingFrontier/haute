@@ -239,7 +239,7 @@ Then give the connection's identity (the service principal or managed identity b
 | Reader | The container registry | The login looks the registry up in Azure to find its address |
 | Container Apps Contributor | Each hosted app, in a workbench project | The rollout changes the app's image and records the release on it |
 
-In a workbench project, also let that identity sign in to each app through the app's built-in authentication ([What your IT team sets up](../../workbench-deployment/hosting.md#what-your-it-team-sets-up)).
+In a workbench project, also let that identity sign in to each app through the app's built-in authentication ([What your IT team sets up](../../workbench-deployment/targets/azure-container-apps.md#what-your-it-team-sets-up)).
 
 Each step that reaches Azure signs in afresh, and each Haute command takes the tokens it needs as it starts, so the short sign-in of a federated connection is enough.
 

@@ -19,7 +19,7 @@ A [workbench project](../building-the-workbench/index.md) hosts no API: what it 
 
 ## The environments
 
-Each environment has its own app, and keeps its quotes apart from the others' in a database of its own, or a SQL schema of its own in a shared database ([Quote Store](quote-store.md)):
+Each environment has its own app, and keeps its quotes apart from the others' in a database of its own, or a SQL schema of its own in a shared database ([Quote Store](database/quote-store.md)):
 
 | Environment | App | Rolled out |
 |---|---|---|
@@ -34,27 +34,31 @@ Every app but production's has a thin red border round the page, so nobody takes
 | Who | What they do |
 |---|---|
 | You, the pricing team | Build the pipeline and the workbench, try the app on your machine, merge, read the impact report and start the production rollout |
-| Your IT team | Set up the registry, the apps, underwriters' sign-in and CI's access, once ([Setting Up on Azure](setting-up-on-azure.md)), and look after their secrets and images from then on ([Hosting](hosting.md#what-your-it-team-looks-after)) |
-| Your database's owners | Give each hosted app a database user and a way through to the server ([Quote Store](quote-store.md#what-the-databases-owners-set-up)), and run your schema's SQL when it changes ([Database Changes](database-changes.md)) |
+| Your IT team | Set up the registry, the apps, underwriters' sign-in and CI's access, once ([Setting Up on Azure](setting-up-on-azure.md)), and look after their secrets and images from then on ([Azure Container Apps](targets/azure-container-apps.md#what-your-it-team-looks-after)) |
+| Your database's owners | Give each hosted app a database user and a way through to the server ([Database Access](database/access.md#what-the-databases-owners-set-up)), and run your schema's SQL when it changes ([Database Changes](database/changes.md)) |
 
 ## The pages
+
+`haute init` asks a workbench project where its app runs, which database keeps its quotes, and where its repository is. The **Targets**, **Database** and **CI/CD** pages follow those three answers.
 
 | Page | What it covers |
 |---|---|
 | [Setting Up on Azure](setting-up-on-azure.md) | Every step on Azure DevOps, Azure Container Apps and Azure SQL before the first release, in order |
-| [Hosting](hosting.md) | The apps in `haute.toml`, how underwriters sign in, the image, what the apps need and why, and their upkeep |
-| [Quote Store](quote-store.md) | The databases the app keeps quotes in, how the app and your team sign in to them, and reading quotes with SQL |
 | [Releasing](releasing.md) | How a merged change reaches staging and production, the impact report, undoing a release, and trying a branch on the dev app |
-| [Database Changes](database-changes.md) | Changing an environment's tables when your schema changes, without closing quotes |
-| CI/CD: [GitHub Actions](ci/github-actions.md), [GitLab](ci/gitlab.md), [Azure DevOps](ci/azure-devops.md) | The workflows `haute init` writes for where your repository is, and what to set up there |
+| **Targets**: [Azure Container Apps](targets/azure-container-apps.md) | The apps in `haute.toml`, how underwriters sign in, the image, what the apps need and why, and their upkeep |
+| **Database**: [Quote Store](database/quote-store.md) | The environments, where their databases are, and the connections on your machine |
+| **Database**: [Database Access](database/access.md) | Who signs in to the databases and how, what the database's owners set up, and Azure SQL Managed Instance |
+| **Database**: [Reading Quotes with SQL](database/reading-quotes.md) | How saved quotes are laid out in the tables, for your reports |
+| **Database**: [Database Changes](database/changes.md) | Changing an environment's tables when your schema changes, without closing quotes, and renaming the quote's reference |
+| **CI/CD**: [GitHub Actions](ci/github-actions.md), [GitLab](ci/gitlab.md), [Azure DevOps](ci/azure-devops.md) | The workflows `haute init` writes for where your repository is, and what to set up there |
 
 ## Trying the app on your machine
 
 `haute app serve` builds the app from the project as it is saved and serves it at `http://127.0.0.1:8001/`, signed in as your git identity, so you can see the sheets and the Quotes page as underwriters will before you merge.
 
 - **Only your machine can reach it**, at `127.0.0.1` or `localhost`: the app refuses any other name for your machine.
-- **Its quotes are kept in the `dev` database** ([Quote Store](quote-store.md)), reached through its connection in `connections.toml`. The app checks its tables as the hosted app checks its own.
-- **After a change to your schema**, the app still opens, but a quote can't be opened, made, priced or saved until you run the schema's SQL on `dev` ([Database Changes](database-changes.md)). The app lists each field the database is missing or holds wrongly, by its label and column, under its table. The Quotes page lists your quotes as long as `quote_details` fits.
+- **Its quotes are kept in the `dev` database** ([Quote Store](database/quote-store.md)), reached through its connection in `connections.toml`. The app checks its tables as the hosted app checks its own.
+- **After a change to your schema**, the app still opens, but a quote can't be opened, made, priced or saved until you run the schema's SQL on `dev` ([Database Changes](database/changes.md)). The app lists each field the database is missing or holds wrongly, by its label and column, under its table. The Quotes page lists your quotes as long as `quote_details` fits.
 - **It checks less than a build.** It doesn't price your test quotes or check the pipeline as `haute app build` does, so it opens even while those checks would fail. CI's build still runs them.
 - **`haute app serve --reader`** signs you in as an underwriter who may only read quotes.
 
