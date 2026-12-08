@@ -63,17 +63,17 @@ Every app but production's has a thin red border round the page, so nobody takes
 - **Only your machine can reach it**, at `127.0.0.1` or `localhost`: the app refuses any other name for your machine.
 - **Its quotes are kept in the `dev` database** ([Quote Store](database/quote-store.md)), reached through its connection in `connections.toml`. The app checks its tables as the hosted app checks its own.
 - **After a change to your schema**, the app still opens, but a quote can't be opened, made, priced or saved until you run the schema's SQL on `dev` ([Database Changes](database/changes.md)). The app lists each field the database is missing or holds wrongly, by its label and column, under its table. The Quotes page lists your quotes as long as `quote_details` fits.
-- **It checks less than a build.** It doesn't price your test quotes or check the pipeline as `haute app build` does, so it opens even while those checks would fail. CI's build still runs them.
+- **It checks less than CI.** It doesn't price your test quotes or check the pipeline as CI's build does, so it opens even while those checks would fail. CI still runs them on your pull request.
 - **`haute app serve --reader`** signs you in as an underwriter who may only read quotes.
 
-`haute app serve` works on a computer without uv too: it builds no image, so it locks nothing. `haute app test` then takes your test quotes through the release it left. `haute app build`, which makes the image's build context, needs uv; CI runs it.
+`haute app serve` works on a computer without uv too, since it builds no image.
 
 ## A release
 
-`haute app build` writes a **release** to `.haute/app/release`, or the folder you name. It holds:
+A **release** is your project packed into an app: CI builds one on every pull request and merge, and each hosted app runs one. It holds:
 
-- the pipeline, checked and bundled as `haute deploy` does it;
-- the sheets, and an `app.py` that serves them;
-- the results of its [test quotes](../building-the-workbench/preview.md#test-quotes), priced and compared, in `test_quotes_report.md`.
+- your pipeline, checked and bundled;
+- your sheets, and the code that serves them;
+- the results of your [test quotes](../building-the-workbench/preview.md#test-quotes), priced and compared, in `test_quotes_report.md`, which CI keeps with the run.
 
 The release's id changes when anything that prices a quote changes, and the app names it in its bar.
