@@ -98,6 +98,33 @@ there is nothing to compare against, and the report says so. The report names qu
 reference and option and holds output values, never what was typed, but anyone who can
 read the repository's runs can read it.
 
+## Undoing a release
+
+A release that fails its rollout is replaced by the one before it on its own
+([Rolling out](#rolling-out)). To go back from one that rolled out and runs but is wrong,
+pricing too high, say, undo its change on `main` and release again:
+
+1. On your repository's site, open the pull request that brought the change in and choose
+   **Revert**: GitHub, GitLab and Azure DevOps each offer it on a merged pull request. It
+   makes a branch that undoes the change and a pull request for it.
+2. Merge that pull request. Staging is rolled out to it, as to any change merged to `main`.
+3. Read the impact report: the prices the release moved should move back.
+4. Start the production rollout.
+
+Production runs the wrong release until then. If a later change touched the same lines, the
+site can't make the revert: undo the change by hand on a new branch
+([Starting your next change](../building-models/versions.md#starting-your-next-change)).
+
+Undoing a release changes no table. A column it added stays, and the earlier release takes
+no notice of it. A type or key change run in SQL for it stays too, and the earlier release
+may find its tables don't fit, so its quotes close
+([When the tables don't fit the release](#when-the-tables-dont-fit-the-release)): agree
+with the database's owners when to change it back.
+
+Quotes saved while the wrong release ran keep the prices it gave them. A draft is priced
+again by the earlier release when it is next opened to edit, and must be saved again before
+it can be marked final. A final quote keeps its price until someone amends it.
+
 ## When the tables don't fit the release
 
 The app starts whatever its database holds. Until the tables fit its release it opens no
