@@ -1,6 +1,10 @@
 # Workbench Deployment
 
-A [workbench project](../building-the-workbench/index.md) hosts no API: what it releases is the **underwriter app**. Underwriters use the sheets in an app of their own, apart from Haute: the sheets drawn as [Preview](../building-the-workbench/preview.md) draws them, priced by the pipeline packed into the same app, with nothing of the builder on screen. With a quote store, it is where they manage their quotes too.
+A [workbench project](../building-the-workbench/index.md) doesn't release an API. It releases the **underwriter app**: an app of its own, separate from the Haute editor, where underwriters fill in quotes on your sheets.
+
+- The sheets look as they do in [Preview](../building-the-workbench/preview.md), with none of the editor around them.
+- Your pipeline is packed into the app and prices the quotes.
+- With a quote store, underwriters save and manage their quotes in the app too.
 
 !!! tip "New to Git, pull requests, or CI/CD?"
     [Before You Start](../deployment/before-you-start.md) explains the terminal, Git,

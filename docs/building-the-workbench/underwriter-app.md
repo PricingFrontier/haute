@@ -1,6 +1,8 @@
 # The Underwriter App
 
-Underwriters use the sheets in an app of their own, apart from Haute: the sheets drawn as Preview draws them, priced by the pipeline packed into the same app, with nothing of the builder on screen. With a quote store it is where they manage their quotes too. How the app is tried on your machine, hosted and released, and where its quotes are kept, is in [Workbench Deployment](../workbench-deployment/index.md).
+Underwriters fill in quotes in an app of their own, separate from the Haute editor. The sheets look as they do in [Preview](preview.md), with none of the editor around them, and the pipeline packed into the app prices the quotes. With a quote store, underwriters save and manage their quotes there too.
+
+Trying the app on your machine, hosting it, releasing it and where its quotes are kept are covered in [Workbench Deployment](../workbench-deployment/index.md).
 
 The bar at the top names the release and, beside it, the environment the app keeps its quotes in. Every app but production's (the dev and staging apps, and the app you try on your machine) has a thin red border round the page, so nobody takes it for the one underwriters quote in.
 
