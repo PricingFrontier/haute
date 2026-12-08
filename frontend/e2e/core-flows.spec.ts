@@ -764,6 +764,16 @@ test.describe("core browser flows", () => {
     // (a) Canvas reflects the new occurrence name
     const renamedNode = page.getByRole("button", { name: new RegExp(renamedOccurrence, "i") })
     await expect(renamedNode).toBeVisible()
+    // The first output row shares the card's `inputs` socket, and hovering anywhere left of
+    // the output's name is hovering the card: the name's box must start where its text does.
+    const outputName = renamedNode.getByTestId(/^submodel-output-body-label-/).first()
+    await expect(outputName).toBeVisible()
+    const [nameLeft, textLeft] = await outputName.evaluate((name) => {
+      const text = document.createRange()
+      text.selectNodeContents(name)
+      return [name.getBoundingClientRect().left, text.getBoundingClientRect().left]
+    })
+    expect(textLeft - nameLeft).toBeLessThan(1)
 
     // (b) Downstream node fed by the occurrence still previews successfully
     const downstreamNode = page.getByRole("button", { name: /browser_mixed_banding/i })

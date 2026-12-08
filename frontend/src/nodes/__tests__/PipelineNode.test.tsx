@@ -247,6 +247,11 @@ describe("PipelineNode", () => {
     expect(screen.getByTestId("edge-join-marker").style.outline).toContain("dashed")
   })
 
+  it("puts an opaque base under the translucent header so edges stay hidden", () => {
+    renderNode({ label: "Opaque", nodeType: NODE_TYPES.POLARS })
+    expect(screen.getByTestId("node-Opaque").style.background).toBe("var(--bg-canvas)")
+  })
+
   it("rings the card when _changeFocused is set", () => {
     renderNode({ label: "Changed", nodeType: NODE_TYPES.POLARS, _changeFocused: true })
     expect(screen.getByTestId("node-Changed").style.boxShadow).toContain("0 0 0 3px var(--accent)")

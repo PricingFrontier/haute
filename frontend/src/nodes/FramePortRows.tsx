@@ -158,10 +158,12 @@ export default function FramePortRows({
               : { marginLeft: "-12px" }}
           >
             {sharesFirstInput && <DefaultInputPort accent={accent} {...firstRowInput} />}
+            {/* As wide as its text (shrinking to an ellipsis), never stretched across the row:
+                its left edge is where the name starts, the end of the shared row's card zone. */}
             <span
               ref={sharesFirstInput ? sharedRowNameRef : undefined}
               data-testid={`${testIdPrefix}-body-label-${port.id}`}
-              className={`min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-pre font-semibold text-[13px] leading-tight ${isSource ? "text-right" : "text-left"}`}
+              className={`min-w-0 overflow-hidden text-ellipsis whitespace-pre font-semibold text-[13px] leading-tight ${isSource ? "ml-auto text-right" : "text-left"}`}
               style={{ color: "var(--text-primary)", whiteSpace: "pre" }}
               title={port.label}
             >
