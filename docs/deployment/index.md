@@ -10,7 +10,7 @@ Deployment packages a pricing pipeline for a serving target. For **Databricks**,
     If you haven't installed Haute yet, start with **[Getting Started](../getting-started/index.md)** - it covers installing everything and running your first `haute serve`. If you don't know what a pull request, CI/CD, or staging means, read **[Before You Start](before-you-start.md)** next - it explains every deployment concept in plain English.
 
 !!! tip "Haven't built your pipeline yet?"
-    These docs assume you already have a working pricing pipeline (`rating/main.py`). If you haven't created one yet, start with the **[Building Models](../building-models/index.md)** guide first, then come back here when you're ready to deploy.
+    These docs assume you already have a working pricing pipeline (`rating/main.py`). If you haven't created one yet, start with the **[Building the Pipeline](../building-models/index.md)** guide first, then come back here when you're ready to deploy.
 
 `haute init` generates CI examples, but they are ordinary workflow files that your team owns. They run Haute commands in sequence; they do **not** themselves provision infrastructure or create a staging environment. Review the generated workflows, and decide [who can start production](#who-can-start-production), before relying on them for a release process.
 

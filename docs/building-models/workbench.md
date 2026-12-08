@@ -1,4 +1,4 @@
-# Workbench
+# Building the Workbench
 
 The workbench is where a pricing team lays out the quote an underwriter keys in: the
 **schema** of typed tables the pipeline reads, and the **sheets**, each a stack of

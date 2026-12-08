@@ -1,6 +1,6 @@
-# Building Models
+# Building the Pipeline
 
-This section covers how to build pricing models in Haute - from loading your data, through cleaning and transforming it, to training and scoring models.
+This section covers building the pricing pipeline in Haute's editor: the nodes on the canvas that load, transform, model and price your data, and the edges that connect them.
 
 !!! tip "New to Haute?"
     If you haven't installed Haute yet, start with **[Getting Started](../getting-started/index.md)**. These docs assume you can run `haute serve` and see the visual editor in your browser.

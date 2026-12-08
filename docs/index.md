@@ -20,16 +20,26 @@ hide:
     - [Setting up the assistant](getting-started/assistant.md)
     - [Polars](getting-started/polars.md)
 
--   :material-graph-outline:{ .lg .middle } __Building models__
+-   :material-graph-outline:{ .lg .middle } __Building the pipeline__
 
     ---
 
-    Prepare your data, build pipelines from nodes and see how Haute runs them.
+    Build the pipeline from nodes and the edges between them, and see how Haute runs it.
 
     - [Overview](building-models/index.md)
     - [Node types](building-models/nodes/index.md)
     - [Execution strategy](building-models/execution-strategy.md)
     - [Filesystem portability](building-models/filesystem-portability.md)
+
+-   :material-table-edit:{ .lg .middle } __Building the workbench__
+
+    ---
+
+    Lay out the quote underwriters key in: the schema of tables the pipeline reads, and the sheets that show them.
+
+    - [Overview](building-models/workbench.md)
+    - [Schema](building-models/workbench.md#schema), [Sheets](building-models/workbench.md#sheets)
+    - [Preview](building-models/workbench.md#preview), [The underwriter app](building-models/workbench.md#the-underwriter-app)
 
 -   :material-cloud-upload-outline:{ .lg .middle } __API Deployment__
 
