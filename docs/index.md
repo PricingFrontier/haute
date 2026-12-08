@@ -37,9 +37,9 @@ hide:
 
     Lay out the quote underwriters key in: the schema of tables the pipeline reads, and the sheets that show them.
 
-    - [Overview](building-models/workbench.md)
-    - [Schema](building-models/workbench.md#schema), [Sheets](building-models/workbench.md#sheets)
-    - [Preview](building-models/workbench.md#preview), [The underwriter app](building-models/workbench.md#the-underwriter-app)
+    - [Overview](building-the-workbench/index.md)
+    - [Schema](building-the-workbench/schema.md), [Sheets](building-the-workbench/sheets.md), [Components](building-the-workbench/components.md)
+    - [Preview](building-the-workbench/preview.md), [The underwriter app](building-the-workbench/underwriter-app.md)
 
 -   :material-cloud-upload-outline:{ .lg .middle } __API Deployment__
 

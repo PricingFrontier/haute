@@ -1,8 +1,8 @@
 # Workbench Deployment
 
-A [workbench project](../building-models/workbench.md) hosts no API: what it releases is
+A [workbench project](../building-the-workbench/index.md) hosts no API: what it releases is
 the underwriter app. Underwriters use the sheets in an app of their own, apart from Haute: the sheets drawn as
-[Preview](../building-models/workbench.md#preview) draws them, priced by the pipeline packed into the same app, with nothing of the
+[Preview](../building-the-workbench/preview.md) draws them, priced by the pipeline packed into the same app, with nothing of the
 builder on screen. With a quote store it is where they manage their quotes too.
 
 !!! tip "New to Git, pull requests, or CI/CD?"
@@ -50,6 +50,6 @@ which makes the image's build context, needs uv; CI runs it.
 `haute app build` writes a **release** to `.haute/app/release` (or the folder you name):
 the pipeline, checked and bundled
 as `haute deploy` does it, with the sheets and an `app.py` that serves them, and its
-[test quotes](../building-models/workbench.md#test-quotes) priced and compared, the results written to
+[test quotes](../building-the-workbench/preview.md#test-quotes) priced and compared, the results written to
 `test_quotes_report.md`. The release's id changes when anything that prices a quote
 changes, and the app names it in its bar.

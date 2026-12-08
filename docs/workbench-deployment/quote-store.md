@@ -234,7 +234,7 @@ SQL carries the rename.
 
 ### Renaming the quote's reference
 
-A schema that [names the reference](../building-models/workbench.md#naming-the-quotes-reference)
+A schema that [names the reference](../building-the-workbench/schema.md#naming-the-quotes-reference)
 **policy_number** holds it under that name in every table and in `haute_activity`.
 **source_reference** and **source_option** keep their names: they say which quote this one
 was made from.

@@ -36,7 +36,7 @@ Pull request → Validation → Merge → Staging → Smoke test → Impact anal
 
 ### Workbench projects
 
-A [workbench project](../../building-models/workbench.md) releases the underwriter app, not an API:
+A [workbench project](../../building-the-workbench/index.md) releases the underwriter app, not an API:
 its workflows are on [Azure DevOps Pipelines](../../workbench-deployment/ci/azure-devops.md) under Workbench Deployment.
 
 ---

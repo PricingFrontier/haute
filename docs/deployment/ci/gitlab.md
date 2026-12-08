@@ -36,7 +36,7 @@ Merge request → Validation → Merge → Staging → Smoke test → Impact ana
 
 ### Workbench projects
 
-A [workbench project](../../building-models/workbench.md) releases the underwriter app, not an API:
+A [workbench project](../../building-the-workbench/index.md) releases the underwriter app, not an API:
 its workflows are on [GitLab CI/CD](../../workbench-deployment/ci/gitlab.md) under Workbench Deployment.
 
 ---

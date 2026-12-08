@@ -42,7 +42,7 @@ Pull request → CI checks → Merge → target-dependent staging deploy → smo
 
 ### Workbench projects
 
-A [workbench project](../../building-models/workbench.md) releases the underwriter app, not an API:
+A [workbench project](../../building-the-workbench/index.md) releases the underwriter app, not an API:
 its workflows are on [GitHub Actions](../../workbench-deployment/ci/github-actions.md) under Workbench Deployment.
 
 ---

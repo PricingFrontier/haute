@@ -1,0 +1,177 @@
+# Schema
+
+The schema holds the tables the sheets show and the pipeline reads. **Schema** in the toolbar opens it in a pane over the left of the sheet; press it again, or the pane's close button, to close it, and it opens again as you left it. Drag the pane's right edge to widen it. The pane stays open as you switch sheets or go to Preview, where you can read the schema but not change it.
+
+**Search fields** at the top of the pane shows only the columns whose name or label holds what you type. While it filters, columns and tables can be edited or removed but not added or moved. Clear it, or press Escape in it, to see the whole schema again.
+
+---
+
+## Tables
+
+Each table has a name and its rows:
+
+- **One row** per quote, such as policy details;
+- **Many rows**, such as an equipment schedule.
+
+Its columns sit under two headings:
+
+- **Inputs**: what the underwriter types, sent to the pricing engine;
+- **Outputs**: what pricing returns.
+
+A table can have either or both. An equipment schedule's inputs are each item's details and its outputs each item's premium, so the sheets, the saved quotes and your reports keep an item and its price on one row.
+
+**Add table** offers **Add inputs** and **Add outputs**: either adds the first column on that side, which then has its heading and **Add column**. The other side keeps its Add action, which also takes a column dragged across.
+
+A table or a column you add reaches the pipeline when you save: the Workbench Input's and Workbench Output's ports follow the saved schema.
+
+Tables and columns are known by their names, and two tables, or two columns of one table, can't have names that differ only in case. Renaming a column changes every place in the workbench that uses it. The quote store keeps the old column with the values saved quotes hold, and the renamed one starts empty.
+
+## Columns
+
+Each column has a name and a type: Text, Integer, Decimal, True/false or Date, changed from its type marker. To the right of the name, a line sums up what is set on the column: required or validation, its range and default, its allowed values, and a number's format and decimal places.
+
+- Enter in the last column's name under a heading adds the next column there. A column you add takes the type of the column above it, or Text when it is the first under its heading or comes under the index.
+- Drag a column by the grip at its left, or press Alt+Up and Alt+Down in its name, to move it. Drag it to the other heading to move it there. A column moved to Outputs loses its default, its allowed values and range, and the values typed into it in the sample, which only an input has.
+- Drag a table by the grip beside its name, or press Alt+Up and Alt+Down in its name, to move the table.
+- Removing a column or a table a sheet shows asks first, and takes it off the sheet.
+- **Where it's used**, the eye beside a column, lists the sheets and components that use it: those that show the column, those whose **Show when** tests it, and the Imports and Exports that read it, give it as a parameter or export its table. It is what removing the column would take it out of.
+
+### A column's details
+
+**Label, help, rules and format** beside a column opens its details:
+
+| Setting | What it does |
+|---|---|
+| **Label** | What the sheets show for the column |
+| **Group** | A name you give the columns that belong together: type the same group on each. A Table can show it over their labels. The table's groups are offered as you type |
+| **Help** | Shown as a small mark beside the label on the sheets |
+| **Format** | Integers and Decimals: General, Number, Percentage or a currency, with decimal places and thousands separators |
+| **Default** | Inputs: the value a new quote starts with ([Defaults](#defaults)) |
+| **Placeholder** | Inputs other than True/false and Date: what an empty cell shows |
+| **Required** | A value is needed before the quote can be marked final. Inputs and outputs |
+| **Range** | Number inputs: the lowest and highest values allowed |
+| **Allowed** | Inputs: the values allowed, read from a params file ([Allowed values](#allowed-values)) |
+| **Validation** | True/false outputs, in Required's place: makes the column a check the pipeline answers, with the **Message** an underwriter reads while it fails ([Validation](preview.md#validation)) |
+
+A number shows in its format wherever the sheets show it, and in its default. A percentage shows the value times 100, so you type 0.125 for 12.5%. While you type into a cell or the default it shows as typed, and what is typed is what is saved and priced.
+
+### Defaults
+
+A column's default is the value a new quote starts with, as if the underwriter had typed it: ticked or not for a True/false, one of its allowed values when it has some, a date for a Date, or typed. Only a one-row table's inputs take one.
+
+- Build shows a new quote with its defaults, and the underwriter app's **New quote** window starts with them. The sample you type in Preview, and a quote made from another quote, keep their own values.
+- A quote holding nothing but its defaults isn't priced, marked final or saved until something is typed. A value typed equal to its default counts as the default.
+
+### Allowed values
+
+A column's allowed values come from a CSV in the pipeline's params folder (`rating/files/params/`, **params** in the Pipeline files panel); they are never typed in. Choose the file beside **Allowed**, then its column. The column's distinct values become the allowed values, in the order the file first gives them: each as written (a code like `01234` keeps its zero), trimmed, with blanks left out. A CSV saved from Excel reads as it is.
+
+- The values are copied in when you choose them. After the file changes, the refresh button beside them reads them again, and `haute app build` always reads them from the file, so the underwriter app allows what the file holds.
+- A file or column that can't give values (gone, unreadable, with no values or more than 5,000) says why under them, and stops `haute app build`.
+- Choosing the blank file takes them away.
+- Values typed in by hand, which an older form may hold, show beside **Allowed** and are named among the schema's problems until they are read from a params file or taken away.
+
+## The quote's reference and option
+
+Every table but `quote_details` starts with two columns Haute keeps for the quote, **quote_reference** and **quote_option**, which say which quote a row belongs to in the saved quotes, in exports and in joins. They come first, under Inputs (or Outputs, in a table with no inputs), and a table with both headings shows them under Outputs too, since every row pricing returns carries them.
+
+They are locked, their names on grey: they can't be renamed here (the reference takes its name from `quote_details`: see [Naming the quote's reference](#naming-the-quotes-reference)), retyped, moved or removed, and take no label, group, help, rules, default or format. The sheets show `quote_details`' own columns instead. The keys' names (the reference, the option and a many-row table's index) have a light blue outline.
+
+A column of your own named like the reference or **quote_option** keeps its values, but the table then goes without the quote's reference and option. The schema names it as a problem, and `haute app build` and deploying refuse until you rename it.
+
+## The index
+
+A many-row table also has an **index**, `table_index` until you rename it. Haute adds it when the table switches to **Many rows**, and it goes when the table switches back to one row. It is the table's only other key, with no key toggle to set: the first input, or the first output in a table of outputs alone.
+
+The index is also each row's key in the saved quotes ([Reading quotes with SQL](../workbench-deployment/quote-store.md#reading-quotes-with-sql)), so name it for what the rows are, such as `item_number`, `location_name` or `peril`. Its label is what the sheets show. It takes a label, a group, help, an Integer's number format and a typed one's placeholder, but no Required, range or default. It can be renamed but not moved or removed.
+
+An index is an Integer or Text, and gets its values in one of three ways, chosen under **Index values** in its config panel (the sliders button beside the field):
+
+| Choice | In a table with inputs | In a table of outputs alone |
+|---|---|---|
+| **Numbered** (a new index's) | Haute numbers the rows 1, 2, 3, as the sheets number them. Nobody types it and the pipeline never fills it | Numbered in the order pricing returns the rows |
+| **Typed** | The underwriter types it on each row, such as each location's name. Every row holding anything needs one and no two rows of a quote can share one: the cell is marked and the quote is neither priced nor saved until it is put right | Pricing returns it, a value on each row and no two the same |
+| **A row for each value** | Its allowed values come from a params file's column, and the table has exactly one row for each of them, in their order | Pricing returns a row for each value it prices, none twice and none outside the list |
+
+A numbered Text index holds the numbers as text, still in number order. A Text index's values are at most 255 characters and 366 UTF-16 code units (a supplementary character takes two), which keeps the row's key within SQL Server's key size.
+
+Each output belongs to the row holding the same index value, so the pipeline must carry the index through to the rows it returns. Pricing fails, naming the table and values, when a row it returns has no index value, repeats one, or has one no row of the quote holds. A row pricing returns nothing for shows dashes.
+
+### A row for each value
+
+An index that gives a row for each value takes its allowed values as any column does. For example, a `coverage` table whose index is renamed `peril`, made Text, and takes its values from `perils.csv` (AOP, EQ, NW, WD, SCS, FLD) has exactly six rows, one for each peril, and the underwriter types the other columns on each.
+
+- The Tables that show it have those rows. No rows can be inserted or deleted, and the peril cells show the peril and take no typing.
+- Every row goes to the pipeline once the quote is priced, a peril with nothing else typed included. The perils alone aren't typing, though: a quote holding nothing else isn't priced, marked final or saved.
+- The rows follow the params file. Refresh the values, or build the app, and a new peril gets a row, while what was typed for a peril stays with it.
+- Each output row pricing returns lines up with its peril's row.
+- A Table showing it beside another table whose rows differ shows every row of both, and says their rows don't line up.
+
+## Schema problems
+
+The schema pane names anything that would stop the schema being the pipeline's tables:
+
+- A table's name must be an identifier, unique whatever its case. Its pipeline names, the name with `_input` and `_output`, follow the rules a Quote Input's labels follow.
+- A column's name must be an identifier that isn't a Python keyword, unique in its table across both headings.
+- An input's range must not be inverted.
+- Allowed values must be of the column's type and read from a params file. A True/false or Date column can have none.
+- An index that gives a row for each value needs allowed values, distinct in its type.
+- A default must be a value the column takes: of its type, in its range, and one of its allowed values.
+
+Changing a column's type drops the rules and the format the new type can't have, and the default when the column becomes or stops being True/false, or becomes a Date while its default isn't a date. Switching a table to many rows clears its defaults and gives it its index; switching it to one row takes the index away.
+
+## Quote details
+
+Every workbench has Haute's own table, `quote_details`, first in the schema, where it stays. It is one row of the quote's administration, the same for every company and line of business, which the underwriter app keeps with each saved quote and lists on its Quotes page. Its columns are fixed, in this order:
+
+| Column | What it holds |
+|---|---|
+| **quote_reference** | The quote's reference, keyed once in the window that makes the quote and never changed after. You can [rename](#naming-the-quotes-reference) the column |
+| **quote_option** | The option under the reference, set by the app |
+| **quote_name** | The quote's name, keyed in the New quote window and never changed after |
+| **insured**, **broker**, **inception_date**, **expiry_date** | Typed by the underwriter |
+| **is_renewal** | A tick box: ticked for a quote made with the app's **Renew**, and ticked by the underwriter for a renewal started any other way |
+| **stage**, **assignee**, **archived** | Set by the app |
+| **created_date**, **created_by** | Set by the app: when the quote was made, and by whom |
+| **modified_date**, **modified_by** | Set by the app: when the quote was last saved or changed, and by whom |
+| **haute_version** | Set by the app: the version of Haute it ran then |
+| **validation_passed** | Set by the app: ticked when the quote as last saved passes every check **Mark final** makes |
+
+Put them on the sheets as any other columns, with labels, groups, help and placeholders, and give the ones your underwriters type defaults and rules. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
+
+The reference and the columns the app sets take no typing on the sheets, and no rules or default. Preview acts as the app does: those columns and **quote_name** take no typing there either, and the reference and option show `PREVIEW` and 1.
+
+The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal. The exceptions are **stage**, **assignee**, **archived**, **modified_date**, **modified_by**, **haute_version** and **validation_passed**, which stay with the quote, so assigning or archiving a quote never changes what it was priced on. The created and modified dates are in UTC, so near midnight they can differ by a day from the time the app shows.
+
+**validation_passed** is set each time a quote is saved, so in a database that held quotes before the column was added it is empty until a quote's next save: set it to true in SQL for the quotes already final. On a sheet its box can't be ticked by hand, as it shows what the **Validation** button says, and a **Show when** can't test it, since what shows decides which checks are made.
+
+A project saved by an earlier Haute takes today's columns when opened: **valid_until** and **currency** are taken out, and the newer columns added. A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own, and isn't shown in Preview or the app.
+
+### Naming the quote's reference
+
+If your quotes are already known by another key, such as a policy number or a submission number, name the reference after it. In the schema, click the name of **quote_reference** under Keys in `quote_details`, type the new name (**policy_number**) and press Enter. Every table's first column takes the name at once, as do the fields, conditions, charts, Imports and Exports that use it, an Export's file **Name** included. Ctrl+Z takes it all back in one step. **quote_option** keeps its name.
+
+The name then shows wherever the reference does: the database's tables, the frames the pipeline receives, a request to a deployed pipeline, and the underwriter app, whose Quotes page heads its list with it read as words (**Policy number**), and whose search box and New quote window use it too.
+
+A name is refused, and the editor says why, when:
+
+- another column of `quote_details` or of any table already has it, whatever its case;
+- the quote store keeps a column of that name beside the reference (**saved_at**, **actor** and the like);
+- it is **currency** or **valid_until**, columns an earlier Haute's `quote_details` held.
+
+After a rename:
+
+- A step in the pipeline that names the old column, such as a join on **quote_reference**, fails naming the column it can't find until you change it.
+- A test quote saved before the rename fails to price, naming the new reference, until you open it and replace it.
+- A database that already holds quotes needs its columns renamed. The schema pane's **Compare** marks the reference renamed in every table, and **Export SQL** writes the rename, which keeps every quote. See [Renaming the quote's reference](../workbench-deployment/quote-store.md#renaming-the-quotes-reference).
+
+## Joining the schema's tables
+
+In the pipeline, every table but `quote_details` holds the quote's reference and option on every row. Join two of them on the reference (**quote_reference**, or the name you gave it), **quote_option** and their own key, and each is kept once:
+
+- A Left, Inner or Right join keeps one **quote_reference** and one **quote_option**.
+- A Semi or Anti join keeps the first table's alone.
+- A Full join keeps both tables' keys, the second's as `quote_reference_right` and `quote_option_right`. In an [Edge Join](../building-models/nodes/edge-join.md), set **COALESCE** to **True** to keep one of each. After a Transform's **Join another input**, fill **quote_reference**, **quote_option** and your own key from their `_right` copies where a row came from the second table alone, then remove the copies.
+- A cross join takes no keys: remove the second table's **quote_reference** and **quote_option** after it.
+
+Joined on their own key alone, the second table's reference and option are kept as `quote_reference_right` and `quote_option_right`, and joining a third table after that is refused, since `quote_reference_right` is there already. **quote_option** is an Integer, so a step that takes every Integer column takes it too.

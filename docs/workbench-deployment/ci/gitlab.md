@@ -1,6 +1,6 @@
 # GitLab CI/CD
 
-This page covers a [workbench project's](../../building-models/workbench.md) pipeline.
+This page covers a [workbench project's](../../building-the-workbench/index.md) pipeline.
 The rest, what GitLab CI/CD is, adding variables by hand and running the jobs on runners of your own, is on [GitLab CI/CD](../../deployment/ci/gitlab.md) under API Deployment.
 
 ## What Haute generates

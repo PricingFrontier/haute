@@ -1,6 +1,6 @@
 # GitHub Actions
 
-This page covers a [workbench project's](../../building-models/workbench.md) workflows.
+This page covers a [workbench project's](../../building-the-workbench/index.md) workflows.
 The rest, what GitHub Actions is, adding secrets by hand and running the jobs on runners of your own, is on [GitHub Actions](../../deployment/ci/github-actions.md) under API Deployment.
 
 ## What Haute generates

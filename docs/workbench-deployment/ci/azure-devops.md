@@ -1,6 +1,6 @@
 # Azure DevOps Pipelines
 
-This page covers a [workbench project's](../../building-models/workbench.md) pipeline.
+This page covers a [workbench project's](../../building-the-workbench/index.md) pipeline.
 The rest, what Azure DevOps is, signing in to Azure through a service connection, running the jobs on agents of your own and owning the pipeline file, is on [Azure DevOps Pipelines](../../deployment/ci/azure-devops.md) under API Deployment.
 
 ## What Haute generates

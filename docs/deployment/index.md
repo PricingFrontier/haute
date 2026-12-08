@@ -319,7 +319,7 @@ haute ci update
 It writes the files for the `[ci] provider` in `haute.toml`, as the installed Haute generates them:
 
 - It rewrites each generated workflow file and `.env.example`. Changes you made to those files by hand are overwritten.
-- It deletes the files Haute generates for another CI provider, or for the other kind of project (an automated project's or a [workbench project's](../building-models/workbench.md)).
+- It deletes the files Haute generates for another CI provider, or for the other kind of project (an automated project's or a [workbench project's](../building-the-workbench/index.md)).
 - On GitHub, it writes `.python-version` when the project has none, since the jobs run the Python that file names.
 - It changes no other file: `haute.toml`, `rating/` and `tests/` stay as they are.
 
