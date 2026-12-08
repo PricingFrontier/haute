@@ -25,7 +25,7 @@ Each environment has its own app, and keeps its quotes apart from the others' in
 |---|---|---|
 | `dev` | `haute app serve` on your machine, and the dev app if you have one | The dev app: by hand, from the branch you want to try |
 | `staging` | The staging app | On every merge to `main` |
-| `prod` | The production app, the one underwriters quote in | By hand, once someone has read the impact report |
+| `prod` | The production app, the one underwriters quote in | By hand, to the release staging runs |
 
 Every app but production's has a thin red border round the page, so nobody takes it for the one underwriters quote in.
 
@@ -35,7 +35,7 @@ Every app but production's has a thin red border round the page, so nobody takes
 |---|---|
 | You, the pricing team | Build the pipeline and the workbench, try the app on your machine, merge, read the impact report and start the production rollout |
 | Your IT team | Set up the registry, the apps, underwriters' sign-in and CI's access, once ([Setting Up on Azure](setting-up-on-azure.md)), and look after their secrets and images from then on ([Hosting](hosting.md#what-your-it-team-looks-after)) |
-| Your database's owners | Set up the databases and their users ([Quote Store](quote-store.md)), and run your schema's SQL when it changes ([Database Changes](database-changes.md)) |
+| Your database's owners | Give each hosted app a database user and a way through to the server ([Quote Store](quote-store.md#what-the-databases-owners-set-up)), and run your schema's SQL when it changes ([Database Changes](database-changes.md)) |
 
 ## The pages
 

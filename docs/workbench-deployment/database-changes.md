@@ -42,7 +42,7 @@ The script:
 
 A renamed field becomes a new, empty column of its type. The old column and its values stay intact, even if you chose it in **Renamed from**.
 
-**A many-row table's index** is its rows' key, and Haute knows it by its place in the table's primary key, whatever it is called. If you rename the index, the script renames the key column to match, keeping its values and the key. SQLite can't change a table's key, so there the script says how to rebuild the table instead.
+**A many-row table's index** is its rows' key, and Haute knows it by its place in the table's primary key, whatever it is called. If you rename the index, the script renames the key column to match, keeping its values and the key.
 
 ??? note "Tables made before 5 November 2026"
     A table made by a Haute from before 5 November 2026 is keyed by Haute's own row number,
@@ -56,6 +56,9 @@ A renamed field becomes a new, empty column of its type. The old column and its 
     - `quote_row` stays, allowing blanks, with its `DROP` left commented out.
     - If an index value is missing or appears twice in a quote, the script stops and nothing
       changes.
+
+    SQLite can't change a table's key, so there the script says how to rebuild the table
+    instead.
 
 **What the script leaves alone.** `quote_details`' types, the type of an index whose name is new, and other keys are unchanged. Data transfers, those changes and removing old names are manual work for the database owner. The SQL adds missing columns even when existing keys or row structure differ. If a name can't be added, its reason appears in the list and in SQL comments; the other additions can still be exported.
 
