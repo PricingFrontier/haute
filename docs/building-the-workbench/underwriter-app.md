@@ -13,8 +13,7 @@ The app opens on the Quotes page. On the left are **My work** (the quotes with y
 Each row shows the quote's reference and option (`ABC-1/2`), its quote name (or its insured, or its reference and option), and its insured, broker and inception date, under the labels the sheets give them. Under **Validation**, a green tick shows the quote as last saved passes every check, and a red cross that it doesn't.
 
 - The search matches every word you type against the reference (however its letters are cased), the quote name, insured and broker. `ABC-1/2` finds that option alone, and `/` jumps to the search.
-- In **Team** you can narrow the list to who a quote is with.
-- Order the list by when it was saved, by **Quote reference** (A to Z, each reference's options in order) or by its insured.
+- In **Team** you can narrow the list to who a quote is with, and order it by when it was saved, by **Quote reference** (A to Z, each reference's options in order) or by its insured.
 - The list, the search and the order are in the page's address, so a link or Back returns to the same list.
 
 Each row has **Read**, **Edit** and an **Actions** menu; clicking the row itself opens nothing.
@@ -41,7 +40,7 @@ A quote made from another is linked to it.
 - The quote's name must be keyed too, as it can't be changed once the quote is made. Any other detail the analyst made required can be left empty here: the quote asks for it when it is marked final.
 - **Create** makes the quote, a **Draft** holding what you keyed, and opens it. One left with nothing more typed stays a **Draft** until archived.
 - **Cancel** or Escape closes the window and makes nothing.
-- If the answer is lost while the quote is being made, the window offers **Try again**, which sends exactly what it sent. If you close it, the app offers it back, with **Try again** or **Discard**, the next time the window opens in that tab, so a quote is never made twice.
+- If the answer is lost while the quote is being made, the window offers **Try again**, which sends exactly what it sent. It keeps it if you close it: the app offers it back, with **Try again** or **Discard**, the next time it opens in that tab, so a quote is never made twice.
 
 ## A quote
 
@@ -60,7 +59,7 @@ The bar holds the quote's reference and option (`ABC-1/2`), its name (its `quote
 
 A final quote can't be saved until someone **amends** it, giving a reason, which takes it back to **Draft**; its next save replaces the final quotation.
 
-Beneath the bar are who saved the quote and when, where it came from, and who it is with, which you can change. Assigning, archiving, restoring, marking final and amending a quote change those details alone, its values and price kept, and **History** shows each one.
+Beneath the bar are who saved the quote and when, where it came from, and who it is with, which you can change. Assigning, archiving, restoring, marking final and amending a quote change those details alone, its values and price kept, and its activity shows when a quote moved.
 
 ### Saving a quote
 

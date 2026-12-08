@@ -62,9 +62,15 @@ With a component selected (click it, or Tab to it):
 | Ctrl+Z, Ctrl+Y | Undo and redo |
 | Ctrl+1 | Fit the sheet to the window |
 
-A pasted component goes where the original sat, in the section you have selected (else the section it came from), moved down and right past one already there, and stays selected so you can drag it into place. A column deleted from the schema since you copied is left out, except in an Export of cells, which keeps it as a problem.
+A pasted component goes into the section you have selected (or the selected component's, else the section it came from, else the sheet's first), where the original sat, moved down and right past one already there, and stays selected so you can drag it into place. A column deleted from the schema since you copied is left out, except in an Export of cells, which keeps it as a problem.
 
-A component with a problem gets a dashed frame that names the problem, such as no fields, a column no longer in the schema, or tables whose rows don't line up.
+A component with a problem gets a dashed frame that names the problem:
+
+- no fields, a column no longer in the schema, a table of the other kind, or tables whose rows don't line up;
+- a Heading with no text;
+- a Text Box with no field, or one that isn't a Text input of a one-row table;
+- a Chart's field that isn't a number or is a numbered index, or a pie of many rows with more than one field;
+- an Import or an Export with no label, or missing what its format needs.
 
 Tab and screen readers go through the sheet section by section: each section's bar, then its components as they sit, row by row from the top and left to right, whatever order you added them in.
 

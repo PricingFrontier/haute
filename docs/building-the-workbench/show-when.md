@@ -61,14 +61,14 @@ A field's conditions can test the other fields of its own component. Put the ear
 
 ## What hiding does
 
-While building, the sheets decide as a new quote holding its defaults alone would. A hidden sheet's tab, a hidden section, a hidden component and a hidden field are faded, their eye struck through (hover it to read the conditions), and you can still select and edit them. Every section keeps its place, and every field its place in its component. A sheet's own conditions never fade what is on it, so a hidden sheet stays easy to work on.
+While building, the sheets decide as a new quote holding its defaults alone would. A hidden sheet's tab, a hidden section, a hidden component and a hidden field are faded, their eye struck through (hover it to read the conditions), and you can still select and edit them. Every section keeps its place, and every field its place in its component. A sheet's own conditions never fade what is on it, so a hidden sheet stays easy to work on: its faded tab shows that it is hidden, and its sections, components and fields fade for their own conditions.
 
 In Preview the sample decides as you type it, and in the underwriter app the quote does:
 
 - a hidden sheet has no tab;
 - a hidden section isn't drawn, and the sections under it move up to close the gap;
 - a hidden component isn't drawn, and its space in its section is left empty, since components are placed freely;
-- a hidden field isn't drawn, and its component closes up around it: a Collection's other fields move up through its columns, and a Table leaves out the column (or, transposed, the field's line). A whole column hides; its cells don't hide row by row.
+- a hidden field isn't drawn, and its component closes up around it: a Collection's other fields move up through its columns, a spacer going with the fields after it when all of them hide, and a Table leaves out the column (or, transposed, the field's line). A whole column hides; its cells don't hide row by row.
 
 So give a set of components that should close up a section of its own, with its Heading in it, and put the tick box that controls it just above it, where the underwriter is working. Fields that hide together with their box can stay in one Collection. While the underwriter holds a mouse button down on the sheet nothing moves, so a click is never pulled from under them, and when a section above them opens or closes, the sheet scrolls to keep their place.
 

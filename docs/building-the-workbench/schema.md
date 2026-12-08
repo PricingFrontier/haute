@@ -75,13 +75,13 @@ A column's allowed values come from a CSV in the pipeline's params folder (`rati
 
 Every table but `quote_details` starts with two columns Haute keeps for the quote, **quote_reference** and **quote_option**, which say which quote a row belongs to in the saved quotes, in exports and in joins. They come first, under Inputs (or Outputs, in a table with no inputs), and a table with both headings shows them under Outputs too, since every row pricing returns carries them.
 
-They are locked, their names on grey: they can't be renamed here (the reference takes its name from `quote_details`: see [Naming the quote's reference](#naming-the-quotes-reference)), retyped, moved or removed, and take no label, group, help, rules, default or format. The sheets show `quote_details`' own columns instead. The keys' names (the reference, the option and a many-row table's index) have a light blue outline.
+They are locked, their names on grey: they can't be renamed here (the reference takes its name from `quote_details`: see [Naming the quote's reference](#naming-the-quotes-reference)), retyped, moved or removed, and take no label, group, help, rules, default or format. The sheets show `quote_details`' own columns instead. The keys' names (the reference, the option and a many-row table's index) have a light blue outline, including the copies under Outputs and the identity in `quote_details`, and an index keeps it when renamed.
 
-A column of your own named like the reference or **quote_option** keeps its values, but the table then goes without the quote's reference and option. The schema names it as a problem, and `haute app build` and deploying refuse until you rename it.
+A column of your own named like the reference or **quote_option** keeps its values, but the table then goes without the quote's reference and option. The schema names it as a problem, and `haute app build` and deploying refuse while it stands. Rename it, and the table takes them back at the next save.
 
 ## The index
 
-A many-row table also has an **index**, `table_index` until you rename it. Haute adds it when the table switches to **Many rows**, and it goes when the table switches back to one row. It is the table's only other key, with no key toggle to set: the first input, or the first output in a table of outputs alone.
+A many-row table also has an **index**, `table_index` until you rename it. Haute adds it when the table switches to **Many rows**, and it goes when the table switches back to one row. It is the table's only other key, with no key toggle to set: the first input, or the first output in a table of outputs alone. It moves between the two as the table gains or loses its inputs, keeping its name, its type and how it gets its values.
 
 The index is also each row's key in the saved quotes ([Reading quotes with SQL](../workbench-deployment/quote-store.md#reading-quotes-with-sql)), so name it for what the rows are, such as `item_number`, `location_name` or `peril`. Its label is what the sheets show. It takes a label, a group, help, an Integer's number format and a typed one's placeholder, but no Required, range or default. It can be renamed but not moved or removed.
 
@@ -139,13 +139,13 @@ Every workbench has Haute's own table, `quote_details`, first in the schema, whe
 
 Put them on the sheets as any other columns, with labels, groups, help and placeholders, and give the ones your underwriters type defaults and rules. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
 
-The reference and the columns the app sets take no typing on the sheets, and no rules or default. Preview acts as the app does: those columns and **quote_name** take no typing there either, and the reference and option show `PREVIEW` and 1.
+The reference and the columns the app sets take no typing on the sheets, and no rules or default. Preview acts as the app does: those columns and **quote_name** take no typing there either, and the reference and option show `PREVIEW` and 1. An app without a quote store leaves them blank.
 
 The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal. The exceptions are **stage**, **assignee**, **archived**, **modified_date**, **modified_by**, **haute_version** and **validation_passed**, which stay with the quote, so assigning or archiving a quote never changes what it was priced on. The created and modified dates are in UTC, so near midnight they can differ by a day from the time the app shows.
 
 **validation_passed** is set each time a quote is saved, so in a database that held quotes before the column was added it is empty until a quote's next save: set it to true in SQL for the quotes already final. On a sheet its box can't be ticked by hand, as it shows what the **Validation** button says, and a **Show when** can't test it, since what shows decides which checks are made.
 
-A project saved by an earlier Haute takes today's columns when opened: **valid_until** and **currency** are taken out, and the newer columns added. A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own, and isn't shown in Preview or the app.
+A project saved by an earlier Haute takes today's columns when opened: **valid_until** and **currency** are taken out, and the newer columns added, keeping the labels and rules you gave the others. A field on a column taken out shows **Missing column** while you build, for you to remove or move to a column of your own, and isn't shown in Preview or the app.
 
 ### Naming the quote's reference
 

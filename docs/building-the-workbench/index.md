@@ -46,7 +46,7 @@ While the workbench is on, the node palette offers the Workbench Input and Workb
 
 **Workbench** at the bottom of the node palette opens the workbench over the pipeline editor, and **Pricing** brings the pipeline back. **Edit in Workbench** on either workbench node's panel opens it too. The pipeline editor keeps everything it had while the workbench shows, but its keyboard shortcuts are off, so nothing you press in the workbench edits the pipeline.
 
-The toolbar keeps Haute's project controls (**Pipeline files**, **Local files**, Assistant, Help, the branch, **Save** and **Commit**) and the source dropdown, and adds the workbench's own:
+The toolbar keeps Haute's project controls (**Pipeline files**, **Local files**, Assistant, Help, the branch, **Save** and **Commit**) and the source dropdown over the **Pipeline** button, and adds the workbench's own:
 
 | Control | What it does |
 |---|---|
