@@ -25,7 +25,7 @@ Each rollout checks the app and puts the previous release back when the new one 
 
 ## Variables
 
-The publish and production jobs sign in to Azure as a service principal. Its details are in four CI/CD variables: `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`.
+The publish and production jobs sign in to Azure as a service principal. Its details are in four CI/CD variables: `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`. The service principal needs the AcrPush role on the registry and the Container Apps Contributor role on both apps ([What your IT team sets up](../targets/azure-container-apps.md#what-your-it-team-sets-up)).
 
 The publish job builds the image, so it needs a privileged runner, as an API project's container target does ([GitLab CI/CD](../../deployment/ci/gitlab.md#step-1-add-your-credentials-as-cicd-variables) under API Deployment). So does the dev job.
 

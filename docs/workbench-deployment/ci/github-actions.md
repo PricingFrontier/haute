@@ -25,7 +25,7 @@ Each rollout starts the new release beside the old one, which keeps serving unti
 
 ## Secrets
 
-The jobs sign in to Azure as a service principal. Its details are in four repository secrets, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, which `haute ci secrets` sets from `.env`. The service principal needs the AcrPush role on the registry ([What your IT team sets up](../targets/azure-container-apps.md#what-your-it-team-sets-up)).
+The jobs sign in to Azure as a service principal. Its details are in four repository secrets, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, which `haute ci secrets` sets from `.env`. The service principal needs the AcrPush role on the registry and the Container Apps Contributor role on both apps ([What your IT team sets up](../targets/azure-container-apps.md#what-your-it-team-sets-up)).
 
 `release-dev.yml` reads secrets of its own instead: `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`. They hold a second service principal, which has rights on the dev app and the registry alone. `haute ci secrets` also sets them from `.env` once you have a dev app.
 
