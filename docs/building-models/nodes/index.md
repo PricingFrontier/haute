@@ -6,48 +6,69 @@ Every step in a Haute pipeline is a node. You connect nodes on the canvas to def
     If you're building your first pipeline, a common path is: [Quote Input](quote-input.md) or [Data Input](data-input.md) → [Transform](transform.md) (clean your data) → [Banding](banding.md) and [Rating Step](rating-step.md) (build your rating structure) → [Quote Response](output.md). You don't need every node type to get started.
 
 !!! info "How these pages are written"
-    Each page walks through the node's panel in the editor: what each tab, field and button is for. How the same settings are stored in the pipeline file is in a closed **In the pipeline file** section at the end of each page, for when you read the generated code or review a change.
+    Each page walks through the node's panel in the editor: what each tab, field and button is for. A closed **In the pipeline file** section at the end of each page shows how the same settings are stored in the pipeline file, for when you read the generated code or review a change.
 
 ---
 
 ## Quick reference
 
-| I want to... | Use this node |
+### Inputs
+
+Nodes that bring data into your pipeline. They have no upstream connections.
+
+| Node | Use it to |
 |---|---|
-| Bring in quote data for live pricing | [Quote Input](quote-input.md) |
-| Price quotes keyed in through the project's workbench | [Workbench Input](workbench-input.md) |
-| Load a parquet or CSV file, a database, lakehouse or Databricks table | [Data Input](data-input.md) |
-| Store fixed parameters (tax rate, loadings) | [Constant](constant.md), or a [global constant](constant.md#global-constants) every node can read |
-| Join, filter, or calculate new columns | [Transform](transform.md) |
-| Join another dataframe into an existing connection | [Edge Join](edge-join.md) |
-| Convert ages or values into bands | [Banding](banding.md) |
-| Look up rating factors from a table | [Rating Step](rating-step.md) |
-| Score data with a trained model | [Model Scoring](model-score.md) or [Load File](external-file.md) |
-| Train a new model | [Model Training](model-training.md) |
-| Optimise prices subject to constraints | [Expander](scenario-expander.md) + [Optimisation](optimiser.md) |
-| Apply saved optimisation results | [Apply Optimisation](optimiser-apply.md) |
-| Switch between live and batch data | [Source Switch](source-switch.md) |
-| Choose which columns to return from the API | [Quote Response](output.md) |
-| Fill the output tables the project's workbench defines | [Workbench Output](workbench-output.md) |
-| Profile a dataset, build pivot tables and charts | [Explore](explore.md) |
-| Save results to a file or table | [Data Output](data-output.md) |
-| Group nodes into a reusable block | [Submodel](submodel.md) |
-| Reuse a node's logic with different inputs | [Reusing a node](instances.md) |
+| [Quote Input](quote-input.md) | Bring in quote data. It is the entry point for live pricing, and reads a preview file during development. |
+| [Workbench Input](workbench-input.md) | Price quotes keyed in through the project's workbench. It is the entry point for those quotes, and runs on the workbench's sample while you build. |
+| [Data Input](data-input.md) | Read files (parquet, CSV and more), lakehouse, database or Databricks tables, or inline records. |
+| [Constant](constant.md) | Store fixed parameters, such as expense loadings or tax rates. For a value every node can read, use a [global constant](constant.md#global-constants). |
 
----
+### Transforms
 
-## Working with any node
+| Node | Use it to |
+|---|---|
+| [Transform](transform.md) | Join, filter, or calculate new columns. This is the general-purpose node. |
+| [Edge Join](edge-join.md) | Join another table into an existing connection. It is a compact join node created from canvas connections. |
+| [Banding](banding.md) | Convert ages or values into bands: numeric or date values by breakpoints, or categorical values by mapping. |
+| [Rating Step](rating-step.md) | Look up rating factors from tables and combine them. |
+| [Expander](scenario-expander.md) | Generate a range of candidate values for each row. Use it with [Optimisation](optimiser.md) to optimise prices subject to constraints. |
+| [Source Switch](source-switch.md) | Switch between live and batch data sources. |
 
-- **Adding and connecting nodes.** Drag a node from the **NODES** palette on the left onto the canvas, then drag a connection from one node to the next. A connection carries the upstream node's data, under the upstream node's name; a connection from a Quote Input or Workbench Input table carries it under the table's label, and one from a submodel output under the output's port name.
-- **The node panel.** Click a node to open its panel on the right. Most nodes have tabs along its top:
-    - **CONFIG** holds the node's own settings, described on its page. On a Transform node this tab is called **TRANSFORM**, because the node's settings are its steps; a Rating Step splits it into **TABLES** and **COMBINED**.
-    - **TRANSFORM**, on Data Input, Load File, Expander, Rating Step and Model Scoring nodes, adds optional steps that run on the node's result, built the same way as a Transform node's (see [Building the node from steps](transform.md#building-the-node-from-steps)).
-    - **COLUMNS** lists the node's **OUTPUT COLUMNS**: untick a column to stop the node passing it on. **Filter columns...** finds a column by name, and **All** and **None** tick or clear every box. The list appears once the node has been previewed. Quote Input, Quote Response, Workbench Input, Workbench Output, Model Training, Optimisation, Explore and Submodel nodes have no Columns tab.
+### Models
 
-    Model Training, Optimisation and Explore nodes split their settings into panes instead, described on their pages.
-- **The preview.** Under the canvas, the preview shows the selected node's output. With **Calculation** set to **Automatic** in Pipeline settings (the **Pipeline** button in the toolbar, under the source dropdown), clicking a node calculates its preview; set to **Manual**, a node shows its last result until you click **Refresh** (Ctrl+Enter). **Preview rows** in Pipeline settings sets how many rows a preview shows (0 means no limit), and **Search columns...** narrows the columns shown. Click a cell to trace how its value was calculated (see [Price tracing](../../getting-started/polars.md#price-tracing)).
-- **Typing numbers.** Every number box, in the editor and in the Workbench, reads what you type the same way, whatever language your browser is set to. Write decimals with a point (`1.5`); a comma only groups thousands (`1,000`, `1,234.5`), as a space may (`1 000`), and a currency sign before the number is allowed (`£12,000`). Text that could be two numbers, such as `1,5` (one and a half, or fifteen), is refused under the box ("Use a point for decimals.") and nothing is saved until you correct it; so is text that is not a number at all, or one outside the box's range, which the message names ("Enter a whole number from 1 to 12.").
-- **Renaming, copying and deleting.** Right-click a node for **Rename**, **Duplicate** and **Delete**. A node's name is also the name downstream nodes use for its data, so names are unique: **Rename** refuses a name another node already has, saying why under the name, and **Duplicate** gives the copy the first free name (`quotes copy`, then `quotes copy 2`).
+| Node | Use it to |
+|---|---|
+| [Model Training](model-training.md) | Train a new model: CatBoost, XGBoost, LightGBM, t-boost, EBM or GLM. |
+| [Model Scoring](model-score.md) | Score data with a trained model: one from a training run, the MLflow model registry or a model file in your project. |
+| [Load File](external-file.md) | Load a pickle, joblib or JSON file, such as a colleague's model or a lookup, for you to apply in code. This is another way to score data with a trained model. |
+
+### Optimisation
+
+| Node | Use it to |
+|---|---|
+| [Optimisation](optimiser.md) | Find the best price per quote (or the best factor table) subject to your constraints. Use it with an [Expander](scenario-expander.md). |
+| [Apply Optimisation](optimiser-apply.md) | Apply the saved optimisation results to new data at deployment time. |
+
+### Pipeline outputs
+
+| Node | Use it to |
+|---|---|
+| [Quote Response](output.md) | Choose which columns to return in the API response. |
+| [Workbench Output](workbench-output.md) | Fill the output tables the project's workbench defines, one frame per table. |
+| [Data Output](data-output.md) | Save results to a file, lakehouse or database table. |
+
+### Analysis
+
+| Node | Use it to |
+|---|---|
+| [Explore](explore.md) | Profile the data at any step, and build pivot tables and charts, without feeding the pipeline. |
+
+### Organisation
+
+| Node | Use it to |
+|---|---|
+| [Submodel](submodel.md) | Group nodes into a collapsible, reusable block. |
+| [Reusing a node](instances.md) | Reuse a node's logic with different inputs. |
 
 ---
 
@@ -87,49 +108,53 @@ Below is a simple motor pricing pipeline that takes in quote data, enriches it, 
 
 ---
 
-## Inputs
+## Working with any node
 
-Nodes that bring data into your pipeline. They have no upstream connections.
+### Adding and connecting nodes
 
-- **[Quote Input](quote-input.md)**  - entry point for live pricing; reads a preview file during development
-- **[Workbench Input](workbench-input.md)**  - entry point for quotes keyed in through the project's workbench; runs on the workbench's sample while you build
-- **[Data Input](data-input.md)**  - reads files (parquet, CSV and more), lakehouse, database or Databricks tables, or inline records
-- **[Constant](constant.md)**  - stores fixed values like expense loadings or tax rates
+Drag a node from the **NODES** palette on the left onto the canvas, then drag a connection from one node to the next.
 
-## Transforms
+A connection carries the data of the node it comes from (the upstream node). The node it goes to refers to that data by the upstream node's name, with two exceptions:
 
-- **[Transform](transform.md)**  - general-purpose node for joins, filters, and calculations
-- **[Edge Join](edge-join.md)**  - compact join node created from canvas connections
-- **[Banding](banding.md)**  - bands numeric or date values by breakpoints, or categorical values by mapping
-- **[Rating Step](rating-step.md)**  - looks up rating factors from tables and combines them
-- **[Expander](scenario-expander.md)**  - generates a range of candidate values for each row (used with Optimisation)
-- **[Source Switch](source-switch.md)**  - toggles between live and batch data sources
+- Data from a Quote Input or Workbench Input table goes by the table's label.
+- Data from a submodel output goes by the output's port name.
 
-## Models
+### The node panel
 
-- **[Model Training](model-training.md)**  - trains a CatBoost, XGBoost, LightGBM, t-boost, EBM or GLM model
-- **[Model Scoring](model-score.md)**  - scores data with a model from a training run, the MLflow model registry or a model file in your project
-- **[Load File](external-file.md)**  - loads a pickle, joblib or JSON file, such as a colleague's model or a lookup, for you to apply in code
+Click a node to open its panel on the right. Most nodes have tabs along its top:
 
-## Optimisation
+- **CONFIG** holds the node's own settings, described on its page. On a Transform node this tab is called **TRANSFORM**, because the node's settings are its steps; a Rating Step splits it into **TABLES** and **COMBINED**.
+- **TRANSFORM**, on Data Input, Load File, Expander, Rating Step and Model Scoring nodes, adds optional steps that run on the node's result, built the same way as a Transform node's (see [Building the node from steps](transform.md#building-the-node-from-steps)).
+- **COLUMNS** lists the node's **OUTPUT COLUMNS**: untick a column to stop the node passing it on. **Filter columns...** finds a column by name, and **All** and **None** tick or clear every box. The list appears once the node has been previewed. Quote Input, Quote Response, Workbench Input, Workbench Output, Model Training, Optimisation, Explore and Submodel nodes have no Columns tab.
 
-- **[Optimisation](optimiser.md)**  - find the best price per quote (or the best factor table) subject to your constraints
-- **[Apply Optimisation](optimiser-apply.md)**  - apply the saved results to new data at deployment time
+Model Training, Optimisation and Explore nodes split their settings into panes instead, described on their pages.
 
-## Pipeline outputs
+### The preview
 
-- **[Quote Response](output.md)**  - chooses which columns to return in the API response
-- **[Workbench Output](workbench-output.md)**  - fills the output tables a workbench defines, one frame per table
-- **[Data Output](data-output.md)**  - saves results to a file, lakehouse or database table
+Under the canvas, the preview shows the selected node's output.
 
-## Analysis
+- **Calculation**, in Pipeline settings (the **Pipeline** button in the toolbar, under the source dropdown), sets when a preview is calculated. Set to **Automatic**, clicking a node calculates its preview. Set to **Manual**, a node shows its last result until you click **Refresh** (Ctrl+Enter).
+- **Preview rows**, also in Pipeline settings, sets how many rows a preview shows (0 means no limit).
+- **Search columns...** narrows the columns shown.
+- Click a cell to trace how its value was calculated (see [Price tracing](../price-tracing.md)).
 
-- **[Explore](explore.md)**  - profiles the data at any step and builds pivot tables and charts, without feeding the pipeline
+### Typing numbers
 
-## Organisation
+Every number box, in the editor and in the Workbench, reads what you type the same way, whatever language your browser is set to.
 
-- **[Submodel](submodel.md)**  - groups nodes into a collapsible, reusable block
-- **[Reusing a node](instances.md)**  - reuse a node's logic with different inputs
+- Write decimals with a point (`1.5`).
+- A comma only groups thousands (`1,000`, `1,234.5`), as a space may (`1 000`).
+- A currency sign before the number is allowed (`£12,000`).
+
+A box refuses three kinds of entry. It says why under the box, and nothing is saved until you correct it:
+
+- Text that could be two numbers, such as `1,5` (one and a half, or fifteen): "Use a point for decimals."
+- Text that is not a number at all.
+- A number outside the box's range. The message names the range: "Enter a whole number from 1 to 12."
+
+### Renaming, copying and deleting
+
+Right-click a node for **Rename**, **Duplicate** and **Delete**. A node's name is also the name downstream nodes use for its data, so names are unique: **Rename** refuses a name another node already has, saying why under the name, and **Duplicate** gives the copy the first free name (`quotes copy`, then `quotes copy 2`).
 
 ---
 
@@ -142,6 +167,7 @@ A quick glossary for terms you'll see throughout these docs.
 | **Pipeline** | A chain of connected steps that transforms data into a price. |
 | **Node** | A single step in the pipeline. It might be a data source, a calculation, a model score, or an output. Each node type has its own page in this section. |
 | **Canvas** | The visual editor workspace where you drag, drop, and connect nodes to build your pipeline. |
+| **Upstream / downstream** | The upstream node of a connection is the node the data comes from. The downstream node is the node the data goes to. |
 | **DataFrame / df** | A table of data (rows and columns). In code, `df` is shorthand for this. |
 | **Polars** | The data engine Haute uses under the hood. When you see `pl.col("x")` in code, it means "the column called x." Think of it as a formula language for tables. |
 | **Parquet** | A file format for tabular data, like CSV but faster and smaller. You don't need to understand the internals  - just know it's a data file. |

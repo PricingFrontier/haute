@@ -1,32 +1,46 @@
 # Edge Join
 
-An Edge Join is a compact node for joining another dataframe into an existing flow. It is useful when you want to enrich the table already travelling along a connection without adding a Transform node.
+An Edge Join is a compact node that joins another table into an existing connection. Use it to add columns to the table already travelling along a connection without adding a Transform node.
 
 !!! info "When to use"
-    - Adding external scores, lookup columns, or reference data to an existing dataframe.
+    - Adding external scores, lookup columns, or reference data to an existing table.
     - Keeping a common join visible on the canvas without writing custom Polars code.
     - Joining into a branch that already continues downstream.
 
-An Edge Join takes exactly two inputs - the dataframe already flowing along the connection, and the one being joined in - and has one output, the joined dataframe. The panel has two tabs: **CONFIG** and **COLUMNS**.
+An Edge Join takes exactly two inputs and has one output, the joined table. The inputs have fixed roles:
 
-## How it works
+- **Dominant input**: the table already flowing along the connection.
+- **Joining input**: the table being joined in.
 
-Create an Edge Join by dragging a connection onto an existing edge, or by connecting the output of one node to the output of another node when there is no edge to drop onto. Haute inserts a small join node on the canvas.
+The panel has two tabs: **CONFIG** and **COLUMNS**.
 
-While you drag a source connection over a compatible edge, that edge is highlighted and announced as an Edge Join insertion target before you release the pointer. Moving away or cancelling removes the feedback without changing the graph. Invalid targets, including self-joins and cycle-forming edges, are not presented as valid insertion targets.
+## Creating an Edge Join
 
-The node has two fixed input roles:
+Create an Edge Join in one of two ways:
 
-- **Dominant input**: the dataframe already flowing along the original edge.
-- **Joining input**: the dataframe being joined in.
+- by dragging a connection onto an existing edge (an edge is a connection that is already between two nodes), or
+- by connecting the output of one node to the output of another node, when there is no edge to drop onto.
+
+Haute inserts a small join node on the canvas.
+
+While you drag a connection over an edge it can join into, that edge is highlighted before you release the pointer, and a screen reader announces "Release to insert an Edge Join on this connection". If you move away or cancel, the highlight goes and nothing changes. An edge is not offered where a join would not be valid, for example where it would join a node's data to itself or make a loop.
 
 ## Canvas handles
 
-The compact marker has a **base input on the left**, a **join input above or below**, and one **output on the right**. The join handle follows the connected source: it sits above the marker when that source is above it and below when the source is below it. Before the joining input is connected, both the top and bottom join-handle candidates are available; either one connects the joining input.
+On the canvas, the node is a compact marker with three handles:
+
+- a **base input on the left**, for the dominant input
+- a **join input above or below**, for the joining input
+- one **output on the right**
+
+The join handle sits on the side the joining input comes from: above the marker when that node is above it, and below when it is below. Before the joining input is connected, both the top and bottom join-handle candidates are available; either one connects the joining input.
 
 ## The CONFIG tab
 
 If the node's settings or connections cannot work, a red box at the top, **EDGE JOIN CONFIG NEEDS ATTENTION**, lists what to fix, for example "Connect exactly one input to the join handle.", "Non-cross joins need join keys." or "Base key policy_ref is not in the current upstream columns."
+
+!!! warning "Errors"
+    A run stops with an error at this node when the join cannot work: a dominant or joining input is missing, two inputs have the same role, a join other than **Cross** has no keys, or Polars reports a problem with the columns, such as a missing join column.
 
 ### INPUT ROLES
 
@@ -36,24 +50,38 @@ If the node's settings or connections cannot work, a red box at the top, **EDGE 
 | **JOINING INPUT** | The input on the join handle, by name, or "Not connected". Its bin removes that connection. |
 | **Swap** | Swaps the two inputs' roles. It is available once each role has exactly one input. |
 
-The names are the ones the node's code uses for its inputs: a Quote Input table's label (for example, `quote_info`), a submodel output's port name (for example, `factored`), or the upstream node's name - never the Quote Input's own name, `quote_input`.
+Each input is shown by the name its data goes by. This is usually the upstream node's name. For a Quote Input table it is the table's label (for example, `quote_info`), and for a submodel output it is the port's name (for example, `factored`). A Quote Input table never shows as the Quote Input's own name, `quote_input`.
 
 ### Join settings
 
 | Field | What it does |
 |---|---|
 | **JOIN TYPE** | How rows are matched: **Left** (the default), **Inner**, **Full**, **Right**, **Semi**, **Anti** or **Cross**. Choosing **Cross** clears the join keys, because a cross join pairs every row with every row. Changing the type also changes **MAINTAIN ORDER** to the new type's order, unless you chose a different one. |
-| Key mode | **Same-name keys** when both dataframes use the same key names, or **Paired base/join keys** when they differ. Hidden for **Cross**. Switching mode carries your keys across where they fit. |
+| Key mode | **Same-name keys** when both tables use the same key names, or **Paired base/join keys** when they differ. Hidden for **Cross**. Switching mode carries your keys across where they fit. |
 | **SAME-NAME KEY 1**, 2, … | The key columns, chosen from the columns both inputs share. **Add same-name key** adds another; the bin removes one. When both inputs are first connected, the first shared column is filled in for you. |
 | **BASE KEY 1** and **JOIN KEY 1**, … | Paired keys: a column of the dominant input and the column of the joining input it must equal. **Add key pair** adds another pair. |
 | **SUFFIX** | Added to a joining-input column whose name clashes with a dominant-input column. Defaults to `_right`. |
-| **COALESCE** | Polars' option for combining the key columns where the join type supports it: **Not set**, **True** or **False**. |
-| **VALIDATE** | Polars' cardinality check: **Not set**, **1:1**, **1:m**, **m:1** or **m:m**. The run fails when the data breaks it. |
+| **COALESCE** | Whether each pair of key columns is merged into one column in the result: **True** or **False**, where the join type supports it. **Not set** leaves it to the join type, as Polars does. |
+| **VALIDATE** | A check, made when the join runs, on whether a key may repeat in each input (Polars calls this cardinality): **1:1**, **1:m**, **m:1** or **m:m**. The first figure is for the dominant input and the second for the joining input: 1 means each key appears once there, and m means it may repeat. **Not set** checks nothing. The run fails when the data breaks it. |
 | **MAINTAIN ORDER** | The order of the joined rows: **None**, **Left**, **Right**, **Left then right** or **Right then left**. A new join keeps both inputs' order: **Left then right** for Left, Inner, Full and Cross joins, **Right then left** for a Right join and **Left** for Semi and Anti joins. |
+
+What each **JOIN TYPE** keeps:
+
+- **Left**: every row of the dominant input, with matches from the joining input added.
+- **Inner**: only the rows that match.
+- **Full**: every row of both inputs.
+- **Right**: every row of the joining input, with matches from the dominant input added.
+- **Semi**: the rows of the dominant input that have a match. It adds no columns from the joining input.
+- **Anti**: the rows of the dominant input with no match. It adds no columns from the joining input.
+- **Cross**: every combination of a row of the dominant input with a row of the joining input.
 
 Supported join types are `inner`, `left`, `right`, `full`, `semi`, `anti`, and `cross`.
 
-With **Left then right**, the joined rows follow the dominant input's order, and one row's matches follow the joining input's order, so the same inputs always give the same rows in the same order. A Full join puts the joining input's unmatched rows last, in their own order. **Left** keeps the dominant input's order but not the order of one row's matches. **None** leaves the order to Polars, which can change from run to run: choose it only when nothing after the join depends on row order, such as a group-and-aggregate.
+What the **MAINTAIN ORDER** choices mean:
+
+- **Left then right**: the joined rows follow the dominant input's order, and where one row has several matches, they follow the joining input's order. The same inputs always give the same rows in the same order. A Full join puts the joining input's unmatched rows last, in their own order.
+- **Left**: keeps the dominant input's order, but not the order of one row's several matches.
+- **None**: leaves the order to Polars, which can change from run to run. Choose it only when nothing after the join depends on row order, for example when a group-and-aggregate follows.
 
 A key box lists columns once the inputs have been previewed, and is a text box before that. A key that is empty, or no longer among the input's columns ("Missing column (…)"), is outlined in red.
 
@@ -74,10 +102,9 @@ To add competitor scores to your policies by `quote_id`:
 If the scores table calls the key `id` instead, choose **Paired base/join keys** and set **BASE KEY 1** to `quote_id` and **JOIN KEY 1** to `id`.
 
 !!! note "Keep the join keys"
-    The projection planner keeps the columns needed by downstream nodes **and** the join keys. Do not remove or rename a join key before this node. If a custom branch has an uncertain column contract, the join can become a conservative execution boundary; see [Execution Strategy](../execution-strategy.md) for how to read that result.
+    Do not remove or rename a join key before this node. When Haute works out which columns a run needs to read, it keeps the join keys as well as the columns that later nodes use.
 
-!!! warning "Errors"
-    The node fails loudly when its shape is invalid: a missing dominant or joining input, two inputs in the same role, a join other than **Cross** without keys, or a Polars schema error such as a missing join column.
+    Where Haute cannot tell which columns the code in an earlier node uses, the join still gives the right result, but the run may read more columns or need more memory. See [Execution Strategy](../execution-strategy.md) for how to read that result.
 
 ??? note "In the pipeline file"
     An Edge Join has no JSON sidecar. Its settings are arguments of the `@pipeline.edge_join` decorator in the pipeline's `.py` file, on a one-line declaration, and its inputs are ordinary `pipeline.connect(...)` calls whose `target_port` gives each input's role. The decorator performs the join when the file runs on its own:
@@ -151,5 +178,5 @@ If the scores table calls the key `id` instead, choose **Paired base/join keys**
 
     <!-- config-keys:end -->
 
-**See also:** [Transform](transform.md) for custom dataframe logic and
+**See also:** [Transform](transform.md) for custom table logic and
 [Execution Strategy](../execution-strategy.md) for planning diagnostics.

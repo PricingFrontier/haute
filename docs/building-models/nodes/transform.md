@@ -1,6 +1,6 @@
 # Transform
 
-This is the general-purpose node for shaping your data. Joining two datasets, calculating a new column, filtering rows - if there isn't a specialised node for it, you do it here, as a list of steps or as Polars code. This is the node you'll use most often.
+This is the general-purpose node for shaping your data. Joining two datasets, calculating a new column, filtering rows - if there isn't a specialised node for it, you do it here, as a list of steps. Where no step does what you need, a **Free code** step holds Polars code. This is the node you'll use most often.
 
 !!! info "When to use"
     - Joining two datasets together (e.g. quotes with external enrichment data).
@@ -11,17 +11,23 @@ A Transform node takes any number of inputs and has one output. Each connection 
 
 ## Building the node from steps
 
-The **TRANSFORM** tab is the step builder. You build the node as a list of steps named in plain English, and Haute turns them into Polars code. The same builder is on the **TRANSFORM** tab of the [Data Input](data-input.md), [Load File](external-file.md), [Rating Step](rating-step.md), [Expander](scenario-expander.md) and [Model Scoring](model-score.md) nodes, and in the **TRANSFORM** pane of an [Explore](explore.md) node; [Steps on other nodes](#steps-on-other-nodes) says what differs there.
+The **TRANSFORM** tab is the step builder. You build the node as a list of steps named in plain English, and Haute turns them into Polars code. Several other nodes have the same builder: see [Steps on other nodes](#steps-on-other-nodes).
 
-From top to bottom, the tab shows the node's inputs, the **STEPS** (a **Start from** card, then one card per step), the **Add step** button and the **Generated code** panel.
+From top to bottom, the tab shows the node's inputs, the **STEPS** (a **Start from** card, then one card per step), the **Add step** button and the **Generated code** panel. For a worked example, see [Example](#example).
 
 ### Inputs
 
-**INPUT** (**INPUTS** when there are several) shows one chip per connection, named as the steps and code see it. The × on a chip removes that connection from the canvas. A chip shown in amber with a warning sign comes from a Quote Input table that is no longer emitted; hover it for the reason.
+**INPUT** (**INPUTS** when there are several) shows one chip per connection, named as the steps and code see it. The × on a chip removes that connection from the canvas. A chip shown in amber with a warning sign comes from a Quote Input table that is no longer an output of its node (see [TABLES](quote-input.md#tables)). Hover the chip for the reason.
 
 ### Start from
 
-The first card, **Start from**, chooses the input the node starts from. With one input connected, Haute chooses it for you. With several, pick one from the list, which reads **Choose an input** until you do; an input that has since been disconnected shows as "*name* (not connected)". Once the start is chosen the node can be previewed: with no further steps it passes that input through unchanged.
+The first card, **Start from**, chooses the input the node starts from.
+
+- With one input connected, Haute chooses it for you.
+- With several, pick one from the list. The list reads **Choose an input** until you do.
+- An input that has since been disconnected shows as "*name* (not connected)".
+
+Once the start is chosen, the node can be previewed. With no further steps it passes that input through unchanged.
 
 With no input connected, the tab shows "Connect an input to start building steps." instead.
 
@@ -29,7 +35,11 @@ With no input connected, the tab shows "Connect an input to start building steps
 
 **Add step**, under the last card, opens the step chooser in place:
 
-- The search box ("Search steps and functions") finds steps and calculations by name, by what they do, or by their Polars method, best match first: typing `join` finds **Join another input** and **Join text**, `clip` finds **Clip**, `sum` finds **Window: sum** before **Group and aggregate**, and `to_date` finds **Text to date**. A match that adds a different step says which, such as **Add column** or **Change types**. **Enter** adds the first match.
+- The search box ("Search steps and functions") finds steps and calculations by name, by what they do, or by their Polars method. The best match comes first, and **Enter** adds it. Where a match is a calculation and not a step of its own, it names the step it adds, such as **Add column** or **Change types**. For example:
+    - `join` finds **Join another input** and **Join text**
+    - `clip` finds **Clip**
+    - `sum` finds **Window: sum** before **Group and aggregate**
+    - `to_date` finds **Text to date**
 - The arrow keys move between the entries, and the foot of the chooser describes the entry you point at, with its Polars method.
 - **Esc**, or the × beside the search box, closes the chooser without adding a step.
 
@@ -43,15 +53,29 @@ The entries are grouped as follows:
 | Combine | **Join another input**, **Append inputs**, **Group and aggregate**, **Pivot to columns**, **Unpivot to rows** |
 | Other | **Define variable**, **Free code** |
 
-Each entry in the **Add column** group adds an **Add column** step of that kind, and the step keeps it: a **Formula**, **If-then**, **Window** or **Coalesce** step shows just its own form, and a **Number function**, **Text function** or **Date function** step has a **Function** list of the functions of its kind only (**Number function** starts as **Round**, **Text function** as **Trim whitespace**, **Date function** as **Shift date**). Search finds the other calculations too, such as **Clip**, **Sum across** or **Join text**. Choosing an entry adds its card at the end of the list, open, with the cursor in its first field.
+Choosing an entry adds its card at the end of the list, open, with the cursor in its first field.
+
+Each entry in the **Add column** group adds an **Add column** step of that kind, and the step stays that kind (see [Add column steps](#add-column-steps)):
+
+- A **Formula**, **If-then**, **Window** or **Coalesce** step shows just its own form.
+- A **Number function**, **Text function** or **Date function** step has a **Function** list that holds only the functions of its kind. **Number function** starts as **Round**, **Text function** as **Trim whitespace** and **Date function** as **Shift date**.
+
+Search finds the other calculations too, such as **Clip**, **Sum across** or **Join text**.
 
 ### Step cards
 
-Each step is a numbered card. Its header shows the number, the step's icon and its name; an **Add column** card is named after what it computes, such as **Formula**, **If-then** or **Clip**. A closed card also shows a one-line summary of the step and the change it makes to the columns: `+loss_ratio` for a column it adds, `−` before columns it removes, or `→ 3 columns` after a grouping or pivot. Click the header to open the card and edit the step, and click it again (or press **Esc**) to close it.
+Each step is a numbered card. Steps run in list order, top to bottom.
+
+- The header shows the number, the step's icon and its name. An **Add column** card is named after what it computes, such as **Formula**, **If-then** or **Clip**.
+- Click the header to open the card and edit the step. Click it again, or press **Esc**, to close it.
+- A closed card also shows a one-line summary of the step, and the change the step makes to the columns:
+    - `+loss_ratio` for a column it adds
+    - `−` before columns it removes
+    - `→ 3 columns` after a grouping or pivot
 
 The buttons on the right of each card:
 
-- The up and down arrows move the step one place. **Alt+Up** and **Alt+Down** on the header do the same, and you can also drag a card by its header onto another card. Steps run in list order, top to bottom; the **Start from** card always stays first.
+- The up and down arrows move the step one place. **Alt+Up** and **Alt+Down** on the header do the same, and you can also drag a card by its header onto another card. The **Start from** card always stays first.
 - The bin deletes the step.
 
 Notes under a closed card tell you what needs attention:
@@ -59,46 +83,128 @@ Notes under a closed card tell you what needs attention:
 - "Not in the data at this step:" followed by column names, when the step names a column the data does not have at that point, for example one an earlier step dropped or renamed.
 - What an unfinished step still needs, such as "Needs a formula." or "Needs a name for the new column." These are neutral reminders while you build. They turn into errors only after the pipeline has run and failed on this node, and then the failing step's card shows the error.
 
-A card that Haute cannot read (for example after the pipeline file was edited by hand) shows as **Invalid step**, with "This step cannot be edited here. Delete it to repair the step list."
+!!! warning "A node that is not finished stops the run"
+    You can save a node whose steps are not finished; saving warns which step is incomplete. Running the pipeline then stops at that node with "This node's steps are incomplete. Complete or remove them before running." A node with no starting input and no code stops with "This transform has no code yet. Add code that defines what it returns."
 
-While you work in the step builder, **Delete** and **Backspace** outside a text box, and the canvas's copy, paste, select-all and group shortcuts, stay in the step builder instead of acting on the canvas.
+A card that Haute cannot read (for example after the saved steps of an unfinished node were edited by hand) shows as **Invalid step**, with "This step cannot be edited here. Delete it to repair the step list."
+
+!!! note "Hand edits to the pipeline file"
+    The steps are read from the code in the `.py` file each time Haute loads the pipeline. A statement you edit by hand, or one Haute doesn't recognise, becomes a **Free code** step, and the steps around it stay as they are.
+
+While you work in the step builder, these keys do not act on the canvas: **Delete** and **Backspace** outside a text box, and the canvas's copy, paste, select-all and group shortcuts.
 
 ### What each step does
 
-Each card reads as a sentence or a short form. The column boxes suggest the columns the data has at that step.
+Each card reads as a sentence or a short form. The column boxes suggest the columns the data has at that step. The tables below follow the chooser's groups.
+
+**Add column**
 
 | Step | What it does | What you fill in |
 |---|---|---|
-| **Filter rows** | Keeps rows that match conditions (`filter`) | "Keep rows where", then one condition per row: a column, a test (**equals**, **is greater than**, **is one of**, **is missing**, **contains text**, **matches pattern (regex)** and more) and a value. **Add condition** adds a row; with several, choose whether **all** or **any** of them must be true. An **is one of** list of numbers is written as the kind of number its column holds (see [Column types](#column-types)). |
-| **Add column** | Computes a new or replaced column (`with_columns`) | **Column name**, then the form of the step's kind: a formula box, an **If-then**'s branches, a **Window**'s aggregate, or, for a function step, its **Function** (**Number**: **Round**, **Clip**, **Divide** and more; **Text**: **Trim whitespace**, **Lower case**, **Replace all matches** and more; **Dates**: **Shift date**, **Duration in days**, **Year** and more) with its value and arguments. Changing the **Function** keeps what you built: the column being computed carries over, and going back to an earlier choice brings it back as you left it. A value set to **Expression** has its own **Computed as** list, in four groups (**General**, **Number**, **Text**, **Dates**), for any calculation, such as a **Clip** of a **Sum across**. Types are changed, and missing values filled, by their own steps (**Change types**, **Fill missing values**); in a formula `cast`, `try_cast`, `to_date` and `fill_null` still work. A formula is typed as text, e.g. `(premium + commission) * tax / 12`, and the box completes column names, earlier variables, [global constants](constant.md#global-constants) and function names, also by what a function does: typing `trim` offers `strip`. A function's extra arguments are plain values, except that **clip**'s bounds and **fill_null**'s value can also be a column, a variable or a formula, for example `clip(irpm_total, -irpm_cap, irpm_cap)`. `divide(premium, limit)` divides like `/` but gives a missing value where the divisor is zero or missing, where `/` gives infinity (or NaN for 0 / 0). `sum_horizontal(load_a, load_b, load_c)` adds up two or more values, skipping missing ones, so a row with every value missing gives 0 (with `+` one missing value makes the total missing); **Computed as** **Sum across** builds the same from a list of parts. A **Coalesce** step lists two or more parts under **Parts, in order** (**Add part** adds another), each a column, a value, a constant or an **Expression**, and gives each row the first part that isn't missing, trying them in order: `premium`, then `quoted_premium`, then `0` gives `0` only where both columns are missing. A row with every part missing stays missing, unless the last part is a value. In a formula the same is `coalesce(premium, quoted_premium, 0)`. An **If-then** gives each row the **Then** value of the first branch whose conditions hold, or the **Otherwise** value: **Add branch** adds another, led by "Otherwise, when", for bands or limits that pick one value per row. A **Window** gives each row an aggregate of its group (**Over**), of a column or of an **Expression** such as `limit * basic_load`; for the aggregates that sum up a group, such as sum, mean or row count, **More options** adds **Only rows where…**, so each group aggregates only its matching rows (a group with none sums to 0). |
+| **Add column** | Computes a new or replaced column (`with_columns`) | **Column name**, then the form of the step's kind. See [Add column steps](#add-column-steps). |
+
+**Rows**
+
+| Step | What it does | What you fill in |
+|---|---|---|
+| **Filter rows** | Keeps rows that match conditions (`filter`) | "Keep rows where", then one condition per row: a column, a test (**equals**, **is greater than**, **is one of**, **is missing**, **contains text**, **matches pattern (regex)** and more) and a value. **Add condition** adds a row; with several, choose whether **all** or **any** of them must be true. For an **is one of** list of numbers, see [Column types](#column-types). |
+| **Sort rows** | Orders rows by one or more columns (`sort`) | "Sort by *column*", "then by" further columns (**Add sort column**), each ascending or descending, and **Missing values last**. Rows that tie on every sort column keep the order they arrived in. |
+| **Remove duplicates** | Keeps one row per key (`unique`) | **Rows are duplicates when they match on** (empty means every column), and which row to keep: **the first row**, **the last row**, **any one row** or **no row (drop every duplicate)**. |
+| **Limit rows** | Keeps the first N rows (`head`) | "Keep the first *100* rows". |
+
+**Columns**
+
+| Step | What it does | What you fill in |
+|---|---|---|
 | **Keep columns** | Keeps only the listed columns (`select`) | The columns to keep; **More options** adds **And every other column of type**. |
 | **Drop columns** | Removes the listed columns (`drop`) | The columns to drop; **More options** adds **And every other column of type**. |
 | **Rename columns** | Gives columns new names (`rename`) | "Rename *column* to *new name*"; **Add rename** adds another. |
 | **Change types** | Casts columns to another data type (`cast`) | "Change *column* to *type*", for example **Int64 (whole number)**, **Float64 (decimal number)**, **String (text)** or **Date (date)**. A text column becoming a date also takes the **format** its dates are written in (see [Column types](#column-types)). **Values that don't convert become missing** gives a missing value where a value can't change type, or text doesn't match the format, instead of stopping the run. |
-| **Sort rows** | Orders rows by one or more columns (`sort`) | "Sort by *column*", "then by" further columns (**Add sort column**), each ascending or descending, and **Missing values last**. Rows that tie on every sort column keep the order they arrived in. |
-| **Remove duplicates** | Keeps one row per key (`unique`) | **Rows are duplicates when they match on** (empty means every column), and which row to keep: **the first row**, **the last row**, **any one row** or **no row (drop every duplicate)**. |
-| **Group and aggregate** | Summarises rows into one row per group (`group_by().agg()`) | **Group by** (empty summarises the whole table) and **Aggregations**: a name, a function (sum, mean, count of values, row count and more) and a column each. **More options** adds a row filter per aggregation (**Only rows where…**). |
-| **Join another input** | Combines columns from another input (`join`) | The join kind (for example **left: every row here, with matches added**) and the input to join, then **Match on** pairs ("a column here = a column there"). **More options** holds **Check key cardinality**, **Output row order** and **Suffix for clashing column names**. A new join keeps its inputs' order (**left, then right**; **right, then left** for a right join; **left input order** for a semi or anti join), and changing the join kind moves the order with it unless you chose another. |
-| **Append inputs** | Stacks rows from other inputs (`pl.concat`) | **Append rows from**: tick the inputs. **Columns** either **must match exactly** or **may differ (fill missing with null)**. |
 | **Fill missing values** | Replaces nulls with a value or strategy (`fill_null`) | **Fill missing values in** (empty means every column), then **With** a value or a strategy such as **the previous row's value (forward)** or **the column's mean (mean)**. |
-| **Limit rows** | Keeps the first N rows (`head`) | "Keep the first *100* rows". |
-| **Define variable** | Names a value for later steps | "*name* = *value*"; later steps and Free code can use the name. |
+
+**Combine**
+
+| Step | What it does | What you fill in |
+|---|---|---|
+| **Join another input** | Combines columns from another input (`join`) | The join kind (for example **left: every row here, with matches added**) and the input to join, then **Match on** pairs ("a column here = a column there"). **More options** holds **Check key cardinality** (a check on whether a key may repeat in each input, which fails the run when the data breaks it), **Output row order** and **Suffix for clashing column names**. **Output row order** starts at the setting that keeps the inputs' order: **left, then right**, except **right, then left** for a right join and **left input order** for a semi or anti join. If you change the join kind, the order changes to match, unless you have chosen an order yourself. |
+| **Append inputs** | Stacks rows from other inputs (`pl.concat`) | **Append rows from**: tick the inputs. **Columns** either **must match exactly** or **may differ (fill missing with null)**. |
+| **Group and aggregate** | Summarises rows into one row per group (`group_by().agg()`) | **Group by** (empty summarises the whole table) and **Aggregations**: a name, a function (sum, mean, count of values, row count and more) and a column each. **More options** adds a row filter per aggregation (**Only rows where…**). |
 | **Pivot to columns** | Makes one column per value of a category (`pivot`) | **One row per** (index columns), "Spread the values of", "Each cell is the *function* of *column*", and the **New columns**, one per value. |
 | **Unpivot to rows** | Stacks several columns into name/value rows (`unpivot`) | **Stack these columns**, **Keep as index**, and the two new column names ("Into … and …"). The stacked rows come out in no set order; add a **Sort rows** step after it when a later step or your output depends on the order. |
-| **Free code** | Runs Python statements against the current table | A code box: see [Free code](#free-code). |
 
 A **Join another input** card on a node with a single input says "Connect the table to join on the canvas.": connect the other table to the node first.
+
+**Other**
+
+| Step | What it does | What you fill in |
+|---|---|---|
+| **Define variable** | Names a value for later steps | "*name* = *value*"; later steps and Free code can use the name. |
+| **Free code** | Runs Python statements against the current table | A code box: see [Free code](#free-code). |
+
+### Add column steps
+
+Every **Add column** step has a **Column name**, then the form of the step's kind: a formula box, an **If-then**'s branches, a **Window**'s aggregate, or, for a function step, its **Function** with its value and arguments. Types are changed, and missing values filled, by their own steps (**Change types**, **Fill missing values**).
+
+#### Formula
+
+A formula is typed as text, e.g. `(premium + commission) * tax / 12`.
+
+- The box completes column names, earlier variables, [global constants](constant.md#global-constants) and function names. It also finds a function by what it does: typing `trim` offers `strip`.
+- `cast`, `try_cast`, `to_date` and `fill_null` still work in a formula.
+- A function's extra arguments are plain values, except that **clip**'s bounds and **fill_null**'s value can also be a column, a variable or a formula, for example `clip(irpm_total, -irpm_cap, irpm_cap)`.
+
+Three of the functions a formula can use:
+
+- `divide(premium, limit)` divides like `/`, except where the divisor is zero or missing: `divide` gives a missing value there, and `/` gives infinity (or NaN for 0 / 0).
+- `sum_horizontal(load_a, load_b, load_c)` adds up two or more values and skips missing ones, so a row with every value missing gives 0. With `+`, one missing value makes the total missing. **Computed as** **Sum across** builds the same sum from a list of parts.
+- `coalesce(premium, quoted_premium, 0)` does what a **Coalesce** step does: each row gets the first value that isn't missing.
+
+#### If-then
+
+An **If-then** gives each row the **Then** value of the first branch whose conditions hold, or the **Otherwise** value. **Add branch** adds another branch, which starts "Otherwise, when". Use several branches for bands or limits that pick one value per row.
+
+#### Window
+
+A **Window** gives each row an aggregate over the row's group. **Over** sets the group, and the aggregate is of a column or of an **Expression** such as `limit * basic_load`. For the aggregates that sum up a group, such as sum, mean or row count, **More options** adds **Only rows where…**, so each group aggregates only its matching rows (a group with none sums to 0).
+
+#### Coalesce
+
+A **Coalesce** step lists two or more parts under **Parts, in order** (**Add part** adds another). Each part is a column, a value, a constant or an **Expression**. The step gives each row the first part that isn't missing, trying them in order: `premium`, then `quoted_premium`, then `0` gives `0` only where both columns are missing. A row with every part missing stays missing, unless the last part is a value.
+
+#### Number function, Text function, Date function
+
+A function step has a **Function** list, with its value and arguments. The list holds the functions of the step's kind:
+
+- **Number**: **Round**, **Clip**, **Divide** and more
+- **Text**: **Trim whitespace**, **Lower case**, **Replace all matches** and more
+- **Dates**: **Shift date**, **Duration in days**, **Year** and more
+
+Changing the **Function** keeps what you built: the column being computed carries over, and going back to an earlier choice brings it back as you left it.
+
+#### A value set to Expression
+
+A value set to **Expression** has its own **Computed as** list, in four groups (**General**, **Number**, **Text**, **Dates**), for any calculation, such as a **Clip** of a **Sum across**.
 
 ### Column types
 
 Where the editor knows a column's type, which it learns once the input has been previewed, it offers only what Polars can do with that type, so a step that would fail never gets built.
 
-- **Text that holds dates.** **Change types** turns a text column into a **Date** or **Datetime** by reading it with a format: a **format** box appears beside the type, starting at `%Y-%m-%d` (`2024-01-31`), or `%Y-%m-%d %H:%M:%S` for a date and time. Change it to match your data: `%d/%m/%Y` reads `31/01/2024`. `%Y` is the four-digit year, `%m` the month, `%d` the day, `%H`, `%M` and `%S` the hour, minute and second. In a formula, `to_date(start, '%d/%m/%Y')` and `to_datetime(...)` read text the same way and stop the run on a value that doesn't match; `try_to_date(...)` and `try_to_datetime(...)` give a missing value instead, as **Values that don't convert become missing** does for a whole **Change types** step. `cast` and `try_cast` can't turn text into a date.
+- **Text that holds dates.** **Change types** turns a text column into a **Date** or **Datetime** by reading it with a format.
+    - A **format** box appears beside the type. It starts at `%Y-%m-%d` (`2024-01-31`), or `%Y-%m-%d %H:%M:%S` for a date and time.
+    - Change the format to match your data: `%d/%m/%Y` reads `31/01/2024`.
+    - `%Y` is the four-digit year, `%m` the month, `%d` the day, and `%H`, `%M` and `%S` the hour, minute and second.
+    - In a formula:
+        - `to_date(start, '%d/%m/%Y')` and `to_datetime(...)` read text the same way, and stop the run on a value that doesn't match.
+        - `try_to_date(...)` and `try_to_datetime(...)` give a missing value instead, as **Values that don't convert become missing** does for a whole **Change types** step.
+        - `cast` and `try_cast` can't turn text into a date.
 - **Which types a column can change to.** A category column changes only to **String (text)** or **Categorical (category)**: to make a number or a date of it, change it to **String (text)** first. A text column can't become **Boolean (true/false)**: compare it with a value in a condition instead. A number or a date can't become **Categorical (category)** directly.
-- **Numbers in "is one of".** A list of numbers is written the way its column holds numbers: whole numbers for a whole-number column (a fraction can never match, so the list refuses one), numbers with a decimal point for a decimal column, and exact decimals for a **Decimal** column, which also refuses a value with more decimal places than the column has. Where the column's type isn't known yet, a **Number type** select chooses.
+- **Numbers in "is one of".** Haute writes the numbers in the list as the kind of number the column holds. Where the column's type isn't known yet, choose the kind of number in the **Number type** list. The kinds are:
+    - Whole numbers for a whole-number column. A fraction can never match, so the list refuses one.
+    - Numbers with a decimal point for a float column, such as **Float64 (decimal number)**.
+    - Exact decimals for a **Decimal** column. The list also refuses a value with more decimal places than the column has.
 - **Functions and aggregations.** `log` and `exp` are for numbers, and **std** and **var** aren't offered for a duration: turn it into days first with `total_days`.
 
-Where the editor doesn't know a column's type it offers everything. A step that then fails on its column's type stops the run on that step's card, and the message starts with what to change.
+Where the editor doesn't know a column's type it offers everything. If a step then fails on its column's type, the run stops there. The step's card shows the error, and the message starts with what to change.
 
 ### Free code
 
@@ -129,14 +235,17 @@ Under **Add step**, the **Generated code** panel shows the Polars code your step
 
 ### Steps on other nodes
 
-On the **TRANSFORM** tab of a Data Input, Load File, Rating Step, Expander or Model Scoring node (and in Explore's **TRANSFORM** pane), the steps start from a table the node already holds in `df` - the loaded data, the rated data, and so on:
+On the **TRANSFORM** tab of a Data Input, Load File, Rating Step, Expander or Model Scoring node (and in Explore's **TRANSFORM** pane), the steps start from a table the node already holds in `df` - the loaded data, the rated data, and so on.
+
+Steps on these nodes do what a Transform node straight after them would do. Use them to shape the data where the node produces it, such as filtering a Data Input's rows as they load or deriving `expected_claims` from a prediction. Use a Transform node when the work combines several inputs.
+
+What differs from a Transform node:
 
 - There is no **Start from** card, and the cards are numbered from 1.
-- **Join another input** and **Append inputs** are offered only on a Load File node, whose other inputs the steps can name. On the other nodes the steps see only `df`.
-- The loaded object of a Load File node, `obj`, is available only in a **Free code** step.
-- The column boxes suggest the node's input columns and the columns the node itself produced in its last preview, such as a Model Scoring node's prediction column or a Data Input's columns.
+- **Join another input** and **Append inputs** are offered only on a Load File node, because only there can the steps refer to the node's other inputs by name. On the other nodes the steps see only `df`.
+- The column boxes suggest the node's input columns and the columns the node itself produced in its last preview, such as a Model Scoring node's prediction column or a Data Input's columns. Where one of these nodes shows a [code box](#when-a-node-shows-a-code-box) instead of steps, the code box suggests the same columns.
 
-What `df` holds on each node, and the hint its tab shows:
+What `df` holds on each node, and the hint beside the code box where the node shows one:
 
 | Node | `df` holds | Hint |
 |---|---|---|
@@ -147,15 +256,17 @@ What `df` holds on each node, and the hint its tab shows:
 | [Model Scoring](model-score.md) | The scored data, with the prediction in the node's output column | "Post-processing Code (optional)" |
 | [Explore](explore.md) (**TRANSFORM** pane) | The node's input | "assign to df" |
 
-Steps on these nodes do what a Transform node straight after them would do. Use them to shape the data where the node produces it, such as filtering a Data Input's rows as they load or deriving `expected_claims` from a prediction; use a Transform node when the work combines several inputs.
+## When a node shows a code box
 
-## Writing the node as code
+To write code, add a **Free code** step (see [Free code](#free-code)). The editor has no control that turns a node's steps into code, and a new node always starts as steps.
 
-A node whose code Haute cannot read as steps, such as a Transform with keyword-only parameters or code that is not a list of Python statements, shows a code box, **POLARS CODE**, on the **TRANSFORM** tab instead of the steps. Anything else you want to write as code goes in a **Free code** step. The hint beside the label reads "use input names, assign to df" ("assign to df" when nothing is connected):
+A node shows a code box, **POLARS CODE**, on the **TRANSFORM** tab instead of the steps only when Haute cannot read the node's code in the pipeline file as steps. Two examples are a Transform with keyword-only parameters (described under **In the pipeline file** at the end of this page) and code that is not a list of Python statements.
+
+The hint beside the label reads "use input names, assign to df" ("assign to df" when nothing is connected). In the code box:
 
 - Each input is available by the name of the node it came from. For example, if you connect a node called `policies`, you reference it as `policies` in your code.
-- `df` is not an input - it's the variable your code must assign its result to (reading `df` before assigning it is an error). Haute passes whatever `df` holds to the next node, so do not end your code with `return df`: Haute adds that line itself, and shows it dimmed under the code box.
-- The code box suggests column names inside quotes: the inputs' columns, then the columns the node produced in its last preview, including the ones your code creates. On the **TRANSFORM** tab of another node these include what the node adds, such as a Model Scoring node's prediction column. A column your code renames or drops is suggested under the name the preview showed.
+- `df` is not an input - it's the variable your code must assign its result to (reading `df` before assigning it is an error). This differs from a **Free code** step, where `df` already holds the current table. Haute passes whatever `df` holds to the next node, so do not end your code with `return df`: Haute adds that line itself, and shows it dimmed under the code box.
+- The code box suggests column names inside quotes: the inputs' columns, then the columns the node produced in its last preview, including the ones your code creates. The list is not worked out from your code as you type, so a column your code renames or drops is still suggested under the name the preview showed.
 - After a failed run, the code box highlights the line that failed.
 
 ```python
@@ -164,6 +275,14 @@ df = df.with_columns(
     (pl.col("claim_amount") / pl.col("premium")).alias("loss_ratio")
 )
 ```
+
+### How Haute reads the columns your code uses
+
+In the code above, the canvas has inputs named `policies` and `claims`. Haute reads the code to find the columns it uses: the join key and the columns used to calculate `loss_ratio`.
+
+The input names in your code must match the names of the connected nodes, and the join keys must be columns those inputs have.
+
+Where it can, Haute reads only the columns your code uses, join keys included. Where it cannot tell which columns the code uses, the node still gives the right result, but the run may read more columns or have to hold a complete result in memory. [Execution Strategy](../execution-strategy.md) explains when this happens, when Haute allows it and what the warnings say.
 
 ### Reading Polars code
 
@@ -179,15 +298,9 @@ If you're coming from a drag-and-drop pricing tool, the code on this page may lo
 | `pl.when(...).then(...).otherwise(...)` | An IF statement. |
 | `pl.lit("value")` | A fixed/literal value. |
 
-### A custom join in code
-
-In the code above, the canvas has inputs named `policies` and `claims`. Haute reads the code to find the columns it uses: the join key and the columns used to calculate `loss_ratio`.
-
-Keep the source names and join keys in sync with the canvas. Haute can project the columns the code uses and the join keys, but custom code with a column contract it cannot prove is handled conservatively as an execution boundary. That is safe, but it can scan more columns or require an admitted materialisation. See [Execution Strategy](../execution-strategy.md) for the boundary and diagnostic details.
-
 ### Common patterns
 
-The examples below assume one upstream node called `policies`; start from the input's name and assign the result to `df`.
+The examples below assume one upstream node called `policies`; start from the input's name and assign the result to `df`. In a **Free code** step, start from `df` in place of `policies`, so the code carries on from the steps before it.
 
 **Calculate a derived column:**
 
@@ -247,12 +360,6 @@ df = df.with_columns(
     (pl.col("claim_amount") / pl.col("premium")).alias("loss_ratio")
 )
 ```
-
-!!! warning "A node that is not finished stops the run"
-    You can save a node whose steps are not finished; saving warns which step is incomplete. Running the pipeline then stops at that node with "This node's steps are incomplete. Complete or remove them before running." A node with no starting input and no code stops with "This transform has no code yet. Add code that defines what it returns."
-
-!!! note "Hand edits to the pipeline file"
-    The steps are read from the code in the `.py` file each time Haute loads the pipeline. A statement you edit by hand, or one Haute doesn't recognise, becomes a **Free code** step, and the steps around it stay as they are.
 
 ??? note "In the pipeline file"
     A Transform node is a function in the pipeline's `.py` file, decorated with `@pipeline.polars`. Its parameters are the node's inputs, and its body is the node's code followed by the `return df` Haute adds. The steps are stored only as the code they generate, in the body, and Haute reads them back from it. While a step is unfinished, the body raises an error instead and the steps are kept in the pipeline's `.haute.json` until they are complete.

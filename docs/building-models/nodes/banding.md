@@ -7,35 +7,62 @@ You have a continuous value like driver age or sum insured, but your rating stru
     - Grouping categorical values into broader categories.
     - Preparing inputs for a [Rating Step](rating-step.md) that expects banded values.
 
-A Banding node takes a single input and outputs it with one new banded column per factor. One node can band several columns. The panel has two tabs: **CONFIG** and **COLUMNS**.
+A Banding node takes a single input and outputs it with one new banded column for each column you band (each is called a factor). One node can band several columns. The panel has two tabs: **CONFIG** and **COLUMNS**.
 
 ## The CONFIG tab
 
 The **INPUT** chip at the top names the node's connection; its × removes the connection. Next to it, a line says which rows the counts and charts describe:
 
-- **All rows ·** and the row count, when the node's input data is cached: every count below is for the whole dataset.
-- "Not cached · Refresh this node to read all rows" or "Cached data is out of date · Refresh this node to read all rows" until you refresh the node; "Caching the data…" and "Counting…" while that happens.
-- Why there is nothing to count, when the node has no data to read yet, such as before its input is connected.
-- "Couldn't read the data:" and the reason, when reading it failed, or "Cached data is out of date · Refreshing it failed:" and the reason, when a refresh failed. Refresh the node to try again.
+| The line reads | When |
+|---|---|
+| **All rows ·** and the row count | The node's input data is cached. Every count below is for the whole dataset. |
+| "Not cached · Refresh this node to read all rows" or "Cached data is out of date · Refresh this node to read all rows" | Until you refresh the node. |
+| "Caching the data…" and "Counting…" | While the refresh runs. |
+| The reason there is nothing to count | The node has no data to read yet, such as before its input is connected. |
+| "Couldn't read the data:" and the reason | Reading the data failed. Refresh the node to try again. |
+| "Cached data is out of date · Refreshing it failed:" and the reason | A refresh failed. Refresh the node to try again. |
+
+To refresh the node, click **Refresh** in the preview (Ctrl+Enter).
 
 In a workbench project the node bands the quote being priced, not a dataset, so there is no such line and none of the counts or the histogram below.
 
 ### The factor list
 
-Each banded column is a **factor**. The list shows one row per factor: a dot (green when complete, amber when not), the factor's input column, an arrow, its output column - the name of the new banded column, or its input column until it has one - the number of rules, and a bin to remove it (when there is more than one). Hover a row for what an incomplete factor still needs: "No input column", "No output column" or "No rules yet", or that its input column is one the input no longer has ("proposer_agee is not in the input"). Click a row to edit that factor below the list; what is wrong with its output column ("No output column", or "Factor 2 also writes age_band") is also said above its settings.
+Each banded column is a **factor**. The list shows one row per factor. A row holds:
 
-- The input column is a dropdown of the input's columns: open it and type to search them, each listed with its type (hover the closed dropdown for its column's type). The input's columns are read as the node opens, so it says no columns are known only while they are being read or when the input cannot be read; a saved column the input no longer has keeps showing, its box marked. Choosing a column selects its row, sets **TYPE** to match it - **Numeric** for a number or date, otherwise **Categorical**, clearing the rules if the type changes - and names the factor's output column as the column name with `_band` added, unless you have named it yourself.
+- a dot, green when the factor is complete and amber when it is not
+- the factor's input column
+- an arrow
+- its output column: the name of the new banded column, or its input column until it has one
+- the number of rules
+- a bin to remove the factor, when there is more than one
+
+Hover a row to see what an incomplete factor still needs: "No input column", "No output column" or "No rules yet", or that its input column is one the input no longer has ("proposer_agee is not in the input").
+
+Click a row to edit that factor below the list. A problem with its output column ("No output column", or "Factor 2 also writes age_band") is also shown above its settings.
+
+- The input column is a dropdown of the input's columns.
+    - Open it and type to search the columns. Each is listed with its type. Hover the closed dropdown for its column's type.
+    - The input's columns are read as the node opens. The dropdown says no columns are known only while they are being read, or when the input cannot be read.
+    - A saved column that the input no longer has keeps showing, with its box marked.
+    - Choosing a column does three things:
+        1. It selects the factor's row.
+        2. It sets **TYPE** to match the column: **Numeric** for a number or date, otherwise **Categorical**. If the type changes, the rules are cleared.
+        3. It names the factor's output column as the column name with `_band` added, unless you have named it yourself.
 - The search box finds a factor by its output or input column; **All** and **Issues** (with the number of incomplete factors) filter the list.
 - **Add banding**, under the list, adds a factor, starting as **Numeric**.
 - Drag a row onto another, or use **Alt+Up** and **Alt+Down**, to reorder: the factors are applied in list order.
-- The selected factor's name sits in a box: click in it, double-click any row, or press **F2** on a row, to name or rename its output column in the row: **Enter** or clicking away keeps the new name, **Escape** keeps the old one. Two factors cannot write the same column, so a name another factor already writes is refused, with the reason under the box.
+- A factor's name is its output column, and the selected factor's name sits in a box. To name or rename it, click in the box, double-click any row, or press **F2** on a row, then type in the row. **Enter** or clicking away keeps the new name, and **Escape** keeps the old one. Two factors cannot write the same column, so a name another factor already writes is refused, with the reason under the box.
 
 ### Editing a factor
 
 | Field | What it does |
 |---|---|
-| **TYPE** | **Numeric** bands numbers and dates by breakpoints; **Categorical** maps exact values to groups. **Numeric** is unavailable for a column that is neither a number nor a date (its tooltip names the column's type). Switching type puts the current rules aside, and switching back restores them until the pipeline is reloaded. |
+| **TYPE** | **Numeric** bands numbers and dates by breakpoints; **Categorical** maps exact values to groups. **Numeric** is unavailable for a column that is neither a number nor a date (its tooltip names the column's type). Switching type puts the current rules aside. Switching back restores them, as long as the pipeline has not been reloaded in between. |
 | **DEFAULT** (unmatched rows) | The band given to rows that match no rule, with the number of such rows beside it once the data is counted ("12 of 5000 rows"). Leave it empty to give them a missing value. |
+
+!!! warning "What falls to the default"
+    Rows with a missing value get the **DEFAULT**, as do categorical values you haven't listed. Without an open-ended final breakpoint, values above the last boundary get it too.
 
 With the data counted, a **Numeric** factor shows a histogram of the whole dataset with the band boundaries drawn over it.
 
@@ -43,7 +70,11 @@ With the data counted, a **Numeric** factor shows a histogram of the whole datas
 
 A **Numeric** factor with no breakpoints offers two ways to start:
 
-- **Generate even bands** asks for a **Start**, **End** and **Step** and fills in evenly spaced breakpoints, each labelled by its range (such as `18–25`); the last band ends at **End**, so it may be shorter. On a date column, **Start** and **End** are dates and **Step** is a number of days, weeks, months or years. The fields start from the data's lowest and highest values when they are known, with a **Step** of about ten bands at the range's own scale (0.1 for values from 0.2 to 0.9, 1000 for 4000 to 13600). Mistakes are reported in the box, such as "End must be greater than start".
+- **Generate even bands** asks for a **Start**, **End** and **Step** and fills in evenly spaced breakpoints.
+    - Each band is labelled by its range (such as `18–25`). The last band ends at **End**, so it may be shorter.
+    - On a date column, **Start** and **End** are dates and **Step** is a number of days, weeks, months or years.
+    - When the data's lowest and highest values are known, **Start** and **End** start from them, and **Step** starts at a value on the range's own scale that gives about ten bands (0.1 for values from 0.2 to 0.9, 1000 for 4000 to 13600).
+    - Mistakes are reported in the box, such as "End must be greater than start".
 - **Add manually** adds one empty breakpoint.
 
 After that, **BREAKPOINTS (N)** lists them, with **Generate** to replace them with generated ones (its fields start from the settings the current breakpoints imply). Each row has:
@@ -58,11 +89,21 @@ After that, **BREAKPOINTS (N)** lists them, with **Generate** to replace them wi
 - A boundary out of order is shaded with a warning, such as "Breakpoint 3 is out of order; enter a value greater than 45."
 - The copy button at the foot of the table (**Copy banding as TSV**) copies the breakpoints as tab-separated text with the headers `Up to` and `Band name`. Pasting tab-separated rows into a cell fills the rows from that cell down.
 
-**Dates work the same way.** On a Date or Datetime column, write each boundary as a date (`YYYY-MM-DD`) or a date and time (`YYYY-MM-DD HH:MM`); every boundary in one factor must be the same kind, and the table warns about a boundary that is not a date or is of the other kind. A date covers its whole day, even on a Datetime column, so `2024-03-31` includes everything up to midnight at the end of 31 March. Times are read in the column's own time zone. This suits rules that change on a date, such as a rate change for policies starting from 1 April.
+**Dates work the same way.** This suits rules that change on a date, such as a rate change for policies starting from 1 April. On a Date or Datetime column:
+
+- Write each boundary as a date (`YYYY-MM-DD`) or a date and time (`YYYY-MM-DD HH:MM`).
+- Every boundary in one factor must be the same kind. The table warns about a boundary that is not a date or is of the other kind.
+- A date covers its whole day, even on a Datetime column, so `2024-03-31` includes everything up to midnight at the end of 31 March.
+- Times are read in the column's own time zone.
 
 ### Categorical rules
 
-A **Categorical** factor shows the column's **Available values** as chips - every value in the data, with its row count, once the data is counted, or the values in the preview until then ("Connect data to see values" when there are none). With more than ten values, **Filter values...** narrows the chips. Click a chip to add a rule for that value; values already used are greyed.
+A **Categorical** factor shows the column's **Available values** as chips.
+
+- Once the data is counted, the chips are every value in the data, each with its row count.
+- Until then, they are the values in the preview, or "Connect data to see values" when there are none.
+- With more than ten values, **Filter values...** narrows the chips.
+- Click a chip to add a rule for that value. Values already used are greyed.
 
 A **Categorical** factor with no rules offers two ways to start:
 
@@ -107,13 +148,10 @@ BEFORE                              AFTER
 
 For a rate change from 1 April 2024, band a `start_date` column with **Up to** `2024-03-31` → `Before April 2024` and an empty **Up to** → `From April 2024`.
 
-!!! warning "What falls to the default"
-    Rows with a missing value get the **DEFAULT**, as do categorical values you haven't listed. Without an open-ended final breakpoint, values above the last boundary get it too.
-
 !!! warning "Every rule needs a name"
     Saving refuses a breakpoint without a **Band name**, a categorical rule without a **Value** or **Maps To**, and a boundary or value used twice in one factor, with a message naming the rule.
 
-    A band name is text. In a settings file written by hand, write a band named `0` as `"0"`: a number or `true`/`false` as a **Band name**, **Maps To** or **DEFAULT**, or a name with a space at either end, is refused when the pipeline is loaded, linted or run, naming the factor and the band.
+    A band name is text. In a settings file written by hand, write a band named `0` as `"0"`. The pipeline is refused when it is loaded, linted or run, with a message naming the factor and the band, if a **Band name**, **Maps To** or **DEFAULT** is a number or `true`/`false`, or if a name has a space at either end.
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/banding/<node name>.json`, which the node's decorator in the pipeline's `.py` file names: `@pipeline.banding(config="config/banding/<node name>.json")`. The sidecar holds `factors`, a list with one object per factor.
