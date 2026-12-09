@@ -1,10 +1,10 @@
 # Quote Store
 
-The app keeps quotes in the database of an environment, as your schema's tables: `dev` for `haute app serve` and the dev app, and the hosted apps' own, `staging` and `prod`.
+The app keeps its quotes in an environment's database, in tables that match your schema. There are three environments: `dev`, which `haute app serve` and the dev app use, `staging` for the staging app and `prod` for the production app.
 
 | Page | What it covers |
 |---|---|
-| Quote Store (this page) | Declaring the environments, where their databases are, and the connections on your machine |
+| Quote Store (this page) | Declaring the environments, where their databases are, the connections on your machine, and an Import's connections |
 | [Database Access](access.md) | Who signs in to the databases and how, what the database's owners set up, and Azure SQL Managed Instance |
 | [Reading Quotes with SQL](reading-quotes.md) | How saved quotes are laid out in the tables, for your reports |
 | [Database Changes](changes.md) | Changing an environment's tables when your schema changes |
@@ -13,7 +13,7 @@ The app keeps quotes in the database of an environment, as your schema's tables:
 
 ## Environments
 
-Declare each environment in `haute.toml` by name, with its database's provider. All three are on the database you chose when `haute init` made the project:
+Declare each environment in `haute.toml` by name, with its database's provider. `haute init` writes all three with the kind of database you chose when it made the project. The providers are:
 
 | `provider` | Databases |
 |---|---|
@@ -21,7 +21,7 @@ Declare each environment in `haute.toml` by name, with its database's provider. 
 | `postgresql` | PostgreSQL, Azure Database for PostgreSQL, Amazon RDS and Aurora, Cloud SQL and Databricks Lakebase |
 | `sqlite` | A file |
 
-A server database also says how the hosted app signs in, `auth`, naming the environment variable that holds each thing it needs, never the value. Where the database is never goes in the file ([Where the database is](#where-the-database-is)).
+For a database on a server, the entry also has `auth`: how the hosted app signs in. It names the environment variables that hold what the sign-in needs, never the values themselves. The database's location never goes in `haute.toml` either ([Where the database is](#where-the-database-is)).
 
 ```toml
 [workbench.store.staging]
@@ -46,23 +46,26 @@ On `postgresql`, `managed-identity` and `service-principal` also name `username_
 
 ## Where the database is
 
-The host says which environment the app is, and where its database is, in environment variables on the app:
+Environment variables set on each hosted app say which environment the app is and where its database is:
 
 | Variable | Holds |
 |---|---|
 | `HAUTE_ENVIRONMENT` | The environment's name |
-| `HAUTE_STORE_SERVER` | On a server, the server as SQL Server's or PostgreSQL's own clients take it, such as `tcp:quotes.database.windows.net,1433` or `quotes.postgres.database.azure.com:5432` |
+| `HAUTE_STORE_SERVER` | For a database on a server: the server's address, written as SQL Server's or PostgreSQL's own clients take it, such as `tcp:quotes.database.windows.net,1433` or `quotes.postgres.database.azure.com:5432` |
 | `HAUTE_STORE_DATABASE` | The database on that server; for `sqlite`, the file's path |
 | `HAUTE_STORE_URL` | In place of those two: a whole connection URL, with no sign-in in it |
 | `HAUTE_STORE_SCHEMA` | Optional: the SQL schema the tables are in, so environments can share a database |
-
-Install `haute[sqlserver]` or `haute[postgresql]` wherever you build the release: the image installs the versions installed there.
 
 ## On your machine
 
 The editor and `haute app serve` reach each environment's database through `connections.toml` at the project root. `haute init` writes it with the sign-in you chose, and you commit it, so your team shares it.
 
-Each connection is named as its environment is, and says where the database is and how **you** sign in, by the names of the variables that hold your sign-in. Their values go in your `.env`, which git ignores; `.env.example` names them. Fill in each server and database:
+Each connection has the same name as its environment. It says where the database is and how **you** sign in:
+
+- It names the variables that hold your sign-in, not their values.
+- The values go in your `.env`, which git ignores. `.env.example` names the variables.
+
+Fill in each server and database:
 
 ```toml
 [dev]
@@ -104,7 +107,7 @@ base_url = "https://crm.example.com/api"
 headers = { Authorization = "HAUTE_CRM_AUTHORIZATION" }
 ```
 
-The hosted app reads an Import's connection from variables named for it, `<NAME>` being the connection's name in capitals with `-` as `_` (so `policy-db` and `policy_db` can't both be connections):
+The hosted app reads an Import's connection from environment variables named after it. `<NAME>` is the connection's name in capitals, with `-` written as `_`, so `policy-db` and `policy_db` can't both be connections:
 
 | Variable | Holds |
 |---|---|

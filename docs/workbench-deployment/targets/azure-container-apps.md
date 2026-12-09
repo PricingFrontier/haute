@@ -1,12 +1,12 @@
 # Azure Container Apps
 
-Where the app runs is in `haute.toml`, as `haute init` wrote it. Azure Container Apps is the host so far: the staging app and the production app are a Container App each, and so is the dev app, if you have one.
+Where the app runs is in `haute.toml`, as `haute init` wrote it. Azure Container Apps is the only host Haute supports so far: the staging app and the production app are a Container App each, and so is the dev app, if you have one.
 
 ---
 
 ## The apps
 
-Name the Container App each environment's app runs as, which your IT team gives you:
+For each environment, name the Container App its app runs as, and that Container App's resource group. Your IT team gives you both:
 
 ```toml
 [workbench.app.dev]
@@ -25,8 +25,8 @@ container_app = "motor"
 The dev app is optional: it lets you try a branch on a hosted app before you merge it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)).
 
 - While both of `[workbench.app.dev]`'s values are empty, as `haute init` writes them, the project has no dev app.
-- Your workflows hold the dev stage either way. It fails, saying what is missing, until your IT team has made the dev app and you have filled both values in and committed them.
-- A project made before Haute wrote `[workbench.app.dev]` adds the table itself, as above, and runs `haute ci update`, as after any upgrade of Haute, to get the dev stage. On Azure DevOps it also names the dev stage's service connection ([A dev app](../ci/azure-devops.md#a-dev-app)):
+- Your workflows hold the dev stage either way. Until your IT team has made the dev app and you have filled both values in and committed them, it fails, saying what is missing ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)).
+- In a project made before Haute wrote `[workbench.app.dev]`, add that section to `haute.toml` yourself, as above. Then run `haute ci update`, as after any upgrade of Haute, to get the dev stage. On Azure DevOps, also name the dev stage's service connection ([A dev app](../ci/azure-devops.md#a-dev-app)):
 
 ```toml
 [ci.dev]
@@ -35,9 +35,9 @@ service_connection = "haute-azure-dev"
 
 ## Signing underwriters in
 
-Azure's built-in authentication signs underwriters in, and the app refuses anyone it has not. Underwriters never sign in to the quote store's database: the app reads and writes their quotes as itself ([Signing in on Azure](../database/access.md#signing-in-on-azure)).
+Azure's built-in authentication signs underwriters in, and the app refuses anyone Azure has not signed in. Underwriters never sign in to the quote store's database: the app reads and writes their quotes as itself ([Signing in on Azure](../database/access.md#signing-in-on-azure)).
 
-`edit_role`, if you set it, is the app role that may change quotes: everyone else the host signs in can only read them. Ask your IT team to give the app role to the underwriters who quote, and to pass roles to the app. The app refuses a request whose roles it can't read rather than guess.
+To limit who may change quotes, set `edit_role` to an app role:
 
 ```toml
 [workbench.app]
@@ -45,9 +45,13 @@ host = "azure-container-apps"
 edit_role = "Quotes.Edit"
 ```
 
+- Underwriters who hold that app role can change quotes. Everyone else the host signs in can only read them.
+- Ask your IT team to give the app role to the underwriters who quote, and to pass roles to the app.
+- When the app can't read a request's roles, it refuses the request rather than guess.
+
 ## The image
 
-The app's image is built on the base image `haute init` pinned to your project's Python, in `[deploy.container]`, where you also name the registry it is published to:
+`[deploy.container]` holds the image's settings: the base image it is built on, which `haute init` pinned to your project's Python, and the registry it is published to.
 
 ```toml
 [deploy.container]
@@ -56,35 +60,35 @@ port = 8080
 base_image = "python:3.11.9-slim"
 ```
 
-The release is the image's build context:
+The image is built from the release (in Docker's terms, the release is the image's build context):
 
 - `haute app build --image <tag>` builds the image with Docker;
 - `haute app build --push` builds it, pushes it to the registry and prints the image by digest, as the workflows do once a change merges ([Releasing](../releasing.md)).
 
-The image installs the scoring runtime and the quote store's packages, with the driver of each database your environments name ([Quote Store](../database/quote-store.md#environments)).
+The image installs the scoring runtime and the quote store's packages, with the driver of each database your environments name ([Quote Store](../database/quote-store.md#environments)). Install `haute[sqlserver]` or `haute[postgresql]` wherever you build the release: the image installs the versions installed there.
 
 ## What your IT team sets up
 
-Your IT team sets these up once, in the order [Setting Up on Azure](../setting-up-on-azure.md) gives. This table says why each is needed.
+Your IT team sets these up once, in the order [Setting Up on Azure](../setting-up-on-azure.md) gives. This table says why each is needed. Where a step of Setting Up on Azure sets an item, the table names the step.
 
 | What | Why |
 |---|---|
-| An identity for CI. On GitHub and GitLab, one service principal, its tenant, client ID, secret and subscription in the CI secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and `AZURE_SUBSCRIPTION_ID`. On Azure DevOps, a service connection, so the pipeline holds no secret ([Signing in to Azure](../../deployment/ci/azure-devops.md#signing-in-to-azure)) | CI pushes the image, rolls the apps out and compares them as this identity |
-| AcrPush on the registry, and Container Apps Contributor on both apps, for that identity; for a service connection's, Reader on the registry too | To push the image, and to change and tag the apps |
-| Single revision mode on each app | One release takes requests at a time |
-| External ingress on each app: an address outside its Container Apps environment, which need not be open to the internet as long as the CI jobs can reach it, with each release's own address beside it under the environment's domain | The check asks the new release at its own address, then the app's |
-| Azure's built-in authentication with Microsoft Entra ID on each app, letting CI's identity sign in ([Underwriters' sign-in](../setting-up-on-azure.md#5-underwriters-sign-in)) | Underwriters sign in through it, and so do the check and the comparison |
-| A managed identity on each app, with AcrPull on the registry, and the registry set on the app to pull with it | The app pulls each release's image as itself: without it a new release never starts |
-| The ingress target port of each app, the `port` in `[deploy.container]` | The image serves the app on that port |
-| `HAUTE_ENVIRONMENT`, `HAUTE_STORE_SERVER` and `HAUTE_STORE_DATABASE` on each app | Which environment the app is, and where its database is ([Where the database is](../database/quote-store.md#where-the-database-is)) |
+| An identity for CI. On Azure DevOps, a service connection, so the pipeline holds no secret ([step 6](../setting-up-on-azure.md#6-azure-devops)). On GitHub and GitLab, one service principal, its tenant, client ID, secret and subscription in the CI secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and `AZURE_SUBSCRIPTION_ID` | CI pushes the image, rolls the apps out and compares them as this identity |
+| AcrPush on the registry, and Container Apps Contributor on both apps, for that identity. A service connection's identity needs Reader on the registry too | To push the image, and to change and tag the apps |
+| Revision mode: Single ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | One release takes requests at a time |
+| Ingress: external ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | The check asks the new release at its own address, then at the app's |
+| Built-in authentication on each app ([step 5](../setting-up-on-azure.md#5-underwriters-sign-in)), which CI's identity signs in through too ([step 6](../setting-up-on-azure.md#6-azure-devops)) | Underwriters sign in through it, and so do the check and the comparison |
+| Identity and Registry ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | The app pulls each release's image as itself: without it a new release never starts |
+| Ingress target port ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | The image serves the app on that port |
+| Environment variables ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | Which environment the app is, and where its database is ([Where the database is](../database/quote-store.md#where-the-database-is)) |
 
 For a dev app, also:
 
 | What | Why |
 |---|---|
-| The dev app, made as the others are, with `HAUTE_ENVIRONMENT` `dev` and the `dev` database | Branches are tried on it |
-| A second identity for CI, the dev stage's own, with AcrPush on the registry and Container Apps Contributor on the dev app alone, signing in to the dev app as the first does to the others. On GitHub and GitLab its values go in the secrets `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID`, `DEV_AZURE_CLIENT_SECRET` and `DEV_AZURE_SUBSCRIPTION_ID`; on Azure DevOps it is the service connection `[ci.dev] service_connection` names | The dev stage runs on any branch, whose workflow whoever pushes the branch can change, so it holds no rights on staging or production |
-| The first identity held to `main` where your CI provider can hold it: protected variables on GitLab, a branch control check on the service connection on Azure DevOps | Only `main`'s runs should roll out staging and production. GitHub gives repository secrets to a workflow on any branch, so there the first identity stays within reach of a branch |
+| The dev app ([step 10](../setting-up-on-azure.md#10-a-dev-app-if-you-want-one)) | Branches are tried on it |
+| A second identity for CI, the dev stage's own, with AcrPush on the registry and Container Apps Contributor on the dev app alone. It signs in to the dev app as the first does to the others. On GitHub and GitLab its values go in the secrets `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID`, `DEV_AZURE_CLIENT_SECRET` and `DEV_AZURE_SUBSCRIPTION_ID`. On Azure DevOps it is the service connection `[ci.dev] service_connection` names ([A dev app](../ci/azure-devops.md#a-dev-app)) | The dev stage runs on any branch, whose workflow whoever pushes the branch can change, so it holds no rights on staging or production |
+| The first identity restricted to `main`'s runs, where your CI provider can do that: protected variables on GitLab, a branch control check on the service connection on Azure DevOps | Only `main`'s runs should roll out staging and production. GitHub gives repository secrets to a workflow on any branch, so there the first identity stays within reach of a branch |
 
 ## What your IT team looks after
 
@@ -99,7 +103,7 @@ From then on, your IT team looks after:
 
 ## How many quotes it prices at once
 
-The app prices four quotes at once; set `HAUTE_APP_PRICING_WORKERS` to change that.
+The app prices four quotes at a time. To change that, ask your IT team to set the environment variable `HAUTE_APP_PRICING_WORKERS` to another number on the Container App. Each quote being priced holds one of those places.
 
-- A pricing that runs past 60 seconds is answered as timed out, but keeps its place until it ends.
-- While every place is taken, a quote is refused as busy, to be priced again in a few seconds, rather than waiting.
+- A quote that takes more than 60 seconds to price is answered as timed out, but holds its place until the pricing ends.
+- While every place is taken, a new quote is refused as busy, with a message to try again in a few seconds, rather than made to wait.

@@ -4,34 +4,9 @@ Who signs in to each environment's database, and what the database's owners set 
 
 ---
 
-## What the database's owners set up
-
-Your database's owners set up, once, for each hosted environment's database:
-
-| What | Why |
-|---|---|
-| A database user for the app's sign-in, allowed to read, insert and change `quote_details`, to read, insert and delete in the form's other tables, and to read and insert in `haute_activity` | The app checks each as it starts, and refuses whatever needs one it lacks, naming each, until it has them |
-| A way through from the app to the server: on Azure SQL Database, a private endpoint the Container Apps environment's network reaches, or a firewall rule for the environment's outbound address; on a Managed Instance, a route to its subnet ([Azure SQL Managed Instance](#azure-sql-managed-instance)) | The server refuses an address it has not been told of |
-
-On Azure SQL, the user for a Container App's system-assigned managed identity takes the app's name, and a Microsoft Entra ID administrator of the server makes it in each database:
-
-```sql
-CREATE USER [motor-staging] FROM EXTERNAL PROVIDER;
-GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [motor-staging];
-```
-
-A user-assigned identity's user takes the identity's name instead. Name the variable that holds its client ID in `client_id_env`, and set that variable on the app:
-
-```toml
-[workbench.store.staging]
-provider = "sqlserver"
-auth = "managed-identity"
-client_id_env = "QUOTES_IDENTITY_CLIENT_ID"
-```
-
 ## Signing in on Azure
 
-On Azure, nobody need hold a database password. The hosted app signs in with its managed identity, and each of your team with their own Microsoft Entra ID account. Your IT team can then turn on **Microsoft Entra-only authentication** on the server, which switches database logins off, and `password` with them.
+On Azure, nobody need hold a database password. The hosted app signs in with its managed identity, and each of your team with their own Microsoft Entra ID account. Your IT team can then turn on **Microsoft Entra-only authentication** on the server. That switches database logins off, so `auth = "password"` no longer works.
 
 | Who | Signs in to the database | With |
 |---|---|---|
@@ -41,8 +16,49 @@ On Azure, nobody need hold a database password. The hosted app signs in with its
 | CI | Never | The packaged app test runs on a throwaway database of its own, and a rollout and the impact report reach the apps, not their databases |
 
 - **A user-assigned identity** is made by your IT team apart from the app, so it can be given its database user before the app exists, and is kept when the app is made again. Either kind of identity works.
-- **Your team's own access** is simplest given to a Microsoft Entra ID group rather than to each person: `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER;`. On `dev`, give it what the app's user needs (above). On staging and production, if you compare your schema with them in **Schema**, give it read access to their tables. The database's owners run the schema's SQL ([Database Changes](changes.md)).
+
+- **Your team's own access** is simplest given to a Microsoft Entra ID group rather than to each person: `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER;`. Give the group:
+    - **on `dev`:** what the app's user needs ([What the database's owners set up](#what-the-databases-owners-set-up));
+    - **on staging and production:** read access to their tables, if you compare your schema with them in **Schema**.
+
+    The database's owners run the schema's SQL ([Database Changes](changes.md)).
+
 - **Your machine must reach the server**, as the app does: a server inside your company's network is reached over that network or its VPN.
+
+## What the database's owners set up
+
+Once, for each hosted environment's database:
+
+| What | Why |
+|---|---|
+| A database user for the app's sign-in, with the permissions below | The app checks each permission as it starts. Until it has them all, it refuses whatever needs a missing one, and names each one it lacks |
+| A way through from the app to the server: on Azure SQL Database, a private endpoint the Container Apps environment's network reaches, or a firewall rule for the environment's outbound address; on a Managed Instance, a route to its subnet ([Azure SQL Managed Instance](#azure-sql-managed-instance)) | The server refuses an address it has not been told of |
+
+The app's user needs:
+
+| On | To |
+|---|---|
+| `quote_details` | read, insert and change |
+| The form's other tables | read, insert and delete |
+| `haute_activity` | read and insert |
+
+On Azure SQL, the user for a Container App's system-assigned managed identity takes the app's name, and a Microsoft Entra ID administrator of the server makes it in each database:
+
+```sql
+CREATE USER [motor-staging] FROM EXTERNAL PROVIDER;
+GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [motor-staging];
+```
+
+This grant is on the whole schema, so it gives more than the table above lists, and it covers the tables your schema adds later.
+
+A user-assigned identity's user takes the identity's name instead. Two more things are then needed outside the database: in `haute.toml`, `client_id_env` names the variable that holds the identity's client ID, and your IT team sets that variable on the app:
+
+```toml
+[workbench.store.staging]
+provider = "sqlserver"
+auth = "managed-identity"
+client_id_env = "QUOTES_IDENTITY_CLIENT_ID"
+```
 
 ## Azure SQL Managed Instance
 

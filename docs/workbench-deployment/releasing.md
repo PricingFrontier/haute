@@ -1,18 +1,46 @@
 # Releasing
 
-Each change merged to `main` is rolled out to the staging app on its own, and to production when you start it, by the workflows `haute init` wrote ([GitHub Actions](ci/github-actions.md), [GitLab](ci/gitlab.md), [Azure DevOps](ci/azure-devops.md)).
+The workflows `haute init` wrote roll each change merged to `main` out to the staging app automatically, and out to production when you start the production rollout ([GitHub Actions](ci/github-actions.md), [GitLab](ci/gitlab.md), [Azure DevOps](ci/azure-devops.md)).
 
 ---
 
-## The packaged app test
+## Releasing a change
 
-Before any app is rolled out, every pull request and every merge tests the packaged app (`haute app test`). It serves the release on a store made for the run alone, first a SQLite file and then a throwaway database of your production store's engine, and takes each of your test quotes through it:
+1. Change the pipeline, the schema or the sheets, and [try the app on your machine](index.md#trying-the-app-on-your-machine).
+2. Push and open a pull request. CI builds the release and tests the packaged app ([The packaged app test](#the-packaged-app-test)).
+3. Merge to `main`. The staging app is rolled out to the new release ([Rolling out](#rolling-out)) and compared with production on saved quotes.
+4. Read the impact report ([The impact report](#the-impact-report)), then start the production rollout.
 
-1. making a quote;
-2. pricing, saving and reopening it;
-3. marking it final and exporting it by each Export to Excel laid out as **Cells**.
+Where you do step 4 depends on where your repository is:
 
-A step that fails fails the check. You can run it yourself after `haute app build`; it changes no environment's database.
+| Where | Read the impact report | Start the production rollout |
+|---|---|---|
+| GitHub | The `impact-report` artifact of the **Release** run (`release.yml`) | Under **Actions**, choose **Release → Production** (`release-production.yml`), then **Run workflow** |
+| GitLab | `impact_report.md`, the `publish` job's artifact | Start the manual `deploy-production` job |
+| Azure DevOps | The `impact-report` artifact of the **Publish → Staging** stage | Start the **Staging → Production** stage from the run's page |
+
+A change to the schema needs each environment's database changed too. When it adds a field, have that done before you merge ([A new field without closed quotes](database/changes.md#a-new-field-without-closed-quotes)).
+
+## The impact report
+
+Once staging is rolled out, the same run compares it with production on quotes your underwriters saved (`haute app impact`), for whoever approves production. It prices up to 100 of production's final quotes, newest first, on both apps, changing nothing, and keeps `impact_report.md` as the run's artifact: a file the run keeps, which you download from the run's page ([Releasing a change](#releasing-a-change) says where). The report lists:
+
+- the output fields only one release has, listed once;
+- for each output field both releases have, how many quotes it moved in, and its largest rise and fall;
+- each quote whose prices moved, with production's value, staging's and the change. A many-row table's rows are matched by the table's index in each release, even when the index has been renamed. If the index is of another kind (**Numbered**, **Typed** or **A row for each value**) or another type in the new release, the rows can't be matched, and the report lists the quote among those that no longer compare;
+- the quotes that no longer compare, those the new release refuses, and those production couldn't price.
+
+When the pipeline fails on a quote, the app tells the underwriter that it failed and gives an incident id, never the error itself, which can name files and settings. The report names that incident and the app whose log holds what failed, so you can find it there.
+
+**What fails the run.**
+
+- A price that moves never fails the run.
+- The run fails when staging fails on a quote production prices.
+- The run fails when an app can't be reached. An app Azure has scaled to nothing is given five minutes to start.
+
+Before production's first release there is nothing to compare against, and the report says so.
+
+The report names quotes by reference and option and holds output values, never what was typed, but anyone who can read the repository's runs can read it.
 
 ## Rolling out
 
@@ -20,45 +48,53 @@ A rollout starts the new release beside the one the app runs, so the app is neve
 
 1. **The new release starts.** The old one keeps taking quotes until the new one is ready, so a release that never becomes ready never takes a quote. The rollout gives it ten minutes, so a release that can't start fails the run after those, not at once.
 2. **Azure switches.** Azure moves every request to the new release and stops the old one.
-3. **The rollout checks the app.** The new release itself answers, it signs no one in but through Azure, and its quotes are open.
+3. **The rollout checks the app.** It checks that the new release itself answers, that nobody is signed in except through Azure, and that its quotes are open.
 
-**When the check fails**, the release before it is put back. The failed release has taken the app's requests while it was checked, for five minutes at most.
+**When the check fails**, the run fails. What happens to the app depends on what the check found:
 
-**When its quotes are closed** because the environment's tables don't fit your schema yet, the release stays, and the run fails naming each difference. Underwriters are told the database doesn't match the form, and can open no quote. Once the database's owners run the schema's SQL, its quotes open within seconds with no new run, and running the failed stage again passes without changing the app. To add a field without closing quotes at all, have the SQL run first ([A new field without closed quotes](database/changes.md#a-new-field-without-closed-quotes)).
+| The check finds | The rollout |
+|---|---|
+| The new release doesn't answer, or lets in a request that has not signed in through Azure | Puts the release before it back |
+| Its quotes are closed because the environment's tables don't fit your schema yet, or because the app's identity lacks a permission on them | Leaves the new release running. The run names each difference |
+| Its quotes are closed for any other reason, such as a database the app can't reach | Puts the release before it back |
 
-**Production** takes the release staging runs for the commit you promote, and is refused when staging runs another. Each app's Azure tags `haute-image`, `haute-release` and `haute-commit` say what it runs.
+A release that is put back has taken the app's requests while it was checked, for five minutes at most.
 
-A page opened before a new release is refused when it prices or saves, and offers **Reload**, which picks up the release; its unsaved values stay in the browser.
+**When its quotes are closed and the release stays**, underwriters are told the database doesn't match the form, and can open no quote. To open them again:
 
-## Comparing staging with production
+1. Have the database's owners run the schema's SQL ([Database Changes](database/changes.md)), or grant the permission the run names ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)). The quotes open within seconds, with no new run.
+2. Run the failed stage again. It passes without changing the app.
 
-Once staging is rolled out, the same run compares it with production on quotes your underwriters saved (`haute app impact`), for whoever approves production. It prices up to 100 of production's final quotes, newest first, on both apps, changing nothing, and keeps `impact_report.md` as the run's artifact. The report lists:
+To add a field without closing quotes at all, have the SQL run first ([A new field without closed quotes](database/changes.md#a-new-field-without-closed-quotes)).
 
-- the output fields only one release has, listed once;
-- for each output field both releases have, how many quotes it moved in, and its largest rise and fall;
-- each quote whose prices moved, with production's value, staging's and the change. A schedule's rows are matched by its index in each release, even renamed; a schedule whose index gets its values another way in the new release no longer compares;
-- the quotes that no longer compare, those the new release refuses, and those production couldn't price.
+**Production** gets the release that staging is running. You start the production rollout for a commit, and it is refused if staging is running a different commit.
 
-When the pipeline fails on a quote, the app tells the underwriter that it failed and gives an incident id, never the error itself, which can name files and settings. The report names that incident and the app whose log holds what failed, so you can find it there.
+Each app's Azure tags `haute-image`, `haute-release` and `haute-commit` say what it runs.
 
-**What fails the run.** A price that moves never fails the run. The run fails when staging fails on a quote production prices, or when an app can't be reached; an app Azure has scaled to nothing is given five minutes to start. Before production's first release there is nothing to compare against, and the report says so.
-
-The report names quotes by reference and option and holds output values, never what was typed, but anyone who can read the repository's runs can read it.
+An underwriter's page that was open before a new release can no longer price or save. It offers **Reload**, which picks up the new release, and the values not yet saved stay in the browser.
 
 ## Undoing a release
 
-A release that fails its rollout is replaced by the one before it on its own ([Rolling out](#rolling-out)). To go back from one that rolled out and runs but is wrong, pricing too high, say, undo its change on `main` and release again:
+A release that fails its rollout is replaced by the one before it automatically, unless it stays with its quotes closed ([Rolling out](#rolling-out)).
 
-1. On your repository's site, open the pull request that brought the change in and choose **Revert**: GitHub, GitLab and Azure DevOps each offer it on a merged pull request. It makes a branch that undoes the change and a pull request for it.
+A release that rolled out and runs, but is wrong (it prices too high, say), is one you undo yourself: undo its change on `main` and release again. Production runs the wrong release until the last step is done.
+
+Before you start, check whether the release came with a type or key change in the database: what that leaves behind is below the steps.
+
+1. On your repository's site, open the pull request that brought the change in and choose **Revert**: GitHub, GitLab and Azure DevOps each offer it on a merged pull request. It makes a branch that undoes the change and a pull request for it. If a later change touched the same lines, the site can't make the revert: undo the change by hand on a new branch ([Starting your next change](../building-models/versions.md#starting-your-next-change)).
 2. Merge that pull request. Staging is rolled out to it, as to any change merged to `main`.
 3. Read the impact report: the prices the release moved should move back.
 4. Start the production rollout.
 
-Production runs the wrong release until then. If a later change touched the same lines, the site can't make the revert: undo the change by hand on a new branch ([Starting your next change](../building-models/versions.md#starting-your-next-change)).
+**Undoing a release changes no table.**
 
-Undoing a release changes no table. A column it added stays, and the earlier release takes no notice of it. A type or key change run in SQL for it stays too, and the earlier release may find its tables don't fit, so its quotes close ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)): agree with the database's owners when to change it back.
+- A column added for the release stays, and the earlier release takes no notice of it.
+- A type or key change run in SQL for the release stays too. The earlier release may find its tables don't fit, so its quotes close ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)). Agree with the database's owners when to change it back.
 
-Quotes saved while the wrong release ran keep the prices it gave them. A draft is priced again by the earlier release when it is next opened to edit, and must be saved again before it can be marked final. A final quote keeps its price until someone amends it.
+**Quotes saved while the wrong release ran keep the prices it gave them.**
+
+- A draft is priced again by the earlier release when it is next opened to edit, and must be saved again before it can be marked final.
+- A final quote keeps its price until someone amends it.
 
 ## Trying a branch on the dev app
 
@@ -75,5 +111,15 @@ The stage builds that commit's release, its test quotes included, pushes its ima
 - **One dev app.** It runs whichever branch was rolled out last, and its `haute-commit` tag names the commit. Two branches started together are rolled out one after the other.
 - **The `dev` database.** The dev app keeps its quotes in `dev`, the one `haute app serve` uses. A branch whose schema adds a field needs its SQL run on `dev` first, or the dev app's quotes stay closed ([Changing an environment's tables](database/changes.md#changing-an-environments-tables)).
 - **Nothing waits on it.** A pull request's checks run as before, and a dev stage nobody starts holds up nothing. One that fails holds up nothing either: on GitHub and Azure DevOps it runs in a run of its own, not the pull request's, and on GitLab it is allowed to fail.
-- **Without a dev app set up**, the stage fails at once, naming what is missing: the `DEV_` secret on GitHub and GitLab, the `dev` environment or the dev service connection on Azure DevOps. A dev app named by half in `haute.toml` fails at the rollout, naming the empty value.
+- **Without a dev app set up**, the stage fails at once, naming what is missing: the `DEV_` secret on GitHub and GitLab, the `dev` environment or the dev service connection on Azure DevOps. A dev app that has only one of its two values filled in, in `haute.toml`, fails at the rollout, naming the empty one.
 - **Older branches.** A branch made before the dev stage was added has no dev stage until you merge `main` into it. GitHub lists **Release → Dev** only once the change that adds it is on `main`.
+
+## The packaged app test
+
+Before any app is rolled out, every pull request and every merge tests the packaged app (`haute app test`). It serves the release on a store made for that run alone: first a SQLite file, then a throwaway database of your production store's engine. It takes each of your test quotes through the app:
+
+1. making a quote;
+2. pricing, saving and reopening it;
+3. marking it final and exporting it with every Export to Excel whose layout is **Cells**.
+
+If a step fails, the check fails. You can run it yourself after `haute app build`; it changes no environment's database.
