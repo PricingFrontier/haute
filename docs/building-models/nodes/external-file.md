@@ -1,18 +1,13 @@
 # Load File
 
-You have an object on disk  - a pickled or joblib model from a colleague, or a JSON lookup  - and you want to apply it to your data. The Load File node loads the file as `obj`, and you apply it in the node's **TRANSFORM** tab: add a **Free code** step.
+You have a file you want to apply to your data: a pickle or joblib file from a colleague (a Python object, usually a model, saved to disk as `.pkl`, `.pickle` or `.joblib`), or a JSON lookup. The Load File node loads the file as `obj`. You then apply it in the node's **TRANSFORM** tab, in a **Free code** step.
 
 !!! info "When to use"
     - Your model is a standalone file not tracked in MLflow (e.g. a `.pkl` from a colleague), and its class is one Haute can load (see the warning below).
     - You need to load a JSON lookup file and apply it with custom logic.
     - To score a model Haute trains (CatBoost, GLM, XGBoost, LightGBM, t-boost or EBM), from MLflow or from a file in the project, use [Model Scoring](model-score.md) instead: it checks the model's features and offset for you.
 
-A Load File node takes the data to score as its first input and outputs that data with whatever your steps or code add. Your steps and code see the first input as `df`; any further inputs are available by their names, and **Join another input** and **Append inputs** steps can use them. With no steps and no code, the node passes its first input through unchanged. The panel has three tabs: **CONFIG**, **TRANSFORM** and **COLUMNS**.
-
-Inside a submodel, code keeps the input names it was written against when another
-frame is bound to a public input. This applies to the owner and every instance,
-in previews and in the deployed bundle. **Instance** on a Load File node creates
-a shared one-node submodel; see [Reusing a node](instances.md).
+A Load File node takes the data to score as its first input and outputs that data with whatever your steps or code add. The panel has three tabs: **CONFIG**, **TRANSFORM** and **COLUMNS**.
 
 ## The CONFIG tab
 
@@ -24,11 +19,39 @@ The **INPUT** chips at the top name the node's connections; the × on a chip rem
 | **FILE PATH** | The file, chosen in the file browser: a `.pkl`, `.pickle`, `.json` or `.joblib` file inside your project folder. Once a file is chosen, **change** opens the browser again. |
 
 !!! warning "Pickle and joblib files load only known classes"
-    For safety, Haute loads pickle and joblib files through an exact list of allowed classes: NumPy arrays, pandas and Polars DataFrames and Series, plain Python values such as dictionaries and lists, CatBoost models, scikit-learn's `RandomForestRegressor`, `LinearRegression` and `DecisionTreeRegressor`, and InterpretML's `ExplainableBoostingRegressor` and `ExplainableBoostingClassifier`. A file saved under NumPy 1 loads too. Any other class fails naming the file and the class, for example "Cannot load …/models/model.pkl: it refers to xgboost.sklearn.XGBRegressor, which Haute does not load from a pickle or joblib file". That includes other scikit-learn estimators (classifiers among them) and pickled XGBoost or LightGBM models; save such a model in its own format (`.ubj` or `.lgbm`) and score it with [Model Scoring](model-score.md). For data, use Parquet instead of a pickle.
+    For safety, Haute loads pickle and joblib files through an exact list of allowed classes:
+
+    - NumPy arrays
+    - pandas and Polars DataFrames and Series
+    - plain Python values such as dictionaries and lists
+    - CatBoost models
+    - scikit-learn's `RandomForestRegressor`, `LinearRegression` and `DecisionTreeRegressor`
+    - InterpretML's `ExplainableBoostingRegressor` and `ExplainableBoostingClassifier`
+
+    A file saved under NumPy 1 loads too.
+
+    Any other class fails naming the file and the class, for example "Cannot load …/models/model.pkl: it refers to xgboost.sklearn.XGBRegressor, which Haute does not load from a pickle or joblib file". That includes other scikit-learn estimators (classifiers among them) and pickled XGBoost or LightGBM models.
+
+    What to do instead:
+
+    - Save an XGBoost or LightGBM model in its own format (`.ubj` or `.lgbm`) and score it with [Model Scoring](model-score.md).
+    - For data, use Parquet instead of a pickle.
+
+A JSON file must be saved as UTF-8:
+
+- A file in another encoding, such as Latin-1, is refused. The message names the file and the line and column of the first byte that is not UTF-8. Refusing it means no value or key is changed silently.
+- A byte-order mark at the start of the file (an invisible marker some Windows tools write) is accepted and skipped.
+- A key repeated in one object keeps its last value.
 
 ## The TRANSFORM tab
 
-See [Transform](transform.md#building-the-node-from-steps).
+This is where you apply the loaded file: add a **Free code** step and use `obj`, the loaded file, in its code.
+
+- Your steps and code see the first input as `df`.
+- Any further inputs are available by their names, and **Join another input** and **Append inputs** steps can use them.
+- Your code must assign its result to `df`, which Haute passes to the next node. Do not add `return df`: a **Free code** step refuses it ("Assign the result to df instead of using return.").
+
+With no steps and no code, the node passes its first input through unchanged. The steps are built as on a Transform node, with the differences listed under [Steps on other nodes](transform.md#steps-on-other-nodes).
 
 ## The COLUMNS tab
 
@@ -64,12 +87,7 @@ df = df.with_columns(pl.Series("prediction", predictions))
 
 The preview then shows your data with a new `prediction` column.
 
-!!! warning "Assign the result to `df`"
-    Your code must assign its result to `df`, which Haute passes to the next node. Do not add `return df`: a **Free code** step refuses it ("Assign the result to df instead of using return.").
-
 ### JSON lookup example
-
-A JSON file must be UTF-8: a byte that is not, as in a file saved as Latin-1, is refused naming the file and the byte's line and column, so no value or key changes without a word. A byte-order mark at the start is read through, and a key repeated in one object keeps its last value.
 
 If your file is a JSON dictionary (e.g. area factors), choose **JSON** as the **FILE TYPE** and use it as a lookup table in a **Free code** step. Areas missing from the dictionary get a factor of 1.0:
 
@@ -79,6 +97,12 @@ df = df.with_columns(
     pl.col("area").replace_strict(obj, default=1.0).alias("area_factor")
 )
 ```
+
+## Instances
+
+**Instance** on a Load File node creates a shared one-node submodel, so the same file and steps can run on different inputs; see [Reusing a node](instances.md).
+
+Inside a submodel, your code keeps the input names it was written with, even when different data is connected to the submodel's input. This applies to the owner and every instance, in previews and in the deployed pipeline.
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/load_file/<node name>.json`, which the node's decorator in the pipeline's `.py` file names: `@pipeline.external_file(config="config/load_file/<node name>.json")`. Steps on the **TRANSFORM** tab are stored in the sidecar as `steps`, and the code they generate is the body of the node's function, which takes the node's inputs and the loaded object as `obj`; a body edited by hand so that it no longer matches the steps is the node's code, shown in a code box.

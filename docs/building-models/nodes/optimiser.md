@@ -2,14 +2,18 @@
 
 You've generated candidate prices with the Expander. Now you want to find the best price for each quote  - or the best set of rating factors  - subject to portfolio-level constraints like premium floors or claims caps.
 
-!!! warning "Terminal node"
-    This node does not pass data to downstream nodes, and it saves nothing automatically. Once a solve has finished, publish its result from the **EXPORT** pane: **Save to file** writes it to a JSON file, and **Log to MLflow** logs it to an MLflow experiment. On a frontier, the point you select is what gets published. After a save, **Use in Apply node** points a chosen [Apply Optimisation](optimiser-apply.md) node at the saved file, which is how your production pipeline applies the result.
-
 **Online mode** optimises per-record using a Lagrangian solver  - a mathematical method that balances your objective against constraint penalties. You provide a grid of candidate prices (from an [Expander](scenario-expander.md)) and the optimiser selects the best price per quote while respecting portfolio-level constraints.
 
 **Ratebook mode** optimises factor tables using coordinate descent  - an iterative method that adjusts one factor at a time while holding the others fixed. Instead of per-quote prices, it finds the best set of rating factors that satisfy your constraints. The candidate values for each factor come from the scenario values in the scored grid (see [Expander](scenario-expander.md)); there are no separate candidate settings.
 
-Connect the scored, scenario-expanded data to the node. In ratebook mode, also connect the [Banding](banding.md) node that defines the rating factors; you can connect another input to take validation factors from. The node has no output.
+Connect the scored, scenario-expanded data to the node. In ratebook mode, also connect the [Banding](banding.md) node that defines the rating factors; you can connect another input to take validation factors from (columns to break the result down by). The node has no output.
+
+!!! warning "The node saves nothing by itself"
+    This node does not pass data to downstream nodes, and it saves nothing automatically. To use a result:
+
+    1. Run a solve and wait for it to finish.
+    2. Publish the result from the **EXPORT** pane: **Save to file** writes it to a JSON file, and **Log to MLflow** logs it to an MLflow experiment. On a frontier, the point you select is what gets published.
+    3. Load the published result in an [Apply Optimisation](optimiser-apply.md) node, which is how your production pipeline applies it. After a save, **Use in Apply node** points a chosen Apply Optimisation node at the saved file. A result logged to MLflow is chosen in the Apply Optimisation node's own panel.
 
 The node's settings are split across five panes, **DATA**, **FACTORS**, **CONSTRAINTS**, **SOLVE** and **EXPORT**, described below in that order. A pane whose settings stop the solve shows a warning mark on its tab, and the **SOLVE** tab shows a running indicator during a solve. The node has no **COLUMNS** tab.
 
@@ -26,15 +30,20 @@ The node's settings are split across five panes, **DATA**, **FACTORS**, **CONSTR
 
 If a mapped column is not in the input, the **SOLVE** pane names it (for example **Row ID uses "quote_id", which the input does not have.**).
 
-The optimiser reads each quote's scenario rows together, one quote after another, in **Scenario Index** order, as the [Expander](scenario-expander.md) writes them. A step between the Expander and the optimiser that leaves row order to Polars, such as an [Edge Join](edge-join.md) with **Order** set to **None**, can mix quotes' rows; the solve then stops with a message naming the **Row ID** and **Scenario Index** columns and the first quote out of place.
+The rows must reach the optimiser in the order the [Expander](scenario-expander.md) writes them: each quote's scenario rows together, one quote after another, in **Scenario Index** order.
 
-Every quote must have the same scenario values, rising with the **Scenario Index**. An Expander whose **Min** is not below its **Max** gives values that fall or stay the same, and the solve stops naming the **Scenario Value** column, the first step that does not rise and its value; a quote whose values differ from the first quote's stops it naming that quote, the step and both values.
+A step between the Expander and the optimiser can mix quotes' rows if it leaves row order to Polars, such as an [Edge Join](edge-join.md) with **Order** set to **None**. The solve then stops with a message naming the **Row ID** and **Scenario Index** columns and the first quote out of place.
+
+Every quote must have the same scenario values, rising with the **Scenario Index**. The solve stops when they do not:
+
+- **Values that fall or stay the same**, which an Expander whose **Min** is not below its **Max** gives. The message names the **Scenario Value** column, the first step that does not rise and its value.
+- **A quote whose values differ from the first quote's.** The message names that quote, the step and both values.
 
 ## The FACTORS pane
 
 In **Ratebook** mode the pane opens with **RATING FACTOR SOURCE**: the connected [Banding](banding.md) input that supplies the rating-factor levels. Choosing it ticks every factor it defines for optimisation. With no Banding node connected the pane says **No Banding nodes found. Add a Banding node to define rating factors.**; a Banding output with no valid levels is named, asking you to add labelled rules before selecting it.
 
-**FACTORS** then starts with **Validation input**, which chooses the connected input the validation factors come from. It defaults to the **OBJECTIVES & CONSTRAINTS** input; another input must contain the **Row ID** column. A ticked validation factor that is not a column of the chosen input shows a warning with **Remove**.
+**FACTORS** then starts with **Validation input**. Validation factors are columns the result is broken down by after the solve (see the table below), and **Validation input** chooses the connected input they come from. It defaults to the **OBJECTIVES & CONSTRAINTS** input. If you choose another input, it must contain the **Row ID** column. A ticked validation factor that is not a column of the chosen input shows a warning with **Remove**.
 
 Below it the pane lists the columns you can use, with **Search factors** to narrow the list:
 
@@ -53,15 +62,23 @@ Each constraint has:
 |---|---|
 | Column | The column whose portfolio total is bounded. The list leaves out the objective and columns that already have a constraint. The **×** removes the constraint. |
 | **at least** / **at most** | Whether the total must stay at or above the bound, or at or below it, as an absolute total. |
-| **at least % of baseline** / **at most % of baseline** | The same, as a percentage of the column's baseline total (the portfolio priced at the scenario nearest 1.0): at least 95 keeps the total at 95% of where it is today or above. Switching between an absolute and a percentage bound starts the value afresh (at 100% or 0). |
-| **Fixed** / **Sweep** | **Fixed** (the default) holds the bound at the value you type. **Sweep** turns the constraint into a frontier axis (see below). |
+| **at least % of baseline** / **at most % of baseline** | The same, as a percentage of the column's baseline total (the portfolio priced at the scenario nearest 1.0): at least 95 keeps the total at 95% of where it is today or above. Switching between an absolute and a percentage bound starts the value afresh: at 100% for a percentage bound, at 0 for an absolute one. |
+| **Fixed** / **Sweep** | **Fixed** (the default) holds the bound at the value you type. **Sweep** turns the constraint into a frontier axis (see [Efficient frontier](#efficient-frontier)). |
 | Value | The bound: an absolute portfolio total, or a percentage for a % of baseline bound. Clearing it keeps the stored value, so a bound is never relaxed to 0 by accident. |
 | **from** / **to** | For a swept constraint: the range of totals (or percentages) to sweep (**Required** until set). The minimum must be below the maximum. |
 | **Auto range** | For a swept constraint: runs the pipeline and fills a viable range from the data. Click again (**Restart auto range**) to start over. Saving the pipeline meanwhile does not stop it. It fills absolute totals, so a % of baseline constraint's range is typed instead. |
 
 Above the list, **Result:** says what the solve will produce: **single point**, or a frontier over the swept constraints with its number of solves.
 
-**Efficient frontier.** The efficient frontier shows the best achievable trade-off between your objective and your constraints. Switch a constraint to **Sweep** to see how the optimum changes as its absolute portfolio total bound is tightened or relaxed; constraints you do not sweep stay at their bound at every frontier point. With nothing swept, the optimiser solves a single point. While a constraint is swept, the **FRONTIER** section shows **Points per swept constraint** (15 to start, at least 2). A frontier runs that many solves for each swept constraint, multiplied together, and one of more than 10,000 solves is refused: use fewer points or sweep fewer constraints. Frontier is available in both online and ratebook modes. Ratebook frontiers can be significantly more expensive because each frontier point may require another factor-table optimisation.
+### Efficient frontier
+
+The efficient frontier shows the best achievable trade-off between your objective and your constraints.
+
+- Switch a constraint to **Sweep** to see how the optimum changes as its absolute portfolio total bound is tightened or relaxed. Constraints you do not sweep stay at their bound at every frontier point.
+- With nothing swept, the optimiser solves a single point.
+- While a constraint is swept, the **FRONTIER** section shows **Points per swept constraint** (15 to start, at least 2).
+- A frontier runs that many solves for each swept constraint, multiplied together. A frontier of more than 10,000 solves is refused: use fewer points or sweep fewer constraints.
+- Frontier is available in both online and ratebook modes. Ratebook frontiers can be significantly more expensive because each frontier point may require another factor-table optimisation.
 
 ## The SOLVE pane
 
@@ -69,20 +86,27 @@ The pane opens with **SOLVER SETTINGS**:
 
 | Field | What it does |
 |---|---|
-| **Max iterations** | Maximum solver iterations. Defaults to 50. An **Online** solve with one constraint searches that constraint's λ directly, as a frontier point does, and does not use it. |
+| **Max iterations** | Maximum solver iterations. Defaults to 50. It is not used by an **Online** solve with one constraint, which searches directly for that constraint's λ (its multiplier), as a frontier point does. |
 | **Tolerance** | How close to optimal the solution needs to be before stopping. Smaller values give more precise results but take longer. Defaults to `1e-6`. |
 | **CD iterations** | Ratebook mode: maximum coordinate descent iterations. Defaults to 10. |
 | **CD tolerance** | Ratebook mode: coordinate descent convergence tolerance. Defaults to `1e-3`. |
 
-The solver reads the scored scenarios in batches of **Chunk rows** from Pipeline settings, raised when needed to hold at least one whole quote.
+The solver reads the scored scenarios in batches. The batch size is **Chunk rows** from Pipeline settings, raised for the solve when needed so that a batch holds at least one whole quote.
 
 Below the settings:
 
 - **Config changed since last solve** appears when you change a setting after a solve, with **Re-run** to solve again.
-- Once the input can be counted, the pane shows its size: **Quotes**, **Scenarios / quote** and **Total rows**, and **Estimated solve memory** against the memory a solve started now would be given. The memory figure is an estimate from the input's size; a warning icon marks it when it is more than the machine can give, and **Optimise** still runs: the solve stops only if it really runs out. It warns when each quote has one scenario (**Each quote has one scenario, so the optimiser has nothing to choose between. Check the Scenario Index mapping.**) or when quotes have different numbers of scenarios.
+- Once the input can be counted, the pane shows its size: **Quotes**, **Scenarios / quote** and **Total rows**.
+- **Estimated solve memory** is shown against the memory a solve started now would be given. The figure is an estimate from the input's size. A warning icon marks it when it is more than the machine can give. **Optimise** still runs: the solve stops only if it really runs out.
+- The pane warns when each quote has one scenario (**Each quote has one scenario, so the optimiser has nothing to choose between. Check the Scenario Index mapping.**) or when quotes have different numbers of scenarios.
 - **Optimise** runs the solve (Ctrl+Enter from anywhere in the node's panel does the same). If anything blocks the solve, the button is disabled and a **Complete before optimising** list names each problem with a **Go to …** link to the pane that fixes it.
 - While the solve runs, the pane shows its progress and a **Stop** button.
-- A finished solve reports **Converged** (or **Did not converge**) with the iterations, the number of quotes and the number of steps. A solve that did not converge also shows **Solver did not converge** with the reason: for an **Online** solve with one constraint, a bound beyond what the scenario grid allows, where only a wider scenario range or a looser bound helps; otherwise its iterations used up, where more iterations or a looser tolerance may help. A solve can converge and still end short of a bound, a ratebook solve above all: it then adds **1 bound breached** (or **2 bounds breached**, and so on) to that line, with a warning naming each constraint, what the solve achieved and how far it is from the bound, for example **volume 1,835.1 is 1.78% under its minimum of 1,868.27.** A failed solve shows **Optimisation failed** and the reason.
+- A finished solve reports **Converged** (or **Did not converge**) with the iterations, the number of quotes and the number of steps.
+- A solve that did not converge also shows **Solver did not converge** with the reason:
+    - For an **Online** solve with one constraint: a bound beyond what the scenario grid allows. Only a wider scenario range or a looser bound helps.
+    - Otherwise: its iterations used up. More iterations or a looser tolerance may help.
+- A solve can converge and still end short of a bound, a ratebook solve above all. It then adds **1 bound breached** (or **2 bounds breached**, and so on) to that line, with a warning naming each constraint, what the solve achieved and how far it is from the bound, for example **volume 1,835.1 is 1.78% under its minimum of 1,868.27.**
+- A failed solve shows **Optimisation failed** and the reason.
 
 ## The EXPORT pane
 
@@ -99,7 +123,12 @@ Below the settings:
 - **Download factor tables (CSV)** (ratebook results) downloads the factor tables. For a frontier point, click **Load factor tables for CSV** first.
 - When the configuration has changed since the solve, the pane warns **The configuration has changed since this result was solved. Publishing records it as outdated.**, and the buttons read **Save outdated result** and **Log outdated result**.
 
-A ratebook result also states its **Combined factor collar**: the optimiser scored only this range of factor products, so the Apply Optimisation node clips each quote's product of factors to it, and you should apply it in any other rating engine too. The CSV repeats it on every row (see [The combined factor collar](optimiser-apply.md#the-combined-factor-collar)). A ratebook result without a collar cannot be published and asks you to re-run the solve.
+A ratebook result also states its **Combined factor collar**: the range of factor products the optimiser scored. It scored nothing outside that range, so:
+
+- The Apply Optimisation node clips each quote's product of factors to the collar.
+- Apply the same collar in any other rating engine that uses the factors.
+
+The CSV repeats the collar on every row (see [The combined factor collar](optimiser-apply.md#the-combined-factor-collar)). A ratebook result without a collar cannot be published and asks you to re-run the solve.
 
 **MLFLOW LOGGING**
 
@@ -112,14 +141,26 @@ A ratebook result also states its **Combined factor collar**: the optimiser scor
 
 A finished solve opens in a results panel under the canvas. Its header shows whether the solve converged, how many bounds it breached when it breached any, its iterations and its number of quotes; a breach also shows as a warning under the header. Every figure is an expected value from the scoring models on the solve's quotes, not an observed outcome. The views:
 
-- **Frontier** (when a frontier was computed): each point is a solve at a different constraint target, the highest expected objective found at that level. The line joins feasible points (converged, with every bound met); a hollow point did not converge and a cross converged but breaches a bound. The ringed marker is the solve itself. The points table beside the chart lists each point's bound, achieved total, objective and status. Selecting a point in either makes it what the **EXPORT** pane publishes, and the summary under the chart describes it. With more than one swept constraint, **X axis:** chooses the constraint to plot against and **Holding … at** chooses the values the others are held at (a % of baseline constraint's as percentages). Points that land on the same spot share one marker, which shows the selected point when it is one of them. The arrows in the panel header step to the previous or next point.
-- **Summary** (under the frontier chart, or a view of its own when nothing was swept): the objective and, per constraint, the bound the result was solved at, the achieved total, the slack, whether the bound is met, and λ, the constraint's multiplier. A min constraint enters each quote's choice as +λ × its column and a max constraint as −λ × its column. In ratebook mode, the clamp rate is the mean, over every grouped solve, of the share of (quote, candidate) targets strictly outside the scenario range; quotes at a grid edge are not counted. For the solve itself, it also shows the shares of quotes adjusted up, down and to the edge of the range, with a link to **Adjustments**. A ratebook result adds a **MECHANICAL PRICE EFFECT** chart: a dot for each level of the factors whose rates move most (the top 8, or **All**), placed by the effect of its rate on a log scale and coloured by the level's value.
+- **Frontier** (when a frontier was computed): each point is a solve at a different constraint target, the highest expected objective found at that level.
+    - **Markers.** The line joins feasible points (converged, with every bound met). A hollow point did not converge, and a cross converged but breaches a bound. The ringed marker (**As solved** in the legend) is the node's own solve: every fixed constraint at its bound and each swept constraint at its **from** value. It is the **Solved result** of the **EXPORT** pane. Points that land on the same spot share one marker, which shows the selected point when it is one of them.
+    - **Points table.** The table beside the chart lists each point's bound, achieved total, objective and status.
+    - **Selecting a point**, in the chart or the table, makes it what the **EXPORT** pane publishes, and the summary under the chart describes it. The arrows in the panel header step to the previous or next point.
+    - **More than one swept constraint.** **X axis:** chooses the constraint to plot against and **Holding … at** chooses the values the others are held at (a % of baseline constraint's as percentages).
+- **Summary** (under the frontier chart, or a view of its own when nothing was swept):
+    - The objective and, per constraint, the bound the result was solved at, the achieved total, the slack, whether the bound is met, and λ, the constraint's multiplier. An **at least** constraint (absolute or % of baseline) enters each quote's choice as +λ × its column, and an **at most** constraint as −λ × its column.
+    - In ratebook mode, **Clamp rate** describes the search, not the result. The solver fits one factor at a time and, for each quote, tries every candidate value of that factor. Each trial gives the quote a product of factors. A product strictly outside the scenario range is scored at the nearest end of the range, and the clamp rate is the share of trials where that happened, averaged over every factor on every coordinate-descent pass. A high rate means the search often tried factor combinations the scenario range does not cover. It is not the share of quotes that finish at the edge of the range.
+    - For the solved result, with no frontier point selected, it also shows the shares of quotes adjusted up, down and to the edge of the range, with a link to **Adjustments**.
+    - A ratebook result adds a **MECHANICAL PRICE EFFECT** chart: a dot for each level of the factors whose rates move most (the top 8, or **All**), placed by the effect of its rate on a log scale and coloured by the level's value.
 - **Rates** (ratebook): the rate chosen for each factor level. A quote's combined factor is the product of its levels' rates, collared to the scenario range the solve scored.
 - **Adjustments**: how many quotes (or how much weight) sit at each scenario value of the grid, against 1.0, the base price with no adjustment.
 - **Segments**: the mean chosen scenario value for each level of a validation or rating factor, with the shares adjusted up, down and at the edge of the range.
 - **Quotes**: the scenario value chosen for each quote, with its expected objective and constraint values.
 - **Convergence**: how the objective, each constraint total and each λ settled over the solve's iterations (a ratebook solve's coordinate-descent passes). A solve with one constraint, and a frontier point found by bisection, shows each λ probed within its bracket. With a frontier point selected, it shows that point's own solve.
-- **Curves**, **Statistics**: the optimiser's input from the node's preview, per quote across its scenarios and per scenario across quotes. On these views the header describes the sampled input instead of the solve. A previewed row without a quote ID, scenario index or scenario value is left out of both, and an objective or constraint value that is null, NaN or infinite is left out of its own series; a line above the curves and the statistics counts those cells per column, in the words a solve refuses them with. Fix them upstream before you solve. A value that is not a number at all (text in a numeric column) is shown in place of the curves and the statistics.
+- **Curves**, **Statistics**: the optimiser's input from the node's preview, per quote across its scenarios and per scenario across quotes. On these views the header describes the sampled input instead of the solve. Values a solve would refuse are handled like this:
+    - A previewed row without a quote ID, scenario index or scenario value is left out of both views.
+    - An objective or constraint value that is null, NaN or infinite is left out of its own series.
+    - A line above the curves and the statistics counts those cells per column, in the same words a solve uses when it refuses them. Fix them upstream before you solve.
+    - A value that is not a number at all (text in a numeric column) is shown in place of the curves and the statistics.
 
 When the node's settings have changed since the solve, the results panel says so and offers **Re-run**.
 

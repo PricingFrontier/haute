@@ -1,29 +1,33 @@
 # Apply Optimisation
 
-You've run the [Optimisation](optimiser.md) node and saved the results. Now you want to apply those results  - the per-quote optimisation parameters (online mode) or the factor tables (ratebook mode)  - to fresh data at deployment time.
+You've run the [Optimisation](optimiser.md) node and saved the results. The Apply Optimisation node applies those results to fresh data: the per-quote optimisation parameters (online mode) or the factor tables (ratebook mode).
 
 !!! info "When to use"
-    Use this to apply saved optimisation results to fresh data  - typically in your production pipeline. The Optimisation node itself is run during development; Apply Optimisation loads the saved results at deployment time.
+    Typically in your production pipeline. The Optimisation node itself is run during development; Apply Optimisation loads the saved results at deployment time.
 
 An online result applies to the node's single input. A ratebook result may have several connected inputs and applies to the one you choose as its **RATEBOOK INPUT**. What the node outputs depends on the mode; see [What it does to the data](#what-it-does-to-the-data).
 
 ## The CONFIG tab
 
-The **INPUT** strip at the top names the connected inputs; each **×** removes that connection. The fields below it appear in this order.
+The **INPUT** strip at the top names the connected inputs; each **×** removes that connection.
 
-With **Registered** or **Experiment Run** chosen as the **ARTIFACT SOURCE**, the MLflow destination buttons (**Databricks**, **MLflow server** or **Local folder**) come first and choose where to look. Switching destination clears the selection and says **Selection cleared - run and model identifiers are not portable across destinations.**
+Set **ARTIFACT SOURCE** first. Two fields appear above it, in this order, once they apply:
 
-Once the chosen result is known to be a ratebook, **RATEBOOK INPUT** comes next: the connected input the factor tables are applied to (**Select input...** until you choose). It is required for a ratebook result, even with one input connected. A choice that is no longer connected shows **Missing input**.
+- **The MLflow destination buttons** (**Databricks**, **MLflow server** or **Local folder**), with **Registered** or **Experiment Run** chosen as the source. They choose where to look. Switching destination clears the selection and says **Selection cleared - run and model identifiers are not portable across destinations.**
+- **RATEBOOK INPUT**, once the chosen result is known to be a ratebook: the connected input the factor tables are applied to (**Select input...** until you choose). It is required for a ratebook result, even with one input connected. A choice that is no longer connected shows **Missing input**.
 
 **ARTIFACT SOURCE** chooses where the saved result comes from:
 
-| Source | Use case |
+| Source | What it loads |
 |---|---|
-| **File Path** (the default) | Local development  - loads a result saved with the Optimisation node's **Save to file** |
-| **Registered** | Production  - loads from the MLflow model registry |
-| **Experiment Run** | Loads a result logged to a specific MLflow run |
+| **File Path** (the default) | A result saved with the Optimisation node's **Save to file** |
+| **Registered** | A version in the MLflow model registry: a result logged with the Optimisation node's **Log to MLflow**, then registered by your promotion process |
+| **Experiment Run** | A result logged to a specific MLflow run with the Optimisation node's **Log to MLflow** |
 
-With **Registered** or **Experiment Run**, a deployment downloads the result when it is built and carries it: the deployed app never reads MLflow.
+Every source works in your production pipeline, because a deployment carries the result itself:
+
+- A **File Path** result is copied from the project when the deployment is built.
+- With **Registered** or **Experiment Run**, a deployment downloads the result when it is built and carries it: the deployed app never reads MLflow.
 
 With **File Path**:
 
@@ -46,7 +50,7 @@ Then, for every source:
 | Field | What it does |
 |---|---|
 | **VERSION COLUMN** | The column added to the output for monitoring and version tracking. Defaults to `__optimiser_version__`. |
-| **OPTIMISED VALUE COLUMN** | The column holding the selected optimiser value: the chosen scenario value (online) or the combined factor (ratebook). A new node sets it to `optimised_value`; clear it to keep the names `optimal_scenario_value` (online) and `optimised_factor` (ratebook). |
+| **OPTIMISED VALUE COLUMN** | The column holding the selected optimiser value: the chosen scenario value (online) or the combined factor (ratebook). A new node sets it to `optimised_value`. If you clear it, the column is named `optimal_scenario_value` (online) or `optimised_factor` (ratebook). |
 
 At the foot of the tab, once a **File Path** result loads, a **LOADED ARTIFACT** summary shows its **Mode**, **Version**, **Created** date and **Objective**, with its **LAMBDAS** (online) or its **FACTOR TABLES** and their level counts (ratebook). A file that cannot be read shows **Could not load artifact file**.
 
@@ -60,20 +64,26 @@ In **online mode**, the node chooses each quote's scenario and outputs one row p
 
 - `quote_id`
 - `optimal_step`: the chosen scenario index
-- the chosen scenario value (for example a price multiplier), named by **OPTIMISED VALUE COLUMN** (`optimised_value` on a new node, or `optimal_scenario_value` when the setting is empty)
+- the chosen scenario value (for example a price multiplier), named by **OPTIMISED VALUE COLUMN**
 - `optimal_objective`
 - `optimal_<constraint>` for each constraint
 - the **VERSION COLUMN**, when the saved result records a version
 
 Join it back to your other data downstream if you need their columns.
 
-In **ratebook mode**, the node applies the optimised factor tables: the output keeps every input column and adds the factors. Each factor table adds a `<table>_optimised_factor` column, and their product is the combined factor, named by **OPTIMISED VALUE COLUMN** (`optimised_value` on a new node, or `optimised_factor` when the setting is empty). A level the tables have never seen rates `1.0`. The **VERSION COLUMN** is added when the saved result records a version.
+In **ratebook mode**, the node applies the optimised factor tables. The output keeps every input column and adds:
+
+- a `<table>_optimised_factor` column for each factor table
+- the combined factor, the product of those columns, named by **OPTIMISED VALUE COLUMN**
+- the **VERSION COLUMN**, when the saved result records a version
+
+A level the tables have never seen rates `1.0`.
 
 ### The combined factor collar
 
 The optimiser scored every quote at a scenario value inside the range of its scenario grid: when a quote's factor product fell outside that range, the solve priced it at the nearest end. The saved ratebook records that range as `combined_factor_bounds`, for example `{"min": 0.9, "max": 1.1}`, and the node clips the combined factor column to it. So a quote whose factors multiply to `1.2` deploys at `1.1`, the value the optimiser evaluated for it. The individual `<table>_optimised_factor` columns are not clipped.
 
-If you take the factor tables into another rating engine (the **Download factor tables (CSV)** button in the **PUBLISH** section of the Optimisation node's **EXPORT** pane), apply the same collar there: the CSV and the **PUBLISH** section both state it. A ratebook result without `combined_factor_bounds` is rejected when it is applied.
+If you take the factor tables into another rating engine, apply the same collar there. You download the tables with **Download factor tables (CSV)**, in the **PUBLISH** section of the Optimisation node's **EXPORT** pane; the CSV and the **PUBLISH** section both state the collar. A ratebook result without `combined_factor_bounds` is rejected when it is applied.
 
 ## Example
 
