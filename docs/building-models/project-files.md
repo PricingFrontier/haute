@@ -118,8 +118,8 @@ listed under **Imports**, the first entry in the Utility panel's file list, for 
 and when you press Ctrl+S (Cmd+S on a Mac).
 
 - Each save is kept in version history like a pipeline save.
-- Your project's git hooks run on each save, so a formatter hook may tidy the file. The
-  panel then shows the file as the hook left it.
+- A save runs none of your project's git hooks. They run when you **Commit**, as
+  [Versions](versions.md) describes.
 - Pipeline previews use the saved file, so press Ctrl+S to try a change without closing the
   panel.
 - Closing the browser tab while an edit is unsaved asks first.
