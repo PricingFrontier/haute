@@ -1,15 +1,21 @@
 # AWS ECS
 
-This guide covers preparing a Haute pipeline for **AWS Elastic Container Service (ECS)**. `haute deploy` validates the pipeline, builds its Docker image, pushes it to the configured registry, and finishes there: updating the ECS service is a manual step, because Haute's ECS service-update adapter is not implemented yet.
+This guide covers preparing a Haute pipeline for **AWS Elastic Container Service (ECS)**.
 
 !!! info "What is AWS ECS?"
     ECS is Amazon's service for running Docker containers in the cloud. You don't manage individual servers - AWS handles that. You tell it which Docker image to run and how much compute to allocate, and it keeps your API available. Think of it as a managed hosting service for your pricing API.
 
-!!! warning "Platform service update is not yet implemented"
-    Haute builds the Docker image for AWS ECS, pushes it to your registry, and then finishes **without** updating the service. The CI deploy job succeeds once the image is pushed and prints the image tag: that tag is the handoff to your IT team, who point the service at it. A registry is required; without one `haute deploy` stops before building. The generated CI has no smoke-test or impact-analysis job for this target, because nothing runs the new image until the service is updated.
+!!! warning "Haute does not update the ECS service yet"
+    `haute deploy` validates the pipeline, builds its Docker image, pushes it to the configured registry, and finishes there. Haute's ECS service-update adapter is not implemented yet, so:
 
-!!! note "This target requires IT support"
-    AWS ECS involves cloud infrastructure setup (registries, clusters, IAM policies) that is done by an IT or platform team. The "Infrastructure setup" section below is written **for your IT team**. As an analyst, your role is to configure `haute.toml` and merge to main - CI and IT handle the rest.
+    - Updating the ECS service is a manual step. The CI deploy job succeeds once the image is pushed and prints the image tag. That tag is the handoff to your IT team, who point the service at it ([Step 3](#step-3-deploy-by-merging-to-main)).
+    - A registry is required. Without one, `haute deploy` stops before building.
+    - The generated CI has no smoke-test or impact-analysis job for this target, because nothing runs the new image until the service is updated.
+
+!!! note "This target needs your IT team first"
+    AWS ECS involves cloud infrastructure (an ECR repository, an ECS cluster, IAM policies and credentials) that an IT or platform team sets up. If that hasn't been done yet, send them [Infrastructure setup](#infrastructure-setup-one-time-done-by-it) at the bottom of this page, which is written for them. Once they've done it, they'll give you the values you need for the steps below.
+
+    As an analyst, your role is to configure `haute.toml` and merge to main. CI and IT handle the rest.
 
     If your organisation uses Databricks, the [Databricks target](databricks.md) is simpler and doesn't involve containers.
 
@@ -28,12 +34,13 @@ haute init --target aws-ecs --ci github
 !!! tip "Your team may have already done this"
     If you cloned an existing project that already has a `haute.toml` file, skip this step - it's already initialised.
 
-!!! note "Before you begin"
-    Your IT team needs to set up the AWS infrastructure first (ECR repository, ECS cluster, IAM credentials). If that hasn't been done yet, send them the [Infrastructure setup for IT](#infrastructure-setup-one-time-done-by-it) section at the bottom of this page. Once they've done it, they'll give you the values you need for the steps below.
-
 ---
 
 ## Step 1: Configure `haute.toml`
+
+Your IT team gives you the registry address. Put it in `registry`, without the image name on the end: `123456789012.dkr.ecr.eu-west-1.amazonaws.com`, not `123456789012.dkr.ecr.eu-west-1.amazonaws.com/motor-pricing`.
+
+`region`, `cluster` and `service` are recorded for the future service-update adapter. They do not affect the current deploy.
 
 ```toml
 [project]
@@ -63,19 +70,19 @@ dir = "tests/quotes"
 | Setting | What it does | Example |
 |---|---|---|
 | `target` | Tells Haute to deploy to AWS ECS | `"aws-ecs"` |
+| `model_name` | Used as the Docker image name | `"motor-pricing"` |
 | `registry` | Your ECR repository URI (without the image name) | `"123456789012.dkr.ecr.eu-west-1.amazonaws.com"` |
 | `port` | The port your API listens on | `8080` |
+| `base_image` | The base Docker image to build from. `haute init` writes one that works. A replacement must name an exact patch version (`python:3.11.9-slim`) or a digest (`python@sha256:…`), and an official `python` image must run your project's Python (its `.python-version`) | `"python:3.11.9-slim"` for a 3.11 project |
 | `region` | AWS region where your ECS cluster lives | `"eu-west-1"` |
 | `cluster` | Name of your ECS cluster | `"pricing-cluster"` |
 | `service` | Name of your ECS service | `"motor-pricing"` |
-
-`region`, `cluster` and `service` are recorded for the future service-update adapter; they do not affect the current deploy.
 
 ---
 
 ## Step 2: Add credentials to CI
 
-CI needs AWS credentials to push images to ECR. Credentials for a manual ECS service update belong to the tool and process your platform team uses, not to Haute's current adapter.
+CI needs AWS credentials to push images to ECR. It needs none for updating the ECS service: your IT team does that by hand, with its own tools and its own credentials.
 
 | Secret name | Value |
 |---|---|
@@ -83,7 +90,7 @@ CI needs AWS credentials to push images to ECR. Credentials for a manual ECS ser
 | `AWS_SECRET_ACCESS_KEY` | Your AWS secret key |
 | `AWS_DEFAULT_REGION` | e.g. `eu-west-1` |
 
-ECR passwords last 12 hours, so there is no registry password to store: before each staging and production deploy, the generated workflow fetches a fresh one with these keys and logs in to the host of the `registry` in `haute.toml`.
+ECR passwords last 12 hours, so there is no registry password to store. Before each staging and production deploy, the generated workflow uses these keys to fetch a fresh password, then logs in to the `registry` in `haute.toml`.
 
 How to add them depends on your CI provider - see [GitHub Actions](../ci/github-actions.md#step-1-add-your-credentials-as-github-secrets), [GitLab](../ci/gitlab.md#step-1-add-your-credentials-as-cicd-variables), or [Azure DevOps](../ci/azure-devops.md#step-1-create-a-variable-group-for-credentials).
 
@@ -99,15 +106,15 @@ You don't run any deploy command. When you merge to main, CI automatically:
 4. Pushes the image to your ECR repository
 5. Finishes without updating the ECS service, printing the pushed image tag
 
-!!! warning "Expected CI result until the adapter exists"
-    The deploy job succeeds once the image is pushed. It does not update ECS.
+The deploy job succeeds once the image is pushed. It does not update ECS, so a green deploy job is not an ECS deployment. Until the adapter exists, the rest is done by hand after each merge:
 
-    1. **In your CI provider** - the deploy job is green after the image build and push
-    2. **In the CI logs** - `Image pushed: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/motor-pricing:a1b2c3d`, followed by `The aws-ecs service was not updated` and the tag to point it at
+1. **Find the image tag.** In your CI provider the deploy job is green after the image build and push. Its log shows `Image pushed: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/motor-pricing:a1b2c3d`, followed by `The aws-ecs service was not updated` and the tag to point it at.
+2. **Give the tag to your IT team.**
+3. **IT registers a new task-definition revision** whose image is that tag.
+4. **IT deploys that revision to the service**, then verifies the service's health.
+5. **Check the new version**, once the service runs the new image. Set the service addresses in `haute.toml` (see [Docker](docker.md#step-4-give-smoke-and-impact-their-endpoints)), then run `haute smoke` and `haute impact`. Those commands do not accept `--endpoint-suffix` for this target.
 
-    A green deploy job is not an ECS deployment. Your platform team must update the task definition or service, then verify its health. Run `haute smoke` and `haute impact` once the service runs the new image, after setting the service addresses in `haute.toml` (see [Docker](docker.md#step-3-give-smoke-and-impact-their-endpoints)); those commands do not accept `--endpoint-suffix` for this target.
-
-Use the pushed image tag when your IT team updates the ECS task definition manually, then deploy that new task-definition revision to the service. The command below only starts new tasks from the service's **current** task definition; it does not replace its image by itself.
+The command below only starts new tasks from the service's **current** task definition. It does not replace the image by itself:
 
 ```bash
 aws ecs update-service \
