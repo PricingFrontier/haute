@@ -124,7 +124,7 @@ After that, **RULES (N)** lists the rules, with **Import** to add a rule for eac
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which columns the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Example
 

@@ -488,7 +488,7 @@ How the strategies split the rows:
 
 Every strategy puts the same rows in the same sets on every run, whatever order the rows arrive in. The samples the charts draw from are the same on every run too.
 
-A **Row limit** sample is the exception: it depends on the order the pipeline delivers the rows in. If a step before the node leaves row order to Polars, such as an [Edge Join](edge-join.md) with **Order** set to **None**, the sample can hold different rows from one run to the next.
+A **Row limit** sample is the exception: it depends on the order the pipeline delivers the rows in. If a step before the node leaves row order to Polars, such as an [Edge Join](edge-join.md) with **MAINTAIN ORDER** set to **None**, the sample can hold different rows from one run to the next.
 
 With **No validation**, Haute performs one final fit and tuning is unavailable.
 

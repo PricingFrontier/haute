@@ -89,7 +89,7 @@ For bespoke joins, expression-based keys, or custom post-processing, use a norma
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which of the joined columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which of the joined columns the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Example
 

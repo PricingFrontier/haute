@@ -55,7 +55,7 @@ With no steps and no code, the node passes its first input through unchanged. Th
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which columns the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Example
 

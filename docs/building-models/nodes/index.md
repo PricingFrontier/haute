@@ -38,7 +38,7 @@ Nodes that bring data into your pipeline. They have no upstream connections.
 
 | Node | Use it to |
 |---|---|
-| [Model Training](model-training.md) | Train a new model: CatBoost, XGBoost, LightGBM, t-boost, EBM or GLM. |
+| [Model Training](model-training.md) | Train a new model: CatBoost, XGBoost, LightGBM, t-boost, EBM or GLM. [Training a GLM](training-a-glm.md) covers a GLM's own settings, and [Reading a Training Result](reading-a-training-result.md) the result tabs. |
 | [Model Scoring](model-score.md) | Score data with a trained model: one from a training run, the MLflow model registry or a model file in your project. |
 | [Load File](external-file.md) | Load a pickle, joblib or JSON file, such as a colleague's model or a lookup, for you to apply in code. This is another way to score data with a trained model. |
 

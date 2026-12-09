@@ -114,7 +114,7 @@ The **TRANSFORM** tab adds optional steps that run on the data the node reads, b
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which of the loaded columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which of the loaded columns the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Snapshots and Import
 

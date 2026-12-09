@@ -32,7 +32,7 @@ If a mapped column is not in the input, the **SOLVE** pane names it (for example
 
 The rows must reach the optimiser in the order the [Expander](scenario-expander.md) writes them: each quote's scenario rows together, one quote after another, in **Scenario Index** order.
 
-A step between the Expander and the optimiser can mix quotes' rows if it leaves row order to Polars, such as an [Edge Join](edge-join.md) with **Order** set to **None**. The solve then stops with a message naming the **Row ID** and **Scenario Index** columns and the first quote out of place.
+A step between the Expander and the optimiser can mix quotes' rows if it leaves row order to Polars, such as an [Edge Join](edge-join.md) with **MAINTAIN ORDER** set to **None**. The solve then stops with a message naming the **Row ID** and **Scenario Index** columns and the first quote out of place.
 
 Every quote must have the same scenario values, rising with the **Scenario Index**. The solve stops when they do not:
 

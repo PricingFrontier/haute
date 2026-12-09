@@ -329,7 +329,7 @@ df = policies.with_columns(
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which of the node's output columns it passes on, as on any node (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which of the node's output columns it passes on, as on any node (see [The node panel](index.md#the-node-panel)).
 
 ## Reusing the node with instances
 

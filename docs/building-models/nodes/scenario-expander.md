@@ -26,7 +26,7 @@ The **TRANSFORM** tab holds an optional list of Transform steps that run on the 
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which columns the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Example
 

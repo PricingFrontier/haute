@@ -66,7 +66,7 @@ To fill a column, give the frame a column of its name and type before the Workbe
 How many rows a table takes:
 
 - A table with one row per quote takes exactly one row from its frame.
-- A table with many rows per quote takes all of its frame's rows, in the order the frame delivers them. A step before the Workbench Output that leaves row order to Polars, such as an [Edge Join](edge-join.md) with **Order** set to **None**, can list the rows in a different order from one run to the next.
+- A table with many rows per quote takes all of its frame's rows, in the order the frame delivers them. A step before the Workbench Output that leaves row order to Polars, such as an [Edge Join](edge-join.md) with **MAINTAIN ORDER** set to **None**, can list the rows in a different order from one run to the next.
 
 A many-row table that also has inputs takes its [index](../../building-the-workbench/schema.md#the-index) too, in a column of the index's name. Keep the index on the frame all the way from the Workbench Input's table to here, because each output row is put on the quote's row that holds the same index value.
 

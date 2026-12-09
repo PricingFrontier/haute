@@ -39,7 +39,7 @@ A new node starts with one value, `constant_1` = `1.0`. With no named values at 
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which of the constants the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which of the constants the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Connecting to other nodes
 

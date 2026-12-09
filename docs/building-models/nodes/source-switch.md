@@ -30,7 +30,7 @@ A banner reads "Routes inputs based on the active source". Below it:
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which columns the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Example
 

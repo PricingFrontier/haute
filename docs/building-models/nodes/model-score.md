@@ -93,7 +93,7 @@ The **TRANSFORM** tab adds optional steps that run on the node's result, here th
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which output columns the node passes on; see [Working with any node](index.md#working-with-any-node).
+The **COLUMNS** tab chooses which output columns the node passes on; see [The node panel](index.md#the-node-panel).
 
 ## Example
 

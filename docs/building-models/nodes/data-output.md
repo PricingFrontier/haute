@@ -107,7 +107,7 @@ The write uses the same `DATABRICKS_HOST` and `DATABRICKS_TOKEN` (or service-pri
 
 ## The COLUMNS tab
 
-By default every input column is written; to write only some of them, untick the others on the **COLUMNS** tab, with no upstream node needed (see [Working with any node](index.md#working-with-any-node)).
+By default every input column is written; to write only some of them, untick the others on the **COLUMNS** tab, with no upstream node needed (see [The node panel](index.md#the-node-panel)).
 
 ## Example
 

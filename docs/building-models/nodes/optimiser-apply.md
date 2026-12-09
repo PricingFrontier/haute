@@ -56,7 +56,7 @@ At the foot of the tab, once a **File Path** result loads, a **LOADED ARTIFACT**
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which output columns the node passes on; see [Working with any node](index.md#working-with-any-node).
+The **COLUMNS** tab chooses which output columns the node passes on; see [The node panel](index.md#the-node-panel).
 
 ## What it does to the data
 
