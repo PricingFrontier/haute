@@ -3,9 +3,9 @@
 You want your pipeline to use live API data in production but a batch file during development. The Source Switch lets you wire up both paths and toggle between them.
 
 !!! info "When to use"
-    Use this when your pipeline needs to work with different data sources depending on the context  - typically batch data for development and live API data in production. You won't need this for your first pipeline.
+    Use this when your pipeline has to read different data depending on where it runs. You won't need this for your first pipeline.
 
-A **source** is a named mode of the pipeline, such as `live` or `batch`. The Source Switch takes one input per source you want to support, and outputs whichever input is mapped to the active source. Everything downstream sees the same columns regardless of which source is active.
+A **source** is a named mode of the pipeline, such as `live` or `batch`. The Source Switch takes one input per source you want to support, and outputs whichever input is mapped to the active source. The switch does not make its inputs' columns match, so give every input the columns the nodes after the switch read. Those nodes then work whichever source is active.
 
 A pipeline can have several Source Switches, for example one for policies and one for claims. Every Source Switch follows the same active source, so switching the source in the toolbar switches them all. The panel has two tabs: **CONFIG** and **COLUMNS**.
 
@@ -25,6 +25,9 @@ A banner reads "Routes inputs based on the active source". Below it:
 | **ACTIVE SOURCE** | Shows the active source, read-only ("Change the active source in the toolbar dropdown"). |
 | **INPUT → SOURCE MAPPING (N)** | One row per connected input, with a list of the pipeline's sources. Choose the source each input serves; `-` means the input serves no source. The row mapped to the active source is highlighted and marked **active**. |
 
+!!! note "At deployment"
+    The deployed pipeline runs with the `live` source active, so every Source Switch must map one input to the source named exactly `live`.
+
 ## The COLUMNS tab
 
 The **COLUMNS** tab chooses which columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
@@ -38,13 +41,19 @@ The **COLUMNS** tab chooses which columns the node passes on (see [Working with 
 When the active source is `live`, the node outputs data from the `quotes` input. When you switch the toolbar to `batch`, it outputs data from the `batch_data` input.
 
 !!! warning "Unmatched source"
-    If the active source doesn't match any input mapping, the Source Switch node itself fails with an error naming the missing source, such as `Live switch 'switch' has no input for scenario 'batch'`. A Source Switch with no input mapped, whether new or with every input set back to `-`, passes through its first input.
+    If the active source doesn't match any input mapping, the Source Switch node itself fails with an error naming the missing source, such as `Live switch 'switch' has no input for scenario 'batch'`. (The message calls the node a "Live switch" and the source a "scenario".)
+
+    The exception is a Source Switch with no input mapped at all, whether new or with every input set back to `-`: it passes through its first input.
 
 !!! note "Writing outputs and optimising"
-    A Data Output write and an optimiser solve never run on `live`. They run on the toolbar's source when it is not `live`. When it is `live`, they run on the one other source the Source Switches map, or on `batch` when they map none. When the Source Switches map several other sources, the write or solve is refused with a message naming them: choose one of them in the toolbar and run again.
+    A Data Output write and an optimiser solve never run on `live`. Which source they run on depends on the toolbar's source:
 
-!!! note "At deployment"
-    The deployed pipeline runs with the `live` source active, so every Source Switch must map one input to the source named exactly `live`.
+    | The toolbar's source | The write or solve runs on |
+    |---|---|
+    | Not `live` | The toolbar's source. |
+    | `live`, and the Source Switches map one other source | That other source. |
+    | `live`, and the Source Switches map no other source | `batch`. |
+    | `live`, and the Source Switches map several other sources | Nothing. It is refused with a message naming them: choose one of them in the toolbar and run again. |
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/source_switch/<node name>.json`, which the node's decorator in the pipeline's `.py` file names: `@pipeline.live_switch(config="config/source_switch/<node name>.json")`. The pipeline's sources themselves are not part of the node.

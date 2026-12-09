@@ -12,22 +12,44 @@ A Rating Step takes a single input and outputs it with one new column per rating
 
 ## The TABLES tab
 
-The **INPUT** chip at the top names the node's connection; its × removes the connection. When a table rates on a column of the input, a line says where the column's levels come from: **Levels from all rows ·** and the row count once the node's input data is cached, **Levels from a sample ·** and the number of preview rows until then, "Caching the data…" while it is cached, or "Cached data is out of date · Refresh this node to read all rows". When the node has no data to read yet, the line says why; when reading the data failed, it says "Couldn't read the data:" and the reason, and Refresh tries again.
+The **INPUT** chip at the top names the node's connection; its × removes the connection.
+
+When a table rates on a column of the input, a line says where the column's levels come from:
+
+| The line reads | When |
+|---|---|
+| **Levels from all rows ·** and the row count | The node's input data is cached. |
+| **Levels from a sample ·** and the number of preview rows | Until the data is cached. |
+| "Caching the data…" | While the data is being cached. |
+| "Cached data is out of date · Refresh this node to read all rows" | The cached data is out of date. |
+| Why there is no data | The node has no data to read yet. |
+| "Couldn't read the data:" and the reason | Reading the data failed. Refresh tries again. |
 
 If a Banding node's output has no labelled rule, a warning names it: "Banding outputs … have no valid levels. Add a labelled Banding rule before using them as rating factors."
 
-The list shows one row per table, named by its output column (the column the looked-up value goes into, which errors and logs identify the table by), with a dot (green when healthy, amber when not), the number of factors and the number of entries, and a bin to remove it (when there is more than one). Hover a row for its problems, such as "Output column is required", "Output column name must be unique", "Add at least one factor" or "Add at least one rating entry"; the selected table's problems are also listed above its factors.
+The list shows one row per table. A row holds:
+
+- the table's name, which is its output column: the column the looked-up value goes into. Errors and logs identify the table by it.
+- a dot, green when the table is healthy and amber when it is not
+- the number of factors and the number of entries
+- a bin to remove the table, when there is more than one
+
+Hover a row for its problems, such as "Output column is required", "Output column name must be unique", "Add at least one factor" or "Add at least one rating entry". The selected table's problems are also listed above its factors.
 
 - The search box finds a table by its output column or factors; **All** and **Issues** filter the list.
 - **Add table**, under the list, adds a table with no output column, on **ON MISS** **Leave empty**.
 - Drag a row onto another, or use **Alt+Up** and **Alt+Down**, to reorder: the tables' output columns come out in list order.
-- The selected table's name sits in a box: click in it, double-click any row, or press **F2** on a row, to name or rename its output column in the row: **Enter** or clicking away keeps the new name, **Escape** keeps the old one. A name another table has is taken, and both are marked.
+- A table's name is its output column, and the selected table's name sits in a box. To name or rename it, click in the box, double-click any row, or press **F2** on a row, then type in the row. **Enter** or clicking away keeps the new name, and **Escape** keeps the old one. A name another table already has is accepted, and both tables are marked.
 
-Click a table in the list to edit it below:
+Click a table in the list to edit it below.
 
-| Field | What it does |
-|---|---|
-| **FACTORS (N/3)** | The columns the table looks up, up to three, side by side in order on one line, each a third of its width however many there are. With none yet, choose the first from **Select factor...**; after that **Add factor**, beside the factors, adds another, and the × beside a factor removes it. Each is a dropdown of the columns with known levels, each listed with its number of levels, that you can type in to search: the band names of every Banding node's outputs, and the text columns of the input (each leaves out the table's other factors). A factor shows its name alone, and hovering it gives its name and number of levels. A saved factor that is no longer among them keeps showing, its box marked. A column named `value` cannot be a factor, since each entry keeps its relativity under `value`: rename it upstream, in a Transform node for example. Adding or removing a factor rebuilds the entries for every combination of levels, keeping the values already entered. |
+**FACTORS (N/3)** holds the columns the table looks up, up to three. They sit side by side in order on one line, each taking a third of the line however many there are.
+
+- **Adding and removing.** With none yet, choose the first from **Select factor...**. After that, **Add factor**, beside the factors, adds another, and the × beside a factor removes it.
+- **What you can choose.** Each factor is a dropdown of the columns with known levels: the output columns of every Banding node, whose levels are their band names, and the text columns of the input. Each column is listed with its number of levels, and you can type in the dropdown to search. Each dropdown leaves out the table's other factors.
+- **What a factor shows.** Its name alone. Hovering it gives its name and number of levels. A saved factor that is no longer among the columns keeps showing, its box marked.
+- **A column named `value`** cannot be a factor, since each entry keeps its relativity under `value`. Rename it upstream, in a Transform node for example.
+- **Adding or removing a factor** rebuilds the entries for every combination of levels, keeping the values already entered.
 
 Under the factors, the table itself:
 
@@ -35,24 +57,36 @@ Under the factors, the table itself:
 - **Two factors**: a grid, with the first factor's levels as rows and the second's as columns. **Copy visible table as TSV**, at the right of the line under the grid, copies it; pasting tab-separated values into a cell fills the grid from that cell.
 - **Three factors**: a list for the third factor chooses which level's grid to show; the grid is the first factor by the second, as for two factors.
 
-Type a relativity into a cell; it is saved when you leave the cell, and an emptied cell takes the table's **DEFAULT** (`1` when **DEFAULT** is empty). A value that is not a number, such as `1,5` (write `1.5`), is not saved: the cell is marked in red and keeps what you typed until you correct it. Drag across cells to select several, and **Ctrl+C** copies their values. A line under the table gives the number of rates and their lowest, average and highest.
+To fill the table in:
+
+- Type a relativity into a cell. It is saved when you leave the cell.
+- An emptied cell takes the table's **DEFAULT** (`1` when **DEFAULT** is empty).
+- A value that is not a number, such as `1,5` (write `1.5`), is not saved. The cell is marked in red and keeps what you typed until you correct it.
+- Drag across cells to select several, and **Ctrl+C** copies their values.
+- A line under the table gives the number of rates and their lowest, average and highest.
 
 A factor with many levels can make a table too large to edit: past 20,000 cells the editor says how big it would be, for example "area (2000) × vehicle_model (400) would be 800,000 cells - too many to edit here. Band the column first, or rate it in a table of its own."
 
 Under the table, **↻ Rebuild from factor levels** rebuilds its entries from the factors' current levels - after a Banding node gains a band, for example - keeping the values already entered. It is greyed out while the table is too large to edit.
 
-Below that, what a row whose factor values have no entry in it (e.g. an area code you haven't mapped) gets:
+Below that, two fields set what a row gets when its factor values have no entry in the table (for example, an area code you haven't mapped). Such a row is called a miss.
 
 | Field | What it does |
 |---|---|
-| **ON MISS** | **Leave empty** (a new table's choice) leaves the table's output empty for that row; a combined output treats the empty value as having no effect. **Use default** gives the row the table's **DEFAULT**. A miss never stops the run (see [What happens on a miss](#what-happens-on-a-miss)). |
+| **ON MISS** | What a missed row gets: **Leave empty** (a new table's choice) or **Use default**. A miss never stops the run. See [What happens on a miss](#what-happens-on-a-miss). |
 | **DEFAULT** | The value a missed row takes on **Use default**: choosing **Use default** sets it to `1.0`, and you can change it. It is greyed out on **Leave empty**, and clearing it switches **ON MISS** back to **Leave empty**. |
 
 A band's **DEFAULT** (unmatched rows) on the Banding node is not a level of the table, so rows that fall to it follow the table's **ON MISS**.
 
 ## The COMBINED tab
 
-Each combined output is a tab, named by its column (with a dot, green when complete); the + button after the tabs adds one, named `combined_1`, `combined_2` and so on, and the × on a tab removes it. With none, the tab says "No combined output".
+A combined output is one column that combines the values of every table, for example by multiplying them. Each combined output has a tab of its own, named by its column (with a dot, green when complete).
+
+- The + button after the tabs adds one, named `combined_1`, `combined_2` and so on.
+- The × on a tab removes it.
+- With no combined output, the **COMBINED** tab says "No combined output". The individual factor columns are still created, but no combined column is produced.
+
+Each combined output has three fields:
 
 | Field | What it does |
 |---|---|
@@ -60,11 +94,11 @@ Each combined output is a tab, named by its column (with a dot, green when compl
 | **OPERATION** | How the tables' values are combined: **× Multiply**, **+ Add**, **Min** or **Max**. |
 | **BASE VALUE** | The value the combination starts from. Choosing an operation sets it to `1.0` (or `0.0` for **+ Add**); change it if you need to. |
 
-A line under the fields shows the formula, such as `location_age_factor = 1.0 × area_factor × age_factor`. Every table takes part. With no combined output, the individual factor columns are still created but no combined column is produced.
+A line under the fields shows the formula, such as `location_age_factor = 1.0 × area_factor × age_factor`. Every table takes part.
 
 ## The TRANSFORM tab
 
-See [Transform](transform.md#building-the-node-from-steps).
+The **TRANSFORM** tab holds optional steps that run on the rated data. They are built like a [Transform](transform.md#building-the-node-from-steps) node's steps, and [Steps on other nodes](transform.md#steps-on-other-nodes) says what differs here.
 
 ## The COLUMNS tab
 
@@ -92,7 +126,7 @@ BEFORE                                AFTER
 
 ## What happens on a miss
 
-A row whose factor value has no entry in the table is a miss. A miss never stops the run - a live quote is still priced - and **ON MISS** says what it means, so nothing is logged:
+A row whose factor value has no entry in the table is a miss. A miss never stops the run, so a live quote is still priced. **ON MISS** sets what the row gets, so nothing is logged:
 
 - On **Leave empty** (where a new table starts), the table's output is empty for that row. A combined output gives the empty value no effect (×1 for **× Multiply**, +0 for **+ Add**; **Min** and **Max** skip it).
 - On **Use default**, the row takes the table's **DEFAULT**.
@@ -106,24 +140,18 @@ A table with a **DEFAULT** and no entries yet gives every row its **DEFAULT**. A
 If a factor column has no values at all (Polars' Null type, such as a column a Transform adds as `pl.lit(None)` before it is filled), no entry can match it, and every row takes the table's **DEFAULT** or stays empty.
 
 !!! warning "How entries match"
-    Each entry's factor values are first converted to the type of the input
-    column, then matched. On a numeric column the value counts, not how it
-    was typed: on a float column, entries `25`, `"25"` and `"25.0"` are the
-    same key and all match `25.0`; on an integer column `25`, `"25"` and
-    `"25.0"` all match `25`. On a true/false column, `true`, `"true"` and `1`
-    are the same key. An entry that is not a value of the column's
-    type fails the run rather than silently never matching, with a message
-    naming the table, the factor, the entry and the type: for example `"NE"`
-    or `2.5` on an integer column, `"True"` on a true/false column, or a
-    malformed date on a date column. A categorical Banding rule's value is
-    read the same way, so a Banding rule and a table entry written alike match
-    the same rows.
-    Two entries that become the same key are refused, naming the table and the
-    levels, rather than one of them silently winning.
+    Each entry's factor values are first converted to the type of the input column, then matched.
 
-    On a text column, entries are matched exactly as written, and matching is
-    case-sensitive: if your data has `"London"` but your table has `"london"`,
-    it won't match. Use a [Transform](transform.md) node upstream to normalise casing if needed.
+    - **On a text column**, entries are matched exactly as written, and matching is case-sensitive: if your data has `"London"` but your table has `"london"`, it won't match. Use a [Transform](transform.md) node upstream to normalise casing if needed.
+    - **On a numeric column**, the value counts, not how it was typed. On a float column, entries `25`, `"25"` and `"25.0"` are the same key and all match `25.0`. On an integer column, `25`, `"25"` and `"25.0"` all match `25`.
+    - **On a true/false column**, `true`, `"true"` and `1` are the same key.
+
+    Two things are refused, so that nothing goes wrong silently:
+
+    - An entry that is not a value of the column's type fails the run rather than silently never matching. The message names the table, the factor, the entry and the type. Examples are `"NE"` or `2.5` on an integer column, `"True"` on a true/false column, or a malformed date on a date column.
+    - Two entries that become the same key are refused, naming the table and the levels, rather than one of them silently winning.
+
+    A categorical Banding rule's value is read the same way, so a Banding rule and a table entry written alike match the same rows.
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/rating_step/<node name>.json`, which the node's decorator in the pipeline's `.py` file names: `@pipeline.rating_step(config="config/rating_step/<node name>.json")`. Steps on the **TRANSFORM** tab are stored in the sidecar as `steps`, and the code they generate is the body of the node's function, which takes the rated data as `df`; code the other steps cannot hold goes in a **Free code** step.

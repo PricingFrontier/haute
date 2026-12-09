@@ -1,6 +1,6 @@
 # Expander
 
-You want to test a range of candidate prices for each quote  - say, 50 price points between 200 and 800  - so the optimiser can pick the best one. The Expander generates those candidates by cross-joining each row with a range of values.
+You want to test a range of candidate prices for each quote  - say, 50 price points between 200 and 800  - so the optimiser can pick the best one. The Expander generates those candidates by repeating each row once for every value in a range.
 
 An Expander takes a single input and outputs every input row repeated once per step, with a step index column and, optionally, a column of values spread across a range. The panel has three tabs: **CONFIG**, **TRANSFORM** and **COLUMNS**.
 
@@ -10,17 +10,19 @@ The **INPUT** chip at the top names the node's connection; its × removes the co
 
 | Field | What it does |
 |---|---|
-| **ROW KEY** | The column identifying each input row (e.g. `quote_id`), chosen from the input's columns ("unique column per input row"). Until the input has been previewed it is a text box. The expansion itself does not read it. |
-| **INDEX COLUMN** | The name of the new 0-based step index column ("0-based step index column"). Left blank, it is `scenario_index`. |
+| **ROW KEY** | The column identifying each input row (e.g. `quote_id`), chosen from the input's columns ("unique column per input row"). Until the input has been previewed it is a text box. Nothing reads it (see below the table). |
+| **INDEX COLUMN** | The name of the new step index column, which numbers each input row's steps from 0 (the hint reads "0-based step index column"). Left blank, it is `scenario_index`. |
 | **STEPS** | The number of rows generated per input row, and of values across the range ("rows generated per input row"). A new node starts with 21; it is at least 1. While a **VALUE COLUMN** is set, this field moves into **VALUE RANGE**. |
 | **VALUE COLUMN** | Optional. The name of the new column holding the generated values. Without it, only the index column is added. |
 | **VALUE RANGE** | Shown once a **VALUE COLUMN** is set; the range is used only then. **Min** and **Max** are the ends of the range, both included; left blank, Min is `0.8` and Max is `1.2`. **Steps** is as above, and **Step Size** shows the gap between neighbouring values, (Max − Min) / (Steps − 1). |
 
-A **Min** or **Max** that is not a number is outlined in red and not saved; fix it or clear it. When Min is not below Max, the range shows "Warning: min value should be less than max value"; an [Optimiser](optimiser.md) fed by it refuses to solve, since its values do not rise with the step.
+**ROW KEY** is saved with the node, but nothing reads it. The expansion repeats every input row whichever column is chosen, so a wrong choice changes nothing. An [Optimisation](optimiser.md) node after the Expander names the column that identifies each quote itself, in its own **Row ID** field.
+
+A **Min** or **Max** that is not a number is outlined in red and not saved; fix it or clear it. When Min is not below Max, the range shows "Warning: min value should be less than max value". An [Optimisation](optimiser.md) node fed by this Expander then refuses to solve, because the range's values do not rise from one step to the next.
 
 ## The TRANSFORM tab
 
-See [Transform](transform.md#building-the-node-from-steps).
+The **TRANSFORM** tab holds an optional list of Transform steps that run on the expanded data. They are built as on a [Transform](transform.md#building-the-node-from-steps) node, and [Steps on other nodes](transform.md#steps-on-other-nodes) says what differs here.
 
 ## The COLUMNS tab
 
@@ -50,7 +52,7 @@ BEFORE                        AFTER
 The index column keeps its default name, `scenario_index`. Both ends of the range are included.
 
 !!! warning "Row multiplication"
-    The output has `rows × steps` records. 1,000 rows with 50 steps produces 50,000 rows. Large expanded frames are streamed in batches of **Chunk rows** from Pipeline settings, which the optimiser uses too.
+    The output has `rows × steps` rows. 1,000 rows with 50 steps produces 50,000 rows. A large expanded table is streamed in batches. **Chunk rows**, in Pipeline settings, sets how many rows a batch holds, and the optimiser uses the same setting.
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/expander/<node name>.json`, which the node's decorator in the pipeline's `.py` file names: `@pipeline.scenario_expander(config="config/expander/<node name>.json")`. Steps on the **TRANSFORM** tab are stored in the sidecar as `steps`, and the code they generate is the body of the node's function, which takes the expanded data as `df`; code the other steps cannot hold goes in a **Free code** step.
