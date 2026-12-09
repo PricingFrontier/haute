@@ -106,6 +106,7 @@ nav:
     - Polars: getting-started/polars.md
   - Building the Pipeline:
     - building-models/index.md
+    - Price Tracing: building-models/price-tracing.md
     - Execution Strategy: building-models/execution-strategy.md
     - Project Files: building-models/project-files.md
     - Versions: building-models/versions.md
