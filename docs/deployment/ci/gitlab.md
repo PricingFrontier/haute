@@ -209,7 +209,11 @@ The deploy jobs log in to Artifact Registry with the service account's key.
 
 ### Step 2: Commit the pipeline file
 
-`haute init` created the `.gitlab-ci.yml` file in the root of your project. Commit it with `pyproject.toml` and `uv.lock`: every job installs with `uv sync --frozen`, which needs the lock file. `uv add` creates it. If it is missing, run `uv sync` once first.
+`haute init` created the `.gitlab-ci.yml` file in the root of your project. It must be committed with `pyproject.toml` and `uv.lock`: every job installs with `uv sync --frozen`, which needs the lock file. `uv add` creates it. If it is missing, run `uv sync` once first.
+
+**If you commit and push from the editor, skip the commands below.** Haute records these files itself: a new project's first version holds them, and each save takes any that are new. **Push** then publishes them with the rest of your project.
+
+**If you commit from a terminal**, add them yourself:
 
 ```powershell
 git add .gitlab-ci.yml pyproject.toml uv.lock

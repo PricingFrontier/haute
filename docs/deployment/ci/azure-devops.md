@@ -219,7 +219,7 @@ When the pipeline reaches the production stage, it will pause and send a notific
 
 ### Step 3: Create the Pipeline
 
-**1. Commit the pipeline file.** Commit `azure-pipelines.yml` with `pyproject.toml` and `uv.lock`. Every stage installs with `uv sync --frozen`, which needs the lock file. `uv add` creates it. If it is missing, run `uv sync` once first.
+**1. Commit the pipeline file.** `azure-pipelines.yml` must be committed with `pyproject.toml` and `uv.lock`. Every stage installs with `uv sync --frozen`, which needs the lock file. `uv add` creates it. If it is missing, run `uv sync` once first. If you commit from the editor, Haute records these files itself: a new project's first version holds them, and each save takes any that are new. If you commit from a terminal, add them yourself.
 
 **2. Create the pipeline.** If your code is in Azure Repos Git, the editor's Push does this:
 
