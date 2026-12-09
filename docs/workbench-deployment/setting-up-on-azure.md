@@ -34,6 +34,7 @@ The examples name the staging app `motor-staging` and the production app `motor`
     |---|---|
     | How the project prices quotes | **Workbench** |
     | Where the repository is | **Azure DevOps** |
+    | Where the app runs | **Azure Container Apps** |
     | The database that holds the saved quotes | **SQL Server** |
     | How you sign in to it | **Microsoft Entra ID** |
 
@@ -88,6 +89,11 @@ On each app, turn on built-in authentication with Microsoft as its identity prov
 - the registration's client ID and secret, with the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`;
 - allowed token audiences: the client ID and `api://<client ID>`;
 - authentication required, with a request that has none sent to the sign-in page, and HTTPS only.
+
+**CI signs in through the registration too**, to check each rollout and to compare staging with production. If the registration's enterprise application requires assignment, assign CI's identity to it as well, through Microsoft Graph or PowerShell. Without the assignment, CI gets no token to check the app. The role to assign depends on the registration:
+
+- **It has no app roles:** assign the default access role.
+- **It has app roles, such as the one `edit_role` names:** give it an app role that applications can hold, and assign that one. Don't assign `edit_role`'s role: CI only prices and reads quotes.
 
 ## 6. Azure DevOps
 

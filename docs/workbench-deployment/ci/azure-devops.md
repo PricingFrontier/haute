@@ -34,9 +34,7 @@ The production stage is started by hand, which needs Azure DevOps Services: Azur
 What your IT team creates in Azure DevOps, once:
 
 - **The service connection** `haute-azure`, signing in by workload identity federation and scoped to the subscription the registry and the apps are in ([Signing in to Azure](../../deployment/ci/azure-devops.md#signing-in-to-azure)). Its identity has AcrPush and Reader on the registry and Container Apps Contributor on each app, and signs in to each app through its built-in authentication. A workbench project needs no variable group.
-- **Its access to the sign-in registration.** The registration that signs underwriters in ([Underwriters' sign-in](../setting-up-on-azure.md#5-underwriters-sign-in)) has an enterprise application. If that enterprise application requires assignment, assign the connection's identity to it too, through Microsoft Graph or PowerShell. Without the assignment, CI gets no token to check the app. The role to assign depends on the registration:
-    - **It has no app roles:** assign the default access role.
-    - **It has app roles, such as the one `edit_role` names:** give it an app role that applications can hold, and assign that one. Don't assign `edit_role`'s role: CI only prices and reads quotes.
+- **Its access to the sign-in registration**, where the registration that signs underwriters in requires assignment. [Underwriters' sign-in](../setting-up-on-azure.md#5-underwriters-sign-in) says how to assign the connection's identity and which role to give it.
 - **Two environments**, `staging` and `production`, under **Pipelines** → **Environments** → **New environment**, each with Resource **None**. Create both before the first run on main: a run that a push starts can't create them.
 - **An Exclusive lock on each environment**, under the environment's **Approvals and checks**, so one rollout of an environment runs at a time.
 - **An Approvals check on `production`**, if someone other than whoever starts the stage must approve it.
