@@ -1,35 +1,67 @@
 # Preview
 
-**Preview** in the toolbar shows the sheets as an underwriter uses them, drawn as the underwriter app draws them: the sections that show stacked one under the next, each component where it sits in its section, with no section bars and nothing to move. The palette's components and the toolbar's building controls are greyed out.
+**Preview** in the toolbar shows the sheets as an underwriter uses them, drawn as the underwriter app draws them:
 
-In Preview you type the **sample**, a quote you key in as an underwriter would. It is saved with the sheets, and it is what the [Workbench Input](../building-models/nodes/workbench-input.md)'s previews run on, saved or not: switch back to **Pricing** and the pipeline's previews show what you typed, over the schema as saved.
+- The sections that show are stacked one under the next.
+- Each component is where it sits in its section.
+- There are no section bars and nothing to move.
+- The palette's components and the toolbar's building controls are greyed out.
+
+In Preview you type the **sample**, a quote you key in as an underwriter would.
+
+- The sample is saved with the sheets.
+- It is what the [Workbench Input](../building-models/nodes/workbench-input.md)'s previews run on, whether you have saved it or not. Switch back to **Pricing** and the pipeline's previews show what you typed.
+- Those previews use the schema as saved.
 
 ---
 
 ## Typing the sample
 
 - A Collection's boxes hold its tables' one row, and a Table's grid holds its tables' rows.
-- Each cell is the control its column calls for: a tick box, a dropdown of the allowed values, a date picker, or a text field. An empty cell is blank, or shows its column's placeholder, a number column's in its format when the placeholder is a number.
+- Each cell is the control its column calls for: a tick box, a dropdown of the allowed values, a date picker, or a text field. An empty cell is blank, or shows its column's placeholder. A number column shows a placeholder that is a number in the column's format.
 - **Save** writes the sample with the project, and **Undo** and **Redo** take back what you type, as while building. Ctrl+S still saves the project in Preview.
 - **Reset** in the toolbar takes the sample back to a new quote, its columns' defaults and nothing else; **Undo** brings back what it cleared.
 
 ### Rows
 
-Unless a Table's rows are fixed, right-click a row for its menu: **Insert** opens **Insert Row Above**, **Insert Row Below**, **Insert Multiple Rows Above** and **Insert Multiple Rows Below** (the last two ask how many), and **Delete Row** deletes it. On a transposed Table, right-click a column, or its number, and the menu inserts columns to the left or right. Rows are inserted and deleted in every input table the grid shows, so the cells stay side by side.
+Unless a Table's rows are fixed, right-click a row for its menu:
 
-A Table starts with its rows, empty. The first value you type keeps them, and from then on the rows are yours to insert and delete, fewer than it started with too, though a Table of fixed rows never shows fewer. Change a Table's rows while building and Preview shows it: empty rows after the last one you typed into go, or more are added. A Table showing a table that gives [a row for each value](schema.md#a-row-for-each-value) shows those rows whatever its own rows say.
+- **Insert** opens **Insert Row Above**, **Insert Row Below**, **Insert Multiple Rows Above** and **Insert Multiple Rows Below**. The last two ask how many.
+- **Delete Row** deletes the row.
+
+On a transposed Table, right-click a column, or its number, and the menu inserts columns to the left or right.
+
+Rows are inserted and deleted in every input table the grid shows, so the cells stay side by side.
+
+A Table starts with the rows its **Layout** sets, all empty.
+
+- The first value you type makes those rows part of the sample. From then on the rows are yours to insert and delete, down to fewer than the Table started with. A Table of fixed rows never shows fewer.
+- If you change a Table's rows while building, Preview follows: empty rows after the last one you typed into are removed, or more rows are added.
+- A Table showing a table that gives [a row for each value](schema.md#a-row-for-each-value) shows those rows, whatever its own **Layout** says.
 
 ## Live pricing
 
-The sample is priced live. As soon as the schema or the sample changes, and each time you open Preview, Haute prices it on the pipeline open in the editor, as it stands, saved or not, exactly as a deployed pipeline would price it, as quote `PREVIEW`, option 1. There is no **Price** to press.
+The sample is priced live. There is no **Price** to press.
 
+- Haute prices it as soon as the schema or the sample changes, and each time you open Preview.
+- It is priced on the pipeline open in the editor, as the pipeline stands, saved or not.
+- It is priced exactly as a deployed pipeline would price it, as quote `PREVIEW`, option 1.
 - A value counts once it is entered: press Enter or Tab, or leave a text or number cell. A tick, a choice or a date counts as you make it.
-- Every output column shows its value: a Collection its table's one row, and a Table the row of the answer keyed like each grid row. Values are dimmed while a newer answer is on its way, and every Chart plots the sample with the prices it gave.
+- Every output column shows its value. A Collection shows its table's one row. In a Table, each grid row shows the row of the answer that has the same key. Values are dimmed while a newer answer is on its way, and every Chart plots the sample with the prices it gave.
 - A Table of output columns alone, such as a premium by peril, shows a row for each row of the answer, as a Chart of them does. Until it is priced (or while its table has nothing connected) it shows its starting rows of dashes.
 - A sample with nothing typed isn't priced, and its outputs show dashes.
 - A table's outputs with nothing connected, or an output the pipeline doesn't fill, are priced all the same and show dashes ([Workbench Output](../building-models/nodes/workbench-output.md#filling-the-tables)).
 
-The sample is priced whatever its cells hold. Once anything is typed, a cell that breaks its column's rules is outlined, naming the problem when you hover, and priced all the same: a required cell left empty, a number that isn't one, a whole number that isn't whole, a date that isn't one, a number outside its range, or a value that isn't one of the allowed ones. A typed index left blank on a row holding anything, repeated, or beyond either Text index length limit is outlined too, and stops the pricing until it is put right.
+The sample is priced whatever its cells hold. Once anything is typed, a cell that breaks its column's rules is outlined, and names the problem when you hover. It is priced all the same. A cell breaks its rules when it is:
+
+- a required cell left empty
+- a number that isn't one
+- a whole number that isn't whole
+- a date that isn't one
+- a number outside its range
+- a value that isn't one of the allowed ones
+
+A typed index is outlined too when it is left blank on a row holding anything, is repeated, or is beyond either Text index length limit ([The index](schema.md#the-index)). Unlike the cells above, it stops the pricing until it is put right.
 
 When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a value that doesn't fit its column, or output rows that don't fit their table's rows (an index value missing, repeated or on no row).
 
@@ -52,13 +84,20 @@ A validation the pipeline leaves empty fails, so a column nothing fills stops ev
 
 Required, ranges and allowed values aren't checked on a cell the sheets hide for the quote, as nobody could fill it in. A validation is always checked, whether or not a sheet shows it.
 
-**Validation** in the toolbar is outlined green while the sample passes every check, and red, with the number failing, while it fails any. Press it to list the checks that fail: each by its table and column with what it asks for, the failing rows of a table with many rows, and a failing validation's message. An output's checks fail until the sample is priced. The underwriter app's quote has the same button.
+**Validation** in the toolbar is outlined:
+
+- green while the sample passes every check;
+- red, with the number failing, while it fails any.
+
+Press it to list the checks that fail. Each is listed by its table and column with what it asks for, along with the failing rows of a table with many rows and a failing validation's message.
+
+An output's checks fail until the sample is priced. The underwriter app's quote has the same button.
 
 ## Test quotes
 
-Test quotes are quotes you keep and price again as the pipeline changes, so a change to the pricing shows on quotes you know. **Test quotes** in the toolbar, in Preview, opens their panel beside the sheets. Each test quote is a file in `tests/quotes`, committed with the project, so a pull request shows a test quote you accepted as the lines of its answer that changed.
+Test quotes are quotes you keep and price again as the pipeline changes, so a change to the pricing shows on quotes you know. **Test quotes** in the toolbar, in Preview, opens their panel beside the sheets. Each test quote is a file in `tests/quotes`, committed with the project. When you accept a new answer for a test quote (**Accept**, below), a pull request shows it as the lines of the answer that changed.
 
-Test quotes are priced on the project as saved, exactly as the build prices them in CI, so the panel saves the project first when it has unsaved changes.
+Test quotes are priced on the project as saved, exactly as the app's build prices them in CI ([What is CI/CD?](../deployment/before-you-start.md#what-is-cicd)), so the panel saves the project first when it has unsaved changes.
 
 | Action | What it does |
 |---|---|
@@ -69,4 +108,14 @@ Test quotes are priced on the project as saved, exactly as the build prices them
 | **Accept** (the tick), or **Accept all** | Prices it again and keeps the new answer as the one it is compared with. A quote changed since the run, or a pipeline changed since, isn't accepted until you run again |
 | **Delete** (the bin) | Removes the test quote's file |
 
-When you build the app (`haute app build`, which CI runs on every pull request), every test quote is priced the same way. One whose answer moved is listed and the build still passes: it is the change the pull request makes, for its reviewers to read in `test_quotes_report.md`, which CI keeps with the run. One that doesn't price fails the build.
+A run marks each test quote with one of four results:
+
+- **Unchanged**: no output has moved from the value it was accepted at.
+- **Moved**: an output has a new value, a row was added or removed, or the accepted answer holds an output the schema no longer has.
+- **No longer compares**: the quote was priced, but its new answer can't be set beside the accepted one. For example, a table's index now gets its values another way, or holds a value twice. Click the quote to read why. **Accept** keeps the new answer.
+- **Failed**: the quote couldn't be priced. Click the quote to read why.
+
+When you build the app (`haute app build`, which CI runs on every pull request), every test quote is priced the same way:
+
+- One whose answer moved is listed, and the build still passes. The move is the change the pull request makes. Its reviewers read it in `test_quotes_report.md`, which CI keeps with the run.
+- One that doesn't price fails the build.

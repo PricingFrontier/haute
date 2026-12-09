@@ -4,15 +4,19 @@ Components are what you place on a sheet's sections. The palette offers seven:
 
 | Component | What it shows |
 |---|---|
-| **Table** | Columns of many-row tables as a grid that starts with its number of rows |
-| **Collection** | Columns of one-row tables as labelled boxes, its number of boxes across |
+| **Table** | Columns of many-row tables as a grid, starting with the number of rows you set |
+| **Collection** | Columns of one-row tables as labelled boxes, as many across as you set |
 | **Chart** | Number columns, typed or priced |
 | **Heading** | Text that names a section of the sheet, or the sheet itself |
 | **Text Box** | A box the underwriter types free text into, such as their comments |
 | **Import** | A button that fills an input table from a file, a database or an API ([Imports and Exports](imports-and-exports.md)) |
 | **Export** | A button that takes the quote out to a CSV or an Excel workbook ([Imports and Exports](imports-and-exports.md)) |
 
-Select a component to open its properties on the right. Each starts with its **Component name**, which names the component's file in `workbench/components/`; underwriters never see it. A new component is named after its kind (`table_1`, `chart_1`) and a copy after its original (`layers_2`), so rename one to say what it holds. A name is letters, digits and `_`, not starting with a digit, and no other component's, whatever its case.
+Select a component to open its properties on the right. The first is its **Component name**:
+
+- It names the component's file in `workbench/components/`. Underwriters never see it.
+- A new component is named after its kind (`table_1`, `chart_1`) and a copy after its original (`layers_2`), so rename one to say what it holds.
+- A name is letters, digits and `_`, and can't start with a digit. It can't be another component's name, whatever its case.
 
 ---
 
@@ -20,25 +24,42 @@ Select a component to open its properties on the right. Each starts with its **C
 
 A Table's and a Collection's properties are in two panes:
 
-- **Config**: its **fields**, ticked from the schema tables of its kind, and their **order** (drag, or Alt+Up and Alt+Down). **Search fields** over them shows only the columns whose name or label holds what you type.
+- **Config**: its **fields**, the schema columns it shows. Tick them from the schema's tables of its kind (many-row tables for a Table, one-row tables for a Collection), and set their **order** (drag, or Alt+Up and Alt+Down). **Search fields** over them shows only the columns whose name or label holds what you type.
 - **Display**: its title, when it shows ([Show When](show-when.md)), whether it collapses, its **Layout** and its look.
 
-On **Display**, the title, when it shows and whether it collapses are always open. **Layout** and each part of the look are folds under them, closed to start: press a fold's header to open or close it. A fold you open stays open as you select the next component of the same kind, so you can style one Table after another. Each fold's header says what in it differs from a new component's, such as "Capitals · Fill" on a Table's **Header**, and **Layout** always says the size, such as "6 rows". A sheet's and a section's **Layout**, a Chart's **Chart** and a Heading's **Look** fold the same way.
+On **Display**, the title, when it shows and whether it collapses are always open. **Layout** and each part of the look are folds under them:
 
-**Layout** sets the rows a Table starts with, whether they are **fixed** (no rows inserted or deleted) and whether it is **transposed**, or a Collection's columns across. Output columns are shaded.
+- Folds are closed to start. Press a fold's header to open or close it.
+- A fold you open stays open as you select the next component of the same kind, so you can style one Table after another.
+- Each fold's header says what in it differs from a new component's, such as "Capitals · Fill" on a Table's **Header**. **Layout** always says the size, such as "6 rows".
+- A sheet's and a section's **Layout**, a Chart's **Chart** and a Heading's **Look** fold the same way.
+
+**Layout** sets:
+
+- for a Table: the rows it starts with, whether they are **fixed** (no rows inserted or deleted) and whether it is **transposed** ([Transposed Tables](#transposed-tables));
+- for a Collection: its columns across.
+
+Output columns are shaded.
 
 ### Which tables share a grid
 
-A grid holds one kind of row, so once a Table or a Chart shows a field, tables whose rows don't line up with it are greyed out:
+A grid holds one kind of row, so once a Table or a Chart shows a field, tables whose rows don't line up with it are greyed out. What lines up depends on each table's [index](schema.md#the-index):
 
-- a table's inputs and outputs always line up;
-- a numbered index lines up with no other table;
-- two typed indexes of the same name and type line up;
-- two indexes taking a row for each value of the same params file's column, of the same type, line up, so each row can show its premium.
+- A table's inputs and outputs always line up.
+- A numbered index lines up with no other table.
+- Two typed indexes line up when they have the same name and type.
+- Two indexes that take a row for each value line up when they read the same column of the same params file and have the same type. Each row can then show its premium.
 
 ### Transposed Tables
 
-A transposed Table turns its grid on its side: each field is a line, labelled at its left, and each row is a column of the same width, numbered along the top. If the Table shows its table's index, the index heads the columns instead of taking a line: its label sits in the top-left corner, and each row's value over its column, where a typed index is typed. Stripes shade every other line. **Between rows** draws a line between the columns, because those are the rows, and **Full grid** draws a line between the lines too. The grid is as wide as its labels and columns, so a wide frame leaves space to its right.
+A transposed Table turns its grid on its side:
+
+- Each field is a line across the grid, labelled at its left.
+- Each row is a column, numbered along the top. The columns are all the same width.
+- If the Table shows its table's index, the index heads the columns instead of taking a line. Its label sits in the top-left corner, and each row's value sits over its column, where a typed index is typed.
+- Stripes shade every other line.
+- **Between rows** draws a rule between the columns, because those are the rows. **Full grid** draws a rule between the fields' lines too.
+- The grid is as wide as its labels and columns, so a wide frame leaves space to its right.
 
 ### Groups and spacers
 
@@ -48,7 +69,14 @@ To group a Collection's fields, press **Add spacer** under its order and drag th
 
 ### Collapsing a Table or a Collection
 
-Set its **Collapse** on the **Display** pane. In Preview and the app its title row then opens and closes it, and closed it shrinks to that row, showing the same count and warning mark as a section's bar. The space under it stays, so nothing else on the sheet moves; to close the space up as well, put it in a [collapsing section](sheets.md#collapsing-sections) instead. It starts, opens by itself and resets as a section does. While building it is drawn open, with a fold mark on its title row.
+Set its **Collapse** on the **Display** pane. In Preview and the app:
+
+- Its title row opens and closes it.
+- When closed, it shrinks to that row, which shows the same count and warning mark as a section's bar.
+- The space under it stays, so nothing else on the sheet moves. To close the space up as well, put it in a [collapsing section](sheets.md#collapsing-sections) instead.
+- It starts, opens by itself and resets in the same way as a section.
+
+While building it is drawn open, with a fold mark on its title row.
 
 ## A Table's look
 
@@ -75,7 +103,7 @@ Under **Columns**, click a column to open its own look, one column at a time:
 
 | Setting | What it does |
 |---|---|
-| Header **Fill**, **Font** and **Align** | The column's header. **Align** on **Auto** follows the header's **Align**, else sits the header as its cells sit |
+| Header **Fill**, **Font** and **Align** | The column's header. **Align** on **Auto** follows the header's **Align**. If that is on **Auto** too, the column's header sits as its cells sit |
 | Cells' **Fill**, **Font** and **Align** | The column's cells. **Align** on **Auto** puts numbers on the right. A column's fill covers the stripes and the output shade in its cells |
 | **Width** | In pixels, from 24 to 1000, or blank for Auto. Once every column has a width, the grid is as wide as its columns rather than its frame |
 | **Bold** | Bold cells |
@@ -83,25 +111,59 @@ Under **Columns**, click a column to open its own look, one column at a time:
 
 **Clear** takes the column's look away and leaves its conditions; a dot marks a column that has a look. When you stop showing a column, its look and its conditions go with it.
 
-On a transposed Table, a column's look applies along its field's line: its header colours on the line's label, and its cell colours across the line. An index's look applies to the row heading the columns, its values centred while its cells' **Align** is **Auto**. The header's **Bold** makes that row bold; the labels down the side are never bold. Widths don't apply to a transposed Table, so **Width** is hidden there.
+On a transposed Table:
+
+- A column's look applies along its field's line: its header colours on the line's label, and its cell colours across the line.
+- An index's look applies to the row heading the columns. Its values are centred while its cells' **Align** is **Auto**.
+- The header's **Bold** makes that row bold. The labels down the side are never bold.
+- Widths don't apply, so **Width** is hidden.
 
 ## A Collection's look
 
-A Collection's **Display** pane sets its look the way a Table's does. Any colour you leave on **Automatic** follows the sheets' colours; a colour you set on a Collection, or on one of its fields, is drawn over them.
+A Collection's **Display** pane sets its look the way a Table's does, and its colours work the same way: one left on **Automatic** follows the sheets' colours, and one you set on the Collection, or on one of its fields, is drawn over them.
 
 | Fold | What it sets |
 |---|---|
 | **Text and spacing** | **Compact** or **Comfortable** boxes, and the **Text size** of the values in them |
-| **Labels** | Their **Position**, **Above** or **Beside** the boxes, and while beside, their **Width** as a percentage of the field (1 to 99, or blank for Auto), always leaving the box at least 24 pixels. **As written** or in **Capitals**, their **Size**, **Align** (**Auto** puts them at the left), a **Fill** and **Font** colour, **Bold** and **Wrap**. A label with a fill is drawn as a shaded cell, as tall as its box when it sits beside it |
-| **Boxes** | Their borders' **Style**, **Weight** and **Colour**, their **Align** (**Auto** puts numbers on the right), and their **Width** in pixels (24 to 1000, or blank for Auto). Labels and boxes align apart: labels on the left with values centred, say |
+| **Labels** | Their **Position** (**Above** or **Beside** the boxes), **Width**, **As written** or **Capitals**, **Size**, **Align**, **Fill** and **Font** colour, **Bold** and **Wrap** |
+| **Boxes** | Their borders' **Style**, **Weight** and **Colour**, their **Align** (**Auto** puts numbers on the right), and their **Width** in pixels (24 to 1000, or blank for Auto). Labels and boxes are aligned separately: labels on the left with values centred, say |
 | **Frame** | Whether it is framed and, if so, the frame's **Weight** and **Colour** |
-| **Fields** | Each field's own look: its label's and its box's **Fill**, **Font** and **Align** (each on **Auto** follows the Collection's), its box's **Width** (blank for the Collection's), **Bold**, and its own **Show when**. **Clear** and the dot work as for a Table's columns, and a field's fill covers the output shade in its box |
+| **Fields** | Each field's own look ([below](#a-fields-look)) |
 
-With labels beside the boxes and both widths on Auto, each label takes two fifths of its field and its box the rest. Give the labels a width, say 80%, and the boxes take the rest; give the boxes a width instead and the labels take the rest. For a Collection of tick boxes in one column, set the boxes' **Width** to about 40 for wide labels and small boxes. A box never grows wider than its field. With labels above, a box narrower than its field sits at the field's left, or where the boxes' **Align** puts it.
+On **Labels**:
+
+- **Width** applies while the labels are beside the boxes. It is a percentage of the field (1 to 99, or blank for Auto), and always leaves the box at least 24 pixels.
+- **Align** on **Auto** puts the labels at the left.
+- A label with a fill is drawn as a shaded cell, as tall as its box when it sits beside it.
+
+With labels beside the boxes:
+
+- With both widths on Auto, each label takes two fifths of its field and its box the rest.
+- Give the labels a width, say 80%, and the boxes take the rest.
+- Give the boxes a width instead, and the labels take the rest.
+- For a Collection of tick boxes in one column, set the boxes' **Width** to about 40 for wide labels and small boxes.
+
+A box never grows wider than its field. With labels above, a box narrower than its field sits at the field's left, or where the boxes' **Align** puts it.
+
+### A field's look
+
+Under **Fields**, each field has its own look:
+
+- its label's and its box's **Fill**, **Font** and **Align** (each on **Auto** follows the Collection's);
+- its box's **Width** (blank for the Collection's);
+- **Bold**;
+- its own **Show when**.
+
+**Clear** and the dot work as for a Table's columns. A field's fill covers the output shade in its box.
 
 ## Charts
 
-A Chart plots number columns, typed or priced. Its fields come from any table: number columns other than a numbered index. Of one-row tables it gives a point per field; of many-row tables, a series per field over the rows. Its settings, under **Chart**:
+A Chart plots number columns, typed or priced. Its fields come from any table: number columns other than a numbered index.
+
+- For one-row tables, it gives a point per field.
+- For many-row tables, it gives a series per field over the rows.
+
+Its settings are under **Chart**:
 
 | Setting | What it does |
 |---|---|
@@ -115,7 +177,14 @@ A pie shows parts of a whole, so given a value below 0, or only 0s, it says so i
 
 ## Headings
 
-A Heading names a section of the sheet, or the sheet itself, in text on the sheet. Its properties are its **Text** and an optional **Description** under it saying what the section is for, when it shows, and under **Look** its **Size** (**Large** for a title, **Medium** for a section's heading, **Small** for a label) and its **Align**ment (left, centre or right). It holds no values: give it the conditions of the section it names and it hides with it.
+A Heading names a section of the sheet, or the sheet itself, in text on the sheet. Its properties are:
+
+- its **Text**
+- an optional **Description** under the text, saying what the section is for
+- when it shows ([Show When](show-when.md))
+- under **Look**, its **Size** (**Large** for a title, **Medium** for a section's heading, **Small** for a label) and its **Align** (left, centre or right)
+
+A Heading holds no values. Give it the conditions of the section it names, and it hides with that section.
 
 ## Text Boxes
 

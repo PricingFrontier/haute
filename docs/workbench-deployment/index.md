@@ -4,7 +4,7 @@ A [workbench project](../building-the-workbench/index.md) doesn't release an API
 
 - The sheets look as they do in [Preview](../building-the-workbench/preview.md), with none of the editor around them.
 - Your pipeline is packed into the app and prices the quotes.
-- With a quote store, underwriters save and manage their quotes in the app too.
+- Underwriters save and manage their quotes in the app too. It keeps them in its quote store, a database ([Quote Store](database/quote-store.md)).
 
 !!! tip "New to Git, pull requests, or CI/CD?"
     [Before You Start](../deployment/before-you-start.md) explains the terminal, Git,
