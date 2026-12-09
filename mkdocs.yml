@@ -146,10 +146,11 @@ nav:
     - Schema: building-the-workbench/schema.md
     - Sheets: building-the-workbench/sheets.md
     - Components: building-the-workbench/components.md
-    - Imports and Exports: building-the-workbench/imports-and-exports.md
-    - Show When: building-the-workbench/show-when.md
     - Preview: building-the-workbench/preview.md
+    - Show When: building-the-workbench/show-when.md
+    - Imports and Exports: building-the-workbench/imports-and-exports.md
     - The Underwriter App: building-the-workbench/underwriter-app.md
+    - Workbench Files: building-the-workbench/files.md
   - API Deployment:
     - Overview: deployment/index.md
     - Before You Start: deployment/before-you-start.md
