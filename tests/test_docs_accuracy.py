@@ -2239,7 +2239,7 @@ def test_databricks_guide_quotes_the_errors_an_expired_token_gives(
         assert message.startswith(shown), (message, shown)
 
 
-DEPLOYMENT_OVERVIEW = ROOT / "docs" / "deployment" / "index.md"
+CI_OVERVIEW = ROOT / "docs" / "deployment" / "ci" / "index.md"
 CI_PAGES = {
     "github": ROOT / "docs" / "deployment" / "ci" / "github-actions.md",
     "gitlab": ROOT / "docs" / "deployment" / "ci" / "gitlab.md",
@@ -2375,12 +2375,12 @@ def test_gitlab_page_shows_the_image_the_project_python_selects() -> None:
 def test_the_documented_production_environment_gates_the_production_job(
     provider: str, tmp_path: Path
 ) -> None:
-    """The overview's ``[ci.production]`` table, read as haute.toml reads it, puts the
+    """The CI/CD page's ``[ci.production]`` table, read as haute.toml reads it, puts the
     generated production job under the environment it names."""
     from haute._scaffold import ci_files
     from haute.deploy._config import DeployConfig
 
-    section = _h2_section(DEPLOYMENT_OVERVIEW.read_text(encoding="utf-8"), "Validation and")
+    section = _h2_section(CI_OVERVIEW.read_text(encoding="utf-8"), "Validation and")
     shown = re.search(r"```toml\n(\[ci\.production\]\n.*?)```", section, flags=re.DOTALL)
     assert shown is not None
     (tmp_path / "rating").mkdir()

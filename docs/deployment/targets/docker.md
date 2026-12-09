@@ -25,7 +25,7 @@ This guide covers packaging a Haute pipeline as a **Docker container** - a self-
 
 The generated CI workflow logs in to the registry with the credentials from [Step 2](#step-2-add-registry-credentials-to-ci), then builds the image and pushes it. IT handles the infrastructure.
 
-CI also has a smoke step and an impact step, which call the running services ([what these are](../index.md#validation-and-release-controls)). They can only run once IT has given you the services' addresses ([Step 4](#step-4-give-smoke-and-impact-their-endpoints)).
+CI also has a smoke step and an impact step, which call the running services ([what these are](../ci/index.md#validation-and-release-controls)). They can only run once IT has given you the services' addresses ([Step 4](#step-4-give-smoke-and-impact-their-endpoints)).
 
 ---
 
@@ -252,7 +252,7 @@ As an analyst, **you can stop reading here** - your job is done after Step 5 abo
 
     | Case | What the caller gets |
     |---|---|
-    | An array of several quotes, sent to a pipeline that answers one quote per request (see [Requests with several quotes](../index.md#requests-with-several-quotes)) | HTTP 422, naming the nodes that stop it. `/health` reports which kind the deployment is, under `request_rows` |
+    | An array of several quotes, sent to a pipeline that answers one quote per request (see [Requests with several quotes](../requests.md#requests-with-several-quotes)) | HTTP 422, naming the nodes that stop it. `/health` reports which kind the deployment is, under `request_rows` |
     | A result larger than `limit` | `rows` is capped at `limit`, `row_count` reports the full result size, and `truncated` is `true`. Send `Accept: application/x-ndjson` to receive every row as newline-delimited JSON instead |
     | A request body over the size limit | HTTP 413 |
     | A failure while scoring | HTTP 500 with `"error_code": "deploy_internal_error"` and a `request_id`. The container's log holds the detail under that id |

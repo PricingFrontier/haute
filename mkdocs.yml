@@ -154,12 +154,14 @@ nav:
   - API Deployment:
     - Overview: deployment/index.md
     - Before You Start: deployment/before-you-start.md
+    - Requests: deployment/requests.md
     - Targets:
       - Databricks: deployment/targets/databricks.md
       - Docker: deployment/targets/docker.md
       - AWS ECS: deployment/targets/aws.md
       - Azure Container Apps: deployment/targets/azure.md
     - CI/CD:
+      - deployment/ci/index.md
       - GitHub Actions: deployment/ci/github-actions.md
       - GitLab CI/CD: deployment/ci/gitlab.md
       - Azure DevOps: deployment/ci/azure-devops.md

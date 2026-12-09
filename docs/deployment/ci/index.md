@@ -1,0 +1,127 @@
+# CI/CD
+
+`haute init` generates the workflow files your CI provider runs. The setup steps are on your provider's page: [GitHub Actions](github-actions.md), [GitLab CI/CD](gitlab.md) or [Azure DevOps](azure-devops.md).
+
+This page covers what is the same on all three: what the generated workflows check, who can start a production deploy, where the jobs run, and how to keep the generated files up to date.
+
+---
+
+## Validation and release controls
+
+Before a deploy that is not a dry run hands the package to the target, Haute validates the graph it is deploying and scores your test quotes. Two more commands, `haute smoke` and `haute impact`, check an endpoint that is already running. These are building blocks for a release process, not a managed safety system:
+
+| Building block | What it does |
+|---|---|
+| **Dry-run validation** | Parses the pipeline, checks all model files exist, scores test quotes |
+| **Staging deployment** | `haute deploy --endpoint-suffix` adds the suffix to the endpoint's name, so staging has a name of its own. On Databricks, Haute creates or updates the endpoint of that name. On the container targets Haute creates no endpoint: your platform team runs the staging service |
+| **Smoke testing** | `haute smoke` scores configured test quotes against an existing Databricks or HTTP endpoint. For HTTP endpoints it reads the address from `[ci.staging] endpoint_url` in `haute.toml` and does not accept `--endpoint-suffix` (see [Docker](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints)) |
+| **Impact analysis** | `haute impact` compares existing staging and production endpoints on a set of quotes (details below) |
+| **Approval gate** | Name an environment for the production deploy and give it reviewers in your CI provider ([Who can start production](#who-can-start-production)). `min_approvers` in `haute.toml` is a note only: nothing enforces it |
+| **Rollback** | Use your target platform's model/image revision and rollback procedure |
+
+**What `haute impact` compares.** The Parquet portfolio sample named by `[safety] impact_dataset`, or the test quotes when none is named, as `haute init` leaves it. A sample must be committed to the repository for CI to read it, and `haute init` gitignores the project root's `files/`.
+
+**What fails the run.** The report is advisory: the changes it shows never fail the run. An endpoint that cannot be reached does fail it, and so does one that answers with a different number of rows than the quotes it was sent.
+
+The workflow files `haute init` generates are ordinary files that your team owns. They run Haute commands in sequence. They do **not** themselves provision infrastructure or create a staging environment. Whether they run, whether production requires approval, and how a failed stage is handled are set in your CI provider and your repository's policies. Review the generated workflows, and decide [who can start production](#who-can-start-production), before relying on them for a release process. The CI setup guides ([GitHub Actions](github-actions.md), [GitLab](gitlab.md), [Azure DevOps](azure-devops.md)) cover the generated jobs' behaviour and the platform configuration they need.
+
+### Who can start production
+
+An **environment** is a named deployment stage in your CI provider, which can be given reviewers. As generated, who can start the production deploy depends on your provider.
+
+**On GitHub**
+
+- The production deploy runs under no environment.
+- Anyone with write access to the repository can click **Run workflow**.
+- Branch protection does not change that: it gates merges, not a manual run.
+- Nobody else is asked to approve the deploy. This works on every plan, a free one included.
+
+**On GitLab**
+
+- The production deploy runs under no environment.
+- Anyone allowed to merge to `main` can click the ▶ play button: who may merge to `main` is who may start the job.
+- Nobody else is asked to approve the deploy. This works on every plan, a free one included.
+
+**On Azure DevOps**
+
+- The production deployment always runs under an environment, `production` unless you name another.
+- The approval checks on that environment gate it.
+
+To make a reviewer approve each production deploy, name an environment in `haute.toml`:
+
+```toml
+[ci.production]
+environment = "production"
+```
+
+Then:
+
+1. Run [`haute ci update`](#keeping-the-generated-files-up-to-date).
+2. Commit the workflows.
+3. Give the environment its reviewers in your CI provider:
+
+    | Provider | What to set | Plan it needs |
+    |---|---|---|
+    | GitHub | **required reviewers** on the environment | For a private repository, GitHub Enterprise |
+    | GitLab | A **protected environment** with required approvals | GitLab Premium |
+    | Azure DevOps | An **Approvals** check | |
+
+The production job then waits for one of the reviewers. On a plan without these features, leave `environment` unset, since an environment without reviewers gates nothing.
+
+### Where the jobs run
+
+The generated jobs run on your CI provider's hosted Ubuntu machines (on GitLab, on whichever runners take untagged jobs). To run them on machines of your own, name them in `haute.toml` and run `haute ci update`:
+
+```toml
+[ci]
+runner = "pricing-linux"
+```
+
+What `runner` names depends on the provider:
+
+| Provider | `runner` is |
+|---|---|
+| GitHub | A self-hosted runner's label |
+| GitLab | A runner's tag |
+| Azure DevOps | An agent pool |
+
+You need machines of your own when the registry, or anything else the jobs reach, can only be reached from inside your network. The machines must:
+
+- be Ubuntu or Debian, with Docker
+- let a job install packages unattended
+- reach the Python package index (PyPI), your base image's registry and your own registry
+
+Your provider's page lists what else it needs: [GitHub Actions](github-actions.md#running-the-jobs-on-your-own-runners), [GitLab](gitlab.md#running-the-jobs-on-your-own-runners), [Azure DevOps](azure-devops.md#where-the-jobs-run).
+
+Haute has no settings for an internal package mirror, a proxy or a pipeline template your organisation mandates. A team that needs those keeps a workflow of its own:
+
+1. Delete the generated file's first line, which marks it as Haute's.
+2. Set `provider = "none"` under `[ci]`.
+3. Keep the `haute` commands the file runs.
+
+`haute ci update` then leaves the file alone.
+
+### Keeping the generated files up to date
+
+The workflow files and `.env.example` are generated by the Haute version that ran `haute init`. Run `haute ci update` after upgrading Haute, and after changing any of:
+
+- `[deploy] target`
+- `[ci.staging] endpoint_suffix`
+- `[ci.production] environment`
+- `[ci] runner`
+- `[ci] service_connection`
+- `[ci] requirements_lock`
+- the sign-ins in `connections.toml`
+
+```powershell
+haute ci update
+```
+
+It writes the files for the `[ci] provider` in `haute.toml`, as the installed Haute generates them:
+
+- It rewrites each generated workflow file and `.env.example`. Changes you made to those files by hand are overwritten.
+- It deletes the files Haute generates for another CI provider, or for the other kind of project (an automated project's or a [workbench project's](../../building-the-workbench/index.md)).
+- On GitHub, it writes `.python-version` when the project has none, since the jobs run the Python that file names.
+- It changes no other file: `haute.toml`, `rating/` and `tests/` stay as they are.
+
+It reports each file as updated or unchanged. A file it adds is recorded in version history at once, as a save on your working branch, and your next Commit takes it. Review what changed with `git status` and `git diff`, then commit it. (`git diff` alone does not list new files.)
