@@ -127,6 +127,8 @@ nav:
         - Source Switch: building-models/nodes/source-switch.md
       - Models:
         - Model Training: building-models/nodes/model-training.md
+        - Training a GLM: building-models/nodes/training-a-glm.md
+        - Reading a Training Result: building-models/nodes/reading-a-training-result.md
         - Model Scoring: building-models/nodes/model-score.md
         - Load File: building-models/nodes/external-file.md
       - Optimisation:

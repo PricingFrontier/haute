@@ -173,4 +173,3 @@ A quick glossary for terms you'll see throughout these docs.
 | **Parquet** | A file format for tabular data, like CSV but faster and smaller. You don't need to understand the internals  - just know it's a data file. |
 | **MLflow** | An open-source platform Haute uses to track model training experiments and store trained models. Think of it as version control for models. |
 | **JSON** | A text-based data format. Haute uses it for configuration files and preview data. You won't usually write it by hand  - the UI generates it. |
-| **Terminal node** | A node that produces a result (a trained model, an optimisation output) but doesn't pass data to the next node in the pipeline. |

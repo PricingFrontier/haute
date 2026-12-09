@@ -130,21 +130,7 @@ The lookup table is validated before the join runs. Entries with NaN or infinite
 
 ---
 
-## Price tracing
+## Related pages
 
-Click a cell in a preview to trace how its value was calculated, step by step. [Price Tracing](../building-models/price-tracing.md) describes the trace panel.
-
----
-
-## Memory estimation
-
-Before training a model on a large dataset, Haute reads the file's metadata - row count, column count, file size - without loading any data. It uses this to estimate how much memory the full training run will need. The estimate comes from measurements of training jobs of the same model family: a fixed amount for the library and the job, plus an amount for each row.
-
-If the estimate exceeds your machine's available memory:
-
-- Haute trains on as many rows as fit and tells you it did ("Dataset downsampled to ... rows to fit in available RAM"). A smaller row limit you set yourself still wins.
-- **A GLM is the exception.** It trains on every row, reading them from disk in chunks, and gives the same model it would have fitted in memory.
-
-When the source sizes cannot be read from metadata, Haute reports the estimate as unavailable rather than guessing.
-
-The estimate works on Windows, macOS, and Linux. If you're training on a GPU, it checks GPU memory as well.
+- **Price tracing.** Click a cell in a preview to trace how its value was calculated, step by step. [Price Tracing](../building-models/price-tracing.md) describes the trace panel.
+- **Memory estimation.** Before training a model, Haute estimates the memory the run will need, and trains on fewer rows or in chunks when the data would not fit. See [Memory estimate](../building-models/nodes/model-training.md#memory-estimate) on the Model Training page.
