@@ -5,26 +5,22 @@ You want to save results  - scoring a full dataset and writing the output to par
 !!! info "When to use"
     Use this for batch scoring  - processing a full dataset and saving the results. For live API responses, use [Quote Response](output.md) instead.
 
-This node takes a single input and passes it on unchanged: running or previewing the pipeline passes data through a Data Output without writing anything. It writes only when you click **Write**.
+This node takes a single input and passes it on unchanged.
 
-A Data Output cannot be reused with **Create Instance**: two writers to the same destination are refused. Add a separate Data Output with its own destination.
+- It writes only when you click **Write**. Running or previewing the pipeline passes data through a Data Output without writing anything.
+- A deployed pricing API never writes: its Data Output nodes pass data through without invoking the writer.
+- You can have multiple Data Output nodes in a pipeline, for example to write both a parquet file and a CSV, or to save results at different stages.
+- A Data Output cannot be reused with **Create Instance** ([Reusing a node](instances.md)): two writers to the same destination are refused. Add a separate Data Output with its own destination.
 
 ## The CONFIG tab
+
+**PROVIDER** comes first, then **FORMAT** and **MODE** for every provider but Databricks:
 
 | Field | What it does |
 |---|---|
 | **PROVIDER** | Where the data goes: **File** (the default), **Database**, **Lakehouse** or **Databricks**. Changing it keeps only the settings the new provider uses. |
 | **FORMAT** | The format to write, from the formats the provider supports (see the table below). A format whose writer needs a package that is not installed is listed with **needs one of:** and the package, and a format Polars marks as unstable is listed with **(unstable)**. |
-| **MODE** | **sink** (streaming) or **write** (in memory). Shown when the format supports more than one mode, or once a mode is set (a new node starts on **sink**). Each format offers only the modes Polars supports for it. |
-| **FILENAME OR PATH** | File provider: the file to write. Type a name or pick one from the file browser. Paths are resolved from your project folder, not from the pipeline file's folder. A bare file name goes in the project's `files/outputs/` folder, and the format's extension is added when the name has none: `scored_policies` with Parquet selected writes `files/outputs/scored_policies.parquet`. A relative path such as `exports/scored.parquet` is taken from the project folder. Saving refuses an absolute path, and the message gives the path from the project folder to write instead. Missing folders are created. |
-| **TABLE LOCATOR** | Lakehouse provider: the table to write. |
-| **CONNECTION ENVIRONMENT REFERENCE** | Database provider: the name of an environment variable that holds the database URI. |
-| **CREDENTIAL-FREE URI** | Database provider: a database URI without credentials, used instead of the connection reference. |
-| **TABLE** | Database provider: the table to write. |
-| **SQL WAREHOUSE** | Databricks provider: the SQL warehouse that runs the write. The list loads when the panel opens and marks serverless warehouses; if the workspace has only one, it is chosen for you. **Enter HTTP path manually...** takes an all-purpose cluster's HTTP path instead. |
-| **TABLE** (Databricks) | Databricks provider: choose a **Catalog** and **Schema**, then type a **Table name** or pick one of the schema's tables. A name that does not exist yet is created by the first write. Names may use letters, digits, underscores and hyphens. |
-| **WRITE MODE** | Databricks provider: **Replace table** (the default) replaces the table's rows and columns with the output; **Append rows** adds the output's rows, matched by column name, and creates the table if it is missing. |
-| **ARGUMENTS** | Extra keyword arguments for the Polars writer. **Add argument** adds a row with a **name** (suggested from the arguments the writer accepts) and a JSON value (for example `","` or `true`). Only arguments the writer accepts are allowed; an unknown name or a value that is not valid JSON is flagged. |
+| **MODE** | **sink** streams the data to the destination; **write** collects it all in memory, then writes it. Shown when the format supports more than one mode, or once a mode is set (a new node starts on **sink**). Each format offers only the modes Polars supports for it. |
 
 The formats each provider offers:
 
@@ -35,15 +31,79 @@ The formats each provider offers:
 | **Database** | **Database (URI)** |
 | **Databricks** | none: the output is always loaded as a table |
 
-Under the fields, the panel says how the format is written (a streaming sink or an eager writer) and how it is published.
+Under the provider's fields, a line says how the format is written and how the finished output is put in place, such as "streaming sink or eager writer; atomic_file publication."
+
+- "streaming sink" and "eager writer" are the two **MODE** choices, **sink** and **write**. The line names the ones the format supports.
+- "atomic_file publication" is for a file. The output is written to a temporary file beside the destination, and takes the destination's place in one step once it is complete.
+- "transactional publication" is for a lakehouse or database table. The table's own commit puts the rows in place.
+
+The other fields depend on the provider.
+
+### File
+
+| Field | What it does |
+|---|---|
+| **FILENAME OR PATH** | The file to write. Type a name or pick one from the file browser. The rules for a name or path are under this table. |
+
+What you type in **FILENAME OR PATH** is read as follows:
+
+- **A bare file name** goes in the project's `files/outputs/` folder. The format's extension is added when the name has none: `scored_policies` with Parquet selected writes `files/outputs/scored_policies.parquet`.
+- **A relative path**, such as `exports/scored.parquet`, is taken from your project folder, not from the pipeline file's folder.
+- **An absolute path** is refused on saving, and the message gives the path from the project folder to write instead.
+- Missing folders are created.
+
+### Database
+
+| Field | What it does |
+|---|---|
+| **CONNECTION ENVIRONMENT REFERENCE** | The name of an environment variable that holds the database URI. |
+| **CREDENTIAL-FREE URI** | A database URI without credentials, used instead of the connection reference. |
+| **TABLE** | The table to write. |
+
+The two connection fields work as they do on a Data Input. Its [Database](data-input.md#database) section says where the environment variable is set and what a URI looks like.
+
+### Lakehouse
+
+| Field | What it does |
+|---|---|
+| **TABLE LOCATOR** | The table to write. |
+
+### Databricks
+
+| Field | What it does |
+|---|---|
+| **SQL WAREHOUSE** | The SQL warehouse that runs the write. The list loads when the panel opens and marks serverless warehouses; if the workspace has only one, it is chosen for you. **Enter HTTP path manually...** takes an all-purpose cluster's HTTP path instead. |
+| **TABLE** | Choose a **Catalog** and **Schema**, then type a **Table name** or pick one of the schema's tables. A name that does not exist yet is created by the first write. Names may use letters, digits, underscores and hyphens. |
+| **WRITE MODE** | **Replace table** (the default) replaces the table's rows and columns with the output; **Append rows** adds the output's rows, matched by column name, and creates the table if it is missing. |
+
+A Databricks output has no **FORMAT**, **MODE** or **ARGUMENTS**.
+
+### ARGUMENTS
+
+A File, Database or Lakehouse output's fields end with **ARGUMENTS**: extra options for the Polars function that writes the output (its writer). **Add argument** adds a row with a **name** (suggested from the arguments the writer accepts) and a JSON value (for example `","` or `true`). Only arguments the writer accepts are allowed; an unknown name or a value that is not valid JSON is flagged.
 
 ## Writing
 
 When the settings are complete, the panel shows the resolved **Destination:** before you write, and warns if the destination's extension does not match the selected format.
 
-- **Write** runs the pipeline up to the node and writes the full dataset to the destination. It is disabled until the settings are complete, and reads **Writing...** while it runs. When it finishes, the panel reports the result with the number of rows and the path.
-- A Databricks write streams the output to a Parquet file, uploads it to a `haute_staging` volume in the target table's schema (the first write creates the volume), loads it into the table on the chosen SQL warehouse, then deletes the uploaded file. It uses the same `DATABRICKS_HOST` and `DATABRICKS_TOKEN` (or service-principal) credentials as a Databricks Data Input. Your token needs permission to create a volume and tables in the schema, or a `haute_staging` volume you have created for it. **WRITE MODE** decides what happens to an existing table, so there is no separate confirmation.
-- If the destination file already exists, the panel asks you to confirm with **Replace existing file** before overwriting it. For a lakehouse or database destination, what happens when the table already exists is the Polars writer's own behaviour, which you can set with **ARGUMENTS** (for example `if_table_exists` for a database table).
+**Write** runs the pipeline up to the node and writes the full dataset to the destination. It is disabled until the settings are complete, and reads **Writing...** while it runs. When it finishes, the panel reports the result with the number of rows and the path.
+
+If the destination already exists:
+
+| Destination | What happens |
+|---|---|
+| A file | The panel asks you to confirm with **Replace existing file** before overwriting it. |
+| A lakehouse or database table | The Polars writer's own behaviour, which you can set with **ARGUMENTS** (for example `if_table_exists` for a database table). |
+| A Databricks table | **WRITE MODE** decides, so there is no separate confirmation. |
+
+A Databricks write runs in four stages:
+
+1. It streams the output to a Parquet file.
+2. It uploads the file to a `haute_staging` volume in the target table's schema. The first write creates the volume.
+3. It loads the file into the table on the chosen SQL warehouse.
+4. It deletes the uploaded file.
+
+The write uses the same `DATABRICKS_HOST` and `DATABRICKS_TOKEN` (or service-principal) credentials as a Databricks Data Input. Your token needs permission to create a volume and tables in the schema, or a `haute_staging` volume you have created for it.
 
 ## The COLUMNS tab
 
@@ -57,12 +117,6 @@ Writing a scored dataset to parquet:
 2. Leave **PROVIDER** on **File**, **FORMAT** on **Parquet** and **MODE** on **sink**.
 3. Type `scored_policies` in **FILENAME OR PATH**. The panel shows the destination, `files/outputs/scored_policies.parquet`.
 4. Click **Write**.
-
-!!! note "Not part of a deployed API"
-    A deployed pricing API never writes: its Data Output nodes pass data through without invoking the writer.
-
-!!! note "Multiple outputs"
-    You can have multiple Data Output nodes in a pipeline  - for example, to write both a parquet file and a CSV, or to save results at different stages.
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/data_output/<node name>.json`, which the pipeline's `.py` file names in the node's decorator: `@pipeline.data_output(config="config/data_output/<node name>.json")`. Every configuration chooses exactly one destination with `output_type`.
