@@ -334,7 +334,7 @@ def test_setup_without_uv_exports_and_installs_as_ci_checks() -> None:
     from haute._scaffold import REQUIREMENTS_LOCK_EXPORT, REQUIREMENTS_LOCK_FILE
 
     install_guide = INSTALLING_HAUTE_DOC.read_text(encoding="utf-8")
-    without_uv = install_guide.split("#### When uv itself is barred", 1)[1].split("\n### ", 1)[0]
+    without_uv = install_guide.split("### When uv itself is barred", 1)[1].split("\n### ", 1)[0]
 
     assert f"```powershell\n{REQUIREMENTS_LOCK_EXPORT}\n```" in without_uv
     assert "requirements_lock = true" in without_uv

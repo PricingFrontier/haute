@@ -15,72 +15,18 @@ The assistant edits the pipeline that is open on the canvas. It can:
 
 It cannot run the pipeline, train models, deploy, or use Git. Every change it saves is recorded the same way as one of your own saves, and each one appears in the chat as a change card with **Undo this change** and **Compare**.
 
-A new chat lists these with a few example requests. Clicking an example puts it in the message box so you can adjust it before sending.
-
-### While it works
-
-While the assistant is working, the canvas is read-only. A pill at the top of the canvas reads **Assistant is working**; its **Stop** button stops the assistant, as does **Stop** in the panel. Changes it already saved stay saved. You can still select nodes, pan, zoom, and look at previews while you wait.
-
-You can close the panel while it works. The toolbar's Assistant button shows a spinner until it finishes, and a dot if it finished while the panel was closed.
-
-When you ask for something in several stages, such as a source, a banding, a rating and a response, the assistant lists the stages in a **Checklist** above the message box. Each stage shows whether the assistant has marked it done and the changes saved for it; click a change to scroll to its change card. A stage with saved changes that is not marked done is still in progress, and undoing a stage's only change opens it again. If the assistant stops before the end, the open stages stay on the list, and asking it to continue picks them up.
-
-### Checking the data
-
-When the project allows it (`allow_aggregate_statistics`, below), the assistant checks each change against your data before it saves it: it runs the nodes the change adds or edits the way a preview does, writes nothing, and reads back counts only. While it does, the activity row reads **Checking the data**. If the counts show the change is wrong, such as every row falling into a band's default or a join that matches nothing, the assistant corrects the change before saving it.
-
-The change card then shows what the check found:
-
-- Findings worth a look are listed under the node they concern, for example "All 1,204 rows fell into the default band of age_band."
-- Findings that are often intended, such as a join that matches most but not all rows, are folded under **informational findings**; click the line to open them.
-- **Data checked: no findings.** means the check ran and found nothing to flag. It does not prove the change is right.
-- **Data not checked:** says why the check could not run, for example because the preview worker was busy, and **Not checked:** names nodes it skipped and what would let them be checked, such as previewing an input first.
-- **Data findings measured on inputs that have changed since.** means a data file changed after the check ran.
-
-You can also ask why a node fails or why a column is empty for some rows: the assistant runs the same check over the saved pipeline up to that node and answers from its counts, such as which join leaves rows unmatched.
-
-Only counts reach the model, never the values in your data.
-
-### Pointing it at nodes and errors
-
-Nodes you select on the canvas are sent with your message, so "join this onto the quotes" means the selected node. The chip above the message box names them.
-
-When a node's preview fails, the error in the preview panel offers **Ask the assistant to fix**. It selects that node, opens the assistant with a request to fix the error, and adds a **Run error** chip naming the node. The assistant checks the node again to see the error for itself; how much of the error's text it sees depends on `allow_row_samples` below. Remove the chip with its **×** if you would rather not send it.
+A new chat lists what the assistant can and cannot do, with a few example requests. Clicking an example puts it in the message box so you can adjust it before sending.
 
 ---
 
-## Readiness messages
+## Switching the assistant on
 
-The panel opens on the list of chats for the pipeline on the canvas. If the assistant cannot be used yet, a card above the list says why and offers **Check again**.
+To switch the assistant on for a project:
 
-**Assistant is not set up** means the project has no working assistant settings. The card shows one of these reasons:
-
-| Reason in the panel | What to do |
-|---|---|
-| No [assistant] table is configured in haute.toml. | Add the `[assistant]` table described below. |
-| Missing assistant model. | Add `model` to the `[assistant]` table. |
-| Unknown assistant provider | Set `provider` to `databricks`, `anthropic` or `openai`. |
-| Missing required [assistant].egress table | Add the `[assistant.egress]` table described below. |
-| Missing API key environment variable: | Add the named key to the project's `.env` file. |
-| Missing Databricks host environment variable: DATABRICKS_HOST. | Add `DATABRICKS_HOST` to the project's `.env` file. |
-
-**Assistant cannot edit this project** means the settings are complete but edits are switched off. The assistant records each change it saves in Git, so it needs Git and a working branch:
-
-| Reason in the panel | What to do |
-|---|---|
-| Initialise Git before using assistant mutations. | The project folder is not a Git repository yet. |
-| Create or select a working branch in the Git panel before using assistant mutations. | Open the branch indicator in the toolbar and choose a working branch. |
-| Resolve the working-branch divergence in the Git panel before using assistant mutations. | Bring the working branch back in line from the Git panel. |
-| Attach HEAD by selecting or creating a working branch in the Git panel before using assistant mutations. | You are looking at an earlier version; choose a working branch in the Git panel. |
-| Git is not available on this host; assistant edits need Git to record each change. | Install Git, then restart Haute. |
-| Choose Retry in the toolbar before using assistant mutations. | A version action stopped before it finished; the reason starts by naming it and its files, such as "Restoring a version stopped part-way: rating/main.py." Close any of them another program has open, then choose **Retry** beside the branch indicator. See [An action that stopped part-way](../building-models/versions.md#an-action-that-stopped-part-way). |
-| [assistant.egress].max_sensitivity is "public" | The egress policy lets the assistant read nothing from the project; see below. |
-
-**Assistant settings could not be read** means `haute.toml` itself has a mistake, such as a misspelt key or a value of the wrong kind. The card names the problem. Fix `haute.toml`, then click **Check again**.
-
-Changes to `haute.toml` are picked up by **Check again**. Changes to `.env` are read when Haute starts, so restart Haute after editing it.
-
-Once the assistant is ready, the panel header names the model it uses, and a line under the header shows where requests go and the egress policy in force.
+1. Add the `[assistant]` and `[assistant.egress]` tables to the project's `haute.toml` ([The settings in haute.toml](#the-settings-in-hautetoml)).
+2. Add your provider's keys to the project's `.env` file ([The keys in .env](#the-keys-in-env)).
+3. Restart Haute, which reads `.env` when it starts.
+4. Open the **Assistant** panel. If a card says the assistant can't be used yet, fix what it names and click **Check again** ([Readiness messages](#readiness-messages)).
 
 ---
 
@@ -131,9 +77,25 @@ The egress policy decides what project material the assistant may send to the mo
 | `allow_project_knowledge` | Whether the assistant may use background facts about the project: a summary of the saved pipeline, a digest of `haute.toml` without its values, and the project's own documentation. |
 | `allow_executable_source` | Whether the assistant may read the code in your nodes and in the pipeline's imports. Without it, code is withheld when the assistant inspects a node. |
 | `allow_row_samples` | Whether actual values from your data may be sent: profiles of a column's values, and error messages that quote a value. Without it, the assistant sees column names and types, and an error is reported by its type and the step that raised it. |
-| `allow_aggregate_statistics` | Whether the assistant may run the nodes it changes, or the nodes behind one you ask about, over your data, as a preview does, to check what they produce, and send the model counts and shares from that check: how many rows each node reads and keeps, how many of a new column's values are missing, how many rows fall into each band, how many rows a rating table has no entry for, and how many rows a join matches. The values themselves are never sent. What the check found appears on each change card (see [Checking the data](#checking-the-data)). Without it, the assistant checks only that a change fits the pipeline's columns and types, not that its data comes out right. |
+| `allow_aggregate_statistics` | Whether the assistant may check its work against your data. It runs the nodes it changes, or the nodes behind one you ask about, over your data, as a preview does, to check what they produce. It sends the model counts and shares from that check, listed under this table. The values themselves are never sent. Without it, the assistant checks only that a change fits the pipeline's columns and types, not that its data comes out right. |
 
-An `external` endpoint must use `max_sensitivity = "public"` and cannot allow executable source, row samples or aggregate statistics. In practice that means an external service gets an assistant that can neither read nor edit the pipeline, so use `organization` for your own Databricks workspace.
+With `allow_aggregate_statistics`, the counts and shares sent to the model are:
+
+- how many rows each node reads and keeps
+- how many of a new column's values are missing
+- how many rows fall into each band
+- how many rows a rating table has no entry for
+- how many rows a join matches
+
+What the check found appears on each change card (see [Checking the data](#checking-the-data)).
+
+`trust` is what your project says about the endpoint. It does not follow from `provider`: Haute checks it against the endpoint's address only, as the table describes.
+
+- `databricks`, `anthropic` and `openai` can each be `organization` or `external`.
+- `openai` can also be `local`, when `base_url` names an endpoint on this computer.
+- `anthropic` can never be `local`: it always sends to `api.anthropic.com`.
+
+An `external` endpoint must use `max_sensitivity = "public"` and cannot allow executable source, row samples or aggregate statistics. In practice that means an external service gets an assistant that can neither read nor edit the pipeline, whichever provider it is: the panel says **Assistant cannot edit this project**. So use `organization` for your own Databricks workspace.
 
 ---
 
@@ -149,4 +111,88 @@ Credentials never go in `haute.toml`. They go in the project's `.env` file, whic
 
 Haute ignores `ANTHROPIC_BASE_URL` and `OPENAI_BASE_URL`: the assistant only talks to the endpoint `haute.toml` describes.
 
-A Databricks project that already deploys to Databricks usually has both keys in `.env` already. Two optional keys tune the assistant: `HAUTE_ASSISTANT_MAX_OUTPUT_TOKENS` limits how long each reply from the model may be, and `HAUTE_ASSISTANT_TURN_TIMEOUT` sets how many seconds the assistant may work on one message before it is stopped (600 by default).
+A Databricks project that already deploys to Databricks usually has both keys in `.env` already.
+
+Two optional keys tune the assistant:
+
+| Key | What it sets |
+|---|---|
+| `HAUTE_ASSISTANT_MAX_OUTPUT_TOKENS` | How long each reply from the model may be |
+| `HAUTE_ASSISTANT_TURN_TIMEOUT` | How many seconds the assistant may work on one message before it is stopped (600 by default) |
+
+---
+
+## Readiness messages
+
+The panel opens on the list of chats for the pipeline on the canvas. If the assistant cannot be used yet, a card above the list says why and offers **Check again**.
+
+**Assistant is not set up** means the project has no working assistant settings. The card shows one of these reasons:
+
+| Reason in the panel | What to do |
+|---|---|
+| No [assistant] table is configured in haute.toml. | Add the `[assistant]` table described above. |
+| Missing assistant model. | Add `model` to the `[assistant]` table. |
+| Unknown assistant provider | Set `provider` to `databricks`, `anthropic` or `openai`. |
+| Missing required [assistant].egress table | Add the `[assistant.egress]` table described above. |
+| Missing API key environment variable: | Add the named key to the project's `.env` file. |
+| Missing Databricks host environment variable: DATABRICKS_HOST. | Add `DATABRICKS_HOST` to the project's `.env` file. |
+
+**Assistant cannot edit this project** means the settings are complete but edits are switched off. The assistant records each change it saves in Git, so it needs Git and a working branch:
+
+| Reason in the panel | What it means | What to do |
+|---|---|---|
+| Initialise Git before using assistant mutations. | The project folder is not a Git repository yet. | In the VS Code terminal, run `git init` in the project folder, then restart Haute. Then choose a working branch, as in the next row. |
+| Create or select a working branch in the Git panel before using assistant mutations. | The project has no working branch yet. | Open the branch indicator in the toolbar, which reads **Set branch**, and choose a working branch. |
+| Resolve the working-branch divergence in the Git panel before using assistant mutations. | The project was moved off your working branch outside Haute, for example with `git checkout` in a terminal. | Click **Branch changed externally** in the toolbar. In the dialog, go back to your working branch, or make the branch you are on your working branch. |
+| Attach HEAD by selecting or creating a working branch in the Git panel before using assistant mutations. | You are looking at an earlier version. | Click **Viewing an earlier version** in the toolbar and choose a working branch ([Viewing an earlier version](../building-models/versions.md#viewing-an-earlier-version)). |
+| Git is not available on this host; assistant edits need Git to record each change. | Haute can't find Git on this computer. | Install Git, then restart Haute. |
+| Choose Retry in the toolbar before using assistant mutations. | A version action stopped before it finished. The reason starts by naming the action and its files, such as "Restoring a version stopped part-way: rating/main.py." | Close any of those files that another program has open, then choose **Retry** beside the branch indicator. See [An action that stopped part-way](../building-models/versions.md#an-action-that-stopped-part-way). |
+| [assistant.egress].max_sensitivity is "public" | The egress policy lets the assistant read nothing from the project. | Set `max_sensitivity` to `internal` or `restricted` ([`[assistant.egress]`](#assistantegress) above). An `external` endpoint can't take either. |
+
+**Assistant settings could not be read** means `haute.toml` itself has a mistake, such as a misspelt key or a value of the wrong kind. The card names the problem. Fix `haute.toml`, then click **Check again**.
+
+Changes to `haute.toml` are picked up by **Check again**. Changes to `.env` are read when Haute starts, so restart Haute after editing it.
+
+Once the assistant is ready, the panel header names the model it uses, and a line under the header shows where requests go and the egress policy in force.
+
+---
+
+## Working with the assistant
+
+### While it works
+
+While the assistant is working, the canvas is read-only. A pill at the top of the canvas reads **Assistant is working**; its **Stop** button stops the assistant, as does **Stop** in the panel. Changes it already saved stay saved. You can still select nodes, pan, zoom, and look at previews while you wait.
+
+You can close the panel while it works. The toolbar's Assistant button shows a spinner until it finishes, and a dot if it finished while the panel was closed.
+
+When you ask for something in several stages, such as a source, a banding, a rating and a response, the assistant lists the stages in a **Checklist** above the message box.
+
+- Each stage shows whether the assistant has marked it done, and the changes saved for it. Click a change to scroll to its change card.
+- A stage with saved changes that is not marked done is still in progress.
+- Undoing a stage's only change opens the stage again.
+- If the assistant stops before the end, the open stages stay on the list. Ask it to continue and it picks them up.
+
+### Checking the data
+
+When the project allows it (`allow_aggregate_statistics`, above), the assistant checks each change against your data before saving the change. It runs the nodes the change adds or edits, the way a preview does. It writes nothing and reads back counts only. While it does, the activity row reads **Checking the data**.
+
+If the counts show the change is wrong, such as every row falling into a band's default or a join that matches nothing, the assistant corrects the change before saving it.
+
+The change card then shows what the check found:
+
+- Findings worth a look are listed under the node they concern, for example "All 1,204 rows fell into the default band of age_band."
+- Findings that are often intended, such as a join that matches most but not all rows, are folded under **informational findings**; click the line to open them.
+- **Data checked: no findings.** means the check ran and found nothing to flag. It does not prove the change is right.
+- **Data not checked:** says why the check could not run, for example because the preview worker was busy.
+- **Not checked:** names nodes the check skipped and what would let them be checked, such as previewing an input first.
+- **Data findings measured on inputs that have changed since.** means a data file changed after the check ran.
+
+You can also ask why a node fails or why a column is empty for some rows: the assistant runs the same check over the saved pipeline up to that node and answers from its counts, such as which join leaves rows unmatched.
+
+Only counts reach the model, never the values in your data.
+
+### Pointing it at nodes and errors
+
+Nodes you select on the canvas are sent with your message, so "join this onto the quotes" means the selected node. The chip above the message box names them.
+
+When a node's preview fails, the error in the preview panel offers **Ask the assistant to fix**. It selects that node, opens the assistant with a request to fix the error, and adds a **Run error** chip naming the node. The assistant checks the node again to see the error for itself; how much of the error's text it sees depends on `allow_row_samples` above. Remove the chip with its **×** if you would rather not send it.

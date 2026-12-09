@@ -26,16 +26,15 @@ hide:
 
     Build the pipeline from nodes and the edges between them, and see how Haute runs it.
 
-    - [Overview](building-models/index.md)
-    - [Node types](building-models/nodes/index.md)
-    - [Execution strategy](building-models/execution-strategy.md)
-    - [Filesystem portability](building-models/filesystem-portability.md)
+    - [Overview](building-models/index.md), [Node types](building-models/nodes/index.md)
+    - [Project files](building-models/project-files.md), [Versions](building-models/versions.md), [Recovering a pipeline](building-models/recovering-a-pipeline.md)
+    - [Execution strategy](building-models/execution-strategy.md), [Filesystem portability](building-models/filesystem-portability.md)
 
 -   :material-table-edit:{ .lg .middle } __Building the workbench__
 
     ---
 
-    Lay out the quote underwriters key in: the schema of tables the pipeline reads, and the sheets that show them.
+    Lay out the quote that underwriters key in: the schema of tables the pipeline reads, and the sheets that show them.
 
     - [Overview](building-the-workbench/index.md)
     - [Schema](building-the-workbench/schema.md), [Sheets](building-the-workbench/sheets.md), [Components](building-the-workbench/components.md)
@@ -65,6 +64,18 @@ hide:
 
 </div>
 
+## Quick start
+
+```bash
+uv init my-pricing-project
+cd my-pricing-project
+uv add haute
+uv run haute init
+uv run haute serve
+```
+
+`uv init` creates the project that `uv add` then adds Haute to. `haute serve` opens the editor in your browser. [Installing Haute](getting-started/installing-haute.md) walks through each step.
+
 ## Node reference
 
 <div class="haute-node-reference" markdown>
@@ -80,15 +91,3 @@ hide:
 | Organisation | [Submodel](building-models/nodes/submodel.md) · [Reusing a node](building-models/nodes/instances.md) |
 
 </div>
-
-## Quick start
-
-```bash
-uv init my-pricing-project
-cd my-pricing-project
-uv add haute
-uv run haute init
-uv run haute serve
-```
-
-`uv add` needs a project to add Haute to, which `uv init` creates. `haute serve` opens the editor in your browser. [Installing Haute](getting-started/installing-haute.md) walks through each step.
