@@ -5838,9 +5838,6 @@ export interface WorkbenchTablesResponse {
   sample: {
     [k: string]: unknown;
   };
-  store_columns: {
-    [k: string]: WorkbenchStoreColumn[];
-  };
   tables: WorkbenchTable[];
 }
 /**
@@ -5865,14 +5862,6 @@ export interface WorkbenchTable {
 export interface WorkbenchColumn {
   name: string;
   type: 'int' | 'float' | 'str' | 'bool' | 'date';
-}
-/**
- * A column the quote store keeps in a table that the form does not, which the schema
- * editor shows locked: its name and what it holds.
- */
-export interface WorkbenchStoreColumn {
-  kind: 'int' | 'str' | 'datetime';
-  name: string;
 }
 /**
  * The workbench's form as its folder holds it now, with the folder's revision.

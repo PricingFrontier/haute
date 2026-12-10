@@ -79,7 +79,7 @@ const openField = (name: string) => {
 describe("Compare", () => {
   beforeEach(() => {
     useWorkbenchFormStore.getState().install(sheetForm(), "rev-1")
-    useWorkbenchStore.setState({ environments: ["dev", "prod"], storeColumns: {} })
+    useWorkbenchStore.setState({ environments: ["dev", "prod"] })
     useStoreCompareStore.getState().reset()
     useWorkbenchViewStore.setState({ schemaDetails: null, schemaSearch: "" })
     vi.mocked(fetchStoreCatalogue).mockImplementation(async (environment) => ({ environment, target: "a".repeat(64), checked_at: 1700000000000, tables: TABLES }))
@@ -131,9 +131,6 @@ describe("Compare", () => {
     const form = sheetForm()
     form.schema.tables.unshift(detailsTable())
     useWorkbenchFormStore.getState().install(form, "rev-1")
-    useWorkbenchStore.setState({ storeColumns: { quote_details: [
-      { name: "quote_version", kind: "int" }, { name: "saved_at", kind: "datetime" },
-    ] } })
     const problem = "quote_details.saved_at, the store's own column, is missing"
     const audit = "quote_details.modified_date has the wrong SQL type"
     const visible = "quote_details.insured has the wrong SQL type"
@@ -148,7 +145,6 @@ describe("Compare", () => {
     choose("dev")
     await waitFor(() => expect(table.getByTestId("database-mark-quote_details")).toHaveTextContent("2 differences"))
     expect(fetchStoreCompare).toHaveBeenCalledWith(form, "dev", TABLES, [], "a".repeat(64))
-    expect(table.queryByTestId(/^schema-store-column-/)).toBeNull()
     expect(table.queryByTestId("schema-column-modified_date")).toBeNull()
     fireEvent.click(table.getByText("Database details"))
     const details = table.getByRole("region", { name: "Database details for quote_details" })
@@ -230,7 +226,6 @@ describe("Compare", () => {
     const form = sheetForm()
     form.schema.tables.unshift(detailsTable())
     useWorkbenchFormStore.getState().install(form, "rev-1")
-    useWorkbenchStore.setState({ storeColumns: { quote_details: [{ name: "quote_version", kind: "int" }] } })
     vi.mocked(fetchStoreCompare).mockResolvedValue({ ...COMPARED, differences: [], changes: [], extras: [], matches: true })
     open()
     choose("dev")

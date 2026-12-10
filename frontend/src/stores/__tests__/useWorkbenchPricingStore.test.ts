@@ -70,7 +70,6 @@ const workbenchOf = (spec: FormSpec): WorkbenchTablesResponse => ({
   tables: [],
   sample: { policy_details: { exposure: spec.sample.policy_details?.[0]?.exposure } },
   response_tables: [],
-  store_columns: {},
 })
 
 /** What a Collection would show for the model premium now, and whether it is dimmed. */

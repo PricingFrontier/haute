@@ -15,7 +15,6 @@ from haute._quote_store._schema import (
     STORE_COLUMN_NAMES,
     STORE_COLUMNS,
     _named,
-    store_columns,
     store_schema,
     structure,
 )
@@ -204,14 +203,18 @@ def test_a_tables_constraints_are_named_from_its_name_when_it_is_made() -> None:
     assert [c.name for c in cars.foreign_key_constraints] == [_named("fk", "cars")]
 
 
-def test_each_tables_columns_the_form_does_not_hold_are_named_with_what_they_hold() -> None:
-    kept = store_columns(form(POLICY, VEHICLES, PREMIUM, LAYERS))
+def test_no_table_but_quote_details_holds_a_column_of_the_stores_own() -> None:
+    schema = store_schema(form(POLICY, VEHICLES, PREMIUM, LAYERS))
 
-    # No table but quote_details holds a column of the store's own: a many-row table's rows
-    # are numbered by its index.
-    assert list(kept) == ["quote_details"]
-    assert [name for name, _ in kept["quote_details"]] == [name for name, _, _ in STORE_COLUMNS]
-    assert dict(kept["quote_details"])["note_at"] == "datetime"
+    # A many-row table's rows are numbered by its index, the form's column.
+    holding = [
+        stored.form.name
+        for stored in schema.tables
+        if STORE_COLUMN_NAMES & {column.name for column in stored.table.columns}
+    ]
+    assert holding == ["quote_details"]
+    details = [column.name for column in schema.details.table.columns]
+    assert details[-len(STORE_COLUMNS) :] == [name for name, _, _ in STORE_COLUMNS]
 
 
 _INDEX, _REG, _VALUE, _GARAGED = VEHICLES["inputs"]

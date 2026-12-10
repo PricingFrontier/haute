@@ -30684,30 +30684,6 @@
       "title": "WorkbenchStoreChange",
       "type": "object"
     },
-    "WorkbenchStoreColumn": {
-      "description": "A column the quote store keeps in a table that the form does not, which the schema\neditor shows locked: its name and what it holds.",
-      "properties": {
-        "kind": {
-          "enum": [
-            "int",
-            "str",
-            "datetime"
-          ],
-          "title": "Kind",
-          "type": "string"
-        },
-        "name": {
-          "title": "Name",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "kind"
-      ],
-      "title": "WorkbenchStoreColumn",
-      "type": "object"
-    },
     "WorkbenchStoreCompareResponse": {
       "description": "The form compared with an environment's tables: each difference, each extra, the\npairings taken, whether the database matches the form, and the SQL that brings its tables\nto the form, from what they hold.",
       "properties": {
@@ -31108,16 +31084,6 @@
           "title": "Sample",
           "type": "object"
         },
-        "store_columns": {
-          "additionalProperties": {
-            "items": {
-              "$ref": "#/$defs/WorkbenchStoreColumn"
-            },
-            "type": "array"
-          },
-          "title": "Store Columns",
-          "type": "object"
-        },
         "tables": {
           "items": {
             "$ref": "#/$defs/WorkbenchTable"
@@ -31129,8 +31095,7 @@
       "required": [
         "tables",
         "sample",
-        "response_tables",
-        "store_columns"
+        "response_tables"
       ],
       "title": "WorkbenchTablesResponse",
       "type": "object"

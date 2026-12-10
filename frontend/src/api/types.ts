@@ -244,7 +244,6 @@ export type {
   WorkbenchParamFileResponse,
   WorkbenchStatusResponse,
   WorkbenchStoreCatalogueResponse,
-  WorkbenchStoreColumn,
   WorkbenchStoreCompareResponse,
   WorkbenchStoreDifference,
   WorkbenchStoreExtra,

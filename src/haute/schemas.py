@@ -281,14 +281,6 @@ class WorkbenchStatusResponse(BaseModel):
     environments: list[str] = []
 
 
-class WorkbenchStoreColumn(BaseModel):
-    """A column the quote store keeps in a table that the form does not, which the schema
-    editor shows locked: its name and what it holds."""
-
-    name: str
-    kind: Literal["int", "str", "datetime"]
-
-
 class WorkbenchTablesResponse(BaseModel):
     """The workbench's tables, as the pipeline holds them, as its form defines them now.
 
@@ -300,8 +292,6 @@ class WorkbenchTablesResponse(BaseModel):
     tables: list[WorkbenchTable]
     sample: dict[str, Any] = Field(default_factory=dict)
     response_tables: list[WorkbenchTable] = Field(default_factory=list)
-    #: The columns the quote store keeps in each table that the form does not, by table name.
-    store_columns: dict[str, list[WorkbenchStoreColumn]] = Field(default_factory=dict)
 
 
 class WorkbenchExportRequest(BaseModel):

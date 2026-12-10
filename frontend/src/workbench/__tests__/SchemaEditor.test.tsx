@@ -13,7 +13,6 @@ import { fetchParamFile } from "../../api/workbench"
 import useDocumentStatusStore from "../../stores/useDocumentStatusStore"
 import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
-import useWorkbenchStore from "../../stores/useWorkbenchStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { answerQuestion, asked } from "../../test-utils/question"
 import { BLANK_THEME, buttonUses, COLLECTION_OPTIONS, conditionUses, createWidget, fieldUses, TABLE_OPTIONS, tablePorts, updateSchemaColumn } from "../../utils/workbenchForm"
@@ -172,7 +171,6 @@ describe("SchemaEditor", () => {
     cleanup()
     useWorkbenchFormStore.setState({ form: null, status: "idle", undoStack: [], redoStack: [] })
     useWorkbenchViewStore.setState({ schemaCollapsed: new Set(), schemaDetails: null, schemaScroll: 0, schemaSearch: "" })
-    useWorkbenchStore.setState({ storeColumns: {} })
     useDocumentStatusStore.setState({ capabilities: null })
     vi.mocked(fetchParamFile).mockReset()
   })
@@ -828,13 +826,6 @@ describe("SchemaEditor", () => {
     details.inputs.find((each) => each.name === "modified_date")!.label = "Last changed"
     const original = form(details, table("audit", { inputs: [column("modified_date")] }))
     load(original)
-    useWorkbenchStore.setState({ storeColumns: { quote_details: [
-      { name: "quote_version", kind: "int" }, { name: "saved_at", kind: "datetime" },
-      { name: "saved_by", kind: "str" }, { name: "priced_release", kind: "str" },
-      { name: "source_reference", kind: "str" }, { name: "source_option", kind: "int" },
-      { name: "source_relation", kind: "str" }, { name: "handover_note", kind: "str" },
-      { name: "note_by", kind: "str" }, { name: "note_at", kind: "datetime" },
-    ] } })
     render(<SchemaEditor readOnly={readOnly} />)
     const shown = within(tableNamed("quote_details"))
     expect(nameFields(tableNamed("quote_details"))).toEqual([
@@ -842,7 +833,6 @@ describe("SchemaEditor", () => {
       "inception_date", "expiry_date", "is_renewal", "validation_passed",
     ])
     expect(shown.getByText("9 cols")).toBeInTheDocument()
-    expect(shown.queryByTestId(/^schema-store-column-/)).toBeNull()
     expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(7)
     // The one column the app sets that is shown: its name fixed, as every column's here is.
     expect(within(shown.getByTestId("schema-column-validation_passed")).getByRole("textbox", { name: "Column name" })).toHaveAttribute("readonly")

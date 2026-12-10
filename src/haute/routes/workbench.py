@@ -114,7 +114,6 @@ from haute.schemas import (
     WorkbenchStoreCatalogueRequest,
     WorkbenchStoreCatalogueResponse,
     WorkbenchStoreChange,
-    WorkbenchStoreColumn,
     WorkbenchStoreCompareRequest,
     WorkbenchStoreCompareResponse,
     WorkbenchStoreDifference,
@@ -168,11 +167,7 @@ def _browser_table(table: WorkbenchTable) -> WorkbenchTable:
 
 def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
     """The tables, sample and response tables of *spec*, holding Haute's ``quote_details``
-    as every form read or saved does, the tables checked as the pipeline's, and the columns
-    the quote store keeps in each table that the form does not."""
-    # The store's columns are declared beside its tables, which only the app's store loads.
-    from haute._quote_store._schema import store_columns
-
+    as every form read or saved does, the tables checked as the pipeline's."""
     spec = with_quote_details(spec)
     try:
         tables = workbench_tables(spec)
@@ -184,10 +179,6 @@ def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
         tables=[_browser_table(table) for table in tables.tables],
         sample=to_json_safe(tables.sample),
         response_tables=[_browser_table(table) for table in tables.response_tables],
-        store_columns={
-            table_name: [WorkbenchStoreColumn(name=name, kind=kind) for name, kind in kept]
-            for table_name, kept in store_columns(spec).items()
-        },
     )
 
 
