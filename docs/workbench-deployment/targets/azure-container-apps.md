@@ -46,8 +46,26 @@ edit_role = "Quotes.Edit"
 ```
 
 - Underwriters who hold that app role can change quotes. Everyone else the host signs in can only read them.
-- Ask your IT team to give the app role to the underwriters who quote, and to pass roles to the app.
+- Without `edit_role`, everyone the host signs in can change quotes.
 - When the app can't read a request's roles, it refuses the request rather than guess.
+
+### Setting up the app role
+
+Your IT team makes the app role and gives it to the underwriters who quote, in Microsoft Entra ID. Azure's built-in authentication then passes each signed-in person's roles to the app with every request, and the app reads them from there.
+
+1. **Make the role.** In the Microsoft Entra admin center, open **App registrations** and choose the registration that signs underwriters in ([step 5](../setting-up-on-azure.md#5-underwriters-sign-in)). Under **App roles**, choose **Create app role** and fill in:
+
+    | Field | What to enter |
+    |---|---|
+    | **Display name** | A name people will recognise, such as `Quote editors` |
+    | **Allowed member types** | **Users/Groups** |
+    | **Value** | Exactly what `edit_role` holds, such as `Quotes.Edit`. It can't contain spaces |
+    | **Do you want to enable this app role?** | Ticked |
+
+2. **Give it to the underwriters who quote.** Open **Enterprise apps**, choose the same application, and under **Users and groups** choose **Add user/group**. Pick the people or a group, choose the role under **Select a role**, and press **Assign**. Giving the role to a group needs Microsoft Entra ID P1 or P2.
+3. **Check each app.** One registration signs underwriters in to every app, so the role holds on all of them. Sign in as someone who holds the role and as someone who doesn't: the first can change a quote, and the second can only read it.
+
+Once the registration has an app role, CI's identity needs an app role of its own wherever the application requires assignment ([step 5](../setting-up-on-azure.md#5-underwriters-sign-in)).
 
 ## The image
 

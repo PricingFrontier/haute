@@ -8,8 +8,8 @@ Who looks after the databases differs from company to company. This page assumes
 |---|---|---|
 | Added a field | Adds a column that allows blanks | The script first, then the release: quotes never close ([A new field without closed quotes](#a-new-field-without-closed-quotes)) |
 | Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work in SQL |
-| Changed a field's type | Converts the column, each value as it stands | Quotes are closed between the script and the release |
-| Renamed a many-row table's index | Renames the key column, keeping its values and the key | As for a type change: quotes are closed between the script and the release |
+| Changed a field's type | Converts the column, each value as it stands | The script first, then the release straight away: quotes are closed in between ([Changing a field's type](#changing-a-fields-type)) |
+| Renamed a many-row table's index | Renames the key column, keeping its values and the key | The release first, then the script, as for the quote's reference: quotes are closed in between ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
 | Renamed the quote's reference | Renames it in every table and in `haute_activity` | The release first, then the script ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
 
 ---
@@ -25,7 +25,21 @@ A field you add to the schema needs a column in each environment's database. Rel
 
 The release that is running takes no notice of a column it doesn't know, so it keeps taking quotes while the databases are changed, and the new release finds its tables ready.
 
-This order is for a field you add. Changing a field's type is different: the script alters a column the running release reads. Quotes are closed between the script and the release, whichever of the two comes first.
+This order is for a field you add. A change of type and a rename each close quotes for a time, and have an order of their own, below.
+
+## Changing a field's type
+
+The script for a type change alters a column the running release reads. In each environment, quotes are closed between the script and the release, whichever of the two comes first.
+
+Run the script first, then roll the release out straight away, one environment at a time:
+
+1. Change the type in **Schema**, export the script and keep the file ([Exporting the SQL](#exporting-the-sql)).
+2. Run the script on the environment's database. It converts every value or none: if a value can't convert, it stops with nothing changed and no quote closed, so you can put the value right and run it again.
+3. Roll the release out to that environment. Its quotes are closed from when the script has run until the release is out.
+
+On `dev`, run the script when you make the change, so `haute app serve` opens your quotes. On staging, run it just before you merge. On production, run it just before you start the production rollout.
+
+The release could go first instead, as for a rename, and quotes would be closed for less time. But a script that then stopped on a value would leave them closed until the value was put right.
 
 ## Changing an environment's tables
 
@@ -105,6 +119,8 @@ An environment's quotes are closed while its release and its tables name the ref
 3. Run the script on that environment's database straight away. The app opens its quotes again within ten seconds, with nothing to restart. Then run the failed stage again.
 
 If the script is run first instead, the old release's quotes are closed until the new one is out.
+
+A many-row table's renamed index goes in the same order: its release first, then its script.
 
 In a database that already holds quotes, the columns are renamed in SQL, as every change to its tables is. In **Schema**, choose the environment in **Database**. The comparison marks the reference renamed in every table, and **Export SQL** writes one script that renames it:
 
