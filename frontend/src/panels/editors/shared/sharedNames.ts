@@ -8,12 +8,13 @@
 
 /**
  * For each row whose name other rows also hold, those rows' indices. A blank name is no
- * name: a row without one writes nothing, so it shares with nothing.
+ * name: a row without one writes nothing, so it shares with nothing. Nor is a name a
+ * hand-written settings file left out, which reaches here as no string at all.
  */
 export function rowsSharingName(names: readonly string[]): Map<number, number[]> {
   const holders = new Map<string, number[]>()
   names.forEach((name, index) => {
-    if (name === "") return
+    if (!name) return
     holders.set(name, [...(holders.get(name) ?? []), index])
   })
   const sharing = new Map<number, number[]>()

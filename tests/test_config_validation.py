@@ -101,7 +101,7 @@ class TestValidKeysRegistry:
             (NodeType.LIVE_SWITCH, "input_scenario_map"),
             (NodeType.MODELLING, "algorithm"),
             (NodeType.OPTIMISER, "constraints"),
-            (NodeType.SCENARIO_EXPANDER, "quote_id"),
+            (NodeType.SCENARIO_EXPANDER, "step_count"),
             (NodeType.OPTIMISER_APPLY, "artifact_path"),
             (NodeType.CONSTANT, "values"),
             (NodeType.SUBMODEL, "definition_id"),

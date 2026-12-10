@@ -978,6 +978,67 @@ def test_recover_gives_a_refused_step_count_the_palette_default(tmp_path):
     assert "steps" not in written
 
 
+def test_recover_drops_the_row_key_an_expander_file_still_holds(tmp_path):
+    """An Expander saved while its panel had a Row Key holds `quote_id`, which nothing read
+    and which is no key of the config now. The node opens unavailable, naming the key, and
+    its recover removes the key and leaves every other setting as it was."""
+    from haute._config_io import collect_node_configs
+    from haute._pipeline_repair import build_recover_unavailable_node_plan
+    from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
+    from haute.codegen import graph_to_code
+
+    settings = {
+        "column_name": "price",
+        "step_column": "scenario_index",
+        "min_value": 0.1,
+        "max_value": 0.3,
+        "step_count": 3,
+        "steps": [],
+    }
+    graph = PipelineGraph(
+        nodes=[
+            GraphNode(
+                id="quotes",
+                data=NodeData(
+                    label="quotes",
+                    nodeType=NodeType.CONSTANT,
+                    config={"values": [{"name": "quote_id", "value": "1"}]},
+                ),
+            ),
+            GraphNode(
+                id="grid",
+                data=NodeData(
+                    label="grid", nodeType=NodeType.SCENARIO_EXPANDER, config=dict(settings)
+                ),
+            ),
+        ],
+        edges=[GraphEdge(id="e_quotes_grid", source="quotes", target="grid")],
+    )
+    (tmp_path / "haute.toml").write_text('[project]\nname="demo"\n')
+    (tmp_path / "main.py").write_text(graph_to_code(graph, pipeline_name="demo"))
+    for rel_path, content in collect_node_configs(graph).items():
+        config_file = tmp_path / rel_path
+        config_file.parent.mkdir(parents=True, exist_ok=True)
+        config_file.write_text(content)
+    sidecar = tmp_path / "config/expander/grid.json"
+    saved = json.loads(sidecar.read_text())
+    sidecar.write_text(json.dumps({"quote_id": "quote_id", **saved}))
+
+    document = load_pipeline_editor_document(tmp_path / "main.py", project_root=tmp_path)
+    target = next(node for node in document.nodes if node.authored_id == "grid")
+    assert target.availability == "unavailable"
+
+    request = _request(tmp_path, "grid", "recover")
+    plan = build_recover_unavailable_node_plan(project_root=tmp_path, request=request)
+    outcomes = {change.path: change.outcome for change in plan.response.field_changes}
+    assert outcomes.pop("/quote_id") == "removed"
+    assert set(outcomes.values()) == {"retained"}
+    result = _apply(tmp_path, request)
+    applied = next(node for node in result.document.nodes if node.authored_id == "grid")
+    assert applied.availability == "ready"
+    assert json.loads(sidecar.read_text()) == saved
+
+
 def test_recover_empty_locator_applies_as_incomplete(tmp_path):
     from haute._pipeline_repair import build_recover_unavailable_node_plan
 

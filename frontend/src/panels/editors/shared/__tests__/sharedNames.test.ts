@@ -12,6 +12,11 @@ describe("rowsSharingName", () => {
     expect(rowsSharingName(["a", "", "b", ""]).size).toBe(0)
   })
 
+  it("leaves out a name a hand-written file omitted, which is no string", () => {
+    const names = ["a", undefined, undefined] as unknown as string[]
+    expect(rowsSharingName(names).size).toBe(0)
+  })
+
   it("compares names exactly: case and spaces tell them apart", () => {
     expect(rowsSharingName(["Rate", "rate", "rate "]).size).toBe(0)
   })
