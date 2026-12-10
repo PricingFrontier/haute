@@ -582,7 +582,6 @@ class TestDeployedOptimiserApplyFromExplicitLocal:
             with _databricks_resolution_forbidden():
                 artifacts = collect_artifacts(
                     graph,
-                    ["src"],
                     project,
                     project_root=project,
                     resources=resources,

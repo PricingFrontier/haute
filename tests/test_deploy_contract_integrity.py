@@ -183,7 +183,7 @@ class TestStaticDataSourceSchemaDrift:
         pruned, _kept, _removed = prune_for_deploy(graph, "output")
 
         with pytest.raises(DeployError) as exc_info:
-            collect_artifacts(pruned, [], tmp_path)
+            collect_artifacts(pruned, tmp_path)
 
         msg = str(exc_info.value)
         assert "static_ds" in msg or "area_factors" in msg or "column" in msg.lower()
@@ -224,7 +224,7 @@ class TestStaticDataSourceSchemaDrift:
         )
 
         with pytest.raises(DeployError, match="static_ds"):
-            collect_artifacts(graph, [], tmp_path)
+            collect_artifacts(graph, tmp_path)
 
     def test_static_json_source_without_snapshot_rejected_at_bundling(
         self,
@@ -260,7 +260,7 @@ class TestStaticDataSourceSchemaDrift:
         )
 
         with ExitStack() as stack, pytest.raises(DeployError) as exc_info:
-            collect_artifacts(graph, [], tmp_path, resources=stack)
+            collect_artifacts(graph, tmp_path, resources=stack)
 
         message = str(exc_info.value).lower()
         assert "static_ds" in message
@@ -295,10 +295,10 @@ class TestStaticDataSourceSchemaDrift:
             patch("haute._source_cache.SourceCacheStore.lease", side_effect=lock_held),
             pytest.raises(TimeoutError, match="lock is held"),
         ):
-            collect_artifacts(graph(config), [], tmp_path, resources=stack)
+            collect_artifacts(graph(config), tmp_path, resources=stack)
 
         with pytest.raises(DeployError, match="invalid Data Input configuration: .*input_type"):
-            collect_artifacts(graph({**config, "input_type": "carrier-pigeon"}), [], tmp_path)
+            collect_artifacts(graph({**config, "input_type": "carrier-pigeon"}), tmp_path)
 
 
 # ===========================================================================
@@ -470,7 +470,7 @@ class TestFeatureContractBundled:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         # The contract is bundled under the key the deploy scorer looks up.
         loaded = load_contract(artifacts[f"ms_contract__{CONTRACT_FILENAME}"])
         assert_contracts_match(training_contract, loaded)
@@ -570,7 +570,7 @@ class TestFeatureContractBundled:
         model = {"source_type": "run", "run_id": run_id, "artifact_path": "xgb.ubj"}
         graph = _api_score_graph(model)
 
-        artifacts = collect_artifacts(graph, ["api_in"], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         assert f"ms__{CONTRACT_FILENAME}" in artifacts
         paths = {key: str(path) for key, path in artifacts.items()}
 
@@ -612,7 +612,7 @@ class TestFeatureContractBundled:
             return download(artifact_uri, **kwargs)
 
         monkeypatch.setattr(mlflow.artifacts, "download_artifacts", counting)
-        artifacts = collect_artifacts(graph, ["api_in"], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         # The run's listing names no contract, so only the model is fetched.
         assert downloads == [f"runs:/{run_id}/xgb.ubj"]
 
@@ -805,7 +805,7 @@ def test_a_model_downloads_from_a_local_store_a_new_process_has_not_opened(
     _backend, run_id = _local_run_with_contract(haute_scratch, monkeypatch)
     graph = _api_score_graph({"source_type": "run", "run_id": run_id, "artifact_path": "model.cbm"})
 
-    artifacts = collect_artifacts(graph, ["api_in"], haute_scratch)
+    artifacts = collect_artifacts(graph, haute_scratch)
 
     assert artifacts["ms__model.cbm"].read_bytes() == b"model"
     assert artifacts[f"ms__{CONTRACT_FILENAME}"].read_text(encoding="utf-8") == '{"logged": true}'

@@ -214,7 +214,7 @@ def test_every_deploy_reader_names_the_file_the_engine_reads(
         [scored] = _resolve_runtime_graph_paths(graph, remap={}, request_input_ids=()).nodes
         read["scoring"] = Path(scored.data.config["path"]).resolve()
     if node_type is not NodeType.API_INPUT:
-        bundled = collect_artifacts(graph, [], project / "rating", project_root=project)
+        bundled = collect_artifacts(graph, project / "rating", project_root=project)
         key = {
             "model_path": "n__m.cbm",
             "feature_contract_path": "n__feature_contract.json",

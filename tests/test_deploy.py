@@ -626,7 +626,7 @@ class TestBundler:
         output_id = find_output_node(full_graph)
         pruned, _kept, _removed = prune_for_deploy(full_graph, output_id)
 
-        artifacts = collect_artifacts(pruned, ["quote_input"], FIXTURE_DIR)
+        artifacts = collect_artifacts(pruned, FIXTURE_DIR)
 
         # All artifact paths should exist
         for name, path in artifacts.items():
@@ -650,7 +650,7 @@ class TestBundler:
         )
 
         with pytest.raises(FileNotFoundError, match="[Aa]rtifact.*not found"):
-            collect_artifacts(graph, [], Path())
+            collect_artifacts(graph, Path())
 
     def test_collect_model_score_artifact(self, store: _Store) -> None:
         """MODEL_SCORE nodes download .cbm from MLflow and include in artifacts."""
@@ -676,7 +676,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], store.root)
+        artifacts = collect_artifacts(graph, store.root)
         assert sorted(artifacts) == ["ms1__feature_contract.json", "ms1__model.cbm"]
         assert artifacts["ms1__model.cbm"].read_bytes() == store.stored(run_id, "model.cbm")
         assert artifacts["ms1__feature_contract.json"].read_bytes() == store.stored(
@@ -692,7 +692,7 @@ class TestBundler:
         graph = _g({"nodes": [{"id": "ms1", "data": {"nodeType": "modelScore", "config": config}}]})
 
         served: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, served_configs=served)
+        artifacts = collect_artifacts(graph, store.root, served_configs=served)
 
         assert sorted(artifacts) == ["ms1__feature_contract.json", "ms1__model.cbm"]
         assert artifacts["ms1__model.cbm"].read_bytes() == store.stored(run_id, "model/model.cbm")
@@ -717,7 +717,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], Path())
+        artifacts = collect_artifacts(graph, Path())
         assert len(artifacts) == 0
 
     def test_external_file_no_path_skipped(self):
@@ -738,11 +738,11 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], Path())
+        artifacts = collect_artifacts(graph, Path())
         assert len(artifacts) == 0
 
-    def test_datasource_not_input_collects_artifact(self, tmp_path):
-        """dataInput node NOT listed as input should be collected as an artifact."""
+    def test_data_input_collects_artifact(self, tmp_path):
+        """A dataInput node is collected as an artifact."""
         from haute.deploy._bundler import collect_artifacts
 
         data_file = tmp_path / "lookup.parquet"
@@ -768,8 +768,7 @@ class TestBundler:
             }
         )
 
-        # input_node_ids=[] means static_ds is NOT a deploy input
-        artifacts = collect_artifacts(graph, [], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         assert len(artifacts) == 1
         name = next(iter(artifacts))
         assert name == "static_ds__lookup.parquet"
@@ -802,7 +801,7 @@ class TestBundler:
         )
 
         model_sources: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, model_sources=model_sources)
+        artifacts = collect_artifacts(graph, store.root, model_sources=model_sources)
 
         assert model_sources == {
             "ms_reg": {
@@ -840,7 +839,7 @@ class TestBundler:
         )
 
         model_sources: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, model_sources=model_sources)
+        artifacts = collect_artifacts(graph, store.root, model_sources=model_sources)
 
         assert (model_sources["ms_latest"]["version"], model_sources["ms_latest"]["run_id"]) == (
             "2",
@@ -874,7 +873,7 @@ class TestBundler:
         )
 
         model_sources: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, model_sources=model_sources)
+        artifacts = collect_artifacts(graph, store.root, model_sources=model_sources)
 
         assert model_sources["ms_empty_ver"]["version"] == "2"
         assert sorted(artifacts) == [
@@ -907,7 +906,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], Path())
+        artifacts = collect_artifacts(graph, Path())
         assert len(artifacts) == 0
 
     def test_registered_model_resolve_error_propagates(self, store: _Store) -> None:
@@ -935,7 +934,7 @@ class TestBundler:
         )
 
         with pytest.raises(ValueError, match="No versions found"):
-            collect_artifacts(graph, [], store.root)
+            collect_artifacts(graph, store.root)
 
     def test_mixed_run_and_registered_models(self, store: _Store) -> None:
         """Pipeline with both run-based and registered MODEL_SCORE nodes."""
@@ -975,7 +974,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], store.root)
+        artifacts = collect_artifacts(graph, store.root)
 
         assert len(artifacts) == 4  # each model and its run's contract
         assert artifacts["ms_run__direct.cbm"].read_bytes() == store.stored(direct, "direct.cbm")
@@ -1009,7 +1008,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], store.root)
+        artifacts = collect_artifacts(graph, store.root)
         assert sorted(artifacts) == [
             "ms_explicit_run__feature_contract.json",
             "ms_explicit_run__model.cbm",
@@ -1041,7 +1040,7 @@ class TestBundler:
             }
         )
 
-        assert collect_artifacts(graph, [], store.root) == {}
+        assert collect_artifacts(graph, store.root) == {}
 
     # -- One backend per node (MLF-D03) -------------------------------------
 
@@ -1102,7 +1101,7 @@ class TestBundler:
             patch("haute._mlflow_model.resolve_model", new=spy_resolve),
             patch("haute._mlflow_io.fetch_resolved_files", new=spy_fetch),
         ):
-            artifacts = collect_artifacts(graph, [], store.root)
+            artifacts = collect_artifacts(graph, store.root)
 
         assert resolutions == ["local"]
         assert seen == {"resolution": [backend_a], "download": [backend_a]}
@@ -1261,7 +1260,7 @@ class TestResolveRegisteredModel:
                 DeployError, match=r"Node 'ms' scores the MLflow pyfunc model folder 'model'"
             ),
         ):
-            collect_artifacts(graph, [], tmp_path)
+            collect_artifacts(graph, tmp_path)
 
     def test_rsglm_artifact_resolved(self):
         """Registered model with .rsglm artifact is resolved correctly."""
@@ -1473,7 +1472,7 @@ class TestValidators:
 
         output_id = find_output_node(full_graph)
         pruned, _kept, removed = prune_for_deploy(full_graph, output_id)
-        artifacts = collect_artifacts(pruned, ["quote_input"], FIXTURE_DIR)
+        artifacts = collect_artifacts(pruned, FIXTURE_DIR)
         input_schema = infer_input_schema(pruned, "quote_input")
         output_schema = infer_output_schema(
             pruned, output_id, ["quote_input"], project_root=tmp_path
@@ -1513,7 +1512,7 @@ class TestValidators:
 
         output_id = find_output_node(full_graph)
         pruned, _kept, removed = prune_for_deploy(full_graph, output_id)
-        artifacts = collect_artifacts(pruned, ["quote_input"], FIXTURE_DIR)
+        artifacts = collect_artifacts(pruned, FIXTURE_DIR)
         input_schema = infer_input_schema(pruned, "quote_input")
         output_schema = infer_output_schema(
             pruned, output_id, ["quote_input"], project_root=tmp_path

@@ -927,14 +927,11 @@ def resolve_config(
             if project_modules.unbundled_imports:
                 raise DeployError(" ".join(project_modules.unbundled_imports))
             # Only data in the pipeline folder ships, from a snapshot that is current.
-            refuse_data_outside_pipeline_folder(
-                pruned_graph, deploy_inputs, pipeline_dir, project_root
-            )
-            prepare_deploy_snapshots(pruned_graph, deploy_inputs, pipeline_dir, project_root)
+            refuse_data_outside_pipeline_folder(pruned_graph, pipeline_dir, project_root)
+            prepare_deploy_snapshots(pruned_graph, pipeline_dir, project_root)
             served_configs: dict[str, dict[str, Any]] = {}
             artifacts = collect_artifacts(
                 pruned_graph,
-                deploy_inputs,
                 pipeline_dir,
                 project_root=project_root,
                 resources=resources,
