@@ -979,8 +979,9 @@ def resolve_config(
             from haute.deploy._scorer import reads_records
 
             if not reads_records(pruned_graph, deploy_inputs):
-                # A flat Quote Input's request is framed by this schema: a type a JSON
-                # request cannot carry is refused before anything is built.
+                # A Data Input deployed as the request input has its request framed by
+                # this schema: a type a JSON request cannot carry is refused before
+                # anything is built.
                 request_frame_schema(input_schema)
             from haute.deploy._scorer import omittable_request_columns
 

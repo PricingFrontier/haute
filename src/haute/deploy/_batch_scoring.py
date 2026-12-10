@@ -213,13 +213,13 @@ def score_batch_scoring_request(
 
     execution_context.checkpoint(label="before_deploy_batch_dataframe")
     rows = json.loads(Path(request.input_path).read_text(encoding="utf-8"))
-    # Read as the request input reads a request (``RequestReader``): a flat Quote Input's
-    # quotes typed by its declared schema, never by inference.
+    # Read as the request input reads a request (``RequestReader``): a Data Input's
+    # quotes framed and typed by its declared schema, never by inference.
     from haute.deploy._request_frame import RequestReader
 
     records = reads_records(request.graph, request.input_node_ids)
     if not records and request.input_schema is None:
-        raise ValueError("A flat Quote Input's batch needs its input schema to be framed.")
+        raise ValueError("A framed request's batch needs its input schema.")
     input_df = RequestReader(
         records=records,
         schema=request.input_schema or {},

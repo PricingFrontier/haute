@@ -1707,33 +1707,41 @@ def _deploy_answers(
     }
 
 
-def _flat_quotes(root: Path) -> None:
-    """A flat Quote Input: its sample a Parquet file, which a request is framed by."""
-    pl.DataFrame(_QUOTES).write_parquet(root / "data" / "quotes.parquet")
-    config = _quote_input_config()
-    config["path"] = "data/quotes.parquet"
-    _write_json(root, "config/quote_input.json", config)
-
-
-def _flat_transform(root: Path, columns: Columns) -> Written:
-    _flat_quotes(root)
-    return _transform(root, columns)
+#: The Quote Input's refusal of a value its table's column does not hold.
+REFUSED_AGE = (
+    "column 'age' has values that don't match its declared type 'int'; re-infer the schema or "
+    "change the column's type to match the data"
+)
 
 
 def test_the_dry_run_refuses_a_value_its_column_does_not_hold_as_the_service_does(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = _generated_project(tmp_path, Generated(NodeType.POLARS, "calc", _flat_transform))
+    project = _generated_project(tmp_path, Generated(NodeType.POLARS, "calc", _transform))
     project.request = [{**_QUOTES[0], "age": 30.9}]
 
     _assert_one_answer(
         _deploy_answers(project, capsys, monkeypatch),
-        refusal="Quote 0's 'age' is 30.9, which its Int64 column does not hold.",
+        refusal=REFUSED_AGE,
     )
 
 
+def test_the_dry_run_prices_a_quote_that_leaves_out_a_column_as_the_service_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A value a quote leaves out reaches the pipeline empty: it is priced, its left-out
+    ``age`` and what the pipeline derives from it null, by the dry run and the service."""
+    project = _generated_project(tmp_path, Generated(NodeType.POLARS, "calc", _transform))
+    project.request = [{key: value for key, value in _QUOTES[0].items() if key != "age"}]
+
+    answers = _deploy_answers(project, capsys, monkeypatch)
+
+    _assert_one_answer(answers)
+    (row,) = answers[Way.SERVICE].rows
+    assert json.loads(row) == {"quote_id": "q1", "region": "N", "exposure": 1.0}
+
+
 def _exposure_model(root: Path, columns: Columns) -> Written:
-    _flat_quotes(root)
     _write_json(
         root,
         "config/model_score/scored.json",
@@ -1851,9 +1859,9 @@ def test_a_transform_crossing_a_constant_answers_every_way(
     _assert_one_answer(_answers(project, Target("quote_response"), capsys, monkeypatch))
 
 
-def _sampled_quotes(sample: str, *, untyped: str | None = None) -> Callable[..., Written]:
-    """A Quote Input whose sample is *sample* (``csv``, ``json``, ``jsonl`` or ``parquet``),
-    every column's type declared in its table but *untyped*'s, feeding the transform."""
+def _sampled_quotes(sample: str) -> Callable[..., Written]:
+    """A Quote Input whose settings name the sample *sample* (``json`` or ``jsonl``, which it
+    reads, or ``csv`` or ``parquet``, which it refuses), feeding the transform."""
 
     def write(root: Path, columns: Columns) -> Written:
         quotes = pl.DataFrame(_QUOTES)
@@ -1868,21 +1876,18 @@ def _sampled_quotes(sample: str, *, untyped: str | None = None) -> Callable[...,
             _write_json(root, "data/quotes.json", _QUOTES)
         config = _quote_input_config()
         config["path"] = f"data/quotes.{sample}"
-        for column in config["tables"][0]["columns"]:
-            if column["name"] == untyped:
-                del column["type"]
         _write_json(root, "config/quote_input.json", config)
         return _transform(root, columns)
 
     return write
 
 
-@pytest.mark.parametrize("sample", ["csv", "json", "jsonl", "parquet"])
+@pytest.mark.parametrize("sample", ["json", "jsonl"])
 def test_a_quote_input_answers_every_way_whatever_its_samples_format(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], sample: str
 ) -> None:
-    """IOL-03: a CSV sample is read with the types its table declares, as the other
-    formats are read with theirs, so a bounded run answers as the preview does."""
+    """A JSON and a JSON Lines sample are read through the node's tables alike, so a
+    bounded run answers as the preview does."""
     project = _generated_project(
         tmp_path, Generated(NodeType.API_INPUT, "calc", _sampled_quotes(sample))
     )
@@ -1898,24 +1903,25 @@ def test_a_quote_input_answers_every_way_whatever_its_samples_format(
     assert answers[Way.HAUTE_RUN].dtypes == ("String", "Int64", "String", "Float64", "Int64")
 
 
-def test_a_quote_input_on_a_csv_deploys_as_it_previews(
+def test_a_quote_input_on_a_json_lines_sample_deploys_as_it_previews(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _generated_project(
-        tmp_path, Generated(NodeType.POLARS, "calc", _sampled_quotes("csv"))
+        tmp_path, Generated(NodeType.POLARS, "calc", _sampled_quotes("jsonl"))
     )
     project.request = [_QUOTES[0]]
 
     _assert_one_answer(_deploy_answers(project, capsys, monkeypatch))
 
 
-def test_a_csv_column_its_table_leaves_untyped_is_refused_every_way(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("sample", ["csv", "parquet"])
+def test_a_quote_input_naming_a_flat_file_is_refused_every_way(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], sample: str
 ) -> None:
-    """IOL-03: named, with the one remedy the node's settings can hold."""
+    """A Quote Input reads a JSON or XML file: any other is refused by name, in the same
+    words, by the preview, ``haute run`` and plain Python, before the file is read."""
     project = _generated_project(
-        tmp_path,
-        Generated(NodeType.API_INPUT, "calc", _sampled_quotes("csv", untyped="age")),
+        tmp_path, Generated(NodeType.API_INPUT, "calc", _sampled_quotes(sample))
     )
     target = Target("calc", leaf="leaf.py")
 
@@ -1927,12 +1933,10 @@ def test_a_csv_column_its_table_leaves_untyped_is_refused_every_way(
 
     _assert_one_answer(
         answers,
-        refusal="Column 'age' of data/quotes.csv has no type in this Quote Input's table: "
-        "confirm each column's type in the node's table.",
+        refusal="A Quote Input reads a JSON or XML file (.json, .jsonl, .ndjson or .xml), and "
+        f"'data/quotes.{sample}' is not one. Choose a JSON or XML file in the node's "
+        "PREVIEW DATA.",
     )
-    assert "quote_input" in (answers[Way.HAUTE_RUN].refusal or "")
-    for answer in answers.values():
-        assert "schema_overrides" not in (answer.refusal or "")
 
 
 def _utf16_rows(root: Path, columns: Columns) -> Written:
@@ -1955,32 +1959,13 @@ def _utf16_rows(root: Path, columns: Columns) -> Written:
     )
 
 
-def _utf16_quotes(root: Path, columns: Columns) -> Written:
-    written = _sampled_quotes("csv")(root, columns)
-    path = root / "data" / "quotes.csv"
-    path.write_bytes(path.read_text(encoding="utf-8").encode("utf-16"))
-    return written
-
-
-@pytest.mark.parametrize(
-    ("node_type", "node", "write", "file"),
-    [
-        (NodeType.DATA_INPUT, "rows", _utf16_rows, "data/rows.csv"),
-        (NodeType.API_INPUT, "calc", _utf16_quotes, "data/quotes.csv"),
-    ],
-    ids=["data-input", "quote-input"],
-)
 def test_a_csv_saved_as_utf16_is_refused_naming_its_encoding_every_way(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    node_type: NodeType,
-    node: str,
-    write: Callable[[Path, Columns], Written],
-    file: str,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """IOL-04: never read as columns named with null characters."""
-    project = _generated_project(tmp_path, Generated(node_type, node, write))
-    target = Target(node, leaf="leaf.py")
+    file = "data/rows.csv"
+    project = _generated_project(tmp_path, Generated(NodeType.DATA_INPUT, "rows", _utf16_rows))
+    target = Target("rows", leaf="leaf.py")
 
     answers = {
         Way.PREVIEW: _preview(project, target),

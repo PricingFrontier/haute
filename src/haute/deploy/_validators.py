@@ -656,8 +656,9 @@ def validate_deploy(resolved: ResolvedDeploy, *, test_quotes: bool = True) -> li
         errors.append(f"Configured test_quotes.dir holds no *.json test quotes: {tq_dir}")
     elif tq_dir is not None:
         # Each file's cases are read as the service reads a request (``RequestReader``):
-        # a quote leaving out a column it must give, or holding a value its column does
-        # not, is refused in the service's words, and an exposure may be left out. Every
+        # a framed request's quote leaving out a column it must give, or holding a value
+        # its column does not, is refused in the service's words, and an exposure may be
+        # left out; a Quote Input's quotes are read as their records, by the scorer. Every
         # such case is named, numbered by its row in the file, and the file is not
         # scored, since its request would only be refused on the first of them.
         reader = _request_reader(resolved)

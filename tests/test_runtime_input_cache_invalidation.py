@@ -44,9 +44,6 @@ from haute.trace import execute_trace
 from tests._process_state import clear_source_signatures
 from tests._project import use_project
 from tests.conftest import (
-    flat_quote_table,
-)
-from tests.conftest import (
     make_edge as _edge,
 )
 from tests.conftest import (
@@ -125,22 +122,6 @@ def test_graph_input_fingerprint_uses_canonical_json(monkeypatch, tmp_path: Path
     assert first == second
 
 
-def _flat_api_input_node(nid: str, path: Path):
-    """apiInput with a non-JSON path — the builder dispatches it to
-    ``read_data_source``, so preview reads the raw flat file directly."""
-    return _n(
-        {
-            "id": nid,
-            "data": {
-                "label": nid,
-                "nodeType": "apiInput",
-                # A CSV sample is read with the types its table declares (IOL-03).
-                "config": {"path": str(path), **flat_quote_table(x="int")},
-            },
-        }
-    )
-
-
 _V2_AMOUNT_TABLES = {
     "tables": [
         {
@@ -166,11 +147,10 @@ _V2_AMOUNT_TABLES = {
 @pytest.mark.parametrize(
     ("path", "config"),
     [
-        ("data.csv", {"tables": _V2_AMOUNT_TABLES["tables"]}),
         ("data.json", {}),
         ("data.json", {"tables": [{"label": "", "emit": True, "columns": []}]}),
     ],
-    ids=["flat_file", "no_tables", "invalid_schema"],
+    ids=["no_tables", "invalid_schema"],
 )
 def test_api_input_without_valid_tables_signs_no_table_pointers(
     tmp_path: Path, path: str, config: dict
@@ -411,24 +391,6 @@ class TestPreviewRuntimeFileInvalidation:
         assert results2["src"].status == "error"
         assert results2["src"].error
 
-    def test_flat_file_api_input_reexport_recomputes_preview(self, tmp_path):
-        """A non-JSON apiInput reads the raw flat file at preview (no JSON
-        cache layer exists for it), so a re-export must invalidate exactly
-        like a dataInput file — the input-snapshot signature alone is a constant
-        ``<path-hash>:0:0`` for this shape and catches nothing."""
-        p = tmp_path / "quotes.csv"
-        _write_csv(p, [1, 2])
-        graph = _g({"nodes": [_flat_api_input_node("api", p)], "edges": []})
-
-        results1 = execute_graph(graph)
-        assert [row["x"] for row in results1["api"].preview] == [1, 2]
-
-        _write_csv(p, [5, 6])
-        _bump_mtime(p)
-
-        results2 = execute_graph(graph)
-        assert [row["x"] for row in results2["api"].preview] == [5, 6]
-
     def test_json_api_input_raw_edit_shreds_directly_before_cache_rebuild(
         self,
         tmp_path,
@@ -479,35 +441,6 @@ class TestTraceRuntimeInputInvalidation:
         assert result1.output_value == 20
 
         _write_parquet(p, [50])
-        _bump_mtime(p)
-
-        result2 = execute_trace(graph, row_index=0, target_node_id="t", column="y")
-        assert result2.output_value == 100
-
-    def test_flat_file_api_input_reexport_recomputes_trace(self, tmp_path):
-        p = tmp_path / "quotes.csv"
-        _write_csv(p, [10])
-        graph = _g(
-            {
-                "nodes": [
-                    _flat_api_input_node("api", p),
-                    _transform_node("t", "df = api.with_columns(y=pl.col('x') * 2)"),
-                ],
-                "edges": [
-                    GraphEdge(
-                        id="e_api_t",
-                        source="api",
-                        target="t",
-                        sourceHandle="api",
-                    )
-                ],
-            }
-        )
-
-        result1 = execute_trace(graph, row_index=0, target_node_id="t", column="y")
-        assert result1.output_value == 20
-
-        _write_csv(p, [50])
         _bump_mtime(p)
 
         result2 = execute_trace(graph, row_index=0, target_node_id="t", column="y")
@@ -706,17 +639,6 @@ class TestStatGatedFingerprintMemo:
         assert first["t"].preview == [{"amount": 10, "y": 20}]
         assert second["t"].preview == [{"amount": 20, "y": 40}]
         assert _preview_cache.most_recent_key != first_key
-
-    def test_flat_api_input_retains_generic_stat_gated_identity(self, tmp_path, hash_calls):
-        p = tmp_path / "quotes.csv"
-        _write_csv(p, [1, 2])
-        graph = _g({"nodes": [_flat_api_input_node("api", p)], "edges": []})
-        key = str(p.resolve())
-
-        execute_graph(graph)
-        execute_graph(graph)
-
-        assert hash_calls.get(key) == 1
 
     def test_touch_with_identical_bytes_recomputes(self, tmp_path):
         """Pinned semantics: mtime is digest material (like the sink path's

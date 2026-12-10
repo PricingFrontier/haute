@@ -33,7 +33,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from haute._api_input_schema import is_json_api_input_path
+from haute._api_input_schema import quote_input_reads_tables
 from haute._ast_helpers import _extract_global_constants_declaration
 from haute._failure_answers import answer_failure, git_refusal_answer
 from haute._file_ops import Writer, atomic_write_bytes, staging_files_of
@@ -2184,7 +2184,7 @@ class SavePipelineService:
     # ------------------------------------------------------------------
 
     def _validate_api_inputs_have_schemas(self, graph: PipelineGraph, warnings: list[str]) -> None:
-        """Emit a non-blocking warning per JSON apiInput with no ``tables[]``.
+        """Emit a non-blocking warning per Quote Input with its file chosen and no ``tables[]``.
 
         Per D2 / B5: empty ``tables`` is a non-blocking state. The
         pipeline can be saved without being functional; the warning is
@@ -2194,8 +2194,8 @@ class SavePipelineService:
             if node.data.nodeType not in REQUEST_INPUT_NODE_TYPES:
                 continue
             cfg = node.data.config
-            path = cfg.get("path", "") or ""
-            if not isinstance(path, str) or not is_json_api_input_path(path):
+            # No file chosen yet (a Workbench Input reads none): no tables to ask for.
+            if not quote_input_reads_tables(cfg):
                 continue
             tables = cfg.get("tables")
             if isinstance(tables, list) and tables:

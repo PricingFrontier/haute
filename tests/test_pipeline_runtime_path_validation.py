@@ -55,7 +55,7 @@ def _project_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_validate_runtime_input_paths_rejects_project_escape_for_file_backed_nodes(
     node_type: NodeType,
 ) -> None:
-    config: dict[str, object] = {"path": "../escape.parquet"}
+    config: dict[str, object] = {"path": "../escape.json"}
     if node_type == NodeType.DATA_INPUT:
         config.update(
             {
@@ -94,7 +94,7 @@ def test_validate_runtime_input_paths_maps_embedded_null_byte_to_400() -> None:
                 data=NodeData(
                     label="n1",
                     nodeType=NodeType.API_INPUT,
-                    config={"path": "bad\x00name.parquet"},
+                    config={"path": "bad\x00name.json"},
                 ),
             )
         ],

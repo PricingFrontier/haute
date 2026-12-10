@@ -920,7 +920,7 @@ equal-length `left_on`/`right_on` values, and rejects mixing the two forms. A se
 
 ## Testing
 
-- `tests/test_apiinput_flat_output_dry_run.py` verifies flat API-input-to-output graph execution and dry-run route responses.
+- `tests/test_apiinput_nested_relative_path.py` verifies a Quote Input wired to an output: the graph's execution and the dry-run route's document.
 - `tests/test_output_nested_roundtrip.py` verifies nested output round-trips and deploy-scorer rendering.
 
 Shred / inference / table snapshots (the `_json_shred/` package):

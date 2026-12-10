@@ -3632,8 +3632,8 @@ Tests live in `tests/` (flat layout, no package-per-component subdirectories).
   estimates protect users from oversized runtime jobs,
   and an untested estimator is how a wrong number reaches a caller that treats
   "unknown" as "unlimited". Path agreement with the executor is pinned for a
-  project whose pipeline sits below the root: a root-relative `dataInput` or
-  flat-file `apiInput` locator is sized from the project-root file, and where a
+  project whose pipeline sits below the root: a root-relative `dataInput`
+  locator is sized from the project-root file, and where a
   stale pipeline-relative copy also exists the reported row count is asserted
   equal to that of the path `canonical_dataframe_execution_graph()` puts on the
   node, so the test pins "the same file execution opens" rather than a

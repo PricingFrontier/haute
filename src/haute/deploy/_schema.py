@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
 
-from haute._api_input_schema import is_json_api_input_path
+from haute._api_input_schema import check_quote_input_path
 from haute._cache import (
     CacheConsumer,
     GraphFingerprintMemo,
@@ -20,7 +20,6 @@ from haute._cache import (
 from haute._file_ops import atomic_write_text
 from haute._hashing import content_hash_bytes
 from haute._logging import get_logger
-from haute._node_specs import REQUEST_INPUT_NODE_TYPES
 from haute._node_type import NodeType
 from haute._temporal_text import exact_rows
 from haute._workbench_input import null_quote, workbench_input_tables
@@ -36,7 +35,7 @@ from haute._worker_isolation import run_isolated_worker
 from haute.deploy._node_roles import DEPLOY_ARTIFACTS, is_workbench_input
 from haute.errors import ConfigError
 from haute.execution import dataframe_graph_input_fingerprint
-from haute.graph_utils import GraphNode, PipelineGraph, read_data_source, read_source
+from haute.graph_utils import GraphNode, PipelineGraph, read_source
 
 if TYPE_CHECKING:
     from haute.deploy._scorer import DeployInput
@@ -79,8 +78,10 @@ def _read_input_source(graph: PipelineGraph, node: GraphNode, resolved_path: str
             store=SourceCacheStore(current_project().root),
             base_dir=base_dir,
         )
-    if node.data.nodeType in REQUEST_INPUT_NODE_TYPES and not is_json_api_input_path(resolved_path):
-        return read_data_source({**config, "path": resolved_path})
+    # A Quote Input's sample, a JSON file: its top-level shape, which names the request's
+    # columns. Its settings admit no other file, and a graph no model checked is held to
+    # the same rule here, so no flat file is read as a request's schema.
+    check_quote_input_path(config)
     return read_source(resolved_path)
 
 

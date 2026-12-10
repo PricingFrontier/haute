@@ -945,27 +945,37 @@ def test_output_late_nested_fields_survive_full_document_schema_inference(
 # ---------------------------------------------------------------------------
 
 
-def test_generated_api_input_observes_sidecar_only_path_edit(
-    isolated_project: Path,
-) -> None:
-    first = isolated_project / "first.parquet"
-    second = isolated_project / "second.parquet"
-    pl.DataFrame({"value": [1]}).write_parquet(first)
-    pl.DataFrame({"value": [2]}).write_parquet(second)
+#: A Quote Input's one table, ``values``, read by the passthrough node the tests below end on.
+_VALUE_TABLES = [
+    {"path": "$[:]", "label": "values", "emit": True, "columns": [_column("value", "$[:].value")]}
+]
+
+
+def _value_graph(path: str) -> PipelineGraph:
+    """A Quote Input reading the JSON sample *path* into ``values``, then a passthrough."""
     api = _node(
         "api",
         "quote_input",
         NodeType.API_INPUT,
-        {"path": "first.parquet", "contract": "opaque"},
+        {"path": path, "contract": "opaque", "tables": _VALUE_TABLES},
     )
-    graph = PipelineGraph(nodes=[api], edges=[])
+    read = _node("read", "read", NodeType.POLARS, {"code": "df = values"})
+    return PipelineGraph(nodes=[api, read], edges=[_edge("api", "read", source_port="values")])
+
+
+def test_generated_api_input_observes_sidecar_only_path_edit(
+    isolated_project: Path,
+) -> None:
+    (isolated_project / "first.json").write_text('[{"value": 1}]', encoding="utf-8")
+    (isolated_project / "second.json").write_text('[{"value": 2}]', encoding="utf-8")
+    graph = _value_graph("first.json")
     module = _write_and_import(graph, isolated_project)
 
     assert _collect(module.pipeline.run(source="batch"))["value"].to_list() == [1]
 
     sidecar = isolated_project / config_path_for_node(NodeType.API_INPUT, "quote_input")
     sidecar.write_text(
-        json.dumps({"path": "second.parquet", "contract": "opaque"}),
+        json.dumps({"path": "second.json", "contract": "opaque", "tables": _VALUE_TABLES}),
         encoding="utf-8",
     )
     assert _collect(module.pipeline.run(source="batch"))["value"].to_list() == [2]
@@ -986,28 +996,21 @@ def test_generated_and_canvas_inputs_share_project_anchor_outside_cwd(
         '[project]\npipeline = "pipelines/main.py"\n',
         encoding="utf-8",
     )
-    source = data_dir / "source.parquet"
-    pl.DataFrame({"value": [7]}).write_parquet(source)
-    graph = PipelineGraph(
-        nodes=[
-            _node(
-                "api",
-                "quote_input",
-                NodeType.API_INPUT,
-                {"path": "data/source.parquet", "contract": "opaque"},
-            )
-        ],
-        edges=[],
-    )
+    (data_dir / "source.json").write_text('[{"value": 7}]', encoding="utf-8")
+    graph = _value_graph("data/source.json")
 
     original_root = current_project().root
     use_project(project)
     try:
+        from tests.conftest import build_test_api_input_snapshots
+
+        # The canvas reads the sample from its table's snapshot, named by the anchored path.
+        build_test_api_input_snapshots(data_dir / "source.json", graph.node_map["api"].data.config)
         module = _write_and_import(graph, pipeline_dir)
         work_elsewhere(unrelated)
 
         generated = _collect(module.pipeline.run(source="batch"))
-        canvas = _executor_frame(graph, "api", source="batch")
+        canvas = _executor_frame(graph, "read", source="batch")
     finally:
         use_project(original_root)
 
@@ -1103,19 +1106,8 @@ def test_mapped_external_file_reparses_with_only_its_connected_inputs(
 def test_generated_retained_input_fails_on_malformed_sidecar(
     isolated_project: Path,
 ) -> None:
-    source = isolated_project / "source.parquet"
-    pl.DataFrame({"value": [1]}).write_parquet(source)
-    graph = PipelineGraph(
-        nodes=[
-            _node(
-                "api",
-                "quote_input",
-                NodeType.API_INPUT,
-                {"path": "source.parquet", "contract": "opaque"},
-            )
-        ],
-        edges=[],
-    )
+    (isolated_project / "source.json").write_text('[{"value": 1}]', encoding="utf-8")
+    graph = _value_graph("source.json")
     module = _write_and_import(graph, isolated_project)
     sidecar = isolated_project / config_path_for_node(NodeType.API_INPUT, "quote_input")
     sidecar.write_text("[]", encoding="utf-8")

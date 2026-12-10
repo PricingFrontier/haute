@@ -11,6 +11,7 @@ order stays undefined: its rows are the same as a set (specs/execution-engine).
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import sys
 import uuid
@@ -26,7 +27,11 @@ from haute.codegen import graph_to_code
 from haute.deploy._scorer import score_graph
 from haute.executor import _preview_cache, execute_graph, write_data_output
 from tests._project import use_project
-from tests.conftest import make_file_output_config, make_ready_file_input_config
+from tests.conftest import (
+    build_test_api_input_snapshots,
+    make_file_output_config,
+    make_ready_file_input_config,
+)
 
 RUNS = 20
 # Enough rows to cross Polars' morsel boundaries, where an unordered streaming join
@@ -58,9 +63,23 @@ def _expected() -> pl.DataFrame:
     return pl.DataFrame(sorted(rows, key=lambda row: row["rate"]))[COLUMNS]
 
 
+#: The Quote Input's table: one row per quote, in the order the sample holds them.
+QUOTE_TABLES = [
+    {
+        "path": "$[:]",
+        "label": "quotes",
+        "emit": True,
+        "columns": [
+            {"name": name, "path": f"$[:].{name}", "type": kind, "selected": True}
+            for name, kind in (("quote_id", "int"), ("region", "str"), ("band", "str"))
+        ],
+    }
+]
+
+
 def _graph(root: Path) -> PipelineGraph:
-    quotes = root / "quotes.parquet"
-    _quotes().write_parquet(quotes)
+    quotes = root / "quotes.json"
+    quotes.write_text(json.dumps(_quotes().to_dicts()), encoding="utf-8")
     rates = root / "rates.parquet"
     pl.DataFrame({"region": list(RATES), "rate": list(RATES.values())}).write_parquet(rates)
     bands = root / "bands.parquet"
@@ -91,7 +110,7 @@ def _graph(root: Path) -> PipelineGraph:
     return PipelineGraph.model_validate(
         {
             "nodes": [
-                node("quote_input", "apiInput", {"path": str(quotes)}),
+                node("quote_input", "apiInput", {"path": str(quotes), "tables": QUOTE_TABLES}),
                 node("rates", "dataInput", make_ready_file_input_config(rates)),
                 node("bands", "dataInput", make_ready_file_input_config(bands)),
                 node(
@@ -168,6 +187,10 @@ def test_every_surface_gives_the_same_rows_in_the_same_order_on_every_run(
     (haute_scratch / "haute.toml").write_text('[project]\nname = "order"\n', encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(haute_scratch)], check=True)
     graph = _graph(haute_scratch)
+    # The editor reads the Quote Input's sample from its table's snapshot.
+    build_test_api_input_snapshots(
+        haute_scratch / "quotes.json", graph.node_map["quote_input"].data.config
+    )
     expected = _expected()
     pipeline = _import_generated(graph, haute_scratch).pipeline
 

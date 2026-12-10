@@ -44,6 +44,7 @@ from haute.deploy._databricks_serving import (
     wait_for_endpoint,
 )
 from haute.deploy._lock import TARGET_PLATFORM, DependencyLock, lock_requirements
+from haute.deploy._node_roles import is_quote_input
 from haute.deploy._request_rows import copy_verified
 from haute.deploy._served_haute import ServedHaute, served_haute
 from haute.deploy._utils import (
@@ -340,6 +341,11 @@ def _build_signature(resolved: ResolvedDeploy) -> object:
     manifest's input schema, and the reader holds the request to them, refusing a misfit
     naming the spot, as it does for the container's ``/quote``. A table's column is not
     required, as a quote need not hold every table.
+
+    No column of a Quote Input's request is required: a value a quote leaves out reaches
+    the pipeline empty, as a container's ``/quote`` reads it, and what to do with it is the
+    pipeline's. A Data Input deployed as the request input has its request framed by the
+    schema, so each of its columns is required but an exposure (``omittable_inputs``).
     """
     import polars as pl
     from mlflow.models import ModelSignature
@@ -364,7 +370,9 @@ def _build_signature(resolved: ResolvedDeploy) -> object:
             raise unsupported(col_name, dtype_str)
         return DataType[name]
 
-    def _to_colspecs(schema: dict[str, str], omittable: frozenset[str]) -> list[ColSpec]:
+    def _to_colspecs(
+        schema: dict[str, str], omittable: frozenset[str], *, all_optional: bool = False
+    ) -> list[ColSpec]:
         specs = []
         for col_name, dtype_str in schema.items():
             try:
@@ -377,13 +385,24 @@ def _build_signature(resolved: ResolvedDeploy) -> object:
                 )
             kind = mlflow_type(dtype, col_name=col_name, dtype_str=dtype_str)
             table = isinstance(dtype, pl.Struct | pl.List)
-            # A quote may leave out an exposure (a full policy term), never a rating factor.
-            optional = table or col_name in omittable
+            # A framed request may leave out an exposure (a full policy term), never a
+            # rating factor.
+            optional = all_optional or table or col_name in omittable
             specs.append(ColSpec(type=kind, name=col_name, required=not optional))
         return specs
 
+    request_input_ids = set(resolved.input_node_ids)
+    quote_input = any(
+        is_quote_input(node.data.nodeType)
+        for node in resolved.pruned_graph.nodes
+        if node.id in request_input_ids
+    )
     input_schema = Schema(
-        _to_colspecs(resolved.input_schema, frozenset(resolved.omittable_inputs))  # type: ignore[arg-type]
+        _to_colspecs(
+            resolved.input_schema,
+            frozenset(resolved.omittable_inputs),
+            all_optional=quote_input,
+        )  # type: ignore[arg-type]
     )
     output_schema = Schema(_to_colspecs(resolved.output_schema, frozenset()))  # type: ignore[arg-type]
     return ModelSignature(inputs=input_schema, outputs=output_schema)

@@ -2,11 +2,13 @@
 
 :class:`RequestReader` is the one reading of a request's quotes: the served app's, its
 batch worker's, the Databricks model's and the dry run's, so a test quote is refused or
-priced as the service refuses or prices it. A Workbench Input, and a Quote Input with
-tables, read the quotes as their records; a flat Quote Input's are framed by
-:func:`frame_rows`.
+priced as the service refuses or prices it. A Workbench Input and a Quote Input read the
+quotes as their records, so a value a quote leaves out reaches the pipeline empty and
+nothing is refused for being left out. A Data Input deployed as the request input (a
+pipeline with no Quote or Workbench Input, whose sole Data Input takes the request) has no
+tables to read a record by: its quotes are framed by :func:`frame_rows`.
 
-A flat Quote Input's served request is framed by the manifest's input schema.
+A framed request is framed by the manifest's input schema.
 
 The request is typed by the columns and types the deploy recorded from the sample, never by
 inference from the JSON values, so it types its columns as the dry run and the test quotes
@@ -38,9 +40,10 @@ if TYPE_CHECKING:
 class RequestReader:
     """How a deployment's request input reads a request's quotes.
 
-    *records* is whether it reads them as sent (a Workbench Input, a Quote Input with
-    tables), each value typed by its reader; otherwise they are framed by *schema*, a
-    quote leaving out only the *omittable* columns (:func:`frame_rows`).
+    *records* is whether it reads them as sent (a Workbench Input, a Quote Input), each
+    value typed by its reader; otherwise (a Data Input deployed as the request input) they
+    are framed by *schema*, a quote leaving out only the *omittable* columns
+    (:func:`frame_rows`).
     """
 
     records: bool
@@ -54,9 +57,10 @@ class RequestReader:
         input_node_ids: Sequence[str],
         recorded: Mapping[str, Any],
     ) -> RequestReader:
-        """The reader of the deployment of *graph*. A flat Quote Input's frame is typed by
-        *recorded*'s ``input_schema`` and may leave out its ``omittable_inputs``, as the
-        manifest records them; a reader of records reads neither."""
+        """The reader of the deployment of *graph*. A framed request (a Data Input deployed
+        as the request input) is typed by *recorded*'s ``input_schema`` and may leave out
+        its ``omittable_inputs``, as the manifest records them; a reader of records reads
+        neither."""
         from haute.deploy._scorer import reads_records
 
         if reads_records(graph, list(input_node_ids)):
@@ -73,7 +77,7 @@ class RequestReader:
         from *first*, the first one's place among the quotes its caller counts.
 
         Raises:
-            QuoteInputError: a flat Quote Input's quote that does not fit its schema.
+            QuoteInputError: a framed request's quote that does not fit its schema.
         """
         from haute.deploy._scorer import QuoteRequest
 

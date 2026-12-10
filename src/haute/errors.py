@@ -440,8 +440,9 @@ class DeployError(HauteError):
 
 
 class QuoteInputError(HauteError):
-    """A flat Quote Input's served request a deployment refuses: a value its column does
-    not hold, or a quote that is not an object. A public contract error: HTTP 422.
+    """A served request, framed for a Data Input deployed as the request input, that a
+    deployment refuses: a quote that leaves out a column, holds a value its column does
+    not, or is not an object. A public contract error: HTTP 422.
     """
 
     error_code = "quote_input_invalid"

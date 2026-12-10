@@ -1004,7 +1004,7 @@ snapshot's semantics class neither seeds nor captures.
 
 An admitted preview seeds and captures the same way, except that it captures only its joins
 and materialising operations. A stale snapshot is never seeded, and a preview whose lineage is
-not admitted — an API Input in it reads a flat file that a schema-only bounded read refuses —
+not admitted (a Quote Input in it has no file chosen)
 neither seeds nor captures. Preview row-limit semantics are unchanged: the limit applies at
 collection, never at sources, and the projection planner's column demand rules still decide
 what each point supplies. The generations a preview's plan lists join the runtime input

@@ -14,7 +14,6 @@ from haute._node_snapshots import NodeSnapshotColumns, NodeSnapshotOwner, NodeSn
 from haute._seed_plans import preview_input_node_ids, preview_lineage_admitted
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from tests._project import use_project
-from tests.conftest import flat_quote_table
 
 
 def _node(node_id: str, node_type: NodeType, config: dict[str, Any]) -> GraphNode:
@@ -87,8 +86,9 @@ _ID_TABLE: dict[str, Any] = {
 }
 
 
-def _csv_api_input(project: Path, **declared: Any) -> tuple[NodeType, dict[str, Any]]:
-    return NodeType.API_INPUT, {"path": str(project / "policies.csv"), **declared}
+def _unchosen_api_input() -> tuple[NodeType, dict[str, Any]]:
+    """A Quote Input with no file chosen yet: it has nothing to read."""
+    return NodeType.API_INPUT, {"path": ""}
 
 
 def _csv_data_input(project: Path) -> tuple[NodeType, dict[str, Any]]:
@@ -99,14 +99,11 @@ def _csv_data_input(project: Path) -> tuple[NodeType, dict[str, Any]]:
     }
 
 
-def test_api_input_reading_undeclared_csv_is_not_admitted(project: Path) -> None:
-    graph = _joined(project, _csv_api_input(project))
+def test_a_quote_input_with_no_file_chosen_is_not_admitted(project: Path) -> None:
+    # The preview's own read reports it at the node; admission only declines to share
+    # snapshots for that lineage.
+    graph = _joined(project, _unchosen_api_input())
     assert preview_lineage_admitted(graph, "B", source="live") is False
-
-
-def test_api_input_reading_declared_csv_is_admitted(project: Path) -> None:
-    graph = _joined(project, _csv_api_input(project, **flat_quote_table(id="int", a="int")))
-    assert preview_lineage_admitted(graph, "B", source="live") is True
 
 
 def test_data_input_reading_undeclared_csv_is_admitted(project: Path) -> None:
@@ -120,17 +117,10 @@ def test_structured_api_input_is_admitted(project: Path) -> None:
     assert preview_lineage_admitted(graph, "B", source="live") is True
 
 
-def test_admission_probe_error_leaves_the_node_error_to_the_preview(project: Path) -> None:
-    # The preview's own read reports a missing file at the node; admission
-    # only declines to share snapshots for that lineage.
-    graph = _joined(project, (NodeType.API_INPUT, {"path": str(project / "missing.csv")}))
-    assert preview_lineage_admitted(graph, "B", source="live") is False
-
-
 def test_an_api_input_outside_the_lineage_does_not_decide_admission(project: Path) -> None:
     graph = _joined(project, _csv_data_input(project))
     graph = graph.model_copy(
-        update={"nodes": [*graph.nodes, _node("loose", *_csv_api_input(project))]}
+        update={"nodes": [*graph.nodes, _node("loose", *_unchosen_api_input())]}
     )
     assert preview_lineage_admitted(graph, "B", source="live") is True
     assert preview_lineage_admitted(graph, "loose", source="live") is False
@@ -176,16 +166,16 @@ def test_preview_inputs_of_an_unadmitted_lineage_are_every_input_it_reads(
         [
             ("quotes", NodeType.API_INPUT, {"path": str(project / "quotes.json"), **_ID_TABLE}),
             ("untabled", NodeType.API_INPUT, {"path": str(project / "quotes.json")}),
-            ("policies", *_csv_api_input(project)),
+            ("policies", *_unchosen_api_input()),
             ("snap", *_csv_data_input(project)),
             ("J", NodeType.POLARS, _code("df = pl.concat([quotes, untabled, policies, snap])")),
         ],
         [("quotes", "J"), ("untabled", "J"), ("policies", "J"), ("snap", "J")],
     )
     assert preview_lineage_admitted(graph, "J", source="live") is False
-    # Structured API inputs (their tables are input snapshots) and
-    # snapshot-backed Data Inputs; a flat-file API input, or a structured one
-    # with no table schema, has nothing to prepare.
+    # Quote Inputs (their tables are input snapshots) and snapshot-backed Data
+    # Inputs; a Quote Input with no file chosen, or one with no table schema, has
+    # nothing to prepare.
     assert preview_input_node_ids(graph, "J", source="live") == ("quotes", "snap")
 
 

@@ -41,8 +41,8 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     (root / "haute.toml").write_text(
         '[project]\nname = "p"\npipeline = "rating/main.py"\n', encoding="utf-8"
     )
-    pl.DataFrame({"quote_id": [1, 2], "region": ["N", "S"]}).write_parquet(
-        root / "rating" / "quotes.parquet"
+    (root / "rating" / "quotes.json").write_text(
+        '[{"quote_id": 1, "region": "N"}, {"quote_id": 2, "region": "S"}]', encoding="utf-8"
     )
     original = current_project().root
     use_project(root)
@@ -54,6 +54,26 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 def _node(node_id: str, node_type: NodeType, config: dict[str, Any]) -> GraphNode:
     return GraphNode(id=node_id, data=NodeData(label=node_id, nodeType=node_type, config=config))
+
+
+#: The Quote Input's table, named as its edges name the port: one row per quote.
+_QUOTE_TABLES: list[dict[str, Any]] = [
+    {
+        "path": "$[:]",
+        "label": "request",
+        "emit": True,
+        "columns": [
+            {
+                "name": name,
+                "path": f"$[:].{name}",
+                "type": kind,
+                "status": "Confirmed",
+                "selected": True,
+            }
+            for name, kind in (("quote_id", "int"), ("region", "str"))
+        ],
+    }
+]
 
 
 def _edge(source: str, target: str, port: str | None = None) -> GraphEdge:
@@ -86,7 +106,7 @@ def _write_pipeline(
     """Write the pipeline :func:`_deploy` deploys into ``rating/`` and return its file."""
     quotes = "request" if batch_path is None else "switch"
     nodes = [
-        _node("quote_input", NodeType.API_INPUT, {"path": "quotes.parquet"}),
+        _node("quote_input", NodeType.API_INPUT, {"path": "quotes.json", "tables": _QUOTE_TABLES}),
         _node("rates", NodeType.DATA_INPUT, rates),
         _node("priced", NodeType.POLARS, {"code": f"df = {quotes}.join(rates, on='region')"}),
         _node("quote_response", NodeType.OUTPUT, make_output_config(["quote_id", "factor"])),

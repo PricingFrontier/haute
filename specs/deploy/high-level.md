@@ -111,8 +111,11 @@ were sent, one quote per request, each consumer sized by the memory estimate fro
 that feeds it; its test quotes are read as its requests are, and their expected outputs
 are compared into the response's tables; a Databricks deployment's signature holds each
 table as a map of any values or an array of them, the reader holding the request to the
-tables' columns ([workbench](../workbench/high-level.md)). A Quote Input whose sample is
-JSON, JSONL or XML reads a served request as the editor reads its sample: the quotes, as they
+tables' columns ([workbench](../workbench/high-level.md)). A Quote Input reads a JSON or XML
+file (`.json`, `.jsonl`, `.ndjson` or `.xml`) and no other: a `path` that is not one is
+refused by name wherever its settings are validated
+([io-layer](../io-layer/high-level.md)), so no deployment has one. It reads a served request
+as the editor reads its sample: the quotes, as they
 were sent, are shredded in memory through its tables by the shared shredder, each port
 receiving its own table's rows in its declared types, and its dry run reads its sample's
 first quote the same way (an XML sample's single elements at the tables' arrays read as
@@ -124,8 +127,35 @@ value that does not fit its column's type would otherwise be answered without it
 ([JSON shredding](../json-shredding/high-level.md)). A null or an empty string inside a
 quote (how a feed, or XML's empty element, says "none") holds nothing and is never
 refused, and a date column reads dates in the format it declares.
-Any other Quote Input reads the request as one frame typed by the input schema the manifest
-records (the sample file's columns and types), never by inference from the JSON values, so a
+
+**What a quote may leave out (a Quote Input).** A value a quote leaves out reaches the
+pipeline empty, and what to do with an empty value is the analyst's choice, made in the
+pipeline: not every caller sends every field (a home quote for buildings alone has no
+contents section). Nothing is refused for being left out, on any target:
+
+- a column the quote leaves out is a null in its table, as a value sent as null is;
+- a one-to-one section the quote leaves out (an object whose fields are columns of the
+  table above it) gives each of its columns a null;
+- a many-row section the quote leaves out (an array a table reads) gives that table no
+  rows for the quote, as an empty array does.
+
+An exposure that one of the pipeline's models applies through a log link and that arrives
+empty is priced for a full policy term (Model Score fills a missing or null log-link offset
+with its full-term value, [modelling](../modelling/high-level.md)); an additive offset that
+arrives empty is refused by the model's scoring, since a base premium has no default. The
+Databricks signature therefore requires no column of a Quote Input's request. Databricks
+Model Serving parses a request's records into one pandas frame before `HauteModel.predict`
+runs, and pandas has no typed null: a value one quote leaves out and another quote of the
+same request gives arrives as a missing value (`NaN`, `NaT`, `NA`), which `predict` reads
+as a null, so it reaches the pipeline empty as it does in a request of that quote alone.
+MLflow's own enforcement of the signature runs first and refuses, before Haute sees it, a
+request of several quotes in which one leaves out a section or a whole-number column that
+another gives (a pandas frame holds no missing value in a `long` column, nor in a map or an
+array); sent one quote per request, each is priced.
+
+**A Data Input deployed as the request input** (the promotion below) reads the request as
+one frame typed by the input schema the manifest
+records (its data's columns and types), never by inference from the JSON values, so a
 request types its columns as the dry run and the test quotes do: the dry run reads each test
 quote through the reader the service reads a request with, so it refuses a quote, or prices
 one that leaves out its exposure, as the service does. A key the schema does not
@@ -133,10 +163,9 @@ name is ignored. A quote must give every column the schema names: one that leave
 factor is refused, naming the quote and the column, on every target, rather than priced as if
 the factor were missing. The exception is an exposure that one of the pipeline's models applies
 through a log link (the manifest's `omittable_inputs`): a quote may leave it out and is priced
-for a full policy term. Databricks Model Serving parses a request's records into one pandas
-frame before `HauteModel.predict` runs, so a key's absence survives only as a whole column:
-the signature refuses a column every quote leaves out, and a quote that leaves out a column
-another quote in the same request gives reads as an explicit null. A value sent as null is a null of the declared type; no column is made
+for a full policy term. On Databricks a key's absence survives only as a whole column of the
+pandas frame: the signature refuses a column every quote leaves out, and a quote that leaves
+out a column another quote in the same request gives reads as an explicit null. A value sent as null is a null of the declared type; no column is made
 non-nullable from the sample. A value is accepted only when the
 declared type holds it exactly:
 
@@ -266,7 +295,7 @@ resolution decides from the pruned graph without running it:
   a row each (an editor's document merges top-level objects whose fields are all equal,
   [json-shredding](../json-shredding/high-level.md)).
 - *Quote by quote*, otherwise: each quote is scored alone, one after another within the
-  request, as if it had been sent in its own request (a flat request's one-row slice
+  request, as if it had been sent in its own request (a framed request's one-row slice
   keeps the column types the whole request gave it), and each must be answered with one
   row. A quote answered with no row or several fails the request naming its
   place in the batch; sent alone, it is answered with every row it gives. A batch is
@@ -549,8 +578,8 @@ never because it could not be reached.
   from MLflow at bundle time (`_optimiser_io.download_mlflow_optimiser_result`).
 - **[io-layer](../io-layer/high-level.md)** — `_bundler.py` validates retained Data
   Inputs through the canonical provider registry and snapshot cache. `deploy/_schema.py` uses
-  that path for `dataInput`; it reads a non-JSON `apiInput` source through
-  `read_data_source`. Both respect `ExecutionProfile.DEPLOY_BATCH` /
+  that path for `dataInput`; it reads the top-level shape of a Quote Input's JSON sample
+  through `read_source`. Both respect `ExecutionProfile.DEPLOY_BATCH` /
   `DEPLOY_LIVE` bounded-execution semantics.
 - **[cli](../cli/high-level.md)** — `src/haute/cli/_deploy.py`, `_smoke.py`,
   `src/haute/cli/_impact.py`, and `_status.py` are the production CLI consumers of this

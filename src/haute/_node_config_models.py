@@ -1218,6 +1218,12 @@ def _api_input_gaps(
     return []
 
 
+def _check_api_input(config: Mapping[str, Any]) -> None:
+    from haute._api_input_schema import check_quote_input_path
+
+    check_quote_input_path(config)
+
+
 def _check_data_input(config: Mapping[str, Any]) -> None:
     from haute._polars_io_registry import validate_data_input_config
 
@@ -1577,6 +1583,7 @@ _MODELS: tuple[NodeConfigModel, ...] = (
     NodeConfigModel(
         NodeType.API_INPUT,  # the Quote Input alone
         ApiInputConfig,
+        check=_check_api_input,
         completeness=_api_input_gaps,
     ),
     NodeConfigModel(NodeType.WORKBENCH_INPUT, WorkbenchInputConfig),

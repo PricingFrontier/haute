@@ -652,7 +652,7 @@ tests = [
   "tests/test_edge_join.py::test_edge_join_roles_come_from_target_handles_even_when_source_ids_match",
   "tests/test_output_assembler.py::test_assemble_parent_and_child_array",
   "tests/test_output_nested_roundtrip.py::test_nested_output_roundtrips_to_original",
-  "tests/test_apiinput_flat_output_dry_run.py::test_flat_apiinput_to_output_dry_run_route",
+  "tests/test_apiinput_nested_relative_path.py::test_output_dry_run_route_with_pipeline_relative_path",
   "tests/test_output_assembler.py::test_assemble_data_model_example_round_trip",
   "tests/test_output_nested_roundtrip.py::test_nested_output_renders_through_deploy_scorer",
   "tests/test_output_assembler.py::test_assemble_empty_child_array_is_omitted",
@@ -673,7 +673,7 @@ invariant = "JSON, JSONL and XML inputs shred to the declared tables with every 
 
 [scenarios.evidence]
 commit = "f8af18c67"
-command = 'uv run pytest tests/test_v2_codec_and_shred.py tests/test_load_v2_api_source.py tests/test_scalar_array_and_inference.py tests/test_json_shred_parallel.py tests/test_xml_api_input.py tests/test_edge_join.py tests/test_output_assembler.py tests/test_output_nested_roundtrip.py tests/test_apiinput_flat_output_dry_run.py tests/test_json_shred_conservation.py -q -n 4'
+command = 'uv run pytest tests/test_v2_codec_and_shred.py tests/test_load_v2_api_source.py tests/test_scalar_array_and_inference.py tests/test_json_shred_parallel.py tests/test_xml_api_input.py tests/test_edge_join.py tests/test_output_assembler.py tests/test_output_nested_roundtrip.py tests/test_apiinput_nested_relative_path.py tests/test_json_shred_conservation.py -q -n 4'
 result = "588 passed in 36.06s"
 
 [[scenarios]]

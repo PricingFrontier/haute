@@ -1579,8 +1579,7 @@ first.
 |---|---|---|
 | Data Input, Parquet in scan mode (read directly) | always, from its file | never; a file missing at run time is an execution failure, and the changed input signature makes the check `source_changed` |
 | Data Input from a snapshot (every other file format, inline records, database and Databricks inputs) | its published generation is `ready` and `fresh`; `ready` and `unknown`, which is how database and Databricks inputs always read because they have no local source signature; or `ready` while its original file is missing, since a published generation stays authoritative | `ready` and `stale` (its file changed, so a preview would refresh it), `building` (a refresh is in progress; the check never waits for it), `missing`, `corrupt` or `failed` |
-| Quote Input from a flat file (any path that is not JSON, JSONL, NDJSON or XML) | always, from its file, as a preview reads it directly | never; as for a direct Data Input, a file missing at run time is an execution failure and `source_changed` |
-| Quote Input from a structured file (JSON, JSONL, NDJSON or XML) | each table it reads has a published table snapshot in a readable state as above | a table it reads has no published snapshot or is in a non-readable state |
+| Quote Input (its file is JSON, JSONL, NDJSON or XML) | each table it reads has a published table snapshot in a readable state as above | a table it reads has no published snapshot or is in a non-readable state |
 
 The published state is read on the server through the read-only status the
 editor's input-cache panel shows. It looks for a running refresh first, before

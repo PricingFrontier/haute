@@ -468,9 +468,9 @@ resulting plan.
   The source base cases and their facts are: a seed or an already-decided capture point is
   cheap and slice-transparent (a generation is a Parquet leaf); a `DATA_INPUT` with blank
   post-load code is cheap and slice-transparent whether reading direct Parquet or a prepared
-  snapshot, and with post-load code takes its code's recompute facts; an `API_INPUT` with a
-  structured path (`is_json_api_input_path`) is cheap and slice-transparent, and with a
-  flat-file path is costly; a `CONSTANT` is cheap and slice-transparent; and an
+  snapshot, and with post-load code takes its code's recompute facts; an `API_INPUT` with its
+  file chosen (`quote_input_reads_tables`) is cheap and slice-transparent, and with none
+  is costly; a `CONSTANT` is cheap and slice-transparent; and an
   `EXTERNAL_FILE` is not a base case, continuing the walk through its inputs. A node with
   several distinct effective inputs takes the conjunction over every input's segment.
   Pass-through nodes contribute nothing and the walk follows their selected edge.
@@ -574,12 +574,10 @@ resulting plan.
   tables are prepared the same way.
 - **Admission.** `preview_lineage_admitted(graph, target, source=)` decides per source of the
   target's lineage, before any preparation: a Data Input is admitted,
-  since it executes from a Parquet scan or its prepared snapshot; so is a structured (JSON,
-  NDJSON, XML) API Input, which reads its prepared table snapshots exactly as a bounded run
-  does; a flat-file API Input is admitted when `resolve_api_input_from_config` under
-  `LAZY_SINK` followed by `collect_schema()` succeeds — for a CSV, a header read that needs
-  declared dtypes. `BoundedMemoryUnsupportedError` means not admitted. Any other failure of that
-  read (a missing file, a bad path) is logged and also means not admitted: it is the preview's
+  since it executes from a Parquet scan or its prepared snapshot; so is a Quote Input with
+  its file chosen (`quote_input_reads_tables`), which reads its prepared table snapshots
+  exactly as a bounded run does. A Quote Input with no file chosen has nothing to read and
+  is not admitted: it is the preview's
   own read's error to report at the node, and a preview of an unadmitted lineage runs as before.
 - **Preview inputs.** `preview_input_node_ids(graph, target, source=, required_columns_by_node=)`
   returns, in execution order, the snapshot-backed Data Inputs and structured API Inputs a preview
@@ -779,10 +777,9 @@ cache lifecycle changes.
   the generations its preview listed when caching was turned off in between.
   `tests/test_preview_admission.py` covers the preview inputs while caching is off: every
   snapshot-backed input the target reads, even above a fresh seed.
-- `tests/test_preview_admission.py` covers an API Input over an undeclared-dtype CSV not being
-  admitted and over a declared one being admitted, a Data Input over the same CSV and a
-  structured API Input being admitted, a failing probe leaving the lineage unadmitted without
-  raising, an API Input outside the lineage not deciding it, and the preview inputs of a seeded,
+- `tests/test_preview_admission.py` covers a Quote Input with no file chosen not being
+  admitted, a Data Input over a CSV and a Quote Input with its file chosen being admitted, a
+  Quote Input outside the lineage not deciding it, and the preview inputs of a seeded,
   an unseeded, and an unadmitted lineage.
 
 - `tests/test_runtime_input_cache_invalidation.py` — preview/trace cache keys invalidate on runtime file/artifact edits or disappearance, preserve stat-gate semantics, and share file signatures across preview/trace.

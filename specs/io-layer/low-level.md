@@ -4,7 +4,7 @@
 
 | File | Responsibility |
 |---|---|
-| `src/haute/_io.py` | API-input flat-file adapters, source/schema validation, direct CSV/JSON/NDJSON/Parquet reads (a Parquet file with a map column refused, a CSV in another encoding than UTF-8 refused, and `read_json_table`, the one Polars read of a `.json` table, which `read_source` and a Data Input's JSON read both use: a file Polars cannot read whose bytes are not JSON is refused as `haute._json_shred._records.json_file_refusal` refuses it, reading the file as a request file is read), a flat Quote Input's CSV read with its table's types, external-object loading (a JSON file through `load_json_file`), and the readers of user text: `read_user_source` and `decode_user_source` for pipeline and submodel sources (strict UTF-8 with a leading byte order mark dropped; a byte that is not UTF-8 is a `ParseError` naming the file and the byte with its line and column, located by `utf8_decode_failure` as a `Utf8DecodeFailure`), and the tolerant `read_user_text` for other user files. |
+| `src/haute/_io.py` | Source/schema validation, direct CSV/JSON/NDJSON/Parquet reads (a Parquet file with a map column refused, a CSV in another encoding than UTF-8 refused, and `read_json_table`, the one Polars read of a `.json` table, which `read_source` and a Data Input's JSON read both use: a file Polars cannot read whose bytes are not JSON is refused as `haute._json_shred._records.json_file_refusal` refuses it, reading the file as a request file is read), external-object loading (a JSON file through `load_json_file`), and the readers of user text: `read_user_source` and `decode_user_source` for pipeline and submodel sources (strict UTF-8 with a leading byte order mark dropped; a byte that is not UTF-8 is a `ParseError` naming the file and the byte with its line and column, located by `utf8_decode_failure` as a `Utf8DecodeFailure`), and the tolerant `read_user_text` for other user files. |
 | `src/haute/_input_files.py` | How Haute reads the bytes of an input's file ("Reading an input's bytes" in the [high-level specification](high-level.md)): `UTF8_BOM`, `bom_length` and `without_bom`; `open_input_bytes` (a file's bytes as Polars' text readers take them, a gzip, zlib or zstd stream decompressed a bounded piece at a time, one that cannot be decompressed refused in words); `file_position` (a byte offset's line and column, in characters, a leading byte-order mark no column, counted in one pass of bounded chunks over the raw bytes a parser read, or over the decompressed bytes a CSV check read); `decode_error_offset` (orjson's character position, or the first byte that is not UTF-8, as a byte offset); the refusals as `InputFileError`: `file_json_error`, `json_syntax_error`, `not_utf8_error`, `not_utf8_file_error` (a file's first byte that is not UTF-8), `empty_json_error` (`NO_QUOTES` for a request file), `text_encoding_refusal` / `refuse_text_in_another_encoding` (a UTF-16 or UTF-32 mark, or null bytes in the first line, of the first 4 KiB), and `refuse_json_lines_with_a_mark`; and `load_json_file`, Load File's strict JSON read. |
 | `src/haute/_polars_io_registry.py` | Canonical Data Input/Output format registry, strict config and argument validation, capability publication, and Polars invocation; `parquet_source_map_columns` finds a Parquet source's map columns in its files' own schema, `refuse_direct_map_columns` refuses a direct Parquet scan whose files hold a map, and `read_parquet_map_entries_for_snapshot` reads such a file for its snapshot through pyarrow and refuses a map in a source of several files (*Map columns* under Edge cases and invariants). |
 | `src/haute/_input_providers.py` | Provider dispatch, source identity/signature construction, explicit snapshot build, and leased snapshot resolution. |
@@ -31,8 +31,6 @@ relationship is recorded in `specs/ownership.toml`.
 
 - `IoFormat` and `FORMATS` describe each format's source kind, Polars reader/scanner and
   writer/sinker, extensions, engine dependencies, bounded-read class, and allowed arguments.
-- `DataSourceAdapter` wraps the API-input `flat_file` source surface (the only supported
-  API-input source type). It has no Databricks branch.
 - `SourceCacheIdentity` is a versioned provider plus canonical descriptor. Construction
   rejects secret-bearing keys and credential-bearing URIs before canonical JSON and SHA-256.
 - `SourceCacheBuildContext` carries the execution profile, build class, cancellation,
@@ -858,20 +856,22 @@ Direct mode is not a general compatibility path. It is valid only for a file-bac
 Parquet scan, which already has the lazy, schema-bearing execution shape that a snapshot
 would duplicate.
 
-A flat Quote Input's reader is `build_data_source_adapter`, the one boundary behind
-`_node_apply.resolve_api_input_from_config` for a sample that is not structured and
-behind the deploy input schema (`deploy/_schema.py::_read_input_source`). It takes the
-types from the node's own table (`_declared_table_columns`: each column's `type` and a
-date's `format`, by name, the first table naming a column deciding it) and
-`_read_flat_quote_sample` reads a CSV with them as `schema_overrides` on every profile, so
-the bounded profiles' declared-dtype requirement (`_validate_csv_declared_schema_for_profile`)
-is met by the table, never by a configuration key a Quote Input cannot hold. The columns
-the read takes are the projection's (the header's first column for an empty projection,
-every header column for none); one the table does not type raises `ApiInputSchemaError`
-"Column 'age' of data/quotes.csv has no type in this Quote Input's table: confirm each
-column's type in the node's table." before the scan. A `date` column is read as `String`
-and parsed with `str.to_date(format, strict=True)`. Any other flat file is read by
-`read_source` with its own types.
+A Quote Input's file is JSON or XML. `_api_input_schema.py` holds the one definition:
+`_STRUCTURED_API_INPUT_SUFFIXES` (`.json`, `.jsonl`, `.ndjson`, `.xml`),
+`is_json_api_input_path` (a path with one of them, case-insensitively) and
+`check_quote_input_path(config)`, which returns for a `path` that is one, is empty or
+blank (none chosen yet) or is not text (the shape's to refuse) and otherwise raises
+`NodeConfigError` at the setting `path`: "A Quote Input reads a JSON or XML file (.json,
+.jsonl, .ndjson or .xml), and 'data/quotes.csv' is not one. Choose a JSON or XML file in
+the node's PREVIEW DATA." The Quote Input's config model applies it as its `check`
+(`_node_config_models._check_api_input`), so `validate_node_config` refuses the path at a
+save, a sidecar load and write, a parse, and every node built to run
+(`check_node_config_for_run`), a deployed scorer's among them.
+`_node_apply.resolve_api_input_from_config` applies the same function to the config it is
+given before it reads, so a config no model checked is refused in the same words; it then
+shreds the file through the node's tables (`load_v2_api_source`) and has no other reader.
+The refusal names its setting, so the recovery engine replaces `path` alone with its
+palette default, the empty path, and keeps the tables (`reconcile_config`).
 
 Flat-file source projection treats an explicit empty `columns` iterable as a
 row-cardinality-only request. `_select_columns()` retains the source's first
@@ -1240,9 +1240,8 @@ is no eager dataframe or collect-then-write fallback.
     writers keep a map's keys unique.
   - A direct Parquet scan whose files hold a map is refused before any row is read,
     whatever `schema` it declares, naming the map columns and the snapshot route (`mode`
-    `"read"`). So is a Parquet file `_io.read_source` reads, the flat-file reader behind a
-    flat Quote Input, a training file, the deploy input schema and the file routes
-    (`SchemaMismatchError`).
+    `"read"`). So is a Parquet file `_io.read_source` reads, the flat-file reader behind
+    a training file and the file routes (`SchemaMismatchError`).
   - Schema-only resolution of an input with no snapshot reports the shape its snapshot
     will hold.
 - An Arrow extension column Polars does not know loads as its storage type on every path,
@@ -1329,7 +1328,7 @@ failure sections above are the maintained answers.
 
 ## Testing
 
-- `tests/test_apiinput_flat_nested_relative_path.py` verifies API-input execution resolves pipeline-relative files from project root and rejects out-of-root absolute paths.
+- `tests/test_quote_input_path_rule.py` pins the Quote Input's file rule: a `.csv`, a `.parquet`, a path with no suffix and a compressed one are refused by name at the validation boundary, at a save, at a run before anything is read and at a deploy; a structured path and an empty one are accepted; the editor opens a pipeline holding a refused path with that node unavailable, and Recover settings clears the path and keeps its tables.
 - `tests/test_data_input_nested_relative_path.py` verifies data-input project-root resolution, escape/symlink rejection, selected external pipeline roots, and HTTP external-root denial.
 - `tests/test_data_io_config_contract.py` exercises valid/invalid data-input/output discriminated configurations and loud rejection of unknown branches.
 - `tests/test_external_file_nested_relative_path.py` verifies project-root relative external-file loading, absolute passthrough, and project-escape rejection.

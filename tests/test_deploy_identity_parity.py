@@ -34,9 +34,10 @@ from haute.modelling._feature_contract import (
 )
 from tests._deploy_helpers import FIXTURE_DIR
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
+from tests._deploy_internals_helpers import _single_frame_api_input_config
 from tests._project import use_project
+from tests.conftest import build_test_api_input_snapshots, make_output_config
 from tests.conftest import make_graph as _g
-from tests.conftest import make_output_config
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 
@@ -83,8 +84,8 @@ def _model_score_graph(config: dict, *, output_column: str = "x"):
     )
 
 
-def _passthrough_schema_graph(parquet_path):
-    """apiInput ``src`` (reads ``parquet_path``) → output ``out``."""
+def _passthrough_schema_graph(sample_path):
+    """apiInput ``src`` (reads the JSON sample ``sample_path``) → output ``out``."""
     return _g(
         {
             "nodes": [
@@ -93,7 +94,9 @@ def _passthrough_schema_graph(parquet_path):
                     "data": {
                         "label": "src",
                         "nodeType": "apiInput",
-                        "config": {"path": str(parquet_path)},
+                        "config": _single_frame_api_input_config(
+                            "x", "float", label="src", path=str(sample_path)
+                        ),
                     },
                 },
                 {
@@ -158,8 +161,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
         from haute.deploy._schema import infer_output_schema
 
         use_project(tmp_path)
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         art = tmp_path / "model.cbm"
@@ -201,8 +204,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
         )
 
         use_project(tmp_path)
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         # Pre-seed the cache under the plain graph fingerprint (no artifacts).
@@ -213,7 +216,7 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
             artifact_paths={},
         )
         cache_dir = tmp_path / ".haute_cache"
-        cache_dir.mkdir()
+        cache_dir.mkdir(exist_ok=True)
         (cache_dir / "output_schema.json").write_text(
             json.dumps({"entries": {fp: {"premium": "Float64"}}})
         )
@@ -231,8 +234,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
         import haute.deploy._schema as schema_module
         from haute.deploy._schema import SCHEMA_CACHE_FILE, infer_output_schema
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         first = _passthrough_schema_graph(pq)
         second = first.model_copy(
             update={
@@ -254,7 +257,7 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
                 infer_output_schema(graph, "out", ["src"], project_root=tmp_path)
             assert dry_runs == ["first", "second"], "each unchanged pipeline reuses its entry"
 
-            pl.DataFrame({"x": [2.0]}).write_parquet(pq)
+            pq.write_text('[{"x": 2.0}]', encoding="utf-8")
             infer_output_schema(first, "out", ["src"], project_root=tmp_path)
             assert dry_runs == ["first", "second", "first"], "a changed input is a new entry"
 
@@ -296,8 +299,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
     def test_cache_identity_changes_when_direct_input_bytes_change(self, tmp_path):
         from haute.deploy._schema import deploy_schema_cache_fingerprint
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
         first = deploy_schema_cache_fingerprint(
             graph,
@@ -306,7 +309,7 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
             artifact_paths={},
         )
 
-        pl.DataFrame({"renamed": ["new schema"]}).write_parquet(pq)
+        pq.write_text('[{"renamed": "new schema"}]', encoding="utf-8")
         second = deploy_schema_cache_fingerprint(
             graph,
             output_node_id="out",
@@ -319,8 +322,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
     def test_cache_identity_changes_with_the_polars_version(self, tmp_path, monkeypatch):
         from haute.deploy._schema import deploy_schema_cache_fingerprint
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         def fingerprint() -> str:
@@ -336,8 +339,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
     def test_cache_identity_is_stable_for_input_node_order(self, tmp_path):
         from haute.deploy._schema import deploy_schema_cache_fingerprint
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         first = deploy_schema_cache_fingerprint(
@@ -568,9 +571,20 @@ class TestEditorAndPackagedScoringAgree:
         from haute.executor import execute_graph
 
         use_project(tmp_path)
-        input_file = tmp_path / "input.parquet"
+        input_file = tmp_path / "input.json"
         input_df = pl.DataFrame({"x": [1.5, 2.0, None], "label": ["row1", "row2", "row3"]})
-        input_df.write_parquet(input_file)
+        input_file.write_text(json.dumps(input_df.to_dicts()), encoding="utf-8")
+        tables = [
+            {
+                "path": "$[:]",
+                "label": "src",
+                "emit": True,
+                "columns": [
+                    {"name": "x", "path": "$[:].x", "type": "float", "selected": True},
+                    {"name": "label", "path": "$[:].label", "type": "str", "selected": True},
+                ],
+            }
+        ]
 
         graph = _g(
             {
@@ -580,7 +594,7 @@ class TestEditorAndPackagedScoringAgree:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": str(input_file)},
+                            "config": {"path": str(input_file), "tables": tables},
                         },
                     },
                     {
@@ -614,7 +628,8 @@ class TestEditorAndPackagedScoringAgree:
         out_id = find_output_node(graph)
         pruned, _kept, _removed = prune_for_deploy(graph, out_id)
 
-        # 1. Editor path: dry-run/preview execution
+        # 1. Editor path: dry-run/preview execution, from the sample's table snapshots
+        build_test_api_input_snapshots(input_file, graph.node_map["src"].data.config)
         exec_results = execute_graph(graph, target_node_id=out_id)
         assert exec_results[out_id].status == "ok"
         editor_rows = exec_results[out_id].preview

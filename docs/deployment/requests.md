@@ -1,19 +1,34 @@
 # Requests
 
-This page is for whoever builds the system that calls your deployed pipeline. It says what each quote in a request must give, and how a request with several quotes is answered.
+This page is for whoever builds the system that calls your deployed pipeline. It says what a quote in a request may leave out, and how a request with several quotes is answered.
 
 ---
 
-## What a quote must give
+## What a quote may leave out
 
-A quote sent to a pipeline with a Quote Input must give every column the input's sample has.
+A quote sent to a pipeline with a [Quote Input](../building-models/nodes/quote-input.md) does not have to give every field the input reads. Not every caller has every field: a home quote for buildings alone has no contents section.
 
-- **A value the quote does not have:** send `null`.
-- **A column left out:** the quote is refused with HTTP 422, naming the quote and the column. A client that forgets a rating factor gets an error, not a price.
-- **The one exception** is an exposure that one of the pipeline's models applies (an offset under a log link). A quote may leave it out, and is then priced for a full policy term.
-- **A key the sample does not have** is ignored.
+Whatever a quote leaves out reaches the pipeline empty, exactly as if the quote had sent `null` for it. The quote is priced; nothing is refused for being left out.
 
-On Databricks, Model Serving turns a request's quotes into one table before Haute reads them, so a column is refused only when every quote in the request leaves it out. In a request with several quotes, a quote that leaves out a column another quote gives is read as if it sent `null`. Send each quote's full set of columns.
+- **A value left out** is empty in its column.
+- **A section left out that holds one set of values for the quote** (an object, such as `buildings`): every column read from it is empty.
+- **A section left out that holds a list** (an array, such as the specified items of a contents section): the quote has no rows in that list's table, as when it sends an empty list.
+- **A key the Quote Input does not read** is ignored.
+
+What an empty value means for the price is decided in the pipeline, by the analyst who built it, so agree with the pricing team what leaving a field out means before you rely on it. A rating factor that is left out is priced as the pipeline prices an empty one. It is not refused, so a client that forgets a field gets a price, not an error.
+
+In the pipeline, an analyst can give an empty value a meaning in several ways:
+
+- a [Transform](../building-models/nodes/transform.md)'s **Fill missing values** step replaces it with a value;
+- a [Rating Step](../building-models/nodes/rating-step.md)'s **ON MISS** sets what a factor with no entry gets;
+- a [Model Scoring](../building-models/nodes/model-score.md) node prices an empty exposure (an offset the model applies through a log link) as a full policy term, and refuses an empty base premium (an additive offset).
+
+What a quote does give must fit what the Quote Input reads. A value its column's type does not hold, such as text where a whole number is expected, or a section of the wrong shape, such as a number where an object is expected, is refused with HTTP 422 (error code `api_input_schema_invalid`).
+
+On Databricks the rule is the same for a request of one quote. Model Serving turns a request's quotes into one table before Haute reads them, which matters for a request with several quotes:
+
+- A text, decimal or true/false value that one quote leaves out and another gives is still read as empty.
+- A section, or a whole-number column, that one quote leaves out and another gives cannot be held in that table. Model Serving refuses the whole request before Haute reads it. Send such quotes one per request.
 
 ---
 

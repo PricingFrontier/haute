@@ -257,8 +257,8 @@ describe("ensureInputSnapshots", () => {
     expect(buildInputCache).toHaveBeenCalledOnce()
   })
 
-  it("does not cache flat-file Quote Inputs", async () => {
-    await ensureInputSnapshots([quoteInput("quotes.parquet")])
+  it("does not cache a Quote Input with no file chosen", async () => {
+    await ensureInputSnapshots([quoteInput("")])
     expect(getInputCacheStatus).not.toHaveBeenCalled()
     expect(buildInputCache).not.toHaveBeenCalled()
   })

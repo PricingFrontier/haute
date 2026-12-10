@@ -30,6 +30,7 @@ from haute.deploy._served_haute import ServedHaute
 from haute.graph_utils import PipelineGraph
 from haute.parser import parse_pipeline_file
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
+from tests._deploy_internals_helpers import _single_frame_api_input_config
 from tests._mlflow_fakes import FakeArtifactClient
 from tests._project import use_project
 from tests._source_files import REPO_ROOT
@@ -2508,8 +2509,8 @@ class TestInferOutputSchemaEdgeCases:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -2519,7 +2520,9 @@ class TestInferOutputSchemaEdgeCases:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": str(pq_path)},
+                            "config": _single_frame_api_input_config(
+                                "x", "float", label="src", path=str(pq_path)
+                            ),
                         },
                     },
                     {
@@ -2527,7 +2530,7 @@ class TestInferOutputSchemaEdgeCases:
                         "data": {"label": "out", "nodeType": "output", "config": {}},
                     },
                 ],
-                "edges": [{"id": "e1", "source": "src", "target": "out"}],
+                "edges": [{"id": "e1", "source": "src", "target": "out", "sourceHandle": "src"}],
             }
         )
 
@@ -2580,43 +2583,14 @@ class TestInferOutputSchemaEdgeCases:
 class TestInferInputSchemaEdgeCases:
     """Extra edge cases for infer_input_schema."""
 
-    def test_csv_file_schema(self, tmp_path):
-        """infer_input_schema reads a CSV sample's schema as its table types it (IOL-03)."""
+    def test_json_sample_multiple_columns(self, tmp_path):
+        """infer_input_schema returns every top-level column of a JSON sample."""
         from haute.deploy._schema import infer_input_schema
-        from tests.conftest import flat_quote_table
 
-        csv_path = tmp_path / "input.csv"
-        pl.DataFrame({"name": ["alice"], "score": [95.5]}).write_csv(csv_path)
-
-        graph = _g(
-            {
-                "nodes": [
-                    {
-                        "id": "src",
-                        "data": {
-                            "label": "src",
-                            "nodeType": "apiInput",
-                            "config": {
-                                "path": str(csv_path),
-                                **flat_quote_table(name="str", score="float"),
-                            },
-                        },
-                    },
-                ],
-            }
+        pq_path = tmp_path / "input.json"
+        pq_path.write_text(
+            '[{"age": 25, "premium": 100.5, "region": "A", "active": true}]', encoding="utf-8"
         )
-
-        schema = infer_input_schema(graph, "src")
-        assert schema == {"name": "String", "score": "Float64"}
-
-    def test_parquet_multiple_columns(self, tmp_path):
-        """infer_input_schema returns all columns from a multi-column parquet."""
-        from haute.deploy._schema import infer_input_schema
-
-        pq_path = tmp_path / "input.parquet"
-        pl.DataFrame(
-            {"age": [25], "premium": [100.5], "region": ["A"], "active": [True]}
-        ).write_parquet(pq_path)
 
         graph = _g(
             {

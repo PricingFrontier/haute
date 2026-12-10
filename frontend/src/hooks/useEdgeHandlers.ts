@@ -53,11 +53,11 @@ import type { FetchPreviewOptions } from "./usePipelineAPI"
 import { createAfterIdentity } from "./createAfterIdentity"
 import type { PreviewData } from "../panels/DataPreview"
 import type { SimpleNode } from "../panels/editors/_shared"
+import { isQuoteInputFile } from "../utils/quoteInputFile"
 import { resultKey } from "../utils/requestGateway"
 import { CLOSES_A_LOOP } from "../utils/directedCycle"
 
 const OPTIMISER_CLICK_PREVIEW_DEBOUNCE_MS = 800
-const JSON_API_INPUT_SUFFIXES = [".json", ".jsonl", ".ndjson"] as const
 const NON_PREVIEWABLE_CLICK_TYPES = new Set<string>([
   NODE_TYPES.DATA_OUTPUT,
   NODE_TYPES.OUTPUT,
@@ -82,11 +82,8 @@ function previewOptionsForClick(node: Node): FetchPreviewOptions | null {
   const nodeType = effectiveNodeType(node)
   if (isRequestInputType(nodeType)) {
     const config = nodeData(node).config
-    const path = config?.path
-    const isJsonInput =
-      typeof path === "string"
-      && JSON_API_INPUT_SUFFIXES.some((suffix) => path.toLowerCase().endsWith(suffix))
-    if (isJsonInput && !Array.isArray(config?.tables)) return null
+    // A Quote Input with its file chosen has nothing to preview until its tables exist.
+    if (isQuoteInputFile(config?.path) && !Array.isArray(config?.tables)) return null
   }
   if (nodeType === NODE_TYPES.OPTIMISER) {
     return {

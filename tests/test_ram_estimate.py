@@ -52,7 +52,7 @@ from haute.errors import ConfigError
 from haute.graph_utils import GraphEdge, GraphNode, NodeData, PipelineGraph
 from haute.modelling._descriptors import DESCRIPTORS, algorithm_descriptor
 from haute.modelling._train_config import TrainingConfigError
-from tests._project import use_project, work_elsewhere
+from tests._project import use_project
 from tests.conftest import build_test_input_snapshot
 
 
@@ -290,7 +290,7 @@ def test_persistent_data_input_uses_verified_generation_row_count(
     assert opened == [(tmp_path, ("identity", tmp_path))]
 
 
-@pytest.mark.parametrize("suffix", [None, ".json", ".parquet"])
+@pytest.mark.parametrize("suffix", [None, ".json"])
 def test_api_input_detailed_metadata_reports_unavailable_sources(
     tmp_path,
     suffix: str | None,
@@ -299,22 +299,6 @@ def test_api_input_detailed_metadata_reports_unavailable_sources(
     node = _make_source_node(node_type="apiInput", config={"path": path})
 
     assert _detailed_source_metadata_for_node(node) is None
-
-
-def test_api_input_detailed_metadata_reads_existing_parquet(tmp_path) -> None:
-    path = tmp_path / "quotes.parquet"
-    pl.DataFrame({"quote_id": [1, 2], "premium": [100.0, 125.0]}).write_parquet(path)
-    node = _make_source_node(node_type="apiInput", config={"path": str(path)})
-
-    metadata = _detailed_source_metadata_for_node(node)
-
-    assert metadata is not None
-    assert metadata.row_count == 2
-    assert metadata.column_count == 2
-    assert metadata.column_width_keys == {
-        "quote_id": f"{node.id}\0quote_id",
-        "premium": f"{node.id}\0premium",
-    }
 
 
 def test_non_source_node_has_no_detailed_metadata() -> None:
@@ -3214,18 +3198,11 @@ class TestUnavailableEstimateReasons:
     def test_an_unresolvable_target_reports_target_schema_unavailable(self, tmp_path) -> None:
         path = tmp_path / "quotes.parquet"
         pl.DataFrame({"a": range(4)}).write_parquet(str(path))
-        source = _make_source_node(node_type="apiInput", config={"path": str(path)})
+        source = _make_source_node(node_type="dataInput", config=_ready_file_input_config(path))
         target = _make_transform_node(config={"code": "df = df"})
         graph = PipelineGraph(
             nodes=[source, target],
-            edges=[
-                GraphEdge(
-                    id="e1",
-                    source=source.id,
-                    target=target.id,
-                    sourceHandle="quotes",
-                )
-            ],
+            edges=[GraphEdge(id="e1", source=source.id, target=target.id)],
         )
 
         with patch("haute._ram_estimate._resolve_target_columns_from_index", return_value=None):
@@ -4208,30 +4185,6 @@ class TestEstimatorResolvesPathsLikeTheExecutor:
         assert metadata is not None
         assert metadata.row_count == read_parquet_metadata(executed_path)["row_count"]
         assert metadata.row_count == 5
-
-    def test_root_relative_api_input_resolves_from_outside_the_project_root(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        main_py = _nested_pipeline_project(tmp_path)
-        # The estimator reads the installed project, never the working directory: a
-        # locator is project-relative, exactly as execution treats it.
-        work_elsewhere(tmp_path / "rating")
-        (tmp_path / "data").mkdir()
-        pl.DataFrame({"quote_id": [1, 2, 3, 4]}).write_parquet(tmp_path / "data" / "quotes.parquet")
-        node = _make_source_node(
-            node_id="src",
-            node_type="apiInput",
-            config={"path": "data/quotes.parquet"},
-        )
-        graph = PipelineGraph(nodes=[node], edges=[], source_file=str(main_py))
-
-        index = _EstimateGraphIndex.build(graph, "live")
-        metadata = index.source_metadata(index.node_map["src"])
-
-        assert metadata is not None
-        assert metadata.row_count == 4
 
 
 # The solver session's measured growth over one build_and_solve ("Measured solve

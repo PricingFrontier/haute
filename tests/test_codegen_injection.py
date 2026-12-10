@@ -556,18 +556,6 @@ class TestCurlyBracesInValues:
         _compile_node_code(code)
         _assert_sidecar_value("dataInput", _file_input_config(path), "path", path)
 
-    def test_path_with_braces_api_input(self):
-        """API input keeps a brace-bearing path only in its JSON sidecar."""
-        config = {"path": "data/{region}/api.parquet"}
-        node = _make_node(
-            "apiInput",
-            config,
-        )
-        code = _node_to_code(node)
-        _compile_node_code(code)
-        assert "{region}" not in code
-        _assert_sidecar_value("apiInput", config, "path", config["path"])
-
     def test_path_with_braces_api_input_json(self):
         """JSON API input keeps a brace-bearing path only in its sidecar."""
         config = {"path": "data/{region}/api.json"}

@@ -1,10 +1,13 @@
-"""A flat Quote Input's served request is typed by the manifest's input schema (DEP-R05).
+"""A framed request is typed by the manifest's input schema (DEP-R05).
 
-Every path a request reaches (the container's single quote, its batch worker and the
-Databricks model) frames it with ``frame_rows`` against the schema the deploy recorded from
-the sample, never by inference from the JSON values: a value its column's type does not hold
-exactly is refused naming the column and the quote, nothing is coerced or truncated, and a
-missing value is a null of the declared type (specs/deploy).
+A Data Input deployed as the request input (a pipeline with no Quote or Workbench Input,
+whose sole Data Input takes the request) has no tables to read a record by. Every path a
+request reaches (the container's single quote, its batch worker and the Databricks model)
+frames it with ``frame_rows`` against the schema the deploy recorded from the input's data,
+never by inference from the JSON values: a value its column's type does not hold exactly is
+refused naming the column and the quote, nothing is coerced or truncated, and a missing
+value is a null of the declared type (specs/deploy). A Quote Input's request is read as
+its records instead (``tests/test_deploy_quote_input_left_out.py``).
 """
 
 from __future__ import annotations
@@ -213,13 +216,26 @@ def test_a_type_a_json_request_cannot_carry_refuses_the_deploy() -> None:
 
 SCHEMA = {"quote_id": "Int64", "age": "Float64"}
 
+#: The Data Input deployed as the request input: the request replaces its data, so its
+#: file is never read.
+_REQUEST_DATA = {
+    "input_type": "file",
+    "format": "parquet",
+    "mode": "scan",
+    "path": "data/never_read.parquet",
+    "arguments": {},
+}
+
 
 def _graph() -> PipelineGraph:
     fields = ["quote_id", "age", "rate"]
     return PipelineGraph.model_validate(
         {
             "nodes": [
-                {"id": "quotes", "data": {"label": "quotes", "nodeType": "apiInput", "config": {}}},
+                {
+                    "id": "quotes",
+                    "data": {"label": "quotes", "nodeType": "dataInput", "config": _REQUEST_DATA},
+                },
                 {
                     "id": "calc",
                     "data": {
@@ -248,7 +264,7 @@ def _graph() -> PipelineGraph:
                 },
             ],
             "edges": [
-                {"id": "e1", "source": "quotes", "target": "calc", "sourceHandle": "quotes"},
+                {"id": "e1", "source": "quotes", "target": "calc"},
                 {"id": "e2", "source": "calc", "target": "out"},
             ],
         }
@@ -358,7 +374,7 @@ def test_a_body_that_is_not_utf8_is_invalid_json(tmp_path, monkeypatch):
     assert response.json()["reason"] == "invalid_json"
 
 
-def test_the_dry_run_writes_only_dates_beyond_json_and_a_flat_batch_needs_its_schema(tmp_path):
+def test_the_dry_run_writes_only_dates_beyond_json_and_a_framed_batch_needs_its_schema(tmp_path):
     from haute.deploy._batch_scoring import BatchScoreRequest, _iso_value
 
     assert _iso_value(datetime(2024, 5, 1, 9, 30)) == "2024-05-01T09:30:00"
@@ -389,7 +405,10 @@ def test_a_dated_dry_run_reaches_the_worker_as_iso_strings(tmp_path):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                {"id": "quotes", "data": {"label": "quotes", "nodeType": "apiInput", "config": {}}},
+                {
+                    "id": "quotes",
+                    "data": {"label": "quotes", "nodeType": "dataInput", "config": _REQUEST_DATA},
+                },
                 {
                     "id": "out",
                     "data": {

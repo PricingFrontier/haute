@@ -1422,8 +1422,8 @@ def _runtime_file_signature_paths(graph: PipelineGraph, node: GraphNode) -> dict
     The map mirrors each builder's runtime dispatch — sign exactly what
     gets read, nothing else:
 
-    * **apiInput** - signs the configured raw path for both flat files
-      and structured (JSON, JSONL, NDJSON, XML) sources. A structured source
+    * **apiInput** - signs the configured raw path of its JSON, JSONL,
+      NDJSON or XML file. It
       executes from its tables' input snapshots, so it also signs each
       emitting table's generation pointer: a rebuild, refresh, or clear of a
       table invalidates execution caches, and a rewritten source misses them
@@ -1508,8 +1508,8 @@ def _direct_source_files(config: Mapping[str, Any], path: Path) -> dict[str, Pat
 def _api_input_table_pointer_paths(config: Mapping[str, Any], path: Path) -> dict[str, Path]:
     """The generation pointer of each emitting table of a structured API input.
 
-    Keyed ``snapshot_pointer:<label>``. A flat-file source, or a schema the
-    node builder will reject, has none.
+    Keyed ``snapshot_pointer:<label>``. A path that is not the node's file, or a
+    schema the node builder will reject, has none.
     """
     if not is_json_api_input_path(str(path)) or not isinstance(config.get("tables"), list):
         return {}

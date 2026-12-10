@@ -44,8 +44,8 @@ def project(tmp_path: Path) -> Iterator[Path]:
     (tmp_path / "haute.toml").write_text(
         '[project]\nname = "p"\npipeline = "rating/main.py"\n', encoding="utf-8"
     )
-    pl.DataFrame({"quote_id": [1, 2], "region": ["N", "S"]}).write_parquet(
-        tmp_path / "rating" / "quotes.parquet"
+    (tmp_path / "rating" / "quotes.json").write_text(
+        '[{"quote_id": 1, "region": "N"}, {"quote_id": 2, "region": "S"}]', encoding="utf-8"
     )
     original = current_project().root
     use_project(tmp_path)
@@ -67,6 +67,26 @@ def _write(path: Path, content: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
     return path
+
+
+#: The Quote Input's table, named as its edges name the port: one row per quote.
+_QUOTE_TABLES: list[dict[str, Any]] = [
+    {
+        "path": "$[:]",
+        "label": "request",
+        "emit": True,
+        "columns": [
+            {
+                "name": name,
+                "path": f"$[:].{name}",
+                "type": kind,
+                "status": "Confirmed",
+                "selected": True,
+            }
+            for name, kind in (("quote_id", "int"), ("region", "str"))
+        ],
+    }
+]
 
 
 def _model(path: Path) -> None:
@@ -108,9 +128,9 @@ def _rates(path: Path, copy: int) -> None:
 
 _CASES: dict[tuple[NodeType, str], _Case] = {
     (NodeType.API_INPUT, "path"): (
-        lambda raw: {"path": raw},
-        "data/q.parquet",
-        lambda path, copy: pl.DataFrame({"quote_id": [copy]}).write_parquet(_write(path, b"")),
+        lambda raw: {"path": raw, "tables": _QUOTE_TABLES},
+        "data/q.json",
+        lambda path, copy: _write(path, f'[{{"quote_id": {copy}, "region": "N"}}]'.encode()),
     ),
     (NodeType.DATA_INPUT, "path"): (make_file_input_config, "data/rates.parquet", _rates),
     (NodeType.EXTERNAL_FILE, "path"): (
@@ -236,7 +256,7 @@ def _deploy(project: Path, nodes: list[GraphNode], edges: list[GraphEdge]) -> Re
     return _resolve(project)
 
 
-_QUOTES = _node("quote_input", NodeType.API_INPUT, {"path": "quotes.parquet"})
+_QUOTES = _node("quote_input", NodeType.API_INPUT, {"path": "quotes.json", "tables": _QUOTE_TABLES})
 _RESPONSE = _node("quote_response", NodeType.OUTPUT, make_output_config(["quote_id", "factor"]))
 
 

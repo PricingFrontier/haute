@@ -93,7 +93,7 @@ def _load_feature_contract_cached(path: str) -> FeatureContract:
 class QuoteRequest:
     """A request as it was sent: its quotes, one record each, untyped.
 
-    A deployed Workbench Input, and a Quote Input with tables, read their request
+    A deployed Workbench Input and a Quote Input read their request
     themselves, each value as its column's type holds it, and refuse a misfit naming the
     spot (specs/workbench, specs/json-shredding). A frame built from the records by
     inference would type them first, and flatten nested quotes, so such a request is
@@ -108,8 +108,9 @@ class QuoteRequest:
         return len(self.records)
 
 
-#: A deployed request: the rows of a flat Quote Input's or a Data Input's request as a
-#: frame, or the quotes as their records for an input that reads them (``reads_records``).
+#: A deployed request: the quotes as their records for a Quote or Workbench Input, which
+#: read them (``reads_records``), or the rows of a request framed for a Data Input deployed
+#: as the request input.
 DeployInput = pl.DataFrame | QuoteRequest
 
 
@@ -120,14 +121,16 @@ def reads_one_quote_per_request(graph: PipelineGraph, input_node_ids: Sequence[s
 
 
 def quote_input_with_tables(node: GraphNode) -> bool:
-    """Whether *node* is a Quote Input that reads its quotes into tables."""
+    """Whether *node* is a Quote Input with its file chosen, which reads its quotes into
+    tables; one with none is no deployment's input (``infer_input_schema`` refuses it)."""
     return is_quote_input(node.data.nodeType) and quote_input_reads_tables(node.data.config)
 
 
 def reads_records(graph: PipelineGraph, input_node_ids: Sequence[str]) -> bool:
     """Whether the request input reads the quotes as their records (``QuoteRequest``).
 
-    A Workbench Input does, and so does a Quote Input with tables, which shreds them.
+    A Workbench Input does, and so does a Quote Input, which shreds them into its
+    tables; a Data Input deployed as the request input takes one frame.
     """
     inputs = set(input_node_ids)
     return any(

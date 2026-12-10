@@ -3,6 +3,7 @@ import type { Node } from "@xyflow/react"
 import { apiInputHasEmittingTable } from "./apiInputPorts"
 import { dataInputIsDirect } from "./dataInputMode"
 import { NODE_TYPES, isRequestInputType } from "./nodeTypes"
+import { isQuoteInputFile } from "./quoteInputFile"
 
 /** The input-cache request body that names one node's snapshot. */
 export type SnapshotSource = {
@@ -10,8 +11,6 @@ export type SnapshotSource = {
   node_type?: "apiInput"
   config: Record<string, unknown>
 }
-
-const STRUCTURED_PATH = /\.(json|jsonl|ndjson|xml)$/i
 
 function plainConfig(node: Pick<Node, "data">): Record<string, unknown> | null {
   const config = (node.data as { config?: unknown }).config
@@ -22,8 +21,9 @@ function plainConfig(node: Pick<Node, "data">): Record<string, unknown> | null {
 
 /**
  * The snapshot a node reads from, or null when it reads none: a Data Input
- * other than a direct Parquet scan, or a structured (JSON/JSONL/NDJSON/XML)
- * Quote Input whose tables are built together from one shred of the source.
+ * other than a direct Parquet scan, or a Quote Input with its file chosen
+ * (JSON/JSONL/NDJSON/XML), whose tables are built together from one shred of
+ * the source.
  */
 export function inputSnapshotSource(node: Pick<Node, "data">): SnapshotSource | null {
   const nodeType = (node.data as { nodeType?: unknown }).nodeType
@@ -35,8 +35,7 @@ export function inputSnapshotSource(node: Pick<Node, "data">): SnapshotSource | 
   if (
     isRequestInputType(nodeType) &&
     Object.prototype.hasOwnProperty.call(config, "tables") &&
-    typeof config.path === "string" &&
-    STRUCTURED_PATH.test(config.path)
+    isQuoteInputFile(config.path)
   ) {
     return { schema_version: 1, node_type: "apiInput", config }
   }
@@ -45,7 +44,7 @@ export function inputSnapshotSource(node: Pick<Node, "data">): SnapshotSource | 
 
 /**
  * The input whose source the preview frame's Refresh re-reads before it
- * previews *node*: a structured Quote Input with an emitting table.
+ * previews *node*: a Quote Input with its file chosen and an emitting table.
  * Null for every other node; a Data Input's
  * forced re-read is its Import.
  */

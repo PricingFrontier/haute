@@ -143,6 +143,22 @@ A preview file might look like this:
 - **A null where a list or a nested object is expected** means there is none, and so does an empty element in XML (`<drivers/>`). It adds no row and is never an error.
 - **A value of the wrong shape**, such as a number where a driver object is expected, is counted as a skipped row when the tables are built. A deployed pipeline refuses a request holding one, and its message names the quote and the place.
 
+## When a request leaves a field out
+
+Not every caller sends every field. A home quote for buildings alone may have no contents section at all. A deployed pipeline still prices it: nothing is refused for being left out.
+
+- **A field left out** arrives empty in its column, exactly as if the request had sent `null`.
+- **A nested object left out**, such as `contents`: every column read from it is empty.
+- **A list left out**, such as `additional_drivers`: its table has no rows for that quote.
+
+What an empty value means for the price is yours to decide in the pipeline:
+
+- A [Transform](transform.md)'s **Fill missing values** step replaces it with a value.
+- A [Rating Step](rating-step.md)'s **ON MISS** sets what a factor with no entry in its table gets.
+- [Model Scoring](model-score.md#values-the-model-was-not-trained-on) says how each model family scores a missing value, and how an empty offset is treated.
+
+To see what your pipeline does with one, leave the field out of a quote in the preview file and press **Refresh**: the preview reads the file as a deployed pipeline reads a request. [Requests](../../deployment/requests.md) says the same for whoever builds the system that calls your API.
+
 ## In the data preview
 
 After you edit the preview file, press **Refresh** in the node's data preview. It reads the file again and caches the node's emitted tables again before showing them, whether or not the file has changed.

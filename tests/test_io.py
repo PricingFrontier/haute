@@ -3,25 +3,21 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import polars as pl
 import pytest
 
-from haute._api_input_schema import ApiInputSchemaError, is_json_api_input_path
+from haute._api_input_schema import is_json_api_input_path
 from haute._execution_context import ExecutionProfile
 from haute._io import (
     UnsupportedSourceFormatError,
     _load_cached,
-    build_data_source_adapter,
     load_external_object,
-    read_data_source,
     read_source,
 )
 from haute.errors import BoundedMemoryUnsupportedError, InputFileError, SchemaMismatchError
-from tests.conftest import flat_quote_table
 
 # ---------------------------------------------------------------------------
 # read_source
@@ -584,124 +580,6 @@ class TestReadSourcePathTraversal:
 # ---------------------------------------------------------------------------
 # Data source adaptors
 # ---------------------------------------------------------------------------
-
-
-class TestDataSourceAdapterFlatFile:
-    def test_defaults_to_flat_file_source_type(self, tmp_path: Path) -> None:
-        path = tmp_path / "source.parquet"
-        pl.DataFrame({"policy_id": [101, 102]}).write_parquet(path)
-
-        adapter = build_data_source_adapter({"path": str(path)})
-
-        assert adapter.source_type == "flat_file"
-        assert adapter.location == str(path)
-        assert adapter.read().collect()["policy_id"].to_list() == [101, 102]
-
-    def test_read_data_source_uses_the_same_adapter_boundary(self, tmp_path: Path) -> None:
-        path = tmp_path / "source.csv"
-        pl.DataFrame({"premium": [10.5, 12.0]}).write_csv(path)
-
-        result = read_data_source(
-            {"source_type": "flat_file", "path": str(path), **flat_quote_table(premium="float")}
-        ).collect()
-
-        assert result["premium"].to_list() == [10.5, 12.0]
-
-    @pytest.mark.parametrize(
-        "profile", [None, ExecutionProfile.LAZY_SINK, ExecutionProfile.OPTIMISER_SOLVE]
-    )
-    def test_a_csv_sample_is_read_with_its_tables_types_on_every_profile(
-        self, tmp_path: Path, profile: ExecutionProfile | None
-    ) -> None:
-        """IOL-03: no profile infers a type the table declares: ``001`` stays text."""
-        path = tmp_path / "source.csv"
-        path.write_text("quote_id,premium,unused\n001,10.5,x\n", encoding="utf-8")
-        config = {
-            "source_type": "flat_file",
-            "path": str(path),
-            **flat_quote_table(quote_id="str", premium="float"),
-        }
-
-        lf = read_data_source(config, profile=profile, columns=["quote_id", "premium"])
-
-        assert lf.collect_schema() == pl.Schema({"quote_id": pl.String, "premium": pl.Float64})
-        assert lf.collect().row(0) == ("001", 10.5)
-
-    def test_a_csv_date_column_is_read_in_its_declared_format(self, tmp_path: Path) -> None:
-        path = tmp_path / "source.csv"
-        path.write_text("quote_id,start\nq1,15/01/2024\n", encoding="utf-8")
-        config = {
-            "source_type": "flat_file",
-            "path": str(path),
-            **flat_quote_table(quote_id="str", start=("date", "%d/%m/%Y")),
-        }
-
-        result = read_data_source(config, profile=ExecutionProfile.LAZY_SINK).collect()
-
-        assert result["start"].to_list() == [date(2024, 1, 15)]
-
-    @pytest.mark.parametrize("profile", [None, ExecutionProfile.LAZY_SINK])
-    def test_a_csv_column_without_a_declared_type_is_refused_by_name(
-        self, tmp_path: Path, profile: ExecutionProfile | None
-    ) -> None:
-        """IOL-03: one refusal on every profile, naming no setting a Quote Input cannot
-        hold."""
-        path = tmp_path / "source.csv"
-        path.write_text("quote_id,premium,area\n001,10.5,N\n", encoding="utf-8")
-        config = {"source_type": "flat_file", "path": str(path), **flat_quote_table(quote_id="str")}
-
-        with pytest.raises(ApiInputSchemaError) as refused:
-            read_data_source(config, profile=profile)
-
-        assert str(refused.value) == (
-            "Columns 'premium', 'area' of source.csv have no type in this Quote Input's table: "
-            "confirm each column's type in the node's table."
-        )
-
-    def test_a_csv_sample_whose_header_is_not_utf8_is_refused_as_such(self, tmp_path: Path) -> None:
-        """Never as a column named with replacement characters that the table types nowhere."""
-        path = tmp_path / "source.csv"
-        path.write_bytes("quote_id,région\n001,N\n".encode("latin-1"))
-        config = {
-            "source_type": "flat_file",
-            "path": str(path),
-            **flat_quote_table(quote_id="str", région="str"),
-        }
-
-        with pytest.raises(InputFileError) as refused:
-            read_data_source(config, profile=ExecutionProfile.LAZY_SINK)
-
-        assert refused.value.message == (
-            "source.csv is not valid UTF-8: byte 0xE9 at line 1, column 11. Save it as UTF-8."
-        )
-
-    def test_a_csv_column_the_run_does_not_read_needs_no_type(self, tmp_path: Path) -> None:
-        path = tmp_path / "source.csv"
-        path.write_text("quote_id,unused\n001,x\n", encoding="utf-8")
-        config = {"source_type": "flat_file", "path": str(path), **flat_quote_table(quote_id="str")}
-
-        lf = read_data_source(config, profile=ExecutionProfile.LAZY_SINK, columns=["quote_id"])
-
-        assert lf.collect()["quote_id"].to_list() == ["001"]
-
-    def test_source_config_is_not_mutated(self, tmp_path: Path) -> None:
-        path = tmp_path / "source.parquet"
-        pl.DataFrame({"x": [1]}).write_parquet(path)
-        config = {"source_type": "flat_file", "path": str(path), "code": "df = df"}
-
-        build_data_source_adapter(config)
-
-        assert config == {"source_type": "flat_file", "path": str(path), "code": "df = df"}
-
-    def test_flat_file_requires_path(self) -> None:
-        with pytest.raises(ValueError, match="flat_file.*path"):
-            build_data_source_adapter({"source_type": "flat_file", "path": ""})
-
-
-class TestApiInputSourceAdapterErrors:
-    def test_unknown_api_input_source_type_fails_loudly(self) -> None:
-        with pytest.raises(ValueError, match="Unsupported API Input source type"):
-            build_data_source_adapter({"source_type": "warehouse", "path": "data.parquet"})
 
 
 class TestObjectCacheKey:

@@ -26,7 +26,7 @@ from haute._input_providers import (
     recording_schema_tiers,
     resolve_data_input,
 )
-from haute._io import read_data_source
+from haute._io import read_source
 from haute._map_columns import (
     arrow_holds_map,
     holds_map,
@@ -368,12 +368,12 @@ def test_a_direct_scan_is_refused_whatever_schema_it_declares_for_the_map(
         resolve_data_input(config, store=SourceCacheStore(tmp_path), base_dir=tmp_path)
 
 
-def test_a_flat_quote_input_refuses_a_parquet_file_with_a_map(tmp_path: Path) -> None:
-    """A flat Quote Input reads its file directly, as a direct scan does."""
+def test_the_flat_file_reader_refuses_a_parquet_file_with_a_map(tmp_path: Path) -> None:
+    """``read_source`` reads its file directly, as a direct scan does."""
     path = _write_map_parquet(tmp_path / "maps.parquet")
 
     with pytest.raises(SchemaMismatchError, match=r"has map column\(s\) \['m'\]"):
-        read_data_source({"source_type": "flat_file", "path": str(path)})
+        read_source(str(path))
 
 
 @pytest.mark.parametrize("source", ["parts", "parts/*.parquet"])

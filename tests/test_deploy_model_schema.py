@@ -38,8 +38,8 @@ pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 # ---------------------------------------------------------------------------
 
 
-def _passthrough_input_graph(parquet_path):
-    """apiInput ``src`` (reads ``parquet_path``) → output ``out`` (passthrough)."""
+def _passthrough_input_graph(sample_path):
+    """apiInput ``src`` (reads the JSON sample ``sample_path``) → output ``out`` (passthrough)."""
     return _g(
         {
             "nodes": [
@@ -49,7 +49,7 @@ def _passthrough_input_graph(parquet_path):
                         "label": "src",
                         "nodeType": "apiInput",
                         "config": _single_frame_api_input_config(
-                            "x", "float", label="src", path=str(parquet_path)
+                            "x", "float", label="src", path=str(sample_path)
                         ),
                     },
                 },
@@ -571,15 +571,44 @@ class TestInferInputSchema:
         )
         expected = pl.LazyFrame({"value": [1]})
 
-        with (
-            patch.object(_schema, "read_source", return_value=expected) as read_source,
-            patch.object(_schema, "read_data_source") as read_data_source,
-        ):
+        with patch.object(_schema, "read_source", return_value=expected) as read_source:
             result = _schema._read_input_source(graph, graph.nodes[0], "data.ndjson")
 
         assert result is expected
         read_source.assert_called_once_with("data.ndjson")
-        read_data_source.assert_not_called()
+
+    @pytest.mark.parametrize("name", ["input.parquet", "input.csv"])
+    def test_a_flat_file_is_never_read_as_a_quote_input_s_schema(self, tmp_path, name):
+        """A graph no config model checked is held to the Quote Input's file rule here:
+        the refusal names the path, and the file is not read."""
+        from haute.deploy import _schema
+
+        path = tmp_path / name
+        frame = pl.DataFrame({"age": [25]})
+        frame.write_csv(path) if name.endswith(".csv") else frame.write_parquet(path)
+        graph = _g(
+            {
+                "nodes": [
+                    {
+                        "id": "src",
+                        "data": {
+                            "label": "src",
+                            "nodeType": "apiInput",
+                            "config": {"path": str(path)},
+                        },
+                    },
+                ],
+            }
+        )
+
+        with (
+            patch.object(_schema, "read_source") as read_source,
+            pytest.raises(ValueError, match="A Quote Input reads a JSON or XML file") as raised,
+        ):
+            _schema.infer_input_schema(graph, "src")
+
+        assert name in str(raised.value)
+        read_source.assert_not_called()
 
     def test_node_with_no_path_raises(self):
         """Input node with empty path must raise ValueError."""
@@ -636,13 +665,12 @@ class TestInferInputSchema:
             infer_input_schema(graph, "nonexistent")
         assert exc_info.value.context["node_id"] == "nonexistent"
 
-    def test_valid_parquet_schema(self, tmp_path):
-        """Valid parquet file returns correct schema dict."""
+    def test_valid_json_sample_schema(self, tmp_path):
+        """A JSON sample returns the schema of its top-level columns."""
         from haute.deploy._schema import infer_input_schema
 
-        # Write a sample parquet
-        pq_path = tmp_path / "input.parquet"
-        pl.DataFrame({"age": [25], "premium": [100.5]}).write_parquet(pq_path)
+        pq_path = tmp_path / "input.json"
+        pq_path.write_text('[{"age": 25, "premium": 100.5}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -676,7 +704,7 @@ class TestInferInputSchema:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": "/nonexistent/path/data.parquet"},
+                            "config": {"path": "/nonexistent/path/data.json"},
                         },
                     },
                 ],
@@ -705,7 +733,7 @@ class TestInferOutputSchema:
                             "label": "src",
                             "nodeType": "apiInput",
                             "config": _single_frame_api_input_config(
-                                "x", "float", label="src", path="d.parquet"
+                                "x", "float", label="src", path="d.json"
                             ),
                         },
                     },
@@ -739,9 +767,9 @@ class TestInferOutputSchema:
             artifact_paths=None,
         )
 
-        # Pre-write the cache
+        # Pre-write the cache (the folder may hold the Quote Input's table snapshots).
         cache_dir = tmp_path / ".haute_cache"
-        cache_dir.mkdir()
+        cache_dir.mkdir(exist_ok=True)
         cache_file = cache_dir / "output_schema.json"
         cached = {"entries": {fp: {"premium": "Float64", "factor": "Int64"}}}
         cache_file.write_text(json.dumps(cached))
@@ -760,8 +788,8 @@ class TestInferOutputSchema:
         use_project(tmp_path)
 
         # Write a sample data file for the input node
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -823,8 +851,8 @@ class TestInferOutputSchema:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -889,8 +917,8 @@ class TestInferOutputSchema:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -944,8 +972,8 @@ class TestInferOutputSchema:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -1005,18 +1033,20 @@ class TestInferOutputSchema:
         from haute.deploy._schema import infer_output_schema
 
         use_project(tmp_path)
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_input_graph(pq_path)
 
-        # Make the cache directory path a FILE so mkdir(exist_ok=True) raises
-        # FileExistsError (an OSError) — a realistic write failure.
-        (tmp_path / ".haute_cache").write_text("not a directory")
-
+        # The cache write is the write left once scoring is mocked: it fails as a full
+        # disk fails it, with an OSError.
         mock_result = pl.DataFrame({"premium": [100.0]})
         with (
             patch("haute.deploy._schema.logger") as mock_logger,
             patch("haute.deploy._scorer.score_graph", return_value=mock_result),
+            patch(
+                "haute.deploy._schema.atomic_write_text",
+                side_effect=OSError(28, "No space left on device"),
+            ),
         ):
             result = infer_output_schema(graph, "out", ["src"], project_root=tmp_path)
 
@@ -1049,8 +1079,8 @@ class TestInferOutputSchema:
         from haute.deploy._schema import infer_output_schema
 
         use_project(tmp_path)
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_input_graph(pq_path)
 
         mock_result = pl.DataFrame({"premium": [100.0]})

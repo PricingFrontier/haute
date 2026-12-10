@@ -49,7 +49,7 @@ Setting up for the first time, read and do these in order:
 
 Two more pages are for reference:
 
-- [Requests](requests.md) says what a quote must give and how a request with several quotes is answered. It is for whoever builds the system that calls your API.
+- [Requests](requests.md) says what a quote may leave out and how a request with several quotes is answered. It is for whoever builds the system that calls your API.
 - [CI/CD](ci/index.md) says what the generated workflows check, who can start a production deploy, where the jobs run and how to keep the generated files up to date.
 
 ---

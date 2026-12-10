@@ -710,6 +710,73 @@ class TestOmittableRequestColumns:
         with pytest.raises(MlflowException, match="missing inputs"):
             served.predict(pd.DataFrame({"exposure": [1.0]}))
 
+    def test_the_databricks_signature_requires_no_column_of_a_quote_input(
+        self, tmp_path, monkeypatch
+    ):
+        """A Quote Input reads a left-out value as empty, so the logged signature requires
+        none of its top-level columns: MLflow's own enforcement, as Model Serving applies
+        it, passes a quote that leaves one out, where it refuses one for a Data Input
+        deployed as the request input (the test above)."""
+        monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
+        import mlflow
+        import pandas as pd
+
+        from haute.deploy._mlflow import _build_signature
+        from haute.graph_utils import PipelineGraph
+        from tests._deploy_helpers import make_resolved_deploy
+
+        graph = PipelineGraph.model_validate(
+            {
+                "nodes": [
+                    {
+                        "id": "request",
+                        "data": {
+                            "label": "request",
+                            "nodeType": "apiInput",
+                            "config": {"path": "quotes.json", "tables": []},
+                        },
+                    }
+                ]
+            }
+        )
+        resolved = make_resolved_deploy(
+            pruned_graph=graph,
+            input_node_ids=["request"],
+            input_schema={
+                "age": "Int64",
+                "region": "String",
+                "buildings": "Struct({'sum_insured': Float64})",
+                "drivers": "List(Struct({'age': Int64}))",
+            },
+            output_schema={"premium": "Float64"},
+        )
+
+        signature = _build_signature(resolved)
+
+        required = {spec.name: spec.required for spec in signature.inputs.inputs}
+        assert required == {"age": False, "region": False, "buildings": False, "drivers": False}
+        assert all(spec.required for spec in signature.outputs.inputs)
+
+        class Echo(mlflow.pyfunc.PythonModel):
+            def predict(self, context, model_input, params=None):  # type: ignore[no-untyped-def]
+                del context, params
+                return model_input
+
+        from haute._mlflow_utils import mlflow_fluent_operation
+
+        with mlflow_fluent_operation():
+            mlflow.set_tracking_uri((tmp_path / "mlruns").as_uri())
+            with mlflow.start_run():
+                info = mlflow.pyfunc.log_model(
+                    name="echo", python_model=Echo(), signature=signature
+                )
+            served = mlflow.pyfunc.load_model(info.model_uri)
+        # A quote that leaves out a rating factor and both sections reaches the model.
+        assert served.predict(pd.DataFrame({"age": [30]})).to_dict("records") == [{"age": 30}]
+        assert served.predict(pd.DataFrame({"region": ["N"]})).to_dict("records") == [
+            {"region": "N"}
+        ]
+
     def test_a_bundled_model_s_exposure_the_request_carries_is_omittable(self, monkeypatch):
         from haute.deploy._scorer import omittable_request_columns
         from haute.graph_utils import PipelineGraph

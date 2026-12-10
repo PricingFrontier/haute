@@ -6,7 +6,7 @@ import csv
 import functools
 import io
 import re as _re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -99,89 +99,6 @@ def _normalise_schema_overrides(
             raise SchemaMismatchError("Source schema columns must be non-empty strings.")
         normalised[column] = parse_dtype(dtype, column=column)
     return normalised
-
-
-@dataclass(frozen=True, slots=True)
-class _DeclaredColumn:
-    """A column's type as a flat Quote Input's table declares it, and a date's format."""
-
-    type: str
-    date_format: str | None = None
-
-
-_ISO_DATE_FORMAT = "%Y-%m-%d"
-
-
-def _declared_table_columns(config: Mapping[str, Any]) -> dict[str, _DeclaredColumn]:
-    """The type each column of a flat Quote Input's tables declares, by column name.
-
-    A column without a type declares none; a name a later table repeats keeps its
-    first declaration.
-    """
-    declared: dict[str, _DeclaredColumn] = {}
-    for table in config.get("tables") or ():
-        if not isinstance(table, Mapping):
-            continue
-        for column in table.get("columns") or ():
-            if not isinstance(column, Mapping):
-                continue
-            name, kind = column.get("name"), column.get("type")
-            if isinstance(name, str) and name and isinstance(kind, str) and kind:
-                date_format = column.get("format")
-                declared.setdefault(
-                    name,
-                    _DeclaredColumn(kind, date_format if isinstance(date_format, str) else None),
-                )
-    return declared
-
-
-def _read_flat_quote_sample(
-    path: str,
-    *,
-    profile: ExecutionProfile | str | None,
-    columns: tuple[str, ...] | None,
-    declared: Mapping[str, _DeclaredColumn],
-) -> pl.LazyFrame:
-    """A flat Quote Input's sample file, read as the node's table types it.
-
-    A CSV file carries no types of its own, so it is read with the types the node's
-    table declares, on every execution profile: the editor's preview, ``haute run``
-    and a deploy read one frame alike. A column it reads that declares no type is
-    refused, naming it, before anything is read: inferring it would give one type in
-    a preview and refuse it in a bounded run. A date column is read as text and
-    parsed in its declared format (ISO-8601 when it declares none), as the shredder
-    reads one. Any other flat file (Parquet) carries its own types.
-    """
-    if _source_format(path) != SourceFormat.CSV:
-        return read_source(path, profile=profile, columns=columns)
-    refuse_text_in_another_encoding(path)
-    header = _csv_header_columns(path)
-    read = [header[0]] if columns == () else list(columns) if columns is not None else header
-    in_file = set(header)
-    untyped = [name for name in read if name in in_file and name not in declared]
-    if untyped:
-        from haute._api_input_schema import ApiInputSchemaError
-        from haute._input_files import display_name
-
-        named = ", ".join(repr(name) for name in untyped)
-        noun = "Column" if len(untyped) == 1 else "Columns"
-        verb = "has" if len(untyped) == 1 else "have"
-        raise ApiInputSchemaError(
-            f"{noun} {named} of {display_name(path)} {verb} no type in this Quote Input's "
-            "table: confirm each column's type in the node's table."
-        )
-    schema = {
-        name: "str" if declared[name].type == "date" else declared[name].type
-        for name in header
-        if name in declared
-    }
-    frame = read_source(path, profile=profile, columns=columns, schema_overrides=schema)
-    dates = [
-        pl.col(name).str.to_date(declared[name].date_format or _ISO_DATE_FORMAT, strict=True)
-        for name in frame.collect_schema().names()
-        if name in declared and declared[name].type == "date"
-    ]
-    return frame.with_columns(dates) if dates else frame
 
 
 def _validate_source_path(path: str | Path) -> str:
@@ -374,82 +291,6 @@ def _validate_declared_columns_exist(
             missing=missing,
             mismatches=[],
         )
-
-
-@dataclass(frozen=True, slots=True)
-class DataSourceAdapter:
-    """Normalised reader for a configured data-source boundary."""
-
-    source_type: str
-    location: str
-    _reader: Callable[
-        [ExecutionProfile | str | None, tuple[str, ...] | None],
-        pl.LazyFrame,
-    ]
-
-    def read(
-        self,
-        *,
-        profile: ExecutionProfile | str | None = None,
-        columns: Iterable[str] | None = None,
-    ) -> pl.LazyFrame:
-        """Read the configured source as a Polars LazyFrame."""
-        return self._reader(profile, _normalise_columns(columns))
-
-
-def _required_config_string(
-    config: Mapping[str, Any],
-    key: str,
-    *,
-    source_type: str,
-) -> str:
-    value = config.get(key)
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"data source type {source_type!r} requires non-empty {key!r}")
-    return value
-
-
-def build_data_source_adapter(config: Mapping[str, Any]) -> DataSourceAdapter:
-    """Build a strict data-source adaptor from a node config mapping.
-
-    This is the shared source I/O boundary for runtime callers that need to
-    turn a flat Quote Input's config into a LazyFrame reader without duplicating
-    ``source_type`` branching. It validates source-specific required fields
-    up front and rejects unknown source types. A CSV sample is read with the
-    types the node's table declares (:func:`_read_flat_quote_sample`).
-    """
-    raw_source_type = config.get("source_type", "flat_file")
-    if not isinstance(raw_source_type, str) or not raw_source_type.strip():
-        raise ValueError("data source config requires non-empty 'source_type'")
-    source_type = raw_source_type
-
-    if source_type == "flat_file":
-        path = _required_config_string(config, "path", source_type=source_type)
-        declared = _declared_table_columns(config)
-
-        def _read_flat_file(
-            _profile: ExecutionProfile | str | None,
-            _columns: tuple[str, ...] | None,
-            _path: str = path,
-            _declared: Mapping[str, _DeclaredColumn] = declared,
-        ) -> pl.LazyFrame:
-            return _read_flat_quote_sample(
-                _path, profile=_profile, columns=_columns, declared=_declared
-            )
-
-        return DataSourceAdapter(source_type=source_type, location=path, _reader=_read_flat_file)
-
-    raise ValueError(f"Unsupported API Input source type: {source_type!r}. Supported: flat_file")
-
-
-def read_data_source(
-    config: Mapping[str, Any],
-    *,
-    profile: ExecutionProfile | str | None = None,
-    columns: Iterable[str] | None = None,
-) -> pl.LazyFrame:
-    """Read a configured data source through the shared adaptor boundary."""
-    return build_data_source_adapter(config).read(profile=profile, columns=columns)
 
 
 _UTF8_BOM = b"\xef\xbb\xbf"
