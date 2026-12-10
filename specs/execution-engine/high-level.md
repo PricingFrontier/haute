@@ -627,8 +627,9 @@ The ways share what decides an answer, so they cannot differ in it:
   beside the answer (an Explore, a Model Training, an Optimisation) and a source only an
   inactive input reads are neither run nor seeded.
 - **The frames between nodes.** Every way passes each node's output on as a lazy frame.
-- **A request's quotes.** `deploy._request_frame.RequestReader` reads them for the
-  service, its batch worker, the Databricks model and the dry run alike.
+- **A request's quotes.** The service, its batch worker, the Databricks model and the
+  dry run alike hand them to the request input as their records
+  (`deploy._scorer.QuoteRequest`), and the request input reads them.
 - **A column a node reads that its input lacks.** One sentence
   (`_execute_lazy.missing_input_columns`), whichever check of a walk finds it.
 
@@ -638,9 +639,9 @@ The differences that are meant, each with its reason:
   the other ways answer at any node and under any source.
 - A preview shows the first rows of the answer, up to its row limit. The editor shows a
   sample; the rows it shows are rows every other way gives.
-- A pipeline with more than one source and no request input is not deployed. A
-  deployment cannot tell which source a request stands for
-  ([deploy](../deploy/high-level.md)).
+- A pipeline with no request input is not deployed. A deployment's request goes to a
+  Quote Input or a Workbench Input and to nothing else: a Data Input is data the
+  pipeline reads, never a request ([deploy](../deploy/high-level.md)).
 - A workbench project is released as the underwriter app, which prices its quotes, and
   `haute deploy` refuses it ([workbench](../workbench/high-level.md)).
 - A request of several quotes is answered with one row per quote, in request order; a

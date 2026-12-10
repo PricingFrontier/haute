@@ -23,7 +23,6 @@ from fastapi.testclient import TestClient
 from haute._json_shred._shred import shred_request
 from haute._types import PipelineGraph
 from haute.deploy._container import _generate_app_source
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import request_rows
 from haute.deploy._scorer import QuoteRequest, score_graph
 from tests._project import use_project
@@ -259,7 +258,7 @@ def _databricks(graph: PipelineGraph, quotes: list[dict[str, Any]]) -> list[dict
     from haute.deploy._model_code import _request
 
     enforced = _enforce_schema(pd.DataFrame(quotes), _signature(graph).inputs)
-    request = _request(RequestReader.of(graph, ["request"], {}), enforced)
+    request = _request(enforced)
     assert isinstance(request, QuoteRequest)
     rows = request_rows(graph, ["request"], "out", {})
     answer = score_graph(

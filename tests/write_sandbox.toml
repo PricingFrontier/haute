@@ -354,7 +354,6 @@ strict = [
     "test_registry_contracts.py",
     "test_rename_stable_binding.py",
     "test_report_flaky_browser_tests.py",
-    "test_request_frame.py",
     "test_request_supersession.py",
     "test_route_helpers.py",
     "test_route_helpers_contracts.py",

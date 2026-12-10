@@ -16,7 +16,10 @@ import polars as pl
 import pytest
 
 from tests._deploy_internals_helpers import (
+    QUOTE_SAMPLE_PATH,
     _single_frame_api_input_config,
+    quote_input_config,
+    quote_request,
 )
 from tests.conftest import make_graph as _g
 from tests.conftest import make_output_config, make_ready_file_input_config
@@ -33,7 +36,7 @@ class TestScoreGraphApiInputInjection:
     """Tests for the apiInput injection intercept in score_graph."""
 
     def test_api_input_injects_dataframe(self):
-        """apiInput nodes should receive the injected input_df."""
+        """A Quote Input reads the request's quotes into its table."""
         from haute.deploy._scorer import score_graph
 
         graph = _g(
@@ -44,7 +47,7 @@ class TestScoreGraphApiInputInjection:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": _single_frame_api_input_config("x", "float", label="src"),
+                            "config": quote_input_config({"x": "float", "y": "float"}, label="src"),
                         },
                     },
                     {
@@ -70,7 +73,7 @@ class TestScoreGraphApiInputInjection:
         input_df = pl.DataFrame({"x": [1.0, 2.0], "y": [3.0, 4.0]})
         result = score_graph(
             graph=graph,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
         )
@@ -122,7 +125,7 @@ class TestScoreGraphApiInputInjection:
                             "label": "src",
                             "nodeType": "apiInput",
                             "config": {
-                                "path": "",
+                                "path": QUOTE_SAMPLE_PATH,
                                 "tables": [
                                     {
                                         "path": "$[:]",
@@ -174,7 +177,7 @@ class TestScoreGraphApiInputInjection:
 
         result = score_graph(
             graph=graph,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="agg",
         )
@@ -232,7 +235,7 @@ class TestScoreGraphApiInputInjection:
 
         result = score_graph(
             graph=graph,
-            input_df=pl.DataFrame({"value": [17]}),
+            input_df=quote_request(pl.DataFrame({"value": [17]})),
             input_node_ids=["request"],
             output_node_id="out",
         )
@@ -287,7 +290,7 @@ class TestScoreGraphApiInputInjection:
         with pytest.raises(ValueError) as exc_info:
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"value": [17]}),
+                input_df=quote_request(pl.DataFrame({"value": [17]})),
                 input_node_ids=["request"],
                 output_node_id="out",
             )
@@ -346,7 +349,7 @@ class TestScoreGraphApiInputInjection:
         input_df = pl.DataFrame({"val": [10]})
         result = score_graph(
             graph=graph,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src1", "src2"],
             output_node_id="out",
         )
@@ -369,7 +372,9 @@ class TestScoreGraphOutputFields:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": _single_frame_api_input_config("x", "float", label="src"),
+                            "config": quote_input_config(
+                                {"x": "float", "y": "float", "z": "float"}, label="src"
+                            ),
                         },
                     },
                     {
@@ -395,7 +400,7 @@ class TestScoreGraphOutputFields:
         input_df = pl.DataFrame({"x": [1.0], "y": [2.0], "z": [3.0]})
         result = score_graph(
             graph=graph,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
             output_fields=["x", "z"],
@@ -447,7 +452,7 @@ class TestScoreGraphOutputFields:
         ) as execute:
             result = _scorer.score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0], "y": [2.0], "z": [3.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0], "y": [2.0], "z": [3.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 output_fields=["x", "z"],
@@ -508,7 +513,7 @@ class TestScoreGraphOutputFields:
         ):
             plan = _scorer.score_graph_lazy(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0], "z": [3.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0], "z": [3.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 output_fields=["x"],
@@ -561,7 +566,7 @@ class TestScoreGraphOutputFields:
             with pytest.raises(PreambleError) as exc_info:
                 _scorer.score_graph_lazy(
                     graph=graph,
-                    input_df=pl.DataFrame({"x": [1.0]}),
+                    input_df=quote_request(pl.DataFrame({"x": [1.0]})),
                     input_node_ids=["src"],
                     output_node_id="out",
                     execution_context=context,
@@ -621,7 +626,7 @@ class TestScoreGraphOutputFields:
         ):
             plan = _scorer.score_graph_lazy(
                 graph=graph,
-                input_df=pl.DataFrame({"keep": [1.0, 2.0], "unused": [3.0, 4.0]}),
+                input_df=quote_request(pl.DataFrame({"keep": [1.0, 2.0], "unused": [3.0, 4.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 output_fields=["keep"],
@@ -684,7 +689,7 @@ class TestScoreGraphOutputFields:
         ) as execute:
             plan = _scorer.score_graph_lazy(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0, 2.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0, 2.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 execution_context=context,
@@ -705,7 +710,7 @@ class TestScoreGraphOutputFields:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": _single_frame_api_input_config("x", "float", label="src"),
+                            "config": quote_input_config({"x": "float", "y": "float"}, label="src"),
                         },
                     },
                     {
@@ -731,7 +736,7 @@ class TestScoreGraphOutputFields:
         input_df = pl.DataFrame({"x": [1.0], "y": [2.0]})
         result = score_graph(
             graph=graph,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
         )
@@ -776,7 +781,7 @@ class TestScoreGraphOutputFields:
         with pytest.raises(ValueError, match="output_fields"):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0], "y": [2.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0], "y": [2.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 output_fields="x",  # type: ignore[arg-type]
@@ -997,7 +1002,7 @@ class TestScoreGraphMissingOutput:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": ""},
+                            "config": quote_input_config({"x": "float"}, label="src"),
                         },
                     },
                 ],
@@ -1009,14 +1014,14 @@ class TestScoreGraphMissingOutput:
         with pytest.raises(RuntimeError, match="produced no result"):
             score_graph(
                 graph=graph,
-                input_df=input_df,
+                input_df=quote_request(input_df),
                 input_node_ids=["src"],
                 output_node_id="nonexistent",
             )
 
 
 class TestScoreGraphBadInput:
-    """Tests for score_graph with wrong input types / missing columns."""
+    """Tests for score_graph with a value of the wrong type, a null and no quotes."""
 
     def _simple_graph(self):
         """apiInput → transform (cast VehPower to float) → output."""
@@ -1069,34 +1074,19 @@ class TestScoreGraphBadInput:
             }
         )
 
-    def test_missing_column_raises(self):
-        """Input missing a column referenced by transform raises an error."""
-        from haute.deploy._scorer import score_graph
-
-        graph = self._simple_graph()
-        # VehPower is missing — transform references it
-        input_df = pl.DataFrame({"other_col": [1.0]})
-
-        with pytest.raises(Exception, match="VehPower|not found|ColumnNotFoundError"):
-            score_graph(
-                graph=graph,
-                input_df=input_df,
-                input_node_ids=["src"],
-                output_node_id="out",
-            )
-
     def test_wrong_dtype_in_column(self):
-        """String where float expected — cast should fail or produce wrong results."""
+        """Text where a float is expected is refused by the Quote Input, naming the column."""
+        from haute._api_input_schema import ApiInputSchemaError
         from haute.deploy._scorer import score_graph
 
         graph = self._simple_graph()
-        # VehPower is a string — .cast(pl.Float64) on "abc" should fail
+        # VehPower is text: the Quote Input's table declares it a float.
         input_df = pl.DataFrame({"VehPower": ["abc", "def"]})
 
-        with pytest.raises((pl.exceptions.InvalidOperationError, pl.exceptions.ComputeError)):
+        with pytest.raises(ApiInputSchemaError, match="column 'VehPower' has values"):
             score_graph(
                 graph=graph,
-                input_df=input_df,
+                input_df=quote_request(input_df),
                 input_node_ids=["src"],
                 output_node_id="out",
             )
@@ -1150,7 +1140,7 @@ class TestScoreGraphBadInput:
         input_df = pl.DataFrame({"x": [None, 1.0, None]})
         result = score_graph(
             graph=self._passthrough_graph(),
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
         )
@@ -1168,7 +1158,7 @@ class TestScoreGraphBadInput:
         input_df = pl.DataFrame({"x": pl.Series([], dtype=pl.Float64)})
         result = score_graph(
             graph=self._passthrough_graph(),
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
         )
@@ -1239,7 +1229,7 @@ class TestScoreGraphExternalFileRemap:
         with patch("haute._io.load_external_object", return_value=mock_obj):
             result = score_graph(
                 graph=graph,
-                input_df=input_df,
+                input_df=quote_request(input_df),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths=remap,
@@ -1297,7 +1287,7 @@ class TestScoreGraphExternalFileRemap:
 
         result = score_graph(
             graph=graph,
-            input_df=pl.DataFrame({"x": [1.0]}),
+            input_df=quote_request(pl.DataFrame({"x": [1.0]})),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths={"other__model.cbm": str(tmp_path / "model.cbm")},
@@ -1370,7 +1360,7 @@ class TestScoreGraphExternalFileRemap:
         preview = execute_graph(preview_graph, "ext", source="live")["ext"]
         result = score_graph(
             graph=graph,
-            input_df=pl.DataFrame({"x": [1.0]}),
+            input_df=quote_request(pl.DataFrame({"x": [1.0]})),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths={"ext__lookup.json": str(lookup)},
@@ -1433,7 +1423,7 @@ class TestScoreGraphExternalFileRemap:
 
         result = score_graph(
             graph=graph,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths=remap,

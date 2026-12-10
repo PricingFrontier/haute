@@ -30,10 +30,8 @@ from haute.deploy._config import (
     test_quote_files,
 )
 from haute.deploy._node_roles import DEPLOY_ARTIFACTS
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._response_json import served_temporal
-from haute.deploy._scorer import reads_one_quote_per_request, score_graph
-from haute.errors import QuoteInputError
+from haute.deploy._scorer import QuoteRequest, reads_one_quote_per_request, score_graph
 
 logger = get_logger(component="deploy.validators")
 
@@ -655,23 +653,14 @@ def validate_deploy(resolved: ResolvedDeploy, *, test_quotes: bool = True) -> li
     elif tq_dir is not None and not test_quote_files(tq_dir):
         errors.append(f"Configured test_quotes.dir holds no *.json test quotes: {tq_dir}")
     elif tq_dir is not None:
-        # Each file's cases are read as the service reads a request (``RequestReader``):
-        # a framed request's quote leaving out a column it must give, or holding a value
-        # its column does not, is refused in the service's words, and an exposure may be
-        # left out; a Quote Input's quotes are read as their records, by the scorer. Every
-        # such case is named, numbered by its row in the file, and the file is not
-        # scored, since its request would only be refused on the first of them.
-        reader = _request_reader(resolved)
+        # Each file's cases are priced as the service prices a request: its quotes
+        # handed to the request input as their records, which reads them.
         for jf in test_quote_files(tq_dir):
             started = time.perf_counter()
             try:
                 cases = _load_test_quote_cases(jf)
             except Exception as exc:
                 test_quote_errors.append(f"test quote {jf.name!r} failed: could not parse ({exc})")
-                continue
-            misfits = _misfits(reader, jf.name, cases)
-            if misfits:
-                test_quote_errors.extend(misfits)
                 continue
             result = _score_test_quote_cases(resolved, jf.name, cases, started=started)
             quote_results.append(result)
@@ -695,27 +684,6 @@ def validate_deploy(resolved: ResolvedDeploy, *, test_quotes: bool = True) -> li
     # are empty (the branch above raises otherwise), so validation passed.
     logger.info("validation_passed")
     return quote_results
-
-
-def _request_reader(resolved: ResolvedDeploy) -> RequestReader:
-    """The reader the deployment of *resolved* reads a request with, as served."""
-    return RequestReader.of(
-        resolved.pruned_graph,
-        resolved.input_node_ids,
-        {"input_schema": resolved.input_schema, "omittable_inputs": resolved.omittable_inputs},
-    )
-
-
-def _misfits(reader: RequestReader, name: str, cases: list[_TestQuoteCase]) -> list[str]:
-    """One refusal for each case of the test-quote file *name* the request reader refuses,
-    in the service's words and numbered by its row in the file."""
-    misfits: list[str] = []
-    for row_index, case in enumerate(cases):
-        try:
-            reader.read([case.input], first=row_index)
-        except QuoteInputError as exc:
-            misfits.append(f"test quote {name!r} failed: {exc.message}")
-    return misfits
 
 
 def _reads_one_quote_per_request(resolved: ResolvedDeploy) -> bool:
@@ -797,13 +765,13 @@ def _case_per_request(resolved: ResolvedDeploy) -> bool:
 def _price_requests(resolved: ResolvedDeploy, cases: list[_TestQuoteCase]) -> list[pl.DataFrame]:
     """The answer to each request the dry run sends for *cases*, in order: one per case,
     or one for them all (:func:`_case_per_request`)."""
-    # Each request read as the service reads it, so a quote is refused or priced as served.
-    reader = _request_reader(resolved)
 
     def score(inputs: list[dict[str, Any]]) -> pl.DataFrame:
+        # The request as the service hands it over, so a quote is refused or priced as
+        # served.
         return score_graph(
             graph=resolved.pruned_graph,
-            input_df=reader.read(inputs),
+            input_df=QuoteRequest(tuple(inputs)),
             input_node_ids=resolved.input_node_ids,
             output_node_id=resolved.output_node_id,
             artifact_paths={name: str(path) for name, path in resolved.artifacts.items()},

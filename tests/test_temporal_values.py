@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from haute._types import GraphNode, NodeData, PipelineGraph
+from tests._deploy_internals_helpers import quote_input_config
 from tests._project import project_app, use_project
 from tests._source_files import source_files
 from tests.conftest import make_ready_file_input_config
@@ -166,11 +167,11 @@ def test_an_expected_output_is_compared_to_the_nanosecond() -> None:
 
 
 # ---------------------------------------------------------------------------
-# A request's date-time
+# A date-time read from its text
 # ---------------------------------------------------------------------------
 
 
-def test_a_requests_date_time_reaches_the_frame_whole_and_finer_is_refused() -> None:
+def test_a_date_time_s_text_is_read_whole_and_finer_is_refused() -> None:
     from haute._json_values import JsonValueError, json_value
 
     nanosecond = pl.Datetime("ns")
@@ -194,7 +195,15 @@ def test_a_deploy_schema_dry_run_sends_its_sample_with_all_nine_digits(monkeypat
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                {"id": "quotes", "data": {"label": "quotes", "nodeType": "apiInput", "config": {}}},
+                {
+                    "id": "quotes",
+                    "data": {
+                        "label": "quotes",
+                        "nodeType": "apiInput",
+                        # A Quote Input's table holds a date-time as the text it was sent in.
+                        "config": quote_input_config({"at": "str"}),
+                    },
+                },
                 {
                     "id": "out",
                     "data": {
@@ -234,7 +243,7 @@ def test_a_deploy_schema_dry_run_sends_its_sample_with_all_nine_digits(monkeypat
     )
 
     assert sent == [[{"at": _TEXTS["at"][0]}]]
-    assert schema == {"at": str(pl.Datetime("ns"))}
+    assert schema == {"at": "String"}
 
 
 def test_a_traced_formulas_result_keeps_all_nine_digits() -> None:

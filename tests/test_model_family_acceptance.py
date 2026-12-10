@@ -23,6 +23,7 @@ from haute.errors import HauteValidationError
 from haute.modelling import _training_job
 from haute.modelling._training_job import TrainingJob, model_contract_filename
 from haute.routes._training_worker import _training_response_payload
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._process_state import clear_deploy_artifact_caches
 from tests._project import use_project
 from tests._training_helpers import join_training_preparation
@@ -101,7 +102,11 @@ def _deploy_graph(artifact_path: str, task: str, *, file_source: bool = False) -
             "nodes": [
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config(frame(n=1), label="src"),
+                    },
                 },
                 {
                     "id": "ms",
@@ -180,7 +185,7 @@ def every_path(
     clear_deploy_artifact_caches()
     deployed = score_graph(
         graph=_deploy_graph(model_path.name, task),
-        input_df=data,
+        input_df=quote_request(data),
         input_node_ids=["src"],
         output_node_id="out",
         artifact_paths={
@@ -194,7 +199,7 @@ def every_path(
     }
     file_deployed = score_graph(
         graph=_deploy_graph(model_path.name, task, file_source=True),
-        input_df=data,
+        input_df=quote_request(data),
         input_node_ids=["src"],
         output_node_id="out",
         artifact_paths=bundle,
@@ -735,7 +740,11 @@ def test_a_prediction_only_classifier_deploys_its_labels(tmp_path: Path) -> None
             "nodes": [
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"row": "int", "age": "float"}, label="src"),
+                    },
                 },
                 {
                     "id": "ms",
@@ -771,7 +780,7 @@ def test_a_prediction_only_classifier_deploys_its_labels(tmp_path: Path) -> None
     with patch("haute._mlflow_io.load_local_model", return_value=scoring):
         scored = score_graph(
             graph=graph,
-            input_df=data.select("row", "age"),
+            input_df=quote_request(data.select("row", "age")),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths={

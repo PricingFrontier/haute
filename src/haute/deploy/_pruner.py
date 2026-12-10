@@ -10,7 +10,6 @@ from haute._logging import get_logger
 from haute._node_specs import (
     REQUEST_INPUT_NODE_TYPES,
     RESPONSE_NODE_TYPES,
-    SOURCE_NODE_TYPES,
     node_spec,
 )
 from haute.graph_utils import GraphEdge, GraphNode, PipelineGraph
@@ -153,8 +152,3 @@ def find_deploy_input_nodes(graph: PipelineGraph) -> list[str]:
         List of node IDs (may be empty if none are marked).
     """
     return [n.id for n in graph.nodes if n.data.nodeType in REQUEST_INPUT_NODE_TYPES]
-
-
-def find_source_nodes(graph: PipelineGraph) -> list[str]:
-    """Find all source nodes in a graph (dataInput, the request inputs, constant)."""
-    return [n.id for n in graph.nodes if n.data.nodeType in SOURCE_NODE_TYPES]

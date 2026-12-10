@@ -1,7 +1,7 @@
-"""JSON request values checked against a declared Polars type (specs/deploy, specs/workbench).
+"""JSON values checked against a declared Polars type (specs/workbench).
 
-A value is accepted only when the declared type holds it exactly, so a request types its
-columns as the sample it was built from: an integer within its type's range, never a
+A value is accepted only when the declared type holds it exactly: an integer within its
+type's range, never a
 boolean, a numeric string or a number with a fraction, which is never truncated; a finite
 float, an integer only when the float type holds its exact value; a string for a string,
 Categorical or Enum column (an Enum's one of its categories); a boolean; an ISO date or
@@ -27,29 +27,6 @@ from haute._temporal_text import TemporalTextError, temporal_physical
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
-#: The declared types a request value can be checked against; any other refuses the deploy,
-#: naming its type. A 128-bit integer and a half-precision float are not among them: a
-#: deployed model's MLflow signature has no type for either.
-REQUEST_DTYPES: tuple[type[pl.DataType], ...] = (
-    pl.Int8,
-    pl.Int16,
-    pl.Int32,
-    pl.Int64,
-    pl.UInt8,
-    pl.UInt16,
-    pl.UInt32,
-    pl.UInt64,
-    pl.Float32,
-    pl.Float64,
-    pl.String,
-    pl.Categorical,
-    pl.Enum,
-    pl.Boolean,
-    pl.Date,
-    pl.Datetime,
-    pl.Null,
-)
-
 
 class JsonValueError(ValueError):
     """A value its declared type does not hold; ``finer`` when a date-time names a moment finer
@@ -63,9 +40,10 @@ class JsonValueError(ValueError):
 def json_value(value: object, dtype: pl.DataType) -> Any:
     """*value* as a column of *dtype* holds it, or :class:`JsonValueError`.
 
-    *dtype* is one of :data:`REQUEST_DTYPES`. A ``date`` or ``datetime`` object is taken
-    as its ISO string would be: a deploy's dry run and a pandas request carry them so (a
-    pandas ``Timestamp`` writes its nanoseconds). A date-time is returned as its column's
+    *dtype* is an integer, a float, a string, Categorical or Enum, a boolean, a date or a
+    date-time; a value for any other type but a null is refused. A ``date`` or
+    ``datetime`` object is taken as its ISO string would be (a pandas ``Timestamp``
+    writes its nanoseconds). A date-time is returned as its column's
     physical integer (:func:`haute._temporal_text.temporal_physical`), which a frame casts to
     the column's type exactly.
     """

@@ -20,6 +20,7 @@ from haute._types import GlobalConstant, PipelineGraph
 from haute.deploy._validators import _global_constant_errors
 from haute.errors import GlobalConstantError, RequestRefusedError
 from haute.executor import _build_node_fn, execute_graph, write_data_output
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._project import use_project
 from tests.conftest import (
     make_edge,
@@ -357,7 +358,11 @@ def _served_model_score(tmp_path: Path, code: str, preamble: str = "") -> pl.Dat
             make_node(
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"x": "float"}, label="src"),
+                    },
                 }
             ),
             make_node(
@@ -407,7 +412,7 @@ def _served_model_score(tmp_path: Path, code: str, preamble: str = "") -> pl.Dat
     with patch("haute._mlflow_io._load_catboost_model", return_value=model):
         return score_graph(
             graph=graph,
-            input_df=pl.DataFrame({"x": [1.0]}),
+            input_df=quote_request([{"x": 1.0}]),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths={

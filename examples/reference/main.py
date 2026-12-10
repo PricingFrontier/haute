@@ -8,9 +8,9 @@ pipeline = haute.Pipeline(
 )
 
 
-@pipeline.data_input(config="config/data_input/quotes.json")
-def quotes():
-    """Read the synthetic quote rows."""
+@pipeline.api_input(config="config/quote_input/quote_input.json")
+def quote_input():
+    """Read the synthetic quotes."""
 
 
 @pipeline.polars
@@ -32,3 +32,7 @@ def features(quotes: pl.LazyFrame) -> pl.LazyFrame:
 @pipeline.output(config="config/quote_response/quote_response.json")
 def quote_response(features):
     """Return the priced quote rows."""
+
+
+pipeline.connect("quote_input", "features", source_port="quotes")
+pipeline.connect("features", "quote_response")

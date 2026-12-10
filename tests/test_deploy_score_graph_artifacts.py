@@ -16,6 +16,8 @@ import pytest
 
 from tests._deploy_internals_helpers import (
     _single_frame_api_input_config,
+    quote_input_config,
+    quote_request,
 )
 from tests.conftest import make_graph as _g
 from tests.conftest import make_output_config
@@ -101,7 +103,7 @@ class TestScoreGraphOptimiserApplyRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=input_df,
+                input_df=quote_request(input_df),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths=remap,
@@ -144,7 +146,16 @@ class TestScoreGraphOptimiserApplyRemap:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": _single_frame_api_input_config("quote_id", label="src"),
+                            "config": quote_input_config(
+                                {
+                                    "quote_id": "str",
+                                    "scenario_index": "int",
+                                    "scenario_value": "float",
+                                    "income": "float",
+                                    "margin": "float",
+                                },
+                                label="src",
+                            ),
                         },
                     },
                     {
@@ -173,14 +184,16 @@ class TestScoreGraphOptimiserApplyRemap:
 
         result = score_graph(
             graph=graph,
-            input_df=pl.DataFrame(
-                {
-                    "quote_id": ["q1", "q1", "q2", "q2"],
-                    "scenario_index": [0, 1, 0, 1],
-                    "scenario_value": [0.9, 1.1, 0.9, 1.1],
-                    "income": [10.0, 5.0, 10.0, 5.0],
-                    "margin": [1.0, 9.0, 1.0, 9.0],
-                }
+            input_df=quote_request(
+                pl.DataFrame(
+                    {
+                        "quote_id": ["q1", "q1", "q2", "q2"],
+                        "scenario_index": [0, 1, 0, 1],
+                        "scenario_value": [0.9, 1.1, 0.9, 1.1],
+                        "income": [10.0, 5.0, 10.0, 5.0],
+                        "margin": [1.0, 9.0, 1.0, 9.0],
+                    }
+                )
             ),
             input_node_ids=["src"],
             output_node_id="out",
@@ -235,7 +248,9 @@ class TestScoreGraphOptimiserApplyRemap:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": _single_frame_api_input_config("quote_id", label="src"),
+                            "config": quote_input_config(
+                                {"quote_id": "str", "region": "str"}, label="src"
+                            ),
                         },
                     },
                     {
@@ -306,11 +321,8 @@ class TestScoreGraphOptimiserApplyRemap:
 
         return score_graph(
             graph=graph,
-            input_df=pl.DataFrame(
-                {
-                    "quote_id": ["q1", "q2"],
-                    "region": ["London", "Manchester"],
-                }
+            input_df=quote_request(
+                pl.DataFrame({"quote_id": ["q1", "q2"], "region": ["London", "Manchester"]})
             ),
             input_node_ids=["src"],
             output_node_id="out",
@@ -400,7 +412,7 @@ class TestScoreGraphOptimiserApplyRemap:
         ):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={},
@@ -448,7 +460,7 @@ class TestScoreGraphOptimiserApplyRemap:
 
         result = score_graph(
             graph=graph,
-            input_df=pl.DataFrame({"x": [1.0, 2.0]}),
+            input_df=quote_request(pl.DataFrame({"x": [1.0, 2.0]})),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths={},
@@ -530,7 +542,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=input_df,
+                input_df=quote_request(input_df),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths=remap,
@@ -579,7 +591,9 @@ class TestScoreGraphModelScoreRemap:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": _single_frame_api_input_config("x", "float", label="src"),
+                            "config": quote_input_config(
+                                {"x": "float", "unused": "float"}, label="src"
+                            ),
                         },
                     },
                     {
@@ -627,7 +641,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0], "unused": [999.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0], "unused": [999.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={
@@ -722,7 +736,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"region": ["west"]}),
+                input_df=quote_request(pl.DataFrame({"region": ["west"]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={
@@ -828,7 +842,7 @@ class TestScoreGraphModelScoreRemap:
         with pytest.raises(RuntimeError, match="no bundled model artifact"):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"region": ["north"], "age": [30]}),
+                input_df=quote_request(pl.DataFrame({"region": ["north"], "age": [30]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={f"ms__{CONTRACT_FILENAME}": str(contract_path)},
@@ -900,7 +914,7 @@ class TestScoreGraphModelScoreRemap:
         with pytest.raises(RuntimeError, match="no bundled model artifact"):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"region": ["west"]}),
+                input_df=quote_request(pl.DataFrame({"region": ["west"]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={f"ms__{CONTRACT_FILENAME}": str(contract_path)},
@@ -984,7 +998,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0, 2.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0, 2.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={"ms__model.cbm": str(cbm_path)},
@@ -1072,7 +1086,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={"ms__model.cbm": str(cbm_path)},
@@ -1120,7 +1134,9 @@ class TestScoreGraphModelScoreRemap:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": _single_frame_api_input_config("x", "float", label="src"),
+                            "config": quote_input_config(
+                                {"x": "float", "unused": "float"}, label="src"
+                            ),
                         },
                     },
                     {
@@ -1167,7 +1183,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0], "unused": [999.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0], "unused": [999.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={
@@ -1285,7 +1301,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0, 2.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0, 2.0]})),
                 input_node_ids=["src", "aux"],
                 output_node_id="out",
                 artifact_paths={
@@ -1359,7 +1375,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0, 2.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0, 2.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={},
@@ -1452,7 +1468,7 @@ class TestScoreGraphModelScoreRemap:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0, 2.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0, 2.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={"ms__model.cbm": str(cbm_path)},
@@ -1506,7 +1522,7 @@ class TestScoreGraphModelScoreRemap:
         ) as execute:
             result = score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0, 2.0]}),
+                input_df=quote_request(pl.DataFrame({"x": [1.0, 2.0]})),
                 input_node_ids=["src"],
                 output_node_id="out",
             )

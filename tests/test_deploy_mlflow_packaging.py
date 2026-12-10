@@ -16,9 +16,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from haute.deploy._request_frame import RequestReader
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
-from tests.conftest import make_graph as _g
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 
@@ -199,8 +197,9 @@ class TestBuildSignature:
 
     def test_a_workbench_pipelines_tables_are_maps_and_arrays_of_them(self):
         """A one-row table is a map of anything and a many-row table an array of them, a
-        table left out of a request allowed; a flat column is as it was. The columns are the
-        reader's to hold the request to, not the signature's."""
+        table left out of a request allowed; a flat column keeps its own type, and no
+        column of a request is required. The columns are the reader's to hold the request
+        to, not the signature's."""
         from haute.deploy._mlflow import _build_signature
 
         resolved = _make_resolved(
@@ -221,7 +220,7 @@ class TestBuildSignature:
         assert [spec.to_dict() for spec in sig.inputs.inputs] == [
             {**table, "name": "policy", "required": False},
             {"type": "array", "items": table, "name": "items", "required": False},
-            {"type": "datetime", "name": "when", "required": True},
+            {"type": "datetime", "name": "when", "required": False},
         ]
         assert [spec.to_dict() for spec in sig.outputs.inputs] == [
             {**table, "name": "pricing", "required": False},
@@ -279,27 +278,12 @@ class TestBuildSignature:
             output_schema={"pricing": "Struct({'premium': Float64})"},
         )
         signature = _build_signature(resolved)
-        graph = _g(
-            {
-                "nodes": [
-                    {
-                        "id": "request",
-                        "data": {
-                            "label": "request",
-                            "nodeType": "workbenchInput",
-                            "config": config,
-                        },
-                    }
-                ],
-                "edges": [],
-            }
-        )
 
         def served(quote: dict) -> dict:
             # The pandas frame MLflow hands ``predict`` after enforcing the signature, taken
             # as ``HauteModel.predict`` takes it: the records, for the reader.
             enforced = _enforce_schema(pd.DataFrame([quote]), signature.inputs)
-            request = _request(RequestReader.of(graph, ["request"], {}), enforced)
+            request = _request(enforced)
             assert isinstance(request, QuoteRequest)
             frames = workbench_request_frames(config, request.records)
             # The frames are the input sides, by port, ``<table>_input``.
@@ -349,7 +333,7 @@ class TestBuildSignature:
                 "items": [np.array([{"item_id": "Z", "value": np.float64(1.5)}], dtype=object)],
             }
         )
-        assert _request(RequestReader.of(graph, ["request"], {}), by_hand) == QuoteRequest(
+        assert _request(by_hand) == QuoteRequest(
             (
                 {
                     "policy": {"limit": 100, "start": "2026-01-02"},
@@ -357,25 +341,6 @@ class TestBuildSignature:
                 },
             )
         )
-        # A Quote Input takes the frame, as before.
-        flat = _g(
-            {
-                "nodes": [
-                    {
-                        "id": "quotes",
-                        "data": {"label": "quotes", "nodeType": "apiInput", "config": {}},
-                    }
-                ],
-                "edges": [],
-            }
-        )
-        limits = pd.DataFrame({"limit": [100]})
-        assert _request(
-            RequestReader.of(
-                flat, ["quotes"], {"input_schema": {"limit": "Int64"}, "omittable_inputs": []}
-            ),
-            limits,
-        ).to_dicts() == [{"limit": 100}]
 
     def test_all_numeric_types(self):
         """All supported numeric types should produce correct MLflow type mappings."""
@@ -665,58 +630,15 @@ class TestBugB10LexicographicVersionComparison:
         assert max(versions) == "9"  # proves the bug exists in string comparison
 
 
-class TestOmittableRequestColumns:
-    """A quote may leave out a bundled model's exposure, and nothing else."""
-
-    def test_the_databricks_signature_requires_every_column_but_an_exposure(
-        self, tmp_path, monkeypatch
-    ):
-        monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
-        import mlflow
-        import pandas as pd
-        from mlflow.exceptions import MlflowException
-
-        from haute.deploy._mlflow import _build_signature
-        from haute.graph_utils import PipelineGraph
-        from tests._deploy_helpers import make_resolved_deploy
-
-        resolved = make_resolved_deploy(
-            pruned_graph=PipelineGraph(),
-            input_schema={"age": "Int64", "exposure": "Float64"},
-            output_schema={"premium": "Float64"},
-            omittable_inputs=["exposure"],
-        )
-        signature = _build_signature(resolved)
-        required = {spec.name: spec.required for spec in signature.inputs.inputs}
-        assert required == {"age": True, "exposure": False}
-        assert all(spec.required for spec in signature.outputs.inputs)
-
-        # Through MLflow's own enforcement, as Model Serving applies it.
-        class Echo(mlflow.pyfunc.PythonModel):
-            def predict(self, context, model_input, params=None):  # type: ignore[no-untyped-def]
-                del context, params
-                return model_input
-
-        from haute._mlflow_utils import mlflow_fluent_operation
-
-        with mlflow_fluent_operation():
-            mlflow.set_tracking_uri((tmp_path / "mlruns").as_uri())
-            with mlflow.start_run():
-                info = mlflow.pyfunc.log_model(
-                    name="echo", python_model=Echo(), signature=signature
-                )
-            served = mlflow.pyfunc.load_model(info.model_uri)
-        assert served.predict(pd.DataFrame({"age": [30]})).to_dict("records") == [{"age": 30}]
-        with pytest.raises(MlflowException, match="missing inputs"):
-            served.predict(pd.DataFrame({"exposure": [1.0]}))
+class TestRequestSignature:
+    """No column of a request is required: a quote may leave any of them out."""
 
     def test_the_databricks_signature_requires_no_column_of_a_quote_input(
         self, tmp_path, monkeypatch
     ):
         """A Quote Input reads a left-out value as empty, so the logged signature requires
         none of its top-level columns: MLflow's own enforcement, as Model Serving applies
-        it, passes a quote that leaves one out, where it refuses one for a Data Input
-        deployed as the request input (the test above)."""
+        it, passes a quote that leaves one out."""
         monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
         import mlflow
         import pandas as pd
@@ -776,37 +698,3 @@ class TestOmittableRequestColumns:
         assert served.predict(pd.DataFrame({"region": ["N"]})).to_dict("records") == [
             {"region": "N"}
         ]
-
-    def test_a_bundled_model_s_exposure_the_request_carries_is_omittable(self, monkeypatch):
-        from haute.deploy._scorer import omittable_request_columns
-        from haute.graph_utils import PipelineGraph
-
-        graph = PipelineGraph.model_validate(
-            {
-                "nodes": [
-                    {
-                        "id": node_id,
-                        "data": {
-                            "label": node_id,
-                            "nodeType": "modelScore",
-                            "config": {"source_type": "file", "model_path": f"{node_id}.cbm"},
-                        },
-                    }
-                    for node_id in ("freq", "sev", "unbundled")
-                ]
-            }
-        )
-        models = {
-            "freq__freq.cbm": MagicMock(offset_column="exposure", offset_link="log"),
-            "sev__sev.cbm": MagicMock(offset_column="premium", offset_link="identity"),
-        }
-        monkeypatch.setattr(
-            "haute.deploy._scorer.load_local_model_cached",
-            lambda path, task, contract: models[path],
-        )
-        artifacts = {name: name for name in models}
-
-        carried = {"age": "Int64", "exposure": "Float64", "premium": "Float64"}
-        assert omittable_request_columns(graph, artifacts, carried) == ["exposure"]
-        # An exposure the request does not carry is nothing a quote can leave out.
-        assert omittable_request_columns(graph, artifacts, {"age": "Int64"}) == []

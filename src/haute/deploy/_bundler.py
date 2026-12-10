@@ -702,8 +702,7 @@ def prepare_deploy_snapshots(
 ) -> None:
     """Build or refresh the snapshot of every file-based or inline Data Input deploy reads.
 
-    Those deploy ships, and a request input's, whose first rows are the sample the
-    schemas are inferred from. A clean checkout (CI) holds no input snapshot, and an
+    Those deploy ships. A clean checkout (CI) holds no input snapshot, and an
     edited file leaves its snapshot stale, so deploy prepares them itself, as an
     execution's automatic preparation does: a missing snapshot is built, a stale one
     refreshed, inside a hard memory cap. A shipped snapshot preparation could only
@@ -712,7 +711,7 @@ def prepare_deploy_snapshots(
     imported, and database and Databricks inputs are left alone.
     """
     from haute._input_preparation import prepare_snapshots_before_reading
-    from haute._polars_io_registry import data_input_is_direct, validate_data_input_config
+    from haute._polars_io_registry import validate_data_input_config
 
     prepared: dict[str, dict[str, Any]] = {}
     configured: dict[str, str] = {}
@@ -732,16 +731,9 @@ def prepare_deploy_snapshots(
             continue
         validated = validate_data_input_config(node.data.config)
         if validated["input_type"] == "inline":
-            # Its records are its source: shipped or read as the sample, its snapshot is
-            # built from them, with no file to resolve.
+            # Its records are its source: its snapshot is built from them, with no file
+            # to resolve.
             prepared[node.id] = validated
-        elif (
-            node.id in input_node_ids
-            and validated["input_type"] in _FILE_INPUT_TYPES
-            and not data_input_is_direct(validated)
-        ):
-            source = _resolve_path(validated["path"], pipeline_dir, project_root, node.id, "path")
-            prepared[node.id] = {**validated, "path": str(source)}
     if not prepared:
         return
     records = prepare_snapshots_before_reading(

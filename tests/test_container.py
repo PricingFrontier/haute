@@ -107,7 +107,6 @@ def _load_generated_app(
         "output_node_id": "quotes",
         # The quotes these tests send: {"age": 30}.
         "input_schema": {"age": "Int64"},
-        "omittable_inputs": [],
         "request_rows": {"multi_quote": "in_request_order", "refusals": [], "checked_lookups": []},
         "artifacts": artifacts or {},
         "output_fields": None,
@@ -291,7 +290,6 @@ class TestGenerateAppSource:
         for name in (
             "QuoteRequest",
             "admit_deploy_execution",
-            "reads_records",
             "score_graph",
             "score_graph_lazy",
         ):
@@ -616,15 +614,11 @@ class TestGenerateAppSource:
         """DEP-R15: an exception escaping the route still names its request id."""
         module = _load_generated_app(tmp_path, monkeypatch, pl.DataFrame({"premium": [100.0]}))
 
-        class BrokenReader:
-            """The request reader, failing as no route handles."""
+        def broken_request(*_args, **_kwargs):
+            """The request handed to the scorer, failing as no route handles."""
+            raise RuntimeError("request builder broke at /srv/haute/app.py")
 
-            records = False
-
-            def read(self, *_args, **_kwargs):
-                raise RuntimeError("frame builder broke at /srv/haute/app.py")
-
-        monkeypatch.setattr(module, "_reader", BrokenReader())
+        monkeypatch.setattr(module, "QuoteRequest", broken_request)
         client = TestClient(module.app, raise_server_exceptions=False)
 
         with caplog.at_level("ERROR", logger="haute.deploy.container"):

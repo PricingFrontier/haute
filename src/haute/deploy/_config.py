@@ -20,12 +20,10 @@ from haute._workbench_config import read_workbench_config
 from haute._workbench_form import FormDocument
 from haute._workbench_nodes import connection_errors, form_owner, read_project_form, with_tables
 from haute._workbench_tables import workbench_tables
-from haute.deploy._node_roles import DEPLOY_ARTIFACTS
 from haute.deploy._project_modules import ProjectModules, resolve_project_modules
 from haute.deploy._pruner import (
     find_deploy_input_nodes,
     find_output_node,
-    find_source_nodes,
     prune_for_deploy,
 )
 from haute.errors import DeployError
@@ -630,8 +628,6 @@ class ResolvedDeploy:
     artifact_digests: dict[str, str]
     """Each artefact's content digest, recorded before anything read it."""
     execution_policy: dict[str, Any] = field(default_factory=dict)
-    omittable_inputs: list[str] = field(default_factory=list)
-    """The request columns a quote may leave out: each bundled model's exposure."""
     removed_node_ids: list[str] = field(default_factory=list)
     snapshot_provenance: dict[str, dict[str, Any]] = field(default_factory=dict)
     model_sources: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -833,7 +829,6 @@ def resolve_config(
         refuse_data_outside_pipeline_folder,
         with_served_configs,
     )
-    from haute.deploy._request_frame import request_frame_schema
     from haute.deploy._request_rows import record_digests, request_rows
     from haute.deploy._schema import (
         DeployBatchRuntime,
@@ -904,29 +899,16 @@ def resolve_config(
         # Prune to scoring path
         pruned_graph, _kept_ids, removed_ids = prune_for_deploy(full_graph, output_node_id)
 
-        # Find input nodes
+        # The request input: a request goes to a Quote Input or a Workbench Input and to
+        # nothing else. A Data Input is data the deployment carries, never the request.
         deploy_inputs = find_deploy_input_nodes(pruned_graph)
         if not deploy_inputs:
-            # Fallback: use the single source node in the pruned graph
-            all_sources = find_source_nodes(pruned_graph)
-            if len(all_sources) == 1:
-                source_id = all_sources[0]
-                source = next(node for node in pruned_graph.nodes if node.id == source_id)
-                if DEPLOY_ARTIFACTS[source.data.nodeType] != "dataset":
-                    raise ValueError(
-                        f"Sole source node {source_id!r} is {source.data.nodeType.value!r}, "
-                        "not a dataInput. Add a Quote Input (@pipeline.api_input(...)) or a "
-                        "Workbench Input (@pipeline.workbench_input(...))."
-                    )
-                deploy_inputs = all_sources
-            elif len(all_sources) == 0:
-                raise ValueError("No source nodes in the pruned graph.")
-            else:
-                raise ValueError(
-                    f"Multiple source nodes in pruned graph ({all_sources}) but none "
-                    "is a request input. Add a Quote Input (@pipeline.api_input(...)) or a "
-                    "Workbench Input (@pipeline.workbench_input(...))."
-                )
+            raise ValueError(
+                "The pipeline has no Quote Input or Workbench Input leading to its response, "
+                "so there is no request to price. Add a Quote Input "
+                "(@pipeline.api_input(...)) or a Workbench Input "
+                "(@pipeline.workbench_input(...)) and connect it through to the response."
+            )
 
         # Collect artifacts. Snapshot generations remain leased until the
         # resolved deployment is validated and shipped (or explicitly closed).
@@ -976,16 +958,6 @@ def resolve_config(
             # the project root validated above makes it read the files that check
             # admitted, never one outside the project.
             input_schema = infer_input_schema(pruned_graph, deploy_inputs[0])
-            from haute.deploy._scorer import reads_records
-
-            if not reads_records(pruned_graph, deploy_inputs):
-                # A Data Input deployed as the request input has its request framed by
-                # this schema: a type a JSON request cannot carry is refused before
-                # anything is built.
-                request_frame_schema(input_schema)
-            from haute.deploy._scorer import omittable_request_columns
-
-            omittable_inputs = omittable_request_columns(pruned_graph, artifact_paths, input_schema)
             # Plan the served batch strategy first: it needs only the one-row
             # sample, and a target that scores batches in process must refuse an
             # unprovable group-by before the schema dry-run tries to run one.
@@ -1057,7 +1029,6 @@ def resolve_config(
             project_modules=project_modules,
             request_rows=rows,
             artifact_digests=artifact_digests,
-            omittable_inputs=omittable_inputs,
             execution_policy=execution_policy,
             removed_node_ids=removed_ids,
             snapshot_provenance=snapshot_provenance,

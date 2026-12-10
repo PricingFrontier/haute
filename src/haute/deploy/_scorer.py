@@ -4,7 +4,7 @@ Uses the same lazy execution / ``_build_node_fn`` infrastructure as
 the development executor, with ``NodeBuildHooks`` to override specific
 node types for live scoring:
 
-- Injects live input DataFrames at apiInput source nodes
+- Hands the request input a request's quotes, read into its tables
 - Remaps external-file artifacts and reads retained Data Input snapshots
 - Returns a single collected DataFrame from the output node
 """
@@ -108,9 +108,9 @@ class QuoteRequest:
         return len(self.records)
 
 
-#: A deployed request: the quotes as their records for a Quote or Workbench Input, which
-#: read them (``reads_records``), or the rows of a request framed for a Data Input deployed
-#: as the request input.
+#: A deployed request: the quotes as their records, which the request input (a Quote or
+#: Workbench Input) reads, or a frame of them, read as its rows (``request_records``): a
+#: Workbench Input's dry-run sample is one, typed by its tables.
 DeployInput = pl.DataFrame | QuoteRequest
 
 
@@ -124,20 +124,6 @@ def quote_input_with_tables(node: GraphNode) -> bool:
     """Whether *node* is a Quote Input with its file chosen, which reads its quotes into
     tables; one with none is no deployment's input (``infer_input_schema`` refuses it)."""
     return is_quote_input(node.data.nodeType) and quote_input_reads_tables(node.data.config)
-
-
-def reads_records(graph: PipelineGraph, input_node_ids: Sequence[str]) -> bool:
-    """Whether the request input reads the quotes as their records (``QuoteRequest``).
-
-    A Workbench Input does, and so does a Quote Input, which shreds them into its
-    tables; a Data Input deployed as the request input takes one frame.
-    """
-    inputs = set(input_node_ids)
-    return any(
-        is_workbench_input(node.data.nodeType) or quote_input_with_tables(node)
-        for node in graph.nodes
-        if node.id in inputs
-    )
 
 
 def request_records(input_df: DeployInput) -> tuple[Mapping[str, Any], ...]:
@@ -358,35 +344,6 @@ def _attach_bundled_feature_contracts(
     if not changed:
         return graph
     return graph.model_copy(update={"nodes": nodes})
-
-
-def omittable_request_columns(
-    graph: PipelineGraph, artifact_paths: Mapping[str, str], input_schema: Mapping[str, Any]
-) -> list[str]:
-    """The request columns a quote may leave out: each bundled model's exposure it carries.
-
-    A quote without an exposure (a log-link offset) is priced for a full policy term;
-    every other column the request names is a rating factor a quote must give. The
-    offset is read from the model as it is served, bound to its bundled contract.
-    """
-    remap = dict(artifact_paths)
-    columns: set[str] = set()
-    for node in graph.nodes:
-        config = node.data.config
-        if DEPLOY_ARTIFACTS[node.data.nodeType] != "model":
-            continue
-        model_path = _remap_artifact(node.id, config, remap, model_artifact_field(config))
-        if model_path is None:
-            continue
-        scoring_model = load_local_model_cached(
-            model_path,
-            model_score_task(config),
-            _bundled_contract_path(node.id, remap),
-        )
-        exposure = scoring_model.offset_column
-        if exposure is not None and scoring_model.offset_link == "log" and exposure in input_schema:
-            columns.add(exposure)
-    return sorted(columns)
 
 
 def _attach_bundled_model_contract_inputs(
@@ -663,19 +620,20 @@ def score_graph_lazy(
     execution_context: ExecutionContext | None = None,
     request_rows: RequestRows | None = None,
 ) -> DeployScorePlan:
-    """Build a lazy deployed scoring plan with injected input data.
+    """Build a lazy deployed scoring plan over a request's quotes.
 
-    Instead of loading from files, input source nodes receive the provided
-    DataFrame.  Artifact paths are remapped to the MLflow artifact directory
+    Instead of reading its sample, the request input reads the request's quotes
+    into its tables.  Artifact paths are remapped to the MLflow artifact directory
     when ``artifact_paths`` is provided.  The returned plan owns any temporary
     files created while constructing model-score batch nodes; callers must call
     :meth:`DeployScorePlan.cleanup` after collecting or streaming the frame.
 
     Args:
         graph: Pruned React Flow graph JSON.
-        input_df: The live input data (1 or N rows), or a :class:`QuoteRequest`
-            for a Workbench Input, which reads its quote from the records.
-        input_node_ids: Source node IDs that receive the live input.
+        input_df: The request's quotes: a :class:`QuoteRequest`, their records, or a
+            frame of them (a Workbench Input's dry-run sample), read as its rows.
+        input_node_ids: The request input, a Workbench Input or a Quote Input with
+            its file chosen; any other node is refused.
         output_node_id: The node whose output is the API response.
         artifact_paths: Optional remapped artifact paths
             (``artifact_name → local_path``).
@@ -735,14 +693,10 @@ def _with_answer_per_row(graph: PipelineGraph, output_node_id: str) -> PipelineG
     return graph.model_copy(update={"nodes": nodes})
 
 
-def _quotes_of(input_df: DeployInput) -> Iterator[DeployInput]:
-    """Each quote of a request as a request of its own: its record, or the frame's row."""
-    if isinstance(input_df, QuoteRequest):
-        for record in input_df.records:
-            yield QuoteRequest((record,))
-    else:
-        for index in range(input_df.height):
-            yield input_df.slice(index, 1)
+def _quotes_of(input_df: DeployInput) -> Iterator[QuoteRequest]:
+    """Each quote of a request as a request of its own, holding its record."""
+    for record in request_records(input_df):
+        yield QuoteRequest((record,))
 
 
 def score_quote_by_quote(
@@ -833,7 +787,7 @@ def _require_request_input_edge_names(
 
     A Quote Input emits a frame per table, so each edge out of it must name its
     frame (``sourceHandle``); the shared edge-name resolver raises for one that does
-    not, so direct frame injection can never bypass that rule.
+    not, so no request reaches a consumer round that rule.
     """
     node_by_id = {node.id: node for node in graph.nodes}
     for edge in graph.edges:
@@ -889,7 +843,8 @@ def _score_graph_lazy(
                 runtime_source_frames_by_node[node.id] = RuntimeSourceFiles(
                     tuple(Path(path) for path in paths)
                 )
-    # The input nodes are the request input or the promoted Data Input, nothing else.
+    # The input nodes are the request input, nothing else: a request goes to a Workbench
+    # Input or a Quote Input with its file chosen, and no other node takes one.
     for node in graph.nodes:
         if node.id not in input_set:
             continue
@@ -897,23 +852,16 @@ def _score_graph_lazy(
             quote_tables[node.id] = workbench_request_frames(
                 node.data.config, request_records(input_df)
             )
-            runtime_source_frames_by_node[node.id] = quote_tables[node.id]
-            continue
-        if quote_input_with_tables(node):
+        elif quote_input_with_tables(node):
             from haute._json_shred._shred import shred_request
 
             quote_tables[node.id] = shred_request(request_records(input_df), node.data.config)
-            runtime_source_frames_by_node[node.id] = quote_tables[node.id]
-            continue
-        if isinstance(input_df, QuoteRequest):
+        else:
             raise ValueError(
-                f"A QuoteRequest is read by a Workbench Input or a Quote Input with tables; "
-                f"{node.id!r} is a {node.data.nodeType.value} and takes a frame."
+                f"Node {node.id!r} ({node.data.nodeType.value}) takes no request: a request "
+                "is read by a Workbench Input or a Quote Input with its file chosen."
             )
-        runtime_source_frames_by_node[node.id] = input_df
-    # The request read into tables above; any other input takes the frame. With a
-    # QuoteRequest there is no other input (the loop refused one), so this is never read.
-    input_lf = pl.LazyFrame() if isinstance(input_df, QuoteRequest) else input_df.lazy()
+        runtime_source_frames_by_node[node.id] = quote_tables[node.id]
     model_score_temp_paths: list[str] = []
     retained_lazy_frames: list[pl.LazyFrame] = []
 
@@ -933,52 +881,17 @@ def _score_graph_lazy(
         # code boxes see beside their own, exactly as the editor builders give them.
         _preamble_names: dict[str, Any] = dict(build_kwargs.get("preamble_ns") or {})
 
-        # Intercept: the request input → inject the live DataFrame directly; a request
-        # read into its tables above is injected as them.
-        if node_type in REQUEST_INPUT_NODE_TYPES and nid in input_set:
-            if nid in quote_tables:
-                # A frame per port, as a multi-frame source gives, which the walk
-                # hands each edge by its handle.
-                def inject_request_tables(
-                    _tables: dict[str, pl.DataFrame] = quote_tables[nid],
-                ) -> Any:
-                    return {port: table.lazy() for port, table in _tables.items()}
+        # Intercept: the request input → the request, read into its tables above: a
+        # frame per port, as a multi-frame source gives, which the walk hands each edge
+        # by its handle.
+        if nid in quote_tables:
 
-                return func_name, inject_request_tables, True
+            def inject_request_tables(
+                _tables: dict[str, pl.DataFrame] = quote_tables[nid],
+            ) -> Any:
+                return {port: table.lazy() for port, table in _tables.items()}
 
-            def inject_input() -> _Frame:
-                return input_lf
-
-            return func_name, inject_input, True
-
-        # Intercept: dataInput source → inject live DataFrame through apply_source_scan
-        if artifact == "dataset" and nid in input_set:
-            _code = str(config.get("code") or "").strip()
-            _preamble = build_kwargs.get("preamble_ns")
-            _profile = build_kwargs.get("execution_profile")
-            _required = build_kwargs.get("required_output_columns")
-
-            def inject_data_input(
-                _config: dict[str, Any] = config,
-                _node_id: str = nid,
-                _code_value: str = _code,
-                _preamble_ns: dict[str, Any] | None = _preamble,
-                _execution_profile: str | None = _profile,
-                _required_columns: frozenset[str] | set[str] | None = _required,
-            ) -> _Frame:
-                from haute._builders import apply_source_scan
-
-                return apply_source_scan(
-                    input_lf,
-                    profile=_execution_profile,
-                    required_output_columns=_required_columns,
-                    config=_config,
-                    code=_code_value,
-                    preamble_ns=_preamble_ns,
-                    node_id=_node_id,
-                )
-
-            return func_name, inject_data_input, True
+            return func_name, inject_request_tables, True
 
         # Intercept: retained Data Input snapshot or canonical direct Parquet
         # source. The graph config remains canonical; only this deploy-only

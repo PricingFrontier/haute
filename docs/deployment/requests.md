@@ -6,7 +6,7 @@ This page is for whoever builds the system that calls your deployed pipeline. It
 
 ## What a quote may leave out
 
-A quote sent to a pipeline with a [Quote Input](../building-models/nodes/quote-input.md) does not have to give every field the input reads. Not every caller has every field: a home quote for buildings alone has no contents section.
+A deployed pipeline reads each quote through its [Quote Input](../building-models/nodes/quote-input.md). A quote does not have to give every field the input reads. Not every caller has every field: a home quote for buildings alone has no contents section.
 
 Whatever a quote leaves out reaches the pipeline empty, exactly as if the quote had sent `null` for it. The quote is priced; nothing is refused for being left out.
 

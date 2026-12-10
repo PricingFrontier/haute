@@ -5,7 +5,7 @@ You have tabular data you want to bring into your pipeline  - historical policie
 !!! info "When to use"
     - Loading historical data for analysis or model training.
     - Bringing in reference data to join with your quotes (e.g. postcode lookups, external scores).
-    - Use [Quote Input](quote-input.md) instead when building the live API entry point.
+    - Use [Quote Input](quote-input.md) instead for the quotes a deployed pipeline is sent. A Data Input never takes requests: in a deployment it supplies data the deployment carries, such as a lookup table.
 
 A Data Input has no inputs and one output: the data it reads. Its panel has three tabs: **CONFIG**, where you choose the source, **TRANSFORM** and **COLUMNS**.
 

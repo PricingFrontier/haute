@@ -1388,7 +1388,6 @@ use the same stable codes and named fields under terminal `contract_error` (or `
 | `ApiInputSchemaError` | `api_input_schema_invalid` | — |
 | `WorkbenchTablesError` | `workbench_tables_invalid` | — |
 | `WorkbenchInputError` | `workbench_input_invalid` | — |
-| `QuoteInputError` | `quote_input_invalid` | `column`, `quote` |
 | `NonFiniteOutputError` | `output_not_finite` | `column`, `quote`, `value` |
 | `PreambleError` | `preamble_failed` | `source_line` |
 | `ContractResolutionError` | `contract_resolution_failed` | `node_id`, `node_type`, `failure_kind` |

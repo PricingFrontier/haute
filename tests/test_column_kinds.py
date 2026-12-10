@@ -8,7 +8,7 @@ classifiers, and the shared case file the editor's rules are held to.
 
 The second half sends a column of every type through every reader: the pivot, the
 frame profile, the Banding statistics, a number Banding and a Rating Step, the
-optimiser's analysis, a deploy request's values, the training target check, a trace's
+optimiser's analysis, the training target check, a trace's
 values and the assistant's column profile. Each handles the column as its kind or
 refuses it naming the column or its type. The readers are found from the code: a module
 that asks Polars' classifiers or the kind module is driven here or exempted with its
@@ -518,34 +518,6 @@ def test_an_analysis_column_is_filtered_by_equality_as_its_kind_or_refused(
     assert missing.run(frames, spec, n).rows.height == len(values) - len(_valid(values))
 
 
-def _json_value(value: Any) -> Any:
-    """*value* as a request's JSON carries it: a date or time as ISO text."""
-    return value.isoformat() if hasattr(value, "isoformat") else value
-
-
-@pytest.mark.parametrize("dtype", SAMPLES, ids=str)
-def test_a_deploy_request_carries_a_value_of_every_request_type_or_refuses_it(
-    dtype: pl.DataType,
-) -> None:
-    from haute._json_values import REQUEST_DTYPES, json_value
-    from haute.deploy._request_frame import request_frame_schema
-    from haute.errors import DeployError
-
-    if dtype.base_type() not in REQUEST_DTYPES:
-        with pytest.raises(DeployError) as refused:
-            request_frame_schema({"x": str(dtype)})
-        assert _names(refused.value, str(dtype))
-        return
-    [declared] = request_frame_schema({"x": str(dtype)}).values()
-    values = _python_values(dtype)
-    held = json_value(_json_value(values[0]), declared)
-    assert pl.Series([held], dtype=declared).to_list() == values[:1]
-    if column_kind(dtype) == "integer":
-        _, greatest = integer_range(dtype)
-        with pytest.raises(ValueError, match="not"):
-            json_value(greatest + 1, declared)
-
-
 @pytest.mark.parametrize("dtype", SAMPLES, ids=str)
 def test_a_classification_target_of_every_kind_is_taken_or_refused_by_name(
     dtype: pl.DataType,
@@ -700,9 +672,6 @@ _DRIVEN: dict[str, tuple[str, ...]] = {
     "src/haute/routes/_optimiser_quotes.py": (
         "test_an_analysis_column_is_filtered_by_equality_as_its_kind_or_refused",
     ),
-    "src/haute/_json_values.py": (
-        "test_a_deploy_request_carries_a_value_of_every_request_type_or_refuses_it",
-    ),
     "src/haute/modelling/_target_check.py": (
         "test_a_classification_target_of_every_kind_is_taken_or_refused_by_name",
     ),
@@ -731,6 +700,10 @@ _NOT_DRIVEN: dict[str, str] = {
     "src/haute/deploy/_impact.py": (
         "compares the prediction columns of an endpoint's JSON answers, which Polars reads "
         "as integers, floats, text, booleans or nulls and never another kind"
+    ),
+    "src/haute/_json_values.py": (
+        "reads one JSON value as its declared type holds it; its callers pass a workbench "
+        "column's type, and tests/test_json_values.py holds its rule for each type it reads"
     ),
     "src/haute/_model_scorer.py": (
         "refuses a number column where a model expects a categorical, by Polars' is_numeric()"

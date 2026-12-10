@@ -30,10 +30,9 @@ from haute._builders import _build_node_fn
 from haute._execution_admission import create_admitted_execution_context
 from haute._types import PipelineGraph
 from haute.deploy._container import _generate_app_source
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RowRefusal, prove_request_rows, request_rows
 from haute.deploy._schema import _read_sample_row, infer_output_schema
-from haute.deploy._scorer import QuoteRequest, reads_records, score_graph
+from haute.deploy._scorer import QuoteRequest, score_graph
 from haute.execution import ExecutionProfile, execute_lazy_graph
 from tests._project import use_project
 from tests.conftest import build_test_api_input_snapshots
@@ -164,8 +163,6 @@ def _together(graph: PipelineGraph, quotes: list[dict[str, Any]]) -> pl.DataFram
 
 def test_each_port_receives_its_own_table_and_the_answer_matches_the_editor(sample):
     graph = _graph(sample)
-    assert reads_records(graph, ["request"])
-
     deployed = [answer for quote in QUOTES for answer in _deployed(graph, [quote])]
 
     assert deployed == EXPECTED
@@ -627,10 +624,9 @@ def _drivers(quote: int) -> dict[str, Any]:
 def test_the_databricks_model_hands_the_quote_input_its_records(sample):
     from haute.deploy._model_code import _request
 
-    graph = _graph(sample)
     frame = pd.DataFrame(QUOTES)
 
-    request = _request(RequestReader.of(graph, ["request"], {}), frame)
+    request = _request(frame)
 
     assert isinstance(request, QuoteRequest)
     assert [record["drivers"] for record in request.records] == [q["drivers"] for q in QUOTES]
@@ -686,3 +682,14 @@ def test_the_capped_worker_dry_run_sends_the_sample_quote_as_its_record(
     )
 
     assert schema["drivers"] == "List(Struct({'age': Int64, 'band': String}))"
+
+
+def test_a_body_that_is_not_utf8_is_invalid_json(sample, haute_scratch: Path) -> None:
+    client = TestClient(_load_app(haute_scratch, _graph(sample)).app)
+
+    response = client.post(
+        "/quote", content=b'{"region": "\xe9"}', headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["reason"] == "invalid_json"

@@ -15,8 +15,7 @@ from mlflow.pyfunc import PythonModelContext
 from haute._types import PipelineGraph
 
 if TYPE_CHECKING:
-    from haute.deploy._request_frame import RequestReader
-    from haute.deploy._scorer import DeployInput
+    from haute.deploy._scorer import QuoteRequest
 
 
 def _plain(value: Any) -> Any:
@@ -35,27 +34,27 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _request(reader: RequestReader, model_input: pd.DataFrame) -> DeployInput:
+def _request(model_input: pd.DataFrame) -> QuoteRequest:
     """The request as the pipeline's request input takes it.
 
     A Workbench Input and a Quote Input read their quotes as their records, each value
     as it was sent: a frame inferred from the request would type a column the tables do
     not name, and fail on one of mixed types, before the reader could leave it unread,
-    where the signature lets any value through (specs/workbench). A Data Input deployed
-    as the request input takes a frame typed by its declared *input_schema*, as a
-    container's request is, leaving out only the *omittable* columns. *reader* reads
-    either (:class:`~haute.deploy._request_frame.RequestReader`).
+    where the signature lets any value through (specs/workbench).
 
     MLflow hands ``predict`` one pandas frame for the whole request, and pandas has no
     typed null: a value one quote leaves out and another gives arrives as a missing value
     (``NaN``, ``NaT``, ``NA``), which JSON cannot carry and so was never sent. It is a
-    null for either reader, which a records reader reads as it reads a left-out value.
+    null, which the request input reads as it reads a left-out value.
     """
-    records = [
-        {key: None if _missing(value) else value for key, value in _plain(record).items()}
-        for record in model_input.to_dict(orient="records")
-    ]
-    return reader.read(records)
+    from haute.deploy._scorer import QuoteRequest
+
+    return QuoteRequest(
+        tuple(
+            {key: None if _missing(value) else value for key, value in _plain(record).items()}
+            for record in model_input.to_dict(orient="records")
+        )
+    )
 
 
 def _missing(value: object) -> bool:
@@ -109,11 +108,6 @@ class HauteModel(mlflow.pyfunc.PythonModel):  # type: ignore[name-defined]
         from haute.deploy._request_rows import RequestRows
 
         self._request_rows = RequestRows.from_manifest(self._manifest["request_rows"])
-        from haute.deploy._request_frame import RequestReader
-
-        # The request read as a container's is: a Quote or Workbench Input's as its
-        # records, a Data Input's framed by the schema its sample recorded.
-        self._reader = RequestReader.of(self._graph, self._input_node_ids, self._manifest)
 
         manifest_artifacts = set(self._manifest.get("artifacts", {}))
         missing_artifacts = sorted(manifest_artifacts - set(context.artifacts))
@@ -150,7 +144,7 @@ class HauteModel(mlflow.pyfunc.PythonModel):  # type: ignore[name-defined]
         preserve_primary_error = False
         try:
             with execution_context.stage("deploy_from_pandas"):
-                input_df = _request(self._reader, model_input)
+                input_df = _request(model_input)
             execution_context.checkpoint(label="after_deploy_from_pandas")
             result = score_graph(
                 graph=self._graph,

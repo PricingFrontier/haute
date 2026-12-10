@@ -275,7 +275,6 @@ def _load_app(
         "output_node_id": "quotes",
         # The quotes these tests send: {"age": 30}.
         "input_schema": {"age": "Int64"},
-        "omittable_inputs": [],
         "request_rows": {"multi_quote": "in_request_order", "refusals": [], "checked_lookups": []},
         "artifacts": {},
         "output_fields": None,
@@ -1632,3 +1631,80 @@ class TestFailClosedBatchEnforcement:
         assert body["error_code"] == "memory_limit"
         assert body["reason"] == "native_memory_cap_unavailable"
         harness.assert_cleaned_up()
+
+
+def test_the_dry_run_writes_only_dates_beyond_json() -> None:
+    from datetime import datetime
+
+    from haute.deploy._batch_scoring import _iso_value
+
+    assert _iso_value(datetime(2024, 5, 1, 9, 30)) == "2024-05-01T09:30:00"
+    with pytest.raises(TypeError, match="set is not JSON serialisable"):
+        _iso_value({1})
+
+
+def test_a_dated_row_reaches_the_worker_as_iso_text_which_the_quote_input_reads(
+    tmp_path: Path,
+) -> None:
+    """A sample's date travels to the worker as JSON, its ISO text, and the Quote Input
+    reads it back into its date column."""
+    from datetime import date
+
+    from haute.deploy._batch_scoring import score_batch_scoring_request
+    from haute.deploy._scorer import admit_deploy_execution
+    from tests._deploy_internals_helpers import quote_input_config
+
+    graph = PipelineGraph.model_validate(
+        {
+            "nodes": [
+                {
+                    "id": "quotes",
+                    "data": {
+                        "label": "quotes",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"start": "date"}),
+                    },
+                },
+                {
+                    "id": "out",
+                    "data": {
+                        "label": "out",
+                        "nodeType": "output",
+                        "config": {
+                            "output_mapping": [
+                                {
+                                    "source_port": "quotes",
+                                    "source_column": "start",
+                                    "output_path": "$[:].start",
+                                    "enabled": True,
+                                }
+                            ],
+                        },
+                    },
+                },
+            ],
+            "edges": [{"id": "e1", "source": "quotes", "target": "out", "sourceHandle": "quotes"}],
+        }
+    )
+    plan = prepare_batch_scoring(
+        [{"start": date(2024, 5, 1)}],
+        graph=graph,
+        input_node_ids=["quotes"],
+        output_node_id="out",
+        artifact_paths={},
+        output_fields=None,
+        operation="deploy_bundle_schema",
+    )
+    try:
+        assert json.loads(Path(plan.request.input_path).read_text(encoding="utf-8")) == [
+            {"start": "2024-05-01"}
+        ]
+        context = admit_deploy_execution(operation="deploy_quote", row_count=1)
+        try:
+            outcome = score_batch_scoring_request(plan.request, execution_context=context)
+        finally:
+            context.release_admission(preserve_primary_error=False)
+        assert outcome.row_count == 1
+        assert pl.read_parquet(plan.request.result_path)["start"].to_list() == [date(2024, 5, 1)]
+    finally:
+        plan.cleanup(primary_error=None)

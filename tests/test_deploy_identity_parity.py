@@ -34,7 +34,11 @@ from haute.modelling._feature_contract import (
 )
 from tests._deploy_helpers import FIXTURE_DIR
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
-from tests._deploy_internals_helpers import _single_frame_api_input_config
+from tests._deploy_internals_helpers import (
+    _single_frame_api_input_config,
+    quote_input_config,
+    quote_request,
+)
 from tests._project import use_project
 from tests.conftest import build_test_api_input_snapshots, make_output_config
 from tests.conftest import make_graph as _g
@@ -49,14 +53,19 @@ PIPELINE_FILE = FIXTURE_DIR / "pipeline.py"
 # ---------------------------------------------------------------------------
 
 
-def _model_score_graph(config: dict, *, output_column: str = "x"):
-    """apiInput ``src`` → modelScore ``ms`` → output ``out`` (maps ``ms.<col>``)."""
+def _model_score_graph(config: dict, *, output_column: str = "x", x_type: str = "float"):
+    """apiInput ``src`` (its ``x`` declared *x_type*) → modelScore ``ms`` → output ``out``
+    (maps ``ms.<col>``)."""
     return _g(
         {
             "nodes": [
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"x": x_type}, label="src"),
+                    },
                 },
                 {
                     "id": "ms",
@@ -381,7 +390,7 @@ class TestModelScorePassthroughRejectedAtDeploy:
         with pytest.raises(DeployError, match="passthrough"):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0]}),
+                input_df=quote_request([{"x": 1.0}]),
                 input_node_ids=["src"],
                 output_node_id="out",
             )
@@ -407,7 +416,7 @@ class TestModelScorePassthroughRejectedAtDeploy:
         with pytest.raises(Exception) as exc_info:  # noqa: PT011 - asserting NOT-a-passthrough
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0]}),
+                input_df=quote_request([{"x": 1.0}]),
                 input_node_ids=["src"],
                 output_node_id="out",
             )
@@ -520,8 +529,8 @@ class TestScoreTestQuotesThreadsArtifacts:
     def test_validate_gate_enforces_bundled_contract_drift(self, tmp_path):
         """F055/F564: a drifting quote is blocked at validate, as at serve.
 
-        The bundled contract declares ``x: Float64``; the sample recorded an Int64 ``x``,
-        which the quote is read as, as the container reads a request.  With the pinned
+        The bundled contract declares ``x: Float64``; the Quote Input declares ``x`` a
+        whole number, which the quote is read as, as the container reads a request.  With the pinned
         contract threaded in, the gate raises FeatureMismatch — the same error the
         container would raise on drift.
         """
@@ -543,7 +552,7 @@ class TestScoreTestQuotesThreadsArtifacts:
         # Int64 x — drifts from the contract's Float64.
         (quotes / "a.json").write_text(json.dumps([{"input": {"x": 1}}]))
 
-        graph = _model_score_graph({"source_type": "", "output_column": "x"})
+        graph = _model_score_graph({"source_type": "", "output_column": "x"}, x_type="int")
         resolved = _resolved_with(
             graph,
             quotes,
@@ -637,7 +646,7 @@ class TestEditorAndPackagedScoringAgree:
         # 2. Deploy path: score_graph
         score_df = score_graph(
             graph=pruned,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id=out_id,
         )
@@ -650,7 +659,6 @@ class TestEditorAndPackagedScoringAgree:
             "input_node_ids": ["src"],
             "output_node_id": out_id,
             "input_schema": {name: str(dtype) for name, dtype in input_df.schema.items()},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],

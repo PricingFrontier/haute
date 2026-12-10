@@ -40,6 +40,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._project import use_project
 from tests.conftest import make_edge, make_file_input_config, make_graph, make_output_config
 from tests.job_store_support import seed_job
@@ -528,8 +529,6 @@ class TestDeployedOptimiserApplyFromExplicitLocal:
         logged = _download_json(run_id, (project / "mlruns").as_uri())
 
         input_df = _scored_frame()
-        placeholder = project / "deploy_input.parquet"
-        input_df.write_parquet(placeholder)
 
         output_fields = [
             "quote_id",
@@ -544,8 +543,8 @@ class TestDeployedOptimiserApplyFromExplicitLocal:
                         "id": "src",
                         "data": {
                             "label": "src",
-                            "nodeType": "dataInput",
-                            "config": make_file_input_config(str(placeholder)),
+                            "nodeType": "apiInput",
+                            "config": quote_input_config(input_df, label="src"),
                         },
                     },
                     {
@@ -566,7 +565,7 @@ class TestDeployedOptimiserApplyFromExplicitLocal:
                     },
                 ],
                 "edges": [
-                    make_edge("src", "opt").model_dump(),
+                    make_edge("src", "opt").model_copy(update={"sourceHandle": "src"}).model_dump(),
                     make_edge("opt", "out").model_dump(),
                 ],
             }
@@ -603,7 +602,7 @@ class TestDeployedOptimiserApplyFromExplicitLocal:
             ):
                 scored = score_graph(
                     graph=with_served_configs(graph, served),
-                    input_df=input_df,
+                    input_df=quote_request(input_df),
                     input_node_ids=["src"],
                     output_node_id="out",
                     artifact_paths={name: str(path) for name, path in artifacts.items()},

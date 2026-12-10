@@ -126,11 +126,10 @@ def test_score_test_quotes_passes_expected_outputs_within_tolerance(
         [result] = score_test_quotes(resolved)
 
     assert result["status"] == "ok"
-    scored_input = score_graph.call_args.kwargs["input_df"]
-    assert scored_input.to_dicts() == [
-        {"VehPower": 7, "Area": "C"},
-        {"VehPower": 9, "Area": "D"},
-    ]
+    # The file's cases are one request, handed over as the quotes' records.
+    assert score_graph.call_args.kwargs["input_df"] == QuoteRequest(
+        ({"VehPower": 7, "Area": "C"}, {"VehPower": 9, "Area": "D"})
+    )
 
 
 def test_score_test_quotes_scores_a_workbench_inputs_cases_one_request_each(
@@ -252,9 +251,8 @@ def test_score_test_quotes_walks_into_a_workbench_outputs_tables(tmp_path: Path)
 
 
 def test_validate_deploy_lets_a_workbench_quote_leave_a_table_out(tmp_path: Path) -> None:
-    """A Quote Input's cases must hold every column, as the service reads a request; a
-    Workbench Input's quote need not hold every table, and its reader says what does not
-    fit when the quote is scored."""
+    """A Workbench Input's quote need not hold every table, and its reader says what does
+    not fit when the quote is scored."""
     quotes_dir = tmp_path / "quotes"
     quotes_dir.mkdir()
     _write_json(quotes_dir / "golden.json", [{"input": {"policy": {"limit": 7}}}])
@@ -275,29 +273,12 @@ def test_validate_deploy_lets_a_workbench_quote_leave_a_table_out(tmp_path: Path
     assert result["status"] == "ok"
     assert score_graph.call_args.kwargs["input_df"] == QuoteRequest(({"policy": {"limit": 7}},))
 
-    # The Quote Input's rule stands for a Quote Input.
-    flat = _resolved_with_quotes(quotes_dir)
-    with patch("haute.deploy._validators.score_graph") as score_graph:
-        score_graph.return_value = pl.DataFrame({"premium": [70.0]})
-        with pytest.raises(DeployError) as refused:
-            validate_deploy(flat)
-    assert refused.value.context["test_quote_errors"] == [
-        f"test quote 'golden.json' failed: Quote 0 has no 'VehPower'. {_EVERY_COLUMN}"
-    ]
 
-
-#: What the service's refusal of a quote leaving out a column adds.
-_EVERY_COLUMN = (
-    "Every quote gives each column the input names (null for a value it does not have); "
-    "only an exposure may be left out, priced as a full policy term."
-)
-
-
-def test_validation_names_every_row_missing_columns_reading_each_file_once(
+def test_validation_reads_each_file_once_and_scores_quotes_that_leave_columns_out(
     tmp_path: Path,
 ) -> None:
-    """DEP-R14: one report names every row the service would refuse, in the service's words
-    (``RequestReader``), and a file is read once."""
+    """A file is read once, and a quote that leaves a column out is handed to the request
+    input as it was written, never refused for it: the input reads the value empty."""
     import haute.deploy._validators as validators
 
     quotes_dir = tmp_path / "quotes"
@@ -324,17 +305,15 @@ def test_validation_names_every_row_missing_columns_reading_each_file_once(
         patch("haute.deploy._validators.score_graph") as score_graph,
     ):
         score_graph.return_value = pl.DataFrame({"premium": [70.0]})
-        with pytest.raises(DeployError) as refused:
-            validate_deploy(resolved)
+        results = validate_deploy(resolved)
 
-    errors = refused.value.context["test_quote_errors"]
-    assert errors == [
-        f"test quote 'golden.json' failed: Quote 0 has no 'Area'. {_EVERY_COLUMN}",
-        f"test quote 'golden.json' failed: Quote 2 has no 'VehPower'. {_EVERY_COLUMN}",
-    ]
+    assert [result["status"] for result in results] == ["ok", "ok"]
     assert sorted(reads) == ["golden.json", "other.json"]
-    # The file holding the misfits is not scored; the other one is, once.
-    assert score_graph.call_count == 1
+    # Each file is one request, its quotes as they were written.
+    assert [call.kwargs["input_df"] for call in score_graph.call_args_list] == [
+        QuoteRequest(({"VehPower": 7}, {"VehPower": 7, "Area": "C"}, {"Area": "C"})),
+        QuoteRequest(({"VehPower": 5, "Area": "B"},)),
+    ]
 
 
 def test_score_test_quotes_reports_expected_output_drift(tmp_path: Path) -> None:

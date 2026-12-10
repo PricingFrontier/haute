@@ -34,9 +34,10 @@ In scope:
   node's model and an Optimiser Apply's result chosen from an MLflow run or registered model
   are resolved and bundled when the bundle is built, so a deployed pipeline never reads
   MLflow.
-- Inferring the input schema from the configured source (a Workbench Input's from its
-  tables) and the output schema by an at-most-one-row dry-run through the pruned graph.
-- Runtime scoring of the pruned graph against live-injected data, shared identically by
+- Inferring the input schema from the request input (a Quote Input's from its sample, a
+  Workbench Input's from its tables) and the output schema by a one-quote dry-run through
+  the pruned graph.
+- Runtime scoring of the pruned graph against a request's quotes, shared identically by
   every deploy target.
 - Packaging and shipping to two implemented backends: Databricks (MLflow pyfunc + Model
   Serving) and generic Docker containers (FastAPI app); build plus optional registry push for
@@ -76,7 +77,7 @@ the canonical project resolver and rejects a configured-project pipeline that re
 outside that project (including through a symlink). It then parses the pipeline into the graph that runs, each
 submodel occurrence expanded into its own nodes as `haute run` and the editor expand it,
 finds the single node marked as output, prunes the graph to that node's ancestors (keeping only the live
-branch of any `liveSwitch` it reaches; a switch it does not reach is never inspected), identifies the API input node(s), collects supported artefacts
+branch of any `liveSwitch` it reaches; a switch it does not reach is never inspected), identifies the request input (refusing a pipeline with none), collects supported artefacts
 the pruned path references, and dry-runs the graph once to infer input and output
 schemas. The result is a `ResolvedDeploy` — the single handoff object every backend
 target consumes. Snapshot-backed Data Inputs hold a cache-generation lease from
@@ -102,8 +103,15 @@ parent-traversal-shaped identifiers are rejected before download. A configured
 `feature_contract_path` is bundled under the canonical model-sidecar name and takes
 precedence over an adjacent downloaded sidecar.
 
-A request input, a Quote Input (`apiInput`) or a Workbench Input (`workbenchInput`), is the
-preferred live request source, and a pipeline with more than one, counting those inside its
+A deployment's request goes to a request input, a Quote Input (`apiInput`) or a Workbench
+Input (`workbenchInput`), and to nothing else (decided 10 December 2026). A pipeline whose
+response no request input leads to is refused in one message, whatever its sources are (a
+Data Input, several of them, a Constant, or none): "The pipeline has no Quote Input or
+Workbench Input leading to its response, so there is no request to price. Add a Quote Input
+(@pipeline.api_input(...)) or a Workbench Input (@pipeline.workbench_input(...)) and connect
+it through to the response." A Data Input never takes a request: it is the flat file or
+database input, whose data a deployment carries as a lookup or reference table (below). A
+pipeline with more than one request input, counting those inside its
 submodels, is refused before anything is pruned. A Workbench Input reads no sample file: its
 request schema comes from its tables, the dry run reads one quote with nothing filled in, one
 row of nulls per table, and a served request is read into its tables from the records as they
@@ -153,45 +161,10 @@ request of several quotes in which one leaves out a section or a whole-number co
 another gives (a pandas frame holds no missing value in a `long` column, nor in a map or an
 array); sent one quote per request, each is priced.
 
-**A Data Input deployed as the request input** (the promotion below) reads the request as
-one frame typed by the input schema the manifest
-records (its data's columns and types), never by inference from the JSON values, so a
-request types its columns as the dry run and the test quotes do: the dry run reads each test
-quote through the reader the service reads a request with, so it refuses a quote, or prices
-one that leaves out its exposure, as the service does. A key the schema does not
-name is ignored. A quote must give every column the schema names: one that leaves out a rating
-factor is refused, naming the quote and the column, on every target, rather than priced as if
-the factor were missing. The exception is an exposure that one of the pipeline's models applies
-through a log link (the manifest's `omittable_inputs`): a quote may leave it out and is priced
-for a full policy term. On Databricks a key's absence survives only as a whole column of the
-pandas frame: the signature refuses a column every quote leaves out, and a quote that leaves
-out a column another quote in the same request gives reads as an explicit null. A value sent as null is a null of the declared type; no column is made
-non-nullable from the sample. A value is accepted only when the
-declared type holds it exactly:
-
-| Declared type | Accepts |
-|---|---|
-| An integer (`Int8` to `Int64`, `UInt8` to `UInt64`) | A JSON integer within the type's range; never a boolean, a numeric string or a number with a fraction, which is refused rather than truncated (`30.9` for `Int64`). A whole number written with a fraction (`30.0`) is refused too. |
-| `Float32`, `Float64` | A finite JSON number; an integer only when the float type holds its exact value (`2^53 + 1` is refused for `Float64`). Never a boolean or a string. |
-| `String`, `Categorical`, `Enum` | A JSON string (for an `Enum`, one of its categories). |
-| `Boolean` | `true` or `false`. |
-| `Date` | An ISO date string (`2024-05-01`). |
-| `Datetime` | An ISO date-time string: with an offset when the type has a time zone, without one when it has none. |
-| `Null` | Only null. |
-
-Any other declared type (`Decimal`, `Time`, `Duration`, `Binary`, `List`, `Array`, `Struct`,
-`Object`) refuses the deploy, naming the column, before anything is built. A value that does
-not fit is refused naming the column, the quote and the value. A container answers HTTP 422
-`quote_input_invalid`: a single quote is framed before anything is admitted, and a batch inside
-its worker; a body that is not UTF-8 is the 422 `invalid_json` envelope. The Databricks model
-applies the same check to the frame MLflow hands it, after MLflow has enforced the model's
-logged signature, which accepts a stricter subset first (a `Float64` column's signature is
-`double`, so MLflow refuses an integer before Haute sees it); a pandas missing value (`NaN`,
-`NaT`, `NA`) there is a null. For a graph with no request input,
-exactly one source may be promoted only when it is a `dataInput`, whose configured data
-provides schema/sample information before live requests replace it. A `constant` or any
-other source type is never promoted accidentally; deployment fails with a correction that
-names the node and asks for a Quote Input or a Workbench Input.
+The dry run reads each test quote as the service reads a request, its records handed to
+the request input, so it refuses a quote, or prices one that leaves out its exposure, as the
+service does. A container's request body that is not UTF-8 is the 422 `invalid_json`
+envelope.
 
 The response node, a Quote Response (`output`) or a Workbench Output (`workbenchOutput`), is
 the declared output node: deploy prunes to it, dry-runs its schema and serves its response
@@ -224,8 +197,7 @@ tolerance fails the deploy. An expected value is compared with the output as the
 serves it: a date, a date-time or a time by its ISO 8601 text, the only form a JSON file
 holds one in, and a number, a decimal included, as a number within the tolerance; a
 mismatch names both values as the response writes them. Comparing a priced response with
-an accepted one follows the same rule. Each file is read once, and every row that leaves out a column
-the request requires is named in the report, not only the first. A `test_quotes.dir` that is not a string, or is an empty one,
+an accepted one follows the same rule. Each file is read once. A `test_quotes.dir` that is not a string, or is an empty one,
 is refused when `haute.toml` loads, never read as the default folder. The starter JSON quote `haute init` writes takes the row shape,
 so a new project's test quotes parse before the analyst replaces them. A workbench
 project, which `haute deploy` refuses, checks its test quotes in `haute app build`:
@@ -236,7 +208,9 @@ form and test-quote — are collected and raised together as one `DeployError` s
 operator sees the whole picture in one pass, not a fix-rerun-fix cycle.
 
 **Scoring.** The runtime scorer (`score_graph` / `score_graph_lazy`) executes the pruned
-graph with a live-injected input `DataFrame` in place of the API input node's file read.
+graph with the request's quotes, read into the request input's tables, in place of the
+request input's read of its sample. An input node that is not a Workbench Input or a Quote
+Input with its file chosen takes no request, and the scorer refuses it by name.
 Every external, static, optimiser and model artefact and every explicit feature contract is
 read from its bundled local copy. A Model Scoring or Optimiser Apply node chosen from an
 MLflow run or registered model was resolved when the bundle was built and is served from
@@ -270,10 +244,8 @@ the dry run and the deployment compute every node from the data and models deplo
 A snapshot preparation could only reuse, its file gone or no
 memory cap to rebuild it in, is refused rather than shipped. A lakehouse table's changes
 cannot be detected (the Data Input's Import picks them up), so its snapshot ships as last
-imported. A request input that is a Data Input is not shipped, but its first rows are the
-sample the schemas are inferred from, so resolution prepares its snapshot too, a missing one
-built and a stale one refreshed; a dry run on a clean checkout, as a CI job runs it, needs
-no `haute run` before it. Load File nodes and model files are outside this rule.
+imported. A dry run on a clean checkout, as a CI job runs it, needs no `haute run` before
+it. Load File nodes and model files are outside this rule.
 `dataOutput` is a scoring pass-through
 and its writer is never invoked; persistence-only branches outside the served
 output's ancestry are pruned.
@@ -295,16 +267,14 @@ resolution decides from the pruned graph without running it:
   a row each (an editor's document merges top-level objects whose fields are all equal,
   [json-shredding](../json-shredding/high-level.md)).
 - *Quote by quote*, otherwise: each quote is scored alone, one after another within the
-  request, as if it had been sent in its own request (a framed request's one-row slice
-  keeps the column types the whole request gave it), and each must be answered with one
+  request, as if it had been sent in its own request, and each must be answered with one
   row. A quote answered with no row or several fails the request naming its
   place in the batch; sent alone, it is answered with every row it gives. A batch is
   never refused for its shape and never answered wrongly; one the proof does not cover
   costs time instead.
 
-A Quote Input's root table (`$[:]`), one row per quote, starts the proof, and a promoted
-Data Input's post-load code is its first step; a Quote Input's other tables hold a quote's
-array rows (its drivers, say) and are derived from the request. Row-local expressions (the
+A Quote Input's root table (`$[:]`), one row per quote, starts the proof; a Quote Input's
+other tables hold a quote's array rows (its drivers, say) and are derived from the request. Row-local expressions (the
 operation registry's row-local class), renames, drops and casts keep the rows, and so do
 Banding, Rating Step lookups (deduplicated and ordered by construction), Model Score, a
 ratebook Optimiser Apply read from the bundle, a Data Output, a collapsed Live Switch and
@@ -577,8 +547,8 @@ never because it could not be reached.
   `haute._node_apply.apply_optimiser_artifact`; `_bundler.py` downloads a result chosen
   from MLflow at bundle time (`_optimiser_io.download_mlflow_optimiser_result`).
 - **[io-layer](../io-layer/high-level.md)** — `_bundler.py` validates retained Data
-  Inputs through the canonical provider registry and snapshot cache. `deploy/_schema.py` uses
-  that path for `dataInput`; it reads the top-level shape of a Quote Input's JSON sample
+  Inputs through the canonical provider registry and snapshot cache. `deploy/_schema.py`
+  reads the top-level shape of a Quote Input's JSON sample
   through `read_source`. Both respect `ExecutionProfile.DEPLOY_BATCH` /
   `DEPLOY_LIVE` bounded-execution semantics.
 - **[cli](../cli/high-level.md)** — `src/haute/cli/_deploy.py`, `_smoke.py`,

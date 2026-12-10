@@ -53,10 +53,6 @@ _REGEX_SYNTAX = re.compile(r"[\\()\[\]|?*+^${}]")
 #: ``path::scope::rule`` -> why the place names a type. The scope is the enclosing
 #: function, class or module-level assignment.
 _NAMED_TYPES: dict[str, str] = {
-    "src/haute/_json_values.py::REQUEST_DTYPES::list": (
-        "the types a deploy request's JSON can carry exactly; any other refuses the deploy "
-        "naming its type (deploy/_request_frame.py)"
-    ),
     "src/haute/_polars_steps.py::CAST_DTYPES::list": (
         "the Change types targets the editor offers, each one type a cast names"
     ),

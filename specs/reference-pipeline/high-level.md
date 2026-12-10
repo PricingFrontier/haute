@@ -17,7 +17,7 @@ runtime implementation and not part of the installed package.
 In scope:
 
 - The tracked files under `examples/reference/`: the generated pipeline, its
-  Data Input and output sidecars, and the synthetic quote data.
+  Quote Input and output sidecars, and the synthetic quotes.
 - The root `haute.toml` selection of this pipeline as the repository default.
 
 Out of scope:
@@ -34,11 +34,15 @@ Out of scope:
 
 ## Behaviour
 
-- The pipeline is named `reference` and has three nodes wired in a line: a CSV
-  Data Input (`quotes`), a Polars transform (`features`), and an output (`quote_response`).
-- `quotes` reads `examples/reference/data/quotes.csv`, six synthetic quotes with
-  `quote_id`, `driver_age`, `vehicle_year`, `region` and `sum_insured`. Its
-  sidecar path is project-root relative, like every Data Input path.
+- The pipeline is named `reference` and has three nodes wired in a line: a Quote
+  Input (`quote_input`), a Polars transform (`features`), and an output
+  (`quote_response`). It takes its requests through the Quote Input, so it deploys
+  ([deploy](../deploy/high-level.md): a request goes to a Quote Input or a Workbench
+  Input and to nothing else).
+- `quote_input` reads the sample `examples/reference/data/quotes.json`, six synthetic
+  quotes, into one table, `quotes`, of `quote_id` and `region` (text) and `driver_age`,
+  `vehicle_year` and `sum_insured` (whole numbers). Its sidecar path is project-root
+  relative.
 - `features` adds `vehicle_age` (2026 minus `vehicle_year`) and `driver_band`
   (the driver's age cut at 25, 40 and 65, as text).
 - `quote_response` maps `quote_id`, `vehicle_age`, `driver_band` and `sum_insured` from the
@@ -64,14 +68,14 @@ Out of scope:
 - [pipeline-config](../pipeline-config/high-level.md) supplies the decorators,
   sidecar resolution and the project resolver that reads `[project].pipeline`.
 - [codegen](../codegen/high-level.md) writes `main.py`.
-- [io-layer](../io-layer/high-level.md) prepares the Data Input's snapshot, and
-  [json-shredding](../json-shredding/high-level.md) assembles the output mapping.
+- [json-shredding](../json-shredding/high-level.md) reads the Quote Input's sample
+  into its table and assembles the output mapping.
 - [engineering-quality](../engineering-quality/high-level.md) excludes
   `examples/` from the normal Ruff target.
 
 ## Failure model
 
-- A missing or unreadable data file fails the Data Input's preparation loudly;
+- A missing or unreadable sample file fails the Quote Input's read loudly;
   no placeholder frame is supplied.
 - A sidecar that does not match its node fails through the shared configuration
   error contract, and a graph, port or mapping mismatch through Haute's generic

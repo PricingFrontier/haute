@@ -8,7 +8,6 @@ columns, including a Data Input read through the project's snapshot store.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -17,8 +16,8 @@ import pytest
 
 from haute._project_context import current_project
 from haute._types import PipelineGraph
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RequestRows
+from haute.deploy._scorer import QuoteRequest
 from tests._deploy_internals_helpers import (
     PIPELINE_FILE,
     _single_frame_api_input_config,
@@ -93,7 +92,6 @@ class TestHauteModelLoadContext:
             "input_node_ids": ["api_src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -134,7 +132,6 @@ class TestHauteModelLoadContext:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -163,7 +160,6 @@ class TestHauteModelLoadContext:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -204,7 +200,7 @@ class TestHauteModelPredict:
     """Tests for HauteModel.predict()."""
 
     def test_predict_pandas_round_trip(self, tmp_path, monkeypatch):
-        """predict() converts pandas->polars->pandas and calls score_graph."""
+        """predict() hands score_graph the request's records and answers in pandas."""
         import pandas as pd
 
         from haute.deploy._model_code import HauteModel
@@ -222,7 +218,6 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64(), "y": pl.Float64()})
 
         input_pd = pd.DataFrame({"x": [1.0, 2.0], "y": [3.0, 4.0]})
         expected_result = pl.DataFrame({"x": [1.0, 2.0], "result": [10.0, 20.0]})
@@ -234,9 +229,9 @@ class TestHauteModelPredict:
         assert list(result.columns) == ["x", "result"]
         assert result["result"].tolist() == [10.0, 20.0]
 
-        # Verify score_graph was called with polars DataFrame
+        # score_graph is handed the request's records, as the request input reads them.
         call_kwargs = mock_score.call_args.kwargs
-        assert isinstance(call_kwargs["input_df"], pl.DataFrame)
+        assert call_kwargs["input_df"] == QuoteRequest(({"x": 1.0, "y": 3.0}, {"x": 2.0, "y": 4.0}))
         assert call_kwargs["input_node_ids"] == ["src"]
         assert call_kwargs["output_node_id"] == "out"
         context = call_kwargs["execution_context"]
@@ -260,7 +255,6 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
         admission_error = ExecutionAdmissionError(
             "deploy_pyfunc_predict",
             profile=ExecutionProfile.DEPLOY_BATCH,
@@ -309,14 +303,13 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
 
         monkeypatch.setattr(
             "haute.deploy._scorer.admit_deploy_execution",
             lambda **_kwargs: execution_context,
         )
         monkeypatch.setattr(
-            "haute.deploy._request_frame.frame_rows",
+            "haute.deploy._model_code._request",
             lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad pandas frame")),
         )
 
@@ -346,7 +339,6 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
 
         class Result(pl.DataFrame):
             # The answer predict checks for values JSON cannot carry, then converts.
@@ -383,7 +375,6 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         model._output_fields = ["premium"]
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
 
         input_pd = pd.DataFrame({"x": [1.0]})
         mock_result = pl.DataFrame({"premium": [100.0]})
@@ -411,7 +402,6 @@ class TestHauteModelPredict:
         model._artifact_paths = {"model.pkl": "/served/model.pkl"}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
 
         input_pd = pd.DataFrame({"x": [1.0]})
         mock_result = pl.DataFrame({"x": [1.0]})
@@ -442,17 +432,6 @@ class TestHauteModelPredict:
         model._output_node_id = "quote_response"
         model._output_fields = output_fields
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(
-            records=False,
-            schema={
-                "IDpol": pl.Int64(),
-                "VehPower": pl.Int64(),
-                "Area": pl.String(),
-                "VehAge": pl.Int64(),
-                "BonusMalus": pl.Int64(),
-                "Exposure": pl.Float64(),
-            },
-        )
         model._artifact_paths = {}
         return model
 
@@ -554,6 +533,7 @@ class TestInferInputSchema:
     def test_ndjson_api_input_uses_json_shape_reader(self):
         """The .ndjson alias follows the same deploy schema path as .jsonl."""
         from haute.deploy import _schema
+        from haute.deploy._schema import infer_input_schema
 
         graph = _g(
             {
@@ -572,9 +552,9 @@ class TestInferInputSchema:
         expected = pl.LazyFrame({"value": [1]})
 
         with patch.object(_schema, "read_source", return_value=expected) as read_source:
-            result = _schema._read_input_source(graph, graph.nodes[0], "data.ndjson")
+            result = infer_input_schema(graph, "src")
 
-        assert result is expected
+        assert result == {"value": "Int64"}
         read_source.assert_called_once_with("data.ndjson")
 
     @pytest.mark.parametrize("name", ["input.parquet", "input.csv"])
@@ -1099,39 +1079,3 @@ class TestInferOutputSchema:
         # so its having been called exactly once proves fingerprinting finished
         # and the RuntimeError originated at the cache write — not earlier.
         mock_score.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
-# Bug regression: pruner
-# ---------------------------------------------------------------------------
-
-
-def test_a_data_input_s_deploy_schema_reads_through_the_project_s_snapshot_store(
-    tmp_path: Path,
-) -> None:
-    """A deployment whose request input is a Data Input reads its schema as execution does,
-    through the installed project's snapshot store, its relative path anchored there."""
-    from haute.deploy._schema import infer_input_schema
-    from tests.conftest import make_ready_file_input_config
-
-    (tmp_path / "data").mkdir()
-    pl.DataFrame({"area": ["A"], "exposure": [1.0]}).write_parquet(
-        tmp_path / "data" / "policies.parquet"
-    )
-    graph = _g(
-        {
-            "nodes": [
-                {
-                    "id": "policies",
-                    "data": {
-                        "label": "policies",
-                        "nodeType": "dataInput",
-                        "config": make_ready_file_input_config("data/policies.parquet"),
-                    },
-                }
-            ],
-            "edges": [],
-        }
-    ).model_copy(update={"source_file": str(tmp_path / "main.py")})
-
-    assert infer_input_schema(graph, "policies") == {"area": "String", "exposure": "Float64"}

@@ -9,27 +9,26 @@
 `get`/`optional`/`array` refuse a value of another type than its key takes, and a table that
 is not one, naming `[section] key`; the test quotes' folder, `_test_quotes_dir`: `[test_quotes] dir` or `DEFAULT_TEST_QUOTES_DIR`, `tests/quotes`, when it names none, that default only while it holds test quotes (`test_quote_files`, its `*.json` files by name), a `dir` that is empty refused rather than read as none, a folder outside the project or
 reached through a link refused through `ordinary_path_problem`; the `[mlflow]` table, owned by the MLflow settings endpoint, is accepted with exactly the tracking-uri and folder keys; the retired single-mode key is an unknown key), base-image pinning validation, `.env` loading, `resolve_config()` producing `ResolvedDeploy`, the bundled artefacts' digests and the `RequestRows` record among it. |
-| `src/haute/deploy/_pruner.py` | Graph pruning to the output node's ancestors, walked backward from it (`_live_ancestry`) following only the live input's edges at each `liveSwitch` it reaches; output/input/source node discovery. |
+| `src/haute/deploy/_pruner.py` | Graph pruning to the output node's ancestors, walked backward from it (`_live_ancestry`) following only the live input's edges at each `liveSwitch` it reaches; discovery of the output node and of the request inputs. |
 | `src/haute/deploy/_node_roles.py` | What a deployment reads off a node's type: `DEPLOY_ARTIFACTS`, a `node_type_table` naming for every node type what a node of it reads that the bundle carries (`DeployArtifact`: a Data Input's dataset, a Load File's file, a Model Scoring node's model, an Apply Optimisation's optimiser result, nothing for the rest), which the bundler collects by, the scorer's interception serves from the bundled copy, and the request-input readers know a Data Input by; `is_workbench_input` and `is_quote_input`, the two request inputs read off the node specification (its request-input and workbench fields). |
 | `src/haute/deploy/_bundler.py` | Artefact discovery and collection (`collect_artifacts`): external files, file-backed optimiser artefacts, supported MLflow-sourced local models + feature contracts (each model-score node's stored mlflow_destination key, absent = the local folder, is resolved once through `resolve_backend` and that backend drives both the registry lookup and the download), and retained Data Inputs; path resolution plus canonical provider/schema validation and a bounded one-row readability probe. An Optimiser Apply chosen from an MLflow run or registered model has its `optimiser_result.json` downloaded once, at bundle time, into a folder the resolution's resources own (`download_mlflow_optimiser_result`), bundled, and served as a file source (`served_configs`). |
 | `src/haute/deploy/_schema.py` | Input schema inference (read source file schema), a Workbench Output's schema from its tables (`workbench_output_schema`, none for any other output), output schema inference (dry-run scoring with the bundled artefacts) with an on-disk cache under the resolved project root (`SCHEMA_CACHE_FILE`, `.haute_cache/output_schema.json`: `{"entries": {fingerprint: schema}}`, one entry per graph-and-artefact fingerprint, the newest `_SCHEMA_CACHE_ENTRIES` kept, written by `atomic_write_text`, a file that is not such a cache warned as corrupt and recomputed), and bundle-time, target-aware batch strategy planning (`infer_deploy_execution_policy`) over the shared one-quote sample (`_read_sample_row`: a Quote Input with tables its sample file's first quote as a `QuoteRequest`, planned on its shredded tables), with a hard-capped-worker dry-run fallback (`_capped_worker_output_schema`) for an unprovable group-by. |
 | `src/haute/deploy/_batch_scoring.py` | Multi-row `/quote` scoring in a hard-capped spawn worker: the picklable `BatchScoreRequest`/`BatchScoreOutcome` pair, the child entrypoint `score_batch_worker`, and the parent supervisor helpers `prepare_batch_scoring` (which admits the batch and stages its request) / `accept_batch_outcome` / `deploy_batch_timeout_seconds`; the child scores the batch as one frame, counting the rows it sank against the request's, or quote by quote as the deployment's `RequestRows` says. |
 | `src/haute/deploy/_request_rows.py` | How a deployed pipeline answers a request of several quotes: as one frame, in request order, or quote by quote. `prove_request_rows` walks the pruned graph from the request input to the response with `_FrameFacts` per edge (one row per quote, one row, or any rows; from the request; built only from what the deployment carries), each node by its type's rule in `_REQUEST_ROWS` (a `node_type_table`, so a new type fails at import until the proof has a rule for it), each code box parsed by the column-lineage program parser (`_parse_program`, cardinality form) with every expression of a kept selection, column addition or null fill classified by `classify_row_local_expression` and a selection that reads no column (`column_free_select_argument`, a literal alone is one row whatever the quotes) refused as dropping quotes, and returns the refusals (`RowRefusal`: node, operation, effect), each a reason the batch cannot be one frame, and the joins to check (`LookupCheck`). `check_lookups` builds each checked side through `score_graph_lazy` over the bundled artefacts and runs the streaming duplicate check (or the one-row check for a cross join). `RequestRows` is the manifest record (`to_manifest`, `from_manifest`). `answers_quote_by_quote` routes a served request, and `check_answer_rows` and `check_quote_answer` are the count backstops of the two ways. `record_digests` and `copy_verified` bind the bundle to the digests resolution recorded. |
-| `src/haute/deploy/_scorer.py` | Runtime scoring engine (`omittable_request_columns`: each bundled model's log-link offset, read from the model bound to its bundled contract, that a request's input schema carries, the columns a quote may leave out; `score_graph`, `score_graph_lazy`, taking a frame or a `QuoteRequest`, the quotes as their records, which a Workbench Input and a Quote Input read (`reads_records`; `quote_input_with_tables`, a Quote Input with its file chosen), a Quote Input's shredded into a frame per port by `shred_request`, and `request_rows`, the deployment's `RequestRows`, under which `score_graph` answers a multi-quote request as one frame (counting its answer) or quote by quote (`score_quote_by_quote`), or None, the default, for a dry run; every served caller passes the manifest's; `reads_one_quote_per_request`) shared by every deploy target; `NodeBuildHooks` interception for live-input injection and artefact-path remapping; stat-gated model/contract caches; execution admission. |
+| `src/haute/deploy/_scorer.py` | Runtime scoring engine (`score_graph`, `score_graph_lazy`, taking a `QuoteRequest`, the quotes as their records, or a frame of them (`request_records` reads either: a Workbench Input's dry-run sample is a frame its tables type), which the request input reads, a Workbench Input or a Quote Input with its file chosen (`quote_input_with_tables`), any other input node refused by name; a Quote Input's shredded into a frame per port by `shred_request`, and `request_rows`, the deployment's `RequestRows`, under which `score_graph` answers a multi-quote request as one frame (counting its answer) or quote by quote (`score_quote_by_quote`), or None, the default, for a dry run; every served caller passes the manifest's; `reads_one_quote_per_request`) shared by every deploy target; `NodeBuildHooks` interception for live-input injection and artefact-path remapping; stat-gated model/contract caches; execution admission. |
 | `src/haute/deploy/_project_modules.py` | Project-module resolution for the bundle (`resolve_project_modules`): the project-local `utility` package the preamble resolves, which deploy ships, and every other project-local static import, which validation refuses. |
 | `src/haute/deploy/_validators.py` | Pre-deploy validation (`validate_deploy`): structural checks + exactly one test-quote scoring pass, returning successful per-file results to its caller, the pass left out with `test_quotes=False` (a workbench project's build, which checks its test quotes itself); `score_test_quote_file`, one file scored and compared as `score_test_quotes` scores each, answering its result; golden test-quote parsing and expected-output tolerance comparison, walked into a Workbench Output's tables (`_first_mismatch`); `score_test_quotes`; `_workbench_form_errors`, the form the Workbench nodes took their tables from, as resolution kept it, held to the pipeline's sheets; `price_test_quotes_live` (`LiveTestQuotes`), a file's cases priced one request each against a live endpoint by `haute smoke`, each expected output checked by `_response_errors` as `score_test_quotes` checks it; `response_changes` (`ResponseChange`), every place a priced response differs from an accepted one, both first rendered by `pruned_document` as a deployed pipeline renders a response (a request, which holds no null and no empty table, is unchanged by it), walked into objects and lists, a leaf compared by `_expected_value_matches`, which the underwriter app's check of a save's prices uses; both walks pass each leaf through `served_temporal`, so a date, date-time or time is compared, and reported, by the ISO text the response serves; `_load_test_quote_cases`, a test-quote JSON file's rows as `_TestQuoteCase`s through `test_quote_files` (`src/haute/deploy/_config.py`). |
-| `src/haute/deploy/_utils.py` | Shared helpers: `get_user`, `get_haute_version`, `build_manifest` (the canonical deploy-manifest schema, `resolved.request_rows`, `resolved.artifact_digests` and `resolved.omittable_inputs`, the request columns a quote may leave out, written in), `artifact_file_name` (the one flat file a bundle stores an artefact under: its key, or for a node inside a submodel, whose runtime id holds `/`, the key's digest and file name, so two occurrences of one definition never share a file), `shipped_graph` (the pruned graph as the bundle carries it, every Workbench Input's `sample` left out, submodels' graphs included), `owned_build_dir` (the fresh directory a build stages in under `<project root>/.haute_build`, `BUILD_DIR_NAME`, removed when the build ends unless kept). |
+| `src/haute/deploy/_utils.py` | Shared helpers: `get_user`, `get_haute_version`, `build_manifest` (the canonical deploy-manifest schema, `resolved.request_rows` and `resolved.artifact_digests` written in), `artifact_file_name` (the one flat file a bundle stores an artefact under: its key, or for a node inside a submodel, whose runtime id holds `/`, the key's digest and file name, so two occurrences of one definition never share a file), `shipped_graph` (the pruned graph as the bundle carries it, every Workbench Input's `sample` left out, submodels' graphs included), `owned_build_dir` (the fresh directory a build stages in under `<project root>/.haute_build`, `BUILD_DIR_NAME`, removed when the build ends unless kept). |
 | `src/haute/deploy/_mlflow.py` | Databricks target: `deploy_to_mlflow`, `get_deploy_status`, MLflow signature building (each rendered dtype parsed by `_polars_dtypes.parse_rendered_dtype` and mapped by `rendered_dtype_mlflow_type_name`; a struct a `Map` of `AnyType` and a list an `Array` of its inner type, a table's column not required, since the Workbench Input's reader holds the request to the table's columns and leaves others unread where MLflow's typed object would refuse them), conda-env building (`served_lock`: the served haute's whole closure with `mlflow`, Polars, pandas, NumPy and the bundled engines, locked for Model Serving; `_pip_requirements` names each locked distribution at its version), Databricks Model Serving endpoint create/update and the wait until it serves the registered version, connectivity pre-check, the up-front check that every Databricks credential is set (`check_databricks_credentials`), and the MLflow destination check (`_resolve_mlflow_databricks`) that binds its logging and registry calls; the artefacts MLflow logs are staged by `copy_verified` into a temporary directory, so the model carries the bytes resolution checked. |
 | `src/haute/deploy/_databricks_serving.py` | The Databricks serving endpoint as deploy, `haute smoke` and `haute impact` reach it: the serving pair (`RATING_HOST_ENV` and `RATING_TOKEN_ENV`, read by `serving_credentials`, every missing one named) and the PAT client built from it alone (`serving_workspace_client`, through `pat_workspace_client`, whose empty profile name stops the SDK reading an ambient profile variable or config file); `wait_for_endpoint`, which polls until the endpoint is ready, not updating and serving the version asked for, and fails a failed or cancelled update with each served entity's state message and the tails of its build and server logs, or a wait past `SERVING_READY_TIMEOUT_SECONDS` with the last state; `workspace_user`, the check `haute ci secrets` makes of a host and token; and `refusal_reason`, a refused request's message with the decision of Databricks' resource gatekeeper when the response carries one (a deactivated workspace says only "please try again later"; the gatekeeper's error info, a deny reason of INACTIVE, is the real one), which deploy's refused endpoint changes and `haute smoke`'s failed endpoint check report. |
 | `src/haute/deploy/_served_haute.py` | The haute a served Databricks model installs (`served_haute`): a release pinned as `haute==<version>`; any other non-editable install repacked from its installed files into a wheel (`repack_installed_wheel`: the files the RECORD lists under the install root, read from the RECORD itself so a missing one is refused, without the installer's records, scripts or compiled files, a new RECORD last, fixed timestamps, the wheel named after the install's `.dist-info` folder) that the model carries as a code path and requires as `code/<wheel>`; an editable install refused. `packaged_haute_wheel` is the same repack for a container image: a wheel of any install the index does not hold (from a Git repository, an archive or a local wheel), and none for a release, which the image installs from the index by its version, or for an editable checkout, whose installed files only point at its working tree. The install's kind is `haute._install_source.install_source`'s. |
 | `src/haute/_install_source.py` | `install_source`: where an installed distribution came from, read from its PEP 610 `direct_url.json` ("wheel" for an index install, "editable" with its path, "direct_url" with its URL or path). The served haute's choice between a pin and a wheel reads it, as the price-contour guard does ([optimiser](../optimiser/low-level.md)). |
-| `src/haute/deploy/_model_code.py` | MLflow models-from-code entry point: `HauteModel` (`mlflow.pyfunc.PythonModel` subclass) wrapping `score_graph` under the manifest's `RequestRows`; `_request` reads the records MLflow passed through the manifest's `RequestReader`: a Workbench Input, and a Quote Input with tables, its quotes as those records (numpy's values made plain by `_plain`, a `datetime64` as its ISO text at its own precision, nanoseconds included, NaT as null), never a frame inferred from them, and any other request input a frame typed by the manifest's input schema, its records' pandas missing values (NaN, NaT, NA) made null first; MLflow has enforced the logged signature before `predict`, so the Databricks model accepts the stricter subset that signature allows. |
+| `src/haute/deploy/_model_code.py` | MLflow models-from-code entry point: `HauteModel` (`mlflow.pyfunc.PythonModel` subclass) wrapping `score_graph` under the manifest's `RequestRows`; `_request` hands the request input the records MLflow passed as a `QuoteRequest` (numpy's values made plain by `_plain`, a `datetime64` as its ISO text at its own precision, nanoseconds included, NaT as null), never a frame inferred from them, their pandas missing values (NaN, NaT, NA) made null first; MLflow has enforced the logged signature before `predict`, so the Databricks model accepts the stricter subset that signature allows. |
 | `src/haute/deploy/_container.py` | Container build/push orchestration, the bundle a deploy and a workbench release share (`write_bundle`, into an empty directory only: the manifest with its artifacts at `artifacts/<file>` (`artifact_file_name`) and the caller's extras, the artifacts, each copied by `copy_verified` under the digest resolution recorded, and the utility package), build-directory preparation (`prepare_build_directory`, the bundle with the container's dependencies, its runtime locked (`requirements.lock`, `haute.lock`, `dependency_lock.json`) for the image's Python (`container_python_version`) and platform, bounded by haute's ranges (`haute_constraints`), with the reviewed `HAUTE_SCORING_OMISSIONS`, and a Dockerfile copying any extra files the caller writes beside `app.py`, a workbench release's, and locking any extra distributions it needs, pinned to the versions installed, the underwriter app's quote store's, and, with `sqlserver_odbc`, the system libraries the ODBC Driver 18 inside mssql-python's wheels loads first, from the base image's own distribution, `SQLSERVER_ODBC_STEPS`), generated FastAPI `/health` and `/quote` runtime, stable JSON/NDJSON response handling, Dockerfile generation (the locks installed with `--require-hashes`, then the runtime check), Docker subprocess calls (`docker build --platform linux/amd64`), and the platform service-update stub.; `runtime_versions`, the installed versions of the runtime a served pipeline prices on (the scoring runtime, the graph's and the artifacts' own, but `haute`), sorted, which the underwriter app's release id reads for any build, an image or not. |
 | `scripts/container_smoke.py` | Standalone CLI script to verify the container deployment pipeline for an example (copy bundle, resolve deploy config, prepare build directory, and optionally execute a live uvicorn process smoke check). |
 | `scripts/pyfunc_smoke.py` | Standalone script the weekly container-smoke lane runs on Linux x86_64: builds the minimal live quote example's Databricks model as a deploy logs it (its environment locked by `served_lock`, haute shipped as the given wheel), installs its `requirements.txt` with pip into a fresh virtual environment on the locked Python, runs `pip check`, compares the installed versions with the lock and scores the golden request through the loaded model. |
 | `src/haute/deploy/_impact.py` | Impact analysis: an impact dataset's rows as the JSON values the requests carry (`dataset_records`, written by `response_json`, so a date or a time is its ISO text, a NaN or infinity refused naming its column), batched endpoint scoring (Databricks SDK or HTTP `/quote`), quote-envelope normalisation, a response's one-row tables flattened into `<table>.<column>` columns so they are compared (`_flatten_structs`, the schema inferred from every answer so a field first answered late is never dropped), an output left empty refused by name, percent-change statistics, categorical segment breakdown, terminal/Markdown report formatting. |
-| `src/haute/deploy/_request_frame.py` | The one reading of a deployment's request, `RequestReader` (`of(graph, input_node_ids, recorded)`, the recorded input schema and omittable inputs read only for a Data Input deployed as the request input; `read(rows, *, first)`, a refusal numbering the quotes from `first`): a Workbench Input's, and a Quote Input's, quotes as their records, which leave a quote free to leave anything out, a Data Input's framed by `frame_rows`; the served app, its batch worker, the Databricks model and the dry run all read through it. The served request of a Data Input deployed as the request input framed by the manifest's `input_schema`: `request_frame_schema` (the rendered dtypes parsed by `parse_rendered_dtype`, an unsupported one refused as a `DeployError` naming the column), `frame_rows(rows, schema, *, omittable)` (each value through `_json_values.json_value`, an explicit null a typed null, an unknown key ignored, and a missing key refused as a `QuoteInputError` naming the quote and the column unless the column is in *omittable*, the manifest's omittable inputs, where it is a typed null) and `QuoteInputError` (error code quote_input_invalid, a public contract error naming the column, the quote and the value). |
-| `src/haute/_json_values.py` | JSON values checked against a declared Polars dtype, shared by a framed request (a Data Input deployed as the request input) and the Workbench Input's reader: `json_value(value, dtype)` returns the value as the dtype holds it or raises `JsonValueError`; `REQUEST_DTYPES` names the supported dtype classes. A date-time (ISO text, or a `datetime` such as a pandas timestamp, read as its ISO text) is read whole by the shared builder ([io-layer](../io-layer/low-level.md)) and returned as its column's physical integer, which the request frame casts to the column exactly; one finer than the column's unit holds is a `JsonValueError` with `finer` set, and the request frame refuses the quote naming the field: "Quote 0's 'x' is '…', finer than its Datetime(time_unit='us', time_zone=None) column holds." |
+| `src/haute/_json_values.py` | JSON values checked against a declared Polars dtype, which the Workbench Input's reader, the quote store's rows and an Export read a value by: `json_value(value, dtype)` returns the value as the dtype holds it or raises `JsonValueError`. A date-time (ISO text, or a `datetime` such as a pandas timestamp, read as its ISO text) is read whole by the shared builder ([io-layer](../io-layer/low-level.md)) and returned as its column's physical integer; one finer than the column's unit holds is a `JsonValueError` with `finer` set. |
 | `src/haute/deploy/_lock.py` | The one resolver of every deployment's dependency lock: `lock_requirements` runs `uv pip compile` (`uv_command`, refused when `uv` is not on PATH) for a target's Python and `TARGET_PLATFORM` (`x86_64-manylinux_2_28`; `DOCKER_PLATFORM` is the image's `linux/amd64`) with `--only-binary :all:` and `--generate-hashes`, optionally `--no-deps` and constraints, a failure a `DeployError` naming the target; `DependencyLock` holds the requirements (index options turned into credential-free provenance comments), `pins` and `provenance()`. |
 | `src/haute/deploy/_runtime_check.py` | The check a scoring image runs on its installed runtime (`python -m haute.deploy._runtime_check dependency_lock.json`): `runtime_problems` names every locked distribution missing or at another version, every installed one the lock, haute and the base image's tooling (`BASE_IMAGE_TOOLING`) do not account for, every requirement of a locked distribution (markers evaluated, the extras the roots select, `selected_extras`, and those a requirement names, such as `child[crypto]`, followed through the closure by `_active_extras`) not installed or not admitted, and each of haute's own not installed unless the record names it among haute's omissions. |
 | `src/haute/deploy/_response_json.py` | A deployed response's rows as JSON, one encoding for both response modes: `response_json` (compact UTF-8; a date-time, time or duration reaches it from `render_output_document` already as its exact text, to the nanosecond, and a date, or a caller's own date, date-time or time, as its ISO 8601 text through `served_temporal`; a decimal as its exact digits in a string, a NaN or infinity refused); `refuse_non_finite(frame, first_quote=)` (a flat float column checked by Polars, a struct or list holding floats walked; the first non-finite value raised as `NonFiniteOutputError` naming its column path, its quote — `first_quote` plus the row when each row answers a quote, `0` when `first_quote=None`, every row answering the one quote sent — and the value, and logged under that error code); `response_rows` (that check, then `render_output_document`) and `ndjson_rows` (`response_rows`, one line each). The generated app's JSON envelope and its NDJSON spools render every row through `response_rows`/`ndjson_rows`, never `render_output_document` itself, and the Databricks model's `predict` runs `refuse_non_finite` on its answer. |
@@ -105,9 +104,9 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
 - **`BatchScoreRequest`** (`_batch_scoring.py`, frozen dataclass) — the only evidence that
   crosses the spawn boundary: `graph`, `input_node_ids`, `output_node_id`,
   `artifact_paths`, `output_fields`, `input_path` (parent-written JSON rows),
-  `result_path` (child-written parquet), and `input_schema`, the types the child reads
-  those rows with: the bundle's schema dry run sends its sample's, and a served request
-  none; and `request_rows`, the deployment's `RequestRows` (`None` for the schema dry run).
+  `result_path` (child-written parquet), and `request_rows`, the deployment's
+  `RequestRows` (`None` for the schema dry run). The child hands the rows to the request
+  input as a `QuoteRequest`, which types them.
   The child derives its operation label from the budget, so the request carries no
   `operation` field.
 - **`BatchScoreOutcome`** (`_batch_scoring.py`, frozen dataclass) — the child's picklable
@@ -202,9 +201,13 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    branch, is never inspected; one it reaches that maps no input to `live` raises a
    `ValueError` naming it, as does a live input matching no connected edge.
 6. `find_deploy_input_nodes(pruned_graph)` — the request inputs, nodes whose type is in
-   `REQUEST_INPUT_NODE_TYPES`. If none, accept a single `dataInput` source as the live-input
-   form. Zero/multiple sources, or a sole `constant`/other unsupported source, fail with a
-   correction that names the node/type and asks for a Quote Input or a Workbench Input.
+   `REQUEST_INPUT_NODE_TYPES`. If none, `resolve_config` raises one `ValueError`,
+   whatever sources the pruned graph holds (one Data Input, several, a Constant, none):
+   "The pipeline has no Quote Input or Workbench Input leading to its response, so there
+   is no request to price. Add a Quote Input (@pipeline.api_input(...)) or a Workbench
+   Input (@pipeline.workbench_input(...)) and connect it through to the response." No
+   other node takes a request: a Data Input the response reads is a table the deployment
+   carries (step 7).
 7. `collect_artifacts(pruned_graph, deploy_inputs, pipeline_dir, project_root=...)` →
    `artifacts` dict, an `ArtifactKeys` whose `add(node_id, key, path)` refuses, with a
    `DeployError` naming both nodes and files before anything is uploaded, a `<node>__<filename>`
@@ -281,8 +284,7 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    resolved) lies outside the resolved folder. Then
    `prepare_deploy_snapshots` runs `prepare_snapshots_before_reading`
    (`deploy_input_snapshots`, a `LAZY_SINK` admission of its own) over those inputs'
-   snapshot configurations and, beside them, a request input that is a snapshot-backed
-   file or lakehouse Data Input, whose first rows are the schemas' sample: each path as
+   snapshot configurations: each path as
    deploy resolved it, inside the runtime project-root scope. A missing snapshot is built
    and a stale one refreshed in a hard-capped worker; database and Databricks inputs are
    not prepared, and a failure raises its `InputPreparationError`. A shipped input's record
@@ -303,9 +305,9 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    identity, generation, signature, checksum, row/column counts, and creation time as
    manifest provenance. Then, before anything below reads an artefact, `record_digests`
    records each collected artefact's content digest (`HASH_ALGO` over its bytes).
-8. `infer_input_schema()` (call `collect_schema()` on the first input node's source;
-   lazy readers avoid row collection, while the existing plain-JSON reader may parse
-   eagerly). A Workbench Input has no source: its schema is `quote_schema` of its
+8. `infer_input_schema()` (call `collect_schema()` on the Quote Input's sample, read
+   through `read_source` once `check_quote_input_path` has passed its path; the
+   plain-JSON reader may parse eagerly). A Workbench Input has no source: its schema is `quote_schema` of its
    tables (`haute._workbench_tables`), and `_read_sample_row` gives `null_quote` of them,
    one quote with nothing filled in, one row of nulls per table
    ([workbench](../workbench/low-level.md)).
@@ -342,17 +344,15 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    (`GroupByExecutionUnsupportedError(reason_code="materialisation_estimate_unavailable")`)
    falls back to `_capped_worker_output_schema`: the same one-row dry-run re-run inside
    the *served* batch worker — `prepare_batch_scoring(...,
-   operation="deploy_bundle_schema", input_schema=sample.schema)` +
+   operation="deploy_bundle_schema")` +
    `run_isolated_worker(score_batch_worker, ...)` +
    `accept_batch_outcome`, then `pl.read_parquet_schema()` over the parquet the worker
    wrote, with `plan.cleanup(primary_error=...)` on every path. The sample's rows reach the
-   worker as JSON, where a null has no type and a date or date-time is written as its ISO
-   string: the sample is read through `exact_rows`, so a date-time is its exact text, to the
-   nanosecond, and `prepare_batch_scoring` serialises a `date` (or a caller's `datetime`)
-   so; `input_schema`,
-   carried on `BatchScoreRequest`, types the frame the worker builds from them through
-   `frame_rows`, exactly as a served batch's, and a Workbench
-   Input's rows reach it as a `QuoteRequest`, typed by the input itself. The group-by therefore
+   worker as JSON, where a date or date-time is written as its ISO
+   string: the sample is read through `request_records`, so a frame's date-time is its exact
+   text, to the nanosecond, and `prepare_batch_scoring` serialises a `date` (or a caller's
+   `datetime`) so. The worker hands them to the request input as a `QuoteRequest`, exactly
+   as a served batch's, typed by the input itself. The group-by therefore
    runs once under its full hard-capped envelope, exactly the policy the manifest records,
    and the schema is read from what the worker actually produced. The one-row sample
    bounds only the request-derived side of the graph — a group-by over a bundled static
@@ -378,8 +378,7 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    - The request input: a Quote Input's port for its root table (`$[:]`) carries a
      `request` frame and each other emitting table's port a frame from the request with
      any rows (facts are kept per port); a Quote Input with no tables carries one
-     `request` frame. A promoted Data Input gives the request frame to its post-load
-     code, proved as a code box over `df`.
+     `request` frame.
    - Facts of a node no request frame reaches are `carried` unless it is an MLflow-sourced
      Optimiser Apply (read when served); a Constant is `one`, `carried`.
    - Passthrough by type: Data Output, Live Switch (pruned to its live input), Modelling,
@@ -487,14 +486,11 @@ form naming a table or column its schema does not hold refused through
 least one `*.json` file, then reads each file once (`_load_test_quote_cases`; a file that
 cannot be read is reported and not scored), then scores the cases it read
 (`_score_test_quote_cases`, the step `score_test_quote_file` runs after reading a file; the
-requests it sends and the answers they price are `_price_requests`), each request read by
-the reader the served app
-reads one with (`_request_frame.RequestReader`): a Quote Input's and a Workbench Input's
-quotes are read as their records, a value a Quote Input's quote leaves out reaching the
-pipeline empty; for a Data Input deployed as the request input, a quote that leaves out a
-column it must give, or holds a value its column does not, is refused in the service's
-words, and an exposure the manifest's `omittable_inputs` names may be left out and is priced
-for a full term. It scores them with
+requests it sends and the answers they price are `_price_requests`), each request handed
+to the request input as the served app hands it one, its quotes as their records
+(`QuoteRequest`), a value a Quote Input's quote leaves out reaching the
+pipeline empty and a quote that does not fit the input's tables failing its file in the
+input's own words. It scores them with
 `config.output_fields`, the same
 projection served at runtime, and collects per-file errors (a Quote Input's cases as one request when its
 `request_rows` answers several quotes in request order, and otherwise one request each, as a
@@ -633,11 +629,7 @@ searches the working directory too. Spawned batch workers inherit the parent's `
    which the scorer hands the input: a Quote Input shreds them through its tables, a value
    a quote leaves out reaching the pipeline empty (a null in its column, no rows of a
    many-row table), and refuses only a quote that does not fit the tables
-   (`api_input_schema_invalid`). For a Data Input deployed as the request input, a single
-   quote is framed by `_request_frame.frame_rows` against the
-   manifest's `input_schema` (parsed once at startup by `request_frame_schema`) before
-   admission, the body being size-capped already; a refusal is HTTP 422 with
-   `QuoteInputError.to_payload()` and admits nothing. Admission occurs before Polars
+   (`api_input_schema_invalid`). Admission occurs before Polars
    materialisation of the score; `score_graph` releases the context in its `finally`, so a
    failure after admission leaves none held. Normal JSON requests call
    `score_graph()` and return an object containing rendered `rows`
@@ -655,10 +647,8 @@ searches the working directory too. Spawned batch workers inherit the parent's `
    request, budget, config=...)` — one spawn per batch, `process_name="haute-deploy-batch"`,
    `memory_limit_bytes` equal to the admitted headroom, `timeout_seconds` from
    `deploy_batch_timeout_seconds()` (`HAUTE_DEPLOY_BATCH_TIMEOUT`, default 300s). The
-   child creates a worker-local context (`create_isolated_execution_context`), builds the
-   request `DataFrame` with `frame_rows` against the parsed manifest schema
-   `_quote_batch` passes as `BatchScoreRequest.input_schema` (a refusal is the public
-   `quote_input_invalid` 422) (or a `QuoteRequest`) and, for a deployment answering in request
+   child creates a worker-local context (`create_isolated_execution_context`), reads the
+   rows as a `QuoteRequest` and, for a deployment answering in request
    order, scores it through `score_graph_lazy`, sinks the result to `result.parquet` under
    a `deploy_batch_sink` stage and checks the sunk row count against the request's
    (`check_answer_rows`, a `RequestRowCountError` naming both counts, the `error` kind, a
@@ -710,12 +700,9 @@ builds the manifest, writes it into a directory the deploy owns (`owned_build_di
 `<project root>/.haute_build`, removed once the model is logged or the deploy fails, unless
 `keep_build`; so deploys in one process share no files and need no lock), builds an MLflow
 `ModelSignature` from the resolved schemas (no column of a Quote Input's request required,
-since a value a quote leaves out reaches the pipeline empty; for a Data Input deployed as
-the request input, every input column required but those in
-`omittable_inputs`, so Model Serving refuses a request that leaves out a rating factor as a
-container does, though only when every record leaves it out: MLflow frames the records before
+since a value a quote leaves out reaches the pipeline empty: MLflow frames the records before
 `predict`, and a key one record omits while another gives it arrives as a pandas missing
-value, which `_model_code._request` hands either reader as a null; `Categorical` and parameterised `Enum` map to
+value, which `_model_code._request` hands the request input as a null; `Categorical` and parameterised `Enum` map to
 MLflow string; a workbench pipeline's struct and list columns to a `Map` of `AnyType` and an
 `Array` of them; genuinely unrepresentable Polars types, a `Decimal` among them, fail
 loudly, and a column holding a 128-bit integer fails with the cast that fixes it,
@@ -840,20 +827,18 @@ the profile `MLFLOW_TRACKING_URI` selects, rather than as an SDK traceback.
    the original MLflow run or registry merely to resolve a remapped model's columns.
    A bundled feature contract remains authoritative when present. Before live-input
    interception, every relevant `apiInput` edge is also validated through the shared
-   edge-name resolver, so direct `DataFrame` injection cannot bypass the required
-   frame `sourceHandle`.
+   edge-name resolver, so no request reaches a consumer without the required
+   frame `sourceHandle`. An input node that is neither a Workbench Input nor a Quote
+   Input with its file chosen takes no request and raises a `ValueError` naming it.
 2. Build a `NodeBuildHooks(before_build=_intercept)` wrapper around the shared
    `_build_node_fn` builder. `_intercept` returns a replacement `(func_name, fn,
    returns_frame)` tuple — or `None` to fall through to the base builder — for these node
    categories (each read off the node's type through
    `src/haute/deploy/_node_roles.py::DEPLOY_ARTIFACTS`, the request inputs through
-   `src/haute/_node_specs.py::REQUEST_INPUT_NODE_TYPES`): a request input in the live input set (inject the live `DataFrame` directly,
-   or, for a Workbench Input and a Quote Input with tables, the frame per port read from
+   `src/haute/_node_specs.py::REQUEST_INPUT_NODE_TYPES`): the request input (inject the
+   frame per port read from
    the request's records: `workbench_request_frames` and `shred_request`, which refuses a
    quote that does not fit its tables with `ApiInputSchemaError`, a 422);
-   `dataInput` in the live input set (passes the injected raw frame through `apply_source_scan`
-   with the execution profile, required columns, materialized code, and preamble context,
-   without opening the provider, then normal executor column post-processing applies);
    retained direct-Parquet `dataInput` nodes (remap their configured path to the
    bundled source); retained snapshot-backed `dataInput` nodes with bundled
    `node_id__snapshot.part-NNNNN.parquet` parts (one artifact per part of the leased
@@ -1030,7 +1015,7 @@ JSON have separate structured payloads. A body exactly at the configured limit i
   perform exactly one disk load per artefact and later requests short-circuit on the
   file's freshness token (its native revision; see [caching](../caching/low-level.md));
   failed loads are never cached. A resolution loads each bundled model once too: the
-  omittable-input read, the policy and schema dry runs and the lookup checks share the
+  policy and schema dry runs and the lookup checks share the
   slot `load_local_model_cached` keys on the model, its task and its contract.
 - **Empty artefact set produces an empty fingerprint string** (`artifact_identity_fingerprint`
   returns `""` when `artifact_paths` is empty/`None`) specifically so graphs bundling no
@@ -1079,11 +1064,10 @@ JSON have separate structured payloads. A body exactly at the configured limit i
 | Exception | Raised where | Propagates to |
 |---|---|---|
 | `haute.errors.DeployError` | `src/haute/deploy/_config.py` (unpinned base image, escaped pipeline, unsupported live source, invalid output projection), `_bundler.py` (escaped/malformed artefact path, invalid or unreadable retained Data Input), `_scorer.py` (unscoreable `modelScore`), `_validators.py` (aggregated validation failure), `_container.py` / `_mlflow.py` (expected target operational failure) | `deploy()` / `resolve_config()` callers; carries structured `context` kwargs (for example `node_id`, `field`, and the underlying provider/schema `error`) rendered into `str()`. The CLI formats this expected domain family concisely. |
-| `ValueError` | `_pruner.py` (missing/multiple output nodes, a configured `liveSwitch` input not connected to the graph, or a `liveSwitch` the output reaches that maps no input to `live`), `src/haute/deploy/_config.py` (zero/ambiguous fallback source nodes, unknown TOML keys, missing `from_cli_args` required fields), `src/haute/deploy/__init__.py` (unknown target), `_scorer.py` (bad `output_fields` type, negative `row_count`), `src/haute/deploy/_impact.py` (non-finite or missing predictions; `ImpactAlignmentError`, a count other than one prediction per quote) | Caller of `resolve_config`/`deploy`/scoring functions; container `/quote` endpoint catches the `BoundedMemoryUnsupportedError` subclass specially (422) but a bare `ValueError` from scoring falls into the generic 500 handler. |
+| `ValueError` | `_pruner.py` (missing/multiple output nodes, a configured `liveSwitch` input not connected to the graph, or a `liveSwitch` the output reaches that maps no input to `live`), `src/haute/deploy/_config.py` (no request input leading to the response, unknown TOML keys, missing `from_cli_args` required fields), `src/haute/deploy/__init__.py` (unknown target), `_scorer.py` (bad `output_fields` type, negative `row_count`, an input node that takes no request), `src/haute/deploy/_impact.py` (non-finite or missing predictions; `ImpactAlignmentError`, a count other than one prediction per quote) | Caller of `resolve_config`/`deploy`/scoring functions; container `/quote` endpoint catches the `BoundedMemoryUnsupportedError` subclass specially (422) but a bare `ValueError` from scoring falls into the generic 500 handler. |
 | `FileNotFoundError` | `_bundler.py::_check_exists` (missing artefact on disk), `_mlflow_io._resolve_artifact_local` (MLflow download landed but file missing) | Propagates uncaught through `resolve_config()`. |
 | `RuntimeError` | `_scorer.py` (`modelScore` contract matched but no model artefact — deliberately after the contract check), or an unexpected backend implementation defect | Uncaught to caller with its original type/traceback. Expected Docker, dependency-pinning, credential, connectivity, and backend-response failures use `DeployError` instead. |
 | `FeatureMismatchError` | `_scorer.py::_assert_runtime_contract_matches`, through `modelling/_feature_contract.py::assert_schema_matches_contract`, the check the preview runs too (live schema disagrees with bundled training contract on feature set or dtype; a categorical value the model never saw is never one, the model scores it) | Uncaught through scoring; surfaces in the container's generic 500 handler or the MLflow `pyfunc` boundary. |
-| `QuoteInputError` (`quote_input_invalid`) | `_request_frame.py::frame_rows`, for a Data Input deployed as the request input: a quote that leaves out a column, or a value its declared type does not hold | A public contract error: the container's `/quote` answers 422 with `to_payload()`, before admission for a single quote and through the batch worker's public-error transport for a batch; the Databricks model raises it from `predict`. |
 | `RequestBodyLimitError` / `RequestBodyHeaderError` / `RequestBodyParseError` | `_request_limits.py::read_limited_json_body` | Caught explicitly in the generated container `app.py`'s `/quote` handler → HTTP 413 / 400 / 422 with a structured `to_payload()` body. |
 | `ExecutionAdmissionError` / `ExecutionMemoryLimitExceededError` | Raised by the execution-engine's admission layer, invoked via `admit_deploy_execution` | Caught in `/quote` → HTTP 507. |
 | `ExecutionCancelledError` | Execution engine | Caught in `/quote` → HTTP 499 with `job_id`/`operation` context. |
@@ -1261,7 +1245,7 @@ what they cover:
   as empty a value one quote of several leaves out, and MLflow refuses a batch in which
   one quote leaves out a section or a whole-number column another gives.
   `test_deploy_mlflow_packaging.py` pins the signature: no column of a Quote Input's request
-  required, every column of a Data Input's but an exposure. `test_run_parity.py` holds the
+  required. `test_run_parity.py` holds the
   dry run to the service for a left-out column and a left-out exposure, priced as an
   exposure of one.
 - **`test_deploy_quote_input_tables.py`** — a deployed Quote Input with a quote table
@@ -1278,8 +1262,14 @@ what they cover:
   one quote, three, and two sharing a key, each with its own drivers, through the
   tables, and refuses a misfit with `api_input_schema_invalid`; a single quote and a batch
   answered as JSON and as NDJSON give the same rows (a null premium's pricing object and a
-  driverless quote's drivers left out, a date as ISO text); the Databricks model
+  driverless quote's drivers left out, a date as ISO text); a body that is not UTF-8
+  answers 422 `invalid_json`; the Databricks model
   hands the input the records.
+- **`test_json_values.py`** — `json_value`'s rule for each type it reads: the values a
+  type holds exactly and those it refuses (a fraction for an integer, a boolean for a
+  number, an integer a float cannot hold, an Enum's unknown category, a malformed date),
+  a null of any type, a zoned date-time's instant, a date-time read to the nanosecond and
+  one finer than its column refused with `finer` set.
 - **`test_deploy_request_rows.py`** — the proof and its enforcement (PL2-04): ordered left
   joins against a bundled lookup with unique keys and no `validate`, an Edge Join and a
   Join step, answer a multi-quote request in request order through `score_graph`, the
@@ -1335,10 +1325,13 @@ what they cover:
   `score_test_quotes`.
 - **`test_deploy_model_schema.py`**, **`test_deploy_score_graph.py`**, **`test_deploy_score_graph_artifacts.py`**, **`test_deploy_resolve_config.py`**, **`test_deploy_mlflow_packaging.py`**, **`test_deploy_impact_report.py`** and **`test_deploy_validation.py`** — `HauteModel.load_context`/`predict`,
   `infer_input_schema`/`infer_output_schema` (including cache hit/miss), `score_graph`
-  live-input injection, `output_fields` narrowing, static-data-source/external-file/
+  reading a request's records into the Quote Input's tables and refusing an input node
+  that takes no request, `output_fields` narrowing, static-data-source/external-file/
   optimiser-apply/model-score artefact remapping (each as its own large test class,
   `TestScoreGraphModelScoreRemap` being the biggest), missing-output and bad-input
-  error paths, temp-file cleanup, `.env` loading, `resolve_config` edge cases,
+  error paths, temp-file cleanup, `.env` loading, `resolve_config` edge cases (the one
+  refusal of a pipeline with no request input leading to its response: a sole Data Input,
+  two Data Inputs and a Constant alone, in the same words),
   `get_deploy_status`, MLflow signature/conda-env building, Databricks connectivity
   checks, and, in `test_deploy_impact_report.py`, the full `src/haute/deploy/_impact.py` surface — batched scoring,
   `ColumnStats`/`SegmentRow`/report building, terminal/Markdown formatting — plus the
@@ -1373,7 +1366,9 @@ what they cover:
   shipped graph scoring the bundled model.
 - **`test_deploy_scorer.py`** — canonical dtype mapping, runtime-vs-training
   contract matching (`_assert_runtime_contract_matches`), contract-only (no model
-  artefact) scoring rejection, static-data-source remap edge cases.
+  artefact) scoring rejection, static-data-source remap edge cases, and the scorer's
+  refusal, by name, of an input node that takes no request (a Data Input, and a Quote
+  Input with no file chosen).
 - **`test_deploy_utils.py`** — `get_user`/`get_haute_version` fallback behaviour,
   `build_manifest` field population, and a Workbench Input's sample left out of the
   shipped graph, a submodel's too, while the validated graph keeps it.

@@ -32,14 +32,38 @@ COMMANDS: Mapping[str, list[str]] = {
     "dry run": ["deploy", "--dry-run"],
 }
 
+#: The one refusal of a pipeline no request input leads to the response of (specs/deploy).
+_NO_REQUEST_INPUT = (
+    "The pipeline has no Quote Input or Workbench Input leading to its response, so "
+    "there is no request to price. Add a Quote Input (@pipeline.api_input(...)) or a "
+    "Workbench Input (@pipeline.workbench_input(...)) and connect it through to the response.",
+)
+
+#: The examples that read their rows through Data Inputs alone: batch pipelines, which
+#: run and are not deployed. A request goes to a Quote Input or a Workbench Input and to
+#: nothing else, so a dry run refuses each of them in the same words.
+_BATCH_EXAMPLES = (
+    "discrete_banding",
+    "invalid_adversarial",
+    "linear_pricing",
+    "minimal_batch",
+    "model_lifecycle",
+    "online_scenario_optimisation",
+    "ratebook_optimisation_apply",
+    "rating_step",
+    "reference_join",
+    "reusable_submodel",
+    "trace_audit",
+)
+
 #: The words of the one error line a command refuses an example in.
 _REFUSED: Mapping[tuple[str, str], tuple[str, ...]] = {
-    # The deployment's meant refusal (specs/deploy): two sources and no request input.
-    ("reference_join", "dry run"): ("none is a request input",),
+    (example, "dry run"): _NO_REQUEST_INPUT for example in _BATCH_EXAMPLES
 }
 
 #: The example whose Model Scoring names a run nobody has trained yet; another package
-#: owns how its run and dry run refuse it (test_an_untrained_run_is_refused_naming_it).
+#: owns how its run refuses it (test_an_untrained_run_is_refused_naming_it). Its dry run
+#: is refused before the model is looked for: it is a batch example.
 _UNTRAINED = "model_lifecycle"
 
 _UNRECOGNISED = "Haute hit a failure it does not recognise"
@@ -87,7 +111,7 @@ def _example_commands() -> list[Any]:
         pytest.param(name, command, id=f"{name}-{command.replace(' ', '-')}")
         for name in names
         for command in COMMANDS
-        if not (name == _UNTRAINED and command != "lint")
+        if not (name == _UNTRAINED and command == "run")
     ]
 
 
@@ -108,13 +132,10 @@ def test_a_command_run_whole_on_a_shipped_example_answers_in_its_own_words(
     reason="MLR-04: a Model Scoring run that does not exist is an unrecognised failure, "
     "not the node's configuration error naming the node and the run",
 )
-@pytest.mark.parametrize("command", ["run", "dry run"])
-def test_an_untrained_run_is_refused_naming_it(
-    runner: CliRunner, tmp_path: Path, command: str
-) -> None:
+def test_an_untrained_run_is_refused_naming_it(runner: CliRunner, tmp_path: Path) -> None:
     _project(tmp_path, _UNTRAINED)
 
-    result = runner.invoke(cli, COMMANDS[command])
+    result = runner.invoke(cli, COMMANDS["run"])
 
     _assert_answered(result, ("scored", "replace-with-training-run-id"))
 

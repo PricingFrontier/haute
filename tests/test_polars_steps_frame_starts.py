@@ -48,6 +48,7 @@ from haute.executor import execute_graph
 from haute.parser import parse_pipeline_file, parse_pipeline_source
 from haute.routes._helpers import parse_pipeline_to_graph
 from tests import _polars_steps_helpers
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._polars_steps_helpers import (
     GOLDEN_CODE,
     GOLDEN_STEP_LINES,
@@ -324,7 +325,11 @@ def _bundled_scoring_graph(steps: list[dict[str, Any]]) -> PipelineGraph:
             "nodes": [
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"x": "float"}, label="src"),
+                    },
                 },
                 {
                     "id": "static_ds",
@@ -380,7 +385,7 @@ def test_data_input_steps_guard_the_deploy_bundled_snapshot_path(tmp_path: Path)
 
     scored = score_graph(
         graph=_bundled_scoring_graph([step("l", "limit", n=1)]),
-        input_df=input_df,
+        input_df=quote_request(input_df),
         input_node_ids=["src"],
         output_node_id="out",
         artifact_paths=remap,
@@ -391,7 +396,7 @@ def test_data_input_steps_guard_the_deploy_bundled_snapshot_path(tmp_path: Path)
     with pytest.raises(Exception, match=r"Step 1: Add at least one condition") as failed:
         score_graph(
             graph=_bundled_scoring_graph([step("f", "filter", match="all", conditions=[])]),
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths=remap,
@@ -831,7 +836,11 @@ def test_model_score_steps_round_trip_and_fail_before_any_model_loads(
             "nodes": [
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"x": "float"}, label="src"),
+                    },
                 },
                 {
                     "id": "scored",
@@ -875,7 +884,7 @@ def test_model_score_steps_round_trip_and_fail_before_any_model_loads(
     with pytest.raises(ConfigError, match=r"Step 1: Add at least one condition") as failed:
         score_graph(
             graph=deploy_graph,
-            input_df=pl.DataFrame({"x": [1.0]}),
+            input_df=quote_request([{"x": 1.0}]),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths={"scored__score.cbm": str(model_path)},

@@ -12,6 +12,7 @@ New to images, registries and endpoints? [Before You Start](before-you-start.md)
     - **A workbench project** releases the underwriter app, not an API: see [Workbench Deployment](../workbench-deployment/index.md).
     - **Haven't installed Haute yet?** Start with [Getting Started](../getting-started/index.md). It covers installing everything and running your first `haute serve`.
     - **Haven't built your pipeline yet?** These docs assume a working pricing pipeline (`rating/main.py`). Start with [Building the Pipeline](../building-models/index.md), then come back here when you're ready to deploy.
+    - **Does your pipeline take requests?** A deployed pipeline takes each request through its [Quote Input](../building-models/nodes/quote-input.md) and answers through its [Quote Response](../building-models/nodes/output.md). A [Data Input](../building-models/nodes/data-input.md) never takes requests: it supplies data the deployment carries, such as a lookup table. A pipeline with no Quote Input connected through to its Quote Response is refused when you deploy it.
     - **Don't know what a pull request, CI/CD or staging means?** Read [Before You Start](before-you-start.md) next. It explains every deployment concept in plain English.
 
 ---

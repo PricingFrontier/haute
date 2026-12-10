@@ -222,7 +222,7 @@ def _spot(table: WorkbenchTable, column: WorkbenchColumn, index: int) -> str:
 def _value(column: WorkbenchColumn, dtype: pl.DataType, value: object, spot: str) -> Any:
     """*value* as the column's type holds it, or a refusal naming *spot* and the type.
 
-    The check is a framed request's too (:func:`json_value`): an integer within
+    The check is :func:`json_value`'s: an integer within
     the column's range, a float the column holds exactly, a string, a boolean, an ISO date.
     """
     try:

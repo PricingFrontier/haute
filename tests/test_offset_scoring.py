@@ -33,6 +33,7 @@ from haute.modelling._feature_contract import (
     save_contract,
 )
 from haute.modelling._signature import build_signature
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 
 # ---------------------------------------------------------------------------
 # Shared synthetic data: Poisson frequency with a real exposure effect
@@ -1045,7 +1046,13 @@ class TestDeployScorerOffset:
                 "nodes": [
                     {
                         "id": "api_in",
-                        "data": {"label": "api_in", "nodeType": "apiInput", "config": {}},
+                        "data": {
+                            "label": "api_in",
+                            "nodeType": "apiInput",
+                            "config": quote_input_config(
+                                {"age": "float", "exposure": "float"}, label="api_in"
+                            ),
+                        },
                     },
                     {
                         "id": "ms",
@@ -1122,7 +1129,7 @@ class TestDeployScorerOffset:
         def served(payload: pl.DataFrame) -> np.ndarray:
             return score_graph(
                 graph=self._graph(contract_path),
-                input_df=payload,
+                input_df=quote_request(payload),
                 input_node_ids=["api_in"],
                 output_node_id="output",
                 artifact_paths=artifact_paths,
@@ -1141,7 +1148,7 @@ class TestDeployScorerOffset:
         df, algo, model, contract_path, artifact_paths = self._bundle(haute_scratch)
         served = score_graph(
             graph=self._graph(contract_path),
-            input_df=df.drop("claim_count"),
+            input_df=quote_request(df.drop("claim_count")),
             input_node_ids=["api_in"],
             output_node_id="output",
             artifact_paths=artifact_paths,

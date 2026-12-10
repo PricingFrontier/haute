@@ -76,8 +76,8 @@ MEANT: Mapping[str, Meant] = {
     "deployment answers": Meant("A deployment answers at its response node, under the live source"),
     "row limit": Meant("A preview shows the first rows of the answer, up to its row limit"),
     "no request input": Meant(
-        "A pipeline with more than one source and no request input is not deployed",
-        "none is a request input",
+        "A pipeline with no request input is not deployed",
+        "so there is no request to price",
     ),
     "workbench": Meant(
         "A workbench project is released as the underwriter app, which prices its quotes, "
@@ -411,7 +411,7 @@ def _imported(path: Path) -> Iterator[dict[str, Any]]:
 
 def _python(project: Project, target: Target, *, clean: bool = False) -> Answer:
     """``pipeline.run()``, and, at a deployment's response, ``pipeline.score()`` of the
-    quotes as the service frames them: one answer, or the two shown. *clean* runs
+    quotes as the Quote Input reads them: one answer, or the two shown. *clean* runs
     ``score()`` too with no input snapshot built, as ``run()`` was."""
     from haute.errors import HauteError
 
@@ -440,11 +440,11 @@ def _python(project: Project, target: Target, *, clean: bool = False) -> Answer:
 
 
 def _scored_request(project: Project) -> pl.DataFrame | None:
-    """The quotes as the service frames them, which ``pipeline.score()`` seeds its one input
-    with: a Quote Input whose one table is the request's root, or a Data Input the
-    deployment reads its requests by; ``None`` for any other pipeline."""
+    """The quotes as the deployment's Quote Input reads them into its one table, the
+    request's root, which ``pipeline.score()`` seeds that input with; ``None`` for any
+    other pipeline."""
+    from haute._json_shred._shred import shred_request
     from haute.cli._helpers import EXPECTED_FAILURES
-    from haute.deploy._request_frame import frame_rows, request_frame_schema
 
     if not project.request:
         return None
@@ -458,12 +458,10 @@ def _scored_request(project: Project) -> pl.DataFrame | None:
         node = _graph(project).node_map[input_id]
         tables = node.data.config.get("tables") or []
         one_root_table = len(tables) == 1 and tables[0].get("path") == "$[:]"
-        if node.data.nodeType == NodeType.API_INPUT and not one_root_table:
+        if node.data.nodeType != NodeType.API_INPUT or not one_root_table:
             return None
-        if node.data.nodeType not in (NodeType.API_INPUT, NodeType.DATA_INPUT):
-            return None
-        schema = request_frame_schema(resolved.input_schema)
-        return frame_rows(project.request, schema, omittable=frozenset(resolved.omittable_inputs))
+        (frame,) = shred_request(project.request, node.data.config).values()
+        return frame
     finally:
         resolved.close()
 
@@ -653,11 +651,9 @@ def _example_project(tmp_path: Path, name: str) -> Project:
 
 
 def _request_rows(project: Project, graph: Any) -> list[dict[str, Any]] | None:
-    """The quotes a deployment of *project* is sent: its request input's sample, or the
-    rows of the one source it reads; ``None`` when it has neither."""
-    from haute._node_specs import node_spec
+    """The quotes a deployment of *project* is sent: its Quote Input's sample; none for a
+    pipeline that is not deployed."""
     from haute.cli._helpers import EXPECTED_FAILURES
-    from haute.executor import execute_graph
 
     try:
         resolved = _resolved(project)
@@ -669,11 +665,8 @@ def _request_rows(project: Project, graph: Any) -> list[dict[str, Any]] | None:
     finally:
         resolved.close()
     node = graph.node_map[input_id]
-    if node_spec(node.data.nodeType).request_input:
-        raw = json.loads((project.root / node.data.config["path"]).read_text(encoding="utf-8"))
-        return raw if isinstance(raw, list) else [raw]
-    result = execute_graph(graph, target_node_id=input_id, source="live")[input_id]
-    return list(result.preview)
+    raw = json.loads((project.root / node.data.config["path"]).read_text(encoding="utf-8"))
+    return raw if isinstance(raw, list) else [raw]
 
 
 #: The examples whose ways differ for a reason another package owns.
@@ -691,8 +684,24 @@ _EXAMPLES_OWNED_ELSEWHERE: Mapping[str, Any] = {
 _EXAMPLES_REFUSED: Mapping[str, str] = {"model_lifecycle": "replace-with-training-run-id"}
 
 
-#: The examples a deployment refuses, by the meant difference that allows it.
-_EXAMPLES_NOT_DEPLOYED: Mapping[str, str] = {"reference_join": "no request input"}
+#: The examples a deployment refuses, by the meant difference that allows it: the batch
+#: examples, which read their rows through Data Inputs alone and take no request.
+_EXAMPLES_NOT_DEPLOYED: Mapping[str, str] = dict.fromkeys(
+    (
+        "discrete_banding",
+        "invalid_adversarial",
+        "linear_pricing",
+        "minimal_batch",
+        "model_lifecycle",
+        "online_scenario_optimisation",
+        "ratebook_optimisation_apply",
+        "rating_step",
+        "reference_join",
+        "reusable_submodel",
+        "trace_audit",
+    ),
+    "no request input",
+)
 
 
 def _examples() -> list[Any]:
@@ -1027,7 +1036,15 @@ def _write_rows(
 
 
 def _data_input(root: Path, columns: Columns) -> Written:
-    _write_rows(root)
+    """A Data Input as a deployment carries one: a table of loadings by quote, which a
+    join reads beside the quotes."""
+    (root / "data").mkdir(exist_ok=True)
+    pl.DataFrame(
+        {
+            "quote_id": [row["quote_id"] for row in _QUOTES],
+            "loading": [1.0 + index / 10 for index in range(len(_QUOTES))],
+        }
+    ).write_parquet(root / "data" / "rows.parquet")
     _write_json(
         root,
         "config/data_input/rows.json",
@@ -1041,13 +1058,24 @@ def _data_input(root: Path, columns: Columns) -> Written:
     )
     return Written(
         [
+            _QUOTE_INPUT,
             _Def(
                 "rows",
                 '@pipeline.data_input(config="config/data_input/rows.json")\ndef rows(): ...',
-            )
+            ),
+            _Def(
+                "loaded",
+                '@pipeline.edge_join(how="left", left_on=["quote_id"], right_on=["quote_id"], '
+                'validate="m:1", maintain_order="left")\n'
+                "def loaded(quotes, rows): ...",
+                (_from_quotes("base"), ("rows", None, "join")),
+            ),
         ],
-        [*_QUOTE_COLUMNS, "loading"],
-        request=pl.read_parquet(root / "data" / "rows.parquet").to_dicts(),
+        ["quote_id", "loading"],
+        response_reads=(
+            "loaded",
+            lambda shaped: [*_QUOTE_COLUMNS, *(c for c in shaped if c != "quote_id")],
+        ),
     )
 
 
@@ -1763,11 +1791,6 @@ def test_the_dry_run_prices_a_quote_that_leaves_out_its_exposure_as_the_service_
     project = _generated_project(
         tmp_path, Generated(NodeType.MODEL_SCORE, "scored", _exposure_model)
     )
-    resolved = _resolved(project)
-    try:
-        assert resolved.omittable_inputs == ["exposure"]
-    finally:
-        resolved.close()
     project.request = [{key: value for key, value in _QUOTES[0].items() if key != "exposure"}]
 
     answers = _deploy_answers(project, capsys, monkeypatch)
@@ -1778,6 +1801,10 @@ def test_the_dry_run_prices_a_quote_that_leaves_out_its_exposure_as_the_service_
     full_term = _service(project, monkeypatch)
     (left_out,), (one,) = answers[Way.SERVICE].rows, full_term.rows
     assert json.loads(left_out)["prediction"] == json.loads(one)["prediction"]
+    # The model applies the exposure it is given, so a full term is not what any quote gets.
+    project.request = [{**project.request[0], "exposure": 0.5}]
+    (half,) = _service(project, monkeypatch).rows
+    assert json.loads(half)["prediction"] != json.loads(one)["prediction"]
 
 
 def _reads_dropped(root: Path, columns: Columns) -> Written:
@@ -1786,10 +1813,73 @@ def _reads_dropped(root: Path, columns: Columns) -> Written:
     return Written(written.defs, written.columns, ("banded", lambda shaped: [*shaped, "age"]))
 
 
+def _take_requests(project: Project) -> None:
+    """Give the copied ``reusable_submodel`` example a Quote Input reading its rows in
+    place of its Data Input, so the pipeline is deployed and the deploy ways run its
+    submodel too."""
+    rows = [{"quote_id": "q1", "fixture_value": 3}, {"quote_id": "q2", "fixture_value": 7}]
+    _write_json(project.root, "data/quotes.json", rows)
+    _write_json(
+        project.root,
+        "config/request.json",
+        {
+            "path": "data/quotes.json",
+            "tables": [
+                {
+                    "path": "$[:]",
+                    "label": "quotes",
+                    "emit": True,
+                    "columns": [
+                        {"name": name, "path": f"$[:].{name}", "type": kind, "selected": True}
+                        for name, kind in (("quote_id", "str"), ("fixture_value", "int"))
+                    ],
+                }
+            ],
+        },
+    )
+    source = project.pipeline.read_text(encoding="utf-8")
+    declared = '@pipeline.data_input(config="config/data.json")\ndef quotes(): ...\n'
+    connected = 'pipeline.connect("quotes", "enrichment", target_port="quotes")\n'
+    assert source.count(declared) == 1 and source.count(connected) == 1
+    project.pipeline.write_text(
+        source.replace(
+            declared,
+            '@pipeline.api_input(config="config/request.json")\ndef quote_input(): ...\n',
+        ).replace(
+            connected,
+            'pipeline.connect("quote_input", "enrichment", '
+            'source_port="quotes", target_port="quotes")\n',
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    project.request = rows
+
+
+def test_a_submodel_gives_one_answer_every_way_in_a_pipeline_that_takes_requests(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shipped ``reusable_submodel`` example is a batch pipeline, which a deployment
+    refuses; given a Quote Input, its submodel is priced by the dry run and the service
+    as the other ways run it."""
+    project = _example_project(tmp_path, "reusable_submodel")
+    _take_requests(project)
+    (target,) = project.targets
+
+    answers = _answers(project, target, capsys, monkeypatch)
+
+    _assert_one_answer(answers)
+    assert [json.loads(row) for row in answers[Way.SERVICE].rows] == [
+        {"enriched_value": 6},
+        {"enriched_value": 14},
+    ]
+
+
 def test_a_stale_selection_inside_a_submodel_is_refused_in_one_sentence(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _example_project(tmp_path, "reusable_submodel")
+    _take_requests(project)
     root = tmp_path.parent / _short_name(tmp_path, "reusable_submodel")
     module = root / "modules" / "reusable_enrichment.py"
     source = module.read_text(encoding="utf-8")
@@ -1982,10 +2072,10 @@ def test_a_csv_saved_as_utf16_is_refused_naming_its_encoding_every_way(
 _NODE_TYPE_CASES: Mapping[NodeType, tuple[str, ...]] = node_type_table(
     "run parity cases",
     {
-        NodeType.API_INPUT: ("polars: every column", "minimal_live_quote"),
+        NodeType.API_INPUT: ("polars: every column", "minimal_live_quote", "reference"),
         NodeType.WORKBENCH_INPUT: ("workbench",),
         NodeType.WORKBENCH_OUTPUT: ("workbench",),
-        NodeType.DATA_INPUT: ("dataInput: every column", "reference"),
+        NodeType.DATA_INPUT: ("dataInput: every column", "minimal_batch"),
         NodeType.DATA_OUTPUT: ("dataOutput: every column",),
         NodeType.POLARS: ("polars: every column",),
         NodeType.EDGE_JOIN: ("edgeJoin: every column", "reference_join"),

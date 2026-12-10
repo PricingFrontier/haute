@@ -519,13 +519,11 @@ from haute.deploy._batch_scoring import (
     score_batch_worker,
 )
 from haute.deploy._memory_answers import memory_answer
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RequestRows
 from haute.deploy._response_json import ndjson_rows, response_json, response_rows
 from haute.deploy._scorer import (
     QuoteRequest,
     admit_deploy_execution,
-    reads_records,
     score_graph,
     score_graph_lazy,
 )
@@ -540,9 +538,6 @@ _manifest = json.loads(_MANIFEST_PATH.read_text())
 
 _pruned_graph = PipelineGraph.model_validate(_manifest["pruned_graph"])
 _input_node_ids = _manifest["input_node_ids"]
-# How the request input reads a request's quotes: as their records, or a frame typed by
-# the schema its sample recorded, leaving out only its exposures (priced for a full term).
-_reader = RequestReader.of(_pruned_graph, _input_node_ids, _manifest)
 _output_node_id = _manifest["output_node_id"]
 # Whether a request of several quotes is answered in request order, or refused.
 _request_rows = RequestRows.from_manifest(_manifest["request_rows"])
@@ -829,9 +824,7 @@ async def _quote_batch(request: Request, rows: list):
             output_node_id=_output_node_id,
             artifact_paths=_artifact_paths,
             output_fields=_output_fields,
-            input_schema=None if _reader.records else _reader.schema,
             request_rows=_request_rows,
-            omittable_inputs=_reader.omittable,
         )
         outcome = await run_isolated_worker_async(
             score_batch_worker,
@@ -978,14 +971,8 @@ async def quote(request: Request) -> JSONResponse:
     if len(rows) > 1:
         return await _quote_batch(request, rows)
 
-    # The body is size-capped, so a single quote is framed before anything is admitted:
-    # a value its column does not hold is refused without holding a context.
-    try:
-        input_df = _reader.read(rows)
-    except HauteError as exc:
-        if is_public_contract_error(exc):
-            return JSONResponse(status_code=422, content=exc.to_payload())
-        raise
+    # The quote as its record, which the request input reads and types itself.
+    input_df = QuoteRequest(tuple(rows))
 
     try:
         row_count = len(rows)

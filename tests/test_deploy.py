@@ -24,13 +24,17 @@ import pytest
 import haute
 from haute._mlflow_utils import ResolvedBackend, resolve_backend
 from haute._project_context import context_thread, current_project
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RequestRows
+from haute.deploy._scorer import QuoteRequest
 from haute.deploy._served_haute import ServedHaute
 from haute.graph_utils import PipelineGraph
 from haute.parser import parse_pipeline_file
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
-from tests._deploy_internals_helpers import _single_frame_api_input_config
+from tests._deploy_internals_helpers import (
+    _single_frame_api_input_config,
+    quote_input_config,
+    quote_request,
+)
 from tests._mlflow_fakes import FakeArtifactClient
 from tests._project import use_project
 from tests._source_files import REPO_ROOT
@@ -576,26 +580,6 @@ class TestPruner:
         )
         with pytest.raises(ValueError, match=r"Multiple output nodes found: \['a', 'b'\]"):
             find_output_node(_g({"nodes": [output("a"), output("b")], "edges": []}))
-
-    def test_find_source_nodes_names_the_inputs_and_constants(self) -> None:
-        from haute.deploy._pruner import find_source_nodes
-
-        graph = _g(
-            {
-                "nodes": [
-                    {"id": node_id, "data": {"nodeType": node_type, "config": {}}}
-                    for node_id, node_type in (
-                        ("quote", "apiInput"),
-                        ("rates", "dataInput"),
-                        ("base", "constant"),
-                        ("calc", "polars"),
-                    )
-                ],
-                "edges": [],
-            }
-        )
-
-        assert find_source_nodes(graph) == ["quote", "rates", "base"]
 
     def test_prune_missing_output_raises(self, full_graph: dict) -> None:
         from haute.deploy._pruner import prune_for_deploy
@@ -1310,7 +1294,7 @@ class TestScorer:
         sample = pl.read_parquet(DATA_DIR / "policies.parquet", n_rows=1)
         result = score_graph(
             graph=pruned,
-            input_df=sample,
+            input_df=quote_request(sample),
             input_node_ids=["quote_input"],
             output_node_id=output_id,
         )
@@ -1333,7 +1317,7 @@ class TestScorer:
         sample = pl.read_parquet(DATA_DIR / "policies.parquet", n_rows=5)
         result = score_graph(
             graph=pruned,
-            input_df=sample,
+            input_df=quote_request(sample),
             input_node_ids=["quote_input"],
             output_node_id=output_id,
         )
@@ -1373,7 +1357,7 @@ class TestScorer:
                         "id": "src",
                         "data": {
                             "nodeType": "apiInput",
-                            "config": {"path": ""},
+                            "config": quote_input_config({"x1": "float"}, label="src"),
                         },
                     },
                     {
@@ -1416,7 +1400,7 @@ class TestScorer:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=input_df,
+                input_df=quote_request(input_df),
                 input_node_ids=["src"],
                 output_node_id="ms",
                 artifact_paths=remap,
@@ -2329,7 +2313,6 @@ class TestHauteModelEdgeCases:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -2371,7 +2354,6 @@ class TestHauteModelEdgeCases:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -2389,8 +2371,8 @@ class TestHauteModelEdgeCases:
 
         assert model._artifact_paths == {}
 
-    def test_predict_input_converted_to_polars(self):
-        """predict() converts pandas input to polars for score_graph."""
+    def test_predict_hands_score_graph_the_request_s_records(self):
+        """predict() hands score_graph the pandas request as its quotes' records."""
         import pandas as pd
 
         from haute.deploy._model_code import HauteModel
@@ -2403,7 +2385,6 @@ class TestHauteModelEdgeCases:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"a": pl.Int64(), "b": pl.Float64()})
 
         input_pd = pd.DataFrame({"a": [1, 2], "b": [3.0, 4.0]})
         mock_result = pl.DataFrame({"a": [1, 2], "b": [3.0, 4.0]})
@@ -2411,11 +2392,9 @@ class TestHauteModelEdgeCases:
         with patch("haute.deploy._scorer.score_graph", return_value=mock_result) as mock:
             result = model.predict(MagicMock(), input_pd)
 
-        # Verify input was converted to polars
+        # The request input reads the records itself: none is typed on the way.
         call_kw = mock.call_args.kwargs
-        assert isinstance(call_kw["input_df"], pl.DataFrame)
-        assert call_kw["input_df"].columns == ["a", "b"]
-        assert call_kw["input_df"].shape == (2, 2)
+        assert call_kw["input_df"] == QuoteRequest(({"a": 1, "b": 3.0}, {"a": 2, "b": 4.0}))
 
         # Verify output was converted back to pandas
         assert isinstance(result, pd.DataFrame)
