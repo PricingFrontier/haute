@@ -1,6 +1,7 @@
 import { isObjectLiteral } from "../../../utils/objectLiteral"
 import { castFamily } from "../../../utils/polarsDtypes"
 import { readTypedNumber, trimTyped } from "../../../utils/typedNumbers"
+import { rowsSharingName, sharedNameMessage, sharedNameRefusal } from "../shared/sharedNames"
 
 // ─── Rating Table Types & Pure Utilities ──────────────────────────
 
@@ -161,18 +162,64 @@ export function normaliseRatingTables(config: Record<string, unknown>): RatingTa
   return [newRatingTable()]
 }
 
+/** A row of a Rating Step that writes a column: a table or a combined output. */
+type RatingWriter = { output_column: string }
+
+/**
+ * The columns a Rating Step's rows write, its tables' then its combined outputs', as
+ * execution reads them (trimmed), with each row's label in a message: "Table 2",
+ * "Combined output 1". Execution refuses two rows writing one column.
+ */
+function ratingOutputWriters(
+  tables: readonly RatingWriter[],
+  combinedOutputs: readonly RatingWriter[],
+): { columns: string[]; labelOf: (row: number) => string } {
+  return {
+    columns: [...tables, ...combinedOutputs].map((row) => row.output_column.trim()),
+    labelOf: (row) =>
+      row < tables.length ? `Table ${row + 1}` : `Combined output ${row - tables.length + 1}`,
+  }
+}
+
+/**
+ * What is wrong with the column the row at `writer` writes (a table's index, or the tables'
+ * count plus a combined output's): the other rows writing it, or null.
+ */
+export function ratingOutputClash(
+  tables: readonly RatingWriter[],
+  combinedOutputs: readonly RatingWriter[],
+  writer: number,
+): string | null {
+  const { columns, labelOf } = ratingOutputWriters(tables, combinedOutputs)
+  const others = rowsSharingName(columns).get(writer)
+  return others ? sharedNameMessage(labelOf, others, columns[writer]) : null
+}
+
+/** Why the row at `writer` cannot write `candidate`: the rows that write it already, or null. */
+export function ratingOutputRefusal(
+  tables: readonly RatingWriter[],
+  combinedOutputs: readonly RatingWriter[],
+  writer: number,
+  candidate: string,
+): string | null {
+  const { columns, labelOf } = ratingOutputWriters(tables, combinedOutputs)
+  return sharedNameRefusal(columns, labelOf, writer, candidate.trim())
+}
+
 export function ratingTableStatus(
   table: RatingTable,
   idx: number,
   tables: RatingTable[],
 ): RatingTableStatus {
   const issues: string[] = []
-  const outputColumn = table.output_column.trim()
+  // Two tables of one column are the tables' problem; a combined output of a table's column
+  // is the combined output's, as execution reports them.
+  const clash = ratingOutputClash(tables, [], idx)
 
-  if (!outputColumn) {
+  if (!table.output_column.trim()) {
     issues.push("Output column is required")
-  } else if (tables.some((other, otherIdx) => otherIdx !== idx && other.output_column.trim() === outputColumn)) {
-    issues.push("Output column name must be unique")
+  } else if (clash !== null) {
+    issues.push(clash)
   }
 
   if (table.factors.length === 0) issues.push("Add at least one factor")

@@ -369,7 +369,7 @@ describe("RatingStepEditor", () => {
       expect(outputs(onUpdate)).toEqual(["age_factor", "region_factor"])
     })
 
-    it("takes a name another table has, and marks both", () => {
+    it("refuses a name another table writes, saying why", () => {
       const onUpdate = vi.fn()
       render(
         <RatingStepEditor section="tables" config={THREE} onUpdate={onUpdate} inputSources={[]} accentColor="#14b8a6" />,
@@ -378,9 +378,30 @@ describe("RatingStepEditor", () => {
       fireEvent.doubleClick(tableRow("cover_factor"))
       const box = screen.getByRole("textbox", { name: "Rename cover_factor" })
       fireEvent.change(box, { target: { value: "age_factor" } })
-      expect(box).not.toHaveAttribute("aria-invalid")
+      expect(box).toHaveAttribute("aria-invalid", "true")
+      expect(screen.getByText("Table 1 also writes age_factor")).toBeInTheDocument()
+      // Enter keeps the box open on the refused name; leaving it drops the name.
       fireEvent.keyDown(box, { key: "Enter" })
-      expect(outputs(onUpdate)).toEqual(["age_factor", "region_factor", "age_factor"])
+      expect(screen.getByRole("textbox", { name: "Rename cover_factor" })).toBeInTheDocument()
+      fireEvent.blur(box)
+      expect(screen.queryByRole("textbox", { name: "Rename cover_factor" })).toBeNull()
+      expect(onUpdate).not.toHaveBeenCalled()
+    })
+
+    it("refuses a table name a combined output writes", () => {
+      const onUpdate = vi.fn()
+      const config = { ...THREE, combined_outputs: [{ output_column: "total_factor", operation: "multiply", base_value: 1 }] }
+      render(
+        <RatingStepEditor section="tables" config={config} onUpdate={onUpdate} inputSources={[]} accentColor="#14b8a6" />,
+        { allNodes: BANDING_NODES },
+      )
+      fireEvent.doubleClick(tableRow("cover_factor"))
+      const box = screen.getByRole("textbox", { name: "Rename cover_factor" })
+      fireEvent.change(box, { target: { value: "total_factor" } })
+      expect(box).toHaveAttribute("aria-invalid", "true")
+      expect(screen.getByText("Combined output 1 also writes total_factor")).toBeInTheDocument()
+      fireEvent.blur(box)
+      expect(onUpdate).not.toHaveBeenCalled()
     })
 
     it("moves a table with Alt+Up/Down from the keyboard", () => {
@@ -449,7 +470,7 @@ describe("RatingStepEditor", () => {
 
     // With no Output Column field, the summary says what is wrong with the name.
     expect(screen.queryByLabelText("Output Column")).toBeNull()
-    expect(screen.getByText("Output column name must be unique")).toBeTruthy()
+    expect(screen.getByText("Table 3 also writes duplicate_factor")).toBeTruthy()
   })
 
   it("searches and selects rating tables when many are configured", () => {
@@ -1196,14 +1217,49 @@ describe("RatingStepEditor", () => {
       { allNodes: [] }
     )
 
+    // A clash the file already holds is marked, naming the row it shares the column with.
     expect(screen.getByLabelText("Combined Output Column")).toHaveAttribute("aria-invalid", "true")
-    expect(screen.getByText("Output column name must be unique")).toBeTruthy()
+    expect(screen.getByText("Table 1 also writes age_factor")).toBeTruthy()
 
     fireEvent.click(screen.getByLabelText("Add combined output"))
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({
       combined_outputs: expect.arrayContaining([
         expect.objectContaining({ output_column: "combined_4" }),
       ]),
+    }))
+  })
+
+  it("refuses a combined output column a table or another combined output writes, or a cleared one", () => {
+    const onUpdate = vi.fn()
+    const config = {
+      tables: [
+        { factors: [], output_column: "age_factor", default_value: "1.0", entries: [] },
+      ],
+      combined_outputs: [
+        { output_column: "combined_1", operation: "multiply", base_value: "1.0" },
+        { output_column: "combined_2", operation: "multiply", base_value: "1.0" },
+      ],
+    }
+    render(
+      <RatingStepEditor section="combined" config={config} onUpdate={onUpdate} inputSources={[]} accentColor="#14b8a6" />,
+      { allNodes: [] },
+    )
+    const column = screen.getByLabelText("Combined Output Column")
+    const refused = (typed: string, why: string) => {
+      fireEvent.change(column, { target: { value: typed } })
+      fireEvent.blur(column)
+      expect(column).toHaveAttribute("aria-invalid", "true")
+      expect(screen.getByText(why)).toBeInTheDocument()
+    }
+    refused("age_factor", "Table 1 also writes age_factor")
+    refused("combined_2", "Combined output 2 also writes combined_2")
+    refused("", "Combined output column is required")
+    expect(onUpdate).not.toHaveBeenCalled()
+
+    fireEvent.change(column, { target: { value: "loaded_factor" } })
+    fireEvent.blur(column)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      combined_outputs: expect.arrayContaining([expect.objectContaining({ output_column: "loaded_factor" })]),
     }))
   })
 

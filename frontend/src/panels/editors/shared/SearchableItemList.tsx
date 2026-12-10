@@ -46,8 +46,8 @@ export interface SearchableItemListProps {
  */
 export interface ItemRename {
   value: (index: number) => string
-  /** Why a name cannot be taken, or null. */
-  validate?: (index: number, name: string) => string | null
+  /** Why a name cannot be taken, or null. Required: a list never takes a name unasked. */
+  validate: (index: number, name: string) => string | null
   commit: (index: number, name: string) => void
 }
 
@@ -233,7 +233,7 @@ export default function SearchableItemList({
                   <RenameField
                     initial={rename.value(item.index)}
                     label={`Rename ${item.name}`}
-                    validate={(name) => rename.validate?.(item.index, name) ?? null}
+                    validate={(name) => rename.validate(item.index, name)}
                     onDone={(name, byKey) => {
                       setRenaming(null)
                       if (name !== null) rename.commit(item.index, name)

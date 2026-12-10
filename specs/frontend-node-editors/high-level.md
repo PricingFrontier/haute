@@ -79,7 +79,15 @@ backend API modules own validation and persistence.
   dropdown selects that row first, since a change of type clears the rules on screen, and
   only the selected row's dropdown is in the tab order. Banding's rename refuses, inline and without applying it, a
   name another active factor writes while the factor being edited is active (it has its input
-  column and rules); a draft factor may share a name, since it writes nothing. What is wrong
+  column and rules); a draft factor may share a name, since it writes nothing. Rating Step's
+  rename refuses the same way a name another table or a combined output writes, and its
+  Combined Output Column field refuses, without applying it, a column a table or another
+  combined output writes, or a cleared one, keeping its last column. A clash a loaded file
+  already holds marks each row with the rows it shares the name with ("Table 2 also writes
+  age_factor"). One finder (`shared/sharedNames.ts`) gives every editor of named rows that
+  execution refuses to share a name (a Constant's values, Banding's factors, a Rating Step's
+  tables and combined outputs) both its marks and its refusals, so an editor cannot mark what
+  it lets through. What is wrong
   with the selected factor's name (none, or a collision) is said above its settings, and a
   Rating table's problems, its name's among them, above its factors.
 - Banding exposes categorical/numeric rule editing, preview-derived suggestions and histogram
@@ -97,8 +105,9 @@ backend API modules own validation and persistence.
   them, and both show the grip and keep the remove control's place even with a single row, so
   a node with one item looks like a node with several. A row's output column can be renamed
   in the row (a click in the selected row's name box, a double-click or F2; the name shows in
-  a box like the one it opens into): Banding refuses a name another active factor writes,
-  Rating takes it and marks both. Banding's list order is the order
+  a box like the one it opens into): each refuses a name another row writes, saying why
+  under the box (Banding among its active factors, Rating among its tables and combined
+  outputs). Banding's list order is the order
   execution applies the factors in, so a factor that bands another's output must stay after it;
   Rating Step's is the order its tables' output columns come out in. A Rating Step's node panel
   calls its config tab Tables (the input, levels line and tables) and adds a Combined tab after

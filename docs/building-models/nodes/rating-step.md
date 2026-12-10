@@ -34,12 +34,12 @@ The list shows one row per table. A row holds:
 - the number of factors and the number of entries
 - a bin to remove the table, when there is more than one
 
-Hover a row for its problems, such as "Output column is required", "Output column name must be unique", "Add at least one factor" or "Add at least one rating entry". The selected table's problems are also listed above its factors.
+Hover a row for its problems, such as "Output column is required", "Table 2 also writes age_factor", "Add at least one factor" or "Add at least one rating entry". The selected table's problems are also listed above its factors.
 
 - The search box finds a table by its output column or factors; **All** and **Issues** filter the list.
 - **Add table**, under the list, adds a table with no output column, on **ON MISS** **Leave empty**.
 - Drag a row onto another, or use **Alt+Up** and **Alt+Down**, to reorder: the tables' output columns come out in list order.
-- A table's name is its output column, and the selected table's name sits in a box. To name or rename it, click in the box, double-click any row, or press **F2** on a row, then type in the row. **Enter** or clicking away keeps the new name, and **Escape** keeps the old one. A name another table already has is accepted, and both tables are marked.
+- A table's name is its output column, and the selected table's name sits in a box. To name or rename it, click in the box, double-click any row, or press **F2** on a row, then type in the row. **Enter** or clicking away keeps the new name, and **Escape** keeps the old one. Two rows cannot write the same column, so a name another table or a combined output already writes is refused, with the reason under the box.
 
 Click a table in the list to edit it below.
 
@@ -90,7 +90,7 @@ Each combined output has three fields:
 
 | Field | What it does |
 |---|---|
-| **COMBINED OUTPUT COLUMN** | The name of the combined column. It is required and must differ from every table's output column and every other combined column. |
+| **COMBINED OUTPUT COLUMN** | The name of the combined column. Clearing it is refused ("Combined output column is required"), so the combined output keeps its last name until you type a new one, and a name a table or another combined output already writes is refused ("Table 1 also writes age_factor"). |
 | **OPERATION** | How the tables' values are combined: **× Multiply**, **+ Add**, **Min** or **Max**. |
 | **BASE VALUE** | The value the combination starts from. Choosing an operation sets it to `1.0` (or `0.0` for **+ Add**); change it if you need to. |
 

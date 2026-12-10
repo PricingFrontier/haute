@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Plus, X } from "lucide-react"
 import { InputSourcesBar, INPUT_STYLE } from "./_shared"
 import type { InputSource, OnUpdateConfig } from "./_shared"
-import { CommittedTextField, NumberField } from "../../components/form"
+import { NumberField, ValidatedTextField } from "../../components/form"
 import { ColumnSelector } from "../modelling/ColumnSelector"
 import SearchableItemList from "./shared/SearchableItemList"
 import { indexAfterMove, isListMove, moveListItem } from "./shared/moveListItem"
@@ -13,6 +13,7 @@ import {
   normaliseRatingTables,
   newRatingTable,
   buildCartesianEntries,
+  ratingOutputRefusal,
   ratingTableStatus,
   tableUsesDefault,
   extractPreviewCategoricalLevels,
@@ -96,16 +97,28 @@ function nextCombinedOutputName(outputs: CombinedOutput[], tableOutputColumns: s
   return `combined_${idx}`
 }
 
+/**
+ * Why the combined output at `idx` cannot write `candidate`, or null. Execution refuses a
+ * combined output without a column, and one writing a column a table or another combined
+ * output writes.
+ */
+function combinedColumnError(
+  tables: RatingTable[],
+  outputs: CombinedOutput[],
+  idx: number,
+  candidate: string,
+): string | null {
+  if (candidate.trim() === "") return "Combined output column is required"
+  return ratingOutputRefusal(tables, outputs, tables.length + idx, candidate)
+}
+
 function combinedOutputHasIssue(
   output: CombinedOutput,
   idx: number,
   outputs: CombinedOutput[],
-  tableOutputColumns: string[],
+  tables: RatingTable[],
 ): boolean {
-  const outputName = output.output_column.trim()
-  const outputNameIssue = !outputName ||
-    tableOutputColumns.includes(outputName) ||
-    outputs.some((other, otherIdx) => otherIdx !== idx && other.output_column.trim() === outputName)
+  const outputNameIssue = combinedColumnError(tables, outputs, idx, output.output_column) !== null
   const operationIssue = !isCombinedOperation(output.operation)
   const baseValueIssue = output.base_value === null
   return outputNameIssue || operationIssue || baseValueIssue
@@ -294,23 +307,15 @@ export default function RatingStepEditor({
   const hasCombinedOutput = combinedOutputs.length > 0
   const safeCombinedIdx = hasCombinedOutput ? Math.min(activeCombinedIdx, combinedOutputs.length - 1) : 0
   const combinedOutput = combinedOutputs[safeCombinedIdx] || { output_column: "", operation: "multiply" as CombinedOperation, base_value: 1 }
-  const combinedColumnBlank = combinedOutput.output_column.trim() === ""
   const combinedColumnInputId = `rating-combined-output-column-${safeCombinedIdx}`
-  const combinedColumnErrorId = `${combinedColumnInputId}-error`
   const combinedBaseValueInputId = `rating-combined-base-value-${safeCombinedIdx}`
   const combinedBaseValueErrorId = `${combinedBaseValueInputId}-error`
   const combinedOperationErrorId = `rating-combined-operation-${safeCombinedIdx}-error`
   const combinedBaseValueInvalid = hasCombinedOutput && combinedOutput.base_value === null
   const combinedOperationInvalid = hasCombinedOutput && !isCombinedOperation(combinedOutput.operation)
   const tableOutputColumns = tables.map(t => t.output_column.trim()).filter(Boolean)
-  const currentCombinedOutputName = combinedOutput.output_column.trim()
-  const combinedColumnDuplicate = currentCombinedOutputName !== "" && (
-    tableOutputColumns.includes(currentCombinedOutputName) ||
-    combinedOutputs.some((item, idx) => (
-      idx !== safeCombinedIdx && item.output_column.trim() === currentCombinedOutputName
-    ))
-  )
-  const combinedColumnInvalid = hasCombinedOutput && (combinedColumnBlank || combinedColumnDuplicate)
+  const combinedColumnInvalid = hasCombinedOutput
+    && combinedColumnError(tables, combinedOutputs, safeCombinedIdx, combinedOutput.output_column) !== null
 
   // Each table's and combined output's identity, which the selected one's fields' drafts are
   // kept by: it follows the editor's own writes, and any other change (an Undo, a sync frame)
@@ -532,9 +537,11 @@ export default function RatingStepEditor({
         onAdd={addTable}
         onRemove={tables.length > 1 ? removeTable : undefined}
         onMove={moveTable}
-        // As its Output Column field, which takes a name another table has and marks both.
+        // Execution refuses two rows writing one column, so a name another table or a
+        // combined output writes is refused, saying why under the box.
         rename={{
           value: (idx) => tables[idx]?.output_column ?? "",
+          validate: (idx, name) => ratingOutputRefusal(tables, combinedOutputs, idx, name),
           commit: (idx, name) => updateTable(idx, { output_column: name }),
         }}
         labels={{
@@ -737,7 +744,7 @@ export default function RatingStepEditor({
           <div>
             <div className="flex items-center gap-1 overflow-x-auto flex-nowrap whitespace-nowrap" role="tablist" aria-label="Combined outputs">
               {combinedOutputs.map((item, i) => {
-                const itemHasIssue = combinedOutputHasIssue(item, i, combinedOutputs, tableOutputColumns)
+                const itemHasIssue = combinedOutputHasIssue(item, i, combinedOutputs, tables)
                 return (
                   <div
                     key={i}
@@ -812,22 +819,18 @@ export default function RatingStepEditor({
           <div role="tabpanel" id="combined-output-tabpanel" aria-labelledby={`combined-output-tab-${safeCombinedIdx}`} className="space-y-3">
             <div>
               <label htmlFor={combinedColumnInputId} className="text-[11px] font-bold uppercase tracking-[0.08em] block mb-1" style={{ color: combinedColumnInvalid ? 'var(--danger)' : 'var(--text-muted)' }}>Combined Output Column</label>
-              <CommittedTextField
+              {/* A column the run would refuse is never applied: the field keeps its last one. */}
+              <ValidatedTextField
                 key={`combined-out-${combinedKeys.keys[safeCombinedIdx]}`}
-                type="text"
                 value={combinedOutput.output_column}
                 id={combinedColumnInputId}
+                validate={(candidate) => combinedColumnError(tables, combinedOutputs, safeCombinedIdx, candidate)}
                 onCommit={(outputColumn) => updateCombinedOutput(safeCombinedIdx, { output_column: outputColumn })}
-                aria-invalid={combinedColumnInvalid}
-                aria-describedby={combinedColumnInvalid ? combinedColumnErrorId : undefined}
+                dataTestId="rating-combined-output-column"
+                containerClassName=""
                 className="w-full px-2 py-1.5 text-xs font-mono rounded-lg focus:outline-none focus:ring-2"
-                style={{ ...INPUT_STYLE, border: combinedColumnInvalid ? '1px solid var(--danger-border-strong)' : INPUT_STYLE.border }}
+                style={INPUT_STYLE}
               />
-              {combinedColumnInvalid && (
-                <div id={combinedColumnErrorId} className="mt-1 text-[10px] font-medium" style={{ color: 'var(--danger)' }}>
-                  {combinedColumnBlank ? "Combined output column is required" : "Output column name must be unique"}
-                </div>
-              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">

@@ -295,11 +295,11 @@ describe("ratingTableStatus", () => {
 
     expect(ratingTableStatus(tables[0], 0, tables)).toEqual({
       state: "problem",
-      issues: ["Output column name must be unique"],
+      issues: ["Table 2 also writes region_factor"],
     })
     expect(ratingTableStatus(tables[1], 1, tables)).toEqual({
       state: "problem",
-      issues: ["Output column name must be unique"],
+      issues: ["Table 1 also writes region_factor"],
     })
   })
 })
