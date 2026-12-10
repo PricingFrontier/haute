@@ -1,19 +1,25 @@
 """The checks a quote must pass to be marked final (specs/workbench), held to the cases the
-view's checks are held to, on each case's quote as the store writes it."""
+view's checks are held to, on each case's quote as the store writes it, and as Preview's
+Export says it of each case's sample."""
 
 from __future__ import annotations
 
 import copy
+import io
 import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import pytest
+from openpyxl import load_workbook
 
+from haute._json_safe import to_json_safe
 from haute._quote_store._rows import input_rows, output_rows, with_outputs
 from haute._workbench_checks import Check, check_text, quote_checks
+from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_tables import sample_quote
 from haute._workbench_visibility import visibility
 
 FIXTURE = (
@@ -53,6 +59,50 @@ def test_a_stored_quotes_checks_are_what_the_shared_cases_say(case: dict[str, An
     checks = quote_checks(FORM, rows, hidden)
 
     assert [{**asdict(check), "rows": list(check.rows)} for check in checks] == case["expected"]
+
+
+#: An Export writing whether the quote passed its checks, beside the fixture's components.
+SLIP: dict[str, Any] = {
+    "id": "w_slip",
+    "name": "slip",
+    "type": "export",
+    "x": 760,
+    "y": 0,
+    "w": 160,
+    "h": 40,
+    "label": "Slip",
+    "tables": [],
+    "target": {
+        "format": "excel_cells",
+        "file_name": "slip",
+        "cells": [
+            {
+                "table": "quote_details",
+                "column": "validation_passed",
+                "sheet": "Slip",
+                "cell": "A1",
+                "label_cell": "",
+            }
+        ],
+        "blocks": [],
+    },
+}
+
+
+@pytest.mark.parametrize("case", CASES["cases"], ids=[case["name"] for case in CASES["cases"]])
+def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
+    case: dict[str, Any],
+) -> None:
+    document = copy.deepcopy(CASES["form"])
+    document["pages"][0]["sections"][0]["widgets"].append(SLIP)
+    document["sample"] = case["values"]
+    form = FormSpec.model_validate(document)
+    priced = to_json_safe(sample_quote(with_quote_details(form)))
+
+    _, data = preview_export(form, "w_slip", priced, case["tables"] or {})
+
+    said = load_workbook(io.BytesIO(data))["Slip"]["A1"].value
+    assert said is all(check["passed"] for check in case["expected"])
 
 
 def test_a_hidden_inputs_rules_are_checked_once_it_shows() -> None:

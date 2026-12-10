@@ -2220,9 +2220,17 @@ Out of scope:
   below), and each cell its column's value as that pricing's quote holds it: an input as
   the server typed the sample, which leaves out an input the sheets hide but in
   `quote_details`, held whole; an output as priced; and nothing for one holding no value
-  or, in Preview, one only the app sets, which Preview's sample holds none of (the quote's
-  reference and option are Preview's stand-in, `PREVIEW` and 1; in the app each holds what
-  the store keeps for the quote, as above). A number
+  or, in Preview, one only the app sets, which Preview's sample holds none of, but for
+  three: the quote's reference and option, Preview's stand-in, `PREVIEW` and 1, and
+  `validation_passed`, which holds what the checks come to on the sample and that price,
+  as its cell on Preview's sheets shows it, in a cell, a block and the file name alike
+  (decided 10 December 2026: a slip is proved in Preview first, and a workbook saying No
+  under a ticked box proves nothing). The server makes the checks itself, those marking a
+  quote final makes, on the rows a save of the sample would write: each table's inputs as
+  a request holds them whatever is typed, a new quote's defaults among them, and its
+  outputs as priced, lined up and typed as the workbook's are, the rules of an input the
+  sheets hide for the sample left unchecked; it never takes the view's word for it. In
+  the app each holds what the store keeps for the quote, as above. A number
   is a number, a date a date shown `yyyy-mm-dd`, a tick TRUE or FALSE, or, where its cell
   or block gives True/False text, that text, as text: the True text for a ticked box and the
   False text for one unticked or empty, a blank text leaving the cell empty; and text is always

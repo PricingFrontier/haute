@@ -1239,6 +1239,127 @@ def test_the_route_answers_a_refusal_422_and_a_stale_sample_409() -> None:
     assert stale.json()["detail"].startswith("The sample changed after it was priced")
 
 
+def checked_form() -> dict[str, Any]:
+    """FORM with rules to check, two items typed, and an Export writing each detail the quote
+    store keeps alone: a required count of vehicles; a required secret, which the sheets hide
+    while the policy is sprinklered, its tick now on a sheet, as a condition's column must
+    be to hold; a validation the price fills, and one on each item."""
+    form = with_blocks(
+        {
+            **block(
+                "quote_details", ["quote_reference", "validation_passed"], "Details", "A1", "names"
+            ),
+            "true_false": YES_OR_NO,
+        },
+        cells=(
+            ticked("quote_details.validation_passed", "Slip", "B1", None),
+            ticked("quote_details.validation_passed", "Slip", "B2", YES_OR_NO),
+            cell("quote_details.stage", "Slip", "B3"),
+            cell("quote_details.assignee", "Slip", "B4"),
+            ticked("quote_details.archived", "Slip", "B5", YES_OR_NO),
+            cell("quote_details.modified_date", "Slip", "B6"),
+            cell("quote_details.modified_by", "Slip", "B7"),
+            cell("quote_details.haute_version", "Slip", "B8"),
+        ),
+    )
+    target_of(form)["file_name"] = "{quote_reference} {validation_passed}"
+    form["pages"][0]["sections"][0]["widgets"].append(
+        {
+            "id": "w_cover",
+            "name": "cover",
+            "type": "collection",
+            "x": 420,
+            "y": 0,
+            "w": 400,
+            "h": 120,
+            "fields": [{"table": "policy", "column": "sprinklered"}],
+        }
+    )
+    tables = form["schema"]["tables"]
+    policy = {held["name"]: held for held in tables[1]["inputs"]}
+    policy["vehicles"]["required"] = True
+    policy["secret"]["required"] = True
+    tables[2]["outputs"].append(column("premium_ok", "bool", validation=True))
+    tables[3]["outputs"].append(column("item_ok", "bool", validation=True))
+    form["sample"]["policy"][0]["vehicles"] = "3"
+    return form
+
+
+def checked_price(
+    *, premium_ok: bool = True, second_item_ok: bool = True
+) -> dict[str, list[dict[str, Any]]]:
+    """What pricing :func:`checked_form`'s sample gives, the second item's row first."""
+    second, first = ITEMS_PRICED["items"]
+    return {
+        "pricing": [{**PRICED["pricing"][0], "premium_ok": premium_ok}],
+        "items": [{**second, "item_ok": second_item_ok}, {**first, "item_ok": True}],
+    }
+
+
+def as_typed(sample: dict[str, Any]) -> None:
+    """The sample as :func:`checked_form` types it: sprinklered, so its secret hides."""
+
+
+def without_vehicles(sample: dict[str, Any]) -> None:
+    del sample["policy"][0]["vehicles"]
+
+
+def with_the_secret_shown_and_empty(sample: dict[str, Any]) -> None:
+    sample["policy"][0]["sprinklered"] = False
+    del sample["policy"][0]["secret"]
+
+
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    ("typed", "price", "passed"),
+    [
+        (as_typed, checked_price(), True),
+        (without_vehicles, checked_price(), False),
+        (with_the_secret_shown_and_empty, checked_price(), False),
+        (as_typed, checked_price(premium_ok=False), False),
+        (as_typed, checked_price(second_item_ok=False), False),
+    ],
+    ids=[
+        "every check passed, a hidden input's rule unchecked",
+        "a required input left empty",
+        "a required input shown once its sheet shows, and empty",
+        "a validation the price fails",
+        "a validation one row of a many-row table fails",
+    ],
+)
+def test_preview_writes_validation_passed_as_its_checks_come_to_and_no_other_detail_the_app_sets(
+    typed: Any, price: dict[str, list[dict[str, Any]]], passed: bool
+) -> None:
+    form = checked_form()
+    typed(form["sample"])
+
+    response = client().post("/api/workbench/export", json=body(form, tables=price))
+
+    assert response.status_code == 200, response.text
+    named = "true" if passed else "false"
+    assert response.headers["content-disposition"].startswith(
+        f'attachment; filename="PREVIEW {named}.xlsx"'
+    )
+    book = load_workbook(io.BytesIO(response.content))
+    text = "Yes" if passed else "No"
+    # The tick as Excel writes one, then as its text; the other details the store keeps
+    # alone empty, as Preview's sheets show them, an empty box with text its False text.
+    assert [book["Slip"][f"B{row}"].value for row in range(1, 9)] == [
+        passed,
+        text,
+        None,
+        None,
+        "No",
+        None,
+        None,
+        None,
+    ]
+    assert values_of(book["Details"], "A1:B2") == [
+        ["quote_reference", "validation_passed"],
+        ["PREVIEW", text],
+    ]
+
+
 def test_the_route_answers_404_while_the_workbench_is_not_enabled(tmp_path: Path) -> None:
     use_project(tmp_path)
     enable(tmp_path, table="")
