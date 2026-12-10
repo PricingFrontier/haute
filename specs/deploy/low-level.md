@@ -305,7 +305,9 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    identity, generation, signature, checksum, row/column counts, and creation time as
    manifest provenance. Then, before anything below reads an artefact, `record_digests`
    records each collected artefact's content digest (`HASH_ALGO` over its bytes).
-8. `infer_input_schema()` (call `collect_schema()` on the Quote Input's sample, read
+8. `infer_input_schema()` (an `.xml` sample is refused first, as a `ValueError` saying it
+   cannot be deployed yet and to choose a JSON sample, since `read_source` has no XML;
+   otherwise call `collect_schema()` on the Quote Input's sample, read
    through `read_source` once `check_quote_input_path` has passed its path; the
    plain-JSON reader may parse eagerly). A Workbench Input has no source: its schema is `quote_schema` of its
    tables (`haute._workbench_tables`), and `_read_sample_row` gives `null_quote` of them,

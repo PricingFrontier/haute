@@ -181,6 +181,29 @@ def test_the_project_with_a_structured_file_deploys(project: Path) -> None:
         assert resolved.input_node_ids == ["quote_input"]
 
 
+def test_a_deploy_refuses_an_xml_sample_saying_it_cannot_be_deployed_yet(project: Path) -> None:
+    """An XML sample is read while a pipeline is built, and a deployment cannot read its
+    shape yet: the deploy says so in its own words, never as the list of file types
+    another reader takes."""
+    (project / "rating" / "quotes.xml").write_text(
+        "<quotes><quote><quote_id>1</quote_id></quote></quotes>", encoding="utf-8"
+    )
+    _point_sidecar_at(project, "quotes.xml")
+
+    with pytest.raises(ValueError) as refused:
+        resolve_config(
+            DeployConfig(
+                pipeline_file=project / "rating" / "main.py", project_dir=project, model_name="m"
+            )
+        )
+
+    assert str(refused.value) == (
+        "A Quote Input that reads an XML sample cannot be deployed yet: 'quotes.xml'. To "
+        "deploy this pipeline, choose a JSON sample (.json, .jsonl or .ndjson) in the node's "
+        "PREVIEW DATA."
+    )
+
+
 def test_the_editor_opens_a_pipeline_holding_one_and_recover_settings_repairs_it(
     project: Path,
 ) -> None:

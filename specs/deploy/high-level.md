@@ -122,7 +122,12 @@ table as a map of any values or an array of them, the reader holding the request
 tables' columns ([workbench](../workbench/high-level.md)). A Quote Input reads a JSON or XML
 file (`.json`, `.jsonl`, `.ndjson` or `.xml`) and no other: a `path` that is not one is
 refused by name wherever its settings are validated
-([io-layer](../io-layer/high-level.md)), so no deployment has one. It reads a served request
+([io-layer](../io-layer/high-level.md)), so no deployment has one. An XML sample is read
+while a pipeline is built and is not deployed yet (the owner left XML deployment for later
+on 10 December 2026): resolution reads the sample's top-level shape with a reader that has
+no XML, so it refuses the pipeline, saying "A Quote Input that reads an XML sample cannot
+be deployed yet: 'quotes.xml'. To deploy this pipeline, choose a JSON sample (.json, .jsonl
+or .ndjson) in the node's PREVIEW DATA." A Quote Input reads a served request
 as the editor reads its sample: the quotes, as they
 were sent, are shredded in memory through its tables by the shared shredder, each port
 receiving its own table's rows in its declared types, and its dry run reads its sample's

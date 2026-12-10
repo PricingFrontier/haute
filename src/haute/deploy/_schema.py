@@ -93,6 +93,15 @@ def infer_input_schema(graph: PipelineGraph, input_node_id: str) -> dict[str, st
         raise ValueError(
             f"Input node '{input_node_id}' has no path configured. Cannot infer schema."
         )
+    if str(path).lower().endswith(".xml"):
+        # An XML sample is read while a pipeline is built. The request's shape is read
+        # here by a reader with no XML, so the deploy says what cannot be done yet and
+        # what to do, never that reader's list of file types.
+        raise ValueError(
+            f"A Quote Input that reads an XML sample cannot be deployed yet: {path!r}. To "
+            "deploy this pipeline, choose a JSON sample (.json, .jsonl or .ndjson) in the "
+            "node's PREVIEW DATA."
+        )
 
     try:
         # A Quote Input's sample, a JSON file: its top-level shape, which names the

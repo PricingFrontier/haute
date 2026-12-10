@@ -54,6 +54,7 @@ To build a table by hand instead, use **Add Table** ([TABLES](#tables)).
 
 - The file is a `.json`, `.jsonl`, `.ndjson` (JSON Lines: one JSON object, one quote, per line) or `.xml` file in your project folder.
 - The file should match the shape of the requests your deployed pipeline will receive.
+- An `.xml` file works while you build, but a pipeline can't be deployed from one yet: the deploy stops and says so. Choose a JSON file before you deploy.
 
 Until the node has tables, the panel shows the file's top-level schema under the **TABLES** section. **Show preview** shows the file's first rows. If the schema cannot be read, the panel says "Could not fetch schema:" with the reason, and **Retry schema** tries again.
 
