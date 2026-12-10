@@ -31,7 +31,7 @@
           "type": "object"
         },
         "path": {
-          "description": "The sample request file, relative to the project root (a JSON, JSONL, NDJSON, XML or flat\nfile).",
+          "description": "The sample request file, relative to the project root (a JSON, JSONL, NDJSON or XML\nfile).",
           "title": "Path",
           "type": "string"
         },
@@ -43,7 +43,7 @@
           "type": "array"
         },
         "tables": {
-          "description": "For a structured request file, the tables read from it: each a path into the document, a\nlabel, and its columns. A CSV sample's table types its columns, which it reads by name.",
+          "description": "The tables read from the request file: each a path into the document, a label, and its\ncolumns.",
           "items": {
             "$ref": "#/$defs/TableV2"
           },
@@ -3612,7 +3612,7 @@
           "type": "object"
         },
         "connection": {
-          "description": "The named connection in `connections.toml`; exactly one of `connection` and `uri`.",
+          "description": "The name of the environment variable that holds the database URI; exactly one of\n`connection` and `uri`.",
           "title": "Connection",
           "type": "string"
         },
@@ -4097,7 +4097,7 @@
           "type": "object"
         },
         "connection": {
-          "description": "The named connection in `connections.toml`; exactly one of `connection` and `uri`.",
+          "description": "The name of the environment variable that holds the database URI; exactly one of\n`connection` and `uri`.",
           "title": "Connection",
           "type": "string"
         },

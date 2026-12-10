@@ -172,7 +172,6 @@ After you edit the preview file, press **Refresh** in the node's data preview. I
 
     - `tables[].row_id_column` names the column that identifies each record in execution traces; renaming that column in the editor carries the setting along.
     - `tables[].display_path` and `tables[].columns[].levels` are kept as they are.
-    - A flat sample is read without the shredder: a CSV file's columns by name, each typed by the column of the same `name` in `tables[].columns` (its `type`, and a `date` column's `format`). Every column the pipeline reads needs a typed entry: a column without one is refused, naming it and the file, in the preview and from `haute run` alike. A Parquet file carries its own types.
 
     <!-- config-keys:start -->
 
@@ -180,8 +179,8 @@ After you edit the preview file, press **Refresh** in the node's data preview. I
 
     | Key | Type | Description |
     |---|---|---|
-    | `path` | text | The sample request file, relative to the project root (a JSON, JSONL, NDJSON, XML or flat file). |
-    | `tables` | list of object | For a structured request file, the tables read from it: each a path into the document, a label, and its columns. A CSV sample's table types its columns, which it reads by name. |
+    | `path` | text | The sample request file, relative to the project root (a JSON, JSONL, NDJSON or XML file). |
+    | `tables` | list of object | The tables read from the request file: each a path into the document, a label, and its columns. |
     | `tables[].path` | text | The JSONPath of the table's rows in the request document, such as `$[:]`. |
     | `tables[].label` | text | The table's name, which a connection's `source_port` names it by. |
     | `tables[].display_path` | text or `null` | The path the editor shows for the table, or `null` to show `path`. |

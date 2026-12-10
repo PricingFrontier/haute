@@ -200,7 +200,7 @@ A Databricks table:
     | `input_type` | `"file"` | The provider: a file. |
     | `format` | text | The file format, such as `parquet`, `csv` or `ndjson`. With `input_type` `"file"`, `"database"`, `"lakehouse"`, `"inline"`. |
     | `path` | text | The file, written from the project root: a save refuses an absolute path. With `input_type` `"file"`, `"lakehouse"`. |
-    | `connection` | text | The named connection in `connections.toml`; exactly one of `connection` and `uri`. With `input_type` `"database"`. |
+    | `connection` | text | The name of the environment variable that holds the database URI; exactly one of `connection` and `uri`. With `input_type` `"database"`. |
     | `uri` | text | A credential-free database URI; exactly one of `connection` and `uri`. With `input_type` `"database"`. |
     | `query` | text | The SQL query whose rows the node reads. With `input_type` `"database"`, `"databricks"`. |
     | `http_path` | text | The SQL warehouse's HTTP path. With `input_type` `"databricks"`. |

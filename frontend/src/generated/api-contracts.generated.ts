@@ -3241,14 +3241,14 @@ export interface ApiInputConfig {
     [k: string]: string;
   };
   /**
-   * The sample request file, relative to the project root (a JSON, JSONL, NDJSON, XML or flat
+   * The sample request file, relative to the project root (a JSON, JSONL, NDJSON or XML
    * file).
    */
   path?: string;
   selected_columns?: string[];
   /**
-   * For a structured request file, the tables read from it: each a path into the document, a
-   * label, and its columns. A CSV sample's table types its columns, which it reads by name.
+   * The tables read from the request file: each a path into the document, a label, and its
+   * columns.
    */
   tables?: TableV2[];
 }
@@ -3467,7 +3467,8 @@ export interface DataInputDatabaseConfig {
     [k: string]: string;
   };
   /**
-   * The named connection in `connections.toml`; exactly one of `connection` and `uri`.
+   * The name of the environment variable that holds the database URI; exactly one of
+   * `connection` and `uri`.
    */
   connection?: string;
   contract?: 'opaque' | ContractColumns;
@@ -3649,7 +3650,8 @@ export interface DataOutputDatabaseConfig {
     [k: string]: string;
   };
   /**
-   * The named connection in `connections.toml`; exactly one of `connection` and `uri`.
+   * The name of the environment variable that holds the database URI; exactly one of
+   * `connection` and `uri`.
    */
   connection?: string;
   contract?: 'opaque' | ContractColumns;

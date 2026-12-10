@@ -172,7 +172,7 @@ Writing a scored dataset to parquet:
     | `output_type` | `"file"` | The destination: a file. |
     | `format` | text | The file format, such as `parquet` or `csv`. With `output_type` `"file"`, `"database"`, `"lakehouse"`. |
     | `path` | text | The file written, from the project root: a save refuses an absolute path. With `output_type` `"file"`, `"lakehouse"`. |
-    | `connection` | text | The named connection in `connections.toml`; exactly one of `connection` and `uri`. With `output_type` `"database"`. |
+    | `connection` | text | The name of the environment variable that holds the database URI; exactly one of `connection` and `uri`. With `output_type` `"database"`. |
     | `uri` | text | A credential-free database URI; exactly one of `connection` and `uri`. With `output_type` `"database"`. |
     | `table` | text | The table written. With `output_type` `"database"`, `"databricks"`. |
     | `http_path` | text | The SQL warehouse's HTTP path. With `output_type` `"databricks"`. |

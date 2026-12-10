@@ -109,11 +109,11 @@ class ApiInputConfig(NodeConfigBase, total=False):
     """A Quote Input: the request's sample file and the tables read from it."""
 
     path: str
-    """The sample request file, relative to the project root (a JSON, JSONL, NDJSON, XML or flat
+    """The sample request file, relative to the project root (a JSON, JSONL, NDJSON or XML
     file)."""
     tables: list[TableV2]
-    """For a structured request file, the tables read from it: each a path into the document, a
-    label, and its columns. A CSV sample's table types its columns, which it reads by name."""
+    """The tables read from the request file: each a path into the document, a label, and its
+    columns."""
 
 
 @closed
@@ -196,7 +196,8 @@ class DataInputDatabaseConfig(_DataInputCommon, total=False):
     format: Literal["database"]
     """The format of a database read: `database`."""
     connection: str
-    """The named connection in `connections.toml`; exactly one of `connection` and `uri`."""
+    """The name of the environment variable that holds the database URI; exactly one of
+    `connection` and `uri`."""
     uri: str
     """A credential-free database URI; exactly one of `connection` and `uri`."""
     query: str
@@ -285,7 +286,8 @@ class DataOutputDatabaseConfig(_DataOutputPolarsCommon, total=False):
     format: Literal["database"]
     """The format of a database write: `database`."""
     connection: str
-    """The named connection in `connections.toml`; exactly one of `connection` and `uri`."""
+    """The name of the environment variable that holds the database URI; exactly one of
+    `connection` and `uri`."""
     uri: str
     """A credential-free database URI; exactly one of `connection` and `uri`."""
     table: str
