@@ -926,7 +926,8 @@ Out of scope:
   the sample quote as `sample`, each output table's outputs as `response_tables`, as the
   pipeline holds them (The tables as the pipeline holds them, below) and as the form defines
   them now, and, as `store_columns`, the columns the quote store keeps in each table that
-  the form does not, each with what it holds, which the schema editor shows locked. It answers 404 while the workbench is not enabled; the tables and the
+  the form does not, each with what it holds (the schema editor lists none of them: its
+  schema view, below, hides the storage-only fields). It answers 404 while the workbench is not enabled; the tables and the
   response tables are checked as the pipeline takes them (a port's name, `<table>_input` or
   `<table>_output`, a frame label, a column's
   name a frame column's, no name twice) and a breach answers the structured 422 of a public

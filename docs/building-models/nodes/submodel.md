@@ -3,7 +3,7 @@
 As your pipeline grows, the canvas gets crowded. Submodels let you collapse a group of nodes into a single block. Double-click to step inside; click the breadcrumb to come back out.
 
 !!! info "When to use"
-    Use this when your canvas is getting crowded and you want to group related nodes into a single collapsible block. Also useful for reusing the same logic, within one pipeline or across multiple pipelines (see [Reuse across pipelines](#reuse-across-pipelines)).
+    Use this when your canvas is getting crowded and you want to group related nodes into a single collapsible block. Also useful for reusing the same logic: an instance runs a submodel again on other inputs (see [Reusing a submodel](#reusing-a-submodel)).
 
 This node takes multiple inputs and produces multiple outputs, defined by its ports.
 
@@ -102,15 +102,12 @@ The owner cannot be dissolved while instances still reference it: delete or diss
 
 Dissolving an instance names the nodes that were inside it `<instance>__<child>` and preserves the input names their code reads. Dissolving the owner keeps its nodes' names. A name collision must be resolved before saving.
 
-## Reuse across pipelines
+## Reusing a submodel
 
-Each submodel's definition lives in its own `modules/<name>.py` file.
-
-- **In the same pipeline**, create another instance of the submodel on the canvas: right-click it and choose **Create Instance**, or select it and click **Instance** in the toolbar. Every instance shares the one definition, so editing the submodel updates them all. See [Reusing a node](instances.md).
-- **In another pipeline**, the editor has no control that adds an existing definition. The other pipeline's `.py` file has to be edited by hand, to import the definition's module and register an occurrence of it, and the two pipeline files must be in the same folder. "In the pipeline file", at the foot of this page, shows the two lines.
+Each submodel's definition lives in its own `modules/<name>.py` file. To use the same logic again, create another instance of the submodel on the canvas: right-click it and choose **Create Instance**, or select it and click **Instance** in the toolbar. See [Reusing a node](instances.md).
 
 !!! warning "Shared definitions"
-    Because reused submodels share a single definition file, changes made in one pipeline will affect every pipeline that references it.
+    Every instance shares the one definition, so editing the submodel changes them all.
 
 ## Example
 
@@ -129,7 +126,7 @@ Grouping the scoring steps:
     pipeline.submodel(model_scoring.submodel, "model_scoring")
     ```
 
-    The first argument is the imported definition, the second the occurrence's name on the canvas. An instance adds `instance_of="<name of the owning occurrence>"`. Because it's an ordinary import, your editor's go-to-definition and type checker follow it, and `python main.py` runs the submodel. Haute writes the import and the registrations when it saves; a submodel registered by its file path, `pipeline.submodel("modules/model_scoring.py", ...)`, is no longer read.
+    The first argument is the imported definition, the second the occurrence's name on the canvas. An instance adds `instance_of="<name of the owning occurrence>"`. Because it's an ordinary import, your editor's go-to-definition and type checker follow it, and `python main.py` runs the submodel. Haute writes the import and the registrations when it saves; a submodel registered by its file path, `pipeline.submodel("modules/model_scoring.py", ...)`, is no longer read. Another pipeline file in the same folder can import the same module and register an occurrence of it with these two lines; the editor has no control for that, and a change to the definition then changes both pipelines.
 
     | Setting in the editor | Stored as |
     |---|---|
