@@ -55,7 +55,6 @@ def build_graph(base_path: Path, *, steps: int) -> Any:
                 "label": "premium",
                 "nodeType": "scenarioExpander",
                 "config": {
-                    "quote_id": "quote_id",
                     "column_name": "premium_multiplier",
                     "min_value": 0.8,
                     "max_value": 1.2,

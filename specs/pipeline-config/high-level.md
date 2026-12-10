@@ -767,7 +767,11 @@ Expander's grid size is its required `step_count` (a whole number of at least 1,
 by the executor builder, the standalone runtime's helper, the chunk planner, the RAM
 estimator and the trace enrichment through one `scenario_step_count` function with no
 absent-key default; a new node is created with an explicit 21), so `steps` on that
-type is free for its step list. A missing or malformed `step_count` is a config defect the
+type is free for its step list. The Expander holds no row-key setting: the expansion repeats
+every input row whatever identifies it, and an Optimiser names its row id in its own
+`quote_id`. The Expander's earlier `quote_id` was read by nothing, so it is no key of the
+config: a file that still holds it is refused, naming the key, like any undeclared key, and
+recovery removes it. A missing or malformed `step_count` is a config defect the
 user can fix, so `scenario_step_count` raises `NodeConfigError` (stable code
 `node_config_invalid`, safe field `setting`): a preview, trace, output write or job reports
 it as the public contract failure (HTTP 422, background `contract_error`) with the message

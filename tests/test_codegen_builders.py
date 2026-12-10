@@ -388,7 +388,6 @@ class TestGenScenarioExpander:
         node = _make_codegen_node(
             "scenarioExpander",
             {
-                "quote_id": "quote_id",
                 "column_name": "scenario_value",
                 "min_value": 0.8,
                 "max_value": 1.2,
@@ -410,7 +409,6 @@ class TestGenScenarioExpander:
         node = _make_codegen_node(
             "scenarioExpander",
             {
-                "quote_id": "policy_id",
                 "column_name": "sv",
                 "min_value": 0.5,
                 "max_value": 1.5,
@@ -447,7 +445,6 @@ class TestGenScenarioExpander:
         node = _make_codegen_node(
             "scenarioExpander",
             {
-                "quote_id": "",
                 "column_name": None,
                 "step_count": 21,
             },

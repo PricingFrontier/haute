@@ -10,15 +10,14 @@ The **INPUT** chip at the top names the node's connection; its × removes the co
 
 | Field | What it does |
 |---|---|
-| **ROW KEY** | The column identifying each input row (e.g. `quote_id`), chosen from the input's columns ("unique column per input row"). Until the input has been previewed it is a text box. Nothing reads it (see below the table). |
 | **INDEX COLUMN** | The name of the new step index column, which numbers each input row's steps from 0 (the hint reads "0-based step index column"). Left blank, it is `scenario_index`. |
 | **STEPS** | The number of rows generated per input row, and of values across the range ("rows generated per input row"). A new node starts with 21; it is at least 1. While a **VALUE COLUMN** is set, this field moves into **VALUE RANGE**. |
 | **VALUE COLUMN** | Optional. The name of the new column holding the generated values. Without it, only the index column is added. |
 | **VALUE RANGE** | Shown once a **VALUE COLUMN** is set; the range is used only then. **Min** and **Max** are the ends of the range, both included; left blank, Min is `0.8` and Max is `1.2`. **Steps** is as above, and **Step Size** shows the gap between neighbouring values, (Max − Min) / (Steps − 1). |
 
-**ROW KEY** is saved with the node, but nothing reads it. The expansion repeats every input row whichever column is chosen, so a wrong choice changes nothing. An [Optimisation](optimiser.md) node after the Expander names the column that identifies each quote itself, in its own **Row ID** field.
-
 A **Min** or **Max** that is not a number is outlined in red and not saved; fix it or clear it. When Min is not below Max, the range shows "Warning: min value should be less than max value". An [Optimisation](optimiser.md) node fed by this Expander then refuses to solve, because the range's values do not rise from one step to the next.
+
+The Expander asks for no column identifying each row: it repeats every input row. An [Optimisation](optimiser.md) node after it names that column itself, in its own **Row ID** field.
 
 ## The TRANSFORM tab
 
@@ -31,7 +30,7 @@ The **COLUMNS** tab chooses which columns the node passes on (see [The node pane
 ## Example
 
 1. Connect your quotes to an Expander.
-2. Choose `quote_id` as the **ROW KEY** and leave **INDEX COLUMN** blank.
+2. Leave **INDEX COLUMN** blank.
 3. Type `scenario_value` as the **VALUE COLUMN**.
 4. Under **VALUE RANGE**, set **Min** to `200`, **Max** to `400` and **Steps** to `3`. **Step Size** shows `100`.
 
@@ -59,7 +58,6 @@ The index column keeps its default name, `scenario_index`. Both ends of the rang
 
     | Setting in the editor | Stored as |
     |---|---|
-    | **ROW KEY** | `quote_id` |
     | **INDEX COLUMN** | `step_column` (absent or empty means `"scenario_index"`) |
     | **STEPS** | `step_count`: a whole number of at least 1. It is required: a node without it fails with "Scenario expander requires step_count (the number of grid values)." |
     | **VALUE COLUMN** | `column_name` |
@@ -76,7 +74,6 @@ The index column keeps its default name, `scenario_index`. Both ends of the rang
     |---|---|---|
     | `code` | text | The Polars code the node's function runs; when `steps` are present, their rendering. |
     | `steps` | list of map of text to any JSON value | The low-code steps, in order, rebuilt from the node's code each time it loads; the config file does not hold them. |
-    | `quote_id` | text | The column identifying each quote. |
     | `column_name` | text | The column the grid value is written to, such as `scenario_value`. |
     | `min_value` | number | The grid's first value. |
     | `max_value` | number | The grid's last value. |

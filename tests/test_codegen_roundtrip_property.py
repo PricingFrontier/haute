@@ -367,7 +367,6 @@ def _capstone_root_graph(
             NodeType.SCENARIO_EXPANDER,
             _opaque(
                 {
-                    "quote_id": "quote_id",
                     "column_name": "scenario (value)",
                     "min_value": 0.0,
                     "max_value": 1.0,

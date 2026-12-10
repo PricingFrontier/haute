@@ -24396,11 +24396,6 @@
           "title": "Min Value",
           "type": "number"
         },
-        "quote_id": {
-          "description": "The column identifying each quote.",
-          "title": "Quote Id",
-          "type": "string"
-        },
         "selected_columns": {
           "items": {
             "type": "string"

@@ -230,7 +230,6 @@ def _scenario_chain_graph(path: Path) -> dict[str, Any]:
                         "label": "scenario",
                         "nodeType": "scenarioExpander",
                         "config": {
-                            "quote_id": "quote_id",
                             "column_name": "premium_multiplier",
                             "min_value": 0.8,
                             "max_value": 1.2,

@@ -2437,7 +2437,7 @@ class TestPassthroughAndBehaviouralCodegen:
             pytest.param(
                 "scenarioExpander",
                 "scenario_expander",
-                {"quote_id": "qid", "column_name": "col1"},
+                {"column_name": "col1"},
                 "expander",
                 id="scenario_expander",
             ),

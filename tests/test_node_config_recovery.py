@@ -480,7 +480,6 @@ def test_structured_contract_is_accepted() -> None:
         (
             NodeType.SCENARIO_EXPANDER,
             {
-                "quote_id": "qid",
                 "column_name": "scenario_value",
                 "step_column": "scenario_index",
                 "min_value": 0.0,
@@ -559,10 +558,19 @@ def test_recover_fills_absent_fields_from_the_palette_of_the_same_branch() -> No
     }
 
 
+def test_recover_drops_the_row_key_an_expander_no_longer_holds() -> None:
+    """An Expander saved with ``quote_id``, which nothing read, comes back without it."""
+    result = reconcile_config(
+        NodeType.SCENARIO_EXPANDER,
+        {"quote_id": "qid", "column_name": "price", "step_count": 3},
+    )
+    assert result.config == {"column_name": "price", "step_count": 3}
+    assert {change.path: change.outcome for change in result.changes}["/quote_id"] == "removed"
+
+
 def test_recover_gives_a_field_added_since_the_save_its_palette_default() -> None:
     """A Scenario Expander saved before ``step_count`` existed comes back runnable."""
     raw = {
-        "quote_id": "qid",
         "column_name": "price",
         "step_column": "scenario_index",
         "min_value": 0.1,

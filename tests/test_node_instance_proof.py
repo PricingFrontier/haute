@@ -199,7 +199,6 @@ def _case(kind: NodeType, root: Path) -> tuple[dict, list[dict], str]:
         expected = [{**rows[0], "premium": 7}, {**rows[1], "premium": 9}]
     elif kind == NodeType.SCENARIO_EXPANDER:
         config = {
-            "quote_id": "quote_id",
             "column_name": "premium",
             "min_value": 1.0,
             "max_value": 2.0,

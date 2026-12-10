@@ -1253,7 +1253,6 @@ def _scenario_expander(root: Path, columns: Columns) -> Written:
         root,
         "config/scenario_expander/expanded.json",
         {
-            "quote_id": "quote_id",
             "column_name": "scenario_value",
             "min_value": 0.8,
             "max_value": 1.2,

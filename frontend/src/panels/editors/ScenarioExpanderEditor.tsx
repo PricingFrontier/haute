@@ -1,7 +1,7 @@
 import { InputSourcesBar, INPUT_STYLE } from "./_shared"
 import type { InputSource, OnUpdateConfig } from "./_shared"
 import { configField } from "../../utils/configField"
-import { CommittedTextField, NumberField, SavedValueOption } from "../../components/form"
+import { CommittedTextField, NumberField } from "../../components/form"
 import { readTypedNumber } from "../../utils/typedNumbers"
 
 /** A stored range bound or step count as a number: a JSON number, or text by the typed-number grammar. */
@@ -76,15 +76,12 @@ export default function ScenarioExpanderEditor({
   onUpdate,
   inputSources,
   onDeleteInput,
-  upstreamColumns,
 }: {
   config: Record<string, unknown>
   onUpdate: OnUpdateConfig
   inputSources: InputSource[]
   onDeleteInput?: (edgeId: string) => void
-  upstreamColumns: { name: string; dtype: string }[]
 }) {
-  const quoteId = configField(config, "quote_id", "")
   const columnName = configField(config, "column_name", "")
   const minValue = configField(config, "min_value", "")
   const maxValue = configField(config, "max_value", "")
@@ -97,36 +94,6 @@ export default function ScenarioExpanderEditor({
   return (
     <div className="px-4 py-3 space-y-4">
       <InputSourcesBar inputSources={inputSources} onDeleteInput={onDeleteInput} />
-
-      {/* Row key */}
-      <div>
-        <label className="text-[11px] font-bold uppercase tracking-[0.08em] block mb-1.5" style={{ color: 'var(--text-muted)' }}>
-          Row Key
-          <span className="ml-1.5 normal-case tracking-normal font-normal">unique column per input row</span>
-        </label>
-        {upstreamColumns.length > 0 ? (
-          <select
-            className="w-full px-2.5 py-1.5 rounded-md text-[12px] font-mono appearance-none cursor-pointer"
-            style={INPUT_STYLE}
-            value={quoteId}
-            onChange={(e) => onUpdate("quote_id", e.target.value)}
-          >
-            <option value="">-- select column --</option>
-            <SavedValueOption value={quoteId} options={upstreamColumns.map((c) => c.name)} />
-            {upstreamColumns.map((c) => (
-              <option key={c.name} value={c.name}>{c.name}</option>
-            ))}
-          </select>
-        ) : (
-          <CommittedTextField
-            type="text"
-            className="w-full px-2.5 py-1.5 rounded-md text-[12px] font-mono"
-            style={INPUT_STYLE}
-            value={quoteId}
-            onCommit={(v) => onUpdate("quote_id", v)}
-          />
-        )}
-      </div>
 
       {/* Index column name */}
       <div>

@@ -927,7 +927,6 @@ def test_recover_gives_a_refused_step_count_the_palette_default(tmp_path):
                     label="grid",
                     nodeType=NodeType.SCENARIO_EXPANDER,
                     config={
-                        "quote_id": "quote_id",
                         "column_name": "price",
                         "step_column": "scenario_index",
                         "min_value": 0.1,

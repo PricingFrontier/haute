@@ -382,7 +382,6 @@ def _examples():
         (
             NodeType.SCENARIO_EXPANDER,
             {
-                "quote_id": "quote_id",
                 "column_name": "scenario_value",
                 "min_value": 0.0,
                 "max_value": 1.0,

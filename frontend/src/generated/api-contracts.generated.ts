@@ -4820,10 +4820,6 @@ export interface ScenarioExpanderConfig {
    * The grid's first value.
    */
   min_value?: number;
-  /**
-   * The column identifying each quote.
-   */
-  quote_id?: string;
   selected_columns?: string[];
   /**
    * The column the grid position (from 0) is written to, such as `scenario_index`.

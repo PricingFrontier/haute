@@ -549,7 +549,6 @@ class TestValidateScenarioExpanderGridSize:
         )
 
     _VALID = {
-        "quote_id": "quote_id",
         "column_name": "price",
         "step_column": "scenario_index",
         "min_value": 0.1,

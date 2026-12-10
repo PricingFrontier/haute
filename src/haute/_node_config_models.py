@@ -519,8 +519,6 @@ class RatingStepConfig(CodeSurfaceConfig, total=False):
 class ScenarioExpanderConfig(CodeSurfaceConfig, total=False):
     """A Scenario Expander: one row per quote and grid value."""
 
-    quote_id: str
-    """The column identifying each quote."""
     column_name: str
     """The column the grid value is written to, such as `scenario_value`."""
     min_value: float
@@ -534,7 +532,6 @@ class ScenarioExpanderConfig(CodeSurfaceConfig, total=False):
 
 
 SCENARIO_EXPANDER_CONFIG_KEYS: tuple[str, ...] = (
-    "quote_id",
     "column_name",
     "min_value",
     "max_value",

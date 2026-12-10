@@ -168,7 +168,6 @@ def _make_auto_range_runtime_projectable_graph(left_path: str, right_path: str) 
                         "label": "premium",
                         "nodeType": "scenarioExpander",
                         "config": {
-                            "quote_id": "quote_id",
                             "column_name": "premium_multiplier",
                             "min_value": 1.0,
                             "max_value": 2.0,
@@ -2082,7 +2081,6 @@ class TestEstimateRoute:
                             "label": "premium",
                             "nodeType": "scenarioExpander",
                             "config": {
-                                "quote_id": "quote_id",
                                 "column_name": "premium_multiplier",
                                 "min_value": 1.0,
                                 "max_value": 2.0,
