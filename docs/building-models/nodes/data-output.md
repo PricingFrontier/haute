@@ -31,11 +31,10 @@ The formats each provider offers:
 | **Database** | **Database (URI)** |
 | **Databricks** | none: the output is always loaded as a table |
 
-Under the provider's fields, a line says how the format is written and how the finished output is put in place, such as "streaming sink or eager writer; atomic_file publication."
+A finished output is put in place in one step, so the destination never holds half an output:
 
-- "streaming sink" and "eager writer" are the two **MODE** choices, **sink** and **write**. The line names the ones the format supports.
-- "atomic_file publication" is for a file. The output is written to a temporary file beside the destination, and takes the destination's place in one step once it is complete.
-- "transactional publication" is for a lakehouse or database table. The table's own commit puts the rows in place.
+- A file is written to a temporary file beside the destination, and takes the destination's place once it is complete.
+- A lakehouse or database table gets its rows through the table's own commit.
 
 The other fields depend on the provider.
 

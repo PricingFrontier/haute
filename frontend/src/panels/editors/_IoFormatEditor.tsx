@@ -10,8 +10,6 @@ import {
 import type {
   IoCapabilityGroup,
   IoFormatCapability,
-  IoInputCapability,
-  IoOutputCapability,
 } from "../../api/types"
 import { withAlpha } from "../../utils/color"
 import { isPlainObject } from "../../types/guards"
@@ -287,31 +285,6 @@ function RecordsField({
   )
 }
 
-function CapabilityDiagnostics({
-  direction,
-  capability,
-}: {
-  direction: Direction
-  capability: IoInputCapability | IoOutputCapability
-}) {
-  if (direction === "input") {
-    return null
-  }
-
-  const output = capability as IoOutputCapability
-  const execution =
-    output.native_sink && output.eager_writer
-      ? "streaming sink or eager writer"
-      : output.native_sink
-        ? "streaming sink"
-        : "eager writer"
-  return (
-    <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-      {execution}; {output.publication} publication.
-    </p>
-  )
-}
-
 export default function IoFormatEditor({
   group,
   direction,
@@ -579,19 +552,13 @@ export default function IoFormatEditor({
       })}
 
       {capability && (
-        <>
-          <CapabilityDiagnostics
-            direction={direction}
-            capability={capability}
-          />
-          <IoArgumentsEditor
-            value={config.arguments}
-            argumentNames={argumentNames}
-            context={`${format?.label ?? "format"} ${argumentMode}`.trim()}
-            onCommit={(next) => onUpdate("arguments", next)}
-            inputStyle={inputStyle}
-          />
-        </>
+        <IoArgumentsEditor
+          value={config.arguments}
+          argumentNames={argumentNames}
+          context={`${format?.label ?? "format"} ${argumentMode}`.trim()}
+          onCommit={(next) => onUpdate("arguments", next)}
+          inputStyle={inputStyle}
+        />
       )}
     </div>
   )
