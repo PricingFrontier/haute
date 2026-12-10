@@ -5,6 +5,7 @@ Export says it of each case's sample."""
 from __future__ import annotations
 
 import copy
+import datetime
 import io
 import json
 from dataclasses import asdict
@@ -141,6 +142,55 @@ def test_a_failing_check_says_what_it_asks_for_by_table_row_and_label(
     check: Check, text: str
 ) -> None:
     assert check_text(FORM, check) == text
+
+
+#: A form written by hand: a range on a Text column and on a Date column, which the schema
+#: view gives neither.
+RANGED = FormSpec.model_validate(
+    {
+        "name": "motor",
+        "schema": {
+            "tables": [
+                {
+                    "name": "policy",
+                    "rows": "one",
+                    "inputs": [
+                        {"name": "note", "type": "str", "min": 1, "max": 5},
+                        {"name": "day", "type": "date", "max": 5},
+                    ],
+                }
+            ]
+        },
+        "pages": [
+            {
+                "id": "p",
+                "title": "Sheet 1",
+                "width": 1280,
+                "sections": [{"id": "s", "title": "s", "height": 120, "widgets": []}],
+            }
+        ],
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "passed"),
+    [
+        ("note", "3", True),
+        ("note", " £1,000.5 ", False),
+        ("note", "0", False),
+        ("note", "three", False),
+        ("note", None, True),
+        ("day", datetime.date(2026, 11, 12), False),
+        ("day", None, True),
+    ],
+)
+def test_a_range_on_a_column_that_is_no_number_reads_text_as_a_number_and_holds_nothing_else(
+    column: str, value: Any, passed: bool
+) -> None:
+    checks = quote_checks(RANGED, {"policy": [{column: value}]})
+
+    assert Check("range", "policy", column, passed=passed) in checks
 
 
 def test_a_range_with_a_top_alone_says_at_most() -> None:

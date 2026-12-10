@@ -1360,6 +1360,45 @@ def test_preview_writes_validation_passed_as_its_checks_come_to_and_no_other_det
     ]
 
 
+VALIDATION_B1 = ticked("quote_details.validation_passed", "Slip", "B1", None)
+
+
+def test_preview_checks_a_default_as_its_sheets_hold_it_though_it_is_no_typing() -> None:
+    form = with_cells(VALIDATION_B1)
+    vehicles = form["schema"]["tables"][1]["inputs"][3]
+    vehicles.update(required=True, default_value="3")
+    # A new quote's default alone: nothing typed, so the sample priced is empty.
+    form["sample"] = {"policy": [{"vehicles": "3"}]}
+    assert priced_sample(form) == {}
+
+    _, data = export(form)
+
+    assert load_workbook(io.BytesIO(data))["Slip"]["B1"].value is True
+
+
+def test_a_value_not_of_its_type_is_refused_in_a_column_no_cell_writes() -> None:
+    form = with_cells(VALIDATION_B1)
+    tables = {"pricing": [{**PRICED["pricing"][0], "band": "high"}]}
+
+    with pytest.raises(ExportRefusedError) as refused:
+        export(form, tables)
+
+    assert refused.value.message == "pricing.band is 'high', not 'int': price the sample again."
+
+
+@pytest.mark.usefixtures("project")
+def test_a_range_a_form_written_by_hand_gives_text_or_a_date_fails_its_check_and_answers() -> None:
+    form = with_cells(VALIDATION_B1, cell("policy.note", "Slip", "B2"))
+    form["schema"]["tables"][0]["inputs"][1]["max"] = 5.0
+    form["schema"]["tables"][1]["inputs"][2]["min"] = 1.0
+
+    response = client().post("/api/workbench/export", json=body(form))
+
+    assert response.status_code == 200, response.text
+    slip = load_workbook(io.BytesIO(response.content))["Slip"]
+    assert [slip["B1"].value, slip["B2"].value] == [False, "=1+1"]
+
+
 def test_the_route_answers_404_while_the_workbench_is_not_enabled(tmp_path: Path) -> None:
     use_project(tmp_path)
     enable(tmp_path, table="")

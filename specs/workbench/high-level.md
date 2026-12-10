@@ -3495,7 +3495,12 @@ Out of scope:
   row does, a table without rows passing, a failing check naming its rows by their index;
   text of spaces alone is empty, zero and false are values and null is not (an
   unticked box in a filled row is false; a True/false output left unfilled is null); an
-  empty value passes a range and allowed values, which are Required's to ask for. An
+  empty value passes a range and allowed values, which are Required's to ask for. A
+  range is a number column's rule, and the schema view takes one away when a column
+  stops being a number, but a form written by hand can give one to a Text or a Date
+  column: there text is read as the number it is, as the view reads a typed cell, and a
+  value that is no number, a date or text that reads as none, is within no range, so the
+  check fails and nothing is refused for it, a save and an Export alike. An
   input the sheets hide for the quote's values (`visibility`) is one nobody can reach on
   them, so its checks are not made: a required field hidden stops nothing. An
   output's are always made, whatever the sheets place or show, as the pipeline fills it
@@ -4579,7 +4584,9 @@ Out of scope:
   FastAPI's 422 for a body that is not a form with an Export's id, a sample and priced
   tables. It refuses with 422, naming why: an id no component of the form has, or one
   that is not an Export to an Excel workbook of cells; the Export's file name or cells
-  with a problem, each named; a value not of its column's type, naming the field; text
+  with a problem, each named; a value not of its column's type, naming the field,
+  wherever the sample or the priced tables hold it, in a cell the Export writes or not,
+  since the checks behind `validation_passed` read every column; text
   holding a character Excel cannot hold, and text or a label longer than the 32,767
   characters a cell holds (rather than cut, as openpyxl would), each naming the field. It
   refuses with 409, "The

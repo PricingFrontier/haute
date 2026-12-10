@@ -6,9 +6,11 @@ values, that a value held is one of them; and a validation, a True/false output 
 fills, that it holds true. A check passes when a one-row table's one row passes it, or every
 row of a many-row table does, a table without rows passing; a failing check of a many-row
 table names its rows by their index. An empty value passes a range and allowed values, which
-are Required's to ask for. The rules of an input the sheets hide for the quote's values are
-not checked: nobody could put it right. An output's are
-always checked, as the pipeline fills it whatever the sheets show.
+are Required's to ask for. A range is a number column's rule; where a form written by hand
+gives one to a column of another type, text is read as the number it is, as the view reads
+a typed cell, and a value that is no number is within no range. The rules of an input the
+sheets hide for the quote's values are not checked: nobody could put it right. An output's
+are always checked, as the pipeline fills it whatever the sheets show.
 
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
 together, typed as their columns. The view makes the same checks on what the sheets hold in
@@ -22,6 +24,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from haute._typed_numbers import read_typed_number, read_typed_whole
 from haute._workbench_form import FormSpec, SchemaColumn
 from haute._workbench_tables import allowed_values
 
@@ -74,10 +77,24 @@ def _passes(kind: CheckKind, column: SchemaColumn, value: Any) -> bool:
         return True
     if kind == "allowed":
         return value in allowed_values(column)
-    # A range is a number column's, and the store holds nothing but numbers in one.
-    return (column.min is None or value >= column.min) and (
-        column.max is None or value <= column.max
+    number = _ranged(value)
+    if number is None:
+        return False
+    return (column.min is None or number >= column.min) and (
+        column.max is None or number <= column.max
     )
+
+
+def _ranged(value: Any) -> int | float | None:
+    """*value* as a range compares it. A range is a number column's, and the store holds
+    nothing but numbers in one; a form written by hand can give one to a column of another
+    type, where text is the number it reads as (``haute._typed_numbers``), as the view reads
+    a typed cell, and any other value, a date or text that reads as no number, is None: it
+    is within no range."""
+    if isinstance(value, str):
+        number = read_typed_number(value)
+        return read_typed_whole(value) if number is None else number
+    return value if isinstance(value, int | float) else None
 
 
 def quote_checks(
