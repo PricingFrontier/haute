@@ -623,8 +623,7 @@ card (a line of the start step focuses the start selector). The code fades, with
 "rendering…" note, only when a render is still pending after 400 ms, so typing does not
 flicker it. Until a node's first render has answered, the code is a blank line, never "No
 code yet.", which is said only when there is no code to show and none is pending. A step being built is not an error yet: while no run has failed on the node, a
-render problem is shown as a neutral note, never in the error colour, and the switch to
-code stays disabled. While the latest render fails, the panel keeps the last good code
+render problem is shown as a neutral note, never in the error colour. While the latest render fails, the panel keeps the last good code
 dimmed and labelled out of date; a failure that names a step reads "Step 3 isn't finished:
 <message>" and that card shows the same need as a muted "Needs: <message>" line, said in
 plain words for the common half-built states (a new column's name or formula, a condition's
@@ -650,9 +649,7 @@ of a frame-mode surface still arrive without a line. Renders are tagged with
 the steps revision they were requested for, a response for an older revision never
 replaces a newer one, and a response after the editor unmounts never writes code
 back to the graph. Column and variable suggestions are computed only for the
-open card. The switch is enabled only while the step list is empty or the
-latest render succeeded for the current revision; on confirmation it writes that rendered
-code (or empty code for an empty list) into `code` and removes `steps`. After each
+open card. After each
 successful render the node's `code` is brought up to date so read-only views stay
 current: the rendered code once the steps differ from the saved baseline's, and the code
 the baseline saved for them while they are its steps, so opening a panel on steps nobody
@@ -784,7 +781,8 @@ says), none for the others. A new node of each of these types starts in step mod
 an empty list, and changing a Data Input's provider or format keeps its steps as it
 keeps its code. Renaming an upstream node rewrites the input references inside a stepped
 External File's steps, as it does for a Transform. A node loaded without a `steps` list
-stays in code mode; the switch is one way.
+(its code does not rebuild as steps) shows the code box, and nothing in the editor turns
+one mode into the other.
 
 **Code columns.** Every pane's code box completes column names inside a string literal
 from its code columns: the node's input columns, then the node's own columns as its last
