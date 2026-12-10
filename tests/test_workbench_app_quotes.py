@@ -13,7 +13,7 @@ import sqlite3
 import sys
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -1227,6 +1227,103 @@ def test_a_final_quote_exports_its_values_and_prices_naming_the_release(tmp_path
     assert properties == {"Haute release": page.release}
     assert (entries[-1]["action"], entries[-1]["actor"]) == ("exported", "jo@example.com")
     assert entries[-1]["priced_release"] == page.release
+
+
+def _details_slip_form() -> dict[str, Any]:
+    """The slip's form, its Export writing the details the quote store keeps alone, which no
+    request holds: each to a cell, two to a block of ``quote_details`` and one in the file's
+    name."""
+    spec = _slip_form()
+    yes_no = {"true": "Yes", "false": "No"}
+
+    def cell(column: str, address: str, true_false: dict[str, str] | None = None) -> dict[str, Any]:
+        return {
+            "table": "quote_details",
+            "column": column,
+            "sheet": "Slip",
+            "cell": address,
+            "label_cell": "",
+            "true_false": true_false,
+        }
+
+    (slip,) = [w for w in spec["pages"][0]["sections"][0]["widgets"] if w["type"] == "export"]
+    slip["target"] = {
+        "format": "excel_cells",
+        "file_name": "{quote_reference} {stage}",
+        "cells": [
+            cell("stage", "B1"),
+            cell("assignee", "B2"),
+            cell("modified_by", "B3"),
+            cell("modified_date", "B4"),
+            cell("haute_version", "B5"),
+            cell("validation_passed", "B6"),
+            cell("validation_passed", "B7", yes_no),
+            cell("archived", "B8"),
+            cell("archived", "B9", yes_no),
+        ],
+        "blocks": [
+            {
+                "table": "quote_details",
+                "columns": ["quote_reference", "stage", "validation_passed"],
+                "sheet": "Details",
+                "cell": "A1",
+                "header": "names",
+                "true_false": yes_no,
+            }
+        ],
+    }
+    return spec
+
+
+def test_a_final_quotes_export_holds_the_details_the_store_keeps_alone(tmp_path: Path) -> None:
+    """A slip names a quote's stage, who it is with and whether it passed its checks. No
+    request holds them, so read from the quote's request each cell was empty and a True/false
+    one with text wrote its False text: a quote that passed its checks said "No"."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    release = _write_release(tmp_path / "slip", _details_slip_form())
+    url = _prepared(tmp_path / "slip.sqlite", release)
+    with TestClient(create_app(release, store=StoreLocation(TEST, url))) as client:
+        page = Page(client)
+        final = page.change(page.priced(), "final").json()["quote"]
+        # Jo archives what Ana made and marked final, so who changed it last is not its maker.
+        quote = page.change(final, "archive", headers=JO).json()["quote"]
+        exported = client.post(
+            f"{address(quote)}/export",
+            json={"component": _slip_id(client), "version": quote["version"]},
+            headers=ANA,
+        )
+        assert exported.status_code == 200, exported.text
+
+    details = quote["details"]
+    assert (details["stage"], details["archived"], details["validation_passed"]) == (
+        "final",
+        True,
+        True,
+    )
+    assert (details["assignee"], details["modified_by"]) == ("ana@example.com", "jo@example.com")
+    assert 'filename="Q-000001 final.xlsx"' in exported.headers["content-disposition"]
+    workbook = load_workbook(BytesIO(exported.content))
+    slip = workbook["Slip"]
+    assert [slip[f"B{row}"].value for row in range(1, 10)] == [
+        "final",
+        "ana@example.com",
+        "jo@example.com",
+        datetime.combine(date.fromisoformat(details["modified_date"]), datetime.min.time()),
+        details["haute_version"],
+        True,
+        "Yes",
+        True,
+        "Yes",
+    ]
+    assert slip["B4"].number_format == "yyyy-mm-dd"
+    assert details["haute_version"]
+    assert [[held.value for held in row] for row in workbook["Details"]["A1:C2"]] == [
+        ["quote_reference", "stage", "validation_passed"],
+        ["Q-000001", "final", "Yes"],
+    ]
 
 
 def test_a_draft_is_not_exported_and_nothing_is_recorded(tmp_path: Path) -> None:

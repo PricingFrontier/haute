@@ -124,8 +124,8 @@ Each cell of the workbook holds the field's value as the workbench's sheets hold
 - A box that is empty, such as one on a hidden cover, writes the False text. A blank text leaves the cell empty.
 - A whole number too long for Excel to hold exactly (over 9,007,199,254,740,992) is written as its digits, as text, so none is lost.
 - A field that holds nothing leaves its cell empty.
-- A `quote_details` column that isn't sent to the pipeline, such as **stage** or **assignee** ([Quote details](schema.md#quote-details)), always leaves its cell empty. The two True/false ones, **archived** and **validation_passed**, write the False text instead when the cell has a **True/False** text, whatever the quote holds.
-- In Preview, the other columns the app sets are empty too. The exceptions are the quote's reference and option, which are `PREVIEW` and 1.
+- In the underwriter app, the `quote_details` columns the app sets ([Quote details](schema.md#quote-details)) hold what the saved quote holds: its **stage**, its **assignee**, whether it passed its checks, and the rest.
+- In Preview the sample is not a saved quote, so the columns the app sets are empty, and a True/false one with a **True/False** text writes its False text. That includes **validation_passed**, whatever its box shows on the sheet. The exceptions are the quote's reference and option, which are `PREVIEW` and 1.
 
 ### Whole tables
 

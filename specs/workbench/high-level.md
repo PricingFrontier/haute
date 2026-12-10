@@ -2199,7 +2199,14 @@ Out of scope:
   press is answered, it is drawn disabled. In the app a press sends the Export and the
   quote's version: the server writes the workbook from the quote's values and prices as
   the store keeps them, as Preview's from its sample, the quote's own reference and option
-  among them, names the release that priced it in the workbook's `Haute release` custom
+  among them, and the details the quote store keeps alone too, which no request holds (its
+  stage, who it is with, whether it is archived, when it was last changed and by whom, the
+  Haute version and whether it passed its checks), each as the store holds it for the
+  quote and typed as every other detail is, in a cell, a block and the file name alike
+  (decided 10 December 2026: a slip names them, and read from the quote's request a cell of
+  one was always empty and a True/false one given True/False text always wrote its False
+  text, so the workbook of a quote that passed its checks said it had not), names the
+  release that priced it in the workbook's `Haute release` custom
   property, and records the export in the quote's activity, by who pressed it, moving no
   version (anyone signed in may export, as anyone may read the quote); a draft is refused
   (409, `quote_not_ready`, "Mark Q-000001/1 final before exporting it.") and a quote
@@ -2213,8 +2220,9 @@ Out of scope:
   below), and each cell its column's value as that pricing's quote holds it: an input as
   the server typed the sample, which leaves out an input the sheets hide but in
   `quote_details`, held whole; an output as priced; and nothing for one holding no value
-  or one only the app sets, which Preview's sample holds none of (the quote's reference
-  and option are Preview's stand-in, `PREVIEW` and 1). A number
+  or, in Preview, one only the app sets, which Preview's sample holds none of (the quote's
+  reference and option are Preview's stand-in, `PREVIEW` and 1; in the app each holds what
+  the store keeps for the quote, as above). A number
   is a number, a date a date shown `yyyy-mm-dd`, a tick TRUE or FALSE, or, where its cell
   or block gives True/False text, that text, as text: the True text for a ticked box and the
   False text for one unticked or empty, a blank text leaving the cell empty; and text is always

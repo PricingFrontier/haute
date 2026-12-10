@@ -34,7 +34,7 @@ from haute._workbench_form import (
     with_quote_details,
 )
 from haute._workbench_input import with_stand_in
-from haute._workbench_tables import COLUMN_DTYPES, input_tables, quote_request, sample_quote
+from haute._workbench_tables import COLUMN_DTYPES, input_tables, sample_quote, stored_quote
 
 #: The custom property of a workbook the app exports naming the release that priced it.
 RELEASE_PROPERTY = "Haute release"
@@ -671,12 +671,13 @@ def quote_export(
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run in the
     underwriter app on a saved quote: *values*, the quote's values as the sheets hold them,
-    typed as its pricing typed them (:func:`haute._workbench_tables.quote_request`), its
-    identity among them, *tables* its priced rows as the store keeps them, and *release*
-    the release that priced them, which the workbook names. Refused as
-    :func:`preview_export` refuses an Export."""
+    typed as its pricing typed them, its identity among them and the details the quote
+    store keeps alone with them, which no request holds
+    (:func:`haute._workbench_tables.stored_quote`), *tables* its priced rows as the store
+    keeps them, and *release* the release that priced them, which the workbook names.
+    Refused as :func:`preview_export` refuses an Export."""
     spec = with_quote_details(form)
-    return _exported(spec, component, quote_request(spec, values), tables, release)
+    return _exported(spec, component, stored_quote(spec, values), tables, release)
 
 
 def _exported(
@@ -687,8 +688,8 @@ def _exported(
     release: str | None,
 ) -> tuple[str, bytes]:
     """The file name and bytes of the Export of id *component* of *spec* (its quote_details
-    given) on *quote*, typed as a request, and *tables*, its priced rows by table: the one
-    path Preview's export and the app's take."""
+    given) on *quote*, typed as a request is, and *tables*, its priced rows by table: the
+    one path Preview's export and the app's take."""
     widget, target = _export_of(spec, component)
     problems = cells_problems(spec, target)
     if problems:

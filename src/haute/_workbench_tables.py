@@ -772,6 +772,28 @@ def quote_request(
     return sample_quote(spec.model_copy(update={"sample": dict(values)}), untyped=untyped)
 
 
+def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
+    """A saved quote's *values* as the quote store holds them: the request
+    :func:`quote_request` builds from them and, in its ``quote_details``, the columns the
+    store keeps alone (``QUOTE_DETAILS_STORE_ONLY``) too, typed as every other detail is.
+    What an Export of the quote writes, and no request: no pricing reads it."""
+    quote = quote_request(spec, values)
+    details = next(
+        (table for table in spec.data_schema.tables if table.name == QUOTE_DETAILS_NAME), None
+    )
+    rows = values.get(QUOTE_DETAILS_NAME) or []
+    if details is None or not rows:
+        return quote
+    kept = _record(
+        [column for column in details.inputs if column.name in QUOTE_DETAILS_STORE_ONLY],
+        rows[0],
+        1,
+    )
+    if not kept:
+        return quote
+    return {**quote, QUOTE_DETAILS_NAME: {**quote.get(QUOTE_DETAILS_NAME, {}), **kept}}
+
+
 def finite_document(document: Any) -> Any:
     """A priced quote's response *document* with every float that is not finite as null,
     then pruned as a response is: what the quote store keeps, and what a pricing answers."""
