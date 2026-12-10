@@ -2217,9 +2217,11 @@ names fewer design columns or more memory as the remedies.
   rows when known, and the available RAM. It never shows a fits-in-memory or downsample
   verdict, or a memory figure. When the estimate names joins without a key contract, Train
   shows "Row count not proven" in the neutral style instead of a verdict: "Up to N rows:
-  <join label> has no key contract", an Open button per named join the canvas shows as
+  <join label> does not validate its join keys. Validating them as m:1 bounds the rows by
+  its base input.", in the words of an Edge Join's Validate control and its `m:1` option
+  (a Join step's "Check key cardinality" stores the same value), an Open button per named join the canvas shows as
   itself (placed by its address; one inside another submodel has none) that opens
-  its settings (where declaring many-to-one bounds it), the upper bound, the RAM that bound
+  its settings, the upper bound, the RAM that bound
   would need, the training row limit when one applies, and the available RAM. "Will
   downsample" and "Dataset fits in memory" appear only for a proven row count. Split has no loading message beneath its settings;
   the allocation summary still updates when the exact preview arrives.

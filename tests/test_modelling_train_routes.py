@@ -1233,7 +1233,8 @@ def test_downsampling_warning_comes_from_the_rows_training_prepared(tmp_path) ->
     assert _downsampling_warning(graph, unproven, 200) is None
     assert _downsampling_warning(graph, unproven, 500) == (
         "Dataset downsampled to 500 rows to fit in available RAM (2.0 GB). Its row count is "
-        "not proven: 'competitor_join' has no key contract, so up to 40,000 rows could arrive."
+        "not proven: 'competitor_join' does not validate its join keys, so up to 40,000 rows "
+        "could arrive."
     )
     assert _downsampling_warning(graph, estimate(()), 500) == (
         "Dataset downsampled to 500 of 40,000 rows"

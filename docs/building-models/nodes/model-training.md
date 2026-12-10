@@ -551,7 +551,9 @@ What the pane shows:
     - It takes longer, because the rows are read again from disk.
     - **Est. in-memory RAM** is what fitting in memory would have needed.
     - The result, the model card and the MLflow run record the fit mode and, for a GLM, the number of passes.
-- **Row count not proven** appears when the data passes through a join that does not say whether its keys can repeat. On an [Edge Join](edge-join.md), that is **VALIDATE** left at **Not set**, or set to **m:m**. Such a join could return many more rows than went in. The pane calls it a join with no key contract. It shows the upper bound instead of a verdict, and an **Open "…"** button for each such join. Setting the join's **VALIDATE** to **m:1** (many-to-one) tells Haute it returns no more rows than its dominant input.
+- **Row count not proven** appears when the data passes through a join that does not check whether its keys can repeat. Such a join could return many more rows than went in. The pane names each such join, says it does not validate its join keys, and shows the upper bound instead of a verdict, with an **Open "…"** button for each.
+    - On an [Edge Join](edge-join.md), that is **VALIDATE** left at **Not set**, or set to **m:m**. Setting it to **m:1** tells Haute the join returns no more rows than its dominant input.
+    - On a [Transform](transform.md)'s **Join another input** step, it is **Check key cardinality** left at **no check**, or set to **many to many**. Set it to **many to one**.
 - **Memory estimate unavailable** appears when the rows or columns reaching the node cannot
   be known before it runs, for example when the source sizes cannot be read from metadata. Haute reports the estimate as unavailable rather than guessing.
 

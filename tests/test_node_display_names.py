@@ -1093,6 +1093,6 @@ def test_a_training_joins_downsampling_warning_names_the_copys_children() -> Non
 
     assert _downsampling_warning(_flat_copy_with(), estimate, 1_000) == (
         "Dataset downsampled to 1,000 rows to fit in available RAM (2.0 GB). Its row count is "
-        "not proven: 'scale in rating_ie' and 'finish in rating_ie' have no key contract, so "
-        "up to 5,000 rows could arrive."
+        "not proven: 'scale in rating_ie' and 'finish in rating_ie' do not validate their join "
+        "keys, so up to 5,000 rows could arrive."
     )
