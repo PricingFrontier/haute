@@ -132,10 +132,9 @@ def test_dry_run_resolves_paths_against_the_configured_pipeline(project) -> None
 
 
 def test_dry_run_reads_a_one_frame_source_through_the_port_its_edge_names(project) -> None:
-    """A Data Input gives one frame, under no port, and the OUTPUT editor's edge still
-    names a port (the source's name). The response is assembled from that frame: the
-    input-contract check reads the frame's own columns, never an empty set for want of
-    columns recorded under the named port."""
+    """A Data Input gives one frame, and the OUTPUT editor's edge still names a port (the
+    source's name): the response is assembled from that frame. The case the flat Quote
+    Input's dry-run test held, on the one-frame source that remains."""
     client, data_path = project
     rows = data_path.parent / "customers.parquet"
     pl.DataFrame({"customer_id": [1, 2], "premium": [100.0, 200.0]}).write_parquet(rows)
