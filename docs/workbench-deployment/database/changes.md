@@ -1,12 +1,14 @@
 # Database Changes
 
-Haute never changes an environment's tables, `dev` included. When your schema changes, the database's owners change each environment's tables in SQL, from a script the editor's **Schema** pane writes. This page covers the order that keeps quotes open, how to get the script, renaming the quote's reference, and what the app does while its tables don't fit.
+Haute never changes an environment's tables, `dev` included. When your schema changes, you change each environment's tables in SQL, from a script the editor's **Schema** pane writes. This page covers the order that keeps quotes open, how to get the script, renaming the quote's reference, and what the app does while its tables don't fit.
+
+Who looks after the databases differs from company to company. This page assumes your team can change the tables in every environment's database. If someone else runs SQL for you, send them the script. What your team needs for it is under [Signing in on Azure](access.md#signing-in-on-azure).
 
 | You changed | The script | Order |
 |---|---|---|
 | Added a field | Adds a column that allows blanks | The script first, then the release: quotes never close ([A new field without closed quotes](#a-new-field-without-closed-quotes)) |
-| Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work for the database owner |
-| Changed a field's type | Converts the column, each value as it stands | Agree the moment with the database's owners: quotes are closed between the script and the release |
+| Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work in SQL |
+| Changed a field's type | Converts the column, each value as it stands | Quotes are closed between the script and the release |
 | Renamed a many-row table's index | Renames the key column, keeping its values and the key | As for a type change: quotes are closed between the script and the release |
 | Renamed the quote's reference | Renames it in every table and in `haute_activity` | The release first, then the script ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
 
@@ -18,12 +20,12 @@ A field you add to the schema needs a column in each environment's database. Rel
 
 1. Add the field in **Schema**, use it on your sheets and in your pipeline, and save. Quotes saved before the field existed open with it empty, so give the pipeline something to price them with: `pl.col("deductible").fill_null(0)`, for example.
 2. In **Database**, choose an environment whose database does not hold the new column yet, since the script adds only what that database lacks. Press **Export SQL**, download the script and keep the file. For an added field it is one `ALTER TABLE ... ADD`, and the new column allows blanks.
-3. Have the database's owners run the script on every environment's database: `dev`, staging and production. An environment whose tables are in a SQL schema of its own needs its own script ([One script, several databases](#running-it)).
+3. Run the script on every environment's database: `dev`, staging and production. An environment whose tables are in a SQL schema of its own needs its own script ([One script, several databases](#running-it)).
 4. Commit, push and merge as usual.
 
 The release that is running takes no notice of a column it doesn't know, so it keeps taking quotes while the databases are changed, and the new release finds its tables ready.
 
-This order is for a field you add. Changing a field's type is different: the script alters a column the running release reads. Quotes are closed between the script and the release, whichever of the two comes first, so agree the moment with the database's owners.
+This order is for a field you add. Changing a field's type is different: the script alters a column the running release reads. Quotes are closed between the script and the release, whichever of the two comes first.
 
 ## Changing an environment's tables
 
@@ -46,7 +48,7 @@ The script:
 - changes a column the database holds under the field's name to the field's type, converting each value as it stands. That works on SQL Server and PostgreSQL. SQLite can't change a column's type, so there the script says how to rebuild the column instead;
 - runs as one transaction: if a value can't convert (`n/a` in a column becoming Integer), it stops and nothing changes, additions included.
 
-A renamed field becomes a new, empty column of its type. The old column and its values stay intact, even if you chose it in **Renamed from**. Moving the values across is manual work for the database owner.
+A renamed field becomes a new, empty column of its type. The old column and its values stay intact, even if you chose it in **Renamed from**. Moving the values across is manual work in SQL.
 
 **A many-row table's index** is its rows' key, and Haute knows it by its place in the table's primary key, whatever it is called. If you rename the index, the script renames the key column to match, keeping its values and the key.
 
@@ -73,14 +75,14 @@ A renamed field becomes a new, empty column of its type. The old column and its 
 - the type of an index whose name is new;
 - other keys.
 
-Making those changes, transferring data and removing old names are manual work for the database owner.
+Making those changes, transferring data and removing old names are manual work in SQL.
 
 The SQL adds missing columns even when existing keys or row structure differ. If a name can't be added, its reason appears in **Database changes** and in SQL comments; the other additions can still be exported.
 
 ### Running it
 
 1. **Download the script and keep the file before anyone runs it.** Once a database holds a column, the comparison has nothing left to add for it, and the script for that database is gone.
-2. Have the database owner review and run the script.
+2. Review the script and run it.
 3. Press **Refresh** to compare the actual tables again.
 
 Copying the SQL or saving the schema doesn't change the database or verify that it fits the release.
@@ -90,7 +92,7 @@ Coordinate manual structural changes with the app release, since a running app m
 **One script, several databases.**
 
 - **The script names no database.** One exported against staging also runs on a database your computer can't reach, such as production, when the two hold the same tables in the same SQL schema.
-- **The script does name the SQL schema.** Each table is written in the schema of the environment the script was exported against. An environment whose tables are in a schema of its own, such as one sharing a database with another, needs a script exported against it. Or the database's owners change the schema the script names.
+- **The script does name the SQL schema.** Each table is written in the schema of the environment the script was exported against. An environment whose tables are in a schema of its own, such as one sharing a database with another, needs a script exported against it. Or change the schema the script names by hand.
 
 ## Renaming the quote's reference
 
@@ -100,7 +102,7 @@ An environment's quotes are closed while its release and its tables name the ref
 
 1. Rename the reference in the schema, export the script as below, and keep the file.
 2. Roll the release out to the environment. Its quotes close, and the rollout's run fails naming the difference, with the release left running ([Rolling out](../releasing.md#rolling-out)).
-3. Have the script run on that environment's database straight away. The app opens its quotes again within ten seconds, with nothing to restart. Then run the failed stage again.
+3. Run the script on that environment's database straight away. The app opens its quotes again within ten seconds, with nothing to restart. Then run the failed stage again.
 
 If the script is run first instead, the old release's quotes are closed until the new one is out.
 

@@ -59,9 +59,11 @@ Run `haute app serve` to see the sheets and the Quotes page as underwriters will
 
 | Who | What they do |
 |---|---|
-| You, the pricing team | Build the pipeline and the workbench, try the app on your machine, merge, read the impact report and start the production rollout |
+| You, the pricing team | Build the pipeline and the workbench, try the app on your machine, merge, read the impact report and start the production rollout. Run your schema's SQL on each environment's database when the schema changes ([Database Changes](database/changes.md)) |
 | Your IT team | Set up the registry, the apps, underwriters' sign-in and CI's access, once ([Setting Up on Azure](setting-up-on-azure.md)), and look after their secrets and images from then on ([Azure Container Apps](targets/azure-container-apps.md#what-your-it-team-looks-after)) |
-| Your database's owners | Give each hosted app a database user and a way through to the server ([Database Access](database/access.md#what-the-databases-owners-set-up)), and run your schema's SQL when it changes ([Database Changes](database/changes.md)) |
+| Your database's owners | Give each hosted app a database user and a way through to the server ([Database Access](database/access.md#what-the-databases-owners-set-up)), and give your team its own access ([Signing in on Azure](database/access.md#signing-in-on-azure)) |
+
+Who looks after the databases differs from company to company. These pages assume your team can change the tables in every environment's database. If someone else runs SQL for you, send them the script.
 
 ## The pages
 
@@ -69,7 +71,7 @@ Which pages you need depends on who you are:
 
 - **You, the pricing team:** this page first. Then your steps in [Setting Up on Azure](setting-up-on-azure.md), whose first table says which steps are yours. After that, [Releasing](releasing.md) and the CI/CD page for where your repository is cover each release. Read [Database Changes](database/changes.md) each time your schema changes, and [Reading Quotes with SQL](database/reading-quotes.md) for your reports.
 - **Your IT team, setting up once:** [Setting Up on Azure](setting-up-on-azure.md), from the top. It gives every step in order and links to the page that explains each one. From then on, [What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after) lists what needs upkeep.
-- **Your database's owners:** [Database Access](database/access.md) once, then [Database Changes](database/changes.md) each time they are sent a script.
+- **Your database's owners:** [Database Access](database/access.md), once. If they run your scripts for you, [Running it](database/changes.md#running-it) too.
 
 When you run `haute init`, it asks where the app runs, which database keeps its quotes, and where the repository is. The **Targets**, **Database** and **CI/CD** pages follow those three answers.
 

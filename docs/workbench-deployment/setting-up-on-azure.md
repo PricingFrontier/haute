@@ -11,7 +11,7 @@ Everything a workbench project needs on Azure DevOps, Azure Container Apps and A
 | 5. Underwriters' sign-in | Your IT team |
 | 6. Azure DevOps | Your IT team |
 | 7. The databases' users | Your database's owners |
-| 8. Your machine and the tables | The pricing team. Your database's owners run the script |
+| 8. Your machine and the tables | The pricing team |
 | 9. The first release | The pricing team |
 | 10. A dev app, if you want one | All three, as for steps 4 to 7 |
 
@@ -50,7 +50,7 @@ The examples name the staging app `motor-staging` and the production app `motor`
 
 - **A server**: an Azure SQL logical server with a Microsoft Entra ID administrator, or a Managed Instance ([Azure SQL Managed Instance](database/access.md#azure-sql-managed-instance)). **Microsoft Entra-only authentication** can be on ([Signing in on Azure](database/access.md#signing-in-on-azure)).
 - **A database for each environment**: `dev`, `staging` and `prod`. Environments can instead share a database, each in a SQL schema of its own (`HAUTE_STORE_SCHEMA`).
-- **A way in from your team's machines** to `dev` and to whichever databases they compare in **Schema** ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
+- **A way in from your team's machines** to `dev`, and to each database they run the schema's SQL on or compare in **Schema** ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
 - **A way in from the apps' Container Apps environment.** Decide how now: the environment's network is chosen when step 4 makes it, and it must be one that reaches the database. Make the way in once that environment exists ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
 
 ## 4. The Container Apps environment and the two apps
@@ -115,7 +115,7 @@ Those two environments are Azure DevOps' own, which the pipeline's stages deploy
 
     1. Open **Schema** and choose `dev` in **Database**.
     2. Press **Export SQL** and download the script.
-    3. Have the database's owners run it on `dev`, staging and production.
+    3. Run it on `dev`, staging and production.
 
     One script serves all three when their tables are in the same SQL schema. An environment with a schema of its own needs its own script ([Changing an environment's tables](database/changes.md#changing-an-environments-tables)).
 

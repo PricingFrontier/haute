@@ -62,10 +62,10 @@ A release that is put back has taken the app's requests while it was checked, fo
 
 **When its quotes are closed and the release stays**, underwriters are told the database doesn't match the form, and can open no quote. To open them again:
 
-1. Have the database's owners run the schema's SQL ([Database Changes](database/changes.md)), or grant the permission the run names ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)). The quotes open within seconds, with no new run.
+1. Run the schema's SQL ([Database Changes](database/changes.md)), or have the database's owners grant the permission the run names ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)). The quotes open within seconds, with no new run.
 2. Run the failed stage again. It passes without changing the app.
 
-To add a field without closing quotes at all, have the SQL run first ([A new field without closed quotes](database/changes.md#a-new-field-without-closed-quotes)).
+To add a field without closing quotes at all, run the SQL first ([A new field without closed quotes](database/changes.md#a-new-field-without-closed-quotes)).
 
 **Production** gets the release that staging is running. You start the production rollout for a commit, and it is refused if staging is running a different commit.
 
@@ -89,7 +89,7 @@ Before you start, check whether the release came with a type or key change in th
 **Undoing a release changes no table.**
 
 - A column added for the release stays, and the earlier release takes no notice of it.
-- A type or key change run in SQL for the release stays too. The earlier release may find its tables don't fit, so its quotes close ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)). Agree with the database's owners when to change it back.
+- A type or key change run in SQL for the release stays too. The earlier release may find its tables don't fit, so its quotes close ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)). They stay closed until you change it back in SQL.
 
 **Quotes saved while the wrong release ran keep the prices it gave them.**
 

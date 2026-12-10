@@ -19,9 +19,10 @@ On Azure, nobody need hold a database password. The hosted app signs in with its
 
 - **Your team's own access** is simplest given to a Microsoft Entra ID group rather than to each person: `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER;`. Give the group:
     - **on `dev`:** what the app's user needs ([What the database's owners set up](#what-the-databases-owners-set-up));
-    - **on staging and production:** read access to their tables, if you compare your schema with them in **Schema**.
+    - **on staging and production:** read access to their tables, to compare your schema with them in **Schema**;
+    - **on every database:** the right to create and change its tables, since your team runs the schema's SQL ([Database Changes](changes.md)).
 
-    The database's owners run the schema's SQL ([Database Changes](changes.md)).
+    If someone else runs that SQL for you, the group needs only the first two.
 
 - **Your machine must reach the server**, as the app does: a server inside your company's network is reached over that network or its VPN.
 
