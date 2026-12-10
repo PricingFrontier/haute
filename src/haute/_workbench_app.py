@@ -429,9 +429,10 @@ def build_release(
     when it holds anything else, or is or holds the project or the working directory. The
     release is built in a folder beside it and takes its place only once it has built, so a
     build that fails leaves the earlier release as it was. Raises :class:`WorkbenchAppError`
-    for a project without a workbench, sheets naming a column the schema does not hold, allowed
-    values a params file can no longer give, a directory that is not a release, or a pipeline
-    that does not validate.
+    for a project without a workbench, one declaring no environment of the quote store
+    (``[workbench.store.<name>]``), whose app could keep no quotes, sheets naming a column the
+    schema does not hold, allowed values a params file can no longer give, a directory that is
+    not a release, or a pipeline that does not validate.
     """
     import shutil
 
@@ -445,6 +446,13 @@ def build_release(
     _check_output(project_dir, release_dir)
     resolution = resolve_release(project_dir, dry_run=checks)
     config, form, resolved = resolution.config, resolution.form, resolution.resolved
+    if not config.store:
+        # No environment, no database a quote could be kept in, wherever the app ran.
+        resolution.close()
+        raise WorkbenchAppError(
+            "haute.toml declares no quote store environment, so the app could keep no quotes: "
+            "declare [workbench.store.<name>] for each database it keeps its quotes in."
+        )
     base_image = resolution.deploy_config.container.base_image
     if base_image:
         try:

@@ -2513,6 +2513,13 @@ Out of scope:
   `app.py`, serving it through the app Haute maintains. A release whose files are not
   one is refused naming the file and what is wrong; a pipeline failing on a quote is
   answered with its reason.
+  A project whose `haute.toml` declares no environment of the quote store, no
+  `[workbench.store.<name>]` table at all, is refused its release, the build saying to
+  declare one for each database the app keeps its quotes in: an app built from it could
+  keep no quotes in any environment, so the pull request's build fails. The rule is the
+  build's own. `haute app serve` asks for more before it builds, the `dev` environment and
+  its connection (the quote store, below), and an app started with no environment named
+  still opens, its quotes closed.
   The release goes into a folder of its own: one that is or holds the project or the
   working directory, a file, or a folder holding anything but an earlier release is
   refused, and an earlier release is replaced only once the new one has built beside it,
@@ -3591,7 +3598,9 @@ Out of scope:
   a database is, or holding a secret's value, is refused naming the variable it belongs in.
   A release carries the declarations with it, so a hosted app reads them from the release it
   runs, never from a project checkout or `connections.toml`, and an environment the release
-  does not declare closes its quotes naming those it does.
+  does not declare closes its quotes naming those it does. A project declaring none gets
+  no release: `haute app build` refuses it, naming the table to declare (The
+  underwriter app, above).
 
   On the analyst's machine the editor and `haute app serve` reach each database through
   `connections.toml` at the project root, committed with the project, so the team shares one
@@ -4536,6 +4545,13 @@ Out of scope:
   where it is, as it shows a field on a column dropped. A sample value under a name its
   table does not hold stops neither: the sample prices it nowhere, and a release ships no
   sample.
+- `haute app build` refuses a workbench project whose `haute.toml` declares no environment
+  of the quote store, once the project has resolved and before anything is written:
+  "haute.toml declares no quote store environment, so the app could keep no quotes: declare
+  [workbench.store.<name>] for each database it keeps its quotes in." An earlier release in
+  the directory is left as it was. Nothing else refuses such a project for it: the editor
+  opens it, and Preview and the test quotes price in it. `haute app serve` refuses it
+  before it builds, in its own words, for the `dev` environment it keeps its quotes in.
 - `PUT /api/workbench/form` answers 404 while the workbench is not enabled; 409
   "stale_document_revision: <form> or a params file changed on disk after the workbench read
   it. Reload the workbench before saving." when the form's revision (its folder's files and

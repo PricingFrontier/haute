@@ -817,21 +817,27 @@ PROJECT_VALUES = {
 }
 #: A quote of the store's: its identity in quote_details, as the app's page sends it.
 IDENTITY = {"quote_details": [{"quote_reference": "A-1", "quote_option": "1"}]}
+#: The project's settings without its quote store: its pipeline, its workbench and where its
+#: app runs.
+SETTINGS = (
+    '[project]\nname = "motor"\npipeline = "main.py"\n\n[workbench]\nenabled = true\n\n'
+    '[workbench.app]\nhost = "azure-container-apps"\n'
+)
+#: The environment of the quote store the project declares, on SQLite: a release is built only
+#: of a project declaring one.
+STORE_DECLARED = '\n[workbench.store.staging]\nprovider = "sqlite"\n'
 
 
 @pytest.fixture()
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """A workbench project whose sheets price through a generated pipeline, its working
-    directory; the project root is put back after."""
+    """A workbench project whose sheets price through a generated pipeline, declaring one
+    environment of its quote store, its working directory; the project root is put back
+    after."""
     from tests.test_workbench_output import _priced, _write
 
     original = current_project().root
     use_project(tmp_path)
-    (tmp_path / "haute.toml").write_text(
-        '[project]\nname = "motor"\npipeline = "main.py"\n\n[workbench]\nenabled = true\n\n'
-        '[workbench.app]\nhost = "azure-container-apps"\n',
-        encoding="utf-8",
-    )
+    (tmp_path / "haute.toml").write_text(SETTINGS + STORE_DECLARED, encoding="utf-8")
     # Its Workbench nodes hold no tables: they are given the form's wherever it runs.
     _write(_priced(), tmp_path, "main")
     write_sheets(tmp_path, PROJECT_TABLES)
@@ -1210,6 +1216,39 @@ def test_haute_app_build_writes_the_release(project: Path) -> None:
     assert (project / ".haute" / "app" / "release" / "release.json").is_file()
 
 
+def test_haute_app_build_refuses_a_project_declaring_no_quote_store_environment(
+    project: Path,
+) -> None:
+    """Its app could keep no quotes in any environment, so the build CI runs on a pull
+    request refuses it, saying what to declare, and builds nothing."""
+    from click.testing import CliRunner
+
+    from haute.cli import cli
+
+    built = CliRunner().invoke(cli, ["app", "build", "out"])
+    assert built.exit_code == 0, built.output
+    earlier = (project / "out" / "release.json").read_bytes()
+    (project / "haute.toml").write_text(SETTINGS, encoding="utf-8")
+
+    for output in ("out", "elsewhere"):
+        refused = CliRunner().invoke(cli, ["app", "build", output])
+
+        assert refused.exit_code == 1, refused.output
+        assert (
+            "Error: haute.toml declares no quote store environment, so the app could keep no "
+            "quotes: declare [workbench.store.<name>] for each database it keeps its quotes in."
+            in refused.output
+        )
+        assert "Traceback" not in refused.output
+    # Nothing was built: no release where there was none, the earlier one as it was, and
+    # nothing left beside either.
+    assert not (project / "elsewhere").exists()
+    assert (project / "out" / "release.json").read_bytes() == earlier
+    assert not [path.name for path in project.iterdir() if ".building-" in path.name]
+    # The rule is the build's alone: the project resolves, as the editor's test quotes price it.
+    workbench_app.resolve_release(project, dry_run=False).close()
+
+
 def test_the_app_commands_say_a_fault_and_print_no_traceback(project: Path) -> None:
     from click.testing import CliRunner
 
@@ -1377,6 +1416,8 @@ def test_haute_app_serve_refuses_a_project_declaring_no_dev_environment(
     from haute.cli import cli
 
     served = _serving(monkeypatch)
+    # No environment of the quote store declared at all.
+    (project / "haute.toml").write_text(SETTINGS, encoding="utf-8")
     (project / "connections.toml").write_text(DEV_CONNECTION, encoding="utf-8")
 
     refused = CliRunner().invoke(cli, ["app", "serve"])

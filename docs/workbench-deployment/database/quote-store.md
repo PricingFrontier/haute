@@ -13,7 +13,7 @@ The app keeps its quotes in an environment's database, in tables that match your
 
 ## Environments
 
-Declare each environment in `haute.toml` by name, with its database's provider. `haute init` writes all three with the kind of database you chose when it made the project. The providers are:
+Declare each environment in `haute.toml` by name, with its database's provider. `haute init` writes all three with the kind of database you chose when it made the project. A project with none can't be released: its app would have no database to keep quotes in, so CI's build fails on the pull request and says to declare one. The providers are:
 
 | `provider` | Databases |
 |---|---|

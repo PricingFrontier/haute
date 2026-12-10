@@ -268,7 +268,9 @@ Out of scope, owned elsewhere:
   A directory that is or holds the
   project or the working
   directory, a file, and a directory holding anything but an earlier release are refused,
-  as are a project without a workbench and sheets never saved; an earlier release is
+  as are a project without a workbench, sheets never saved and a project whose `haute.toml`
+  declares no environment of the quote store (`[workbench.store.<name>]`), which the build
+  says to declare; an earlier release is
   replaced only once the new one has built beside it, so a build that fails leaves it as
   it was.
 - `haute app rollout ENVIRONMENT (--image REFERENCE | --from ENVIRONMENT)` rolls a
