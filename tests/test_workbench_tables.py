@@ -1599,6 +1599,12 @@ def test_a_stored_quote_holds_its_request_and_the_details_the_store_keeps_alone(
     # Values holding none of them, as a sample's, are their request and no more.
     sample = {"quote_details": [identity], **policy}
     assert stored_quote(spec, sample) == quote_request(spec, sample)
+    # So are values with no quote_details row, and any values in a form with no such table.
+    assert stored_quote(spec, policy) == quote_request(spec, policy)
+    bare = form({"name": "policy", "rows": "one", "inputs": [column("assured")]})
+    assert (
+        stored_quote(bare, values) == quote_request(bare, values) == {"policy": {"assured": "Acme"}}
+    )
 
 
 def _identity_tables() -> list[dict[str, Any]]:
