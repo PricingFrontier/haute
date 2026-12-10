@@ -672,9 +672,9 @@ tests = [
 invariant = "JSON, JSONL and XML inputs shred to the declared tables with every root row accounted for; frame and edge joins, output mapping, dry-run and batch assembly return the exact expected document per request; missing, null, empty and nested arrays, duplicate or missing keys, deterministic row order and strict schema errors have the documented outcomes; and frame edits persist through save and reload."
 
 [scenarios.evidence]
-commit = "f8af18c67"
+commit = "d4d4b9b07"
 command = 'uv run pytest tests/test_v2_codec_and_shred.py tests/test_load_v2_api_source.py tests/test_scalar_array_and_inference.py tests/test_json_shred_parallel.py tests/test_xml_api_input.py tests/test_edge_join.py tests/test_output_assembler.py tests/test_output_nested_roundtrip.py tests/test_apiinput_nested_relative_path.py tests/test_json_shred_conservation.py -q -n 4'
-result = "588 passed in 36.06s"
+result = "620 passed in 46.70s"
 
 [[scenarios]]
 id = "W06-S01"
