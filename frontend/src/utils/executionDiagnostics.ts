@@ -114,7 +114,6 @@ function strategyLabel(status: ExecutionStrategyDiagnostic["status"]): string {
     boundary: "Execution boundary required",
     admitted_eager: "Eager execution admitted",
     warned: "Execution continued under a reserved memory envelope",
-    rejected: "Execution strategy rejected",
     not_planned: "Execution strategy was not planned",
   }[status]
 }
@@ -452,9 +451,9 @@ export function buildMemoryPressureDiagnostic(
 }
 
 /**
- * The diagnostic a surface should render for this execution. A rejected
- * strategy outranks everything; memory pressure (including a terminal
- * memory-limit failure) outranks a warned strategy, which is informational.
+ * The diagnostic a surface should render for this execution. Memory pressure
+ * (including a terminal memory-limit failure) outranks a warned strategy,
+ * which is informational.
  */
 export function buildExecutionDiagnostic(
   metrics: ExecutionMetrics | null | undefined,
@@ -462,7 +461,6 @@ export function buildExecutionDiagnostic(
 ): ExecutionDiagnostic | null {
   const strategyDiagnostic = buildExecutionStrategyDiagnostic(metrics)
   const strategyStatus = metrics?.execution_strategy?.status
-  if (strategyStatus === "rejected" && strategyDiagnostic) return strategyDiagnostic
   const pressureDiagnostic = buildMemoryPressureDiagnostic(metrics, options)
   if (pressureDiagnostic) return pressureDiagnostic
   if (strategyStatus === "warned" && strategyDiagnostic) return strategyDiagnostic

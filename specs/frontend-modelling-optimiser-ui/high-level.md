@@ -124,8 +124,10 @@ results are supplied by API and result-store layers.
   refuse every previewed row, the panes still open with the notices (no chart and no quote
   navigation), rather than the no-data notice.
 - Modelling and optimiser action areas render actionable memory-pressure and
-  rejected-strategy diagnostics with profile, blocking node/operator, cost,
-  reason, and remediation when the guarded payload supplies them. Other,
+  warned-strategy diagnostics with profile, blocking node/operator, cost, reserved
+  envelope, reason, and remediation when the guarded payload supplies them. A run
+  the planner refuses reports no strategy: it ends with its request or status
+  error, which these areas show as they show any other failure. Other,
   missing, or unsupported planner detail never becomes an invented success or
   pre-emptive submit gate; the primary request/status error remains visible.
 - Optimiser input selection stays scoped to connected incoming edges and can

@@ -7170,7 +7170,6 @@
             "admitted_eager",
             "boundary",
             "warned",
-            "rejected",
             "not_planned"
           ],
           "title": "Status",
@@ -7184,7 +7183,6 @@
             "unprojected-streaming-boundary",
             "materialisation-boundary",
             "full-width-conservative",
-            "unsupported",
             "not-planned"
           ],
           "title": "Strategy",
@@ -7395,7 +7393,6 @@
             "admitted_eager",
             "boundary",
             "warned",
-            "rejected",
             "not_planned"
           ],
           "title": "Status",
@@ -7409,7 +7406,6 @@
             "unprojected-streaming-boundary",
             "materialisation-boundary",
             "full-width-conservative",
-            "unsupported",
             "not-planned"
           ],
           "title": "Strategy",

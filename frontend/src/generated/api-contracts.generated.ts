@@ -117,7 +117,7 @@ export interface ExecutionStrategyDiagnosticPayload {
   reasons: ExecutionStrategyReasonCollectionPayload;
   remediation?: string | null;
   schema_version: 1;
-  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'rejected' | 'not_planned';
+  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'not_planned';
   strategy:
     | 'projected'
     | 'schema-all-except'
@@ -125,7 +125,6 @@ export interface ExecutionStrategyDiagnosticPayload {
     | 'unprojected-streaming-boundary'
     | 'materialisation-boundary'
     | 'full-width-conservative'
-    | 'unsupported'
     | 'not-planned';
 }
 export interface ExecutionStrategyBoundaryCollectionPayload {
@@ -1210,7 +1209,7 @@ export interface ExecutionStrategyDiagnosticPayloadOutput {
   reasons: ExecutionStrategyReasonCollectionPayloadOutput;
   remediation: string | null;
   schema_version: 1;
-  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'rejected' | 'not_planned';
+  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'not_planned';
   strategy:
     | 'projected'
     | 'schema-all-except'
@@ -1218,7 +1217,6 @@ export interface ExecutionStrategyDiagnosticPayloadOutput {
     | 'unprojected-streaming-boundary'
     | 'materialisation-boundary'
     | 'full-width-conservative'
-    | 'unsupported'
     | 'not-planned';
 }
 /**

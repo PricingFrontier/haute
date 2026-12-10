@@ -201,7 +201,6 @@ class ExecutionStrategyDiagnosticPayload(BaseModel):
         "admitted_eager",
         "boundary",
         "warned",
-        "rejected",
         "not_planned",
     ]
     strategy: Literal[
@@ -211,7 +210,6 @@ class ExecutionStrategyDiagnosticPayload(BaseModel):
         "unprojected-streaming-boundary",
         "materialisation-boundary",
         "full-width-conservative",
-        "unsupported",
         "not-planned",
     ]
     profile: Literal[
@@ -258,7 +256,6 @@ class ExecutionStrategyDiagnosticPayload(BaseModel):
             "unprojected-streaming-boundary": "boundary",
             "materialisation-boundary": "boundary",
             "full-width-conservative": "warned",
-            "unsupported": "rejected",
             "not-planned": "not_planned",
         }[self.strategy]
         if self.status != expected_status:

@@ -41,29 +41,6 @@ function memoryPressureMetrics() {
   })
 }
 
-function rejectedStrategyMetrics() {
-  return makeExecutionMetricsFixture({
-    memory_pressure_events: [],
-    execution_strategy: {
-      schema_version: 1,
-      status: "rejected",
-      strategy: "materialisation-boundary",
-      profile: "preview_eager",
-      boundedness: "bounded",
-      reason_code: "no_safe_plan",
-      detail_state: "available",
-      boundaries: { state: "available", total_count: 0, items: [] },
-      reasons: { state: "available", total_count: 0, items: [] },
-      provenance: { state: "available", total_count: 0, items: [] },
-      blocking_node_id: "unsafe_node",
-      blocking_operator: null,
-      remediation: "Add an explicit filter.",
-      estimated_peak_bytes: null,
-      headroom_bytes: null,
-    },
-  })
-}
-
 function projectionBoundaryMetrics(nodeAddresses: ExecutionMetrics["node_addresses"] = {}) {
   return makeExecutionMetricsFixture({
     node_addresses: nodeAddresses,
@@ -243,38 +220,25 @@ describe("ExecutionDiagnosticsIndicator", () => {
       name: "memory pressure",
       metrics: memoryPressureMetrics(),
       expectedTitle: "Preview memory pressure",
-      expectedSeverity: "warning" as const,
       expectedRemediation: "Memory used:",
-    },
-    {
-      name: "a rejected strategy",
-      metrics: rejectedStrategyMetrics(),
-      expectedTitle: "Execution could not use a safe strategy",
-      expectedSeverity: "error" as const,
-      expectedRemediation: "Add an explicit filter.",
     },
     {
       name: "a warned strategy",
       metrics: warnedStrategyMetrics(false),
       expectedTitle: "Execution ran without a memory estimate",
-      expectedSeverity: "warning" as const,
       expectedRemediation: "Use a bounded aggregation.",
     },
     {
       name: "a projection boundary without pressure",
       metrics: projectionBoundaryMetrics(),
       expectedTitle: "Column projection was limited",
-      expectedSeverity: "warning" as const,
       expectedRemediation: "Constrain the projected columns.",
     },
-  ])("preserves $name title, severity, and remediation", ({ metrics, expectedTitle, expectedSeverity, expectedRemediation }) => {
+  ])("shows $name as a warning with its title and remediation", ({ metrics, expectedTitle, expectedRemediation }) => {
     render(<ExecutionDiagnosticsIndicator metrics={metrics} />)
 
     expect(screen.getByText(expectedTitle)).toBeInTheDocument()
-    const ariaLabel = expectedSeverity === "error"
-      ? "Preview execution error details"
-      : "Preview execution warning details"
-    expect(screen.getByLabelText(ariaLabel)).toBeInTheDocument()
+    expect(screen.getByLabelText("Preview execution warning details")).toBeInTheDocument()
 
     const status = screen.getByRole("status")
     expect(status).toHaveTextContent(expectedRemediation)

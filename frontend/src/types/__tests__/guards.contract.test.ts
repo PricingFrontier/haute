@@ -404,10 +404,15 @@ describe("parseExecutionStrategyDiagnostic", () => {
     ["unprojected-streaming-boundary", "boundary"],
     ["materialisation-boundary", "boundary"],
     ["full-width-conservative", "warned"],
-    ["unsupported", "rejected"],
     ["not-planned", "not_planned"],
   ])("accepts the V1 %s strategy mapping", (strategy, status) => {
     expect(parseExecutionStrategyDiagnostic(executionStrategyFixture({ strategy, status }))?.status).toBe(status)
+  })
+
+  it("has no strategy or status for a refused run, which reports no strategy", () => {
+    expect(() => parseExecutionStrategyDiagnostic(
+      executionStrategyFixture({ strategy: "unsupported", status: "rejected" }),
+    )).toThrow(/execution strategy: invalid contract at \/(strategy|status): enum/)
   })
 
   it("throws for malformed fields, caps, wrappers, and ordering in a matching version", () => {

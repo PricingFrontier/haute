@@ -262,7 +262,7 @@ def infer_deploy_execution_policy(
     )
     from haute.errors import DeployError, GroupByExecutionUnsupportedError
     from haute.execution import plan_execution_strategy
-    from haute.projection import ExecutionStrategy, ProjectionRequest
+    from haute.projection import ProjectionRequest
 
     sample = _read_sample_row(graph, input_node_ids)
     remap = artifact_paths or {}
@@ -330,15 +330,6 @@ def infer_deploy_execution_policy(
         }
     else:
         diagnostic = result.diagnostic
-        if diagnostic.strategy is ExecutionStrategy.UNSUPPORTED:
-            raise DeployError(
-                "Deployed batch scoring cannot be planned: "
-                f"{diagnostic.reason_code} at node {diagnostic.blocking_node_id!r} "
-                f"(operator {diagnostic.blocking_operator!r}). {diagnostic.remediation}",
-                node_id=diagnostic.blocking_node_id,
-                operator=diagnostic.blocking_operator,
-                reason_code=diagnostic.reason_code,
-            )
         policy = {
             "schema_version": diagnostic.schema_version,
             "profile": "deploy_batch",

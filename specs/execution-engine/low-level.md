@@ -115,10 +115,14 @@
   The closed internal vocabulary is
   `projected`, `schema-all-except`, `full-width-admitted-eager`,
   `unprojected-streaming-boundary`, `materialisation-boundary`,
-  `full-width-conservative`, `unsupported`, and
+  `full-width-conservative`, and
   `not-planned`; it maps exactly to API statuses `projected`, `admitted_eager`,
-  `boundary`, `warned`, `rejected`, and `not_planned`
-  (`full-width-conservative` is the only `warned` strategy). The addition of
+  `boundary`, `warned`, and `not_planned`
+  (`full-width-conservative` is the only `warned` strategy). No strategy or
+  status stands for a refused run:
+  `src/haute/execution.py::_finalise_execution_strategy` raises
+  `GroupByExecutionUnsupportedError` before a diagnostic is built, so a refusal
+  reaches its caller as that typed error and never as a diagnostic. The addition of
   `full-width-conservative`/`warned` was made within schema version 1: the Pydantic
   DTO, the generated frontend contracts, and the frontend guards changed together,
   and every other unknown value stays invalid. Required fields also include profile,

@@ -144,8 +144,9 @@ Modelling and optimiser result presentation belongs to
   is (`frontend/src/stores/projectInputs.ts::noteProjectInputsChanged`), so every preview,
   estimate and price made before it reads as out of date and selecting a node asks again.
   Shared preview chrome supports resizing, collapse and keyboard-accessible roving tabs.
-- Preview places actionable projection-boundary, rejected-strategy, or memory
-  pressure detail behind an accessible status icon beside the row/column summary.
+- Preview places actionable projection-boundary, warned-strategy, or memory
+  pressure detail behind an accessible warning icon beside the row/column summary.
+  A preview the planner refuses reports no strategy: it shows the preview's error.
   There are no cache quota refusals or quota-remediation messages.
   A successfully admitted materialisation boundary is informational and
   stays silent only when the same plan has no unprojected boundary and its execution

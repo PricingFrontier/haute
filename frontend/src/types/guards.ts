@@ -277,7 +277,6 @@ const STRATEGY_STATUS = {
   "unprojected-streaming-boundary": "boundary",
   "materialisation-boundary": "boundary",
   "full-width-conservative": "warned",
-  unsupported: "rejected",
   "not-planned": "not_planned",
 } as const
 

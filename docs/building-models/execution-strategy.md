@@ -2,30 +2,31 @@
 
 Before Haute runs a pipeline, it plans the run. Where that is safe, the plan reads only the
 columns that are needed, and puts off the work until a result is asked for
-([lazy evaluation](../getting-started/polars.md#lazy-evaluation)). Where a step is expensive
-or unsupported, the plan says so rather than quietly changing how your model runs.
+([lazy evaluation](../getting-started/polars.md#lazy-evaluation)). Where a step is
+expensive, the plan says so rather than quietly changing how your model runs. Where Haute
+cannot run a step safely, the run stops with an error.
 
 ## Reading diagnostics
 
 Most runs need no attention, and the editor then shows nothing about the strategy. It shows
-a diagnostic for three of the outcomes listed under
+a diagnostic for two of the outcomes listed under
 [What the strategy means](#what-the-strategy-means):
 
 | Outcome | In a node's preview | In the Explore, Model Training and Optimisation panels |
 |---|---|---|
 | **Streaming boundary** | A warning icon, **Column projection was limited** | Nothing |
 | **Warned** | A warning icon, **Execution ran without a memory estimate** | A warning strip with the same message |
-| **Rejected** | The preview stops with an error message. Where the run reports its strategy, an error icon reads **Execution could not use a safe strategy** | The run stops with an error message. Where it reports its strategy, a warning strip reads **Execution strategy rejected** |
 
 - In a preview, the icon sits beside the row and column counts. Click it to read what
   happened, at which node and operator, and the **Suggested action**.
 - In the panels, open **Execution strategy technical details** under the message. Read the
-  **Blocking node** and **Operator** first, then the **Estimated materialisation cost** and
-  the proposed **Remediation**.
+  **Blocking node** and **Operator** first, then the **Reserved envelope** and the
+  proposed **Remediation**.
 
-For example, an estimate that exceeds headroom (the memory the run is allowed to use)
-usually calls for narrowing columns, filtering rows earlier, or changing the workflow the
-work runs in.
+A run that Haute refuses reports no strategy. The preview or the run stops with an error
+message instead. For example, an estimate that exceeds headroom (the memory the run is
+allowed to use) usually calls for narrowing columns, filtering rows earlier, or changing
+the workflow the work runs in.
 
 When a preview warns that column projection was limited, the warning names the
 node that stopped Haute narrowing the columns, which is often below the nodes
@@ -59,7 +60,7 @@ provide is reported as unavailable or `null`; it is never presented as zero.
 
 ## What the strategy means
 
-Every run has exactly one of these outcomes:
+Every run that Haute goes ahead with has exactly one of these outcomes:
 
 | Outcome | What it means | Anything to do? |
 |---|---|---|
@@ -69,8 +70,10 @@ Every run has exactly one of these outcomes:
 | **Streaming boundary** | Haute can continue processing rows in a bounded stream, but cannot safely narrow the columns through this point, so that part of the pipeline reads every column. | Only if the run is slow or short of memory: see [Column contracts and boundaries](#column-contracts-and-boundaries). |
 | **Materialisation boundary** | The operation needs a complete in-memory result. It is admitted when its estimate fits the headroom; see [Global operations](#global-operations) for what happens without an estimate. | No. |
 | **Warned** (strategy `full-width-conservative`) | The operation needs a complete in-memory result, but Haute could not estimate it. The run executes inside a worker with a native memory cap, so Haute did not stop. It continued under the run's full reserved memory envelope and reported the missing proof as a warning. The result is correct, but the run may use more memory and time than an estimated plan. | Optional. The remediation says what would let Haute estimate the operation. |
-| **Rejected** | Haute will not run the pipeline as it stands in this workflow, because it cannot establish a safe bounded strategy. | Yes. Follow the remediation: narrow the input, or remove the operator it names. |
 | **Not planned** | This workflow does not yet use execution planning. It is not evidence that an eager or full-width run is safe. | No. |
+
+A run that Haute refuses has none of these outcomes. It stops with a typed diagnostic, and
+no strategy is reported.
 
 ## Column contracts and boundaries
 

@@ -987,7 +987,6 @@ class TestInferDeployExecutionPolicy:
         assert policy["schema_version"] == 1
         assert policy["profile"] == "deploy_batch"
         assert policy["status"] in {"projected", "boundary", "admitted_eager"}
-        assert policy["strategy"] != "unsupported"
         assert policy["reason_code"]
 
     # The sample source lives under ``tmp_path``, which the estimate index now

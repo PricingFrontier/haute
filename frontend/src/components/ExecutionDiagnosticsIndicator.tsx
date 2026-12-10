@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle } from "lucide-react"
+import { AlertTriangle } from "lucide-react"
 import type { ExecutionMetrics, ExecutionStrategyProjectionCause } from "../api/types"
 import {
   buildMemoryPressureDiagnostic,
@@ -12,7 +12,6 @@ type ExecutionDiagnosticsIndicatorProps = {
 }
 
 type IndicatorContent = {
-  severity: "warning" | "error"
   title: string
   explanation: string
   remediation?: string
@@ -34,29 +33,15 @@ function projectionCauseExplanation(cause: ExecutionStrategyProjectionCause, met
 
 function strategyIndicator(metrics: ExecutionMetrics): IndicatorContent | null {
   const strategy = metrics.execution_strategy
-  if (
-    !strategy
-    || (strategy.status !== "boundary" && strategy.status !== "rejected" && strategy.status !== "warned")
-  ) {
+  if (!strategy || (strategy.status !== "boundary" && strategy.status !== "warned")) {
     return null
   }
 
   if (strategy.status === "warned") {
     const location = executionStrategyLocation(strategy, metrics)
     return {
-      severity: "warning",
       title: "Execution ran without a memory estimate",
       explanation: `Haute could not estimate the memory needed${location}, so it ran that step under the run's full reserved memory envelope inside a hard-capped worker. The result is correct, but the run may use more memory and time than an estimated plan.`,
-      remediation: strategy.remediation ?? undefined,
-    }
-  }
-
-  if (strategy.status === "rejected") {
-    const location = executionStrategyLocation(strategy, metrics)
-    return {
-      severity: "error",
-      title: "Execution could not use a safe strategy",
-      explanation: `Haute stopped execution${location} because it could not produce a safe plan.`,
       remediation: strategy.remediation ?? undefined,
     }
   }
@@ -70,7 +55,6 @@ function strategyIndicator(metrics: ExecutionMetrics): IndicatorContent | null {
     : `Haute could not safely push the requested columns through the pipeline${location}, so that section stayed full-width.`
 
   return {
-    severity: "warning",
     title: "Column projection was limited",
     explanation: `${summary} The preview result is still correct, but it may read more columns and use more memory than necessary.`,
     remediation: projectionBoundary && strategy.strategy === "materialisation-boundary"
@@ -85,9 +69,7 @@ export default function ExecutionDiagnosticsIndicator({ metrics }: ExecutionDiag
   const pressure = buildMemoryPressureDiagnostic(metrics)
 
   let baseContent: IndicatorContent | null = null
-  if (strategy?.severity === "error") {
-    baseContent = strategy
-  } else if (strategy && pressure) {
+  if (strategy && pressure) {
     baseContent = {
       ...strategy,
       // The memory-pressure finding is the terminal one: it names the
@@ -100,7 +82,6 @@ export default function ExecutionDiagnosticsIndicator({ metrics }: ExecutionDiag
     baseContent = strategy
   } else if (pressure) {
     baseContent = {
-      severity: "warning",
       title: "Preview memory pressure",
       explanation: pressure.message,
       remediation: pressure.details.join("; "),
@@ -110,19 +91,16 @@ export default function ExecutionDiagnosticsIndicator({ metrics }: ExecutionDiag
   const content = baseContent
   if (!content) return null
 
-  const isError = content.severity === "error"
-  const Icon = isError ? AlertCircle : AlertTriangle
-  const color = isError ? "var(--danger)" : "var(--warning)"
-  const label = isError ? "Preview execution error details" : "Preview execution warning details"
+  const color = "var(--warning)"
 
   return (
     <details className="relative shrink-0">
       <summary
-        aria-label={label}
+        aria-label="Preview execution warning details"
         title={content.title}
         className="flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden"
       >
-        <Icon size={14} style={{ color }} />
+        <AlertTriangle size={14} style={{ color }} />
       </summary>
       <div
         role="status"

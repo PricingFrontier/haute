@@ -1586,9 +1586,11 @@ producer's Python-only canonical-JSON tie-break.
 The parser enforces the authoritative mapping: `projected` and `schema-all-except` map to
 `projected`; `full-width-admitted-eager` to `admitted_eager`;
 `unprojected-streaming-boundary` and `materialisation-boundary` to `boundary`;
-`full-width-conservative` to `warned`; `unsupported` to `rejected`; and `not-planned` to
+`full-width-conservative` to `warned`; and `not-planned` to
 `not_planned`. The shared UI states are therefore `projected`, `boundary`, `admitted_eager`,
-`warned`, `rejected`, and `not_planned`, plus a distinct diagnostic-unavailable render state.
+`warned`, and `not_planned`, plus a distinct diagnostic-unavailable render state. There is no
+state for a refused run: the server raises its typed error before it reports a strategy, so a
+refusal reaches the browser as the request's or the job's error, never as a diagnostic.
 `warned` means the run completed under its full reserved memory envelope because the
 group-by estimate was unavailable; it is rendered as a warning, never an error, and a
 terminal memory-limit failure or a memory-pressure event on the same run takes precedence

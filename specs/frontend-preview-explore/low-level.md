@@ -317,9 +317,11 @@
 `ExecutionDiagnosticsIndicator`: projected/admitted/not-planned states and a
 successfully admitted `materialisation-boundary` with no unprojected boundary stay
 silent; an `unprojected-streaming-boundary` (including one carried in a mixed
-materialisation plan) or rejection places a warning/error icon
-immediately after the row/column summary, and memory pressure uses the warning
-path (including when it accompanies materialisation). A `warned` conservative run
+materialisation plan) places a warning icon
+immediately after the row/column summary, and memory pressure uses the same warning
+icon (including when it accompanies materialisation). The indicator has no error
+variant: a preview the planner refuses carries no strategy and renders the preview's
+error instead. A `warned` conservative run
 places the warning icon titled "Execution ran without a memory estimate" (a diagnostic names
 a node by the label the metrics' `node_addresses` give it, "<label> in <occurrence label>"
 for a child, its occurrence's label from the occurrence's own entry, never by its key),
@@ -543,7 +545,7 @@ Tests live in `frontend/src/panels/__tests__/DataPreview.test.tsx`,
 scroll place kept, and the far right and bottom held, across Refresh, collapsing the panel, a
 recalculated result, and a table that narrows or shortens, showing its last columns or rows, and
 grows again while the user scrolls the other axis), frames, search, trace click
-delegation, boundary/rejected execution diagnostics, the status bar naming no seeded
+delegation, boundary/warned execution diagnostics, the status bar naming no seeded
 nodes, pivot identity/result/job lifecycle,
 overview/chart card ordering and config, the data-cache state and profile lifecycle, chart
 list/configure/back/toggle behavior, chart
@@ -561,8 +563,8 @@ pagination, disabled empty-table actions, and native-button accessibility.
 `frontend/src/__tests__/App.utilityPanelLazy.test.ts` and the bundle-budget tests
 guard the Utility panel's on-demand chunk boundary. Indicator tests in
 `frontend/src/components/__tests__/ExecutionDiagnosticsIndicator.test.tsx` verify memory
-pressure, rejected and warned strategies, and projection boundaries, including preservation
-of the primary severity, title and remediation when diagnostics coexist. Shared layout/constants and small
+pressure, warned strategies, and projection boundaries, including preservation
+of the primary title and remediation when diagnostics coexist. Shared layout/constants and small
 visual helpers are exercised through these component tests rather than owning standalone suites.
 
 Generic browser preview/smoke coverage is in `frontend/e2e/core-flows.spec.ts`,

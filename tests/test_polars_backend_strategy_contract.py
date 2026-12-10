@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from contextlib import nullcontext
 from datetime import date
 from pathlib import Path
+from typing import get_args
 
 import polars as pl
 import pytest
@@ -59,7 +60,6 @@ _STATUS_BY_STRATEGY = {
     ExecutionStrategy.UNPROJECTED_STREAMING_BOUNDARY: ExecutionStrategyStatus.BOUNDARY,
     ExecutionStrategy.MATERIALISATION_BOUNDARY: ExecutionStrategyStatus.BOUNDARY,
     ExecutionStrategy.FULL_WIDTH_CONSERVATIVE: ExecutionStrategyStatus.WARNED,
-    ExecutionStrategy.UNSUPPORTED: ExecutionStrategyStatus.REJECTED,
     ExecutionStrategy.NOT_PLANNED: ExecutionStrategyStatus.NOT_PLANNED,
 }
 
@@ -177,6 +177,35 @@ def test_v1_strategy_status_mapping_is_closed_and_json_safe(
         == payload
     )
     json.dumps(payload)
+
+
+def test_v1_vocabulary_is_the_listed_mapping_and_has_no_value_for_a_refused_run() -> None:
+    """The mapping listed above is the whole vocabulary, in the planner's enums and in the
+    API DTO. A refused run raises its typed error before any strategy is reported, so
+    nothing stands for one: ``unsupported``/``rejected`` is not a V1 pair."""
+    assert set(ExecutionStrategy) == set(_STATUS_BY_STRATEGY)
+    assert set(ExecutionStrategyStatus) == set(_STATUS_BY_STRATEGY.values())
+    fields = ExecutionStrategyDiagnosticPayload.model_fields
+    assert set(get_args(fields["strategy"].annotation)) == {
+        strategy.value for strategy in _STATUS_BY_STRATEGY
+    }
+    assert set(get_args(fields["status"].annotation)) == {
+        status.value for status in _STATUS_BY_STRATEGY.values()
+    }
+
+    payload = ExecutionStrategyDiagnostic.create(
+        strategy=ExecutionStrategy.NOT_PLANNED,
+        profile=ExecutionProfile.PREVIEW_EAGER,
+        boundedness=ExecutionBoundedness.UNKNOWN,
+        reason_code="test_reason",
+        boundaries=_available([]),
+        reasons=_available([]),
+        provenance=_available([]),
+    ).to_dict()
+    ExecutionStrategyDiagnosticPayload.model_validate(payload)
+    payload.update(strategy="unsupported", status="rejected")
+    with pytest.raises(ValidationError):
+        ExecutionStrategyDiagnosticPayload.model_validate(payload)
 
 
 def test_bounded_diagnostic_collections_sort_before_truncating_and_retain_duplicates() -> None:

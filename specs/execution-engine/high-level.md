@@ -238,12 +238,14 @@ running heavy work in a child process the parent can kill on timeout or memory l
 - **Strategy decisions use one versioned public vocabulary.** The shared planner
   reports version 1 as `projected`, `schema-all-except`,
   `full-width-admitted-eager`, `unprojected-streaming-boundary`,
-  `materialisation-boundary`, `full-width-conservative`, `unsupported`, or
+  `materialisation-boundary`, `full-width-conservative`, or
   `not-planned`, with an exact API status (`projected`, `admitted_eager`,
-  `boundary`, `warned`, `rejected`, or `not_planned`), profile, boundedness, reason
+  `boundary`, `warned`, or `not_planned`), profile, boundedness, reason
   code, and available/unavailable/truncated detail state. `warned` is the only
   status that continues execution without an estimate, and it exists only where a
-  native worker cap bounds the run. Diagnostics are JSON-safe, deterministically
+  native worker cap bounds the run. The vocabulary has no value for a refused run:
+  a run the planner refuses raises its typed error before any strategy is
+  reported. Diagnostics are JSON-safe, deterministically
   capped, and never carry plans, frames, source values, or other user data.
 - **Group-by is an admitted global boundary in every materialising workflow.** No
   execution profile rejects a graph merely because its relevant lineage contains a

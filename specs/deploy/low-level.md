@@ -324,7 +324,7 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    `reason_code="materialisation_estimate_unavailable_conservative"`, a remediation naming
    the hard-capped envelope); for `in_process` it raises `DeployError`, because that
    runtime has no cap and would reject the same group-by on every request. Every other
-   planning rejection, and an `unsupported` strategy, raises `DeployError` naming the
+   planning rejection raises `DeployError` naming the
    blocking node and operator for both runtimes. The record is logged once
    (`deploy_execution_policy`, warning when warned).
    Then the output schema. A Workbench Output's is its tables' (`workbench_output_schema`:
