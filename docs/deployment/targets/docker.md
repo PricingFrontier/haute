@@ -222,10 +222,9 @@ The registry refused the login or the push. Check that:
 
 ### CI fails during image build
 
-Check the CI logs for the build step. Common causes:
+Check the CI logs for the build step. A common cause is a model file that is not found: ensure all model files referenced in your pipeline are committed to the repository.
 
-- Missing Python dependencies. The image installs Haute's scoring runtime and the packages your model files need. It does not install the packages listed in your `pyproject.toml`, so a package your pipeline code imports beyond those is not in the image
-- Model file not found - ensure all model files referenced in your pipeline are committed to the repository
+A package your pipeline imports and the image does not hold does not fail the build. It shows once the container prices a quote: see [Every quote is refused with "preamble_failed"](#every-quote-is-refused-with-preamble_failed).
 
 ### Container crashes on startup (reported by IT)
 
@@ -233,6 +232,18 @@ Ask your IT team for the container logs. Common causes:
 
 - Missing dependencies inside the image
 - Model files not found - ensure they're committed and referenced correctly in your pipeline
+
+### Every quote is refused with "preamble_failed"
+
+The container is running, but each request to `/quote` is answered HTTP 422 with `"error_code": "preamble_failed"` and a message that names an import, such as `Preamble line 2: No module named 'scipy'`. When the import is in a utility file the message names the file instead, such as `Error in utility/features.py line 3: No module named 'rapidfuzz'`.
+
+Your pipeline's imports (**Imports** in the Utility panel) or one of its utility files import a package the image does not hold:
+
+- The image installs Haute's scoring runtime, Polars and NumPy among it, and the packages your model files need.
+- It does not install the packages listed in your `pyproject.toml`, so a package you added with `uv add` is not in it.
+- It does not install everything Haute brings to your own machine either. `scipy` and `pandas` are two examples: both work in the editor, and neither is in the image unless a model file needs it.
+
+The deploy job does not catch this. CI has those packages, so the deploy's own checks pass, and the container starts. No setting adds a package to the image, so remove the import, or do the same work with what the image holds.
 
 ### API returns errors
 
