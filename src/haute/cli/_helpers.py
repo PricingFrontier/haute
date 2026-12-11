@@ -367,6 +367,10 @@ def _find_frontend_dir() -> Path:
 # ---------------------------------------------------------------------------
 
 
+#: The target whose services are container apps a deploy updates itself.
+_AZURE_CONTAINER_APPS = "azure-container-apps"
+
+
 class TransportInfo:
     """Result of :func:`resolve_transport` — describes the transport layer."""
 
@@ -383,7 +387,7 @@ class TransportInfo:
         self.prod_url = prod_url
 
 
-def resolve_transport(config: DeployConfig) -> TransportInfo:
+def resolve_transport(config: DeployConfig, *, production: bool = True) -> TransportInfo:
     """Determine the transport layer from *config.target*.
 
     Returns a :class:`TransportInfo` with ``kind`` set to one of:
@@ -392,7 +396,10 @@ def resolve_transport(config: DeployConfig) -> TransportInfo:
     - ``"http"`` — container-based HTTP endpoint, every other target a deploy can go to
 
     For ``"http"`` targets the ``staging_url`` (and ``prod_url`` when
-    available) are populated from ``config.ci``.  Raises
+    available) are populated from ``config.ci``, but for ``azure-container-apps``, whose
+    deploy updates the container apps: each app's address is read from Azure and nowhere
+    else, production's only with *production*, and an ``endpoint_url`` set for the target is
+    refused naming it.  Raises
     :class:`click.ClickException` if the staging URL is required but missing, and
     :class:`~haute.errors.DeployError` for a target no deploy can go to
     (``check_deploy_target``), which a configuration read from ``haute.toml`` never holds.
@@ -402,6 +409,24 @@ def resolve_transport(config: DeployConfig) -> TransportInfo:
     check_deploy_target(config.target)
     if config.target == "databricks":
         return TransportInfo(kind="databricks")
+    if config.target == _AZURE_CONTAINER_APPS:
+        from haute.deploy._azure_container_apps import app_address
+
+        for table, url in (
+            ("[ci.staging]", config.ci.staging_endpoint_url),
+            ("[ci.production]", config.ci.production_endpoint_url),
+        ):
+            if url:
+                raise click.ClickException(
+                    f"{table} endpoint_url is set, but an {_AZURE_CONTAINER_APPS} project's "
+                    "services are the container apps its deploy updates, whose addresses are "
+                    "read from Azure: remove the setting from haute.toml."
+                )
+        return TransportInfo(
+            kind="http",
+            staging_url=app_address(config, staging=True),
+            prod_url=app_address(config, staging=False) if production else "",
+        )
     staging_url = config.ci.staging_endpoint_url
     if not staging_url:
         raise click.ClickException(

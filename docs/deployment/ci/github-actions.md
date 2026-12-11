@@ -10,7 +10,8 @@ What a deploy does depends on your target:
 
 - **Databricks**: Haute deploys end to end and updates the serving endpoint itself. It is the only target where it does.
 - **The generic container target** (Docker): Haute only builds and pushes the image.
-- **Azure Container Apps, AWS ECS and GCP Cloud Run** (the platform-container targets): Haute builds and pushes the image, and leaves the service update to you.
+- **Azure Container Apps**: Haute builds and pushes the image, then updates the container app to it and waits until the new revision serves.
+- **AWS ECS and GCP Cloud Run**: Haute builds and pushes the image, and leaves the service update to you.
 
 !!! tip "Before you read on"
     - **Right page?** This page is for projects on **github.com**. On **gitlab.com** (or a company GitLab server), go to [GitLab CI/CD](gitlab.md). On **dev.azure.com**, go to [Azure DevOps](azure-devops.md). If you're not sure, ask your IT team or tech lead: *"Where is our code repository hosted?"* They'll tell you GitHub, GitLab, or Azure DevOps.
@@ -22,7 +23,8 @@ What a deploy does depends on your target:
     The files are examples. They call `haute deploy`, `haute smoke` and `haute impact` in order. Haute does not create staging infrastructure, require an approval, or guarantee an impact report. A failed deploy prevents the smoke and impact jobs that depend on it.
 
     - **On Databricks**, `haute deploy` returns once the endpoint serves the new version, and fails with Databricks' reason when it cannot.
-    - **On platform-container targets**, the deploy job succeeds once the image is pushed, and prints the image's tag for your manual platform update. Their generated workflow has no smoke or impact job, because nothing runs the new image until you update the service.
+    - **On Azure Container Apps**, `haute deploy` updates the container app to the image it pushed and returns once the new revision serves. A revision that never does is replaced by the image before it, and the deploy fails.
+    - **On AWS ECS and GCP Cloud Run**, the deploy job succeeds once the image is pushed, and prints the image's tag for your manual platform update. Their generated workflow has no smoke or impact job, because nothing runs the new image until you update the service.
     - **On every container target**, generic or platform, the deploy jobs log in to the `registry` in `haute.toml` before they push.
     - **On the generic container target**, the smoke and impact steps need [the service addresses](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints) in `haute.toml`.
 
@@ -84,8 +86,9 @@ The deploy workflow:
 2. **Deploys to staging.** It runs `haute deploy --endpoint-suffix "-staging"`. What that does depends on your target:
     - **Databricks**: it waits until the staging endpoint serves the new version, and fails with Databricks' build log if the model cannot be served.
     - **The generic container target**: it does not host an endpoint.
-    - **Platform-container targets**: it pushes the image and leaves the service update to you, so their workflow ends there.
-3. **Smoke tests staging**, only after a successful deploy. It runs `haute smoke --endpoint-suffix "-staging"` against an existing live endpoint. On the generic container target it runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints).
+    - **Azure Container Apps**: it pushes the image, updates the staging container app to it and waits until the new revision serves and answers its health check. A revision that does not is replaced by the image before it, and the deploy fails.
+    - **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you, so their workflow ends there.
+3. **Smoke tests staging**, only after a successful deploy. It runs `haute smoke --endpoint-suffix "-staging"` against an existing live endpoint. On the generic container target it runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints). On Azure Container Apps it calls the staging container app, whose address it reads from Azure.
 4. **Runs impact analysis**, only after smoke succeeds. It runs `haute impact --endpoint-suffix "-staging"` against existing staging and production endpoints. On the generic container target it runs `haute impact`, at the addresses in `haute.toml`.
 
 ### 5. You review the impact report
@@ -437,7 +440,7 @@ Your GitHub Secrets are missing or misnamed. On Databricks, `haute deploy` names
 
 ### Deploy workflow succeeds but endpoint isn't updated
 
-Check the deploy step logs in the Actions run. For Azure Container Apps, AWS ECS and GCP Cloud Run this is expected: the log ends with `Image pushed:` and `The <target> service was not updated`, and you point the service at that image yourself (see your target's documentation).
+Check the deploy step logs in the Actions run. For AWS ECS and GCP Cloud Run this is expected: the log ends with `Image pushed:` and `The <target> service was not updated`, and you point the service at that image yourself (see your target's documentation).
 
 ### Impact analysis shows unexpected results
 

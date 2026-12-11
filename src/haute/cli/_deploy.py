@@ -39,6 +39,10 @@ if TYPE_CHECKING:
 # reading the code, and so that individual providers can be enabled/disabled
 # without affecting others. The generic ``CI`` variable is checked last as a
 # fallback for unknown providers.
+#: The targets whose version is an image's tag: the generic container, and a platform whose
+#: service the deploy updated to the image.
+_IMAGE_TARGETS: frozenset[str] = frozenset({"container", "azure-container-apps"})
+
 _CI_PROVIDER_ENV_VARS: tuple[str, ...] = (
     "GITHUB_ACTIONS",
     "GITLAB_CI",
@@ -298,12 +302,16 @@ def handle_deploy(config: DeployCliConfig) -> None:
                 f"implemented yet.\nPoint the service at {result.model_uri}"
             )
         else:
-            if target == "container":
+            if target in _IMAGE_TARGETS:
                 # A container's version is its image's tag, the commit it was built from.
                 click.echo(f"  \u2713 Deployed: {result.model_name} at {result.model_version}")
             else:
                 click.echo(f"  \u2713 Deployed: {result.model_name} v{result.model_version}")
-            if result.endpoint_url:
+            if result.endpoint_url and target in _IMAGE_TARGETS:
+                # The container app was updated to the image and its new revision serves.
+                click.echo(f"\nImage: {result.model_uri}")
+                click.echo(f"Serving at:\n  POST {result.endpoint_url}/quote")
+            elif result.endpoint_url:
                 click.echo(f"\nEndpoint ready:\n  POST {result.endpoint_url}")
             elif target == "container":
                 click.echo(f"\nImage: {result.model_uri}")

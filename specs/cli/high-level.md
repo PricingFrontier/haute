@@ -234,7 +234,7 @@ Out of scope, owned elsewhere:
 - `haute ci registry-host` prints the host of the registry a container target, or a
   workbench project's app image, pushes to, for the login step its generated jobs run
   before `haute deploy` or `haute app build --push`. Where that push needs a registry, a
-  workbench project's app image and a build-and-push-only target's scoring image, an empty
+  workbench project's app image and a container platform target's scoring image, an empty
   `[deploy.container] registry` is refused in the push's own words, so the job stops at its
   login step; a `container` target's image without one stays local, and it prints an empty
   line.

@@ -823,7 +823,18 @@ default named `data/portfolio_sample.parquet`, which CI never sees). A container
 `haute smoke` and `haute impact` call the services at `[ci.staging]` and `[ci.production]`
 `endpoint_url`, which only IT can supply, so its `haute.toml` holds both commented out, the
 second in a `[ci.production]` table of its own (`_service_addresses`): until they are set,
-smoke stops with "No staging endpoint URL configured". Both commands refuse
+smoke stops with "No staging endpoint URL configured". A target in
+`SERVICE_UPDATED_TARGETS` (`azure-container-apps`, the set
+`haute.deploy._config.SERVICE_UPDATED_TARGETS` holds, a test keeping them equal) writes
+neither: its deploy updates the service, and the two commands read each service's address
+from the platform. Such a target is not in `BUILD_AND_PUSH_ONLY_TARGETS` (`aws-ecs`,
+`gcp-run`), so its files carry no build-and-push-only notice and hold the smoke-test and
+impact-analysis jobs; its deploy jobs may run `_deploy_timeout_minutes` of 45, the update's
+wait and its recovery within them. On Azure DevOps, where it signs in through the service
+connection, its deploy, smoke and impact steps are each an `AzureCLI@2` task
+(`_azure_cli_step`) whose script exports the subscription the connection signs in to
+(`_AZURE_CLI_SUBSCRIPTION`) before the command, and its stages name no variable group.
+`haute init` writes `haute[azure]` as such a project's requirement. Both commands refuse
 `--endpoint-suffix` for every target but Databricks, so only a Databricks project's generated
 smoke and impact steps pass it (`_verification_suffix_option`); every staging deploy step does;
 `starter_form(name)` renders the blank form `haute init --workbench` writes as the form

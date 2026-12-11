@@ -6,7 +6,8 @@ What a deploy does depends on your target:
 
 - **Databricks**: Haute deploys end to end and updates the serving endpoint itself.
 - **The generic container target** (Docker): Haute only builds and pushes the image.
-- **Azure Container Apps, AWS ECS and GCP Cloud Run** (the platform-container targets): Haute builds and pushes the image, and leaves the service update to you.
+- **Azure Container Apps**: Haute builds and pushes the image, then updates the container app to it and waits until the new revision serves.
+- **AWS ECS and GCP Cloud Run**: Haute builds and pushes the image, and leaves the service update to you.
 
 !!! warning "Without an approval check, every merge deploys production"
     The production stage runs under an Azure DevOps environment. Haute does not create an approval check on it, and `min_approvers` in `haute.toml` does not create or enforce one. Until someone adds the check ([Step 2](#step-2-create-the-production-environment)), every merge to main that passes the earlier stages deploys production.
@@ -34,9 +35,9 @@ When you run `haute init --ci azure-devops`, Haute creates an `azure-pipelines.y
 | `DeployStaging` | On push to main only | Runs the target-dependent staging deploy command |
 | `SmokeTest` | After a successful staging deploy | Scores test quotes against an existing live staging endpoint |
 | `ImpactAnalysis` | After smoke succeeds | Compares existing staging and production endpoints |
-| `DeployProduction` | After `ImpactAnalysis` (after `DeployStaging` for Azure Container Apps, AWS ECS and GCP Cloud Run) | Runs production deployment. It runs **automatically** unless the `production` environment has an approval check ([Step 2](#step-2-create-the-production-environment)) |
+| `DeployProduction` | After `ImpactAnalysis` (after `DeployStaging` for AWS ECS and GCP Cloud Run) | Runs production deployment. It runs **automatically** unless the `production` environment has an approval check ([Step 2](#step-2-create-the-production-environment)) |
 
-For Azure Container Apps, AWS ECS and GCP Cloud Run there are three stages: `DeployProduction` follows `DeployStaging` directly.
+For AWS ECS and GCP Cloud Run there are three stages: `DeployProduction` follows `DeployStaging` directly.
 
 This gives you the same command sequence as GitHub Actions and GitLab:
 
@@ -80,11 +81,12 @@ The `DeployStaging` stage runs `haute deploy --endpoint-suffix "-staging"`. What
 
 - **Databricks**: it waits until the staging endpoint serves the new version, and fails with Databricks' build log if the model cannot be served.
 - **The generic container target**: it does not host an endpoint.
-- **Platform-container targets**: it pushes the image and leaves the service update to you. Their pipeline has no smoke or impact stage, and `DeployProduction` follows `DeployStaging` directly.
+- **Azure Container Apps**: it pushes the image, updates the staging container app to it and waits until the new revision serves and answers its health check. A revision that does not is replaced by the image before it, and the deploy fails.
+- **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you. Their pipeline has no smoke or impact stage, and `DeployProduction` follows `DeployStaging` directly.
 
 ### 5. Smoke test (automatic)
 
-If deploy succeeds, the `SmokeTest` stage scores configured test quotes against an existing live staging endpoint. On Databricks the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target it calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints).
+If deploy succeeds, the `SmokeTest` stage scores configured test quotes against an existing live staging endpoint. On Databricks the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target it calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints). On Azure Container Apps it calls the staging container app, whose address it reads from Azure.
 
 ### 6. Impact analysis (automatic)
 
@@ -129,7 +131,8 @@ Once approved, the pipeline runs `haute deploy` and then tags the release in Git
 
 - **Databricks** can update its serving endpoint.
 - **The generic container target** only packages an image.
-- **Platform-container targets** build and push the image for a manual service update.
+- **Azure Container Apps** updates the production container app to the image.
+- **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
 ---
 
@@ -324,6 +327,7 @@ Two kinds of pipeline reach Azure: a [workbench project's](../../workbench-deplo
 | AcrPush | The container registry | The pipeline pushes the image |
 | Reader | The container registry | The login looks the registry up in Azure to find its address |
 | Container Apps Contributor | Each hosted app, in a workbench project | The rollout changes the app's image and records the release on it |
+| Container Apps Contributor | Both container apps, in an automated project that deploys to Azure Container Apps | The deploy changes each app's image, and the smoke test and the impact analysis read each app's address |
 
 To use a connection with another name:
 
@@ -476,10 +480,10 @@ In a pipeline of your own, `haute app rollout` and `haute app impact` sign in to
     | Stage | Jobs | Timeout |
     |---|---|---|
     | Validate | Lint, Type Check, Test, Pipeline Validation (parallel) | 10 min each |
-    | DeployStaging | Deploy to staging | 60 min on Databricks, which waits for its endpoint; 15 min on the container targets |
+    | DeployStaging | Deploy to staging | 60 min on Databricks, which waits for its endpoint; 45 min on Azure Container Apps, which waits for its new revision; 15 min on the other container targets |
     | SmokeTest | Score test quotes against staging | 10 min |
     | ImpactAnalysis | Compare staging vs production | 10 min |
-    | DeployProduction | Deploy to production + tag | 60 min on Databricks; 15 min on the container targets |
+    | DeployProduction | Deploy to production + tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
 
 ---
 

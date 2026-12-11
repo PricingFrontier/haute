@@ -50,6 +50,9 @@ _CONTAINER_BASED_TARGETS: frozenset[str] = frozenset(
 )
 _SUPPORTED_TARGETS: frozenset[str] = frozenset({"databricks", "container"})
 _CONTAINER_PLATFORM_TARGETS: frozenset[str] = _CONTAINER_BASED_TARGETS - {"container"}
+#: The container platforms whose service a deploy updates itself once the image is pushed
+#: (``haute.deploy._azure_container_apps``). The others are build and push only.
+SERVICE_UPDATED_TARGETS: frozenset[str] = frozenset({"azure-container-apps"})
 _PLANNED_TARGETS: frozenset[str] = frozenset({"sagemaker", "azure-ml"})
 #: The compute sizes a Databricks serving endpoint takes.
 DATABRICKS_WORKLOAD_SIZES: tuple[str, ...] = ("Small", "Medium", "Large")
@@ -742,7 +745,7 @@ def check_deploy_target(target: str, *, setting: str = "[deploy] target") -> Non
 def push_registry_problem(config: DeployConfig, *, workbench: bool) -> str | None:
     """Why the project's image cannot be pushed: ``[deploy.container] registry`` is empty
     where the push needs a registry, a workbench project's app image (``haute app build
-    --push``) and a build-and-push-only target's scoring image; None otherwise. A
+    --push``) and a container platform target's scoring image; None otherwise. A
     ``container`` target needs none: without one its image stays local.
 
     The push and ``haute ci registry-host``, which its job's login step runs first, refuse in
@@ -754,6 +757,11 @@ def push_registry_problem(config: DeployConfig, *, workbench: bool) -> str | Non
         return (
             "[deploy.container] registry is empty: name the registry the app's image is "
             "pushed to in haute.toml."
+        )
+    if config.target in SERVICE_UPDATED_TARGETS:
+        return (
+            f"Target '{config.target}' pushes the scoring image and updates its service to "
+            "it, so it needs a registry: set [deploy.container] registry in haute.toml."
         )
     if config.target in _CONTAINER_PLATFORM_TARGETS:
         return (

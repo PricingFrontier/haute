@@ -2348,12 +2348,25 @@ def test_the_azure_devops_page_shows_the_service_connection_as_haute_toml_reads_
 
 @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
 def test_ci_pages_give_the_deploy_jobs_their_time_limits(provider: str) -> None:
-    from haute._scaffold import _CONTAINER_BASED_TARGETS, _deploy_timeout_minutes
+    from haute._scaffold import (
+        _CONTAINER_BASED_TARGETS,
+        SERVICE_UPDATED_TARGETS,
+        _deploy_timeout_minutes,
+    )
 
-    (container_limit,) = {_deploy_timeout_minutes(t) for t in _CONTAINER_BASED_TARGETS}
+    # A deploy that updates its service waits for the new revision; the other container
+    # targets stop at the pushed image.
+    assert SERVICE_UPDATED_TARGETS == ("azure-container-apps",)
+    (updated_limit,) = {_deploy_timeout_minutes(t) for t in SERVICE_UPDATED_TARGETS}
+    (container_limit,) = {
+        _deploy_timeout_minutes(t)
+        for t in _CONTAINER_BASED_TARGETS
+        if t not in SERVICE_UPDATED_TARGETS
+    }
     limits = (
         f"{_deploy_timeout_minutes('databricks')} min on Databricks",
-        f"{container_limit} min on the container targets",
+        f"{updated_limit} min on Azure Container Apps",
+        f"{container_limit} min on the other container targets",
     )
     rows = [
         row

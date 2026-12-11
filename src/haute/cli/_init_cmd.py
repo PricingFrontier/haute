@@ -518,7 +518,7 @@ _CI_LABELS = {
 _TARGET_LABELS = {
     "databricks": "Databricks",
     "container": "A Docker container",
-    "azure-container-apps": "Azure Container Apps (build and push only)",
+    "azure-container-apps": "Azure Container Apps",
     "aws-ecs": "AWS ECS (build and push only)",
     "gcp-run": "GCP Cloud Run (build and push only)",
 }
@@ -921,6 +921,7 @@ def handle_init(config: InitConfig) -> None:
     from haute._project_python import ProjectPythonError, project_python_version
     from haute._scaffold import (
         DEFAULT_SERVICE_CONNECTION,
+        SERVICE_UPDATED_TARGETS,
         app_env_example,
         ci_files,
         ci_secret_names,
@@ -1009,7 +1010,12 @@ def handle_init(config: InitConfig) -> None:
     # -- pyproject.toml - ensure haute is a dependency -------------------------
     # A workbench project's release installs its quote store's driver, and its CI rolls the
     # hosted app out through the Azure management packages, so haute comes with both extras.
-    requirement = f"haute[{answers.store},azure]" if workbench else "haute"
+    # An automated project whose deploy updates a container app on Azure does it through
+    # those packages too.
+    if workbench:
+        requirement = f"haute[{answers.store},azure]"
+    else:
+        requirement = "haute[azure]" if answers.target in SERVICE_UPDATED_TARGETS else "haute"
     # A first init removes uv init's leftovers that are still as uv wrote them; a re-run
     # never removes a file (READ-41).
     leftovers = [] if rerun else remove_uv_init_leftovers(project_dir, pyproject_path)
@@ -1231,9 +1237,9 @@ def handle_init(config: InitConfig) -> None:
     type=click.Choice(TARGET_CHOICES),
     default=None,
     help=(
-        "An automated project's deploy target (default: databricks). azure-container-apps, "
-        "aws-ecs and gcp-run are build and push only: deploy builds the image and pushes it "
-        "when a registry is configured, but does not update the service yet."
+        "An automated project's deploy target (default: databricks). aws-ecs and gcp-run "
+        "are build and push only: deploy builds the image and pushes it to the registry, but "
+        "does not update the service yet."
     ),
 )
 @click.option(

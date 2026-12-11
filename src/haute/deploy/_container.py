@@ -434,19 +434,25 @@ def deploy_to_platform_container(
     *,
     keep_build: bool = False,
 ) -> DeployResult:
-    """Platform container target (azure-container-apps, aws-ecs, gcp-run): build and push.
+    """Platform container target (azure-container-apps, aws-ecs, gcp-run): build and
+    push, and for Azure Container Apps the container app updated to the image
+    (``haute.deploy._azure_container_apps``).
 
-    These targets are build and push only: no platform SDK adapter updates the
-    running service yet. The image must reach a registry for anyone to deploy it,
-    so a missing ``container.registry`` fails before the build; after the push the
-    deploy succeeds and reports which image to point the service at.
+    AWS ECS and GCP Cloud Run are build and push only: nothing updates the running
+    service yet. The image must reach a registry for anyone to deploy it, so a missing
+    ``container.registry`` fails before the build; after the push the deploy succeeds
+    and reports which image to point the service at.
     """
-    from haute.deploy._config import push_registry_problem
+    from haute.deploy._config import SERVICE_UPDATED_TARGETS, push_registry_problem
 
     target = resolved.config.target
     problem = push_registry_problem(resolved.config, workbench=False)
     if problem is not None:
         raise DeployError(problem)
+    if target in SERVICE_UPDATED_TARGETS:
+        from haute.deploy._azure_container_apps import deploy_to_container_app
+
+        return deploy_to_container_app(resolved, progress, keep_build=keep_build)
     result = build_and_push_image(resolved, progress, keep_build=keep_build)
     if progress:
         progress(

@@ -4,7 +4,8 @@ Deployment packages your pricing pipeline for a **target**: the place where it r
 
 - **Databricks**: Haute also registers the model and creates or updates a Model Serving endpoint.
 - **Docker** (the `container` target): Haute builds an image, and pushes it when a registry is configured. Your platform team runs that image.
-- **Azure Container Apps, AWS ECS and GCP Cloud Run**: Haute builds the image, pushes it to your registry and finishes there. Updating the service is a manual step until Haute has adapters for these targets.
+- **Azure Container Apps**: Haute builds the image, pushes it to your registry and updates your container app to it.
+- **AWS ECS and GCP Cloud Run**: Haute builds the image, pushes it to your registry and finishes there. Updating the service is a manual step until Haute updates these targets too.
 
 New to images, registries and endpoints? [Before You Start](before-you-start.md) explains them.
 
@@ -24,7 +25,7 @@ As a pricing analyst, your day-to-day workflow is:
 1. **Edit your pipeline** - change your Python file, update a model, adjust a transform
 2. **Preview it** - run `haute serve` to open the visual editor and check everything looks right
 3. **Push and open a pull request** - CI (an automated checker - see [Before You Start](before-you-start.md#what-is-cicd)) automatically validates your pipeline
-4. **Merge to main** - the generated workflow deploys to staging, then runs a smoke test and an impact analysis, in that order ([what these are](ci/index.md#validation-and-release-controls)). On AWS ECS, Azure Container Apps and GCP Cloud Run it stops once the image is pushed
+4. **Merge to main** - the generated workflow deploys to staging, then runs a smoke test and an impact analysis, in that order ([what these are](ci/index.md#validation-and-release-controls)). On AWS ECS and GCP Cloud Run it stops once the image is pushed
 5. **Review the result** - check the logs and the impact report, if there is one
 6. **Start the production deploy** - run the production workflow, or the deployment process your team has configured
 

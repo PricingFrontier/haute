@@ -206,14 +206,20 @@ class TestResolveTransport:
         assert info.prod_url == "http://prod:8080/quote"
 
     def test_azure_container_apps_target(self) -> None:
+        """Its services are the container apps the deploy updates: each address is read
+        from Azure (tests/test_deploy_azure_container_apps.py), never from haute.toml."""
+        from unittest.mock import patch
+
         from haute.cli._helpers import resolve_transport
 
-        config = self._make_config(
-            target="azure-container-apps",
-            staging_url="http://staging:8080/quote",
-        )
-        info = resolve_transport(config)
+        config = self._make_config(target="azure-container-apps")
+        with patch(
+            "haute.deploy._azure_container_apps.app_address",
+            return_value="https://motor.example.azurecontainerapps.io",
+        ):
+            info = resolve_transport(config)
         assert info.kind == "http"
+        assert info.staging_url == "https://motor.example.azurecontainerapps.io"
 
     def test_aws_ecs_target(self) -> None:
         from haute.cli._helpers import resolve_transport

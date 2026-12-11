@@ -418,10 +418,43 @@ empty directory, so it ships its own build's files and nothing else, and consecu
 concurrent builds from one checkout never share or remove each other's files.
 
 Three further container-platform targets (Azure Container Apps, AWS ECS, GCP Cloud Run)
-share the container build step and are build and push only: they require
-`container.registry`, push the image there, and finish successfully, reporting that the
-service was not updated and naming the image to point it at. Their service-update SDK
-adapters are not built.
+share the container build step and require `container.registry`, where the image is
+pushed. AWS ECS and GCP Cloud Run are build and push only: the deploy finishes
+successfully once the image is pushed, reporting that the service was not updated and
+naming the image to point it at. Their service updates are not built.
+
+**Azure Container Apps.** A deploy to `azure-container-apps` updates the container app
+itself (decided 11 December 2026: nobody runs a smoke test or an impact analysis by hand,
+so CI has to put the image into service before it checks it). The app is the one
+`[deploy.azure-container-apps]` names, in its resource group, its name followed by the
+endpoint suffix when the deploy is given one, so staging is `<container_app_name>-staging`
+as a Databricks staging endpoint is `<endpoint_name>-staging`. Both apps exist before the
+first deploy: whoever runs the platform makes them once, and a deploy changes an app's
+image and nothing else of it. The deploy signs in to Azure as a workbench project's rollout
+does (`haute._workbench_rollout.azure_sign_in`: the CI service principal's four `AZURE_`
+variables, or the Azure CLI's sign-in with `AZURE_SUBSCRIPTION_ID`), and reaches the app
+through the same host, `ContainerAppHost`, with the `azure` extra.
+
+Everything that can be refused is refused before the image is built: a registry or a
+resource group left empty, an app name Azure does not allow (lower-case letters, digits and
+single hyphens, starting with a letter, ending in a letter or a digit, at most 32
+characters, which a staging suffix holding `_` or a capital breaks), no sign-in, the `azure`
+extra not installed, an app that cannot be read, one that keeps several revisions active,
+one running more than one container, and one that takes no requests from outside its
+Container Apps environment. A dry run reads none of this and needs no Azure credentials.
+
+Once the image is pushed the deploy names it by digest and sets it as the app's image on a
+revision of its own, waits until Azure sends the app's requests to that revision
+(`wait_serving`, at most `ROLLOUT_TIMEOUT_SECONDS`), then asks the revision's own address,
+which reaches that revision alone, for `/health` until it answers 200 with `status` `ok`
+(at most `HEALTH_TIMEOUT_SECONDS`). A revision that never serves or never answers is
+replaced by the image the app served before (`roll_back`), and the deploy fails saying what
+was done. A deploy whose image the app's latest revision already runs changes nothing and
+checks that revision. The result names the app's address. `haute smoke` and `haute impact`
+read each app's address from Azure the same way, staging's and production's, and from
+nowhere else: `[ci.staging] endpoint_url` and `[ci.production] endpoint_url` are refused
+for this target, naming the setting. Run against a fake of the host; not yet against
+Azure itself.
 
 **Impact analysis.** `haute impact` (via `src/haute/deploy/_impact.py`) scores a shared dataset through
 both a staging and a production endpoint (Databricks serving or a container's `/quote`
@@ -510,7 +543,7 @@ never because it could not be reached.
   `haute init` does not offer them, and a `haute.toml` naming one is refused as its deploy
   settings are read (`DeployConfig.from_settings`, by every command that reads them) and by
   resolution's settings check (`check_deploy_settings`), a dry run included, which makes no
-  promise about their eventual packaging design. `haute init` labels Azure Container Apps, AWS
+  promise about their eventual packaging design. `haute init` labels AWS
   ECS and GCP Cloud Run build and push only in its generated files and `--target` help,
   because their service update is not implemented. Databricks remains
   first-class for teams already on that platform, with a documented pandas bridge

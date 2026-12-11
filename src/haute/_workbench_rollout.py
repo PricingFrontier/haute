@@ -62,6 +62,8 @@ _SIGN_IN_WAYS = (
     f"set {', '.join(SERVICE_PRINCIPAL_VARIABLES)} to sign in as the CI service principal, or "
     "sign in through the Azure CLI (az login, or on Azure DevOps a service connection's step)"
 )
+#: How a refusal of the sign-in opens for a workbench project's commands.
+_REACHING = "haute app rollout and haute app impact reach the apps on Azure"
 #: An image named by digest: a tag can be pointed at other bytes, a digest cannot.
 DIGEST_REFERENCE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 #: Azure's update and the new revision's provisioning, together.
@@ -97,7 +99,7 @@ RECORD_TAGS: Mapping[str, str] = {
 _SIGN_IN_PATH = "/.auth/login"
 _MICROSOFT_LOGIN = "login.microsoftonline.com"
 #: A revision's states that say it is provisioned, and that it cannot serve.
-_PROVISIONED = "Provisioned"
+PROVISIONED = "Provisioned"
 _FAILED_PROVISIONING = frozenset({"Failed"})
 #: Running states of a revision that is not ready, whatever else Azure says of it: failed
 #: or degraded (how a restarting container is reported, for seconds), and failed to activate
@@ -292,9 +294,9 @@ class AzureSignIn:
     service_principal: ServicePrincipal | None = None
 
 
-def azure_sign_in() -> AzureSignIn:
+def azure_sign_in(*, reaching: str = _REACHING) -> AzureSignIn:
     """The run's sign-in to Azure, from the environment: by what the job gives, never by
-    what Azure then accepts.
+    what Azure then accepts. *reaching* opens a refusal: which commands reach Azure.
 
     All three of :data:`SERVICE_PRINCIPAL_VARIABLES` set are the CI service principal. None
     set is the Azure CLI's sign-in, which an Azure DevOps service connection's step makes and
@@ -324,11 +326,7 @@ def azure_sign_in() -> AzureSignIn:
         # is named with the subscription, whether or not the Azure CLI is signed in.
         missing.append(_SIGN_IN_WAYS)
     if missing:
-        raise RolloutError(
-            "haute app rollout and haute app impact reach the apps on Azure: "
-            + "; ".join(missing)
-            + "."
-        )
+        raise RolloutError(f"{reaching}: " + "; ".join(missing) + ".")
     return AzureSignIn(subscription, principal)
 
 
@@ -455,16 +453,16 @@ class Clock:
 
 
 #: The clock a rollout runs on outside tests.
-_CLOCK = Clock()
+CLOCK = Clock()
 
 
-def _suffix(clock: Clock) -> str:
+def revision_suffix(clock: Clock) -> str:
     """A revision suffix of a rollout's own: ``h``, the UTC time to the second and six random
     hex digits, so two rollouts in one second never share one."""
     return "h" + clock.utc().strftime("%y%m%d%H%M%S") + clock.random()
 
 
-def _wait_serving(
+def wait_serving(
     host: ContainerAppHost, name: str, deadline: float, clock: Clock, budget: int
 ) -> RevisionState:
     """Wait until Azure sends the app's requests to revision *name* and reports it healthy:
@@ -600,7 +598,7 @@ def _asked(
 
 
 def hosted_check(
-    get: Fetch, address: str, token: str, clock: Clock = _CLOCK, *, revision: RevisionState
+    get: Fetch, address: str, token: str, clock: Clock = CLOCK, *, revision: RevisionState
 ) -> str:
     """Hold *revision* of the app at *address* to its release, then the app's address to that
     revision. Answers the release id; :class:`QuotesClosedError` when the quotes are closed
@@ -797,7 +795,7 @@ def rollout(
     commit: str,
     say: Callable[[str], None],
     get: Fetch = fetch,
-    clock: Clock = _CLOCK,
+    clock: Clock = CLOCK,
 ) -> str:
     """Roll *host* to *image* for *environment*'s app, check it, and record the release that
     stays; answers its id (specs/workbench, Control flow 35)."""
@@ -816,7 +814,7 @@ def rollout(
     if (
         latest is not None
         and latest.active
-        and latest.provisioning == _PROVISIONED
+        and latest.provisioning == PROVISIONED
         and latest.image == image
     ):
         return _recheck(run, latest, image, commit)
@@ -826,7 +824,7 @@ def rollout(
     # Azure's own can leave naming another) nor another active revision's on its way out.
     serving = state.ready_revision if state.ready_revision in state.active_revisions else None
     kept = host.revision(serving).image if serving is not None else None
-    suffix = _suffix(clock)
+    suffix = revision_suffix(clock)
     deadline = clock.now() + ROLLOUT_TIMEOUT_SECONDS
     host.limit(ROLLOUT_TIMEOUT_SECONDS)
     made: str | None = None
@@ -835,7 +833,7 @@ def rollout(
         # is ready, and starts it again when it was stopped.
         made = host.set_image(image, suffix, max(0.0, deadline - clock.now()))
         say(f"  ✓ Started the revision {made} on {image}")
-        started = _wait_serving(host, made, deadline, clock, ROLLOUT_TIMEOUT_SECONDS)
+        started = wait_serving(host, made, deadline, clock, ROLLOUT_TIMEOUT_SECONDS)
         say(f"  ✓ The revision {made} takes the app's requests")
         release = run.check(started)
     except QuotesClosedError as closed:
@@ -847,7 +845,7 @@ def rollout(
         recovery = clock.now() + RECOVERY_TIMEOUT_SECONDS
         host.limit(RECOVERY_TIMEOUT_SECONDS)
         try:
-            undone = _roll_back(host, suffix, previous, kept, recovery, clock, say)
+            undone = roll_back(host, suffix, previous, kept, recovery, clock, say)
         finally:
             host.limit(None)
         raise RolloutError(f"{failure} {undone}") from failure
@@ -867,7 +865,7 @@ def _recheck(run: _Run, latest: RevisionState, image: str, commit: str) -> str:
     deadline = run.clock.now() + ROLLOUT_TIMEOUT_SECONDS
     run.host.limit(ROLLOUT_TIMEOUT_SECONDS)
     try:
-        serving = _wait_serving(run.host, latest.name, deadline, run.clock, ROLLOUT_TIMEOUT_SECONDS)
+        serving = wait_serving(run.host, latest.name, deadline, run.clock, ROLLOUT_TIMEOUT_SECONDS)
         release = run.check(serving)
     except QuotesClosedError as closed:
         run.host.limit(None)
@@ -881,7 +879,7 @@ def _recheck(run: _Run, latest: RevisionState, image: str, commit: str) -> str:
     return release
 
 
-def _roll_back(
+def roll_back(
     host: ContainerAppHost,
     suffix: str,
     previous: str | None,
@@ -916,8 +914,8 @@ def _roll_back(
             host.deactivate(ours)
             say(f"  ✓ Stopped the failed revision {ours}")
             return "No revision served before it, so nothing runs: the failed revision is stopped."
-        back = host.set_image(kept, _suffix(clock), max(0.0, deadline - clock.now()))
-        _wait_serving(host, back, deadline, clock, RECOVERY_TIMEOUT_SECONDS)
+        back = host.set_image(kept, revision_suffix(clock), max(0.0, deadline - clock.now()))
+        wait_serving(host, back, deadline, clock, RECOVERY_TIMEOUT_SECONDS)
     except RolloutError as failure:
         return (
             f"Putting the previous release ({kept}) back failed too: {failure} {_last_state(host)}"

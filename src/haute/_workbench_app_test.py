@@ -31,7 +31,7 @@ from haute._quote_store._migrate import PROVIDER_DIALECTS
 from haute._quote_store._providers import provider_of
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import ExcelCellsExport, ExportWidget, FormSpec
-from haute._workbench_rollout import _CLOCK, Clock, HttpAnswer, fetch, post
+from haute._workbench_rollout import CLOCK, Clock, HttpAnswer, fetch, post
 
 if TYPE_CHECKING:
     from sqlalchemy import Connection, Engine
@@ -122,7 +122,7 @@ def sqlite_store(release_dir: Path) -> Iterator[StoreLocation]:
         yield _made(StoreLocation(ENVIRONMENT, store_url(Path(folder) / "quotes.sqlite")), form)
 
 
-def _reached(admin: Engine, clock: Clock = _CLOCK) -> Connection:
+def _reached(admin: Engine, clock: Clock = CLOCK) -> Connection:
     """A connection of *admin* to its server, asked for again every
     :data:`SERVER_POLL_SECONDS` while the server refuses it or never answers
     (:func:`haute._quote_store._store.unreached`), for :data:`SERVER_READY_SECONDS`: then

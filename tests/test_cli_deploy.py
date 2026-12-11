@@ -311,7 +311,37 @@ class TestDeploy:
         assert "deployed" in result.output.lower() or "v2" in result.output
         assert "invocations" in result.output
 
-    @pytest.mark.parametrize("target", ["azure-container-apps", "aws-ecs", "gcp-run"])
+    def test_a_target_whose_service_the_deploy_updated_says_where_it_serves(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """DPL-13: an Azure Container Apps deploy updates the container app, so its report
+        names the image and the address the new revision serves at, never a manual step."""
+        use_project(tmp_path)
+        _make_toml(tmp_path)
+        monkeypatch.setenv("CI", "true")
+        resolved = _mock_resolved()
+        resolved.config.target = "azure-container-apps"
+        deploy_result = MagicMock()
+        deploy_result.build_dir = None
+        deploy_result.model_name = "test-model"
+        deploy_result.model_version = "abc1234"
+        deploy_result.endpoint_url = "https://motor-staging.example.azurecontainerapps.io"
+        deploy_result.model_uri = "registry.example/test-model:abc1234"
+
+        with (
+            patch("haute.deploy._config.resolve_config", return_value=resolved),
+            patch("haute.deploy._validators.validate_deploy", return_value=[]),
+            patch("haute.deploy.deploy_resolved", return_value=deploy_result),
+        ):
+            result = runner.invoke(cli, ["deploy"])
+
+        assert result.exit_code == 0, result.output
+        assert "Deployed: test-model at abc1234" in result.output
+        assert "Image: registry.example/test-model:abc1234" in result.output
+        assert "POST https://motor-staging.example.azurecontainerapps.io/quote" in result.output
+        assert "was not updated" not in result.output
+
+    @pytest.mark.parametrize("target", ["aws-ecs", "gcp-run"])
     def test_build_and_push_only_target_succeeds_and_names_the_image(
         self,
         runner: CliRunner,

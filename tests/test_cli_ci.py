@@ -1136,11 +1136,18 @@ def test_registry_host_refuses_a_workbench_project_naming_no_registry(
     assert str(pushed.value) == _APP_REGISTRY_EMPTY
 
 
-@pytest.mark.parametrize("target", ["azure-container-apps", "aws-ecs", "gcp-run"])
+@pytest.mark.parametrize(
+    ("target", "pushes"),
+    [
+        ("azure-container-apps", "pushes the scoring image and updates its service to it"),
+        ("aws-ecs", "pushes the scoring image for a manual service update"),
+        ("gcp-run", "pushes the scoring image for a manual service update"),
+    ],
+)
 def test_registry_host_refuses_a_platform_target_naming_no_registry(
-    runner, tmp_path: Path, target: str
+    runner, tmp_path: Path, target: str, pushes: str
 ) -> None:
-    # A build-and-push-only target's deploy refuses an empty registry; so does the login
+    # A container platform target's deploy refuses an empty registry; so does the login
     # step before it, in the deploy's words.
     use_project(tmp_path)
     assert runner.invoke(cli, ["init", "--target", target, "--ci", "github"]).exit_code == 0
@@ -1149,7 +1156,7 @@ def test_registry_host_refuses_a_platform_target_naming_no_registry(
 
     assert result.exit_code == 1
     assert (
-        f"Error: Target '{target}' pushes the scoring image for a manual service update, so "
+        f"Error: Target '{target}' {pushes}, so "
         "it needs a registry: set [deploy.container] registry in haute.toml."
     ) in result.stderr
 

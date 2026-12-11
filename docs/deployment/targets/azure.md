@@ -5,17 +5,10 @@ This guide covers preparing a Haute pipeline for **Azure Container Apps**.
 !!! info "What is Azure Container Apps?"
     Azure Container Apps is Microsoft's serverless container service. You give it a Docker image and it runs it for you - handling scaling, load balancing, and HTTPS certificates automatically. It can even scale to zero when there's no traffic, so you only pay when the API is being used.
 
-!!! warning "Haute does not update the container app yet"
-    `haute deploy` validates the pipeline, builds its Docker image, pushes it to the configured registry, and finishes there. Haute's Container Apps service-update adapter is not implemented yet, so:
-
-    - Updating the container app is a manual step. The CI deploy job succeeds once the image is pushed and prints the image tag. That tag is the handoff to your IT team, who point the app at it ([Step 3](#step-3-deploy-by-merging-to-main)).
-    - A registry is required. Without one, `haute deploy` stops before building.
-    - The generated CI has no smoke-test or impact-analysis job for this target, because nothing runs the new image until the app is updated.
-
 !!! note "This target needs your IT team first"
-    Azure Container Apps involves cloud infrastructure (a container registry, a Container Apps environment, a container app, a service principal) that an IT or platform team sets up. If that hasn't been done yet, send them [Infrastructure setup](#infrastructure-setup-one-time-done-by-it) at the bottom of this page, which is written for them. Once they've done it, they'll give you the values you need for the steps below.
+    Azure Container Apps involves cloud infrastructure (a container registry, a Container Apps environment, two container apps, a service principal) that an IT or platform team sets up once. If that hasn't been done yet, send them [Infrastructure setup](#infrastructure-setup-one-time-done-by-it) at the bottom of this page, which is written for them. Once they've done it, they'll give you the values you need for the steps below.
 
-    As an analyst, your role is to configure `haute.toml` and merge to main. CI and IT handle the rest.
+    As an analyst, your role is to configure `haute.toml` and merge to main. CI does the rest: it builds the image, updates the staging container app to it, checks it, and updates production when you release.
 
     If your organisation uses Databricks, the [Databricks target](databricks.md) is simpler and doesn't involve containers.
 
@@ -50,21 +43,16 @@ target = "azure-container-apps"
 model_name = "motor-pricing"
 endpoint_name = "motor-pricing"
 
-# Build and push only: for Azure Container Apps, `haute deploy` builds the
-# scoring image, pushes it to the registry [deploy.container] names (required),
-# and finishes without updating the service, which is not implemented yet.
-# Point the service at the image yourself; the deploy output names the image tag.
-# The generated CI stops after the push: a smoke test or impact analysis would
-# test the service before it runs the new image, so run `haute smoke` and
-# `haute impact` once it does.
 [deploy.container]
 registry = ""
 base_image = "python:3.11.18-slim"
 
+# A deploy updates the container app this table names to the image it pushed, then
+# waits until the new revision serves. Staging's app is this name followed by
+# [ci.staging] endpoint_suffix.
 [deploy.azure-container-apps]
 resource_group = ""
 container_app_name = "motor-pricing"
-environment_name = ""
 
 [safety]
 # `haute impact` compares staging with production on these quotes. Without a
@@ -80,19 +68,16 @@ provider = "github"
 
 [ci.staging]
 endpoint_suffix = "-staging"
-# The services the smoke test and impact analysis call: uncomment both addresses
-# once IT runs them.
-# endpoint_url = "https://motor-pricing-staging.example.com"
-
-[ci.production]
-# endpoint_url = "https://motor-pricing.example.com"
 ```
 
-Your IT team gives you the registry address (the ACR login server, such as `pricingregistry.azurecr.io`). Put it in `registry`.
+Fill in the two empty lines with what your IT team gives you:
 
-`resource_group`, `container_app_name` and `environment_name` are recorded for the future service-update adapter. They do not affect the current deploy.
+- `registry`: the registry address (the ACR login server, such as `pricingregistry.azurecr.io`).
+- `resource_group`: the Azure resource group the two container apps are in.
 
-Leave the two `endpoint_url` lines commented out until your IT team runs the apps ([Step 3](#step-3-deploy-by-merging-to-main)).
+`container_app_name` is your production container app. Staging is a second app, named with the staging suffix after it: `motor-pricing-staging` for this file. Both have to exist before your first merge ([Infrastructure setup](#infrastructure-setup-one-time-done-by-it)). A deploy changes an app's image and nothing else about it.
+
+There is no address to fill in: the smoke test and the impact analysis read each app's address from Azure.
 
 ### What each setting means
 
@@ -100,27 +85,25 @@ Leave the two `endpoint_url` lines commented out until your IT team runs the app
 |---|---|---|
 | `target` | Tells Haute to deploy to Azure Container Apps | `"azure-container-apps"` |
 | `model_name` | Used as the Docker image name | `"motor-pricing"` |
-| `endpoint_name` | The name `haute smoke` and `haute impact` print for the service. It names nothing in Azure | `"motor-pricing"` |
+| `endpoint_name` | The name the smoke and impact steps print for the service. It names nothing in Azure | `"motor-pricing"` |
 | `registry` | Your ACR login server | `"pricingregistry.azurecr.io"` |
 | `base_image` | The base Docker image to build from. `haute init` writes one that works. A replacement must name an exact patch version (`python:3.11.18-slim`) or a digest (`python@sha256:…`), and an official `python` image must run your project's Python (its `.python-version`) | `"python:3.11.18-slim"` for a 3.11 project |
 | `port` (`[deploy.container]`) | The port your API listens on. `haute init` leaves it out, and the API listens on 8080 | `8080` |
-| `resource_group` | Azure resource group containing your container app | `"rg-pricing"` |
-| `container_app_name` | Name of the container app | `"motor-pricing"` |
-| `environment_name` | Name of the Container Apps environment | `"pricing-env"` |
+| `resource_group` | The Azure resource group both container apps are in | `"rg-pricing"` |
+| `container_app_name` | The production container app. The staging app is this name with `endpoint_suffix` after it. Azure allows lower-case letters, digits and single hyphens, 32 characters at most, the suffix included | `"motor-pricing"` |
 | `dir` (`[test_quotes]`) | Where the [test quotes](../index.md#test-quotes) are, when not in `tests/quotes`. `haute init` leaves it out | `"tests/quotes"` |
-| `impact_dataset` | The Parquet portfolio sample `haute impact` scores. Left unset, as `haute init` leaves it, it compares your test quotes instead. `haute init` gitignores the project root's `files/`, so commit a sample you are allowed to share somewhere else (for example `tests/impact/portfolio_sample.parquet`) and point this at it | `"tests/impact/portfolio_sample.parquet"` |
+| `impact_dataset` | The Parquet portfolio sample the impact step scores. Left unset, as `haute init` leaves it, the impact step compares your test quotes instead. CI can read only files in the repository, and `haute init` gitignores the project root's `files/`, so commit a sample you are allowed to share somewhere else (for example `tests/impact/portfolio_sample.parquet`) and point this at it | `"tests/impact/portfolio_sample.parquet"` |
 | `min_approvers` | A record of how many approvals your team expects. Nothing in Haute enforces it: set the approval rule in your CI provider ([Who can start production](../ci/index.md#who-can-start-production)) | `2` |
 | `provider` | The CI provider `haute init` generated workflows for | `"github"` |
-| `endpoint_suffix` | The suffix the generated staging deploy passes. Staging and production push an image of the same name and tag, the commit's, so on this target it changes only the name `haute impact` prints for staging. The generated workflows hold it, so after changing it run `haute ci update` and commit the workflows | `"-staging"` |
-| `endpoint_url` (`[ci.staging]`, `[ci.production]`) | The addresses of the running staging and production services, which `haute smoke` and `haute impact` call ([Docker](docker.md#step-4-give-smoke-and-impact-their-endpoints)) | `"https://motor-pricing-staging.example.com"` |
+| `endpoint_suffix` | Added to `container_app_name` for a staging deploy, so it names the staging container app. On this target it takes lower-case letters, digits and hyphens only. The generated workflows hold it, so after changing it run `haute ci update` and commit the workflows | `"-staging"` |
 
 ---
 
 ## Step 2: Add credentials to CI
 
-What CI needs depends on your CI provider.
+CI signs in to Azure to push the image and to update the container apps. How it signs in depends on your CI provider.
 
-**On GitHub or GitLab**, CI pushes images to ACR as a service principal: an account made for CI, which your IT team creates ([setup below](#infrastructure-setup-one-time-done-by-it)). Add its credentials as four secrets:
+**On GitHub or GitLab**, CI signs in as a service principal: an account made for CI, which your IT team creates ([setup below](#infrastructure-setup-one-time-done-by-it)). Add its credentials as four secrets:
 
 | Secret name | Value |
 |---|---|
@@ -129,21 +112,20 @@ What CI needs depends on your CI provider.
 | `AZURE_CLIENT_ID` | Your service principal app ID |
 | `AZURE_CLIENT_SECRET` | Your service principal password |
 
-How to add them: [GitHub Actions](../ci/github-actions.md#step-1-add-your-credentials-as-github-secrets) or [GitLab](../ci/gitlab.md#step-1-add-your-credentials-as-cicd-variables).
+How to add them: [GitHub Actions](../ci/github-actions.md#step-1-add-your-credentials-as-github-secrets) or [GitLab](../ci/gitlab.md#step-1-add-your-credentials-as-cicd-variables). [Step 4 of the setup](#infrastructure-setup-one-time-done-by-it) says where each of the four values comes from.
 
-Before each staging and production deploy, the generated workflow logs in to the registry (the ACR login server in `registry`) as the service principal, with `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`. The service principal must be allowed to push there. It needs the `AcrPush` role on the registry, or Contributor on the registry's resource group. The setup below gives it Contributor on the resource group.
+The service principal needs two things in Azure. Contributor on the resource group that holds the registry and the apps, which the setup below gives it, covers both:
 
-Nothing in the deploy reads the other two yet, `AZURE_SUBSCRIPTION_ID` and `AZURE_TENANT_ID`. They are the rest of the service principal's sign-in to Azure, which Haute will need once it updates the container app itself. Set all four anyway: on GitHub, `haute ci secrets` and the editor's Push treat the four as the deploy's secrets, and report any that is missing.
+| Role | On | Why |
+|---|---|---|
+| `AcrPush` | The container registry | The deploy pushes the image |
+| Container Apps Contributor | Both container apps | The deploy changes each app's image, and the smoke test and the impact analysis read each app's address |
 
-[Step 4 of the setup](#infrastructure-setup-one-time-done-by-it) says where each of the four values comes from.
+**On Azure DevOps**, the pipeline reads none of these variables. It signs in through a service connection, whose identity needs `AcrPush` and `Reader` on the registry and Container Apps Contributor on both container apps ([Signing in to Azure](../ci/azure-devops.md#signing-in-to-azure)).
 
-**On Azure DevOps**, the pipeline reads none of these variables. It logs in through a service connection, whose identity needs `AcrPush` and `Reader` on the registry ([Signing in to Azure](../ci/azure-devops.md#signing-in-to-azure)).
+**If a model or an optimiser result is chosen from MLflow on Databricks**, add two more: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads ([what the token must be able to do](databricks.md#what-each-token-must-be-able-to-do)). A deploy fetches the model or result when it runs, and so does the dry run that checks each pull request, so the generated files give both to every step that resolves your pipeline. A project that reads no MLflow there leaves them unset. On GitHub the editor's Git panel counts them as missing once your pipeline needs them, and **Set from .env** stores them. On Azure DevOps, which has no variable group for this target, add the two as variables of the pipeline itself (**Edit** → **Variables**), kept secret.
 
-**If a model or an optimiser result is chosen from MLflow on Databricks**, add two more: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads ([what the token must be able to do](databricks.md#what-each-token-must-be-able-to-do)). A deploy fetches the model or result when it runs, and so does the dry run that checks each pull request, so the generated files give both to every step that resolves your pipeline. A project that reads no MLflow there leaves them unset. On GitHub the editor's Git panel counts them as missing once your pipeline needs them, and **Set from .env** stores them.
-
-On Azure DevOps, which has no variable group for this target, add the two as variables of the pipeline itself (**Edit** → **Variables**), kept secret.
-
-On any provider, CI needs no credentials for updating the container app: your IT team does that by hand, with its own tools and its own credentials.
+**Your project needs Haute's Azure packages.** `haute init --target azure-container-apps` writes `haute[azure]` into `pyproject.toml`, and the deploy job installs it with the rest of your project. A project set up before Haute updated the container app itself adds it with `uv add "haute[azure]"`.
 
 ---
 
@@ -153,34 +135,19 @@ You don't run any deploy command. When you merge to main, CI automatically:
 
 1. Validates your pipeline and scores test quotes
 2. Generates a FastAPI app and Dockerfile
-3. Builds the Docker image
-4. Pushes the image to your ACR
-5. Finishes without creating a Container Apps revision, printing the pushed image tag
+3. Builds the Docker image and pushes it to your ACR
+4. Updates the staging container app to that image, and waits until the new revision takes the app's requests and answers its health check
+5. Smoke-tests the staging app with your test quotes
+6. Compares staging with production in an impact report ([what these are](../ci/index.md#validation-and-release-controls))
 
 **What the image holds.** Haute's scoring runtime (Polars and NumPy among it), the packages your model files need, and every package your own code imports: the pipeline's imports (**Imports** in the Utility panel), its utility files and its nodes' code. Each is installed at the version your project has, so a package you add with `uv add` and import is in the image without a setting. A package your project has and the pipeline never imports is left out.
 
-The deploy job succeeds once the image is pushed. It does not create a revision, so a green deploy job is not a Container Apps deployment. Until the adapter exists, the rest is done by hand after each merge:
+**If the new revision does not serve.** When the new revision never takes the app's requests, or never answers its health check, CI puts back the image the app ran before and the deploy job fails. The staging app keeps answering with the release it had.
 
-1. **Find the image tag.** In your CI provider the deploy job is green after the image build and push. Its log shows `Image pushed: pricingregistry.azurecr.io/motor-pricing:a1b2c3d`, followed by `The azure-container-apps service was not updated` and the tag to point it at.
-2. **Give the tag to your IT team.**
-3. **IT creates a revision that runs that image.** In the Azure Portal:
+**Releasing to production** is your CI provider's production step ([GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md) or [Azure DevOps](../ci/azure-devops.md)). It builds the same commit's image and updates the production container app the same way.
 
-    1. Go to your **Container App** → **Revisions**
-    2. Click **Create new revision**
-    3. Update the image to the tag CI printed (e.g. `pricingregistry.azurecr.io/motor-pricing:a1b2c3d`)
-    4. Click **Create**
-
-    Or using the Azure CLI:
-
-    ```bash
-    az containerapp update \
-      --name motor-pricing \
-      --resource-group rg-pricing \
-      --image pricingregistry.azurecr.io/motor-pricing:a1b2c3d
-    ```
-
-4. **IT verifies the revision's health.**
-5. **Check the new version**, once the app runs the new image. Set the service addresses in `haute.toml` (see [Docker](docker.md#step-4-give-smoke-and-impact-their-endpoints)), then run `haute smoke` and `haute impact`. Those commands do not accept `--endpoint-suffix` for this target.
+!!! success "What does success look like?"
+    The deploy job's log shows the revision it started, then that the revision takes the app's requests and answers `/health`, and ends with `Deployed: motor-pricing at a1b2c3d`, the image, and the address the app serves at. The smoke and impact jobs then run against that address.
 
 ---
 
@@ -207,6 +174,23 @@ print(response.json())
 ### "Access denied" when pushing to ACR
 
 Check that `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET` are the service principal's app ID and password, and that it has the `AcrPush` role on the registry or Contributor on its resource group.
+
+### The deploy stops before it builds anything
+
+A deploy reads the container app first, and refuses, naming the app, when it could not update it:
+
+| The message says | What to do |
+|---|---|
+| `keeps several revisions active` | Ask IT to set the app's revision mode to **Single** |
+| `takes no requests from outside its Container Apps environment` | Ask IT to let ingress accept traffic from outside the environment. CI calls the app to check it |
+| `is not a name Azure allows a container app` | Change `container_app_name` or `[ci.staging] endpoint_suffix` in `haute.toml`: lower-case letters, digits and single hyphens, 32 characters at most together |
+| `Azure could not read the Container App` | No app of that name is in `resource_group`, or CI's identity may not read it. The staging app is `container_app_name` with the suffix after it |
+| a variable such as `AZURE_SUBSCRIPTION_ID` | A secret from [Step 2](#step-2-add-credentials-to-ci) is missing |
+| `uv add 'haute[azure]'` | Your project lacks Haute's Azure packages ([Step 2](#step-2-add-credentials-to-ci)) |
+
+### The new revision did not serve
+
+The deploy job's log ends with what Azure last reported and what was done, such as `The previous release (...) runs again`. The app runs the image it ran before. For why the new revision failed, see [Container app not starting](#container-app-not-starting).
 
 ### Container app not starting
 
@@ -262,26 +246,30 @@ As an analyst, **you can skip this section entirely** - send this page to whoeve
         - **Location:** same as above
     3. Click **Review + Create** → **Create**
 
-??? note "3. Create a Container App (click to expand)"
+??? note "3. Create two Container Apps (click to expand)"
+
+    Haute's CI updates a staging app after each merge and a production app at each release. Create both, named as `haute.toml` names them: the production app is `container_app_name` (e.g. `motor-pricing`), and the staging app is the same name with `-staging` after it (`motor-pricing-staging`). For each app:
 
     1. Search for **Container Apps** → click **Create**
     2. Fill in:
-        - **Container app name:** e.g. `motor-pricing`
+        - **Container app name:** `motor-pricing-staging`, then `motor-pricing`
         - **Resource group:** same as above
         - **Container Apps Environment:** select the one you just created
     3. Under **Container**:
         - **Image source:** Azure Container Registry
         - **Registry:** select your ACR
-        - **Image:** you can use a placeholder for now; your platform team replaces it with the image tag printed by CI after each Haute build
+        - **Image:** any placeholder. The first deploy replaces it, and each deploy after that changes the image and nothing else
     4. Under **Ingress**:
         - **Ingress:** Enabled
-        - **Ingress traffic:** Accepting traffic from anywhere (or limited, depending on your security needs)
+        - **Ingress traffic:** Accepting traffic from anywhere. A deploy refuses an app limited to its Container Apps environment, since CI could not call it to check it
         - **Target port:** `8080` (match the `port` in `haute.toml`)
     5. Click **Review + Create** → **Create**
 
+    Leave each app's revision mode at **Single**, the default: a deploy refuses an app that keeps several revisions active.
+
 ??? note "4. Create a Service Principal for deployments (click to expand)"
 
-    A service principal is like a special account that CI uses to push images and update the app:
+    A service principal is like a special account that CI uses to push images and update the two apps. Contributor on the resource group lets it do both:
 
     ```bash
     az ad sp create-for-rbac \

@@ -530,8 +530,10 @@ class TestInitTargetOptions:
         result = runner.invoke(cli, ["init", "--help"], terminal_width=200)
         assert result.exit_code == 0, result.output
         help_text = " ".join(result.output.split())
-        assert "azure-container-apps, aws-ecs and gcp-run are build and push only" in help_text
-        assert "pushes it when a registry is configured" in help_text
+        assert "aws-ecs and gcp-run are build and push only" in help_text
+        # Azure Container Apps is no longer one of them: its deploy updates the container app.
+        assert "azure-container-apps, aws-ecs" not in help_text
+        assert "pushes it to the registry" in help_text
         assert "sagemaker" not in help_text
         assert "azure-ml" not in help_text
 
@@ -546,6 +548,25 @@ class TestInitTargetOptions:
         use_project(tmp_path)
         result = runner.invoke(cli, ["init", "--target", target], catch_exceptions=False)
         assert result.exit_code == 0, result.output
+
+    @pytest.mark.parametrize("target", ALL_TARGETS)
+    def test_a_project_whose_deploy_updates_azure_gets_the_packages_it_does_it_with(
+        self, runner: CliRunner, tmp_path: Path, target: str
+    ) -> None:
+        """DPL-13: an Azure Container Apps deploy updates the container app through the
+        ``azure`` extra, which the deploy job needs installed. No other target takes it."""
+        import tomllib
+
+        use_project(tmp_path)
+        result = runner.invoke(cli, ["init", "--target", target], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+
+        pyproject = tmp_path / "pyproject.toml"
+        dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"][
+            "dependencies"
+        ]
+        wanted = "haute[azure]" if target == "azure-container-apps" else "haute"
+        assert wanted in dependencies
 
     @pytest.mark.parametrize("target", ALL_TARGETS)
     def test_target_appears_in_haute_toml(

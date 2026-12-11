@@ -71,7 +71,8 @@ def handle_smoke(config: SmokeConfig) -> None:
     click.echo(f"Smoke testing endpoint: {endpoint_name}")
     click.echo(f"  Target: {deploy_config.target}")
 
-    transport = resolve_transport(deploy_config)
+    # The smoke test calls staging alone, so production's address is not read.
+    transport = resolve_transport(deploy_config, production=False)
 
     all_ok = True
 

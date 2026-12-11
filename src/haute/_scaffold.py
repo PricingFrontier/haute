@@ -123,10 +123,12 @@ AZURE_CLIENT_SECRET=
 registry = ""
 base_image = "python:3.11.9-slim"
 
+# A deploy updates the container app this table names to the image it pushed, then
+# waits until the new revision serves. Staging's app is this name followed by
+# [ci.staging] endpoint_suffix.
 [deploy.azure-container-apps]
 resource_group = ""
 container_app_name = "{name}"
-environment_name = ""
 """
         ),
     },
@@ -197,14 +199,21 @@ service = "{name}"
 
 
 # Container platforms whose service update is not implemented: ``haute deploy``
-# builds and pushes the image and finishes without updating the service. The same
-# set as ``haute.deploy._CONTAINER_PLATFORM_TARGETS`` (a test keeps them equal).
-BUILD_AND_PUSH_ONLY_TARGETS = ("azure-container-apps", "aws-ecs", "gcp-run")
+# builds and pushes the image and finishes without updating the service. With the
+# platforms a deploy updates itself, below, they are
+# ``haute.deploy._CONTAINER_PLATFORM_TARGETS`` (a test keeps them so).
+BUILD_AND_PUSH_ONLY_TARGETS = ("aws-ecs", "gcp-run")
+
+# Container platforms whose service a deploy updates to the image it pushed, so their
+# generated CI smoke-tests and compares what the deploy put into service: the same set as
+# ``haute.deploy._config.SERVICE_UPDATED_TARGETS``. Each service's address is read from the
+# platform, never from ``haute.toml``.
+SERVICE_UPDATED_TARGETS = ("azure-container-apps",)
 
 
 # Targets whose deploy builds a container image. ``haute status`` reads the
 # MLflow registry, so these have no registered version to tag a release with.
-_CONTAINER_BASED_TARGETS = ("container", *BUILD_AND_PUSH_ONLY_TARGETS)
+_CONTAINER_BASED_TARGETS = ("container", *SERVICE_UPDATED_TARGETS, *BUILD_AND_PUSH_ONLY_TARGETS)
 
 
 #: The branch the GitHub and Azure DevOps files Haute writes publish from, the one name
@@ -554,9 +563,12 @@ def _deploy_timeout_minutes(target: str) -> int:
     A Databricks deploy waits until its endpoint serves the new version
     (``haute.deploy._databricks_serving.SERVING_READY_TIMEOUT_SECONDS``, 45 minutes), and
     a first deploy's build can take most of that; a container deploy builds and pushes
-    an image.
+    an image, and one that updates its service waits until the new revision serves.
     """
-    return 60 if target == "databricks" else 15
+    if target == "databricks":
+        return 60
+    # An update waits on Azure's new revision, checks it, and puts the one before back.
+    return 45 if target in SERVICE_UPDATED_TARGETS else 15
 
 
 def _get_target(target: str) -> _TargetConfig:
@@ -766,9 +778,10 @@ def _service_addresses(name: str, target: str) -> str:
     Its ``haute smoke`` and ``haute impact`` call the running services at ``[ci.staging]``
     and ``[ci.production]`` ``endpoint_url``, which only IT can supply; until they are
     uncommented both commands stop naming the missing address. Databricks reaches its
-    endpoints by name and has none.
+    endpoints by name and has none, and a target whose service the deploy updates reads each
+    address from its platform.
     """
-    if target not in _CONTAINER_BASED_TARGETS:
+    if target not in _CONTAINER_BASED_TARGETS or target in SERVICE_UPDATED_TARGETS:
         return ""
     return f"""\
 # The services the smoke test and impact analysis call: uncomment both addresses
@@ -2092,8 +2105,10 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
     Credentials are read from an Azure DevOps variable group named
     ``haute-credentials`` - the env var names are identical to other
     CI providers. A target that signs in to Azure (:func:`uses_service_connection`) reads
-    none: its registry logins are ``AzureCLI@2`` steps under *connection*, and its stages
-    name no group and its steps no secret.
+    none: its registry logins, its deploys, which update the container app, and its smoke
+    test and impact analysis, which read each app's address from Azure, are ``AzureCLI@2``
+    steps under *connection*, and its stages name no group and its steps no secret of
+    Azure's.
     """
     connected = uses_service_connection(target, "azure-devops")
     group = "" if connected else "    variables:\n      - group: haute-credentials\n"
@@ -2117,12 +2132,41 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
     deploy_secrets = [*own_secrets, *_read_secrets(own_secrets)]
     deploy_env = _azure_devops_env(deploy_secrets, " " * 12)
     deploy_env_production = _azure_devops_env(deploy_secrets, " " * 18)
+    staging_command = 'uv run haute deploy --endpoint-suffix "-staging"'
+    deploy_staging = (
+        f"          - script: {staging_command}\n            displayName: Deploy staging\n"
+        + deploy_env
+    )
+    deploy_production = (
+        "                - script: uv run haute deploy\n"
+        "                  displayName: Deploy production\n" + deploy_env_production
+    )
+    smoke_step = (
+        f"          - script: uv run haute smoke{verify_suffix}\n"
+        f"            displayName: Smoke test\n            env:\n{secrets_env}\n"
+    )
+    impact_step = (
+        f"          - script: uv run haute impact{verify_suffix}\n"
+        f"            displayName: Impact analysis\n            env:\n{secrets_env}\n"
+    )
     # A container-based target logs in to its registry before each deploy step.
     if connected:
         login = _registry_login_lines(target, "azure-devops")
         name = _service_connection(connection)
         login_staging = _azure_cli_step("Log in to the registry", name, login, " " * 10)
         login_production = _azure_cli_step("Log in to the registry", name, login, " " * 16)
+
+        # The deploy updates the container app, and the smoke test and the impact analysis
+        # read each app's address from Azure: each is a task signed in through the
+        # connection, given the subscription it signs in to.
+        def reaching(display_name: str, command: str, indent: int, env: Sequence[str]) -> str:
+            lines = ["set -eo pipefail", *_AZURE_CLI_SUBSCRIPTION, command]
+            return _azure_cli_step(display_name, name, lines, " " * indent, env=env)
+
+        deploy_staging = reaching("Deploy staging", staging_command, 10, deploy_secrets)
+        deploy_production = reaching("Deploy production", "uv run haute deploy", 16, deploy_secrets)
+        smoke_step = reaching("Smoke test", f"uv run haute smoke{verify_suffix}", 10, ())
+        impact_step = reaching("Impact analysis", f"uv run haute impact{verify_suffix}", 10, ())
     elif target in _CONTAINER_BASED_TARGETS:
         login_staging = f"""\
           - script: |
@@ -2146,9 +2190,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
   - stage: SmokeTest
     displayName: Smoke Test Staging
     dependsOn: DeployStaging
-    variables:
-      - group: haute-credentials
-    jobs:
+{group}    jobs:
       - job: smoke_test
         displayName: Score test quotes against staging
         timeoutInMinutes: 10
@@ -2161,18 +2203,12 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
               versionSpec: "3.11"
           - script: pip install "uv>=0.5,<1" && uv sync --frozen
             displayName: Install dependencies
-          - script: uv run haute smoke{verify_suffix}
-            displayName: Smoke test
-            env:
-{secrets_env}
-
+{smoke_step}
   # ── Impact analysis ──────────────────────────────────────────
   - stage: ImpactAnalysis
     displayName: Impact Analysis
     dependsOn: SmokeTest
-    variables:
-      - group: haute-credentials
-    jobs:
+{group}    jobs:
       - job: impact
         displayName: Compare staging vs production
         timeoutInMinutes: 10
@@ -2187,11 +2223,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
               versionSpec: "3.11"
           - script: pip install "uv>=0.5,<1" && uv sync --frozen
             displayName: Install dependencies
-          - script: uv run haute impact{verify_suffix}
-            displayName: Impact analysis
-            env:
-{secrets_env}
-          - publish: impact_report.md
+{impact_step}          - publish: impact_report.md
             artifact: impact-report
             condition: succeededOrFailed()
 
@@ -2222,9 +2254,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
               versionSpec: "3.11"
           - script: pip install "uv>=0.5,<1" && uv sync --frozen
             displayName: Install dependencies
-{login_staging}          - script: uv run haute deploy --endpoint-suffix "-staging"
-            displayName: Deploy staging
-{deploy_env}
+{login_staging}{deploy_staging}
 {verification_stages}  # ── Deploy to production (manual approval) ───────────────────
   - stage: DeployProduction
     displayName: Deploy → Production
@@ -2248,9 +2278,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
                     versionSpec: "3.11"
                 - script: pip install "uv>=0.5,<1" && uv sync --frozen
                   displayName: Install dependencies
-{login_production}                - script: uv run haute deploy
-                  displayName: Deploy production
-{deploy_env_production}                - script: |
+{login_production}{deploy_production}                - script: |
                     set -euo pipefail
 {release_tag}
                   displayName: Tag release

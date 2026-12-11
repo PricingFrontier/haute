@@ -88,7 +88,18 @@ class TestHauteToml:
         assert 'endpoint_suffix = "-staging"' in result
         assert "endpoint_url" not in result
 
-    @pytest.mark.parametrize("target", ["container", "azure-container-apps", "aws-ecs", "gcp-run"])
+    def test_a_target_whose_deploy_updates_its_service_writes_no_address(self) -> None:
+        """DPL-13: an Azure Container Apps project's smoke test and impact analysis read each
+        container app's address from Azure, so haute.toml holds none to fill in."""
+        result = haute_toml("motor", "azure-container-apps", "github")
+
+        assert "endpoint_url" not in result
+        assert tomllib.loads(result)["deploy"]["azure-container-apps"] == {
+            "resource_group": "",
+            "container_app_name": "motor",
+        }
+
+    @pytest.mark.parametrize("target", ["container", "aws-ecs", "gcp-run"])
     def test_a_container_target_writes_its_service_addresses_commented(self, target: str) -> None:
         """BUG-21: smoke and impact call [ci.staging] and [ci.production] endpoint_url,
         which only IT can fill in; until then they stop naming the missing address."""
@@ -1297,10 +1308,15 @@ class TestOfferedTargets:
     """``haute init`` offers only targets that deploy, or labels them build and push only."""
 
     def test_offered_targets_are_the_targets_deploy_accepts(self) -> None:
+        from haute._scaffold import SERVICE_UPDATED_TARGETS
         from haute.deploy import _CONTAINER_PLATFORM_TARGETS, _SUPPORTED_TARGETS
+        from haute.deploy._config import SERVICE_UPDATED_TARGETS as UPDATED_BY_DEPLOY
 
         assert set(TARGETS) == _SUPPORTED_TARGETS | _CONTAINER_PLATFORM_TARGETS
-        assert set(BUILD_AND_PUSH_ONLY_TARGETS) == _CONTAINER_PLATFORM_TARGETS
+        # A container platform's service is updated by the deploy, or it is build and push
+        # only: the generator and the deploy agree which.
+        assert set(SERVICE_UPDATED_TARGETS) == UPDATED_BY_DEPLOY
+        assert set(BUILD_AND_PUSH_ONLY_TARGETS) == _CONTAINER_PLATFORM_TARGETS - UPDATED_BY_DEPLOY
 
     @staticmethod
     def _generated_files(target: str) -> dict[str, str]:
@@ -2239,10 +2255,27 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
             login = steps[names.index("Log in to the registry")]
             assert login["task"] == "AzureCLI@2"
             assert login["inputs"]["azureSubscription"] == "pricing-azure"
+            # The deploy updates the container app, so it is a task signed in through the
+            # connection, given the subscription the connection signs in to.
             deploy = steps[names.index("Log in to the registry") + 1]
-            assert deploy["script"].startswith("uv run haute deploy")
+            assert deploy["task"] == "AzureCLI@2"
+            assert deploy["inputs"]["azureSubscription"] == "pricing-azure"
+            script = deploy["inputs"]["inlineScript"].splitlines()
+            assert script[-1].startswith("uv run haute deploy")
+            assert "export AZURE_SUBSCRIPTION_ID" in script
             # No secret of Azure's: what resolving the pipeline takes, and nothing else.
             assert deploy["env"] == _read_secrets("$({secret})")
+        # The smoke test and the impact analysis read each app's address from Azure.
+        for stage_name, command in (
+            ("SmokeTest", "uv run haute smoke"),
+            ("ImpactAnalysis", "uv run haute impact"),
+        ):
+            (task,) = [step for step in stages[stage_name]["jobs"][0]["steps"] if "task" in step][
+                1:
+            ]
+            assert task["task"] == "AzureCLI@2" and "env" not in task
+            assert task["inputs"]["azureSubscription"] == "pricing-azure"
+            assert task["inputs"]["inlineScript"].splitlines()[-1] == command
         for held in ("haute-credentials", "AZURE_CLIENT", "docker login"):
             assert held not in text
         result = _run_azure_cli_step(_azure_cli_scripts(text)["Log in to the registry"], tmp_path)

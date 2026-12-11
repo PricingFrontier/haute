@@ -6,7 +6,8 @@ What a deploy does depends on your target:
 
 - **Databricks**: Haute deploys end to end and updates the serving endpoint itself.
 - **The generic container target** (Docker): Haute only builds and pushes the image.
-- **Azure Container Apps, AWS ECS and GCP Cloud Run** (the platform-container targets): Haute builds and pushes the image, and leaves the service update to you.
+- **Azure Container Apps**: Haute builds and pushes the image, then updates the container app to it and waits until the new revision serves.
+- **AWS ECS and GCP Cloud Run**: Haute builds and pushes the image, and leaves the service update to you.
 
 !!! tip "New to Git, merge requests, or CI/CD?"
     This page assumes you understand basic Git concepts like branches, commits, and merge requests. If these are unfamiliar, read [Before You Start](../before-you-start.md) first - it explains everything in plain English.
@@ -33,7 +34,7 @@ When you run `haute init --ci gitlab`, Haute creates a single `.gitlab-ci.yml` f
 | `impact-analysis` | After smoke test | Compares new staging premiums vs current production |
 | `deploy-production` | **Manual click** | Runs the target-dependent production deployment command after review |
 
-For Azure Container Apps, AWS ECS and GCP Cloud Run there are three stages: those targets have no `smoke-test` or `impact-analysis` stage.
+For AWS ECS and GCP Cloud Run there are three stages: those targets have no `smoke-test` or `impact-analysis` stage.
 
 This gives you the same command sequence as GitHub Actions:
 
@@ -77,11 +78,12 @@ The `deploy-staging` stage runs `haute deploy --endpoint-suffix "-staging"`. Wha
 
 - **Databricks**: it waits until the staging endpoint serves the new version, and fails with Databricks' build log if the model cannot be served.
 - **The generic container target**: it does not host an endpoint.
-- **Platform-container targets**: it pushes the image and leaves the service update to you. Their pipeline has no smoke or impact stage, and goes straight to the manual `deploy-production` job.
+- **Azure Container Apps**: it pushes the image, updates the staging container app to it and waits until the new revision serves and answers its health check. A revision that does not is replaced by the image before it, and the deploy fails.
+- **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you. Their pipeline has no smoke or impact stage, and goes straight to the manual `deploy-production` job.
 
 ### 5. Smoke test (automatic)
 
-If deploy succeeds, the `smoke-test` stage runs `haute smoke --endpoint-suffix "-staging"` against an existing live staging endpoint. On Databricks the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target the stage runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints).
+If deploy succeeds, the `smoke-test` stage runs `haute smoke --endpoint-suffix "-staging"` against an existing live staging endpoint. On Databricks the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target the stage runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints). On Azure Container Apps it calls the staging container app, whose address it reads from Azure.
 
 ### 6. Impact analysis (automatic)
 
@@ -127,7 +129,8 @@ The production job runs `haute deploy` and tags the release in Git. What the dep
 
 - **Databricks** can update its serving endpoint.
 - **The generic container target** only packages an image.
-- **Platform-container targets** build and push the image for a manual service update.
+- **Azure Container Apps** updates the production container app to the image.
+- **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
 GitLab does not let the job's token push the tag by default: [Step 1](#step-1-add-your-credentials-as-cicd-variables) says how to allow it.
 
@@ -343,10 +346,10 @@ Each runner with that tag needs:
     | Stage | Command | Timeout |
     |---|---|---|
     | validate (the `lint` job) | `ruff check` and `ruff format --diff`, `mypy .`, `pytest -v`, `haute lint`, `haute deploy --dry-run` | 10 min |
-    | deploy-staging | `haute deploy --endpoint-suffix "-staging"` | 60 min on Databricks, which waits for its endpoint; 15 min on the container targets |
+    | deploy-staging | `haute deploy --endpoint-suffix "-staging"` | 60 min on Databricks, which waits for its endpoint; 45 min on Azure Container Apps, which waits for its new revision; 15 min on the other container targets |
     | smoke-test | `haute smoke --endpoint-suffix "-staging"` (container: `haute smoke`) | 10 min |
     | impact-analysis | `haute impact --endpoint-suffix "-staging"` (container: `haute impact`) | 10 min |
-    | deploy-production | `haute deploy` + git tag | 60 min on Databricks; 15 min on the container targets |
+    | deploy-production | `haute deploy` + git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
 
 ---
 

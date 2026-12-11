@@ -390,7 +390,7 @@ versioned, so the pipeline folder takes none.
 **CI/CD generation.** `haute init --ci` supports three providers today — GitHub Actions,
 GitLab CI, Azure DevOps — plus `none`, which writes no workflow files at all, crossed against
 five `--target` deploy targets (`databricks`, `container`, `azure-container-apps`, `aws-ecs`,
-`gcp-run`; the last three are labelled build and push only in the generated `haute.toml`,
+`gcp-run`; the last two are labelled build and push only in the generated `haute.toml`,
 `.env.example` and CI files, because deploy pushes their image to the required registry and
 does not update their service yet). Whichever
 provider is chosen, the generated workflow
@@ -431,7 +431,13 @@ a change to the form starts the deploy with them. GitHub and Azure DevOps filter
 GitLab's pipeline runs on every default-branch commit and filters none. A
 build-and-push-only target's workflow has no smoke-test or impact-analysis job (its production
 job follows staging directly): nothing runs the pushed image until someone updates the service
-by hand, so those checks would test the old service. The production job tags the release in git:
+by hand, so those checks would test the old service. An `azure-container-apps` project's has
+both, since its deploy updates the container app and returns once the new revision serves:
+its jobs sign in to Azure to do that and to read each app's address, on GitHub and GitLab as
+the service principal the four `AZURE_` secrets name, on Azure DevOps through the service
+connection, each of its deploy, smoke and impact steps an `AzureCLI@2` task that exports the
+subscription the connection signs in to. `haute init` gives such a project `haute[azure]`,
+the packages the update is made with. The production job tags the release in git:
 Databricks as `deploy/v<registered model version>`; a container-based target, which has no
 registered version, as `deploy/<short commit>` (the commit its image tag carries), leaving an
 existing tag in place when the same commit is deployed again. Those tags are the record

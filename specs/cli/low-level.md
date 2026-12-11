@@ -54,6 +54,10 @@ Other notable types:
   `kind` (`"databricks" | "http"`), `staging_url`, `prod_url`. `smoke` and `impact`
   both switch on `.kind` to pick a backend. A container-based target without
   `[ci.staging] endpoint_url` raises `click.ClickException` naming the setting (exit 1).
+  An `azure-container-apps` project's addresses are read from Azure instead
+  (`haute.deploy._azure_container_apps.app_address`), staging's always and production's
+  unless `resolve_transport` is called with `production=False`, as `smoke` calls it; an
+  `endpoint_url` set for that target in either table is refused naming the setting.
 - `_Closable` (`_serve.py`) — a `typing.Protocol` describing the socket-like object the TCP
   readiness probe needs (`close()` only), used to type `_wait_for_tcp_ready`'s injectable `connect`
   callable for testability.
@@ -552,7 +556,7 @@ registry's first `/` segment when Docker reads it as a host (it holds a `.` or a
 an empty line when the registry is empty and the push needs none, a `container` target's,
 whose image then stays local. Whether the push needs one is
 `haute.deploy._config.push_registry_problem` (the project's `[workbench] enabled` and its
-target), which `haute app build --push` (`image_reference`) and a build-and-push-only
+target), which `haute app build --push` (`image_reference`) and a container platform
 target's deploy (`deploy_to_platform_container`) refuse by too: an empty registry for a
 workbench project's app image or such a target's scoring image exits 1 with the push's own
 message, before any host is printed, and the generated login step, `set -eo pipefail` and the
@@ -786,7 +790,7 @@ Key files and what they cover:
   failing, `--no-verify`, `--check` either way, no `gh`, and another provider given the names;
   `ci update` rewriting edited and missing generated files and following a change of provider;
   `ci registry-host` printing each host, an empty line for a local container image, and
-  refusing an empty registry for a workbench project or a build-and-push-only target in the
+  refusing an empty registry for a workbench project or a container platform target in the
   push's words, the generated login step stopping on it; a mistyped `[deploy] target` refused
   in one sentence naming it by every command that reads it;
   `init` naming the secrets the first deploy needs, and for an Azure DevOps project

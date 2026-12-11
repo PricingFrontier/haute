@@ -1853,7 +1853,7 @@ class TestDeployToPlatformContainer:
             build_dir=None,
         )
 
-    @pytest.mark.parametrize("target", ["azure-container-apps", "aws-ecs", "gcp-run"])
+    @pytest.mark.parametrize("target", ["aws-ecs", "gcp-run"])
     @patch("haute.deploy._container.build_and_push_image")
     def test_returns_the_pushed_image_and_reports_the_manual_update(
         self, mock_build: MagicMock, target: str, tmp_path: Path
