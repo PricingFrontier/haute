@@ -248,6 +248,11 @@ Out of scope, owned elsewhere:
   Workbench Output's tables: one answer row, an object of output columns, each expected
   value within tolerance. A failed request or mismatch is reported by its row in the file
   and the other quotes are still priced. HTTP health accepts any decodable 2xx JSON.
+  On an HTTP target the service that answers must be the build of the commit checked out:
+  its `/health` names the commit its image was built from, and a service naming another, or
+  none, is refused before any quote is sent, naming both. A target whose deploy starts
+  nothing (the plain `container` target) is otherwise answered by the release before until
+  IT runs the new image, and a smoke test priced there passes on the wrong release.
   An endpoint suffix is a Databricks naming override; HTTP targets reject it and direct operators
   to configure the complete staging endpoint URL instead, but an `azure-container-apps`
   project, whose staging app is named with `[ci.staging] endpoint_suffix` and whose address

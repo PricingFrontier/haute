@@ -35,6 +35,7 @@ from haute.deploy._served_haute import packaged_haute_wheel
 from haute.deploy._utils import (
     artifact_file_name,
     build_manifest,
+    checked_out_commit,
     model_source_line,
     owned_build_dir,
 )
@@ -198,6 +199,7 @@ def prepare_build_directory(
     extra_files: Sequence[str] = (),
     extra_dependencies: Sequence[str] = (),
     sqlserver_odbc: bool = False,
+    commit: str | None = None,
 ) -> Path:
     """Prepare the container build directory with manifest, artifacts, app.py, and Dockerfile.
 
@@ -225,13 +227,22 @@ def prepare_build_directory(
             app's quote store.
         sqlserver_odbc: Install the system libraries the ODBC Driver 18 inside mssql-python's
             wheels loads, which the quote store's ``sqlserver`` provider connects through.
+        commit: The commit a deploy's image is built from, in full, which its manifest
+            records and ``/health`` names; a workbench release, which records its own
+            release, gives none, and the manifest then holds no ``commit``.
 
     Returns:
         Path to the written ``deploy_manifest.json``.
     """
     if haute_requirement is not None:
         return _staged_build(
-            resolved, build_dir, haute_requirement, extra_files, extra_dependencies, sqlserver_odbc
+            resolved,
+            build_dir,
+            haute_requirement,
+            extra_files,
+            extra_dependencies,
+            sqlserver_odbc,
+            commit,
         )
     with tempfile.TemporaryDirectory(prefix="haute_wheel_") as scratch:
         wheel = packaged_haute_wheel(Path(scratch))
@@ -242,6 +253,7 @@ def prepare_build_directory(
             extra_files,
             extra_dependencies,
             sqlserver_odbc,
+            commit,
         )
 
 
@@ -252,6 +264,7 @@ def _staged_build(
     extra_files: Sequence[str],
     extra_dependencies: Sequence[str],
     sqlserver_odbc: bool,
+    commit: str | None,
 ) -> Path:
     """:func:`prepare_build_directory` once the haute the image installs is settled:
     *haute_requirement*, a wheel's path or a requirement, or the index release of the
@@ -298,6 +311,7 @@ def _staged_build(
                 *(f"{name}=={version}" for name, version in sorted(lock.pins.items())),
             ],
             "dependency_lock": lock.provenance(),
+            **({} if commit is None else {"commit": commit}),
         },
     )
     if wheel_path is not None:
@@ -370,7 +384,11 @@ def build_and_push_image(
 
     with owned_build_dir(resolved, keep=keep_build) as build_dir:
         _log("Building deployment manifest...")
-        manifest_path = prepare_build_directory(resolved, build_dir)
+        # The image says which commit it is, so a smoke test can tell this build from the
+        # release a service still runs.
+        manifest_path = prepare_build_directory(
+            resolved, build_dir, commit=checked_out_commit(resolved.project_root)
+        )
         _log(f"  Manifest: {manifest_path}")
         for node_id, source in resolved.model_sources.items():
             _log(f"  {model_source_line(node_id, source)}")
@@ -657,6 +675,8 @@ def health() -> dict:
         "status": "ok",
         "model": _manifest.get("pipeline_name", "{model_name}"),
         "version": _manifest.get("haute_version", "unknown"),
+        # The commit this image was built from, which haute smoke holds to its checkout's.
+        "commit": _manifest.get("commit"),
         "nodes_deployed": _manifest.get("nodes_deployed", 0),
         "input_schema": _manifest.get("input_schema", {{}}),
         "output_schema": _manifest.get("output_schema", {{}}),

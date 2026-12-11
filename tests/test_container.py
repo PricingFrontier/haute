@@ -97,8 +97,10 @@ def _load_generated_app(
     result_df: pl.DataFrame,
     *,
     artifacts: dict[str, str] | None = None,
+    commit: str | None = None,
 ):
     manifest = {
+        **({} if commit is None else {"commit": commit}),
         "pruned_graph": PipelineGraph(
             nodes=[GraphNode(id="quotes", data=NodeData(label="quotes"))],
             edges=[],
@@ -604,6 +606,24 @@ class TestGenerateAppSource:
         assert "/srv/models/motor/secret_model.cbm" in str(record.exc_info[1])
         # Every response names its request; each request gets its own id.
         assert healthy.headers["X-Request-ID"] not in {"", body["request_id"]}
+
+    @pytest.mark.parametrize(
+        "commit", ["4f2a9c1d" * 5, None], ids=["built in a checkout", "built outside one"]
+    )
+    def test_health_names_the_commit_the_image_was_built_from(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, commit: str | None
+    ) -> None:
+        """The plain Docker target pushes an image and starts nothing, so the service a
+        smoke test reaches may still be the release before. The image says which commit
+        it is, and `haute smoke` holds that to the commit checked out."""
+        module = _load_generated_app(
+            tmp_path, monkeypatch, pl.DataFrame({"premium": [100.0]}), commit=commit
+        )
+
+        health = TestClient(module.app).get("/health").json()
+
+        assert "commit" in health
+        assert health["commit"] == commit
 
     def test_a_failure_no_route_handles_is_the_correlated_500(
         self,
@@ -1514,6 +1534,42 @@ class TestBuildAndPushImage:
         assert (result.build_dir / "deploy_manifest.json").exists()
         mock_build.assert_called_once()
         mock_push.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "commit", ["c0ffee" + "0" * 34, None], ids=["in a checkout", "git names none"]
+    )
+    @patch("haute.deploy._container._generate_dockerfile", return_value="FROM python:3.11-slim\n")
+    @patch("haute.deploy._container._generate_app_source", return_value="# app\n")
+    @patch("haute.deploy._container._docker_push")
+    @patch("haute.deploy._container._docker_build")
+    @patch("haute.deploy._container._check_docker_available")
+    @patch("haute.deploy._container._git_sha_short", return_value="c0ffee0")
+    def test_a_deploys_image_records_the_commit_it_was_built_from(
+        self,
+        mock_sha: MagicMock,
+        mock_check: MagicMock,
+        mock_build: MagicMock,
+        mock_push: MagicMock,
+        mock_app: MagicMock,
+        mock_df: MagicMock,
+        tmp_path: Path,
+        commit: str | None,
+    ) -> None:
+        """In full, in the manifest `/health` reads: the tag's short form can grow as a
+        repository does, and two builds must compare equal or not, never nearly."""
+        resolved = self._make_resolved_with_artifacts(tmp_path, registry="")
+
+        with patch("haute.deploy._container.checked_out_commit", return_value=commit) as asked:
+            result = build_and_push_image(resolved, keep_build=True)
+
+        asked.assert_called_once_with(resolved.project_root)
+        assert result.build_dir is not None
+        manifest = json.loads(
+            (result.build_dir / "deploy_manifest.json").read_text(encoding="utf-8")
+        )
+        # Left out, not null or "local": a bundle with no commit says nothing of one, as a
+        # workbench release's, which records its own release, does.
+        assert manifest.get("commit", "left out") == (commit or "left out")
 
     @patch("haute.deploy._container._generate_dockerfile", return_value="FROM python:3.11-slim\n")
     @patch("haute.deploy._container._generate_app_source", return_value="# app\n")

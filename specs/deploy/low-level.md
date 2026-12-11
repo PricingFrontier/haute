@@ -622,7 +622,8 @@ searches the working directory too. Spawned batch workers inherit the parent's `
    never the exception's text; the middleware answers so for an exception no route handled
    (`deploy_request_failed`).
 1. Startup loads `deploy_manifest.json`, reconstructs `PipelineGraph`, and resolves the
-   request-body limit. `GET /health` returns status, model/version, deployed-node count,
+   request-body limit. `GET /health` returns status, model/version, the manifest's
+   `commit` (null when it holds none), deployed-node count,
    the manifest input/output schemas,
    `memory_enforcement="admission_rss_best_effort"` (this describes application
    admission/RSS checkpoints for single-row live scoring, not an OS or container hard

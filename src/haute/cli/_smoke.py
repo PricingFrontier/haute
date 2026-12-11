@@ -196,6 +196,7 @@ def _smoke_http(endpoint_url: str, json_files: list[Path]) -> bool:
     import urllib.request
 
     from haute.deploy._impact import score_http_endpoint_batched
+    from haute.deploy._utils import checked_out_commit
 
     health_url = endpoint_url.rstrip("/") + "/health"
 
@@ -210,10 +211,51 @@ def _smoke_http(endpoint_url: str, json_files: list[Path]) -> bool:
         click.echo(f"  \u2717 Health check failed: {exc}", err=True)
         return False
 
+    checked_out = checked_out_commit(current_project().root)
+    other = _other_build(health, checked_out, endpoint_url)
+    if other is not None:
+        click.echo(f"  \u2717 {other}", err=True)
+        return False
+    assert checked_out is not None
+    click.echo(f"  \u2713 The service runs this commit's build ({checked_out[:12]})")
+
     def price(record: dict[str, Any]) -> list[Any]:
         return score_http_endpoint_batched(endpoint_url, [record], batch_size=1)
 
     return _smoke_files(json_files, price)
+
+
+def _other_build(health: object, checked_out: str | None, endpoint_url: str) -> str | None:
+    """Why the service whose ``/health`` answered *health* is not the build of
+    *checked_out*, the commit checked out, or None when it is that build.
+
+    A target whose deploy starts nothing (the plain ``container`` target) is answered by the
+    release before until IT runs the new image, and quotes priced there would check the
+    wrong release. The image names the commit it was built from, in full, so the two are
+    equal or they are not; an image naming none was built before images named one, or
+    outside a checkout, and is not this build either."""
+    if checked_out is None:
+        return (
+            "git names no commit here, so the smoke test cannot tell which build should "
+            "answer: run it in a clone of the project with a commit checked out."
+        )
+    served = health.get("commit") if isinstance(health, dict) else None
+    restart = (
+        "Start the image this commit's deploy pushed, then run this job again: the quotes "
+        "were not sent."
+    )
+    if not isinstance(served, str) or not served:
+        return (
+            f"The service at {endpoint_url} names no commit in /health, so it is not the "
+            f"build of {checked_out[:12]}, the commit checked out: its image was built "
+            f"before Haute's images named their commit, or outside a git checkout. {restart}"
+        )
+    if served != checked_out:
+        return (
+            f"The service at {endpoint_url} runs the build of commit {served[:12]}, not "
+            f"{checked_out[:12]}, the commit checked out. {restart}"
+        )
+    return None
 
 
 def _smoke_files(json_files: list[Path], price: Callable[[dict[str, Any]], list[Any]]) -> bool:

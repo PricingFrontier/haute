@@ -366,7 +366,10 @@ definition file's own preamble, would be refused like any other unbundled projec
   keep.
 - **Container**: generates a FastAPI app (`POST /quote`, `GET /health`) and a Dockerfile
   installing the dependency lock the bundle carries (see **Dependency locks**), builds the
-  image for `linux/amd64`, and pushes it to a registry if one is configured. The image
+  image for `linux/amd64`, and pushes it to a registry if one is configured. A deploy's
+  image records the commit it was built from in its manifest (`commit`, in full; left out
+  when git names none), and `/health` names it, so `haute smoke` can tell whether the
+  service that answers is this commit's build. The image
   installs `haute` without its dependencies plus the locked scoring runtime (see **Scoring
   runtime**), so
   it carries no assistant, tuning or editor package. `/quote` accepts a single JSON

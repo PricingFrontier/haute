@@ -21,6 +21,10 @@ if TYPE_CHECKING:
     from click.testing import CliRunner
 
 
+#: The commit the smoke test's checkout is on, in these tests.
+_CHECKED_OUT = "a" * 40
+
+
 def _setup_smoke_project(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -566,7 +570,9 @@ class TestSmokeHttpRequests:
             json.dumps([{"input": {"VehPower": 7, "Area": "C"}, "expected": {"premium": 9.0}}])
         )
         health = MagicMock()
-        health.__enter__.return_value.read.return_value = b'{"status": "ok"}'
+        health.__enter__.return_value.read.return_value = json.dumps(
+            {"status": "ok", "commit": _CHECKED_OUT}
+        ).encode()
         sent: list[list[dict[str, object]]] = []
 
         def score(url: str, records: list[dict[str, object]], batch_size: int) -> list[object]:
@@ -575,11 +581,13 @@ class TestSmokeHttpRequests:
 
         with (
             patch("urllib.request.urlopen", return_value=health),
+            patch("haute.deploy._utils.checked_out_commit", return_value=_CHECKED_OUT),
             patch("haute.deploy._impact.score_http_endpoint_batched", side_effect=score),
         ):
             result = runner.invoke(cli, ["smoke"])
 
         assert result.exit_code == 0, result.output
+        assert "The service runs this commit's build (aaaaaaaaaaaa)" in result.output
         assert sent == [
             [{"VehPower": 5, "Area": "A"}],
             [{"VehPower": 7, "Area": "C"}],
@@ -589,6 +597,105 @@ class TestSmokeHttpRequests:
         assert "golden.json: 1 quote(s) priced, 1 checked against expected outputs" in (
             result.output
         )
+
+
+class TestSmokeHoldsTheServiceToTheCommit:
+    """The plain Docker target pushes an image and starts nothing. Until IT runs it, the
+    staging address is answered by the release before, and a smoke test that priced its
+    quotes there passed on the wrong release (asked of Ralph as Q58, built 2026-12-11)."""
+
+    @staticmethod
+    def _smoke(
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        health: dict[str, object],
+        checked_out: str | None,
+    ) -> tuple[object, MagicMock]:
+        _setup_smoke_project(
+            tmp_path, monkeypatch, target="container", staging_url="http://staging.example:8080"
+        )
+        answer = MagicMock()
+        answer.__enter__.return_value.read.return_value = json.dumps(health).encode()
+        with (
+            patch("urllib.request.urlopen", return_value=answer),
+            patch("haute.deploy._utils.checked_out_commit", return_value=checked_out),
+            patch(
+                "haute.deploy._impact.score_http_endpoint_batched",
+                return_value=[{"premium": 9.0}],
+            ) as priced,
+        ):
+            return runner.invoke(cli, ["smoke"]), priced
+
+    @pytest.mark.parametrize(
+        ("health", "said"),
+        [
+            (
+                {"status": "ok", "commit": "b" * 40},
+                "runs the build of commit bbbbbbbbbbbb, not aaaaaaaaaaaa, the commit checked out",
+            ),
+            ({"status": "ok", "commit": None}, "names no commit in /health"),
+            ({"status": "ok"}, "names no commit in /health"),
+        ],
+        ids=["another commit", "built outside a checkout", "built before images named one"],
+    )
+    def test_a_service_running_another_build_is_refused_before_any_quote(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        health: dict[str, object],
+        said: str,
+    ) -> None:
+        result, priced = self._smoke(runner, tmp_path, monkeypatch, health, _CHECKED_OUT)
+
+        assert result.exit_code == 1, result.output
+        assert said in result.output
+        # Where, and what to do: the reader is an analyst looking at a red CI job.
+        assert "http://staging.example:8080" in result.output
+        assert "run this job again" in result.output
+        priced.assert_not_called()
+
+    def test_a_short_form_of_the_commit_is_not_the_commit(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        result, priced = self._smoke(
+            runner, tmp_path, monkeypatch, {"status": "ok", "commit": "a" * 12}, _CHECKED_OUT
+        )
+
+        assert result.exit_code == 1, result.output
+        priced.assert_not_called()
+
+    def test_a_checkout_in_which_git_names_no_commit_is_refused(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Skipping the check there would pass on whatever answers."""
+        result, priced = self._smoke(
+            runner, tmp_path, monkeypatch, {"status": "ok", "commit": "b" * 40}, None
+        )
+
+        assert result.exit_code == 1, result.output
+        assert "git names no commit here" in result.output
+        priced.assert_not_called()
+
+    def test_the_service_of_this_commit_is_priced(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        result, priced = self._smoke(
+            runner, tmp_path, monkeypatch, {"status": "ok", "commit": _CHECKED_OUT}, _CHECKED_OUT
+        )
+
+        assert result.exit_code == 0, result.output
+        assert priced.call_count == 3  # one request per test quote
 
 
 class TestSmokePlannedTarget:
