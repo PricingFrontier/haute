@@ -292,7 +292,10 @@ letter case than the file on disk; see "A path every checkout reads alike" in th
 [low-level specification](low-level.md)). Missing extensions
 come from the selected format; explicit extensions are preserved. Destination preview
 and writing use the same resolution, and writing creates missing parent directories.
-Database and lakehouse locators retain their provider-specific resolution.
+A lakehouse locator, a table's folder, resolves the same way: from the project root, a bare
+name in `files/outputs/`, with no extension added, so the destination the panel shows is
+the folder written. It used to be taken from the pipeline file's folder while the panel
+named the project's. A database locator keeps its own resolution.
 
 **Reading an input's bytes.** One set of rules reads the bytes of an input's own file,
 whichever node reads it (`haute._input_files`), so one file reads alike as a request, as

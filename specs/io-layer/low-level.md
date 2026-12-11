@@ -898,10 +898,11 @@ checked against the source schema.
 ### Data Output
 
 `executor.resolve_data_output_path()` adds `files/outputs/` (`_project_layout.LOCAL_OUTPUTS_FOLDER`) to bare filenames and the
-registry's default extension when absent. File-provider paths are anchored to the
-project root before containment, even for a nested pipeline; explicit relative paths
-are also project-relative. The returned display path and filesystem target describe
-the same destination. Destination preview and explicit writes share this resolver.
+registry's default extension when absent. File-provider and lakehouse paths are
+anchored to the project root before containment, even for a nested pipeline; explicit
+relative paths are also project-relative, and each is refused as written when another
+checkout would read it otherwise (`reject_unportable_path_text`). The returned display
+path and filesystem target describe the same destination. Destination preview and explicit writes share this resolver.
 
 `validate_data_output_config()` and registry mode resolution select the Polars sink.
 `write_polars_output()` validates arguments/engines, applies the output target, and uses the

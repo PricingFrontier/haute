@@ -2119,6 +2119,46 @@ class TestResolveDataOutputPath:
         assert display.replace("\\", "/") == expected
         assert not (haute_scratch / "files").exists()
 
+    @pytest.mark.parametrize("fmt", ["delta", "iceberg"])
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("scored_table", "files/outputs/scored_table"),
+            ("exports/scored_table", "exports/scored_table"),
+        ],
+    )
+    def test_lakehouse_destinations_use_project_root_for_nested_pipeline(
+        self, haute_scratch: Path, fmt: str, path: str, expected: str
+    ) -> None:
+        """The panel showed `files/outputs/scored_table` and the table was written under
+        the pipeline's folder, `rating/files/outputs/scored_table`, which is the folder of
+        the pipeline's versioned files: found on 2026-12-12 answering what an analyst types
+        in TABLE LOCATOR. A table's folder resolves as a file's does."""
+        nested = haute_scratch / "rating"
+        nested.mkdir()
+        use_project(nested)
+        graph = PipelineGraph(nodes=[], edges=[], source_file="rating/main.py")
+
+        resolved, display = resolve_data_output_path(
+            graph,
+            {"output_type": "lakehouse", "format": fmt, "path": path},
+            project_root=haute_scratch,
+        )
+
+        assert resolved == haute_scratch / expected
+        # What the panel shows as the destination is the folder written.
+        assert haute_scratch / display == resolved
+
+    def test_a_lakehouse_destination_stays_inside_the_project(self, haute_scratch: Path) -> None:
+        graph = PipelineGraph(nodes=[], edges=[], source_file="rating/main.py")
+
+        with pytest.raises(ValueError, match="outside the project root"):
+            resolve_data_output_path(
+                graph,
+                {"output_type": "lakehouse", "format": "delta", "path": "../scored_table"},
+                project_root=haute_scratch,
+            )
+
     def test_bare_filename_lands_under_outputs_with_format_extension(self) -> None:
         graph = PipelineGraph(nodes=[], edges=[])
         resolved, display = resolve_data_output_path(

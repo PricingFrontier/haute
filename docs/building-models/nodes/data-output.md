@@ -65,7 +65,7 @@ The two connection fields work as they do on a Data Input. Its [Database](data-i
 
 | Field | What it does |
 |---|---|
-| **TABLE LOCATOR** | The table to write. |
+| **TABLE LOCATOR** | The folder the table is written to: the counterpart of a Data Input's, which names the table to read. Type it, or for Delta Lake open the folder in the file browser and click **Use this folder**. It is read as **FILENAME OR PATH** is: a bare name goes in the project's `files/outputs/` folder, and a path is taken from your project folder. No extension is added. |
 
 ### Databricks
 

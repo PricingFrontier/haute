@@ -2179,8 +2179,8 @@ def resolve_data_output_path(
 
     Returns ``(filesystem_path, display_path)``; the filesystem path is
     ``None`` for database targets (which have no local file). Bare filenames
-    land under ``files/outputs/``. File outputs are project-root-relative. The default
-    extension comes from the format registry; explicit extensions are preserved.
+    land under ``files/outputs/``. File and lakehouse outputs are project-root-relative.
+    The default extension comes from the format registry; explicit extensions are preserved.
     """
     from haute._polars_io_registry import format_for_config, format_group, is_databricks_output
 
@@ -2200,12 +2200,17 @@ def resolve_data_output_path(
             )
         return None, str(config.get("table", ""))
     path = data_output_written_path(config)
-    if format_group(fmt_entry) == "file":
-        # The setting as written: joined to the root, a drive-letter path would land in a
-        # folder named ``C:``, and ``C:priced.csv`` loses its drive once put in ``files/outputs/``.
-        reject_unportable_path_text(config["path"], project_root=root)
+    # The setting as written: joined to the root, a drive-letter path would land in a
+    # folder named ``C:``, and ``C:priced.csv`` loses its drive once put in ``files/outputs/``.
+    reject_unportable_path_text(config["path"], project_root=root)
     if format_group(fmt_entry) != "file":
-        return _contain_output_path(graph, path, project_root=root), path
+        # A lakehouse table's folder, from the project root as a file is: left to the
+        # pipeline's folder it was written beside the pipeline's versioned files while the
+        # panel named the project's ``files/outputs/``.
+        return (
+            _contain_output_path(graph, str(root / _normalise_path_text(path)), project_root=root),
+            path,
+        )
     # A name Windows cannot hold is refused by name before anything is written, and before
     # the path is resolved: the file is staged under a longer hidden sibling name first.
     contained = reject_unportable_destination(
