@@ -38,9 +38,7 @@ haute init --target aws-ecs --ci github
 
 ## Step 1: Configure `haute.toml`
 
-Your IT team gives you the registry address. Put it in `registry`, without the image name on the end: `123456789012.dkr.ecr.eu-west-1.amazonaws.com`, not `123456789012.dkr.ecr.eu-west-1.amazonaws.com/motor-pricing`.
-
-`region`, `cluster` and `service` are recorded for the future service-update adapter. They do not affect the current deploy.
+Here's the `haute.toml` that `haute init` writes for a project named `motor-pricing` on Python 3.11:
 
 ```toml
 [project]
@@ -50,20 +48,51 @@ pipeline = "rating/main.py"
 [deploy]
 target = "aws-ecs"
 model_name = "motor-pricing"
+endpoint_name = "motor-pricing"
 
+# Build and push only: for AWS ECS, `haute deploy` builds the
+# scoring image, pushes it to the registry [deploy.container] names (required),
+# and finishes without updating the service, which is not implemented yet.
+# Point the service at the image yourself; the deploy output names the image tag.
+# The generated CI stops after the push: a smoke test or impact analysis would
+# test the service before it runs the new image, so run `haute smoke` and
+# `haute impact` once it does.
 [deploy.container]
-registry = "123456789012.dkr.ecr.eu-west-1.amazonaws.com"
-port = 8080
-base_image = "python:3.11.9-slim"
+registry = ""
+base_image = "python:3.11.18-slim"
 
 [deploy.aws-ecs]
 region = "eu-west-1"
-cluster = "pricing-cluster"
+cluster = ""
 service = "motor-pricing"
 
-[test_quotes]
-dir = "tests/quotes"
+[safety]
+# `haute impact` compares staging with production on these quotes. Without a
+# sample it compares the test quotes; commit a Parquet sample of your book (not
+# under files/, which is gitignored) and name it here to compare that instead:
+# impact_dataset = "tests/impact/portfolio_sample.parquet"
+
+[safety.approval]
+min_approvers = 2
+
+[ci]
+provider = "github"
+
+[ci.staging]
+endpoint_suffix = "-staging"
+# The services the smoke test and impact analysis call: uncomment both addresses
+# once IT runs them.
+# endpoint_url = "https://motor-pricing-staging.example.com"
+
+[ci.production]
+# endpoint_url = "https://motor-pricing.example.com"
 ```
+
+Your IT team gives you the registry address. Put it in `registry`, without the image name on the end: `123456789012.dkr.ecr.eu-west-1.amazonaws.com`, not `123456789012.dkr.ecr.eu-west-1.amazonaws.com/motor-pricing`.
+
+`region`, `cluster` and `service` are recorded for the future service-update adapter. They do not affect the current deploy.
+
+Leave the two `endpoint_url` lines commented out until your IT team runs the services ([Step 3](#step-3-deploy-by-merging-to-main)).
 
 ### What each setting means
 
@@ -71,12 +100,19 @@ dir = "tests/quotes"
 |---|---|---|
 | `target` | Tells Haute to deploy to AWS ECS | `"aws-ecs"` |
 | `model_name` | Used as the Docker image name | `"motor-pricing"` |
+| `endpoint_name` | The name `haute smoke` and `haute impact` print for the service. It names nothing in AWS | `"motor-pricing"` |
 | `registry` | Your ECR repository URI (without the image name) | `"123456789012.dkr.ecr.eu-west-1.amazonaws.com"` |
-| `port` | The port your API listens on | `8080` |
-| `base_image` | The base Docker image to build from. `haute init` writes one that works. A replacement must name an exact patch version (`python:3.11.9-slim`) or a digest (`python@sha256:…`), and an official `python` image must run your project's Python (its `.python-version`) | `"python:3.11.9-slim"` for a 3.11 project |
+| `base_image` | The base Docker image to build from. `haute init` writes one that works. A replacement must name an exact patch version (`python:3.11.18-slim`) or a digest (`python@sha256:…`), and an official `python` image must run your project's Python (its `.python-version`) | `"python:3.11.18-slim"` for a 3.11 project |
+| `port` (`[deploy.container]`) | The port your API listens on. `haute init` leaves it out, and the API listens on 8080 | `8080` |
 | `region` | AWS region where your ECS cluster lives | `"eu-west-1"` |
 | `cluster` | Name of your ECS cluster | `"pricing-cluster"` |
 | `service` | Name of your ECS service | `"motor-pricing"` |
+| `dir` (`[test_quotes]`) | Where the [test quotes](../index.md#test-quotes) are, when not in `tests/quotes`. `haute init` leaves it out | `"tests/quotes"` |
+| `impact_dataset` | The Parquet portfolio sample `haute impact` scores. Left unset, as `haute init` leaves it, it compares your test quotes instead. `haute init` gitignores the project root's `files/`, so commit a sample you are allowed to share somewhere else (for example `tests/impact/portfolio_sample.parquet`) and point this at it | `"tests/impact/portfolio_sample.parquet"` |
+| `min_approvers` | A record of how many approvals your team expects. Nothing in Haute enforces it: set the approval rule in your CI provider ([Who can start production](../ci/index.md#who-can-start-production)) | `2` |
+| `provider` | The CI provider `haute init` generated workflows for | `"github"` |
+| `endpoint_suffix` | The suffix the generated staging deploy passes. Staging and production push an image of the same name and tag, the commit's, so on this target it changes only the name `haute impact` prints for staging. The generated workflows hold it, so after changing it run `haute ci update` and commit the workflows | `"-staging"` |
+| `endpoint_url` (`[ci.staging]`, `[ci.production]`) | The addresses of the running staging and production services, which `haute smoke` and `haute impact` call ([Docker](docker.md#step-4-give-smoke-and-impact-their-endpoints)) | `"https://motor-pricing-staging.example.com"` |
 
 ---
 
@@ -110,18 +146,31 @@ The deploy job succeeds once the image is pushed. It does not update ECS, so a g
 
 1. **Find the image tag.** In your CI provider the deploy job is green after the image build and push. Its log shows `Image pushed: 123456789012.dkr.ecr.eu-west-1.amazonaws.com/motor-pricing:a1b2c3d`, followed by `The aws-ecs service was not updated` and the tag to point it at.
 2. **Give the tag to your IT team.**
-3. **IT registers a new task-definition revision** whose image is that tag.
-4. **IT deploys that revision to the service**, then verifies the service's health.
+3. **IT registers a new task-definition revision** whose image is that tag. With the AWS CLI, that is the task definition's JSON file with its `image` changed to the tag:
+
+    ```bash
+    aws ecs register-task-definition \
+      --cli-input-json file://motor-pricing-task.json
+    ```
+
+4. **IT deploys that revision to the service**, waits for the service to settle on it, then verifies the service's health:
+
+    ```bash
+    aws ecs update-service \
+      --cluster pricing-cluster \
+      --service motor-pricing \
+      --task-definition motor-pricing
+
+    aws ecs wait services-stable \
+      --cluster pricing-cluster \
+      --services motor-pricing
+    ```
+
+    `--task-definition` takes the task definition's family name, `motor-pricing` here, and deploys its latest active revision, the one just registered. The wait checks every 15 seconds and gives up after ten minutes.
+
 5. **Check the new version**, once the service runs the new image. Set the service addresses in `haute.toml` (see [Docker](docker.md#step-4-give-smoke-and-impact-their-endpoints)), then run `haute smoke` and `haute impact`. Those commands do not accept `--endpoint-suffix` for this target.
 
-The command below only starts new tasks from the service's **current** task definition. It does not replace the image by itself:
-
-```bash
-aws ecs update-service \
-  --cluster pricing-cluster \
-  --service motor-pricing \
-  --force-new-deployment
-```
+`aws ecs update-service --force-new-deployment` alone does not do this. It restarts the service's tasks on the task definition the service already has, so the image stays the same.
 
 ---
 
@@ -149,14 +198,9 @@ Your AWS credentials don't have permission to push images. Check the IAM policy 
 
 ### ECS service was not updated by Haute
 
-If the service does not pick up the new image, first register a task-definition revision whose image is the tag printed by CI, then force the service to use that revision:
+Haute does not update the service. Your IT team does, with the two commands in [Step 3](#step-3-deploy-by-merging-to-main): register a task-definition revision whose image is the tag CI printed, then update the service with `--task-definition`.
 
-```bash
-aws ecs update-service \
-  --cluster pricing-cluster \
-  --service motor-pricing \
-  --force-new-deployment
-```
+If the service still runs the old image after an update, the update named no new revision. `aws ecs update-service --force-new-deployment` alone restarts the tasks on the revision the service already has.
 
 ### Container keeps restarting
 

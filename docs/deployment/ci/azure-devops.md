@@ -148,6 +148,42 @@ Which parts you need:
 
     If you're setting this up yourself, the steps walk you through it.
 
+### Starting a new repository
+
+A project you made yourself, with `uv init` and `haute init` as in [Installing Haute](../../getting-started/installing-haute.md), has no shared copy yet. To give it one in Azure Repos:
+
+1. **Build the pipeline first.**
+    - Build your pipeline in the editor, ending in a [Quote Response](../../building-models/nodes/output.md).
+    - Replace the starter test quote, `tests/quotes/example.json`, with quotes of your own ([Test quotes](../index.md#test-quotes)).
+
+    The starter pipeline is empty, and CI's dry-run deploy (a deploy that runs the checks and deploys nothing) fails on it with "No nodes found". On a pipeline without an output it fails with "No output node found".
+
+2. **Create an empty repository.** In your Azure DevOps project, open **Repos**, open the repository drop-down at the top of the page and select **New repository**. Name it after your project, add no README and no `.gitignore` so it starts empty, and select **Create**. Creating one takes the **Create repository** permission, which project administrators have: without it, ask one of them for an empty repository.
+
+3. **Connect your project to it.** In the VS Code terminal, in your project folder (replace the URL with your repository's, which **Clone** on its **Files** page shows):
+
+    ```powershell
+    git remote add origin https://dev.azure.com/yourcompany/motor-pricing/_git/motor-pricing
+    ```
+
+    The generated pipeline runs for a branch called `main`, but Git may have named your project's first branch `master`. If `git branch --list master` prints `master`, rename it:
+
+    ```powershell
+    git branch -m master main
+    ```
+
+4. **Set up what the pipeline signs in with.** Do [Step 1](#step-1-create-a-variable-group-for-credentials) and [Step 2](#step-2-create-the-production-environment), below, or ask your IT team to. Haute stores no credentials in Azure DevOps. For Azure Container Apps, [Signing in to Azure](#signing-in-to-azure) takes Step 1's place.
+
+5. **Sign in to the Azure CLI**, once, with `az login`, as an account of your Azure DevOps organization. The editor's Push can then create the pipeline for you ([Step 3](#step-3-create-the-pipeline)).
+
+6. **Commit a milestone, then push from the editor.** A pull request holds your work only up to your last milestone, so make one first: with your pipeline and test quotes saved, press **Commit** in the toolbar ([Versions](../../building-models/versions.md#saves-and-milestones)). Then click **Push** in the Git panel. If the panel says **Not signed in to** and the site's name, press **Sign in** first ([Signing in to your remote](../../building-models/versions.md#signing-in-to-your-remote)). The first Push to an empty repository publishes `main` on its own, then your working branch. It then creates the pipeline, and the policy that runs it on pull requests, where they are missing.
+
+7. **Open your first pull request**, from your working branch into `main`. The pipeline checks it; merging it runs the staging deploy.
+
+These seven steps also do most of [Step 3](#step-3-create-the-pipeline), below: the first Push publishes `azure-pipelines.yml` with the rest of your project and creates the pipeline. Its last part, letting the production stage push its release tag, is still yours to do.
+
+If the repository already has a commit, such as one created with a README, clone it and run `uv init` and `haute init` inside the clone instead of steps 2 and 3 of this list. Your first save in the editor then records everything `haute init` wrote, and your first pull request brings the whole project to the default branch ([Your project's first Push](../../building-models/versions.md#your-projects-first-push)).
+
 ### Step 1: Create a Variable Group for credentials
 
 Azure DevOps stores shared secrets in **Variable Groups**. Haute's generated pipeline expects a group called `haute-credentials`.
@@ -251,7 +287,12 @@ To create the pipeline by hand, or for a repository that is not in Azure Repos:
 
 The check is optional: a pull request shows the result, and a failed one can still be merged. To hold merges back, set the policy to **Required** in the same place.
 
-**4. Let the production stage push its release tag** (Azure Repos Git only). The production stage pushes a Git tag, so allow the project's build service **Contribute** and **Create tag** on the repository, or the tag push fails.
+**4. Let the production stage push its release tag** (Azure Repos Git only). The production stage pushes a Git tag as the project's build service, which can read the repository but cannot push to it until you allow it. Without this the tag push fails:
+
+1. Go to **Project settings** → **Repositories**, and select your repository
+2. Open **Security**
+3. Under **Users**, select the identity named `<project> Build Service (<organization>)`, such as `motor-pricing Build Service (yourcompany)`. It is not the group **Project Collection Build Service Accounts**
+4. Set **Contribute** and **Create tag** to **Allow**
 
 ---
 
@@ -516,5 +557,6 @@ After upgrading Haute, or changing any of these settings in `haute.toml`, run `h
 - `[ci] runner`
 - `[ci] service_connection`
 - `[ci] requirements_lock`
+- the Python version in `.python-version`, which the file names in each job's `UsePythonVersion` task
 
 `haute ci update` overwrites changes you made to the file by hand: see [Keeping the generated files up to date](index.md#keeping-the-generated-files-up-to-date) for what it rewrites and removes.

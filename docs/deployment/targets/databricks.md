@@ -28,7 +28,7 @@ Before you start, you need:
 - **Python 3.11+** installed on your machine
 - **Haute** installed with Databricks extras (`uv add "haute[databricks]"` - see [Installing Haute](../../getting-started/installing-haute.md#installing-extras))
 - A **pipeline with an output** and **test quotes of your own**. Build your pipeline, ending in a [Quote Response](../../building-models/nodes/output.md), and replace the starter `tests/quotes/example.json` with your own [test quotes](../index.md#test-quotes) before you push. CI's dry-run deploy fails on the empty starter pipeline with "No nodes found", and on a pipeline without an output with "No output node found"
-- A **repository** on your CI provider for the project: [Starting a new repository](../ci/github-actions.md#starting-a-new-repository) covers creating one for a new project on GitHub
+- A **repository** on your CI provider for the project: "Starting a new repository" covers creating one for a new project on [GitHub](../ci/github-actions.md#starting-a-new-repository), [GitLab](../ci/gitlab.md#starting-a-new-repository) or [Azure DevOps](../ci/azure-devops.md#starting-a-new-repository)
 
 If you haven't initialised your project yet, open your VS Code terminal and run:
 
@@ -69,6 +69,7 @@ A **Personal Access Token** (PAT) is like a password that Haute uses to talk to 
 5. Fill in:
     - **Comment:** `haute-deploy` (so you remember what it's for)
     - **Lifetime:** 90 days (or whatever your organisation allows)
+    - The scope type: choose **Other APIs**, which lets you pick the scopes, and add the ones the token needs ([What each token must be able to do](#what-each-token-must-be-able-to-do)). **BI Tools** is Databricks' choice for tools that query SQL warehouses, such as Tableau or Power BI
 6. Click **Generate**
 7. **Copy the token immediately** - you won't be able to see it again
 
@@ -90,6 +91,19 @@ The four values you need are:
 | `DATABRICKS_RATING_TOKEN` | A personal access token whose scopes cover Model Serving |
 
 **Only have the one token?** When one token's scopes cover everything, the MLflow pair and the `RATING` pair can both hold the same workspace URL and the same token. Only the names differ.
+
+### What each token must be able to do
+
+A token's scopes are the parts of Databricks it may use. Your team can give each token only what it needs, or use one token with wider scopes for both pairs. Either works, as long as each token covers this:
+
+| Token | What Haute does with it | Scopes that cover it |
+|---|---|---|
+| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each deploy to it. Checks that the Unity Catalog schema exists, and registers the model there. Reads the registered version for the release tag | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
+| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis | `model-serving` |
+
+The scope names are from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
+
+Scopes say which parts of Databricks a token may call. What it may do there is still decided by its user's permissions, listed under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy).
 
 !!! note "Why separate MLflow and `RATING` credentials?"
     A Databricks token's scopes (what it is allowed to do) can be narrow, so Haute reads three separate pairs of variables, and `.env.example` holds all three. One token can serve all three when its scopes cover them.
@@ -114,7 +128,7 @@ On GitHub, Haute stores all four for you:
     haute ci secrets
     ```
 
-It checks that Databricks accepts both pairs, then stores the four values as encrypted repository secrets, printing their names and never their values. `haute ci secrets --check` lists which of the four the repository has.
+It checks that Databricks accepts both pairs, by asking which user each token signs in as, then stores the four values as encrypted repository secrets, printing their names and never their values. If a token's scopes do not allow that question, the check refuses a token the deploy could use: `haute ci secrets --no-verify` stores the values unchecked. `haute ci secrets --check` lists which of the four the repository has.
 
 With the GitHub CLI signed in, the editor does this for you too:
 
@@ -434,7 +448,16 @@ With `serving_scale_to_zero = true`, the endpoint shuts down when it's idle. The
 To keep only production running:
 
 1. Leave `haute.toml` as it is.
-2. On the production deploy job, set the environment variable `HAUTE_SERVING_SCALE_TO_ZERO=false`. It overrides the `haute.toml` value for that deploy. On GitHub that is an `env:` entry in `.github/workflows/deploy-production.yml`.
+2. On the production deploy job, set the environment variable `HAUTE_SERVING_SCALE_TO_ZERO=false`. It overrides the `haute.toml` value for that deploy. Where the entry goes depends on your CI provider:
+
+    | CI provider | Where the entry goes |
+    |---|---|
+    | GitHub Actions | The `env:` of the `deploy-production` job in `.github/workflows/deploy-production.yml` |
+    | GitLab | The `variables:` of the `deploy-production` job in `.gitlab-ci.yml` |
+    | Azure DevOps | The `env:` of the **Deploy production** step, in the `DeployProduction` stage of `azure-pipelines.yml` |
+
+    A variable set for the whole project, such as a GitLab CI/CD variable or an entry in the Azure DevOps variable group, reaches the staging deploy too, so it would keep both endpoints running.
+
 3. Add the entry again after every `haute ci update`: the update rewrites that file and removes it.
 
 ### The endpoint fails to build or start

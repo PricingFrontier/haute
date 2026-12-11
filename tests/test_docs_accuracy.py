@@ -2159,14 +2159,25 @@ def _scaffolded_staging_suffix() -> str:
 
 
 @pytest.mark.parametrize(
-    ("page", "section"),
-    [("targets/databricks.md", "Step 7"), ("index.md", "The configuration file")],
+    ("page", "section", "target"),
+    [
+        ("targets/databricks.md", "Step 7", "databricks"),
+        ("index.md", "The configuration file", "databricks"),
+        ("targets/docker.md", "Step 1", "container"),
+        ("targets/aws.md", "Step 1", "aws-ecs"),
+        ("targets/azure.md", "Step 1", "azure-container-apps"),
+    ],
 )
-def test_deployment_pages_show_the_haute_toml_init_writes(page: str, section: str) -> None:
+def test_deployment_pages_show_the_haute_toml_init_writes(
+    page: str, section: str, target: str
+) -> None:
+    """Each page's first ``haute.toml`` is the file ``haute init`` writes for its target,
+    whole: a setting the page adds that init leaves out, or the other way round, sends a
+    reader looking for a line their file does not have."""
     text = (ROOT / "docs" / "deployment" / page).read_text(encoding="utf-8")
     shown = re.search(r"```toml\n(.*?)```", _h2_section(text, section), flags=re.DOTALL)
     assert shown is not None
-    assert shown.group(1) == haute_toml("motor-pricing", "databricks", "github")
+    assert shown.group(1) == haute_toml("motor-pricing", target, "github")
 
 
 def test_databricks_guide_calls_the_endpoint_a_merge_deploys() -> None:

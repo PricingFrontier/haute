@@ -141,6 +141,36 @@ GitLab does not let the job's token push the tag by default: [Step 1](#step-1-ad
 
     If you're setting this up yourself, Step 1 walks you through it.
 
+### Starting a new repository
+
+A project you made yourself, with `uv init` and `haute init` as in [Installing Haute](../../getting-started/installing-haute.md), has no shared copy yet. To give it one on GitLab:
+
+1. **Build the pipeline first.**
+    - Build your pipeline in the editor, ending in a [Quote Response](../../building-models/nodes/output.md).
+    - Replace the starter test quote, `tests/quotes/example.json`, with quotes of your own ([Test quotes](../index.md#test-quotes)).
+
+    The starter pipeline is empty, and CI's dry-run deploy (a deploy that runs the checks and deploys nothing) fails on it with "No nodes found". On a pipeline without an output it fails with "No output node found".
+
+2. **Create an empty project.** In GitLab, select **Create new** (the plus icon) → **New project/repository** → **Create blank project**. Name it after your project, leave **Initialize repository with a README** unselected so it starts empty, and select **Create project**. If you may not create projects in your group, ask whoever manages it for an empty one.
+
+3. **Connect your project to it.** In the VS Code terminal, in your project folder (replace the URL with your project's, which **Code** on its overview page shows):
+
+    ```powershell
+    git remote add origin https://gitlab.com/yourcompany/motor-pricing.git
+    ```
+
+    The generated pipeline runs for whichever branch is the project's default, so there is no branch to rename.
+
+4. **Add the CI/CD variables.** Do [Step 1](#step-1-add-your-credentials-as-cicd-variables), below, or ask your IT team to, before your first Push. Haute stores no credentials on GitLab, and the pipeline needs them the first time it deploys.
+
+5. **Commit a milestone, then push from the editor.** A pull request holds your work only up to your last milestone, so make one first: with your pipeline and test quotes saved, press **Commit** in the toolbar ([Versions](../../building-models/versions.md#saves-and-milestones)). Then click **Push** in the Git panel. If the panel says **Not signed in to** and the site's name, press **Sign in** first ([Signing in to your remote](../../building-models/versions.md#signing-in-to-your-remote)). The first Push to an empty project publishes the branch your project started on, `main` in a project Haute made, then your working branch. That first branch becomes the project's default branch.
+
+6. **Open your first merge request**, from your working branch into the default branch. The pipeline checks it; merging it runs the staging deploy.
+
+These six steps also do [Step 2](#step-2-commit-the-pipeline-file), below: the first Push publishes `.gitlab-ci.yml` with the rest of your project.
+
+If the repository already has a commit, such as one created with a README, clone it and run `uv init` and `haute init` inside the clone instead of steps 2 and 3 of this list. Your first save in the editor then records everything `haute init` wrote, and your first merge request brings the whole project to the default branch ([Your project's first Push](../../building-models/versions.md#your-projects-first-push)).
+
 ### Step 1: Add your credentials as CI/CD Variables
 
 Your pipeline needs credentials to deploy. In GitLab, these are stored as **CI/CD Variables**.
@@ -194,10 +224,13 @@ Your pipeline needs credentials to deploy. In GitLab, these are stored as **CI/C
 
 The deploy jobs log in to Artifact Registry with the service account's key.
 
-**Also let the production job push its release tag.** The production job tags the release in Git, and pushing the tag uses the job's token. GitLab does not allow that token to push by default, so do one of these:
+**Also let the production job push its release tag.** The production job tags the release in Git, and pushing the tag uses the job's token. GitLab does not allow that token to push by default. To allow it, as a Maintainer or Owner of the project:
 
-- allow Git pushes with the job token, in the project's CI/CD settings
-- give the job a token with `write_repository`
+1. In the left sidebar, click **Settings** → **CI/CD**
+2. Expand **Job token permissions**
+3. Under **Permissions**, select **Allow Git push requests to the repository**
+
+The setting is in GitLab 18.4 and later. On an older GitLab, give the job a token with `write_repository` instead.
 
 !!! warning "Container targets need a privileged runner"
     A container target, generic or platform, builds its image through Docker-in-Docker, which needs a privileged runner that shares `/certs/client` with the service.
@@ -341,6 +374,7 @@ After upgrading Haute, or changing any of these settings in `haute.toml`, run `h
 - `[ci.production] environment`
 - `[ci] runner`
 - `[ci] requirements_lock`
+- the Python version in `.python-version`, which the file names as its jobs' image
 
 `haute ci update` overwrites changes you made to the file by hand: see [Keeping the generated files up to date](index.md#keeping-the-generated-files-up-to-date) for what it rewrites and removes.
 

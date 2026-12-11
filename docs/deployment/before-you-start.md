@@ -196,7 +196,7 @@ If you've been playing around with Haute locally (following [Getting Started](..
 
 ### Getting access to the repository
 
-Someone on your team (a tech lead, data engineer, or IT) creates the repository and gives you access. If you don't have one yet, ask: *"I need a Git repository for my pricing project - can you create one and give me access?"* On GitHub you can also create it yourself: see [Starting a new repository](ci/github-actions.md#starting-a-new-repository).
+Someone on your team (a tech lead, data engineer, or IT) creates the repository and gives you access. If you don't have one yet, ask: *"I need a Git repository for my pricing project - can you create one and give me access?"* You may be able to create it yourself: see "Starting a new repository" for [GitHub](ci/github-actions.md#starting-a-new-repository), [GitLab](ci/gitlab.md#starting-a-new-repository) or [Azure DevOps](ci/azure-devops.md#starting-a-new-repository).
 
 They'll send you a link that looks something like:
 
@@ -226,7 +226,7 @@ uv sync                            # Install all the project's dependencies
 You'll see `(.venv)` appear at the start of your terminal prompt after the activate step - that means it's active. Run `haute serve` to check everything works.
 
 !!! tip "Made the project yourself, and it has no shared copy yet?"
-    For a project on GitHub, [Starting a new repository](ci/github-actions.md#starting-a-new-repository) on the GitHub Actions page gives it one.
+    "Starting a new repository" on your CI provider's page gives it one: [GitHub](ci/github-actions.md#starting-a-new-repository), [GitLab](ci/gitlab.md#starting-a-new-repository) or [Azure DevOps](ci/azure-devops.md#starting-a-new-repository).
 
 ### Common setup problems
 

@@ -38,9 +38,7 @@ haute init --target azure-container-apps --ci github
 
 ## Step 1: Configure `haute.toml`
 
-Your IT team gives you the registry address (the ACR login server, such as `pricingregistry.azurecr.io`). Put it in `registry`.
-
-`resource_group`, `container_app_name` and `environment_name` are recorded for the future service-update adapter. They do not affect the current deploy.
+Here's the `haute.toml` that `haute init` writes for a project named `motor-pricing` on Python 3.11:
 
 ```toml
 [project]
@@ -50,20 +48,51 @@ pipeline = "rating/main.py"
 [deploy]
 target = "azure-container-apps"
 model_name = "motor-pricing"
+endpoint_name = "motor-pricing"
 
+# Build and push only: for Azure Container Apps, `haute deploy` builds the
+# scoring image, pushes it to the registry [deploy.container] names (required),
+# and finishes without updating the service, which is not implemented yet.
+# Point the service at the image yourself; the deploy output names the image tag.
+# The generated CI stops after the push: a smoke test or impact analysis would
+# test the service before it runs the new image, so run `haute smoke` and
+# `haute impact` once it does.
 [deploy.container]
-registry = "pricingregistry.azurecr.io"
-port = 8080
-base_image = "python:3.11.9-slim"
+registry = ""
+base_image = "python:3.11.18-slim"
 
 [deploy.azure-container-apps]
-resource_group = "rg-pricing"
+resource_group = ""
 container_app_name = "motor-pricing"
-environment_name = "pricing-env"
+environment_name = ""
 
-[test_quotes]
-dir = "tests/quotes"
+[safety]
+# `haute impact` compares staging with production on these quotes. Without a
+# sample it compares the test quotes; commit a Parquet sample of your book (not
+# under files/, which is gitignored) and name it here to compare that instead:
+# impact_dataset = "tests/impact/portfolio_sample.parquet"
+
+[safety.approval]
+min_approvers = 2
+
+[ci]
+provider = "github"
+
+[ci.staging]
+endpoint_suffix = "-staging"
+# The services the smoke test and impact analysis call: uncomment both addresses
+# once IT runs them.
+# endpoint_url = "https://motor-pricing-staging.example.com"
+
+[ci.production]
+# endpoint_url = "https://motor-pricing.example.com"
 ```
+
+Your IT team gives you the registry address (the ACR login server, such as `pricingregistry.azurecr.io`). Put it in `registry`.
+
+`resource_group`, `container_app_name` and `environment_name` are recorded for the future service-update adapter. They do not affect the current deploy.
+
+Leave the two `endpoint_url` lines commented out until your IT team runs the apps ([Step 3](#step-3-deploy-by-merging-to-main)).
 
 ### What each setting means
 
@@ -71,12 +100,19 @@ dir = "tests/quotes"
 |---|---|---|
 | `target` | Tells Haute to deploy to Azure Container Apps | `"azure-container-apps"` |
 | `model_name` | Used as the Docker image name | `"motor-pricing"` |
+| `endpoint_name` | The name `haute smoke` and `haute impact` print for the service. It names nothing in Azure | `"motor-pricing"` |
 | `registry` | Your ACR login server | `"pricingregistry.azurecr.io"` |
-| `port` | The port your API listens on | `8080` |
-| `base_image` | The base Docker image to build from. `haute init` writes one that works. A replacement must name an exact patch version (`python:3.11.9-slim`) or a digest (`python@sha256:…`), and an official `python` image must run your project's Python (its `.python-version`) | `"python:3.11.9-slim"` for a 3.11 project |
+| `base_image` | The base Docker image to build from. `haute init` writes one that works. A replacement must name an exact patch version (`python:3.11.18-slim`) or a digest (`python@sha256:…`), and an official `python` image must run your project's Python (its `.python-version`) | `"python:3.11.18-slim"` for a 3.11 project |
+| `port` (`[deploy.container]`) | The port your API listens on. `haute init` leaves it out, and the API listens on 8080 | `8080` |
 | `resource_group` | Azure resource group containing your container app | `"rg-pricing"` |
 | `container_app_name` | Name of the container app | `"motor-pricing"` |
 | `environment_name` | Name of the Container Apps environment | `"pricing-env"` |
+| `dir` (`[test_quotes]`) | Where the [test quotes](../index.md#test-quotes) are, when not in `tests/quotes`. `haute init` leaves it out | `"tests/quotes"` |
+| `impact_dataset` | The Parquet portfolio sample `haute impact` scores. Left unset, as `haute init` leaves it, it compares your test quotes instead. `haute init` gitignores the project root's `files/`, so commit a sample you are allowed to share somewhere else (for example `tests/impact/portfolio_sample.parquet`) and point this at it | `"tests/impact/portfolio_sample.parquet"` |
+| `min_approvers` | A record of how many approvals your team expects. Nothing in Haute enforces it: set the approval rule in your CI provider ([Who can start production](../ci/index.md#who-can-start-production)) | `2` |
+| `provider` | The CI provider `haute init` generated workflows for | `"github"` |
+| `endpoint_suffix` | The suffix the generated staging deploy passes. Staging and production push an image of the same name and tag, the commit's, so on this target it changes only the name `haute impact` prints for staging. The generated workflows hold it, so after changing it run `haute ci update` and commit the workflows | `"-staging"` |
+| `endpoint_url` (`[ci.staging]`, `[ci.production]`) | The addresses of the running staging and production services, which `haute smoke` and `haute impact` call ([Docker](docker.md#step-4-give-smoke-and-impact-their-endpoints)) | `"https://motor-pricing-staging.example.com"` |
 
 ---
 
@@ -96,6 +132,10 @@ What CI needs depends on your CI provider.
 How to add them: [GitHub Actions](../ci/github-actions.md#step-1-add-your-credentials-as-github-secrets) or [GitLab](../ci/gitlab.md#step-1-add-your-credentials-as-cicd-variables).
 
 Before each staging and production deploy, the generated workflow logs in to the registry (the ACR login server in `registry`) as the service principal, with `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`. The service principal must be allowed to push there. It needs the `AcrPush` role on the registry, or Contributor on the registry's resource group. The setup below gives it Contributor on the resource group.
+
+Nothing in the deploy reads the other two yet, `AZURE_SUBSCRIPTION_ID` and `AZURE_TENANT_ID`. They are the rest of the service principal's sign-in to Azure, which Haute will need once it updates the container app itself. Set all four anyway: on GitHub, `haute ci secrets` and the editor's Push treat the four as the deploy's secrets, and report any that is missing.
+
+[Step 4 of the setup](#infrastructure-setup-one-time-done-by-it) says where each of the four values comes from.
 
 **On Azure DevOps**, the pipeline reads none of these variables. It logs in through a service connection, whose identity needs `AcrPush` and `Reader` on the registry ([Signing in to Azure](../ci/azure-devops.md#signing-in-to-azure)).
 
@@ -248,4 +288,15 @@ As an analyst, **you can skip this section entirely** - send this page to whoeve
     }
     ```
 
-    Give these values to whoever is setting up CI secrets.
+    Give these values to whoever is setting up CI secrets. Each goes in one secret:
+
+    | Value | CI secret |
+    |---|---|
+    | `appId` | `AZURE_CLIENT_ID` |
+    | `password` | `AZURE_CLIENT_SECRET` |
+    | `tenant` | `AZURE_TENANT_ID` |
+    | The subscription ID you put in `--scopes` | `AZURE_SUBSCRIPTION_ID` |
+
+    The subscription ID is not in the output. `az account show --query id --output tsv` prints it for the subscription you are signed in to.
+
+    On Azure DevOps none of the four is needed: the pipeline signs in through a service connection ([Step 2](#step-2-add-credentials-to-ci)).

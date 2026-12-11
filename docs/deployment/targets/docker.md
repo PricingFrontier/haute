@@ -50,9 +50,7 @@ haute init --target container --ci github
 
 ## Step 1: Configure `haute.toml`
 
-Set `registry` to the address your IT team gave you for where Docker images are stored, something like `ghcr.io/yourorg` or `myregistry.azurecr.io`. If you don't know it, ask them: *"What's our container registry URL?"*
-
-Here's what your `haute.toml` looks like for this target:
+Here's the `haute.toml` that `haute init` writes for a project named `motor-pricing` on Python 3.11:
 
 ```toml
 [project]
@@ -62,15 +60,37 @@ pipeline = "rating/main.py"
 [deploy]
 target = "container"
 model_name = "motor-pricing"
+endpoint_name = "motor-pricing"
 
 [deploy.container]
 registry = ""
-port = 8080
-base_image = "python:3.11.9-slim"
+base_image = "python:3.11.18-slim"
 
-[test_quotes]
-dir = "tests/quotes"
+[safety]
+# `haute impact` compares staging with production on these quotes. Without a
+# sample it compares the test quotes; commit a Parquet sample of your book (not
+# under files/, which is gitignored) and name it here to compare that instead:
+# impact_dataset = "tests/impact/portfolio_sample.parquet"
+
+[safety.approval]
+min_approvers = 2
+
+[ci]
+provider = "github"
+
+[ci.staging]
+endpoint_suffix = "-staging"
+# The services the smoke test and impact analysis call: uncomment both addresses
+# once IT runs them.
+# endpoint_url = "https://motor-pricing-staging.example.com"
+
+[ci.production]
+# endpoint_url = "https://motor-pricing.example.com"
 ```
+
+Set `registry` to the address your IT team gave you for where Docker images are stored, something like `ghcr.io/yourorg` or `myregistry.azurecr.io`. If you don't know it, ask them: *"What's our container registry URL?"*
+
+Leave the two `endpoint_url` lines commented out until [Step 4](#step-4-give-smoke-and-impact-their-endpoints).
 
 ### What each setting means
 
@@ -78,13 +98,20 @@ dir = "tests/quotes"
 |---|---|---|
 | `target` | Tells Haute to build a Docker container | `"container"` |
 | `model_name` | Used as the Docker image name | `"motor-pricing"` |
+| `endpoint_name` | The name the smoke and impact steps print for the service. It names nothing in the registry | `"motor-pricing"` |
 | `registry` | Where to push the image. Leave empty for local-only. | `"ghcr.io/myorg"` or `""` |
-| `port` | The [port](../before-you-start.md#quick-glossary) the API server listens on inside the container (like an extension number on a phone system) | `8080` |
-| `base_image` | The base Docker image to build from. `haute init` writes one that works. The rules for changing it are below | `"python:3.11.9-slim"` for a 3.11 project |
+| `base_image` | The base Docker image to build from. `haute init` writes one that works. The rules for changing it are below | `"python:3.11.18-slim"` for a 3.11 project |
+| `port` (`[deploy.container]`) | The [port](../before-you-start.md#quick-glossary) the API server listens on inside the container (like an extension number on a phone system). `haute init` leaves it out, and the server listens on 8080 | `8080` |
+| `dir` (`[test_quotes]`) | Where the [test quotes](../index.md#test-quotes) are, when not in `tests/quotes`. `haute init` leaves it out | `"tests/quotes"` |
+| `impact_dataset` | The Parquet portfolio sample the impact step scores. Left unset, as `haute init` leaves it, the impact step compares your test quotes instead. CI can read only files in the repository, and `haute init` gitignores the project root's `files/`, so commit a sample you are allowed to share somewhere else (for example `tests/impact/portfolio_sample.parquet`) and point this at it | `"tests/impact/portfolio_sample.parquet"` |
+| `min_approvers` | A record of how many approvals your team expects. Nothing in Haute enforces it: set the approval rule in your CI provider ([Who can start production](../ci/index.md#who-can-start-production)) | `2` |
+| `provider` | The CI provider `haute init` generated workflows for | `"github"` |
+| `endpoint_suffix` | The suffix the generated staging deploy passes. Staging and production push an image of the same name and tag, the commit's, so on this target it changes only the name the impact step prints for staging. The generated workflows hold it, so after changing it run `haute ci update` and commit the workflows | `"-staging"` |
+| `endpoint_url` (`[ci.staging]`, `[ci.production]`) | The addresses of the running staging and production services, which the smoke and impact steps call ([Step 4](#step-4-give-smoke-and-impact-their-endpoints)) | `"https://motor-pricing-staging.example.com"` |
 
 The rules for changing `base_image`:
 
-- It must name an exact patch version (`python:3.11.9-slim`) or a digest (`python@sha256:…`). A floating tag such as `python:3.11-slim` is refused before the build.
+- It must name an exact patch version (`python:3.11.18-slim`) or a digest (`python@sha256:…`). A floating tag such as `python:3.11-slim` is refused before the build.
 - An official `python` image must run your project's Python (its `.python-version`), so the container runs the Python CI tested.
 
 ---
