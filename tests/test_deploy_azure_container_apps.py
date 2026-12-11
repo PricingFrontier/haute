@@ -638,8 +638,8 @@ def test_a_promotion_in_a_checkout_naming_no_commit_is_refused() -> None:
         )
 
 
-@pytest.mark.parametrize("target", ["databricks", "container", "aws-ecs", "gcp-run"])
-def test_only_a_target_whose_deploy_updates_its_service_promotes(target: str) -> None:
+@pytest.mark.parametrize("target", ["container", "aws-ecs", "gcp-run"])
+def test_a_target_that_puts_nothing_into_service_has_nothing_to_release(target: str) -> None:
     from haute.deploy import promote_staging
 
     config = DeployConfig(

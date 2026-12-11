@@ -195,10 +195,11 @@ Out of scope, owned elsewhere:
   outside a recognised CI environment, and one whose target's credentials are not all set stops
   before any other work, naming every missing one. A Databricks deploy returns once its endpoint
   serves the new version, or fails with Databricks' reason when it cannot. With
-  `--from-staging` the command releases the image the staging service runs to production and
-  builds nothing (see [deploy](../deploy/high-level.md), Azure Container Apps): it resolves no
-  pipeline and scores no quote, is refused for a target whose deploy does not update its
-  service, and takes neither `--dry-run` nor `--endpoint-suffix`. A workbench project
+  `--from-staging` the command releases to production what the staging service runs: on Azure
+  Container Apps its image, on Databricks the model version its endpoint serves (see
+  [deploy](../deploy/high-level.md)). It builds or logs nothing, resolves no
+  pipeline and scores no quote, is refused for any other target, and takes neither
+  `--dry-run` nor `--endpoint-suffix`. A workbench project
   hosts no scoring API, so in one `haute deploy` refuses before anything else, a dry run
   included, naming `haute app build`, which validates and builds what it releases.
 - `haute ci secrets [--check] [--no-verify]` sets the CI secrets the deploy target needs, or in

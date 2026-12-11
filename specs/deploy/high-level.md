@@ -486,6 +486,31 @@ commit that was never staged is not released on the strength of an earlier one's
 The generated production step runs it. Run against a fake of the host, and on Azure itself
 through the rehearsal rig's Azure DevOps pipeline (2026-12-11).
 
+**Production serves the model version staging serves (Databricks).** A Databricks deploy
+logged a model for each stage, so production served a second log of the commit, never the
+version the smoke test and the impact analysis called. Every deploy now tags the version it
+registers with the commit it was logged from (`haute_commit`; Unity Catalog allows a tag's
+name no hyphen), before the endpoint is pointed at it; a tag Databricks refuses fails the
+deploy naming the privilege, and the endpoint is left as it was.
+
+`haute deploy --from-staging` logs no model and resolves no pipeline. It reads the staging
+endpoint (the endpoint and the registered model named with `[ci.staging] endpoint_suffix`),
+takes the one version it serves, holds that version's `haute_commit` to the commit checked
+out, copies it into the production registered model with MLflow's `copy_model_version`
+(Databricks' own way to promote a version between environments: a new version of the
+production model holding the same model files and dependency lock, the model made when it
+is not there yet), tags the copy with the commit and with the version it came from
+(`haute_source`), and points the production endpoint at it as a deploy does, waiting until
+it serves. Model Serving still builds that version's environment, from the same lock. It
+refuses, changing nothing, when the staging endpoint does not exist, is being updated,
+serves no version or more than one, serves another registered model than this project's
+staging model, serves a version with no commit recorded, or one of another commit. A
+production endpoint that already serves a version copied from that staging version for
+that commit is waited on and nothing is copied, so a production step run again changes
+nothing. The targets whose production step releases what staging runs are
+`PROMOTING_TARGETS`: `databricks` and the `SERVICE_UPDATED_TARGETS`. Run against fakes of
+the registry and the workspace only: no Databricks workspace has met it.
+
 **Impact analysis.** `haute impact` (via `src/haute/deploy/_impact.py`) scores a shared dataset through
 both a staging and a production endpoint (Databricks serving or a container's `/quote`
 HTTP endpoint), computes per-column percent-change statistics and categorical-segment

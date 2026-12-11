@@ -49,6 +49,7 @@ from haute.deploy._served_haute import ServedHaute, served_haute
 from haute.deploy._utils import (
     artifact_file_name,
     build_manifest,
+    checked_out_commit,
     model_source_line,
     owned_build_dir,
 )
@@ -212,6 +213,16 @@ def deploy_to_mlflow(
         model_uri = f"models:/{uc_model_name}/{model_version}"
 
         _log(f"Model URI: {model_uri}")
+
+        # The commit the version was logged from, which the production step holds the
+        # version staging serves to. Before the endpoint is touched: a version that cannot
+        # be recorded is not put into service.
+        commit = checked_out_commit(resolved.project_root)
+        if commit is not None:
+            from haute.deploy._databricks_promotion import tag_commit
+
+            tag_commit(client, uc_model_name, model_version, commit)
+            _log(f"Recorded commit {commit[:12]} on version {model_version}")
 
     # 7. Create or update the serving endpoint, and wait until it serves the version
     endpoint_url = _create_or_update_serving_endpoint(

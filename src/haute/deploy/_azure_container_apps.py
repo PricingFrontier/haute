@@ -44,7 +44,6 @@ from haute._workbench_rollout import (
     ContainerAppHost,
     Fetch,
     HttpAnswer,
-    PromotionRemedies,
     Recorded,
     RevisionState,
     RolloutError,
@@ -55,6 +54,7 @@ from haute._workbench_rollout import (
     roll_back,
     wait_serving,
 )
+from haute.deploy._promotion import REMEDIES, STAGING, commit_or_refuse
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -84,18 +84,6 @@ _NAME_RULE = (
     "letter or a digit, at most 32 characters"
 )
 _SIGNS_IN = "haute deploy, haute smoke and haute impact reach the container apps on Azure"
-#: The staging app, as a refusal to take its image names it.
-_STAGING = "staging"
-#: What a refusal to take staging's image tells its reader to do: a deploy is what puts a
-#: release on the staging app, and the production step of a commit's pipeline releases it.
-_REMEDIES = PromotionRemedies(
-    first="deploy {source} first, which a merge to the main branch does.",
-    again="deploy {source} again.",
-    other_commit=(
-        "release the commit {source} runs (the production step of the pipeline that "
-        "deployed it), or deploy this one to {source} first."
-    ),
-)
 
 
 @contextmanager
@@ -174,19 +162,6 @@ def checked_app(host: ContainerAppHost, app: str) -> AppState:
             "external ingress."
         )
     return state
-
-
-def _commit(project_root: Path) -> str:
-    """The commit checked out in *project_root*, which a deploy records beside the image it
-    puts on the app and a promotion holds staging's record to; refused when git names none."""
-    commit = checked_out_commit(project_root)
-    if commit is None:
-        raise DeployError(
-            "A deploy records the commit it puts on the container app, and git names none "
-            "here: run it in a clone of the project with git installed and a commit checked "
-            "out."
-        )
-    return commit
 
 
 def _record_fits(state: AppState, app: str, length: int) -> None:
@@ -409,7 +384,7 @@ def deploy_to_container_app(
     config = resolved.config
     say = progress or _silent
     app = container_app_name(config)
-    commit = _commit(resolved.project_root)
+    commit = commit_or_refuse(checked_out_commit(resolved.project_root))
     if host is None:
         host = open_app(config, app)
     repository = f"{config.container.registry.rstrip('/')}/{config.model_name}"
@@ -465,14 +440,14 @@ def promote_to_container_app(
         )
     app = container_app_name(config, suffix="")
     staging_app = container_app_name(config, suffix=suffix)
-    commit = _commit(project_root)
+    commit = commit_or_refuse(checked_out_commit(project_root))
     if host is None:
         host = open_app(config, app)
     state = checked_app(host, app)
     if staging_host is None:
         staging_host = open_app(config, staging_app)
     with _deploy_errors():
-        staged = promoted_release(staging_host, _STAGING, commit, _REMEDIES)
+        staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
     _record_fits(state, app, len(staged.image))
     # The registry staging's image is in, which is where production pulls it from.
     _can_pull(state, app, _registry(staged.image), config)

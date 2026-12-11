@@ -118,24 +118,29 @@ def deploy_resolved(
 def promote_staging(
     config: DeployConfig, *, progress: Callable[[str], None] | None = None
 ) -> DeployResult:
-    """Release the image *config*'s staging service runs to production, building nothing:
-    ``haute deploy --from-staging``, the production step of a target whose deploy updates
-    its service. Nothing is resolved, validated or built here: the image was, for this
-    commit, when staging was deployed, and the promotion refuses any other commit."""
+    """Release to production what *config*'s staging service runs, building nothing:
+    ``haute deploy --from-staging``, the production step of a target in
+    ``PROMOTING_TARGETS``. Nothing is resolved, validated, built or logged here: the image
+    or the model was, for this commit, when staging was deployed, and the release refuses
+    any other commit."""
     from haute._project_context import current_project
-    from haute.deploy._config import SERVICE_UPDATED_TARGETS, check_deploy_settings
+    from haute.deploy._config import PROMOTING_TARGETS, check_deploy_settings
     from haute.errors import DeployError
 
     check_deploy_settings(config)
-    if config.target not in SERVICE_UPDATED_TARGETS:
-        updated = ", ".join(sorted(SERVICE_UPDATED_TARGETS))
+    if config.target not in PROMOTING_TARGETS:
+        promoting = ", ".join(sorted(PROMOTING_TARGETS))
         raise DeployError(
-            "--from-staging releases the image the staging service runs, which a deploy to "
-            f"{config.target} does not put there: it is for {updated}."
+            "--from-staging releases to production what the staging service runs, which a "
+            f"deploy to {config.target} does not put into service: it is for {promoting}."
         )
+    project_root = config.project_dir or current_project().root
+    if config.target == "databricks":
+        from haute.deploy._databricks_promotion import promote_to_endpoint
+
+        return promote_to_endpoint(config, project_root, progress)
     from haute.deploy._azure_container_apps import promote_to_container_app
 
-    project_root = config.project_dir or current_project().root
     return promote_to_container_app(config, project_root, progress)
 
 

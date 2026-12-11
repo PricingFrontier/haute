@@ -950,8 +950,8 @@ made in one place:
 - **What resolving a pipeline reads.** `PIPELINE_READ_SECRETS` names the credentials MLflow
   on Databricks takes. A step whose command resolves the pipeline (`haute deploy`, a dry run
   included, and `haute app build`; not `haute deploy --from-staging`, the production step of
-  a target in `SERVICE_UPDATED_TARGETS` (`_production_command`), which builds nothing,
-  resolves no pipeline and is given none) is given each of them its job's own secrets do not hold
+  a target in `PROMOTING_TARGETS` (`_production_command`), which builds nothing,
+  resolves no pipeline and is given none beyond its target's own) is given each of them its job's own secrets do not hold
   (`_read_secrets`): on GitHub as a step-level `env:` from the repository's secrets
   (`_github_read_env`), on Azure DevOps among the step's `env:` (`_azure_devops_env`; an
   `AzureCLI@2` step's through `_azure_cli_step`'s `env`), the Validate stage naming the

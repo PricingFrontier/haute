@@ -772,7 +772,7 @@ class TestDryRunSettings:
 
 
 class TestFromStaging:
-    """``haute deploy --from-staging``: production released from the image staging runs,
+    """``haute deploy --from-staging``: production released from what staging runs,
     nothing built (specs/deploy, Azure Container Apps)."""
 
     DIGEST = "acr.example.io/motor@sha256:" + "a" * 64
@@ -838,11 +838,88 @@ class TestFromStaging:
         assert f"Image: {self.DIGEST}" in lines
         assert "  POST https://motor.example.azurecontainerapps.io/quote" in lines
 
+    _DATABRICKS = (
+        '[project]\nname = "motor"\npipeline = "main.py"\n'
+        '[deploy]\ntarget = "databricks"\nmodel_name = "motor"\n'
+        'endpoint_name = "motor"\n'
+    )
+    _DATABRICKS_SECRETS = (
+        "DATABRICKS_MLFLOW_HOST",
+        "DATABRICKS_MLFLOW_TOKEN",
+        "DATABRICKS_RATING_HOST",
+        "DATABRICKS_RATING_TOKEN",
+    )
+
+    def test_a_databricks_project_releases_the_version_staging_serves(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same command on Databricks: its four secrets are checked first, and the
+        release is worded as a model version and the endpoint it serves on."""
+        self._project(tmp_path, monkeypatch)
+        (tmp_path / "haute.toml").write_text(self._DATABRICKS, encoding="utf-8")
+        for name in self._DATABRICKS_SECRETS:
+            monkeypatch.setenv(name, "https://dbx.example" if name.endswith("HOST") else "t")
+        released = self._released()
+        released.model_version = "4"
+        released.model_uri = "models:/main.pricing.motor/4"
+        released.endpoint_url = "https://dbx.example/serving-endpoints/motor/invocations"
+
+        with patch("haute.deploy.promote_staging", return_value=released) as promoted:
+            result = runner.invoke(cli, ["deploy", "--from-staging"])
+
+        assert result.exit_code == 0, result.output
+        (config,) = promoted.call_args.args
+        assert (config.target, config.endpoint_suffix) == ("databricks", None)
+        lines = result.output.splitlines()
+        assert "  From: what the staging service runs" in lines
+        assert "  ✓ Deployed: motor v4" in lines
+        assert "  POST https://dbx.example/serving-endpoints/motor/invocations" in lines
+
+    def test_a_databricks_release_names_a_missing_secret_before_it_reaches_databricks(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._project(tmp_path, monkeypatch)
+        (tmp_path / "haute.toml").write_text(self._DATABRICKS, encoding="utf-8")
+        for name in self._DATABRICKS_SECRETS:
+            monkeypatch.delenv(name, raising=False)
+
+        with patch("haute.deploy.promote_staging") as promoted:
+            result = runner.invoke(cli, ["deploy", "--from-staging"])
+
+        assert result.exit_code == 1
+        assert "DATABRICKS_MLFLOW_TOKEN" in result.output
+        promoted.assert_not_called()
+
+    def test_a_databricks_release_reads_the_environment_s_overrides(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The Databricks page keeps production running with HAUTE_SERVING_SCALE_TO_ZERO on
+        the production job: the release reads it, as a deploy does."""
+        self._project(tmp_path, monkeypatch)
+        (tmp_path / "haute.toml").write_text(self._DATABRICKS, encoding="utf-8")
+        for name in self._DATABRICKS_SECRETS:
+            monkeypatch.setenv(name, "https://dbx.example" if name.endswith("HOST") else "t")
+        monkeypatch.setenv("HAUTE_SERVING_SCALE_TO_ZERO", "false")
+
+        with patch("haute.deploy.promote_staging", return_value=self._released()) as promoted:
+            result = runner.invoke(cli, ["deploy", "--from-staging"])
+
+        assert result.exit_code == 0, result.output
+        (config,) = promoted.call_args.args
+        assert config.databricks.serving_scale_to_zero is False
+
     @pytest.mark.parametrize(
         ("flags", "named"),
-        [(["--dry-run"], "--dry-run"), (["--endpoint-suffix", "-staging"], "--endpoint-suffix")],
+        [
+            (["--dry-run"], "--dry-run"),
+            (["--endpoint-suffix", "-staging"], "--endpoint-suffix"),
+            # Each would be dropped without a word: the release reads haute.toml alone.
+            (["--model-name", "another"], "--model-name"),
+            (["--keep-build"], "--keep-build"),
+            (["main.py"], "pipeline file"),
+        ],
     )
-    def test_it_takes_neither_a_dry_run_nor_a_suffix(
+    def test_it_takes_nothing_it_would_not_use(
         self,
         runner: CliRunner,
         tmp_path: Path,

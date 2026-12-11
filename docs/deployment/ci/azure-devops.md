@@ -127,12 +127,14 @@ Segment tables follow, one for each text column of the portfolio sample with 2 t
 
 ### 8. Production deploy
 
-Once approved, the pipeline runs `haute deploy` and then tags the release in Git. What the deploy does depends on your target:
+Once approved, the pipeline releases to production and then tags the release in Git. What the release does depends on your target:
 
-- **Databricks** can update its serving endpoint.
+- **Databricks** logs no new model. It copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy.
+- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs.
 - **The generic container target** only packages an image.
-- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs, so what the smoke test and the impact report checked is what goes live. It stops, changing nothing, when staging runs another commit than this run's, which happens when a newer run has deployed staging before this one was approved: approve that run's production stage instead.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
+
+On Databricks and Azure Container Apps, what the smoke test and the impact report checked is therefore what goes live. The step stops, changing nothing, when staging runs another commit than this run's, which happens when a newer run has deployed staging before this one was approved: approve that run's production stage instead.
 
 ---
 

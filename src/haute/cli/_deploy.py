@@ -182,20 +182,22 @@ def handle_deploy(config: DeployCliConfig) -> None:
     if settings is not None:
         click.echo("  \u2713 Loaded config from haute.toml")
 
-    # Production from staging builds nothing, so there is nothing of it to rehearse, and it
-    # names its own two apps, so it takes no suffix.
+    # Production from staging builds nothing, so there is nothing of it to rehearse or
+    # keep and no pipeline file to read; it names its own two services from haute.toml, so
+    # it takes no suffix and no other model's name. Each is refused, never dropped.
     if config.from_staging:
-        other = (
-            "--dry-run"
-            if config.dry_run
-            else "--endpoint-suffix"
-            if config.endpoint_suffix
-            else None
-        )
+        given = {
+            "--dry-run": config.dry_run,
+            "--endpoint-suffix": config.endpoint_suffix,
+            "--model-name": config.model_name is not None,
+            "--keep-build": config.keep_build,
+            "pipeline file": config.pipeline_file,
+        }
+        other = next((name for name, value in given.items() if value), None)
         if other is not None:
             click.echo(
-                "Error: --from-staging releases the image the staging service runs to "
-                f"production and builds nothing, so it takes no {other}.",
+                "Error: --from-staging releases to production what the staging service "
+                f"runs and builds nothing, so it takes no {other}.",
                 err=True,
             )
             raise SystemExit(1)
@@ -224,7 +226,7 @@ def handle_deploy(config: DeployCliConfig) -> None:
         from haute.deploy import promote_staging
 
         click.echo(f"\nReleasing pipeline: {deploy_config.model_name}")
-        click.echo("  From: the image the staging service runs")
+        click.echo("  From: what the staging service runs")
         _ship(
             deploy_config.target,
             lambda: promote_staging(deploy_config, progress=_say_step),
@@ -406,8 +408,8 @@ def _say_step(message: str) -> None:
     "--from-staging",
     is_flag=True,
     help=(
-        "Release the image the staging service runs to production and build nothing "
-        "(Azure Container Apps)."
+        "Release to production what the staging service runs, building nothing "
+        "(Azure Container Apps and Databricks)."
     ),
 )
 def deploy(

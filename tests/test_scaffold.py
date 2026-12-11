@@ -17,8 +17,8 @@ from haute._scaffold import (
     _REQUIREMENTS_LOCK_CHECK,
     _RUFF_CHECKS,
     BUILD_AND_PUSH_ONLY_TARGETS,
+    PROMOTING_TARGETS,
     REQUIREMENTS_LOCK_EXPORT,
-    SERVICE_UPDATED_TARGETS,
     TARGETS,
     _release_tag_script,
     app_env_example,
@@ -48,10 +48,11 @@ from tests._posix_shell import posix_shell
 
 
 def _builds_in_production(target: str) -> bool:
-    """Whether *target*'s production job builds an image. A target whose deploy updates its
-    service releases the image staging runs there and builds nothing, so that job logs in
-    to no registry and runs no Docker (TestProductionTakesTheImageStagingRuns)."""
-    return target not in SERVICE_UPDATED_TARGETS
+    """Whether *target*'s production job builds what it releases. A promoting target
+    releases there what staging runs, a container app's image or a Databricks endpoint's
+    model version, and builds nothing, so that job logs in to no registry and runs no
+    Docker (TestProductionReleasesWhatStagingRuns)."""
+    return target not in PROMOTING_TARGETS
 
 
 class TestHauteToml:
@@ -429,7 +430,9 @@ class TestGithubDeployProdYml:
     def test_sha_verification_step(self) -> None:
         from haute._scaffold import github_deploy_prod_yml
 
-        result = github_deploy_prod_yml("databricks")
+        # A target whose production job builds: a promoting one checks the commit out
+        # and has the command hold staging to it (TestProductionReleasesWhatStagingRuns).
+        result = github_deploy_prod_yml("container")
         assert "Verify commit matches staged SHA" in result
         assert "GITHUB_SHA" in result
 
@@ -1319,14 +1322,16 @@ class TestOfferedTargets:
     """``haute init`` offers only targets that deploy, or labels them build and push only."""
 
     def test_offered_targets_are_the_targets_deploy_accepts(self) -> None:
-        from haute._scaffold import SERVICE_UPDATED_TARGETS
+        from haute._scaffold import PROMOTING_TARGETS, SERVICE_UPDATED_TARGETS
         from haute.deploy import _CONTAINER_PLATFORM_TARGETS, _SUPPORTED_TARGETS
+        from haute.deploy._config import PROMOTING_TARGETS as PROMOTED_BY_DEPLOY
         from haute.deploy._config import SERVICE_UPDATED_TARGETS as UPDATED_BY_DEPLOY
 
         assert set(TARGETS) == _SUPPORTED_TARGETS | _CONTAINER_PLATFORM_TARGETS
         # A container platform's service is updated by the deploy, or it is build and push
         # only: the generator and the deploy agree which.
         assert set(SERVICE_UPDATED_TARGETS) == UPDATED_BY_DEPLOY
+        assert set(PROMOTING_TARGETS) == PROMOTED_BY_DEPLOY
         assert set(BUILD_AND_PUSH_ONLY_TARGETS) == _CONTAINER_PLATFORM_TARGETS - UPDATED_BY_DEPLOY
 
     @staticmethod
@@ -1720,6 +1725,18 @@ class TestDatabricksReleaseAndDeployJobs:
         assert result.returncode == 0, result.stderr
         assert git("ls-remote", "--tags", "origin").strip().endswith("refs/tags/deploy/v7")
 
+    def test_a_production_step_run_again_leaves_the_tag_it_pushed(self, tmp_path: Path) -> None:
+        """A release from staging run again copies nothing, so the registered version is
+        the one already tagged: `git tag` on it failed the job that had just succeeded."""
+        work, git = self._repository(tmp_path)
+        assert self._tag(work, "printf '%s\n' 7").returncode == 0
+
+        again = self._tag(work, "printf '%s\n' 7")
+
+        assert again.returncode == 0, again.stderr
+        assert "Release tag deploy/v7 already exists." in again.stdout
+        assert git("ls-remote", "--tags", "origin").strip().count("refs/tags/") == 1
+
     @pytest.mark.parametrize(
         "fake_uv",
         [
@@ -1759,7 +1776,7 @@ class TestDatabricksReleaseAndDeployJobs:
         from haute._scaffold import RELEASE_TAG_PREFIX
 
         assert f'TAG="{RELEASE_TAG_PREFIX}' in _release_tag_script("container", "")
-        assert f'git tag "{RELEASE_TAG_PREFIX}v' in _release_tag_script("databricks", "")
+        assert f'TAG="{RELEASE_TAG_PREFIX}v$VERSION"' in _release_tag_script("databricks", "")
         azure = yaml.safe_load(azure_devops_yml("container"))
         [impact] = [s for s in azure["stages"] if s["stage"] == "ImpactAnalysis"]
         steps = impact["jobs"][0]["steps"]
@@ -3521,11 +3538,11 @@ class TestTheRequirementsLockCheck:
         assert ci_files("databricks", "none", requirements_lock=True) == {}
 
 
-class TestProductionTakesTheImageStagingRuns:
-    """Each deploy stage built its own image, so the image the smoke test and the impact
-    analysis checked was never the one released: on the Azure rig (2026-12-11) staging and
-    production ran two digests of one commit. A target whose deploy updates its service
-    releases the image staging runs, and its production job builds nothing."""
+class TestProductionReleasesWhatStagingRuns:
+    """Each deploy stage built its own image, or logged its own model, so what the smoke
+    test and the impact analysis checked was never what was released: on the Azure rig
+    (2026-12-11) staging and production ran two digests of one commit. A promoting target
+    releases what staging runs, and its production job builds nothing."""
 
     TARGET = "azure-container-apps"
 
@@ -3556,9 +3573,10 @@ class TestProductionTakesTheImageStagingRuns:
         ]
         return names, commands, yaml.safe_dump(stage)
 
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
-    def test_the_production_job_releases_staging_s_image(self, ci: str) -> None:
-        _, commands, _ = self._production(ci)
+    def test_the_production_job_releases_what_staging_runs(self, ci: str, target: str) -> None:
+        _, commands, _ = self._production(ci, target)
 
         deploys = [
             line.strip()
@@ -3583,21 +3601,23 @@ class TestProductionTakesTheImageStagingRuns:
 
         assert "DATABRICKS_MLFLOW" not in text
 
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
-    def test_staging_still_builds_and_pushes(self, ci: str) -> None:
-        files = ci_files(self.TARGET, ci)
+    def test_staging_still_builds(self, ci: str, target: str) -> None:
+        files = ci_files(target, ci)
         text = "\n".join(files.values())
 
         assert 'uv run haute deploy --endpoint-suffix "-staging"' in text
         assert text.count("haute deploy --from-staging") == 1
 
-    def test_github_s_job_checks_out_the_commit_it_is_given(self) -> None:
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_github_s_job_checks_out_the_commit_it_is_given(self, target: str) -> None:
         """Production is a workflow of its own there, started from the branch's head, which
         may be a later commit that staged nothing (a README): the job releases the commit
         it is given, and the command refuses one staging does not run."""
-        names, _, text = self._production("github")
+        names, _, text = self._production("github", target)
         workflow = yaml.safe_load(
-            ci_files(self.TARGET, "github")[".github/workflows/deploy-production.yml"]
+            ci_files(target, "github")[".github/workflows/deploy-production.yml"]
         )
         checkout = workflow["jobs"]["deploy-production"]["steps"][0]
 
@@ -3605,8 +3625,16 @@ class TestProductionTakesTheImageStagingRuns:
         assert "Verify commit matches staged SHA" not in names
         assert "inputs.sha" in text
 
+    def test_a_databricks_production_job_keeps_the_secrets_the_release_needs(self) -> None:
+        """The copy reads and writes the registry and the endpoint is pointed at the copy:
+        MLflow's pair and the serving pair, on every provider."""
+        for ci in ("github", "gitlab", "azure-devops"):
+            _, _, text = self._production(ci, "databricks")
+            for secret in ci_secret_names("databricks", ci):
+                assert secret in text, (ci, secret)
+
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
-    @pytest.mark.parametrize("target", ["databricks", "container", "aws-ecs", "gcp-run"])
+    @pytest.mark.parametrize("target", [t for t in TARGETS if t not in PROMOTING_TARGETS])
     def test_every_other_target_s_production_job_still_builds(self, ci: str, target: str) -> None:
         _, commands, _ = self._production(ci, target)
 

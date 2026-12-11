@@ -125,12 +125,14 @@ If you're happy with the impact report, go to the pipeline in GitLab and click t
 
 Anyone allowed to merge to `main` can click it. To make a reviewer approve each run, name an environment in `[ci.production] environment` and protect it with required approvals, which needs GitLab Premium ([Who can start production](index.md#who-can-start-production)). Haute does not enforce `min_approvers`.
 
-The production job runs `haute deploy` and tags the release in Git. What the deploy does depends on your target:
+The production job releases to production and tags the release in Git. What the release does depends on your target:
 
-- **Databricks** can update its serving endpoint.
+- **Databricks** logs no new model. It copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy.
+- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs.
 - **The generic container target** only packages an image.
-- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs, so what the smoke test and the impact report checked is what goes live. It stops, changing nothing, when staging runs another commit than this pipeline's, which happens when a newer pipeline has deployed staging since: run that pipeline's `deploy-production` instead.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
+
+On Databricks and Azure Container Apps, what the smoke test and the impact report checked is therefore what goes live. The job stops, changing nothing, when staging runs another commit than this pipeline's, which happens when a newer pipeline has deployed staging since: run that pipeline's `deploy-production` instead.
 
 GitLab does not let the job's token push the tag by default: [Step 1](#step-1-add-your-credentials-as-cicd-variables) says how to allow it.
 
@@ -349,7 +351,7 @@ Each runner with that tag needs:
     | deploy-staging | `haute deploy --endpoint-suffix "-staging"` | 60 min on Databricks, which waits for its endpoint; 45 min on Azure Container Apps, which waits for its new revision; 15 min on the other container targets |
     | smoke-test | `haute smoke --endpoint-suffix "-staging"` (container: `haute smoke`) | 10 min |
     | impact-analysis | `haute impact --endpoint-suffix "-staging"` (container: `haute impact`) | 10 min |
-    | deploy-production | `haute deploy` (on Azure Container Apps, `haute deploy --from-staging`) + git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
+    | deploy-production | `haute deploy --from-staging` on Databricks and Azure Container Apps, `haute deploy` on the other targets, then the git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
 
 ---
 

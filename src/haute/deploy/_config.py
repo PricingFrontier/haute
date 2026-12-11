@@ -53,6 +53,9 @@ _CONTAINER_PLATFORM_TARGETS: frozenset[str] = _CONTAINER_BASED_TARGETS - {"conta
 #: The container platforms whose service a deploy updates itself once the image is pushed
 #: (``haute.deploy._azure_container_apps``). The others are build and push only.
 SERVICE_UPDATED_TARGETS: frozenset[str] = frozenset({"azure-container-apps"})
+#: The targets whose production step releases what staging runs in place of building it
+#: again (``haute deploy --from-staging``): the same set as ``haute._scaffold``'s.
+PROMOTING_TARGETS: frozenset[str] = frozenset({"databricks", *SERVICE_UPDATED_TARGETS})
 _PLANNED_TARGETS: frozenset[str] = frozenset({"sagemaker", "azure-ml"})
 #: The compute sizes a Databricks serving endpoint takes.
 DATABRICKS_WORKLOAD_SIZES: tuple[str, ...] = ("Small", "Medium", "Large")

@@ -442,11 +442,15 @@ the packages the update is made with. Its production job builds nothing: it runs
 out, so it logs in to no registry and is given no MLflow credentials; on GitHub, where
 production is a workflow of its own, the job checks out the commit it is given (the head of
 the branch when none is) in place of holding the branch's head to it, since the head may be
-a commit that was never staged. Every other target's production job still runs
+a commit that was never staged. A Databricks project's production job runs the same
+command, which serves the model version staging serves, and its GitHub workflow checks the
+commit out the same way; it keeps its Databricks secrets, which the copy and the endpoint
+need. The other targets' production jobs still run
 `haute deploy`, which builds. The production job tags the release in git:
 Databricks as `deploy/v<registered model version>`; a container-based target, which has no
-registered version, as `deploy/<short commit>` (the commit its image tag carries), leaving an
-existing tag in place when the same commit is deployed again. Those tags are the record
+registered version, as `deploy/<short commit>` (the commit its image tag carries). Either
+leaves an existing tag in place: a production step run again releases the same version or
+the same commit. Those tags are the record
 `haute impact` reads, for a container target, of whether production has been released, so the
 impact job's checkout keeps credentials for origin as the production job's does. GitHub uses
 a separate `workflow_dispatch`-triggered workflow; GitLab uses `when: manual` on the production

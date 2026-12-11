@@ -40,7 +40,7 @@ When you run `haute init --ci github`, Haute creates three workflow files in `.g
 |---|---|---|
 | `ci.yml` | On every pull request | Lints, type-checks, runs tests, validates your pipeline |
 | `deploy-staging.yml` | On a push to main, or when you run it by hand | Runs validation, then the deploy, smoke and impact commands, each only after the one before it succeeds |
-| `deploy-production.yml` | When you click "Run workflow" manually | Runs `haute deploy` for production ([who can start it](index.md#who-can-start-production)). An Azure Container Apps project's releases the image staging runs and builds nothing |
+| `deploy-production.yml` | When you click "Run workflow" manually | Releases to production ([who can start it](index.md#who-can-start-production)). On Databricks and Azure Container Apps it releases what staging runs and builds nothing |
 
 This gives you a complete release pipeline:
 
@@ -119,16 +119,16 @@ The report is advisory: it never fails the job. Reading it is where you decide: 
 
 If you're happy with the impact report, go to the **Actions** tab in GitHub, find the `Deploy → Production` workflow, and click **Run workflow**.
 
-You can optionally paste the commit ID of the staging deploy (its "SHA", a string of letters and digits that identifies the commit) into the box whose label starts "Git SHA that was staged & impact-analysed". After the impact analysis, the staging run's summary page shows it on the line "Staged commit:". The workflow then stops if anything has been merged since, so you deploy exactly what was tested.
+The workflow has one box, for the commit ID of the staging deploy (its "SHA", a string of letters and digits that identifies the commit). After the impact analysis, the staging run's summary page shows it on the line "Staged commit:". The workflow releases to production and then tags the release. What the release does depends on your target.
 
-The production workflow runs `haute deploy` and then tags the release. Its ability to update a live endpoint depends on the selected target.
-
-**An Azure Container Apps project's production workflow builds nothing.** It releases the image the staging container app runs, so what the smoke test and the impact report checked is what goes live. Its box is labelled "The commit staging runs, which production is released to":
+**On Databricks and Azure Container Apps, the production workflow builds nothing.** It releases what staging runs, so what the smoke test and the impact report checked is what goes live. On Databricks it copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy. On Azure Container Apps it updates the production container app to the image the staging app runs. The box is labelled "The commit staging runs, which production is released to":
 
 - **Left blank**, it releases the head of `main`.
 - **With a commit pasted in** (the one on the staging run's "Staged commit:" line), it releases that commit.
 
 Either way the workflow stops, changing nothing, when staging runs another commit than that one. That happens when a commit that changed no release file, a README for example, was merged after the staged one: `main` has moved on and staging has not. Paste the staged commit into the box and run the workflow again.
+
+**On the other targets, the production workflow runs `haute deploy`, which builds.** The generic container target packages an image, and AWS ECS and GCP Cloud Run build and push one for a manual service update. The box's label starts "Git SHA that was staged & impact-analysed". With a commit pasted in, the workflow stops if anything has been merged since, so you deploy the commit that was tested.
 
 Anyone with write access to the repository can run it, whatever the branch protection. To make a reviewer approve each run, name an environment in `[ci.production] environment` and give it required reviewers ([Who can start production](index.md#who-can-start-production)).
 
@@ -396,20 +396,20 @@ Each runner with that label needs:
       workflow_dispatch:
         inputs:
           sha:
-            description: Git SHA that was staged & impact-analysed
+            description: The commit staging runs, which production is released to
             required: false
 
     jobs:
       deploy-production:
         # Runs under [ci.production] environment, when haute.toml names one
-        # Verifies SHA matches (if provided)
-        # Runs haute deploy (no suffix = production)
+        # Checks out the commit given (the head of main when blank)
+        # Runs haute deploy --from-staging, which releases what staging runs
         # Tags the release in Git
     ```
 
-    This is triggered manually from the GitHub Actions UI. The optional SHA input lets you pin the exact commit that was tested.
+    This is triggered manually from the GitHub Actions UI. The command stops when staging runs another commit than the one checked out.
 
-    An Azure Container Apps project's file differs: the job checks out the commit you give it (the head of `main` when the box is blank), has no step that verifies the SHA, and runs `haute deploy --from-staging`, which releases the image staging runs and stops when staging runs another commit.
+    This is a Databricks or Azure Container Apps project's file. On the other targets the file differs: the box's label starts "Git SHA that was staged & impact-analysed", a step verifies that the head of `main` is the commit given, and the job runs `haute deploy`, which builds.
 
 ---
 
@@ -462,15 +462,15 @@ The impact analysis compares staging with production.
 
 ### "staging runs commit ..., not ..., the commit checked out"
 
-An Azure Container Apps project's production workflow releases the image staging runs, and staging runs another commit than the one the workflow was started on. Open the last staging run's summary page, copy the commit on its "Staged commit:" line, paste it into the production workflow's box and run it again. If that is not the commit you meant to release, the one you meant never reached staging: run the staging deploy for it first.
+A Databricks or Azure Container Apps project's production workflow releases what staging runs, and staging runs another commit than the one the workflow was started on. Open the last staging run's summary page, copy the commit on its "Staged commit:" line, paste it into the production workflow's box and run it again. If that is not the commit you meant to release, the one you meant never reached staging: run the staging deploy for it first.
 
 ### "HEAD (...) does not match staged SHA (...)"
 
-This error in the production workflow ("Merge may have occurred since staging.") means someone merged another PR between your staging deploy and your production deploy. The production workflow is protecting you from deploying untested code. Run the staging deploy again (push to main or re-run the deploy workflow) and then try production again.
+This error in the production workflow of the generic container target, AWS ECS or GCP Cloud Run ("Merge may have occurred since staging.") means someone merged another PR between your staging deploy and your production deploy. The production workflow is protecting you from deploying untested code. Run the staging deploy again (push to main or re-run the deploy workflow) and then try production again.
 
 ### The tag step fails
 
-On Databricks, the production workflow's **Tag release** step names the tag after the latest registered model version, which it reads with `haute status`, using the same secrets as the deploy step. If the version cannot be read, the step fails with the reason instead of tagging a made-up version.
+On Databricks, the production workflow's **Tag release** step names the tag after the latest registered model version, which it reads with `haute status`, using the same secrets as the deploy step. If the version cannot be read, the step fails with the reason instead of tagging a made-up version. When the tag is already there, because the workflow was run again for a commit it had released, the step leaves it and passes.
 
 A workflow generated by an older Haute gave this step no credentials, so it tagged `deploy/vunknown` and the next production run failed on that existing tag. Run `haute ci update` to regenerate the workflows, and delete the `deploy/vunknown` tag.
 

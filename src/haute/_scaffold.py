@@ -211,15 +211,20 @@ BUILD_AND_PUSH_ONLY_TARGETS = ("aws-ecs", "gcp-run")
 SERVICE_UPDATED_TARGETS = ("azure-container-apps",)
 
 
-#: The production step's command. A target whose deploy updates its service releases the
-#: image staging runs and builds nothing, so the image the smoke test and the impact
-#: analysis checked is the one released; every other target's production step builds.
+#: The targets whose production step releases what staging runs in place of building it
+#: again, so what the smoke test and the impact analysis checked is what is released: a
+#: Databricks endpoint's model version, and a container app's image. The same set as
+#: ``haute.deploy._config.PROMOTING_TARGETS`` (a test keeps them so).
+PROMOTING_TARGETS = ("databricks", *SERVICE_UPDATED_TARGETS)
+
+#: The production step's command: a release from staging for a promoting target, a deploy,
+#: which builds, for every other.
 _DEPLOY_PRODUCTION = "uv run haute deploy"
 _PROMOTE_PRODUCTION = "uv run haute deploy --from-staging"
 
 
 def _production_command(target: str) -> str:
-    return _PROMOTE_PRODUCTION if target in SERVICE_UPDATED_TARGETS else _DEPLOY_PRODUCTION
+    return _PROMOTE_PRODUCTION if target in PROMOTING_TARGETS else _DEPLOY_PRODUCTION
 
 
 # Targets whose deploy builds a container image. ``haute status`` reads the
@@ -503,8 +508,8 @@ def _release_tag_script(target: str, indent: str) -> str:
     from the registry with the MLflow credentials the step is given; a read that fails,
     or prints anything but a version number, fails the step rather than tagging a
     made-up version. A container-based target tags the deployed commit, the identity
-    its image tag carries; a redeploy of a commit that is already tagged leaves the tag
-    as it is.
+    its image tag carries. Either leaves a tag that is already there as it is: a
+    production step run again releases the same version, or the same commit.
     """
     if target in _CONTAINER_BASED_TARGETS:
         lines = [
@@ -525,8 +530,13 @@ def _release_tag_script(target: str, indent: str) -> str:
             "    exit 1",
             "    ;;",
             "esac",
-            f'git tag "{RELEASE_TAG_PREFIX}v$VERSION"',
-            f'git push origin "{RELEASE_TAG_PREFIX}v$VERSION"',
+            f'TAG="{RELEASE_TAG_PREFIX}v$VERSION"',
+            'if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then',
+            '  echo "Release tag $TAG already exists."',
+            "else",
+            '  git tag "$TAG"',
+            '  git push origin "$TAG"',
+            "fi",
         ]
     return "\n".join(indent + line for line in lines)
 
@@ -1629,10 +1639,10 @@ def _github_deploy_prod_yml(target: str, environment: str) -> str:
     Accepts a ``sha`` input so the deployer can pin the exact commit
     that was staged and impact-analysed.  The workflow verifies that the
     checked-out HEAD matches, preventing accidental deployment of
-    untested code. A target whose deploy updates its service has
+    untested code. A target in :data:`PROMOTING_TARGETS` has
     :func:`_github_promote_prod_yml` instead, which builds nothing.
     """
-    if target in SERVICE_UPDATED_TARGETS:
+    if target in PROMOTING_TARGETS:
         return _github_promote_prod_yml(target, environment)
     job_env = _github_secrets_env(target)
     release_tag = _release_tag_script(target, " " * 10)
@@ -1688,11 +1698,12 @@ jobs:
 
 
 def _github_promote_prod_yml(target: str, environment: str) -> str:
-    """The production workflow of a target whose deploy updates its service: production
-    released to the image staging runs for the commit given, the branch's head when none is.
+    """The production workflow of a target in :data:`PROMOTING_TARGETS`: production
+    released to what staging runs for the commit given, the branch's head when none is.
 
-    Nothing is built, so the job logs in to no registry and holds no credentials to read a
-    pipeline with. It checks the commit out in place of holding the branch's head to it:
+    Nothing is built, so the job logs in to no registry; it holds its target's own secrets
+    and none to read a pipeline with. It checks the commit out in place of holding the
+    branch's head to it:
     the head may be a later commit that staged nothing (the deploy workflow runs on release
     paths alone), and ``haute deploy --from-staging`` itself refuses a commit staging does
     not run. The job sets the project up itself, since that commit may predate the shared
@@ -1702,7 +1713,7 @@ def _github_promote_prod_yml(target: str, environment: str) -> str:
     release_tag = _release_tag_script(target, " " * 10)
     environment_line = f'    environment: "{environment}"\n' if environment else ""
     return f"""\
-# Run by hand from the Actions tab: releases to production the image staging runs,
+# Run by hand from the Actions tab: releases to production what staging runs,
 # refusing when staging runs another commit than the one given (main's head when blank).
 name: Deploy → Production
 
@@ -1738,7 +1749,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen
-      - name: Release the image staging runs to production
+      - name: Release to production what staging runs
         run: {_PROMOTE_PRODUCTION}
       - name: Tag release
         run: |
@@ -2216,7 +2227,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
         + deploy_env
     )
     deploy_production = (
-        "                - script: uv run haute deploy\n"
+        f"                - script: {_production_command(target)}\n"
         "                  displayName: Deploy production\n" + deploy_env_production
     )
     smoke_step = (

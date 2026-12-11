@@ -2297,6 +2297,73 @@ class TestBuildDirCleanup:
         assert list(builds.iterdir()) == [kept.build_dir]
 
 
+class TestTheCommitAVersionWasLoggedFrom:
+    """Production on Databricks serves the version staging serves, held to the commit it
+    was logged from (specs/deploy): every deploy records that commit on the version it
+    registers, before the endpoint is pointed at it."""
+
+    COMMIT = "c0ffee" + "0" * 34
+
+    def test_a_deploy_tags_the_version_it_registers_before_it_touches_the_endpoint(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        from haute.deploy._mlflow import deploy_to_mlflow
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+        said: list[str] = []
+        order: list[str] = []
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch("haute.deploy._mlflow.checked_out_commit", return_value=self.COMMIT) as head,
+        ):
+            client = mocks.client.return_value
+            client.set_model_version_tag.side_effect = lambda *_: order.append("tag")
+            mocks.create_or_update_endpoint.side_effect = lambda **_: order.append("endpoint")
+            deploy_to_mlflow(resolved, said.append)
+
+        head.assert_called_once_with(resolved.project_root)
+        (tagged,) = client.set_model_version_tag.call_args_list
+        assert tagged.args[1:] == ("1", "haute_commit", self.COMMIT)
+        assert tagged.args[0].endswith(resolved.config.model_name)
+        assert order == ["tag", "endpoint"]
+        assert f"Recorded commit {self.COMMIT[:12]} on version 1" in said
+
+    def test_a_tag_databricks_refuses_fails_the_deploy_and_leaves_the_endpoint(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.errors import DeployError
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch("haute.deploy._mlflow.checked_out_commit", return_value=self.COMMIT),
+        ):
+            mocks.client.return_value.set_model_version_tag.side_effect = RuntimeError(
+                "PERMISSION_DENIED: no APPLY TAG"
+            )
+            with pytest.raises(DeployError, match="APPLY TAG privilege"):
+                deploy_to_mlflow(resolved)
+
+        mocks.create_or_update_endpoint.assert_not_called()
+
+    def test_a_deploy_outside_a_git_checkout_records_none(self, deploy_pipeline_file: Path) -> None:
+        from haute.deploy._mlflow import deploy_to_mlflow
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch("haute.deploy._mlflow.checked_out_commit", return_value=None),
+        ):
+            deploy_to_mlflow(resolved)
+
+        mocks.client.return_value.set_model_version_tag.assert_not_called()
+        mocks.create_or_update_endpoint.assert_called_once()
+
+
 # ===========================================================================
 # deploy/_model_code.py — additional edge cases
 # ===========================================================================
