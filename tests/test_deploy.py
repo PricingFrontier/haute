@@ -2282,10 +2282,14 @@ class TestBuildDirCleanup:
         resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
         builds = resolved.project_root / ".haute_build"
 
+        said: list[str] = []
         with mock_mlflow_deploy():
             shipped = deploy_to_mlflow(resolved)
-            kept = deploy_to_mlflow(resolved, keep_build=True)
+            kept = deploy_to_mlflow(resolved, said.append, keep_build=True)
 
+        # The kept directory is the result's to name, and `haute deploy` says it once.
+        assert said
+        assert not [line for line in said if "kept" in line]
         assert shipped.build_dir is None
         assert kept.build_dir is not None
         assert kept.build_dir.parent == builds

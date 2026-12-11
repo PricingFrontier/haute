@@ -228,8 +228,6 @@ def deploy_to_mlflow(
         version=model_version,
         endpoint=config.effective_endpoint_name,
     )
-    if keep_build:
-        _log(f"Build kept in {build_dir}")
     return DeployResult(
         model_name=model_name,
         model_version=str(model_version),

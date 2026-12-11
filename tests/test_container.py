@@ -1498,9 +1498,13 @@ class TestBuildAndPushImage:
     ) -> None:
         """Without registry: builds locally, does not push."""
         resolved = self._make_resolved_with_artifacts(tmp_path, registry="")
+        said: list[str] = []
 
-        result = build_and_push_image(resolved, keep_build=True)
+        result = build_and_push_image(resolved, said.append, keep_build=True)
 
+        # The kept directory is the result's to name, and `haute deploy` says it once:
+        # said as a step too, the command's log named it twice.
+        assert not [line for line in said if "kept" in line]
         assert isinstance(result, ContainerBuildResult)
         assert result.image_tag == "test-model:abc1234"
         assert result.model_name == "test-model"

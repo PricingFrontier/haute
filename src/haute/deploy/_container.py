@@ -396,8 +396,6 @@ def build_and_push_image(
         else:
             _log("  No registry configured - image is local only.")
 
-    if keep_build:
-        _log(f"  Build kept in {build_dir}")
     return ContainerBuildResult(
         image_tag=image_tag,
         model_name=model_name,
