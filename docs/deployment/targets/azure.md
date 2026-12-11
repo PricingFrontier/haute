@@ -142,9 +142,9 @@ You don't run any deploy command. When you merge to main, CI automatically:
 
 **What the image holds.** Haute's scoring runtime (Polars and NumPy among it), the packages your model files need, and every package your own code imports: the pipeline's imports (**Imports** in the Utility panel), its utility files and its nodes' code. Each is installed at the version your project has, so a package you add with `uv add` and import is in the image without a setting. A package your project has and the pipeline never imports is left out.
 
-**If the new revision does not serve.** When the new revision never takes the app's requests, or never answers its health check, CI puts back the image the app ran before and the deploy job fails. The staging app keeps answering with the release it had.
+**If the new revision does not serve.** The deploy gives the new revision ten minutes to take the app's requests, and Azure keeps sending them to the release the app had until it does. The revision then has five minutes to answer its health check. When it fails either, CI puts back the image the app ran before and the deploy job fails.
 
-**Releasing to production** is your CI provider's production step ([GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md) or [Azure DevOps](../ci/azure-devops.md)). It builds the same commit's image and updates the production container app the same way.
+**Releasing to production** is your CI provider's production step ([GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md) or [Azure DevOps](../ci/azure-devops.md)). It builds the image again from the same commit and updates the production container app the same way. Production runs that second build, not the image staging ran.
 
 !!! success "What does success look like?"
     The deploy job's log shows the revision it started, then that the revision takes the app's requests and answers `/health`, and ends with `Deployed: motor-pricing at a1b2c3d`, the image, and the address the app serves at. The smoke and impact jobs then run against that address.
@@ -187,6 +187,12 @@ A deploy reads the container app first, and refuses, naming the app, when it cou
 | `Azure could not read the Container App` | No app of that name is in `resource_group`, or CI's identity may not read it. The staging app is `container_app_name` with the suffix after it |
 | a variable such as `AZURE_SUBSCRIPTION_ID` | A secret from [Step 2](#step-2-add-credentials-to-ci) is missing |
 | `uv add 'haute[azure]'` | Your project lacks Haute's Azure packages ([Step 2](#step-2-add-credentials-to-ci)) |
+
+### The container app cannot pull the image
+
+The deploy job fails with Azure's `UNAUTHORIZED: authentication required`, naming your registry. The image was built and pushed, but the container app is not allowed to pull it. Ask IT to give each app pull access to the registry ([step 3 of the setup](#infrastructure-setup-one-time-done-by-it)), then run the deploy job again.
+
+On an app's first deploy the job takes about ten minutes to fail this way, and the message goes on to say that putting the previous release back failed too. The previous release there is the placeholder image IT created the app with, which never served, so nothing was lost.
 
 ### The new revision did not serve
 
@@ -248,24 +254,49 @@ As an analyst, **you can skip this section entirely** - send this page to whoeve
 
 ??? note "3. Create two Container Apps (click to expand)"
 
-    Haute's CI updates a staging app after each merge and a production app at each release. Create both, named as `haute.toml` names them: the production app is `container_app_name` (e.g. `motor-pricing`), and the staging app is the same name with `-staging` after it (`motor-pricing-staging`). For each app:
+    Haute's CI updates a staging app after each merge and a production app at each release. Create both, named as `haute.toml` names them: the production app is `container_app_name` (e.g. `motor-pricing`), and the staging app is the same name with `-staging` after it (`motor-pricing-staging`).
 
-    1. Search for **Container Apps** → click **Create**
-    2. Fill in:
-        - **Container app name:** `motor-pricing-staging`, then `motor-pricing`
-        - **Resource group:** same as above
-        - **Container Apps Environment:** select the one you just created
-    3. Under **Container**:
-        - **Image source:** Azure Container Registry
-        - **Registry:** select your ACR
-        - **Image:** any placeholder. The first deploy replaces it, and each deploy after that changes the image and nothing else
-    4. Under **Ingress**:
-        - **Ingress:** Enabled
-        - **Ingress traffic:** Accepting traffic from anywhere. A deploy refuses an app limited to its Container Apps environment, since CI could not call it to check it
-        - **Target port:** `8080` (match the `port` in `haute.toml`)
-    5. Click **Review + Create** → **Create**
+    Your registry holds no image until the first deploy, so each app starts on Microsoft's sample image, which the first deploy replaces. Each app also has to be allowed to pull from your registry, or it cannot start the image CI gives it. From a terminal signed in to Azure (`az login`), run these three commands for `motor-pricing-staging`, then again with `APP=motor-pricing`:
 
-    Leave each app's revision mode at **Single**, the default: a deploy refuses an app that keeps several revisions active.
+    ```bash
+    APP=motor-pricing-staging
+    GROUP=rg-pricing
+    REGISTRY=pricingregistry
+
+    az containerapp create \
+      --name $APP \
+      --resource-group $GROUP \
+      --environment pricing-env \
+      --image mcr.microsoft.com/k8se/quickstart:latest \
+      --ingress external \
+      --target-port 8080 \
+      --revisions-mode single \
+      --system-assigned
+
+    az role assignment create \
+      --role AcrPull \
+      --assignee-object-id "$(az containerapp show --name $APP --resource-group $GROUP --query identity.principalId --output tsv)" \
+      --assignee-principal-type ServicePrincipal \
+      --scope "$(az acr show --name $REGISTRY --resource-group $GROUP --query id --output tsv)"
+
+    az containerapp registry set \
+      --name $APP \
+      --resource-group $GROUP \
+      --server "$(az acr show --name $REGISTRY --resource-group $GROUP --query loginServer --output tsv)" \
+      --identity system
+    ```
+
+    What each part is for:
+
+    | Part | Why |
+    |---|---|
+    | `--image` | A placeholder. The first deploy replaces it, and each deploy after that changes the image and nothing else. It does not answer on port 8080, so the app answers nothing until the first deploy |
+    | `--ingress external` | A deploy refuses an app limited to its Container Apps environment, since CI could not call it to check it |
+    | `--target-port 8080` | The port the pricing API listens on (the `port` in `haute.toml`) |
+    | `--revisions-mode single` | A deploy refuses an app that keeps several revisions active |
+    | `--system-assigned`, the `AcrPull` role and `registry set` | The app pulls from your registry as its own identity, so no registry password is stored anywhere |
+
+    Add your own sizing to `az containerapp create` (`--cpu`, `--memory`, `--min-replicas`, `--max-replicas`). A deploy changes none of it.
 
 ??? note "4. Create a Service Principal for deployments (click to expand)"
 
