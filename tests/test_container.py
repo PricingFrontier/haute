@@ -1855,9 +1855,12 @@ class TestDeployToPlatformContainer:
 
     @pytest.mark.parametrize("target", ["aws-ecs", "gcp-run"])
     @patch("haute.deploy._container.build_and_push_image")
-    def test_returns_the_pushed_image_and_reports_the_manual_update(
+    def test_returns_the_pushed_image_and_no_address(
         self, mock_build: MagicMock, target: str, tmp_path: Path
     ) -> None:
+        """The build says its steps through *progress*; that the service was not updated
+        is the outcome, which the result carries (no address) and `haute deploy` words
+        once."""
         mock_build.return_value = self._built(tmp_path)
         resolved = _make_resolved(
             target=target,
@@ -1871,10 +1874,7 @@ class TestDeployToPlatformContainer:
         assert result.model_uri == "registry.example/test-model:abc"
         assert result.endpoint_url is None
         mock_build.assert_called_once_with(resolved, messages.append, keep_build=False)
-        assert messages[-1] == (
-            f"Service not updated: updating {target} is not implemented yet. "
-            "Point the service at registry.example/test-model:abc."
-        )
+        assert messages == []
 
     @patch("haute.deploy._container.build_and_push_image")
     def test_requires_a_registry_before_building(self, mock_build: MagicMock) -> None:

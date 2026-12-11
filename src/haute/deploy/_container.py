@@ -440,8 +440,8 @@ def deploy_to_platform_container(
 
     AWS ECS and GCP Cloud Run are build and push only: nothing updates the running
     service yet. The image must reach a registry for anyone to deploy it, so a missing
-    ``container.registry`` fails before the build; after the push the deploy succeeds
-    and reports which image to point the service at.
+    ``container.registry`` fails before the build; after the push the deploy succeeds,
+    and its result names the image to point the service at and no address.
     """
     from haute.deploy._config import SERVICE_UPDATED_TARGETS, push_registry_problem
 
@@ -454,11 +454,6 @@ def deploy_to_platform_container(
 
         return deploy_to_container_app(resolved, progress, keep_build=keep_build)
     result = build_and_push_image(resolved, progress, keep_build=keep_build)
-    if progress:
-        progress(
-            f"Service not updated: updating {target} is not implemented yet. "
-            f"Point the service at {result.image_tag}."
-        )
     return DeployResult(
         model_name=result.model_name,
         model_version=result.model_version,

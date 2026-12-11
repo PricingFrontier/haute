@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -370,7 +370,9 @@ class TestDeploy:
             result = runner.invoke(cli, ["deploy"])
 
         assert result.exit_code == 0, result.output
-        assert "Image pushed: registry.example/test-model:abc" in result.output
+        # The push is a step, which the target says as it takes it: the command words
+        # the outcome alone, so a log reads each once.
+        assert "Image pushed" not in result.output
         assert f"The {target} service was not updated" in result.output
         assert "Point the service at registry.example/test-model:abc" in result.output
         assert "Deployed:" not in result.output
@@ -434,8 +436,65 @@ class TestDeploy:
             result = runner.invoke(cli, ["deploy", "--keep-build"])
 
         assert result.exit_code == 0, result.output
-        ship.assert_called_once_with(resolved, keep_build=True)
+        ship.assert_called_once_with(resolved, progress=ANY, keep_build=True)
         assert f"Build kept in {deploy_result.build_dir}" in result.output
+
+    @pytest.mark.parametrize("fails", [False, True], ids=["serves", "fails"])
+    def test_a_deploy_prints_each_step_as_its_target_takes_it(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        fails: bool,
+    ) -> None:
+        """A CI log is where a release is watched. A rehearsal on Azure DevOps
+        (2026-12-11) showed a deploy step that printed nothing for the minute and a half
+        it built the image and waited for the container app, and would have printed
+        nothing for the ten minutes a revision may take: the command gave its target no
+        way to say a step. Each is printed as it happens, before the outcome, and a
+        deploy that fails has said how far it got."""
+        use_project(tmp_path)
+        _make_toml(tmp_path)
+        monkeypatch.setenv("CI", "true")
+        resolved = _mock_resolved()
+        resolved.config.target = "azure-container-apps"
+        deploy_result = MagicMock()
+        deploy_result.build_dir = None
+        deploy_result.model_name = "test-model"
+        deploy_result.model_version = "abc1234"
+        deploy_result.endpoint_url = "https://test-model.example.azurecontainerapps.io"
+        deploy_result.model_uri = "registry.example/test-model:abc1234"
+        building = "Building Docker image: registry.example/test-model:abc1234"
+        started = "  ✓ Started the revision test-model--h1 on registry.example/test-model@sha256:aa"
+
+        def ship(shipped: object, progress: object = None, *, keep_build: bool = False) -> object:
+            assert callable(progress)
+            progress(building)
+            progress(started)
+            if fails:
+                raise DeployError("The revision test-model--h1 did not answer /health.")
+            return deploy_result
+
+        with (
+            patch("haute.deploy._config.resolve_config", return_value=resolved),
+            patch("haute.deploy._validators.validate_deploy", return_value=[]),
+            patch("haute.deploy._container.deploy_to_platform_container", side_effect=ship),
+        ):
+            result = runner.invoke(cli, ["deploy"])
+
+        lines = result.output.splitlines()
+        # A step its target set out (indented, ticked) is printed as it is; a bare one is
+        # set under the command's own lines.
+        said_building = lines.index(f"  … {building}")
+        said_started = lines.index(started)
+        assert said_building < said_started
+        if fails:
+            assert result.exit_code == 1, result.output
+            failed = next(i for i, line in enumerate(lines) if "Deployment failed" in line)
+            assert said_started < failed
+            return
+        assert result.exit_code == 0, result.output
+        assert said_started < lines.index("  ✓ Deployed: test-model at abc1234")
 
     def test_non_dry_run_resolves_once_and_ships_validated_resolved_deploy(
         self,
@@ -485,7 +544,7 @@ class TestDeploy:
         cli_validate.assert_called_once_with(validated_resolved)
         public_validate.assert_not_called()
         mock_score.assert_not_called()
-        backend.assert_called_once_with(validated_resolved, keep_build=False)
+        backend.assert_called_once_with(validated_resolved, ANY, keep_build=False)
 
     def test_deploy_import_error(
         self,

@@ -293,10 +293,10 @@ def handle_deploy(config: DeployCliConfig) -> None:
         from haute.deploy import deploy_resolved
 
         target = resolved_deploy.config.target
-        result = deploy_resolved(resolved_deploy, keep_build=config.keep_build)
+        result = deploy_resolved(resolved_deploy, progress=_say_step, keep_build=config.keep_build)
         if target in BUILD_AND_PUSH_ONLY_TARGETS:
-            # Build and push only: the image tag is the handoff for a manual update.
-            click.echo(f"  \u2713 Image pushed: {result.model_uri}")
+            # Build and push only: the image tag is the handoff for a manual update. The
+            # push was said as a step.
             click.echo(
                 f"\nThe {target} service was not updated: updating it is not "
                 f"implemented yet.\nPoint the service at {result.model_uri}"
@@ -336,6 +336,15 @@ def handle_deploy(config: DeployCliConfig) -> None:
         raise SystemExit(1)
     finally:
         resolved_deploy.close()
+
+
+def _say_step(message: str) -> None:
+    """Print one step of a deploy as its target takes it. A deploy builds, pushes and
+    waits for minutes, and a CI log is where a release is watched: a silent step shows
+    neither where a long deploy is nor how far a failed one got. A line the target set
+    out (indented, with its own tick) is printed as it is, and a bare one is set under
+    the command's own lines."""
+    click.echo(message if message.startswith(" ") else f"  \u2026 {message}")
 
 
 @click.command(cls=HauteCommand, need="project_if_any")

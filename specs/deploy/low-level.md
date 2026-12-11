@@ -538,20 +538,23 @@ step `score_test_quotes` runs for each file
    target (naming the implemented targets), an empty model name, a negative
    `safety.min_approvers`, a container target's unpinned base image or a port outside 1 to
    65535, or a Databricks `serving_workload_size` not in `DATABRICKS_WORKLOAD_SIZES`.
-2. `deploy_resolved(resolved, keep_build=False)`: the CLI's actual path — resolution and validation already
+2. `deploy_resolved(resolved, progress=None, keep_build=False)`: the CLI's actual path — resolution and validation already
    happened, including validation's quote-scoring gate; the CLI renders the result list
    returned by that gate. This function dispatches the *same* resolved object, so the
-   backend receives exactly what was validated.
+   backend receives exactly what was validated. *progress* is handed to whichever backend
+   ships, which says each step through it as it takes it; `haute deploy` passes one that
+   prints the line, and `deploy(config)` none. A step is something done or under way: the
+   outcome is the result's, which the caller words.
 3. `_dispatch_resolved()`: `"databricks"` → `deploy_to_mlflow`; `"container"` →
    `deploy_to_container`; any other `_CONTAINER_BASED_TARGETS` member (`azure-container-apps`,
    `aws-ecs`, `gcp-run`) → `deploy_to_platform_container`, which raises `DeployError` before
    building when `container.registry` is empty, hands a target in
    `SERVICE_UPDATED_TARGETS` (`azure-container-apps`) to
    `_azure_container_apps.deploy_to_container_app`, and otherwise builds and pushes through
-   `build_and_push_image`, reports through `progress` that the service was not updated and
-   which image to point it at, and returns the `DeployResult` with the image tag as
-   `model_uri` and no `endpoint_url`. `haute deploy` prints the image tag for every
-   container-based target, and for the three platform targets the manual service-update
+   `build_and_push_image` and returns the `DeployResult` with the image tag as
+   `model_uri` and no `endpoint_url`, which is how a caller knows the service was not
+   updated. `haute deploy` prints the image tag for every
+   container-based target, and for the two build-and-push targets the manual service-update
    instruction; only a Databricks result prints the `mlflow models serve` hint.
 
 **Container build (`_container.py::build_and_push_image`)** — shared by all

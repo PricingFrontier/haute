@@ -9,6 +9,8 @@ Public API::
     print(result.model_uri)
 """
 
+from collections.abc import Callable
+
 from haute.deploy._config import (
     AwsEcsConfig,
     AzureContainerAppsConfig,
@@ -67,37 +69,47 @@ def check_credentials(config: DeployConfig) -> None:
 
 
 @in_resolved_project
-def _dispatch_resolved(resolved: ResolvedDeploy, *, keep_build: bool) -> DeployResult:
-    """Ship an already validated deployment to its configured backend."""
+def _dispatch_resolved(
+    resolved: ResolvedDeploy, *, progress: Callable[[str], None] | None, keep_build: bool
+) -> DeployResult:
+    """Ship an already validated deployment to its configured backend, which says each
+    step it takes through *progress*."""
     target = resolved.config.target
 
     if target == "databricks":
-        return deploy_to_mlflow(resolved, keep_build=keep_build)
+        return deploy_to_mlflow(resolved, progress, keep_build=keep_build)
 
     if target == "container":
         from haute.deploy._container import deploy_to_container
 
-        return deploy_to_container(resolved, keep_build=keep_build)
+        return deploy_to_container(resolved, progress, keep_build=keep_build)
 
     if target in _CONTAINER_PLATFORM_TARGETS:
         from haute.deploy._container import deploy_to_platform_container
 
-        return deploy_to_platform_container(resolved, keep_build=keep_build)
+        return deploy_to_platform_container(resolved, progress, keep_build=keep_build)
 
     raise ValueError(f"Unhandled deploy target '{target}'")  # pragma: no cover
 
 
-def deploy_resolved(resolved: ResolvedDeploy, *, keep_build: bool = False) -> DeployResult:
+def deploy_resolved(
+    resolved: ResolvedDeploy,
+    *,
+    progress: Callable[[str], None] | None = None,
+    keep_build: bool = False,
+) -> DeployResult:
     """Deploy a resolved deployment object without resolving or validating again.
 
     Callers must have already run ``validate_deploy(resolved)``. This path is
     used by ``haute deploy`` after it resolves, validates, and scores test
-    quotes so the backend receives that exact same resolved object. The build's
-    own directory under the project's ``.haute_build`` is removed once it has
-    shipped, unless *keep_build*.
+    quotes so the backend receives that exact same resolved object. The backend
+    says each step it takes through *progress*, as it takes it: a deploy builds,
+    pushes and waits for minutes, and the caller's log is where it is watched.
+    The build's own directory under the project's ``.haute_build`` is removed
+    once it has shipped, unless *keep_build*.
     """
     try:
-        return _dispatch_resolved(resolved, keep_build=keep_build)
+        return _dispatch_resolved(resolved, progress=progress, keep_build=keep_build)
     finally:
         resolved.close()
 
@@ -112,6 +124,6 @@ def deploy(config: DeployConfig, *, keep_build: bool = False) -> DeployResult:
 
     try:
         validate_deploy(resolved)
-        return _dispatch_resolved(resolved, keep_build=keep_build)
+        return _dispatch_resolved(resolved, progress=None, keep_build=keep_build)
     finally:
         resolved.close()

@@ -185,7 +185,11 @@ Out of scope, owned elsewhere:
   production mode with the pre-built static bundle. It binds to `localhost` by default so the
   browser session works with a bare `haute serve`.
 - `haute deploy [pipeline_file] [--model-name] [--dry-run] [--keep-build] [--endpoint-suffix]`
-  validates a pipeline, scores its test quotes, and deploys it to the configured target. Each
+  validates a pipeline, scores its test quotes, and deploys it to the configured target. While
+  the target works, the command prints each step as it happens (the image built and pushed, the
+  model logged, the endpoint's state, the revision started and taking requests), so a CI log,
+  the one place a release is watched, shows where a long deploy is and how far a failed one
+  got; the outcome is worded once, after them. Each
   deploy stages its build in a directory of its own under the project's `.haute_build`, removed
   once it has shipped or failed; `--keep-build` keeps it and names it. Non-dry-run deploys are blocked
   outside a recognised CI environment, and one whose target's credentials are not all set stops
