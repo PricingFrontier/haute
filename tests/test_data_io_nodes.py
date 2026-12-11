@@ -2119,7 +2119,6 @@ class TestResolveDataOutputPath:
         assert display.replace("\\", "/") == expected
         assert not (haute_scratch / "files").exists()
 
-    @pytest.mark.parametrize("fmt", ["delta", "iceberg"])
     @pytest.mark.parametrize(
         ("path", "expected"),
         [
@@ -2128,7 +2127,7 @@ class TestResolveDataOutputPath:
         ],
     )
     def test_lakehouse_destinations_use_project_root_for_nested_pipeline(
-        self, haute_scratch: Path, fmt: str, path: str, expected: str
+        self, haute_scratch: Path, path: str, expected: str
     ) -> None:
         """The panel showed `files/outputs/scored_table` and the table was written under
         the pipeline's folder, `rating/files/outputs/scored_table`, which is the folder of
@@ -2141,7 +2140,7 @@ class TestResolveDataOutputPath:
 
         resolved, display = resolve_data_output_path(
             graph,
-            {"output_type": "lakehouse", "format": fmt, "path": path},
+            {"output_type": "lakehouse", "format": "delta", "path": path},
             project_root=haute_scratch,
         )
 
@@ -2895,7 +2894,7 @@ def test_prepare_rejects_a_staging_path_for_non_atomic_lakehouse_output(tmp_path
                 "dout",
                 {
                     "output_type": "lakehouse",
-                    "format": "iceberg",
+                    "format": "delta",
                     "mode": "sink",
                     "path": "lake/results",
                 },

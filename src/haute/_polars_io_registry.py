@@ -281,13 +281,14 @@ FORMATS: tuple[IoFormat, ...] = (
         label="Iceberg",
         source_kind="path",
         scanner="scan_iceberg",
-        writer="write_iceberg",
-        sinker="sink_iceberg",
+        # Read and not written. Polars' Iceberg writers take a table's name in a pyiceberg
+        # catalog (the streaming one a mode as well), and a Data Output hands its writer a
+        # folder inside the project: no write of one was ever shown to work, so the format
+        # is not offered to a Data Output until one is.
         bounded_read=True,
         unstable=True,
         read_engines=("pyiceberg",),
-        write_engines=("pyiceberg",),
-        source_owned_args=frozenset({"source", "target"}),
+        source_owned_args=frozenset({"source"}),
     ),
     IoFormat(
         name="records",
@@ -1473,7 +1474,7 @@ def _sliced_sink_taken(
 
 # Formats whose files are written as, or read back through, Arrow: pyarrow cannot
 # hold a 128-bit integer, so a Data Output refuses one in them by name.
-_ARROW_WRITTEN_FORMATS = frozenset({"parquet", "delta", "iceberg"})
+_ARROW_WRITTEN_FORMATS = frozenset({"parquet", "delta"})
 
 
 def write_polars_output(
@@ -1597,8 +1598,8 @@ def anchor_config_source_path(config: Mapping[str, Any], base_dir: Any = None) -
 
 def default_output_extension(fmt: IoFormat) -> str | None:
     """Advisory extension for a path-kind output target (None for table targets)."""
-    if fmt.name in ("delta", "iceberg"):
-        return None  # directory/table targets, not single files
+    if format_group(fmt) == "lakehouse":
+        return None  # a table's folder, not a single file
     return fmt.extensions[0] if fmt.extensions else None
 
 

@@ -300,8 +300,8 @@ class DataOutputLakehouseConfig(_DataOutputPolarsCommon, total=False):
 
     output_type: Required[Literal["lakehouse"]]
     """The destination: a lakehouse table."""
-    format: Literal["delta", "iceberg"]
-    """The table format: `delta` or `iceberg`."""
+    format: Literal["delta"]
+    """The table format: `delta`."""
     path: str
     """The table's location."""
 

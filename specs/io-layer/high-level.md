@@ -298,6 +298,12 @@ the folder written. It used to be taken from the pipeline file's folder while th
 named the project's. A save and `haute lint` hold that folder to the rule a file's is
 held to (inside the project, not absolute, spelled as on disk).
 
+A Data Output writes one lakehouse format, Delta. Iceberg is read and not written: Polars'
+Iceberg writers take a table's name in a pyiceberg catalog, the streaming one a mode as
+well, and a Data Output hands its writer a folder inside the project, so no Iceberg write
+was ever shown to work (no test wrote one). The format is not offered to a Data Output, and
+a config naming it is refused as a format with no output capability, until a write is.
+
 A database locator keeps its own resolution, the one a Data Input reads by: a relative
 SQLite address is taken from the pipeline file's folder, to check it and to write it. The
 writer used to be handed the address as written, which the driver opens from the working

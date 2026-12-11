@@ -27,7 +27,7 @@ The formats each provider offers:
 | **PROVIDER** | **FORMAT** |
 |---|---|
 | **File** | **Parquet**, **CSV**, **NDJSON**, **JSON**, **Arrow IPC / Feather**, **Arrow IPC stream**, **Avro**, **Excel** |
-| **Lakehouse** | **Delta Lake**, **Iceberg** |
+| **Lakehouse** | **Delta Lake** |
 | **Database** | **Database (URI)** |
 | **Databricks** | none: the output is always loaded as a table |
 
@@ -65,7 +65,7 @@ The two connection fields work as they do on a Data Input. Its [Database](data-i
 
 | Field | What it does |
 |---|---|
-| **TABLE LOCATOR** | The folder the table is written to: the counterpart of a Data Input's, which names the table to read. Type it, or for Delta Lake open the folder in the file browser and click **Use this folder**. It is read as **FILENAME OR PATH** is: a bare name goes in the project's `files/outputs/` folder, and a path is taken from your project folder. No extension is added. |
+| **TABLE LOCATOR** | The folder the Delta table is written to: the counterpart of a Data Input's, which names the table to read. Type it, or open the folder in the file browser and click **Use this folder**. It is read as **FILENAME OR PATH** is: a bare name goes in the project's `files/outputs/` folder, and a path is taken from your project folder. No extension is added. |
 
 ### Databricks
 
@@ -123,7 +123,7 @@ Writing a scored dataset to parquet:
     | Setting in the editor | Stored as |
     |---|---|
     | **PROVIDER** | `output_type`: `"file"`, `"lakehouse"`, `"database"` or `"databricks"` |
-    | **FORMAT** | `format`: `"parquet"`, `"csv"`, `"ndjson"`, `"json"`, `"ipc"`, `"ipc_stream"`, `"avro"` or `"excel"` for a file; `"delta"` or `"iceberg"` for a lakehouse; `"database"` for a database |
+    | **FORMAT** | `format`: `"parquet"`, `"csv"`, `"ndjson"`, `"json"`, `"ipc"`, `"ipc_stream"`, `"avro"` or `"excel"` for a file; `"delta"` for a lakehouse; `"database"` for a database |
     | **MODE** | `mode`: `"sink"` or `"write"`; absent uses the format's usual mode |
     | **FILENAME OR PATH**, **TABLE LOCATOR** | `path` |
     | **CONNECTION ENVIRONMENT REFERENCE** | `connection` |

@@ -3687,9 +3687,9 @@ export interface DataOutputLakehouseConfig {
   };
   contract?: 'opaque' | ContractColumns;
   /**
-   * The table format: `delta` or `iceberg`.
+   * The table format: `delta`.
    */
-  format?: 'delta' | 'iceberg';
+  format?: 'delta';
   input_mapping?: {
     [k: string]: string;
   };

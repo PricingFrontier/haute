@@ -1021,7 +1021,7 @@ is no eager dataframe or collect-then-write fallback.
   the committed schema has would otherwise stay on offer while resting on whatever
   deprecation shim still accepts it. Rejection names the version boundary when
   `haute._polars_io_schema.retired_argument_names()` explains the miss. Iceberg's `catalog`
-  (`scan_iceberg`, `sink_iceberg`) is object-valued: a pyiceberg catalog object locates the
+  (`scan_iceberg`; the format registers no writer) is object-valued: a pyiceberg catalog object locates the
   table and JSON cannot construct one, so it is excluded and absent from
   `registry_capabilities()`, like `storage_options`.
 - The registry supplies each node's source/target fields positionally — one leading argument
@@ -1099,7 +1099,7 @@ is no eager dataframe or collect-then-write fallback.
   - at every Parquet write another reader opens: Haute's part writer (`write_parts`: every
     snapshot, source cache and chunked write), a streaming Parquet sink (`_polars_utils`),
     a batched Model Score's scored parts (and its Parquet input, before pyarrow opens it),
-    and a Data Output writing Parquet, Delta or Iceberg, the formats written through Arrow,
+    and a Data Output writing Parquet or Delta, the formats written through Arrow,
     so Haute never writes a file pandas, Spark or Haute's own metadata read cannot open. A
     staging copy only Polars reads back keeps the column: `bounded_collect_batches` and a
     chunked join's staged input pass `internal=True` to `write_parts`, which hands it on to

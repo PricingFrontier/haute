@@ -4340,11 +4340,8 @@
           "title": "Contract"
         },
         "format": {
-          "description": "The table format: `delta` or `iceberg`.",
-          "enum": [
-            "delta",
-            "iceberg"
-          ],
+          "const": "delta",
+          "description": "The table format: `delta`.",
           "title": "Format",
           "type": "string"
         },
