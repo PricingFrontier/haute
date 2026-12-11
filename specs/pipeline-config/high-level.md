@@ -437,7 +437,13 @@ its jobs sign in to Azure to do that and to read each app's address, on GitHub a
 the service principal the four `AZURE_` secrets name, on Azure DevOps through the service
 connection, each of its deploy, smoke and impact steps an `AzureCLI@2` task that exports the
 subscription the connection signs in to. `haute init` gives such a project `haute[azure]`,
-the packages the update is made with. The production job tags the release in git:
+the packages the update is made with. Its production job builds nothing: it runs
+`haute deploy --from-staging`, which releases the image staging runs for the commit checked
+out, so it logs in to no registry and is given no MLflow credentials; on GitHub, where
+production is a workflow of its own, the job checks out the commit it is given (the head of
+the branch when none is) in place of holding the branch's head to it, since the head may be
+a commit that was never staged. Every other target's production job still runs
+`haute deploy`, which builds. The production job tags the release in git:
 Databricks as `deploy/v<registered model version>`; a container-based target, which has no
 registered version, as `deploy/<short commit>` (the commit its image tag carries), leaving an
 existing tag in place when the same commit is deployed again. Those tags are the record

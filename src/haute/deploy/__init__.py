@@ -43,6 +43,7 @@ __all__ = [
     "deploy_resolved",
     "deploy_to_mlflow",
     "get_deploy_status",
+    "promote_staging",
     "resolve_config",
     "_SUPPORTED_TARGETS",
 ]
@@ -112,6 +113,30 @@ def deploy_resolved(
         return _dispatch_resolved(resolved, progress=progress, keep_build=keep_build)
     finally:
         resolved.close()
+
+
+def promote_staging(
+    config: DeployConfig, *, progress: Callable[[str], None] | None = None
+) -> DeployResult:
+    """Release the image *config*'s staging service runs to production, building nothing:
+    ``haute deploy --from-staging``, the production step of a target whose deploy updates
+    its service. Nothing is resolved, validated or built here: the image was, for this
+    commit, when staging was deployed, and the promotion refuses any other commit."""
+    from haute._project_context import current_project
+    from haute.deploy._config import SERVICE_UPDATED_TARGETS, check_deploy_settings
+    from haute.errors import DeployError
+
+    check_deploy_settings(config)
+    if config.target not in SERVICE_UPDATED_TARGETS:
+        updated = ", ".join(sorted(SERVICE_UPDATED_TARGETS))
+        raise DeployError(
+            "--from-staging releases the image the staging service runs, which a deploy to "
+            f"{config.target} does not put there: it is for {updated}."
+        )
+    from haute.deploy._azure_container_apps import promote_to_container_app
+
+    project_root = config.project_dir or current_project().root
+    return promote_to_container_app(config, project_root, progress)
 
 
 def deploy(config: DeployConfig, *, keep_build: bool = False) -> DeployResult:

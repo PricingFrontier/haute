@@ -18,6 +18,7 @@ from haute._scaffold import (
     _RUFF_CHECKS,
     BUILD_AND_PUSH_ONLY_TARGETS,
     REQUIREMENTS_LOCK_EXPORT,
+    SERVICE_UPDATED_TARGETS,
     TARGETS,
     _release_tag_script,
     app_env_example,
@@ -44,6 +45,13 @@ from haute._scaffold import (
     workbench_haute_toml,
 )
 from tests._posix_shell import posix_shell
+
+
+def _builds_in_production(target: str) -> bool:
+    """Whether *target*'s production job builds an image. A target whose deploy updates its
+    service releases the image staging runs there and builds nothing, so that job logs in
+    to no registry and runs no Docker (TestProductionTakesTheImageStagingRuns)."""
+    return target not in SERVICE_UPDATED_TARGETS
 
 
 class TestHauteToml:
@@ -855,7 +863,9 @@ class TestCompleteYamlParity:
         production_steps = [
             step.get("name") for step in production["jobs"]["deploy-production"]["steps"]
         ]
-        assert ("Log in to the registry" in production_steps) is logs_in
+        assert ("Log in to the registry" in production_steps) is (
+            logs_in and _builds_in_production(target)
+        )
 
     @pytest.mark.parametrize("target", TARGETS)
     def test_gitlab_release_structure_and_secret_consumers(self, target: str) -> None:
@@ -876,9 +886,10 @@ class TestCompleteYamlParity:
             assert job["variables"] == expected
             assert job["rules"] == [{"if": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"}]
         if target in _CONTAINER_BASED_TARGETS:
-            # The Docker-in-Docker variables come from the hidden job both deploys extend.
-            for job_name in ("deploy-staging", "deploy-production"):
-                assert document[job_name]["extends"] == ".docker"
+            # The Docker-in-Docker variables come from the hidden job a deploy that builds
+            # extends.
+            assert document["deploy-staging"]["extends"] == ".docker"
+            assert ("extends" in document["deploy-production"]) is _builds_in_production(target)
             assert set(document[".docker"]["variables"]).isdisjoint(expected)
         assert document["deploy-production"]["when"] == "manual"
 
@@ -1476,9 +1487,11 @@ _REGISTRY_LOGINS = {
 def _login_scripts(target: str) -> dict[str, str]:
     """Every registry login script in *target*'s generated CI files, by where it runs.
 
-    Each runs right before the deploy it logs in for.
+    Each runs right before the deploy it logs in for: staging's, and production's where
+    production builds (``_builds_in_production``).
     """
     scripts: dict[str, str] = {}
+    builds = _builds_in_production(target)
     for label, workflow, job, deploy in (
         ("GitHub staging", github_deploy_yml(target), "deploy-staging", "Deploy to staging"),
         (
@@ -1487,13 +1500,13 @@ def _login_scripts(target: str) -> dict[str, str]:
             "deploy-production",
             "Deploy to production",
         ),
-    ):
+    )[: 2 if builds else 1]:
         steps = yaml.safe_load(workflow)["jobs"][job]["steps"]
         names = [step.get("name") for step in steps]
         assert names[names.index("Log in to the registry") + 1] == deploy, label
         scripts[label] = steps[names.index("Log in to the registry")]["run"]
     gitlab = yaml.safe_load(gitlab_ci_yml(target))
-    for job in ("deploy-staging", "deploy-production"):
+    for job in ("deploy-staging", "deploy-production")[: 2 if builds else 1]:
         login, deploy_line, *_ = gitlab[job]["script"]
         assert deploy_line.startswith("uv run haute deploy"), job
         scripts[f"GitLab {job}"] = login
@@ -1505,7 +1518,7 @@ def _login_scripts(target: str) -> dict[str, str]:
     for label, steps, deploy in (
         ("Azure DevOps staging", staging_steps, "Deploy staging"),
         ("Azure DevOps production", production_steps, "Deploy production"),
-    ):
+    )[: 2 if builds else 1]:
         names = [step.get("displayName") for step in steps]
         assert names[names.index("Log in to the registry") + 1] == deploy, label
         login = steps[names.index("Log in to the registry")]
@@ -1568,7 +1581,8 @@ class TestRegistryLogin:
     ) -> None:
         credentials, host, user, password = _REGISTRY_LOGINS[target]
         scripts = _login_scripts(target)
-        assert len(scripts) == 6
+        # Staging's on each of the three providers, and production's where it builds.
+        assert len(scripts) == (6 if _builds_in_production(target) else 3)
         for label, script in scripts.items():
             result = _run_login(script, tmp_path, host, credentials)
 
@@ -1649,8 +1663,9 @@ class TestRegistryLogin:
         )
         assert "-C /usr/local/bin" in install and install.endswith(" docker/docker")
         assert sync == document["default"]["before_script"][0]
-        for job in ("deploy-staging", "deploy-production"):
-            assert document[job]["extends"] == ".docker", job
+        assert document["deploy-staging"]["extends"] == ".docker"
+        # A production job that releases staging's image builds nothing: no Docker.
+        assert ("extends" in document["deploy-production"]) is _builds_in_production(target)
         for job in ("lint", "smoke-test", "impact-analysis"):
             assert "extends" not in document.get(job, {}), job
 
@@ -2250,21 +2265,31 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
 
         for stage in stages.values():
             assert "variables" not in stage
-        for steps in (staging, production):
-            names = [step.get("displayName") for step in steps]
-            login = steps[names.index("Log in to the registry")]
-            assert login["task"] == "AzureCLI@2"
-            assert login["inputs"]["azureSubscription"] == "pricing-azure"
-            # The deploy updates the container app, so it is a task signed in through the
-            # connection, given the subscription the connection signs in to.
-            deploy = steps[names.index("Log in to the registry") + 1]
-            assert deploy["task"] == "AzureCLI@2"
-            assert deploy["inputs"]["azureSubscription"] == "pricing-azure"
-            script = deploy["inputs"]["inlineScript"].splitlines()
-            assert script[-1].startswith("uv run haute deploy")
-            assert "export AZURE_SUBSCRIPTION_ID" in script
-            # No secret of Azure's: what resolving the pipeline takes, and nothing else.
-            assert deploy["env"] == _read_secrets("$({secret})")
+        names = [step.get("displayName") for step in staging]
+        login = staging[names.index("Log in to the registry")]
+        assert login["task"] == "AzureCLI@2"
+        assert login["inputs"]["azureSubscription"] == "pricing-azure"
+        # The deploy updates the container app, so it is a task signed in through the
+        # connection, given the subscription the connection signs in to.
+        deploy = staging[names.index("Log in to the registry") + 1]
+        assert deploy["task"] == "AzureCLI@2"
+        assert deploy["inputs"]["azureSubscription"] == "pricing-azure"
+        script = deploy["inputs"]["inlineScript"].splitlines()
+        assert script[-1] == 'uv run haute deploy --endpoint-suffix "-staging"'
+        assert "export AZURE_SUBSCRIPTION_ID" in script
+        # No secret of Azure's: what resolving the pipeline takes, and nothing else.
+        assert deploy["env"] == _read_secrets("$({secret})")
+        # Production releases the image staging runs: a task under the connection that
+        # builds and resolves nothing, so no registry login before it and no secret in it.
+        names = [step.get("displayName") for step in production]
+        assert "Log in to the registry" not in names
+        release = production[names.index("Deploy production")]
+        assert release["task"] == "AzureCLI@2"
+        assert release["inputs"]["azureSubscription"] == "pricing-azure"
+        script = release["inputs"]["inlineScript"].splitlines()
+        assert script[-1] == "uv run haute deploy --from-staging"
+        assert "export AZURE_SUBSCRIPTION_ID" in script
+        assert "env" not in release
         # The smoke test and the impact analysis read each app's address from Azure.
         for stage_name, command in (
             ("SmokeTest", "uv run haute smoke"),
@@ -3013,18 +3038,26 @@ class TestGithubWorkflowsSayEachThingOnce:
             for path, text in files.items():
                 assert "python-version:" not in text, path
 
+    @staticmethod
+    def _checks_out_a_staged_commit(path: str, text: str) -> bool:
+        """A production workflow that releases what staging runs checks out the commit it is
+        given, which may predate the shared action, so it sets the project up itself: a
+        workbench's rollout, and the deploy of a target that releases staging's image."""
+        return path == ".github/workflows/release-production.yml" or (
+            "haute deploy --from-staging" in text
+        )
+
     def test_setup_is_written_in_the_action_alone(self) -> None:
         for files in _every_github_set():
             for path, text in files.items():
-                # The production rollout checks out a commit that may predate the action.
-                once = path in (SETUP_ACTION, ".github/workflows/release-production.yml")
+                once = path == SETUP_ACTION or self._checks_out_a_staged_commit(path, text)
                 assert text.count("astral-sh/setup-uv@") == (1 if once else 0), path
                 assert text.count("uv sync --frozen") == (1 if once else 0), path
 
     def test_every_other_job_with_steps_uses_the_action_after_its_checkout(self) -> None:
         for files in _every_github_set():
             for path, text in files.items():
-                if path in (SETUP_ACTION, ".github/workflows/release-production.yml"):
+                if path == SETUP_ACTION or self._checks_out_a_staged_commit(path, text):
                     continue
                 for name, job in yaml.safe_load(text)["jobs"].items():
                     if "steps" not in job:
@@ -3105,7 +3138,13 @@ class TestGithubWorkflowsSayEachThingOnce:
             _automated_github_files(target)[".github/workflows/deploy-production.yml"]
         )
         assert set(workflow[True]) == {"workflow_dispatch"}
-        names = [step.get("name") for step in workflow["jobs"]["deploy-production"]["steps"]]
+        steps = workflow["jobs"]["deploy-production"]["steps"]
+        names = [step.get("name") for step in steps]
+        if not _builds_in_production(target):
+            # It releases the commit it is given, and the command itself refuses one staging
+            # does not run (TestProductionTakesTheImageStagingRuns).
+            assert steps[0]["with"]["ref"] == "${{ inputs.sha || github.sha }}"
+            return
         assert names.index("Verify commit matches staged SHA") < names.index("Deploy to production")
 
     def test_a_production_rollout_is_run_by_hand_from_what_staging_runs(self) -> None:
@@ -3146,7 +3185,8 @@ class TestGithubWorkflowsSayEachThingOnce:
 
 #: A command that resolves the pipeline, and so reads MLflow when a node's model or
 #: optimiser result is chosen there: a deploy, a dry run included, and the app's release build.
-_RESOLVES = re.compile(r"\bhaute (deploy|app build)\b")
+#: A deploy that releases the image staging runs builds nothing and resolves no pipeline.
+_RESOLVES = re.compile(r"\bhaute (deploy(?! --from-staging)|app build)\b")
 
 
 def _every_azure_devops_file() -> list[str]:
@@ -3479,3 +3519,101 @@ class TestTheRequirementsLockCheck:
 
     def test_a_project_without_ci_has_nothing_to_check_in(self) -> None:
         assert ci_files("databricks", "none", requirements_lock=True) == {}
+
+
+class TestProductionTakesTheImageStagingRuns:
+    """Each deploy stage built its own image, so the image the smoke test and the impact
+    analysis checked was never the one released: on the Azure rig (2026-12-11) staging and
+    production ran two digests of one commit. A target whose deploy updates its service
+    releases the image staging runs, and its production job builds nothing."""
+
+    TARGET = "azure-container-apps"
+
+    @classmethod
+    def _production(cls, ci: str, target: str | None = None) -> tuple[list[str], list[str], str]:
+        """The production job on *ci*: its steps' names, its commands, and its text."""
+        files = ci_files(target or cls.TARGET, ci)
+        if ci == "github":
+            workflow = yaml.safe_load(files[".github/workflows/deploy-production.yml"])
+            steps = workflow["jobs"]["deploy-production"]["steps"]
+            names = [str(step.get("name", "")) for step in steps]
+            commands = [str(step["run"]) for step in steps if "run" in step]
+            return names, commands, yaml.safe_dump(workflow["jobs"]["deploy-production"])
+        if ci == "gitlab":
+            job = yaml.safe_load(files[".gitlab-ci.yml"])["deploy-production"]
+            return [], [str(line) for line in job["script"]], yaml.safe_dump(job)
+        (stage,) = [
+            stage
+            for stage in _azure_stages(files["azure-pipelines.yml"])
+            if stage["stage"] == "DeployProduction"
+        ]
+        steps = stage["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
+        names = [str(step.get("displayName", "")) for step in steps]
+        commands = [
+            str(step.get("script") or step.get("inputs", {}).get("inlineScript", ""))
+            for step in steps
+            if "script" in step or step.get("task") == "AzureCLI@2"
+        ]
+        return names, commands, yaml.safe_dump(stage)
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_the_production_job_releases_staging_s_image(self, ci: str) -> None:
+        _, commands, _ = self._production(ci)
+
+        deploys = [
+            line.strip()
+            for command in commands
+            for line in command.splitlines()
+            if "haute deploy" in line
+        ]
+        assert deploys == ["uv run haute deploy --from-staging"]
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_it_builds_nothing_so_it_logs_in_to_no_registry(self, ci: str) -> None:
+        names, commands, text = self._production(ci)
+
+        assert "Log in to the registry" not in names
+        assert "docker login" not in text and "az acr login" not in text
+        # GitLab's deploy jobs build in the Docker service the hidden job gives them.
+        assert "extends" not in text or ".docker" not in text
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_it_resolves_no_pipeline_so_it_is_given_no_mlflow_credentials(self, ci: str) -> None:
+        _, _, text = self._production(ci)
+
+        assert "DATABRICKS_MLFLOW" not in text
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_staging_still_builds_and_pushes(self, ci: str) -> None:
+        files = ci_files(self.TARGET, ci)
+        text = "\n".join(files.values())
+
+        assert 'uv run haute deploy --endpoint-suffix "-staging"' in text
+        assert text.count("haute deploy --from-staging") == 1
+
+    def test_github_s_job_checks_out_the_commit_it_is_given(self) -> None:
+        """Production is a workflow of its own there, started from the branch's head, which
+        may be a later commit that staged nothing (a README): the job releases the commit
+        it is given, and the command refuses one staging does not run."""
+        names, _, text = self._production("github")
+        workflow = yaml.safe_load(
+            ci_files(self.TARGET, "github")[".github/workflows/deploy-production.yml"]
+        )
+        checkout = workflow["jobs"]["deploy-production"]["steps"][0]
+
+        assert checkout["with"]["ref"] == "${{ inputs.sha || github.sha }}"
+        assert "Verify commit matches staged SHA" not in names
+        assert "inputs.sha" in text
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    @pytest.mark.parametrize("target", ["databricks", "container", "aws-ecs", "gcp-run"])
+    def test_every_other_target_s_production_job_still_builds(self, ci: str, target: str) -> None:
+        _, commands, _ = self._production(ci, target)
+
+        deploys = [
+            line.strip()
+            for command in commands
+            for line in command.splitlines()
+            if "haute deploy" in line
+        ]
+        assert deploys == ["uv run haute deploy"]

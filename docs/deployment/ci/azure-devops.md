@@ -131,7 +131,7 @@ Once approved, the pipeline runs `haute deploy` and then tags the release in Git
 
 - **Databricks** can update its serving endpoint.
 - **The generic container target** only packages an image.
-- **Azure Container Apps** updates the production container app to the image.
+- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs, so what the smoke test and the impact report checked is what goes live. It stops, changing nothing, when staging runs another commit than this run's, which happens when a newer run has deployed staging before this one was approved: approve that run's production stage instead.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
 ---

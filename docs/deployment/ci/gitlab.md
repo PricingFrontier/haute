@@ -129,7 +129,7 @@ The production job runs `haute deploy` and tags the release in Git. What the dep
 
 - **Databricks** can update its serving endpoint.
 - **The generic container target** only packages an image.
-- **Azure Container Apps** updates the production container app to the image.
+- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs, so what the smoke test and the impact report checked is what goes live. It stops, changing nothing, when staging runs another commit than this pipeline's, which happens when a newer pipeline has deployed staging since: run that pipeline's `deploy-production` instead.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
 GitLab does not let the job's token push the tag by default: [Step 1](#step-1-add-your-credentials-as-cicd-variables) says how to allow it.
@@ -250,7 +250,7 @@ The setting is in GitLab 18.4 and later. On an older GitLab, give the job a toke
     - **GitLab.com's instance runners** are set up that way.
     - **A self-managed runner** needs `privileged = true` and `volumes = ["/certs/client", "/cache"]` in its `config.toml`.
 
-    Why: the jobs run in a `python` image, which has no Docker. For a container target, the `deploy-staging` and `deploy-production` jobs extend a hidden `.docker` job. A Docker-in-Docker service builds and pushes the image, and the job installs the matching Docker CLI before logging in to the `registry` in `haute.toml`.
+    Why: the jobs run in a `python` image, which has no Docker. For a container target, the `deploy-staging` and `deploy-production` jobs extend a hidden `.docker` job (an Azure Container Apps project's `deploy-production` builds nothing, so it does not). A Docker-in-Docker service builds and pushes the image, and the job installs the matching Docker CLI before logging in to the `registry` in `haute.toml`.
 
 ### Step 2: Commit the pipeline file
 

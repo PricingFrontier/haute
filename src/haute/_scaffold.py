@@ -211,6 +211,17 @@ BUILD_AND_PUSH_ONLY_TARGETS = ("aws-ecs", "gcp-run")
 SERVICE_UPDATED_TARGETS = ("azure-container-apps",)
 
 
+#: The production step's command. A target whose deploy updates its service releases the
+#: image staging runs and builds nothing, so the image the smoke test and the impact
+#: analysis checked is the one released; every other target's production step builds.
+_DEPLOY_PRODUCTION = "uv run haute deploy"
+_PROMOTE_PRODUCTION = "uv run haute deploy --from-staging"
+
+
+def _production_command(target: str) -> str:
+    return _PROMOTE_PRODUCTION if target in SERVICE_UPDATED_TARGETS else _DEPLOY_PRODUCTION
+
+
 # Targets whose deploy builds a container image. ``haute status`` reads the
 # MLflow registry, so these have no registered version to tag a release with.
 _CONTAINER_BASED_TARGETS = ("container", *SERVICE_UPDATED_TARGETS, *BUILD_AND_PUSH_ONLY_TARGETS)
@@ -1618,8 +1629,11 @@ def _github_deploy_prod_yml(target: str, environment: str) -> str:
     Accepts a ``sha`` input so the deployer can pin the exact commit
     that was staged and impact-analysed.  The workflow verifies that the
     checked-out HEAD matches, preventing accidental deployment of
-    untested code.
+    untested code. A target whose deploy updates its service has
+    :func:`_github_promote_prod_yml` instead, which builds nothing.
     """
+    if target in SERVICE_UPDATED_TARGETS:
+        return _github_promote_prod_yml(target, environment)
     job_env = _github_secrets_env(target)
     release_tag = _release_tag_script(target, " " * 10)
     environment_line = f'    environment: "{environment}"\n' if environment else ""
@@ -1664,13 +1678,73 @@ jobs:
           fi
       - uses: ./{_GITHUB_SETUP_ACTION_DIR}
 {_github_login_step(target)}      - name: Deploy to production
-        run: uv run haute deploy
+        run: {_DEPLOY_PRODUCTION}
 {_github_read_env(_target_secrets(target))}      - name: Tag release
         run: |
           set -euo pipefail
 {release_tag}
 """
     )
+
+
+def _github_promote_prod_yml(target: str, environment: str) -> str:
+    """The production workflow of a target whose deploy updates its service: production
+    released to the image staging runs for the commit given, the branch's head when none is.
+
+    Nothing is built, so the job logs in to no registry and holds no credentials to read a
+    pipeline with. It checks the commit out in place of holding the branch's head to it:
+    the head may be a later commit that staged nothing (the deploy workflow runs on release
+    paths alone), and ``haute deploy --from-staging`` itself refuses a commit staging does
+    not run. The job sets the project up itself, since that commit may predate the shared
+    setup action.
+    """
+    job_env = _github_secrets_env(target)
+    release_tag = _release_tag_script(target, " " * 10)
+    environment_line = f'    environment: "{environment}"\n' if environment else ""
+    return f"""\
+# Run by hand from the Actions tab: releases to production the image staging runs,
+# refusing when staging runs another commit than the one given (main's head when blank).
+name: Deploy → Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: >
+          The commit staging runs, which production is released to.
+          Leave blank for the head of main.
+        required: false
+        type: string
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  deploy-production:
+    name: Staging → Production
+    runs-on: ubuntu-latest
+{environment_line}    timeout-minutes: {_deploy_timeout_minutes(target)}
+{job_env}
+    steps:
+      - uses: {_CHECKOUT}
+        with:
+          ref: ${{{{ inputs.sha || github.sha }}}}
+      # Set up here, not through the shared action: this commit may predate it.
+      - uses: {_SETUP_UV}
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Release the image staging runs to production
+        run: {_PROMOTE_PRODUCTION}
+      - name: Tag release
+        run: |
+          set -euo pipefail
+{release_tag}
+"""
 
 
 # ── GitLab CI ────────────────────────────────────────────────────────
@@ -1802,6 +1876,10 @@ def _gitlab_ci_yml(target: str, environment: str) -> str:
     logs_in = target in _CONTAINER_BASED_TARGETS
     extends_docker = "  extends: .docker\n" if logs_in else ""
     login_entry = f"    - |\n{_registry_login_script(target, ' ' * 6)}\n" if logs_in else ""
+    # A production job that releases staging's image builds nothing: no Docker, no login.
+    builds = target not in SERVICE_UPDATED_TARGETS
+    production_docker = extends_docker if builds else ""
+    production_login = login_entry if builds else ""
     verification_jobs = (
         f"""\
 # ── Smoke test ────────────────────────────────────────────────
@@ -1854,13 +1932,13 @@ deploy-staging:
 
 {verification_jobs}# ── Production (manual approval) ─────────────────────────────
 deploy-production:
-{extends_docker}  stage: deploy-production
+{production_docker}  stage: deploy-production
 {environment_line}  timeout: {_deploy_timeout_minutes(target)} minutes
   resource_group: deploy
   variables:
 {secrets_env}
   script:
-{login_entry}    - uv run haute deploy
+{production_login}    - {_production_command(target)}
     - |
 {release_tag}
   when: manual
@@ -2164,7 +2242,17 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
             return _azure_cli_step(display_name, name, lines, " " * indent, env=env)
 
         deploy_staging = reaching("Deploy staging", staging_command, 10, deploy_secrets)
-        deploy_production = reaching("Deploy production", "uv run haute deploy", 16, deploy_secrets)
+        # Production releases the image staging runs: nothing is built or resolved there,
+        # so it logs in to no registry and is given no credentials to read a pipeline with.
+        builds = target not in SERVICE_UPDATED_TARGETS
+        deploy_production = reaching(
+            "Deploy production",
+            _production_command(target),
+            16,
+            deploy_secrets if builds else (),
+        )
+        if not builds:
+            login_production = ""
         smoke_step = reaching("Smoke test", f"uv run haute smoke{verify_suffix}", 10, ())
         impact_step = reaching("Impact analysis", f"uv run haute impact{verify_suffix}", 10, ())
     elif target in _CONTAINER_BASED_TARGETS:

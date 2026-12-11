@@ -9,6 +9,11 @@ What differs is the check. The scoring app has no sign-in in front of it and rep
 release, so the new revision is asked for ``/health`` at its own address, which reaches that
 revision alone.
 
+The release that answers is recorded on the app as the rollout records its own (the image
+by digest, its version and its commit, as Azure tags), and production takes the image
+staging runs from that record: :func:`promote_to_container_app` builds nothing, so the
+image the smoke test and the impact analysis checked is the one released.
+
 Everything that can be refused is refused before the image is built, and every failure is a
 :class:`~haute.errors.DeployError`.
 """
@@ -19,6 +24,7 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from haute._workbench_config import AppEnvironment, WorkbenchError
@@ -28,21 +34,28 @@ from haute._workbench_rollout import (
     HEALTH_TIMEOUT_SECONDS,
     POLL_SECONDS,
     PROVISIONED,
+    RECORD_TAGS,
     RECOVERY_TIMEOUT_SECONDS,
     ROLLOUT_TIMEOUT_SECONDS,
+    TAG_LIMIT,
+    TAG_VALUE_LIMIT,
     AppState,
     Clock,
     ContainerAppHost,
     Fetch,
     HttpAnswer,
+    PromotionRemedies,
+    Recorded,
     RevisionState,
     RolloutError,
     azure_sign_in,
     fetch,
+    promoted_release,
     revision_suffix,
     roll_back,
     wait_serving,
 )
+from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
 if TYPE_CHECKING:
@@ -56,6 +69,7 @@ __all__ = [
     "container_app_name",
     "deploy_to_container_app",
     "open_app",
+    "promote_to_container_app",
     "update_app",
 ]
 
@@ -70,6 +84,18 @@ _NAME_RULE = (
     "letter or a digit, at most 32 characters"
 )
 _SIGNS_IN = "haute deploy, haute smoke and haute impact reach the container apps on Azure"
+#: The staging app, as a refusal to take its image names it.
+_STAGING = "staging"
+#: What a refusal to take staging's image tells its reader to do: a deploy is what puts a
+#: release on the staging app, and the production step of a commit's pipeline releases it.
+_REMEDIES = PromotionRemedies(
+    first="deploy {source} first, which a merge to the main branch does.",
+    again="deploy {source} again.",
+    other_commit=(
+        "release the commit {source} runs (the production step of the pipeline that "
+        "deployed it), or deploy this one to {source} first."
+    ),
+)
 
 
 @contextmanager
@@ -150,19 +176,84 @@ def checked_app(host: ContainerAppHost, app: str) -> AppState:
     return state
 
 
+def _commit(project_root: Path) -> str:
+    """The commit checked out in *project_root*, which a deploy records beside the image it
+    puts on the app and a promotion holds staging's record to; refused when git names none."""
+    commit = checked_out_commit(project_root)
+    if commit is None:
+        raise DeployError(
+            "A deploy records the commit it puts on the container app, and git names none "
+            "here: run it in a clone of the project with git installed and a commit checked "
+            "out."
+        )
+    return commit
+
+
+def _record_fits(state: AppState, app: str, length: int) -> None:
+    """Refuse an app, or an image reference *length* characters long, whose release could
+    not be recorded, before anything is built or changed: found after the update, the app
+    would run an image its record does not name."""
+    if length > TAG_VALUE_LIMIT:
+        raise DeployError(
+            f"The image reference is {length} characters, past the {TAG_VALUE_LIMIT} an "
+            "Azure tag holds, so the release could not be recorded on the container app: use "
+            "a shorter registry path."
+        )
+    if len(state.tag_names | set(RECORD_TAGS.values())) > TAG_LIMIT:
+        raise DeployError(
+            f"The container app {app} has {len(state.tag_names)} Azure tags, and a deploy "
+            f"records its release in {len(RECORD_TAGS)} of the {TAG_LIMIT} Azure allows: "
+            "remove some."
+        )
+
+
+def _record(
+    host: ContainerAppHost,
+    app: str,
+    ours: str,
+    recorded: Recorded,
+    say: Callable[[str], None],
+) -> None:
+    """Record the release on *app* while *ours*, the revision checked, is still its latest:
+    the record is what the production step takes the image from. A record already there is
+    left. A refusal of Azure's undoes nothing, since the revision serves; a re-run finds the
+    app on the image, changes nothing and records it."""
+    try:
+        state = host.state()
+        if state.latest_revision != ours:
+            raise DeployError(
+                f"Another change made {state.latest_revision} the container app {app}'s "
+                "latest revision before the release was recorded: nothing was recorded or "
+                "undone."
+            )
+        if state.recorded == recorded:
+            return
+        host.record(recorded)
+    except RolloutError as failure:
+        raise DeployError(
+            f"{failure} {app} runs {recorded.image}, but that is not recorded on it, so "
+            "production cannot take the image from there: run the deploy again, which "
+            "changes nothing and records it."
+        ) from failure
+    say(f"  ✓ Recorded release {recorded.release} on {app}")
+
+
 def update_app(
     host: ContainerAppHost,
     app: str,
     image: str,
     *,
+    release: str,
+    commit: str,
     say: Callable[[str], None],
     get: Fetch = fetch,
     clock: Clock = CLOCK,
 ) -> str:
-    """Update *app* to *image*, named by digest, and answer the app's address once its new
-    revision takes the app's requests and answers ``/health``. A revision that does not is
-    replaced by the image the app served before, and the failure says what was done. An app
-    whose latest revision already runs *image* is checked and not changed."""
+    """Update *app* to *image*, named by digest, record the release on it (*image*, its
+    version *release* and *commit*) and answer the app's address, once its new revision
+    takes the app's requests and answers ``/health``. A revision that does not is replaced
+    by the image the app served before, nothing is recorded, and the failure says what was
+    done. An app whose latest revision already runs *image* is checked and not changed."""
     if not DIGEST_REFERENCE.fullmatch(image):
         raise DeployError(
             f"{image!r} names no image by digest (<repository>@sha256:...): a tag can be "
@@ -170,6 +261,8 @@ def update_app(
             "recorded."
         )
     state = checked_app(host, app)
+    _record_fits(state, app, len(image))
+    recorded = Recorded(image, release, commit)
     with _deploy_errors():
         previous = state.latest_revision
         latest = host.revision(previous) if previous else None
@@ -191,6 +284,7 @@ def update_app(
                 ) from failure
             finally:
                 host.limit(None)
+            _record(host, app, latest.name, recorded, say)
             return f"https://{state.address}"
 
         # The image the app served, which a failure puts back: its serving revision's.
@@ -216,6 +310,7 @@ def update_app(
             raise DeployError(f"{failure} {undone}") from failure
         host.limit(None)
     say(f"  ✓ The revision {made} answers /health")
+    _record(host, app, made, recorded, say)
     return f"https://{state.address}"
 
 
@@ -277,21 +372,32 @@ def deploy_to_container_app(
     get: Fetch = fetch,
     clock: Clock = CLOCK,
 ) -> DeployResult:
-    """Build and push the scoring image, then update the container app to it by digest
-    (:func:`update_app`). The app is read first, so a deploy that could not update it is
-    refused before anything is built; *host* stands in for Azure in tests."""
+    """Build and push the scoring image, then update the container app to it by digest and
+    record the release on the app (:func:`update_app`). The app is read first, so a deploy
+    that could not update it or record its release is refused before anything is built;
+    *host* stands in for Azure in tests."""
     from haute.deploy._container import _docker_repo_digest, build_and_push_image
     from haute.deploy._mlflow import DeployResult
 
     config = resolved.config
     say = progress or _silent
     app = container_app_name(config)
+    commit = _commit(resolved.project_root)
     if host is None:
         host = open_app(config, app)
-    checked_app(host, app)
+    repository = f"{config.container.registry.rstrip('/')}/{config.model_name}"
+    # A digest reference is the repository, "@sha256:" and 64 hexadecimal digits.
+    _record_fits(checked_app(host, app), app, len(repository) + len("@sha256:") + 64)
     built = build_and_push_image(resolved, progress, keep_build=keep_build)
     address = update_app(
-        host, app, _docker_repo_digest(built.image_tag), say=say, get=get, clock=clock
+        host,
+        app,
+        _docker_repo_digest(built.image_tag),
+        release=built.model_version,
+        commit=commit,
+        say=say,
+        get=get,
+        clock=clock,
     )
     return DeployResult(
         model_name=built.model_name,
@@ -299,6 +405,62 @@ def deploy_to_container_app(
         model_uri=built.image_tag,
         endpoint_url=address,
         build_dir=built.build_dir,
+    )
+
+
+def promote_to_container_app(
+    config: DeployConfig,
+    project_root: Path,
+    progress: Callable[[str], None] | None = None,
+    *,
+    staging_host: ContainerAppHost | None = None,
+    host: ContainerAppHost | None = None,
+    get: Fetch = fetch,
+    clock: Clock = CLOCK,
+) -> DeployResult:
+    """Release the image the staging app runs to the production app, building nothing: the
+    image the smoke test and the impact analysis checked is the one released.
+
+    The staging app's record is held to the commit checked out in *project_root*, as a
+    workbench promotion holds its own (``promoted_release``): production is released from
+    the commit staging runs. Everything is refused before production changes; the hosts
+    stand in for Azure in tests."""
+    from haute.deploy._mlflow import DeployResult
+
+    say = progress or _silent
+    suffix = config.ci.staging_endpoint_suffix
+    if not suffix:
+        raise DeployError(
+            "[ci.staging] endpoint_suffix is empty, so staging and production are one "
+            "container app: there is no staging app to take the image from."
+        )
+    app = container_app_name(config, suffix="")
+    staging_app = container_app_name(config, suffix=suffix)
+    commit = _commit(project_root)
+    if host is None:
+        host = open_app(config, app)
+    state = checked_app(host, app)
+    if staging_host is None:
+        staging_host = open_app(config, staging_app)
+    with _deploy_errors():
+        staged = promoted_release(staging_host, _STAGING, commit, _REMEDIES)
+    _record_fits(state, app, len(staged.image))
+    say(f"  ✓ Staging ({staging_app}) runs {staged.image} for commit {commit[:12]}")
+    address = update_app(
+        host,
+        app,
+        staged.image,
+        release=staged.release,
+        commit=commit,
+        say=say,
+        get=get,
+        clock=clock,
+    )
+    return DeployResult(
+        model_name=config.model_name,
+        model_version=staged.release,
+        model_uri=staged.image,
+        endpoint_url=address,
     )
 
 

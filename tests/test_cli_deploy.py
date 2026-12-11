@@ -769,3 +769,117 @@ class TestDryRunSettings:
         assert lines[-2].startswith("Error: ") and "gone.py" in lines[-2], result.output
         assert lines[-1] == "  Correct haute.toml, or pass the pipeline file explicitly."
         assert [line for line in lines if line.startswith("Error")] == [lines[-2]]
+
+
+class TestFromStaging:
+    """``haute deploy --from-staging``: production released from the image staging runs,
+    nothing built (specs/deploy, Azure Container Apps)."""
+
+    DIGEST = "acr.example.io/motor@sha256:" + "a" * 64
+
+    @staticmethod
+    def _project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        use_project(tmp_path)
+        (tmp_path / "haute.toml").write_text(
+            '[project]\nname = "motor"\npipeline = "main.py"\n'
+            '[deploy]\ntarget = "azure-container-apps"\nmodel_name = "motor"\n'
+            'endpoint_name = "motor"\n'
+            '[deploy.container]\nregistry = "acr.example.io"\n'
+            'base_image = "python:3.11.9-slim"\n'
+            '[deploy.azure-container-apps]\nresource_group = "rg-pricing"\n'
+            'container_app_name = "motor"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "main.py").write_text(
+            'import haute\n\npipeline = haute.Pipeline("motor")\n', encoding="utf-8"
+        )
+        monkeypatch.setenv("CI", "true")
+
+    def _released(self) -> MagicMock:
+        released = MagicMock()
+        released.model_name = "motor"
+        released.model_version = "abc1234"
+        released.model_uri = self.DIGEST
+        released.endpoint_url = "https://motor.example.azurecontainerapps.io"
+        released.build_dir = None
+        return released
+
+    def test_it_releases_the_image_staging_runs_and_resolves_nothing(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._project(tmp_path, monkeypatch)
+
+        def promote(config: object, *, progress: object) -> MagicMock:
+            assert callable(progress)
+            progress(f"  ✓ Staging (motor-staging) runs {self.DIGEST} for commit c0ffee000000")
+            return self._released()
+
+        with (
+            patch("haute.deploy.promote_staging", side_effect=promote) as promoted,
+            patch(
+                "haute.deploy._config.resolve_config",
+                side_effect=AssertionError("nothing is built, so nothing is resolved"),
+            ),
+            patch(
+                "haute.deploy.deploy_resolved",
+                side_effect=AssertionError("nothing is built"),
+            ),
+        ):
+            result = runner.invoke(cli, ["deploy", "--from-staging"])
+
+        assert result.exit_code == 0, result.output
+        (config,) = promoted.call_args.args
+        assert (config.target, config.endpoint_suffix) == ("azure-container-apps", None)
+        lines = result.output.splitlines()
+        staged = lines.index(
+            f"  ✓ Staging (motor-staging) runs {self.DIGEST} for commit c0ffee000000"
+        )
+        assert staged < lines.index("  ✓ Deployed: motor at abc1234")
+        assert f"Image: {self.DIGEST}" in lines
+        assert "  POST https://motor.example.azurecontainerapps.io/quote" in lines
+
+    @pytest.mark.parametrize(
+        ("flags", "named"),
+        [(["--dry-run"], "--dry-run"), (["--endpoint-suffix", "-staging"], "--endpoint-suffix")],
+    )
+    def test_it_takes_neither_a_dry_run_nor_a_suffix(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        flags: list[str],
+        named: str,
+    ) -> None:
+        self._project(tmp_path, monkeypatch)
+
+        with patch("haute.deploy.promote_staging") as promoted:
+            result = runner.invoke(cli, ["deploy", "--from-staging", *flags])
+
+        assert result.exit_code == 1, result.output
+        assert "--from-staging" in result.output and named in result.output
+        promoted.assert_not_called()
+
+    def test_it_is_a_deploy_so_it_goes_through_ci(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._project(tmp_path, monkeypatch)
+        _clear_ci_env(monkeypatch)
+
+        with patch("haute.deploy.promote_staging") as promoted:
+            result = runner.invoke(cli, ["deploy", "--from-staging"])
+
+        assert result.exit_code == 1
+        assert "Deploys must go through CI/CD" in result.output
+        promoted.assert_not_called()
+
+    def test_a_refusal_is_one_line_and_exits_1(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._project(tmp_path, monkeypatch)
+        refusal = "staging's app records no release: deploy staging first."
+
+        with patch("haute.deploy.promote_staging", side_effect=DeployError(refusal)):
+            result = runner.invoke(cli, ["deploy", "--from-staging"])
+
+        assert result.exit_code == 1
+        assert f"Deployment failed: {refusal}" in result.output

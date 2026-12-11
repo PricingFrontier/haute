@@ -402,35 +402,65 @@ def head_commit(project_dir: Path) -> str:
     return commit
 
 
-def promoted(source: ContainerAppHost, source_name: str, commit: str) -> str:
-    """The image ``--from source_name`` rolls out: the one *source*'s record names, refused
-    when the record is missing, names an image other than by digest or another commit than
-    *commit*, or *source* does not run it."""
+@dataclass(frozen=True, slots=True)
+class PromotionRemedies:
+    """What a refusal to promote tells its reader to do, each with ``{source}`` where the
+    source is named: put a release on it for the first time, put one on it again, and what
+    to do when it runs another commit than the one checked out."""
+
+    first: str
+    again: str
+    other_commit: str
+
+
+#: A workbench rollout's remedies: ``haute app rollout`` is what puts a release on an app.
+ROLLOUT_REMEDIES = PromotionRemedies(
+    first="roll {source} out first, with haute app rollout.",
+    again="roll {source} out again.",
+    other_commit="promote the commit {source} runs, or roll {source} out to this one first.",
+)
+
+
+def promoted_release(
+    source: ContainerAppHost,
+    source_name: str,
+    commit: str,
+    remedies: PromotionRemedies = ROLLOUT_REMEDIES,
+) -> Recorded:
+    """The release promoted from *source*: the one its record names, refused when the record
+    is missing, names an image other than by digest or another commit than *commit*, or
+    *source* does not run it. Each refusal ends with what *remedies* says to do."""
+    first, again, other = (
+        each.format(source=source_name)
+        for each in (remedies.first, remedies.again, remedies.other_commit)
+    )
     state = source.state()
     recorded = state.recorded
     if recorded is None:
-        raise RolloutError(
-            f"{source_name}'s app records no release: roll {source_name} out first, with "
-            "haute app rollout."
-        )
+        raise RolloutError(f"{source_name}'s app records no release: {first}")
     if not DIGEST_REFERENCE.fullmatch(recorded.image):
         raise RolloutError(
             f"{source_name}'s app records {recorded.image!r}, which names no image by digest: "
-            f"roll {source_name} out again."
+            f"{again}"
         )
     if recorded.commit != commit:
         raise RolloutError(
             f"{source_name} runs commit {recorded.commit[:12]}, not {commit[:12]}, the commit "
-            f"checked out: promote the commit {source_name} runs, or roll {source_name} out to "
-            "this one first."
+            f"checked out: {other}"
         )
     latest = source.revision(state.latest_revision) if state.latest_revision else None
     if latest is None or not latest.active or latest.image != recorded.image:
         raise RolloutError(
-            f"{source_name}'s app does not run the release it records ({recorded.image}): roll "
-            f"{source_name} out again."
+            f"{source_name}'s app does not run the release it records ({recorded.image}): {again}"
         )
-    return recorded.image
+    return recorded
+
+
+def promoted(source: ContainerAppHost, source_name: str, commit: str) -> str:
+    """The image ``--from source_name`` rolls out: the one *source*'s record names, refused
+    when the record is missing, names an image other than by digest or another commit than
+    *commit*, or *source* does not run it."""
+    return promoted_release(source, source_name, commit).image
 
 
 def _utc_now() -> datetime:

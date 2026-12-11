@@ -119,7 +119,7 @@ The service principal needs two things in Azure. Contributor on the resource gro
 | Role | On | Why |
 |---|---|---|
 | `AcrPush` | The container registry | The deploy pushes the image |
-| Container Apps Contributor | Both container apps | The deploy changes each app's image, and the smoke test and the impact analysis read each app's address |
+| Container Apps Contributor | Both container apps | The deploy changes each app's image and records the release on it, and the smoke test and the impact analysis read each app's address |
 
 **On Azure DevOps**, the pipeline reads none of these variables. It signs in through a service connection, whose identity needs `AcrPush` and `Reader` on the registry and Container Apps Contributor on both container apps ([Signing in to Azure](../ci/azure-devops.md#signing-in-to-azure)).
 
@@ -136,7 +136,7 @@ You don't run any deploy command. When you merge to main, CI automatically:
 1. Validates your pipeline and scores test quotes
 2. Generates a FastAPI app and Dockerfile
 3. Builds the Docker image and pushes it to your ACR
-4. Updates the staging container app to that image, and waits until the new revision takes the app's requests and answers its health check
+4. Updates the staging container app to that image, waits until the new revision takes the app's requests and answers its health check, then records the release on the app
 5. Smoke-tests the staging app with your test quotes
 6. Compares staging with production in an impact report ([what these are](../ci/index.md#validation-and-release-controls))
 
@@ -144,10 +144,10 @@ You don't run any deploy command. When you merge to main, CI automatically:
 
 **If the new revision does not serve.** The deploy gives the new revision ten minutes to take the app's requests, and Azure keeps sending them to the release the app had until it does. The revision then has five minutes to answer its health check. When it fails either, CI puts back the image the app ran before and the deploy job fails.
 
-**Releasing to production** is your CI provider's production step ([GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md) or [Azure DevOps](../ci/azure-devops.md)). It builds the image again from the same commit and updates the production container app the same way. Production runs that second build, not the image staging ran.
+**Releasing to production** is your CI provider's production step ([GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md) or [Azure DevOps](../ci/azure-devops.md)). It builds nothing. It takes the image the staging app runs, the one the smoke test and the impact report checked, and updates the production container app to it the same way, so what you tested is what goes live. It stops, changing nothing, when staging runs another commit than the one you are releasing ([what to do](#the-production-step-refuses-to-release)).
 
 !!! success "What does success look like?"
-    The deploy job's log shows the revision it started, then that the revision takes the app's requests and answers `/health`, and ends with `Deployed: motor-pricing at a1b2c3d`, the image, and the address the app serves at. The smoke and impact jobs then run against that address.
+    The deploy job's log shows the revision it started, then that the revision takes the app's requests and answers `/health`, and ends with `Deployed: motor-pricing at a1b2c3d`, the image, and the address the app serves at. The smoke and impact jobs then run against that address. A production release's log starts with the image it took from staging, where a staging deploy's shows a build.
 
 ---
 
@@ -193,6 +193,16 @@ A deploy reads the container app first, and refuses, naming the app, when it cou
 The deploy job fails with Azure's `UNAUTHORIZED: authentication required`, naming your registry. The image was built and pushed, but the container app is not allowed to pull it. Ask IT to give each app pull access to the registry ([step 3 of the setup](#infrastructure-setup-one-time-done-by-it)), then run the deploy job again.
 
 On an app's first deploy the job takes about ten minutes to fail this way, and the message goes on to say that putting the previous release back failed too. The previous release there is the placeholder image IT created the app with, which never served, so nothing was lost.
+
+### The production step refuses to release
+
+The production step releases the image staging runs, for the commit it was started on. It stops before it changes anything when it cannot:
+
+| The message says | What it means | What to do |
+|---|---|---|
+| `staging's app records no release` | No deploy has reached the staging app yet | Merge to main, or run the staging deploy again, then release |
+| `staging runs commit ..., not ...` | Staging runs another commit than the one this step was started on: a newer merge has reached staging, or this commit never did | Release the commit staging runs. On GitHub, paste it into the production workflow's box. On GitLab and Azure DevOps, run the production step of that commit's pipeline |
+| `does not run the release it records` | The staging app's image was changed outside CI | Run the staging deploy again, then release |
 
 ### The new revision did not serve
 
@@ -297,6 +307,8 @@ As an analyst, **you can skip this section entirely** - send this page to whoeve
     | `--system-assigned`, the `AcrPull` role and `registry set` | The app pulls from your registry as its own identity, so no registry password is stored anywhere |
 
     Add your own sizing to `az containerapp create` (`--cpu`, `--memory`, `--min-replicas`, `--max-replicas`). A deploy changes none of it.
+
+    A deploy records each release on its app as three Azure tags (`haute-image`, `haute-release` and `haute-commit`). Leave them: the production step reads the staging app's to know which image to release.
 
 ??? note "4. Create a Service Principal for deployments (click to expand)"
 

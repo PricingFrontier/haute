@@ -40,7 +40,7 @@ When you run `haute init --ci github`, Haute creates three workflow files in `.g
 |---|---|---|
 | `ci.yml` | On every pull request | Lints, type-checks, runs tests, validates your pipeline |
 | `deploy-staging.yml` | On a push to main, or when you run it by hand | Runs validation, then the deploy, smoke and impact commands, each only after the one before it succeeds |
-| `deploy-production.yml` | When you click "Run workflow" manually | Runs `haute deploy` for production ([who can start it](index.md#who-can-start-production)) |
+| `deploy-production.yml` | When you click "Run workflow" manually | Runs `haute deploy` for production ([who can start it](index.md#who-can-start-production)). An Azure Container Apps project's releases the image staging runs and builds nothing |
 
 This gives you a complete release pipeline:
 
@@ -122,6 +122,13 @@ If you're happy with the impact report, go to the **Actions** tab in GitHub, fin
 You can optionally paste the commit ID of the staging deploy (its "SHA", a string of letters and digits that identifies the commit) into the box whose label starts "Git SHA that was staged & impact-analysed". After the impact analysis, the staging run's summary page shows it on the line "Staged commit:". The workflow then stops if anything has been merged since, so you deploy exactly what was tested.
 
 The production workflow runs `haute deploy` and then tags the release. Its ability to update a live endpoint depends on the selected target.
+
+**An Azure Container Apps project's production workflow builds nothing.** It releases the image the staging container app runs, so what the smoke test and the impact report checked is what goes live. Its box is labelled "The commit staging runs, which production is released to":
+
+- **Left blank**, it releases the head of `main`.
+- **With a commit pasted in** (the one on the staging run's "Staged commit:" line), it releases that commit.
+
+Either way the workflow stops, changing nothing, when staging runs another commit than that one. That happens when a commit that changed no release file, a README for example, was merged after the staged one: `main` has moved on and staging has not. Paste the staged commit into the box and run the workflow again.
 
 Anyone with write access to the repository can run it, whatever the branch protection. To make a reviewer approve each run, name an environment in `[ci.production] environment` and give it required reviewers ([Who can start production](index.md#who-can-start-production)).
 
@@ -450,6 +457,10 @@ The impact analysis compares staging with production.
     - on Databricks, when the production endpoint does not exist
     - on the generic container target, when the repository has no `deploy/...` release tag (the production workflow pushes that tag)
 - **After that**, the job fails when the production endpoint cannot be reached, or when the **staging** endpoint is missing or not ready. Make sure staging is ready before the impact job runs.
+
+### "staging runs commit ..., not ..., the commit checked out"
+
+An Azure Container Apps project's production workflow releases the image staging runs, and staging runs another commit than the one the workflow was started on. Open the last staging run's summary page, copy the commit on its "Staged commit:" line, paste it into the production workflow's box and run it again. If that is not the commit you meant to release, the one you meant never reached staging: run the staging deploy for it first.
 
 ### "HEAD (...) does not match staged SHA (...)"
 

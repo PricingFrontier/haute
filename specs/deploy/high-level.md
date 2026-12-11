@@ -443,8 +443,10 @@ resource group left empty, an app name Azure does not allow (lower-case letters,
 single hyphens, starting with a letter, ending in a letter or a digit, at most 32
 characters, which a staging suffix holding `_` or a capital breaks), no sign-in, the `azure`
 extra not installed, an app that cannot be read, one that keeps several revisions active,
-one running more than one container, and one that takes no requests from outside its
-Container Apps environment. A dry run reads none of this and needs no Azure credentials.
+one running more than one container, one that takes no requests from outside its
+Container Apps environment, and an app or an image whose release could not be recorded
+(Azure allows a resource 50 tags and a tag's value 256 characters). A dry run reads none of
+this and needs no Azure credentials.
 
 Once the image is pushed the deploy names it by digest and sets it as the app's image on a
 revision of its own, waits until Azure sends the app's requests to that revision
@@ -456,8 +458,25 @@ was done. A deploy whose image the app's latest revision already runs changes no
 checks that revision. The result names the app's address. `haute smoke` and `haute impact`
 read each app's address from Azure the same way, staging's and production's, and from
 nowhere else: `[ci.staging] endpoint_url` and `[ci.production] endpoint_url` are refused
-for this target, naming the setting. Run against a fake of the host; not yet against
-Azure itself.
+for this target, naming the setting.
+
+Once the revision answers, the deploy records the release on the app as Azure tags
+(`RECORD_TAGS`: the image by digest, its version and the commit it was built from), while
+that revision is still the app's latest, as a workbench rollout records its own; a re-run
+that changes nothing records it too. A record Azure refuses fails the deploy saying the app
+runs the image unrecorded, and nothing is undone: a re-run records it.
+
+**Production takes the image staging runs.** Each deploy stage used to build its own image,
+so the one the smoke test and the impact analysis checked was never the one released.
+`haute deploy --from-staging` builds nothing and resolves no pipeline: it reads the staging
+app's record (`promoted_release`, the checks a workbench promotion makes) and updates the
+production app to that image, by digest, with the same wait, health check, roll-back and
+record. It refuses, changing nothing, when the staging app records no release, records an
+image other than by digest, does not run the image it records, or records another commit
+than the one checked out: production is released from the commit staging runs, so a later
+commit that was never staged is not released on the strength of an earlier one's checks.
+The generated production step runs it. Run against a fake of the host, and on Azure itself
+through the rehearsal rig's Azure DevOps pipeline (2026-12-11).
 
 **Impact analysis.** `haute impact` (via `src/haute/deploy/_impact.py`) scores a shared dataset through
 both a staging and a production endpoint (Databricks serving or a container's `/quote`

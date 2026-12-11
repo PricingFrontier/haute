@@ -15,14 +15,27 @@ from unittest.mock import patch
 import click
 import pytest
 
+from haute._workbench_rollout import Recorded, RolloutError, _recorded
 from haute.deploy import _azure_container_apps as azure
 from haute.deploy._config import AzureContainerAppsConfig, ContainerConfig, DeployConfig
 from haute.deploy._container import ContainerBuildResult, deploy_to_platform_container
 from haute.errors import DeployError
 from tests._deploy_helpers import make_resolved_deploy
-from tests.test_workbench_rollout import ADDRESS, NEW, OLD, FakeClock, FakeHost, HttpAnswer
+from tests.test_workbench_rollout import (
+    ADDRESS,
+    COMMIT,
+    NEW,
+    OLD,
+    FakeClock,
+    FakeHost,
+    HttpAnswer,
+)
 
 TAG = "acr.example.io/pricing/motor:abc1234"
+#: An image's version: its tag, the short form of the commit it was built from.
+RELEASE = "abc1234"
+#: The project a promotion is run in.
+_PROJECT = Path("motor-pricing")
 
 
 def _config(**overrides: object) -> DeployConfig:
@@ -60,7 +73,14 @@ class _Api:
 def _update(host: FakeHost, api: _Api, image: str = NEW) -> tuple[str, list[str]]:
     said: list[str] = []
     address = azure.update_app(
-        host, "motor-staging", image, say=said.append, get=api, clock=FakeClock().clock()
+        host,
+        "motor-staging",
+        image,
+        release=RELEASE,
+        commit=COMMIT,
+        say=said.append,
+        get=api,
+        clock=FakeClock().clock(),
     )
     return address, said
 
@@ -137,7 +157,68 @@ def test_the_app_is_updated_and_its_new_revision_asked_at_its_own_address() -> N
     assert api.asked == [f"https://{revision}.{ADDRESS}/health"]
     assert host.ready == revision
     assert host.limits[-1] is None
-    assert said[-1] == f"  ✓ The revision {revision} answers /health"
+    assert said[-2] == f"  ✓ The revision {revision} answers /health"
+
+
+def test_a_deploy_records_its_release_on_the_app_once_the_revision_answers() -> None:
+    """The record is what the production step takes the image from: the image by digest,
+    its version and the commit it was built from, as Azure tags beside the app's own."""
+    host, api = FakeHost(), _Api()
+
+    _, said = _update(host, api)
+
+    assert _recorded(host.tags) == Recorded(NEW, RELEASE, COMMIT)
+    assert host.tags["owner"] == "pricing"
+    # After the check, never before: a revision that fails is not a release.
+    assert [call[0] for call in host.calls] == ["set_image", "record"]
+    assert said[-1] == f"  ✓ Recorded release {RELEASE} on motor-staging"
+
+
+def test_a_change_made_before_the_record_is_not_recorded_over() -> None:
+    host = FakeHost()
+
+    def another_writer(url: str, headers: Mapping[str, str]) -> HttpAnswer:
+        host.latest = "motor--theirs"
+        return HttpAnswer(200, json.dumps({"status": "ok"}).encode())
+
+    with pytest.raises(DeployError) as failed:
+        azure.update_app(
+            host,
+            "motor-staging",
+            NEW,
+            release=RELEASE,
+            commit=COMMIT,
+            say=lambda _line: None,
+            get=another_writer,
+            clock=FakeClock().clock(),
+        )
+
+    assert "motor--theirs" in str(failed.value)
+    assert "nothing was recorded or undone" in str(failed.value)
+    assert "haute-image" not in host.tags
+
+
+def test_a_record_azure_refuses_fails_saying_the_app_runs_the_image_unrecorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing is undone: the revision serves. A re-run finds the app on the image, changes
+    nothing and records it."""
+    host, api = FakeHost(), _Api()
+
+    def refused(recorded: Recorded) -> None:
+        raise RolloutError("Azure could not record the release on the Container App motor.")
+
+    monkeypatch.setattr(host, "record", refused)
+
+    with pytest.raises(DeployError) as failed:
+        _update(host, api)
+
+    message = str(failed.value)
+    assert "Azure could not record the release" in message
+    assert f"motor-staging runs {NEW}" in message
+    assert "run the deploy again" in message
+    assert [call[1] for call in host.calls if call[0] == "set_image"] == [NEW]
+    assert host.revisions[host.ready].image == NEW
 
 
 def test_a_revision_that_starts_slowly_is_asked_again() -> None:
@@ -161,6 +242,8 @@ def test_a_revision_that_never_answers_is_replaced_by_the_image_before_it() -> N
     assert f"The previous release ({OLD}) runs again" in message
     assert [call[1] for call in host.calls if call[0] == "set_image"] == [NEW, OLD]
     assert host.revisions[host.ready].image == OLD
+    # A revision that failed is not a release: nothing is recorded.
+    assert "haute-image" not in host.tags
 
 
 def test_a_revision_azure_never_serves_is_replaced_too() -> None:
@@ -180,9 +263,21 @@ def test_an_app_that_already_runs_the_image_is_checked_and_not_changed() -> None
     address, said = _update(host, api)
 
     assert address == f"https://{ADDRESS}"
-    assert host.calls == []
+    assert host.changes() == []
     assert api.asked == [f"https://motor--old.{ADDRESS}/health"]
     assert "changing nothing" in said[0]
+    # A re-run after a record Azure refused finds the app on the image, and records it.
+    assert host.calls == [("record", NEW, RELEASE, COMMIT)]
+
+
+def test_a_release_already_recorded_is_not_written_again() -> None:
+    host = FakeHost(NEW)
+    host.record(Recorded(NEW, RELEASE, COMMIT))
+    host.calls.clear()
+
+    _update(host, _Api())
+
+    assert host.calls == []
 
 
 def test_an_image_named_by_tag_is_refused_since_a_tag_can_be_moved() -> None:
@@ -200,13 +295,17 @@ def test_a_deploy_pushes_the_image_then_updates_the_app_to_its_digest() -> None:
     with (
         patch("haute.deploy._container.build_and_push_image", return_value=built),
         patch("haute.deploy._container._docker_repo_digest", return_value=NEW) as digest,
+        patch.object(azure, "checked_out_commit", return_value=COMMIT) as head,
     ):
         result = azure.deploy_to_container_app(
             resolved, host=host, get=api, clock=FakeClock().clock()
         )
 
     digest.assert_called_once_with(TAG)
+    head.assert_called_once_with(resolved.project_root)
     assert [call[1] for call in host.calls if call[0] == "set_image"] == [NEW]
+    # The image's version and the commit checked out, for the production step to take.
+    assert host.calls[-1] == ("record", NEW, "abc1234", COMMIT)
     assert (result.model_uri, result.model_version) == (TAG, "abc1234")
     assert result.endpoint_url == f"https://{ADDRESS}"
 
@@ -349,3 +448,210 @@ def test_a_suffix_given_to_smoke_or_impact_is_answered_with_where_staging_is_nam
     assert result.exit_code == 1
     assert "[ci.staging] endpoint_suffix" in result.output
     assert "endpoint_url" not in result.output
+
+
+# ── a release that could not be recorded, refused before anything is built ────
+
+
+def _deploy(resolved: object, host: FakeHost, commit: str | None = COMMIT) -> object:
+    with patch.object(azure, "checked_out_commit", return_value=commit):
+        return azure.deploy_to_container_app(
+            resolved,  # type: ignore[arg-type]
+            host=host,
+            get=_Api(),
+            clock=FakeClock().clock(),
+        )
+
+
+def test_an_app_with_no_room_for_the_record_is_refused_before_anything_is_built() -> None:
+    """Azure allows a resource 50 tags. Found after the push, the app would run an image
+    its record does not name."""
+    host = FakeHost()
+    host.tags = {f"team-tag-{number}": "x" for number in range(48)}
+
+    with (
+        patch("haute.deploy._container.build_and_push_image") as build,
+        pytest.raises(DeployError) as refused,
+    ):
+        _deploy(make_resolved_deploy(config=_config()), host)
+
+    assert "motor-staging has 48 Azure tags" in str(refused.value)
+    assert "3 of the 50 Azure allows" in str(refused.value)
+    build.assert_not_called()
+
+
+def test_an_image_whose_name_no_tag_holds_is_refused_before_anything_is_built() -> None:
+    registry = "acr.example.io/" + "p" * 200
+    config = _config(container=ContainerConfig(base_image="python:3.11.9-slim", registry=registry))
+
+    with (
+        patch("haute.deploy._container.build_and_push_image") as build,
+        pytest.raises(DeployError) as refused,
+    ):
+        _deploy(make_resolved_deploy(config=config), FakeHost())
+
+    assert "past the 256 an Azure tag holds" in str(refused.value)
+    assert "shorter registry path" in str(refused.value)
+    build.assert_not_called()
+
+
+def test_a_deploy_in_a_checkout_naming_no_commit_is_refused_before_anything_is_built() -> None:
+    with (
+        patch("haute.deploy._container.build_and_push_image") as build,
+        pytest.raises(DeployError, match="git names none here"),
+    ):
+        _deploy(make_resolved_deploy(config=_config()), FakeHost(), commit=None)
+
+    build.assert_not_called()
+
+
+# ── production takes the image staging runs ──────────────────────────────────
+
+
+def _staged(image: str = NEW, running: str | None = None, **record: str) -> FakeHost:
+    """The staging app after a deploy of ``COMMIT``: on *running* (*image* unless given),
+    with *image* recorded as its release."""
+    host = FakeHost(running or image)
+    host.record(Recorded(**{"image": image, "release": RELEASE, "commit": COMMIT, **record}))
+    host.calls.clear()
+    return host
+
+
+def _promote(
+    staging: FakeHost, production: FakeHost, api: _Api | None = None, **settings: object
+) -> tuple[object, list[str]]:
+    said: list[str] = []
+    with (
+        patch.object(azure, "checked_out_commit", return_value=COMMIT) as head,
+        patch("haute.deploy._container.build_and_push_image") as build,
+    ):
+        result = azure.promote_to_container_app(
+            _config(endpoint_suffix=None, **settings),
+            _PROJECT,
+            said.append,
+            staging_host=staging,
+            host=production,
+            get=api or _Api(),
+            clock=FakeClock().clock(),
+        )
+    build.assert_not_called()
+    # The commit staging's record is held to is the one checked out in the project.
+    head.assert_called_once_with(_PROJECT)
+    return result, said
+
+
+def test_production_is_updated_to_the_image_staging_runs_and_nothing_is_built() -> None:
+    """On the Azure rig (2026-12-11) staging and production ran two digests of one commit:
+    each stage built its own image, so the one the smoke test and the impact analysis
+    checked was never the one released. Ralph: "Prod should use staging." """
+    staging, production = _staged(), FakeHost(OLD)
+
+    result, said = _promote(staging, production)
+
+    assert [call[1] for call in production.calls if call[0] == "set_image"] == [NEW]
+    assert production.revisions[production.ready].image == NEW
+    # Production records the same release, by the same digest.
+    assert _recorded(production.tags) == Recorded(NEW, RELEASE, COMMIT)
+    assert staging.calls == []
+    assert (result.model_name, result.model_version, result.model_uri) == (  # type: ignore[attr-defined]
+        "motor",
+        RELEASE,
+        NEW,
+    )
+    assert result.endpoint_url == f"https://{ADDRESS}"  # type: ignore[attr-defined]
+    assert said[0] == f"  ✓ Staging (motor-staging) runs {NEW} for commit {COMMIT[:12]}"
+
+
+def test_a_production_step_run_again_changes_nothing() -> None:
+    staging, production = _staged(), FakeHost(OLD)
+    _promote(staging, production)
+    production.calls.clear()
+
+    _, said = _promote(staging, production)
+
+    assert production.calls == []
+    assert "changing nothing" in said[1]
+
+
+@pytest.mark.parametrize(
+    ("staging", "said"),
+    [
+        (FakeHost(NEW), "staging's app records no release: deploy staging first"),
+        (
+            _staged(commit="b" * 40),
+            f"staging runs commit {'b' * 12}, not {COMMIT[:12]}, the commit checked out",
+        ),
+        (_staged(running=OLD), f"does not run the release it records ({NEW})"),
+        (_staged(TAG), "which names no image by digest"),
+    ],
+    ids=["never deployed", "another commit", "changed since", "recorded by tag"],
+)
+def test_a_staging_app_production_cannot_take_from_is_refused_and_nothing_changes(
+    staging: FakeHost, said: str
+) -> None:
+    """Production is released from the commit staging runs: a commit that was never staged
+    is not released on the strength of another one's checks."""
+    production = FakeHost(OLD)
+
+    with pytest.raises(DeployError) as refused:
+        _promote(staging, production)
+
+    assert said in str(refused.value)
+    assert production.calls == []
+    assert production.revisions[production.ready].image == OLD
+
+
+def test_the_refusal_of_another_commit_says_what_to_do() -> None:
+    with pytest.raises(DeployError) as refused:
+        _promote(_staged(commit="b" * 40), FakeHost(OLD))
+
+    message = str(refused.value)
+    assert "release the commit staging runs" in message
+    assert "or deploy this one to staging first" in message
+
+
+def test_a_project_with_no_staging_app_has_nothing_to_take() -> None:
+    from haute.deploy._config import CIConfig
+
+    with pytest.raises(DeployError, match=r"\[ci\.staging\] endpoint_suffix is empty"):
+        _promote(_staged(), FakeHost(OLD), ci=CIConfig(staging_endpoint_suffix=""))
+
+
+def test_a_production_app_that_could_not_be_updated_is_refused_before_staging_is_read() -> None:
+    staging = _staged()
+    staging.on_state = lambda _host: pytest.fail("staging was read")
+
+    with pytest.raises(DeployError, match="keeps several revisions active"):
+        _promote(staging, FakeHost(OLD, single_revision=False))
+
+
+def test_a_promotion_in_a_checkout_naming_no_commit_is_refused() -> None:
+    with (
+        patch.object(azure, "checked_out_commit", return_value=None),
+        pytest.raises(DeployError, match="git names none here"),
+    ):
+        azure.promote_to_container_app(
+            _config(endpoint_suffix=None),
+            _PROJECT,
+            staging_host=_staged(),
+            host=FakeHost(OLD),
+        )
+
+
+@pytest.mark.parametrize("target", ["databricks", "container", "aws-ecs", "gcp-run"])
+def test_only_a_target_whose_deploy_updates_its_service_promotes(target: str) -> None:
+    from haute.deploy import promote_staging
+
+    config = DeployConfig(
+        pipeline_file=Path("main.py"),
+        model_name="motor",
+        target=target,
+        container=ContainerConfig(base_image="python:3.11.9-slim", registry="acr.example.io"),
+    )
+
+    with pytest.raises(DeployError) as refused:
+        promote_staging(config)
+
+    assert "--from-staging" in str(refused.value)
+    assert "azure-container-apps" in str(refused.value)
+    assert target in str(refused.value)

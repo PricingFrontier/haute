@@ -1838,7 +1838,11 @@ no longer has; and `InputSource` in
     and the image: `--image` held to `DIGEST_REFERENCE`, or `--from`'s through
     `promoted(source_host, commit)`, which reads the source app's `state()` and refuses a
     record missing or partial, an image not matching `DIGEST_REFERENCE`, a commit other than
-    HEAD's, and a source whose latest revision is not active on that image. `rollout` reads
+    HEAD's, and a source whose latest revision is not active on that image. The checks are
+    `promoted_release`'s, which answers the whole record and ends each refusal with its
+    caller's remedy (`PromotionRemedies`; `ROLLOUT_REMEDIES` here): a pricing API's
+    production deploy on Azure Container Apps takes staging's image through the same checks,
+    worded for a deploy (see [deploy](../deploy/high-level.md)). `rollout` reads
     `host.state()` and refuses an app keeping more than one revision active, not running
     exactly one container, with no address outside its environment (`ingress.external`) or no Entra ID client ID, an image reference
     longer than `TAG_VALUE_LIMIT` (256) characters and an app whose tags, with the record's

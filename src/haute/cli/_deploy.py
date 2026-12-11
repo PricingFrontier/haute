@@ -10,7 +10,7 @@ Split into three pieces:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
@@ -33,6 +33,7 @@ from haute.errors import DeployError
 if TYPE_CHECKING:
     from haute._project_settings import ProjectSettings
     from haute.deploy._config import DeployConfig
+    from haute.deploy._mlflow import DeployResult
 
 # Map of provider-name → env var set by that provider when a job is running.
 # Each provider is recognised explicitly so detection is obvious to anyone
@@ -85,6 +86,7 @@ class DeployCliConfig:
     endpoint_suffix: str | None
     dry_run: bool
     keep_build: bool = False
+    from_staging: bool = False
 
 
 def _loaded_config(config: DeployCliConfig, settings: ProjectSettings | None) -> DeployConfig:
@@ -180,6 +182,24 @@ def handle_deploy(config: DeployCliConfig) -> None:
     if settings is not None:
         click.echo("  \u2713 Loaded config from haute.toml")
 
+    # Production from staging builds nothing, so there is nothing of it to rehearse, and it
+    # names its own two apps, so it takes no suffix.
+    if config.from_staging:
+        other = (
+            "--dry-run"
+            if config.dry_run
+            else "--endpoint-suffix"
+            if config.endpoint_suffix
+            else None
+        )
+        if other is not None:
+            click.echo(
+                "Error: --from-staging releases the image the staging service runs to "
+                f"production and builds nothing, so it takes no {other}.",
+                err=True,
+            )
+            raise SystemExit(1)
+
     # Block local deploys - production changes must go through CI/CD.
     is_ci = _detect_ci_env(os.environ)
     if not config.dry_run and not is_ci:
@@ -199,6 +219,17 @@ def handle_deploy(config: DeployCliConfig) -> None:
         except DeployError as exc:
             click.echo(f"  ✗ {exc}", err=True)
             raise SystemExit(1) from exc
+
+    if config.from_staging:
+        from haute.deploy import promote_staging
+
+        click.echo(f"\nReleasing pipeline: {deploy_config.model_name}")
+        click.echo("  From: the image the staging service runs")
+        _ship(
+            deploy_config.target,
+            lambda: promote_staging(deploy_config, progress=_say_step),
+        )
+        return
 
     # Apply CLI overrides on top of the loaded config, and resolve its pipeline file.
     try:
@@ -289,11 +320,23 @@ def handle_deploy(config: DeployCliConfig) -> None:
         return
 
     # 5. Deploy to target
-    try:
+    def ship() -> DeployResult:
         from haute.deploy import deploy_resolved
 
-        target = resolved_deploy.config.target
-        result = deploy_resolved(resolved_deploy, progress=_say_step, keep_build=config.keep_build)
+        return deploy_resolved(resolved_deploy, progress=_say_step, keep_build=config.keep_build)
+
+    try:
+        _ship(resolved_deploy.config.target, ship)
+    finally:
+        resolved_deploy.close()
+
+
+def _ship(target: str, ship: Callable[[], DeployResult]) -> None:
+    """Run *ship*, which puts a release on *target*, and word its outcome once: the release
+    and where it serves, or the one line a failure is. The steps *ship* takes on the way are
+    printed as it takes them (:func:`_say_step`)."""
+    try:
+        result = ship()
         if target in BUILD_AND_PUSH_ONLY_TARGETS:
             # Build and push only: the image tag is the handoff for a manual update. The
             # push was said as a step.
@@ -334,8 +377,6 @@ def handle_deploy(config: DeployCliConfig) -> None:
     except DeployError as e:
         click.echo(f"\n  \u2717 Deployment failed: {e}", err=True)
         raise SystemExit(1)
-    finally:
-        resolved_deploy.close()
 
 
 def _say_step(message: str) -> None:
@@ -361,12 +402,21 @@ def _say_step(message: str) -> None:
     default=None,
     help=ENDPOINT_SUFFIX_HELP,
 )
+@click.option(
+    "--from-staging",
+    is_flag=True,
+    help=(
+        "Release the image the staging service runs to production and build nothing "
+        "(Azure Container Apps)."
+    ),
+)
 def deploy(
     pipeline_file: str | None,
     model_name: str | None,
     endpoint_suffix: str | None,
     dry_run: bool,
     keep_build: bool,
+    from_staging: bool,
 ) -> None:
     """Deploy a pipeline as a live scoring API.
 
@@ -380,5 +430,6 @@ def deploy(
         endpoint_suffix=endpoint_suffix,
         dry_run=dry_run,
         keep_build=keep_build,
+        from_staging=from_staging,
     )
     handle_deploy(config)

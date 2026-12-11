@@ -184,7 +184,7 @@ Out of scope, owned elsewhere:
   frontend has priority. Wheel installs and source checkouts without frontend dependencies use
   production mode with the pre-built static bundle. It binds to `localhost` by default so the
   browser session works with a bare `haute serve`.
-- `haute deploy [pipeline_file] [--model-name] [--dry-run] [--keep-build] [--endpoint-suffix]`
+- `haute deploy [pipeline_file] [--model-name] [--dry-run] [--keep-build] [--endpoint-suffix] [--from-staging]`
   validates a pipeline, scores its test quotes, and deploys it to the configured target. While
   the target works, the command prints each step as it happens (the image built and pushed, the
   model logged, the endpoint's state, the revision started and taking requests), so a CI log,
@@ -194,7 +194,11 @@ Out of scope, owned elsewhere:
   once it has shipped or failed; `--keep-build` keeps it and names it. Non-dry-run deploys are blocked
   outside a recognised CI environment, and one whose target's credentials are not all set stops
   before any other work, naming every missing one. A Databricks deploy returns once its endpoint
-  serves the new version, or fails with Databricks' reason when it cannot. A workbench project
+  serves the new version, or fails with Databricks' reason when it cannot. With
+  `--from-staging` the command releases the image the staging service runs to production and
+  builds nothing (see [deploy](../deploy/high-level.md), Azure Container Apps): it resolves no
+  pipeline and scores no quote, is refused for a target whose deploy does not update its
+  service, and takes neither `--dry-run` nor `--endpoint-suffix`. A workbench project
   hosts no scoring API, so in one `haute deploy` refuses before anything else, a dry run
   included, naming `haute app build`, which validates and builds what it releases.
 - `haute ci secrets [--check] [--no-verify]` sets the CI secrets the deploy target needs, or in
