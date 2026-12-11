@@ -878,7 +878,8 @@ for its endpoint. GitLab's file keeps `.cache/uv` between runs and sets `UV_CACH
 `$CI_PROJECT_DIR/.cache/uv` in its top-level `variables:`, one path (`_GITLAB_UV_CACHE`), so
 uv writes its package cache where the cache is kept rather than in `~/.cache/uv`.
 `haute deploy` pushes a container image with a plain `docker push` and logs in to
-nothing, so a container-based target's staging and production deploy jobs log in
+nothing, so a container-based target's deploy jobs that build, staging's and, except for a
+target in `SERVICE_UPDATED_TARGETS`, production's, log in
 first (BUG-24): after `uv sync --frozen`, a **Log in to the registry** step (GitHub,
 Azure DevOps) or script entry (GitLab), given the deploy step's secrets, runs
 `_registry_login_script`. `uv run haute ci registry-host` prints the host of
@@ -948,7 +949,9 @@ made in one place:
   secrets, optional, under `workflow_call` (`_GITHUB_CALLED_SECRETS`).
 - **What resolving a pipeline reads.** `PIPELINE_READ_SECRETS` names the credentials MLflow
   on Databricks takes. A step whose command resolves the pipeline (`haute deploy`, a dry run
-  included, and `haute app build`) is given each of them its job's own secrets do not hold
+  included, and `haute app build`; not `haute deploy --from-staging`, the production step of
+  a target in `SERVICE_UPDATED_TARGETS` (`_production_command`), which builds nothing,
+  resolves no pipeline and is given none) is given each of them its job's own secrets do not hold
   (`_read_secrets`): on GitHub as a step-level `env:` from the repository's secrets
   (`_github_read_env`), on Azure DevOps among the step's `env:` (`_azure_devops_env`; an
   `AzureCLI@2` step's through `_azure_cli_step`'s `env`), the Validate stage naming the

@@ -349,7 +349,7 @@ Each runner with that tag needs:
     | deploy-staging | `haute deploy --endpoint-suffix "-staging"` | 60 min on Databricks, which waits for its endpoint; 45 min on Azure Container Apps, which waits for its new revision; 15 min on the other container targets |
     | smoke-test | `haute smoke --endpoint-suffix "-staging"` (container: `haute smoke`) | 10 min |
     | impact-analysis | `haute impact --endpoint-suffix "-staging"` (container: `haute impact`) | 10 min |
-    | deploy-production | `haute deploy` + git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
+    | deploy-production | `haute deploy` (on Azure Container Apps, `haute deploy --from-staging`) + git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
 
 ---
 

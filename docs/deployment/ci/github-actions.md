@@ -25,7 +25,7 @@ What a deploy does depends on your target:
     - **On Databricks**, `haute deploy` returns once the endpoint serves the new version, and fails with Databricks' reason when it cannot.
     - **On Azure Container Apps**, `haute deploy` updates the container app to the image it pushed and returns once the new revision serves. A revision that never does is replaced by the image before it, and the deploy fails.
     - **On AWS ECS and GCP Cloud Run**, the deploy job succeeds once the image is pushed, and prints the image's tag for your manual platform update. Their generated workflow has no smoke or impact job, because nothing runs the new image until you update the service.
-    - **On every container target**, generic or platform, the deploy jobs log in to the `registry` in `haute.toml` before they push.
+    - **On every container target**, generic or platform, the deploy jobs log in to the `registry` in `haute.toml` before they push. An Azure Container Apps project's production job pushes nothing, so it logs in to none.
     - **On the generic container target**, the smoke and impact steps need [the service addresses](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints) in `haute.toml`.
 
     The impact step compares a [portfolio sample in the repository](../targets/databricks.md#what-each-setting-means) when you name one, and your test quotes until you do.
@@ -247,7 +247,7 @@ ECR passwords last 12 hours, so the deploy jobs fetch a fresh one with these key
 | `AZURE_CLIENT_ID` | Your service principal app ID |
 | `AZURE_CLIENT_SECRET` | Your service principal password |
 
-The deploy jobs log in to ACR as the service principal (see [Azure Container Apps](../targets/azure.md#step-2-add-credentials-to-ci)).
+The staging deploy job logs in to ACR as the service principal, and both deploy jobs sign in to Azure as it to update the container apps (see [Azure Container Apps](../targets/azure.md#step-2-add-credentials-to-ci)). The production job pushes nothing, so it logs in to no registry.
 
 **For any target but Databricks, when a model or an optimiser result is chosen from MLflow on Databricks:**
 
@@ -408,6 +408,8 @@ Each runner with that label needs:
     ```
 
     This is triggered manually from the GitHub Actions UI. The optional SHA input lets you pin the exact commit that was tested.
+
+    An Azure Container Apps project's file differs: the job checks out the commit you give it (the head of `main` when the box is blank), has no step that verifies the SHA, and runs `haute deploy --from-staging`, which releases the image staging runs and stops when staging runs another commit.
 
 ---
 
