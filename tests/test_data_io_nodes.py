@@ -50,7 +50,7 @@ from haute.projection import ExecutionStrategy, ExecutionStrategyStatus
 from haute.routes._isolated_worker_async import WorkerCancellationGate
 from haute.schemas import ExecutionMetricsPayload, WriteOutputResponse
 from tests._failure_assertions import assert_unnamed
-from tests._project import use_project
+from tests._project import use_project, work_elsewhere
 from tests._unportable_destinations import UNPORTABLE_DESTINATIONS, files_in, prepare_exports
 from tests.conftest import build_test_input_snapshot
 
@@ -2941,7 +2941,7 @@ def test_prepare_database_output_without_staging_path_is_transactional(
 
 
 def test_a_database_output_writes_a_relative_sqlite_address_where_a_data_input_reads_one(
-    haute_scratch: Path, monkeypatch: pytest.MonkeyPatch
+    haute_scratch: Path,
 ) -> None:
     """A Data Input reads `sqlite:///results.sqlite` from the pipeline file's folder. A
     Data Output checked the same address against that folder and then handed it to the
@@ -2951,8 +2951,9 @@ def test_a_database_output_writes_a_relative_sqlite_address_where_a_data_input_r
 
     nested = haute_scratch / "rating"
     nested.mkdir()
-    # The working directory a server is usually started in: the project's root.
-    monkeypatch.chdir(haute_scratch)
+    # The working directory a server is usually started in, the project's root: the
+    # address is the pipeline's, never the working directory's.
+    work_elsewhere(haute_scratch)
     source = haute_scratch / "input.parquet"
     pl.DataFrame({"value": [1, 2]}).write_parquet(source)
     graph = PipelineGraph(
