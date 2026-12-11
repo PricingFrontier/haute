@@ -239,6 +239,15 @@ ECR passwords last 12 hours, so the deploy jobs fetch a fresh one with these key
 
 The deploy jobs log in to ACR as the service principal (see [Azure Container Apps](../targets/azure.md#step-2-add-credentials-to-ci)).
 
+**For any target but Databricks, when a model or an optimiser result is chosen from MLflow on Databricks:**
+
+| Secret name | Value |
+|---|---|
+| `DATABRICKS_MLFLOW_HOST` | The workspace URL for MLflow and the model registry |
+| `DATABRICKS_MLFLOW_TOKEN` | A personal access token scoped for MLflow and the model registry |
+
+The generated workflows give both to every step that resolves your pipeline: each deploy, and the dry run that checks a pull request. A project that reads no MLflow there leaves them unset.
+
 **For GCP Cloud Run:**
 
 | Secret name | Value |

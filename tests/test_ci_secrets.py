@@ -801,3 +801,78 @@ def test_a_first_push_refused_for_its_default_sets_no_secret(
     assert "Rename the branch, then push: git branch -m master main" in res.json()["detail"]
     assert gh.sets == []
     assert not log.exists()
+
+
+_EXAMPLE_PIPELINE = (
+    Path(__file__).resolve().parents[1]
+    / "src"
+    / "haute"
+    / "assistant"
+    / "assets"
+    / "examples"
+    / "minimal_live_quote"
+)
+
+
+def test_the_mlflow_pair_is_a_projects_secret_once_its_pipeline_reads_mlflow_on_databricks(
+    tmp_path: Path,
+) -> None:
+    """DPL-14: the generated steps are given the pair either way. A project has to set it
+    only while a node's model or optimiser result is chosen from MLflow on Databricks, which
+    `haute ci secrets` and the editor's Push then count among its secrets."""
+    import json
+    import shutil
+
+    from haute._scaffold import PIPELINE_READ_SECRETS, ci_secret_names, project_ci_secrets
+
+    project = tmp_path / "motor"
+    shutil.copytree(_EXAMPLE_PIPELINE, project)
+    toml = tmp_path / "motor" / "haute.toml"
+    toml.write_text(
+        '[project]\nname = "motor"\npipeline = "pipeline.py"\n\n'
+        '[deploy]\ntarget = "container"\n\n[ci]\nprovider = "github"\n',
+        encoding="utf-8",
+    )
+    own = ci_secret_names("container", "github")
+    assert project_ci_secrets(project, "container", "github") == ("container", own)
+
+    pipeline = tmp_path / "motor" / "pipeline.py"
+    source = pipeline.read_text(encoding="utf-8")
+    pipeline.write_text(
+        source.replace(
+            "@pipeline.output(",
+            '@pipeline.model_score(config="config/model_scoring/score.json")\n'
+            "def score(quote): ...\n\n\n@pipeline.output(",
+            1,
+        )
+        .replace("def quote_response(quote): ...", "def quote_response(score): ...")
+        .replace(
+            'pipeline.connect("quote_input", "quote_response", source_port="quote")',
+            'pipeline.connect("quote_input", "score", source_port="quote")\n'
+            'pipeline.connect("score", "quote_response")',
+        ),
+        encoding="utf-8",
+    )
+    config = tmp_path / "motor" / "config" / "model_scoring" / "score.json"
+    config.parent.mkdir(parents=True)
+    registered = {
+        "source_type": "registered",
+        "registered_model": "main.pricing.frequency",
+        "version": "2",
+        "task": "regression",
+        "output_column": "prediction",
+    }
+    config.write_text(json.dumps({**registered, "mlflow_destination": "databricks"}))
+    assert project_ci_secrets(project, "container", "github") == (
+        "container",
+        [*own, *PIPELINE_READ_SECRETS],
+    )
+    # A Databricks project's own secrets hold the pair already: it is named once.
+    assert project_ci_secrets(project, "databricks", "github") == (
+        "databricks",
+        ci_secret_names("databricks", "github"),
+    )
+
+    # The same model read from the project's local MLflow folder takes no credentials.
+    config.write_text(json.dumps(registered))
+    assert project_ci_secrets(project, "container", "github") == ("container", own)

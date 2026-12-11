@@ -139,6 +139,10 @@ Nothing in the deploy reads the other two yet, `AZURE_SUBSCRIPTION_ID` and `AZUR
 
 **On Azure DevOps**, the pipeline reads none of these variables. It logs in through a service connection, whose identity needs `AcrPush` and `Reader` on the registry ([Signing in to Azure](../ci/azure-devops.md#signing-in-to-azure)).
 
+**If a model or an optimiser result is chosen from MLflow on Databricks**, add two more: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads ([what the token must be able to do](databricks.md#what-each-token-must-be-able-to-do)). A deploy fetches the model or result when it runs, and so does the dry run that checks each pull request, so the generated files give both to every step that resolves your pipeline. A project that reads no MLflow there leaves them unset. On GitHub the editor's Git panel counts them as missing once your pipeline needs them, and **Set from .env** stores them.
+
+On Azure DevOps, which has no variable group for this target, add the two as variables of the pipeline itself (**Edit** → **Variables**), kept secret.
+
 On any provider, CI needs no credentials for updating the container app: your IT team does that by hand, with its own tools and its own credentials.
 
 ---

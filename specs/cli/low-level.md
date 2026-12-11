@@ -375,7 +375,10 @@ steps read, or a workbench project's `[workbench.app] host`'s, which its publish
 registry login reads, a workbench project naming no host refused naming the key, with the
 dev stage's beside them while `haute._workbench_config.dev_app` finds a dev app
 (`ci_secret_names(credentials, ci, dev=True)`, each of the host's with `DEV_SECRET_PREFIX`
-before it), a table filled in by half refused naming the empty key. On
+before it), a table filled in by half refused naming the empty key, and after them the
+credentials its pipeline is resolved with while a node reads a model or an optimiser result
+from MLflow on Databricks (`pipeline_read_secrets`), which every generated step that resolves
+the pipeline is given. On
 GitHub it needs `gh`: `--check` lists the repository's secrets (`gh secret list --json name`) and
 marks each name set or missing. Otherwise each value is read from `.env`, else the environment,
 refused unset or equal to `.env.example`'s placeholder, and for Databricks each pair is checked

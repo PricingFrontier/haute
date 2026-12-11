@@ -34,6 +34,8 @@ The publish job builds the image, so it needs a privileged runner, as an API pro
     variables to every job, so only protection keeps them from merge-request pipelines on
     unprotected branches.
 
+If your pipeline takes a model or an optimiser result from MLflow on Databricks, building the release fetches it, so the project needs two more: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads. Leave **Protect variable** unticked for these two, unlike the four above, or a merge request from an unprotected branch is checked without them and its build fails. A project that reads no MLflow there leaves them unset.
+
 The dev job reads four variables of its own: `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`. They hold a second service principal, which has rights on the dev app and the registry alone.
 
 - Add the four once you have a dev app ([The apps](../targets/azure-container-apps.md#the-apps)). Until they are set, the job stops at once, naming the first it lacks.

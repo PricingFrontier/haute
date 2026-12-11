@@ -30,6 +30,7 @@
 | `src/haute/_pipeline_recovery.py` | [server-api](../server-api/low-level.md)-owned editor-only recovery orchestration and availability diagnostics, forbidden to canonical parser consumers. |
 | `src/haute/_graph_shape.py` | Topology-only invariants independent of any single node's config (`validate_graph_shape_contracts`, `validate_pipeline_graph_shape_contracts`), including submodel child graphs. |
 | `src/haute/_scaffold.py` | `haute init` template strings: `haute.toml` (`haute_toml` for an automated project, `workbench_haute_toml` for a workbench one), `.env.example` (`env_example`, `app_env_example`), `connections.toml` (`connections_toml`), CI YAML for 3 providers × 7 deploy targets (`ci_files`, which `haute ci update` also writes) and a workbench project's for 3 providers (`workbench_ci_files`, likewise), the CI secrets a target or an app host needs and their `.env.example` placeholders (`ci_secret_names`, `env_example_placeholders`), whose of the two a project's CI reads (`ci_credentials`), starter pipeline/tests/utilities, pre-commit hook. |
+| `src/haute/_ci_environment.py` | A CI job's environment read as its provider means it: `drop_unexpanded_macros` removes each variable whose value is its own Azure DevOps macro, `$(NAME)`, which a step given `NAME: $(NAME)` holds for a variable the pipeline lacks, and `missing_credentials_hint` words what a CI job with no MLflow credentials has to add (**What resolving a pipeline reads**, below). |
 | `src/haute/_scaffold_files.py` | How `haute init` writes a project's files (READ-03): `lf_bytes` and `write_lf` write UTF-8 text with LF line endings whatever the platform, and `ensure_gitattributes` adds to the project's `.gitattributes` each of `GITATTRIBUTES_ENTRIES` it lacks (LF for the Python, JSON, TOML, YAML and Markdown files, the LightGBM model text (`*.lgbm`), the pre-commit hook and `.env.example` Haute writes, and `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`), CSV left out, `uv.lock` and `requirements.lock.txt` marked generated), answering what it added. |
 | `src/haute/_without_uv.py` | What a message suggesting a uv command adds for a computer whose policy bars uv: `ADD_WITHOUT_UV` after a `uv add` (ask whoever maintains the project's dependencies) and `SYNC_WITHOUT_UV` after a `uv sync` (reinstall from `requirements.lock.txt`), so no hint offers a pip command as doing what the uv one does. |
 | `src/haute/_project_python.py` | The project's Python, one version for local development, CI and the deployed model: `.python-version`'s pin or the lowest release `requires-python` admits, at minor precision only when it admits the whole minor (`project_python_version`, which `haute init` writes and pins CI and container base images to), the deployed model's Python (`deployed_python_version`), the checks deploy runs on the interpreter and a container's base image (`deploy_python_mismatch`, `admits`, `base_image_python_version`), and `ProjectPythonError` for a declaration it cannot read or that contradicts the other. |
@@ -928,11 +929,27 @@ made in one place:
 - **Checks.** `ci.yml` holds them, in the jobs `lint`, `typecheck`, `test` and
   `pipeline-validate`. It runs on a pull request and, through `workflow_call`, as the `validate`
   job of `deploy-staging.yml` and `release.yml`, which is `uses: ./.github/workflows/ci.yml`
-  and nothing else, passing no secrets. The job that deploys or publishes `needs: validate`, so
+  and the secrets a pipeline is resolved with (`_GITHUB_PASSED_SECRETS`), no other. The job that deploys or publishes `needs: validate`, so
   a failure in any of `ci.yml`'s jobs stops it; a workbench's `release-dev.yml` calls no
   `ci.yml`, since it runs by hand on a branch whose pull request runs the checks, and its
   publish runs the release's own (`haute app build`). A called workflow can hold no more than its
-  caller gives it, so `ci.yml` asks for `contents: read` alone.
+  caller gives it, so `ci.yml` asks for `contents: read` alone and declares those two
+  secrets, optional, under `workflow_call` (`_GITHUB_CALLED_SECRETS`).
+- **What resolving a pipeline reads.** `PIPELINE_READ_SECRETS` names the credentials MLflow
+  on Databricks takes. A step whose command resolves the pipeline (`haute deploy`, a dry run
+  included, and `haute app build`) is given each of them its job's own secrets do not hold
+  (`_read_secrets`): on GitHub as a step-level `env:` from the repository's secrets
+  (`_github_read_env`), on Azure DevOps among the step's `env:` (`_azure_devops_env`; an
+  `AzureCLI@2` step's through `_azure_cli_step`'s `env`), the Validate stage naming the
+  `haute-credentials` group with `_azure_devops_head`'s `group`, which an automated project
+  passes unless it signs in through a service connection. GitLab's file names none.
+  `pipeline_read_secrets(project_root)` parses the project's pipeline, flattened, and answers
+  the names while a node's config has `mlflow_destination` `databricks` and a `source_type` of
+  `run` or `registered`, none for a pipeline that cannot be read; `project_ci_secrets` puts
+  them after the project's own. `haute._ci_environment` holds `drop_unexpanded_macros`
+  (every variable whose value is `$(<its own name>)` removed, called by the `cli` group
+  before any command) and `missing_credentials_hint` (what `haute deploy` adds to a
+  resolution failure that is `MlflowDestinationUnconfigured` while `CI` is set).
 - **Ruff.** The `lint` job runs `_RUFF_CHECKS` (with the lock check inside it when
   `[ci] requirements_lock` is on, below), one POSIX snippet every provider's lint job
   shares: `ruff check --output-format=concise .` and `ruff format --diff .`, each run whatever
@@ -1714,7 +1731,7 @@ API and real JSON round-trips rather than mocks:
   each asserted to run on the runner named, and without one on the hosted Ubuntu or
   untagged; a name the YAML cannot hold refused; Azure DevOps' `azure-container-apps` pipeline logging in to the
   registry through an `AzureCLI@2` step under the service connection, naming no
-  `haute-credentials` group and no secret, an empty connection refused, and every other
+  `haute-credentials` group and no secret of Azure's, an empty connection refused, and every other
   target's pipeline as it was; every CI provider × deploy target combination, complete
   YAML/TOML structural validation (including release conditions and exact secret
   placement, the deploy triggers naming only the pipeline

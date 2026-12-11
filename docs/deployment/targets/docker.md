@@ -130,7 +130,9 @@ CI needs credentials to push the Docker image to your registry. Add these as enc
 
 How to add them depends on your CI provider - see [GitHub Actions](../ci/github-actions.md#step-1-add-your-credentials-as-github-secrets), [GitLab](../ci/gitlab.md#step-1-add-your-credentials-as-cicd-variables), or [Azure DevOps](../ci/azure-devops.md#step-1-create-a-variable-group-for-credentials).
 
-Before each staging and production deploy, the generated workflow logs in to your registry with these two secrets. Where it logs in depends on the `registry` you set in [Step 1](#step-1-configure-hautetoml):
+**If a model or an optimiser result is chosen from MLflow on Databricks**, add two more: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads ([what the token must be able to do](databricks.md#what-each-token-must-be-able-to-do)). A deploy fetches the model or result when it runs, and so does the dry run that checks each pull request, so the generated files give both to every step that resolves your pipeline. A project that reads no MLflow there leaves them unset. On GitHub the editor's Git panel counts them as missing once your pipeline needs them, and **Set from .env** stores them.
+
+Before each staging and production deploy, the generated workflow logs in to your registry with the two registry secrets. Where it logs in depends on the `registry` you set in [Step 1](#step-1-configure-hautetoml):
 
 | `registry` value | Where the workflow logs in |
 |---|---|
@@ -313,4 +315,4 @@ As an analyst, **you can stop reading here** - your job is done after Step 5 abo
     The image can run on any platform that supports Docker containers - Kubernetes, Docker Compose, AWS ECS, Azure Container Apps, or others. What the platform needs to know:
 
     - The container answers `POST /quote` and `GET /health` on the configured port (default 8080). Send traffic and health checks there.
-    - It needs no environment variables at runtime. An Apply Optimisation result taken from an MLflow run or registered model is packed into the image when Haute deploys, so the container needs no MLflow credentials.
+    - It needs no environment variables at runtime. A model or an Apply Optimisation result taken from an MLflow run or registered model is packed into the image when Haute deploys, so the container needs no MLflow credentials. The deploy job does: [Step 2](#step-2-add-registry-credentials-to-ci) names them.

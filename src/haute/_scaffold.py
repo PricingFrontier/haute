@@ -930,7 +930,8 @@ def project_ci_secrets(project_root: Path, target: str, ci: str) -> tuple[str, l
     """The :data:`TARGETS` key whose credentials *project_root*'s generated CI reads on *ci*
     (:func:`ci_credentials`, *target* its ``[deploy] target``) and the secrets its jobs read
     (:func:`ci_secret_names`), the dev stage's among them while a workbench project has a dev
-    app (``haute._workbench_config.dev_app``).
+    app (``haute._workbench_config.dev_app``), and after them the credentials its pipeline is
+    resolved with while a node reads MLflow on Databricks (:func:`pipeline_read_secrets`).
 
     Raises :class:`~haute._workbench_config.WorkbenchConfigError` as :func:`ci_credentials`
     does, and for a ``[workbench.app.dev]`` filled in by half.
@@ -940,7 +941,37 @@ def project_ci_secrets(project_root: Path, target: str, ci: str) -> tuple[str, l
     credentials = ci_credentials(project_root, target)
     config = read_workbench_config(project_root)
     dev = config.enabled and dev_app(config) is not None
-    return credentials, ci_secret_names(credentials, ci, dev=dev)
+    names = ci_secret_names(credentials, ci, dev=dev)
+    read = [name for name in pipeline_read_secrets(project_root) if name not in names]
+    return credentials, [*names, *read]
+
+
+def pipeline_read_secrets(project_root: Path) -> list[str]:
+    """:data:`PIPELINE_READ_SECRETS` when a node of *project_root*'s pipeline reads a model
+    or an optimiser result from MLflow on Databricks, which resolving it then takes: the
+    generated steps are given them either way, and this says whether the project has to set
+    them. None when no node does, and none for a pipeline that cannot be read, which a
+    deploy refuses in its own words."""
+    from haute._project_context import ProjectContext, project_scope
+    from haute._project_settings import read_project_settings
+    from haute.errors import HauteError
+    from haute.parser import parse_pipeline_file
+
+    settings = read_project_settings(project_root)
+    if settings is None:
+        return []
+    pipeline = project_root / (settings.path_setting("project", "pipeline") or "main.py")
+    try:
+        with project_scope(ProjectContext.at(project_root)):
+            graph = parse_pipeline_file(pipeline, flatten=True)
+    except (OSError, SyntaxError, ValueError, HauteError):
+        return []
+    reads = any(
+        node.data.config.get("mlflow_destination") == "databricks"
+        and node.data.config.get("source_type") in _MLFLOW_SOURCE_TYPES
+        for node in graph.nodes
+    )
+    return list(PIPELINE_READ_SECRETS) if reads else []
 
 
 def _format_secrets(target: str, indent: str, fmt: str, *, dev: bool = False) -> str:
@@ -1037,6 +1068,55 @@ def _azure_devops_secrets_env(target: str, indent: str = "              ") -> st
         indent=indent,
         fmt="{key}: $({secret})",
     )
+
+
+#: The credentials a pipeline is resolved with when one of its nodes reads a model or an
+#: optimiser result from MLflow on Databricks (``haute._mlflow_utils``). Every generated step
+#: that resolves the pipeline, ``haute deploy`` (a dry run included) and ``haute app build``,
+#: is given them beside its job's own secrets (specs/pipeline-config, CI/CD generation), the
+#: validation job's among them. A project that reads no MLflow there sets neither and the
+#: step runs without them: GitHub gives a secret the repository lacks as empty, and Azure
+#: DevOps leaves the macro of a variable it lacks as written, which haute reads as unset
+#: (``haute._ci_environment``). GitLab gives a project's variables to every job, so its file
+#: names none.
+PIPELINE_READ_SECRETS: tuple[str, ...] = ("DATABRICKS_MLFLOW_HOST", "DATABRICKS_MLFLOW_TOKEN")
+#: The sources a node's ``source_type`` names that are read from MLflow.
+_MLFLOW_SOURCE_TYPES = ("run", "registered")
+
+
+def _read_secrets(held: Sequence[str]) -> list[str]:
+    """:data:`PIPELINE_READ_SECRETS` but those a step is given already, *held*."""
+    return [name for name in PIPELINE_READ_SECRETS if name not in held]
+
+
+def _github_read_env(held: Sequence[str], indent: str = " " * 8) -> str:
+    """The ``env:`` of a GitHub step that resolves the pipeline, *indent* deep: each of
+    :func:`_read_secrets` its job's own ``env:`` (*held*) lacks, from the repository's secret
+    of its name. Empty when the job holds them all."""
+    names = _read_secrets(held)
+    if not names:
+        return ""
+    entries = "".join(f"{indent}  {name}: ${{{{ secrets.{name} }}}}\n" for name in names)
+    return f"{indent}env:\n{entries}"
+
+
+#: What ``ci.yml`` may be called with, and what a workflow that calls it passes: a called
+#: workflow holds no secret its caller does not give it.
+_GITHUB_CALLED_SECRETS = "    secrets:\n" + "".join(
+    f"      {name}:\n        required: false\n" for name in PIPELINE_READ_SECRETS
+)
+_GITHUB_PASSED_SECRETS = "    secrets:\n" + "\n".join(
+    f"      {name}: ${{{{ secrets.{name} }}}}" for name in PIPELINE_READ_SECRETS
+)
+
+
+def _azure_devops_env(names: Sequence[str], indent: str) -> str:
+    """The ``env:`` of an Azure DevOps step, *indent* deep, giving it each of *names* from the
+    pipeline's variable of that name; empty for none."""
+    if not names:
+        return ""
+    entries = "".join(f"{indent}  {name}: $({name})\n" for name in names)
+    return f"{indent}env:\n{entries}"
 
 
 def _github_login_step(target: str) -> str:
@@ -1166,11 +1246,13 @@ def _with_lock_check(files: dict[str, str], ci: str) -> dict[str, str]:
     return {path: text.replace(ruff, checks) for path, text in files.items()}
 
 
-#: The job of a merge-to-main workflow that runs ci.yml's checks. It passes no secrets.
-_GITHUB_VALIDATE_JOB = """\
+#: The job of a merge-to-main workflow that runs ci.yml's checks. It passes the credentials a
+#: pipeline is resolved with (:data:`PIPELINE_READ_SECRETS`) and no other secret.
+_GITHUB_VALIDATE_JOB = f"""\
   validate:
     name: Validate
-    uses: ./.github/workflows/ci.yml"""
+    uses: ./.github/workflows/ci.yml
+{_GITHUB_PASSED_SECRETS}"""
 _DRY_RUN_CHECK = ("Dry-run deploy (score test quotes)", "uv run haute deploy --dry-run")
 _APP_BUILD_CHECK = ("Build the app's release (score test quotes)", "uv run haute app build")
 #: What tests the release built on a SQLite store made for the run (Control flow 39).
@@ -1345,7 +1427,7 @@ def github_app_ci_yml(store: str | None) -> str:
 {_GITHUB_SETUP_STEPS}
 {install}      - name: Build the app's release
         run: uv run haute app build
-      - name: Test the packaged app on {engine.title}
+{_github_read_env(())}      - name: Test the packaged app on {engine.title}
         env:
 {_app_test_env(engine, "localhost", " " * 10)}        run: {_APP_TEST}
 """
@@ -1356,7 +1438,8 @@ def _github_ci_yml(check: tuple[str, str], *, report: bool = False, after: str =
     """The checks for GitHub Actions, run on a pull request and called by the merge-to-main
     workflow, the pipeline validation ending in *check* and the steps *after* it, and with
     *report* keeping the test quotes' report whether it passes or fails. A called workflow
-    holds no more than its caller gives it, so this asks for read access alone."""
+    holds no more than its caller gives it, so this asks for read access alone and names
+    the secrets it may be given, which its one step that resolves the pipeline reads."""
     check_name, check_run = check
     upload = _GITHUB_TEST_QUOTES_UPLOAD if report else ""
     return f"""\
@@ -1366,7 +1449,7 @@ on:
   pull_request:
     branches: [{CI_PUBLISH_BRANCH}]
   workflow_call:
-
+{_GITHUB_CALLED_SECRETS}
 permissions:
   contents: read
 
@@ -1404,7 +1487,7 @@ jobs:
         run: uv run haute lint
       - name: {check_name}
         run: {check_run}
-{after}{upload}"""
+{_github_read_env(())}{after}{upload}"""
 
 
 def github_deploy_yml(
@@ -1496,7 +1579,7 @@ jobs:
 {_GITHUB_SETUP_STEPS}
 {_github_login_step(target)}      - name: Deploy to staging
         run: uv run haute deploy --endpoint-suffix "-staging"
-"""
+{_github_read_env(_target_secrets(target))}"""
         + verification_jobs
     )
 
@@ -1569,7 +1652,7 @@ jobs:
       - uses: ./{_GITHUB_SETUP_ACTION_DIR}
 {_github_login_step(target)}      - name: Deploy to production
         run: uv run haute deploy
-      - name: Tag release
+{_github_read_env(_target_secrets(target))}      - name: Tag release
         run: |
           set -euo pipefail
 {release_tag}
@@ -1790,14 +1873,20 @@ def _azure_devops_head(
     report: bool = False,
     store: str | None = None,
     app: bool = False,
+    group: bool = False,
 ) -> str:
     """The head every Azure DevOps pipeline Haute generates opens with: its triggers and the
     Validate stage, run on a pull request and on a push to main, its pipeline validation
     ending in *check*, with *report* keeping the test quotes' report whether it passes or
     fails; *sequential* runs one deployment of an environment at a time, under the exclusive
     lock IT sets on it; with *app*, a workbench project's, the packaged app tested on SQLite
-    after the check, and with *store* again on that server engine in a service container."""
+    after the check, and with *store* again on that server engine in a service container.
+    Each step that resolves the pipeline is given :data:`PIPELINE_READ_SECRETS`, which the
+    stage reads from the ``haute-credentials`` variable group with *group*, where the
+    project has one, and from the pipeline's own variables without."""
     check_script, check_name = check
+    read_env = _azure_devops_env(PIPELINE_READ_SECRETS, " " * 12)
+    variables = "    variables:\n      - group: haute-credentials\n" if group else ""
     publish = (
         f"          - publish: {_TEST_QUOTES_REPORT}\n"
         "            artifact: test-quotes-report\n"
@@ -1854,7 +1943,7 @@ resources:
             displayName: Install dependencies
 {install}          - script: uv run haute app build
             displayName: Build the app's release
-          - script: {_APP_TEST}
+{read_env}          - script: {_APP_TEST}
             displayName: Test the packaged app on {engine.title}
             env:
 {_app_test_env(engine, "localhost", " " * 14)}"""
@@ -1876,7 +1965,7 @@ variables:
 stages:
   # ── Validate (runs on PR and push to main) ───────────────────
   - stage: Validate
-    jobs:
+{variables}    jobs:
       - job: lint
         displayName: Lint & Format
         timeoutInMinutes: 10
@@ -1936,16 +2025,24 @@ stages:
             displayName: Lint pipeline
           - script: {check_script}
             displayName: {check_name}
-{tested}{publish}{server_job}"""
+{read_env}{tested}{publish}{server_job}"""
 
 
-def _azure_cli_step(display_name: str, connection: str, lines: Sequence[str], indent: str) -> str:
+def _azure_cli_step(
+    display_name: str,
+    connection: str,
+    lines: Sequence[str],
+    indent: str,
+    *,
+    env: Sequence[str] = (),
+) -> str:
     """An ``AzureCLI@2`` step of an Azure DevOps job, its dash *indent* deep: *lines* run by
     bash, signed in to Azure through the service connection *connection* as the step starts.
 
     The sign-in is the connection's, whichever way it was made. One made with workload
     identity federation can ask for a token it does not hold yet only in its first minutes,
     so a step runs one command that reaches Azure, which asks for its tokens as it starts.
+    *env* names the pipeline variables the step is given (:func:`_azure_devops_env`).
     """
     script = "\n".join(f"{indent}      {line}" for line in lines)
     return f"""\
@@ -1957,7 +2054,7 @@ def _azure_cli_step(display_name: str, connection: str, lines: Sequence[str], in
 {indent}    scriptLocation: inlineScript
 {indent}    inlineScript: |
 {script}
-"""
+{_azure_devops_env(env, indent + "  ")}"""
 
 
 #: The lines of an ``AzureCLI@2`` step that give ``haute app rollout`` and ``haute app impact``
@@ -2014,10 +2111,12 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
     verify = target not in BUILD_AND_PUSH_ONLY_TARGETS
     verify_suffix = _verification_suffix_option(target)
     production_depends_on = "ImpactAnalysis" if verify else "DeployStaging"
-    deploy_env = "" if connected else f"            env:\n{secrets_env}\n"
-    deploy_env_production = (
-        "" if connected else f"                  env:\n{secrets_env_production}\n"
-    )
+    # The deploy resolves the pipeline, so it is given the credentials that takes beside
+    # the target's own, which a target signed in through a service connection has none of.
+    own_secrets = [] if connected else _target_secrets(target)
+    deploy_secrets = [*own_secrets, *_read_secrets(own_secrets)]
+    deploy_env = _azure_devops_env(deploy_secrets, " " * 12)
+    deploy_env_production = _azure_devops_env(deploy_secrets, " " * 18)
     # A container-based target logs in to its registry before each deploy step.
     if connected:
         login = _registry_login_lines(target, "azure-devops")
@@ -2103,7 +2202,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
 
     return (
         _build_only_notice(target)
-        + _azure_devops_head(_AZURE_DRY_RUN_CHECK)
+        + _azure_devops_head(_AZURE_DRY_RUN_CHECK, group=not connected)
         + f"""\
   # ── Deploy to staging (only on push to main) ─────────────────
   - stage: DeployStaging
@@ -2369,6 +2468,7 @@ def github_release_yml(host: str) -> str:
     then publish the underwriter app's image once and roll staging out to it, logged in with
     *host*'s credentials, one staging rollout at a time."""
     job_env = _github_secrets_env(host)
+    publish_env = _github_read_env(_target_secrets(host))
     return (
         _app_publish_notice(host)
         + f"""\
@@ -2405,7 +2505,7 @@ jobs:
 {_github_login_step(host)}      - name: Publish the app's image and roll staging out
         run: |
 {_publish_and_stage_script(" " * 10)}
-      - name: Compare staging with production on saved quotes
+{publish_env}      - name: Compare staging with production on saved quotes
         run: {_APP_IMPACT}
       - name: Upload impact report
         if: always()
@@ -2501,7 +2601,7 @@ jobs:
       - name: Publish the app's image and roll dev out
         run: |
 {_publish_and_dev_script(" " * 10)}
-"""
+{_github_read_env(_target_secrets(host))}"""
 
 
 def gitlab_app_ci_yml(
@@ -2680,6 +2780,7 @@ def _azure_devops_dev_stage(host: str, connection: str) -> str:
         connection,
         [*_registry_login_lines(host, "azure-devops"), _PUBLISH_LINE],
         step,
+        env=PIPELINE_READ_SECRETS,
     )
     roll = _azure_cli_step(
         "Roll dev out",
@@ -2749,6 +2850,7 @@ def _azure_devops_app_yml(
         connection,
         [*_registry_login_lines(host, "azure-devops"), _PUBLISH_LINE],
         step,
+        env=PIPELINE_READ_SECRETS,
     )
     stage = _azure_cli_step(
         "Roll staging out",

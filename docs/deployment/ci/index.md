@@ -12,7 +12,7 @@ Before a deploy that is not a dry run hands the package to the target, Haute val
 
 | Building block | What it does |
 |---|---|
-| **Dry-run validation** | Parses the pipeline, checks all model files exist, scores test quotes |
+| **Dry-run validation** | Parses the pipeline, checks all model files exist, scores test quotes. It fetches a model or an optimiser result the pipeline takes from MLflow, so the generated check is given the MLflow credentials and no other secret |
 | **Staging deployment** | `haute deploy --endpoint-suffix` adds the suffix to the endpoint's name, so staging has a name of its own. On Databricks, Haute creates or updates the endpoint of that name. On the container targets Haute creates no endpoint: your platform team runs the staging service |
 | **Smoke testing** | `haute smoke` scores configured test quotes against an existing Databricks or HTTP endpoint. For HTTP endpoints it reads the address from `[ci.staging] endpoint_url` in `haute.toml` and does not accept `--endpoint-suffix` (see [Docker](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints)) |
 | **Impact analysis** | `haute impact` compares existing staging and production endpoints on a set of quotes (details below) |

@@ -574,6 +574,23 @@ class TestResolutionFailures:
         assert isinstance(result.exception, SystemExit)
         assert f"Resolution failed: {failure}" in result.output
 
+    def test_a_ci_job_without_mlflow_credentials_is_told_what_to_add(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """DPL-14: the error's own words name .env, which a CI job has none of."""
+        from haute.modelling._mlflow_settings import MlflowDestinationUnconfigured
+
+        use_project(tmp_path)
+        _make_toml(tmp_path)
+        failure = MlflowDestinationUnconfigured("Databricks is not configured for MLflow")
+        monkeypatch.setenv("CI", "true")
+        with patch("haute.deploy._config.resolve_config", side_effect=failure):
+            result = runner.invoke(cli, ["deploy", "--dry-run"])
+
+        assert result.exit_code == 1
+        assert f"Resolution failed: {failure}" in result.output
+        assert "Add DATABRICKS_MLFLOW_HOST and DATABRICKS_MLFLOW_TOKEN" in result.output
+
     def test_a_type_error_is_an_incident_not_a_resolution_failure(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

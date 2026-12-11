@@ -8,22 +8,23 @@ specification](../pipeline-config/high-level.md) describe them. The packages bel
 from the owner's answers, on 11 December 2026, to the documentation review's questions about
 the API Deployment pages: each started as a sentence a page could not say truthfully.
 
-`DPL-13` and `DPL-14` change what a user sees and relies on, and each entry says what and
-the date it was decided. The owner asked for both on the branch that holds the review's
-other changes, `docs-undoing-a-release`.
+`DPL-13` changes what a user sees and relies on, and its entry says what and the date it
+was decided. The owner asked for it on the branch that holds the review's other changes,
+`docs-undoing-a-release`.
 
 `DPL-15` waits for somewhere to run it: nobody here has an AWS or a Google Cloud account to
-try a service update against.
+try a service update against. `DPL-17` is what the MLflow credentials' package left, and
+waits for a project that needs it.
 
 ## Priorities
 
-**Start with:** `DPL-14`
+**Start with:** `DPL-13`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
 | DPL-13 | Planned | P2 | A merge to `main` on an Azure Container Apps project updates the staging app, then smoke-tests it and compares it with production, with nobody running a command. |
-| DPL-14 | Planned | P2 | A project whose model or optimiser result is chosen from MLflow passes its pull-request check and deploys, on every target and CI provider. |
 | DPL-15 | Deferred | P3 | AWS ECS and GCP Cloud Run projects are released as an Azure Container Apps project is. |
+| DPL-17 | Deferred | P3 | A project whose model comes from an MLflow server that needs a sign-in passes its pull-request check and deploys. |
 
 ## Planned improvements
 
@@ -73,44 +74,6 @@ on the rehearsal rig, with the owner's agreement to use it.
 imports through the harness of
 `tests/test_container_smoke_script.py::TestScoringRuntime`.
 
-### DPL-14 — The jobs that run `haute deploy` can read MLflow
-**Why:** Decided by the owner on 11 December 2026: the generated files pass the MLflow
-credentials to the jobs that need them. `haute deploy`, a dry run included, fetches a model
-or an optimiser result chosen by run or by registered model
-(`collect_artifacts`, through `resolve_backend`). The generated validation job is given no
-credentials on GitHub or Azure DevOps, and on a container target the deploy jobs are given
-only the registry's. Reproduced on 11 December 2026: `haute deploy --dry-run` on a project
-whose Model Scoring node is chosen by registered model on Databricks, with no MLflow
-variable set, ends "Resolution failed: Databricks is not configured for MLflow". Such a
-project cannot pass its pull-request check on those providers, and on a container target
-cannot deploy. The specification gives the validation job no secrets on purpose
-(`specs/pipeline-config/low-level.md`, **Checks**), so this decision reverses that for one
-step, and the specification says so when it changes.
-
-**Plan:** Every step that runs `haute deploy` (the validation job's dry run, the staging
-deploy and the production deploy) is given the MLflow credentials, on every target and
-provider, and no other step of the validation job is. An MLflow server that needs a sign-in
-is the same cause and is covered with it. How the generated files learn that a project
-reads MLflow must not ask an analyst to run `haute ci update` after choosing a registered
-model in the editor; the specification settles the way, and if none meets that the choice
-goes to the owner. `haute ci secrets`, the editor's Push and `.env.example` name the
-credentials wherever the jobs read them. This changes what a user relies on: a pull
-request's check holds the MLflow token while its dry run runs.
-
-**Acceptance:** A project whose model is chosen by registered model on Databricks passes
-`haute deploy --dry-run` in the generated validation job and deploys from the generated
-deploy jobs, on GitHub, GitLab and Azure DevOps and on the Databricks and container
-targets, asserted over the generated files. A project that reads no MLflow is asked for no
-new secret. A dry run that has no credentials says which variables the job was not given.
-
-**Dependencies:** None.
-
-**Evidence:** `src/haute/deploy/_bundler.py::collect_artifacts`;
-`src/haute/_mlflow_utils.py::resolve_backend`; `src/haute/_scaffold.py::_GITHUB_VALIDATE_JOB`,
-`_github_secrets_env` and `ci_secret_names`. The 11 December run used a copy of
-`minimal_live_quote` with a Model Scoring node whose source is a registered model on
-Databricks.
-
 ### DPL-15 — AWS ECS and GCP Cloud Run are released as Azure Container Apps is
 **Why:** Both targets stop at the pushed image as Azure Container Apps does today, and
 their pages hand the service update, the smoke test and the impact analysis to people. The
@@ -129,3 +92,25 @@ run it against.
 
 **Evidence:** `src/haute/deploy/_container.py::deploy_to_platform_container`;
 `docs/deployment/targets/aws.md`, Step 3.
+
+### DPL-17 — The jobs that resolve a pipeline can sign in to an MLflow server
+**Why:** Read from the source. Every generated step that resolves a pipeline is given the
+credentials MLflow on Databricks takes (`PIPELINE_READ_SECRETS`). A pipeline whose model or
+optimiser result is chosen from an MLflow server reads the server's address from
+`[mlflow] tracking_uri` in `haute.toml`, and haute reads no sign-in for it: one that needs a
+user name and password or a token takes them from MLflow's own variables, which no generated
+step is given. Such a project deploys from an analyst's machine and fails its checks in CI.
+
+**Plan:** Decide which of MLflow's sign-in variables haute supports for a server, say so
+where the editor's MLflow settings are specified, and add them to `PIPELINE_READ_SECRETS`,
+which every generated step that resolves a pipeline already reads.
+
+**Acceptance:** A pipeline whose model is chosen by run from an MLflow server behind a
+sign-in passes `haute deploy --dry-run` in the generated validation job on each provider,
+run against such a server.
+
+**Dependencies:** None. Deferred until a project reads a server that needs a sign-in, which
+gives something to run it against.
+
+**Evidence:** `src/haute/_scaffold.py::PIPELINE_READ_SECRETS`;
+`src/haute/modelling/_mlflow_settings.py`, which names no sign-in variable for a server.

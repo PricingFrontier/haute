@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, NoReturn
 
 import click
 
+from haute._ci_environment import missing_credentials_hint
 from haute._project import resolve_pipeline_file
 from haute._project_context import current_project
 from haute._scaffold import BUILD_AND_PUSH_ONLY_TARGETS
@@ -210,6 +211,9 @@ def handle_deploy(config: DeployCliConfig) -> None:
         resolved_deploy = resolve_config(deploy_config)
     except EXPECTED_FAILURES as e:
         click.echo(f"  \u2717 Resolution failed: {e}", err=True)
+        hint = missing_credentials_hint(e, os.environ)
+        if hint:
+            click.echo(f"    {hint}", err=True)
         raise SystemExit(1)
 
     n_kept = len(resolved_deploy.pruned_graph.nodes)

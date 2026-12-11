@@ -114,7 +114,7 @@ Scopes say which parts of Databricks a token may call. What it may do there is s
     | `DATABRICKS_RATING_HOST`, `DATABRICKS_RATING_TOKEN` | The serving endpoints: the deploy, which then creates or updates the serving endpoint with this pair, and `haute smoke` and `haute impact` |
     | `DATABRICKS_HOST`, `DATABRICKS_TOKEN` (data access) | The editor, to browse the workspace and read and write its tables. No CI step reads it, and MLflow and the deploy never use it |
 
-The deploy, smoke, impact and release-tag steps all read the four secrets. `haute deploy` names every one that is missing before it does anything else, so before it contacts Databricks.
+The deploy, smoke, impact and release-tag steps all read the four secrets. The dry run that checks each pull request reads the MLflow pair too, and no other secret: it fetches a model or an optimiser result your pipeline takes from MLflow, as a deploy does. `haute deploy` names every one that is missing before it does anything else, so before it contacts Databricks.
 
 ### On GitHub: let Haute set them
 

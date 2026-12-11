@@ -579,14 +579,22 @@ class TestAzureDevopsYml:
         result = azure_devops_yml("databricks")
         assert 'CI: "true"' in result
 
-    def test_secrets_not_in_validate_stage(self) -> None:
+    def test_the_validate_stage_holds_what_resolving_the_pipeline_takes_and_no_more(self) -> None:
+        """Its dry run resolves the pipeline, which reads MLflow when a node's model is chosen
+        there: that one step is given those credentials, and no step any other."""
         from haute._scaffold import azure_devops_yml
 
-        result = azure_devops_yml("databricks")
-        parts = result.split("# ── Deploy to staging")
-        assert len(parts) == 2, "Expected exactly one '# ── Deploy to staging' sentinel"
-        validate_section = parts[0]
-        assert "haute-credentials" not in validate_section
+        for target in ("databricks", "container"):
+            document = yaml.safe_load(azure_devops_yml(target))
+            (validate,) = [stage for stage in document["stages"] if stage["stage"] == "Validate"]
+            assert validate["variables"] == [{"group": "haute-credentials"}]
+            held = [
+                (step["displayName"], step["env"])
+                for job in validate["jobs"]
+                for step in job["steps"]
+                if "env" in step
+            ]
+            assert held == [("Dry-run deploy", _read_secrets("$({secret})"))], target
 
     def test_secrets_in_deploy_stages(self) -> None:
         from haute._scaffold import azure_devops_yml
@@ -755,6 +763,13 @@ def _target_secrets(target: str, formatter: str) -> dict[str, str]:
     return {secret: formatter.format(secret=secret) for secret in secrets}
 
 
+def _read_secrets(formatter: str) -> dict[str, str]:
+    """The credentials a pipeline is resolved with, as a provider's step is given them."""
+    from haute._scaffold import PIPELINE_READ_SECRETS
+
+    return {secret: formatter.format(secret=secret) for secret in PIPELINE_READ_SECRETS}
+
+
 def _github_trigger(document: dict[object, object]) -> dict[str, object]:
     trigger = document.get(True, document.get("on"))
     assert isinstance(trigger, dict)
@@ -868,14 +883,22 @@ class TestCompleteYamlParity:
         assert set(stages) == {"Validate", "DeployStaging", "DeployProduction"} | verification
         assert "refs/heads/main" in stages["DeployStaging"]["condition"]
         assert stages["DeployProduction"]["jobs"][0]["environment"] == "production"
+        # A deploy resolves the pipeline, so it holds what that takes beside the target's own.
+        deploys = {**_target_secrets(target, "$({secret})"), **_read_secrets("$({secret})")}
         if uses_service_connection(target, "azure-devops"):
-            # It signs in to Azure through its service connection and reads no secret
-            # (TestAzureDevOpsSignsInThroughAServiceConnection).
-            assert "env:" not in azure_devops_yml(target).split("- stage: DeployStaging")[1]
+            # It signs in to Azure through its service connection and reads no secret of
+            # its own (TestAzureDevOpsSignsInThroughAServiceConnection).
+            staging = stages["DeployStaging"]["jobs"][0]["steps"]
+            assert [step["env"] for step in staging if "env" in step] == [
+                _read_secrets("$({secret})")
+            ]
             return
         expected = _target_secrets(target, "$({secret})")
         logs_in = target in _CONTAINER_BASED_TARGETS
-        secret_steps = [("DeployStaging", "Deploy staging")]
+        steps = stages["DeployStaging"]["jobs"][0]["steps"]
+        (deploy_staging,) = [step for step in steps if step.get("displayName") == "Deploy staging"]
+        assert deploy_staging["env"] == deploys
+        secret_steps = []
         if logs_in:
             secret_steps.append(("DeployStaging", "Log in to the registry"))
         if verifies:
@@ -887,9 +910,11 @@ class TestCompleteYamlParity:
         production_steps = stages["DeployProduction"]["jobs"][0]["strategy"]["runOnce"]["deploy"][
             "steps"
         ]
-        production_names = ["Deploy production"]
-        if logs_in:
-            production_names.append("Log in to the registry")
+        (deploy_production,) = [
+            step for step in production_steps if step.get("displayName") == "Deploy production"
+        ]
+        assert deploy_production["env"] == deploys
+        production_names = ["Log in to the registry"] if logs_in else []
         for display_name in production_names:
             production_step = next(
                 step for step in production_steps if step.get("displayName") == display_name
@@ -1882,10 +1907,13 @@ class TestWorkbenchCiFiles:
         assert job["environment"] == "staging"
         steps = job["strategy"]["runOnce"]["deploy"]["steps"]
         published, staged, measured, kept = steps[-4:]
-        # Each a task of its own under the service connection, holding no secret.
+        # Each a task of its own under the service connection, holding no secret of the
+        # host's. The publish builds the release, so it holds what resolving the pipeline takes.
         for step in (published, staged, measured):
-            assert step["task"] == "AzureCLI@2" and "env" not in step
+            assert step["task"] == "AzureCLI@2"
             assert step["inputs"]["azureSubscription"] == "haute-azure"
+        assert published["env"] == _read_secrets("$({secret})")
+        assert "env" not in staged and "env" not in measured
         assert "variables" not in publish
         script = published["inputs"]["inlineScript"]
         assert script.splitlines()[-1] == "uv run haute app build --push | tee publish.log"
@@ -2108,9 +2136,14 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
                     script = str(step.get("script") or step.get("bash") or "")
                     for reaching in ("az ", "app build --push", "app rollout", "app impact"):
                         assert reaching not in script, (step.get("displayName"), reaching)
-        # No secret reaches the pipeline: no group, no secret variable and no login with one.
-        for held in ("haute-credentials", "AZURE_CLIENT", "AZURE_TENANT", "docker login", "env:"):
+        # No secret of the host's reaches the pipeline: no group, no secret variable and no
+        # login with one. The two publishes alone hold an env, what resolving the pipeline takes.
+        for held in ("haute-credentials", "AZURE_CLIENT", "AZURE_TENANT", "docker login"):
             assert held not in text.split("# ── Publish")[1], held
+        assert [task["displayName"] for task in tasks if "env" in task] == [
+            "Publish the app's image",
+            "Publish the branch's image",
+        ]
 
     def test_the_publish_logs_in_with_the_registrys_whole_login_server(
         self, tmp_path: Path
@@ -2207,7 +2240,9 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
             assert login["task"] == "AzureCLI@2"
             assert login["inputs"]["azureSubscription"] == "pricing-azure"
             deploy = steps[names.index("Log in to the registry") + 1]
-            assert deploy["script"].startswith("uv run haute deploy") and "env" not in deploy
+            assert deploy["script"].startswith("uv run haute deploy")
+            # No secret of Azure's: what resolving the pipeline takes, and nothing else.
+            assert deploy["env"] == _read_secrets("$({secret})")
         for held in ("haute-credentials", "AZURE_CLIENT", "docker login"):
             assert held not in text
         result = _run_azure_cli_step(_azure_cli_scripts(text)["Log in to the registry"], tmp_path)
@@ -2992,6 +3027,10 @@ class TestGithubWorkflowsSayEachThingOnce:
         ci = yaml.safe_load(generated[CI_WORKFLOW])
         # PyYAML reads the bare key "on" as True.
         assert set(ci[True]) == {"pull_request", "workflow_call"}
+        # It may be given what resolving the pipeline takes, and declares no other secret.
+        assert ci[True]["workflow_call"] == {
+            "secrets": {name: {"required": False} for name in _read_secrets("")}
+        }
         assert ci["permissions"] == {"contents": "read"}
         checked = {"lint", "typecheck", "test", "pipeline-validate"}
         runs = [
@@ -3010,8 +3049,13 @@ class TestGithubWorkflowsSayEachThingOnce:
         ]
 
         jobs = yaml.safe_load(generated[caller])["jobs"]
-        # The checks are ci.yml's alone, and it is given no secret.
-        assert jobs["validate"] == {"name": "Validate", "uses": "./.github/workflows/ci.yml"}
+        # The checks are ci.yml's alone, and it is given what resolving the pipeline takes
+        # and no other secret.
+        assert jobs["validate"] == {
+            "name": "Validate",
+            "uses": "./.github/workflows/ci.yml",
+            "secrets": _read_secrets("${{{{ secrets.{secret} }}}}"),
+        }
         assert jobs[publisher]["needs"] == "validate"
         for name, job in jobs.items():
             if name == "validate":
@@ -3056,8 +3100,70 @@ class TestGithubWorkflowsSayEachThingOnce:
         for path, names in reading.items():
             for name, job in yaml.safe_load(files[path])["jobs"].items():
                 assert job.get("env") == (expected if name in names else None), (path, name)
-                assert not any("env" in step for step in job.get("steps", [])), (path, name)
-        assert "secrets." not in files[CI_WORKFLOW]
+                # A step holds an env of its own for one thing: to resolve the pipeline
+                # (TestEveryStepThatResolvesThePipelineCanReadMlflow).
+                for step in job.get("steps", []):
+                    assert ("env" in step) == bool(
+                        _RESOLVES.search(str(step.get("run", "")))
+                        and not set(_read_secrets("")) <= set(job.get("env") or {})
+                    ), (path, name, step.get("name"))
+        # ci.yml names the credentials a pipeline is resolved with and no other secret.
+        assert set(re.findall(r"secrets\.(\w+)", files[CI_WORKFLOW])) == set(_read_secrets(""))
+
+
+#: A command that resolves the pipeline, and so reads MLflow when a node's model or
+#: optimiser result is chosen there: a deploy, a dry run included, and the app's release build.
+_RESOLVES = re.compile(r"\bhaute (deploy|app build)\b")
+
+
+def _every_azure_devops_file() -> list[str]:
+    return [
+        *(azure_devops_yml(target) for target in TARGETS),
+        workbench_ci_files("azure-container-apps", "azure-devops", store="sqlserver")[
+            "azure-pipelines.yml"
+        ],
+    ]
+
+
+class TestEveryStepThatResolvesThePipelineCanReadMlflow:
+    """DPL-14: a generated step that resolves the pipeline is given the credentials that
+    takes (specs/pipeline-config, CI/CD generation). Every step of every generated file is
+    walked, so a new step that resolves a pipeline without them fails here."""
+
+    def test_on_github(self) -> None:
+        wanted = _read_secrets("${{{{ secrets.{secret} }}}}")
+        found = 0
+        files = _every_github_set()
+        for generated in files:
+            for path, text in generated.items():
+                for name, job in (yaml.safe_load(text).get("jobs") or {}).items():
+                    for step in job.get("steps", []):
+                        if not _RESOLVES.search(str(step.get("run", ""))):
+                            continue
+                        given = {**job.get("env", {}), **step.get("env", {})}
+                        assert wanted.items() <= given.items(), (path, name, step.get("name"))
+                        found += 1
+        assert found >= 3 * len(TARGETS)
+
+    def test_on_azure_devops(self) -> None:
+        wanted = _read_secrets("$({secret})")
+        found = 0
+        for text in _every_azure_devops_file():
+            for stage in _azure_stages(text):
+                for job in stage["jobs"]:
+                    for step in job.get("steps") or job["strategy"]["runOnce"]["deploy"]["steps"]:
+                        script = str(
+                            step.get("script") or step.get("inputs", {}).get("inlineScript")
+                        )
+                        if not _RESOLVES.search(script):
+                            continue
+                        assert wanted.items() <= step.get("env", {}).items(), step["displayName"]
+                        found += 1
+        assert found >= 3 * len(TARGETS)
+
+    def test_gitlab_names_none_since_it_gives_every_job_a_projects_variables(self) -> None:
+        for target in sorted(set(TARGETS) - {"databricks"}):
+            assert "DATABRICKS_MLFLOW" not in gitlab_ci_yml(target), target
 
 
 def test_the_packaged_app_is_tested_on_productions_server_engine_or_on_sqlite_alone() -> None:

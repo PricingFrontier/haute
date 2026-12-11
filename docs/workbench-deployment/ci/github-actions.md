@@ -27,6 +27,8 @@ Each rollout starts the new release beside the old one, which keeps serving unti
 
 The jobs sign in to Azure as a service principal. Its details are in four repository secrets, `AZURE_SUBSCRIPTION_ID`, `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` and `AZURE_CLIENT_SECRET`, which `haute ci secrets` sets from `.env`. The service principal needs the AcrPush role on the registry and the Container Apps Contributor role on both apps ([What your IT team sets up](../targets/azure-container-apps.md#what-your-it-team-sets-up)).
 
+If your pipeline takes a model or an optimiser result from MLflow on Databricks, building the release fetches it, so the repository needs two more: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads. The workflows give both to every step that builds the release, the check on a pull request included. The Git panel counts them as missing once your pipeline needs them, and **Set from .env** stores them. A project that reads no MLflow there leaves them unset.
+
 `release-dev.yml` reads secrets of its own instead: `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`. They hold a second service principal, which has rights on the dev app and the registry alone. `haute ci secrets` also sets them from `.env` once you have a dev app.
 
 GitHub gives repository secrets to a workflow on any branch. So the dev secrets keep the staging and production secrets out of the dev workflow, but the staging and production secrets stay within reach of a workflow on any branch.

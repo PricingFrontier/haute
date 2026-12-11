@@ -224,6 +224,15 @@ Your pipeline needs credentials to deploy. In GitLab, these are stored as **CI/C
 
 The deploy jobs log in to Artifact Registry with the service account's key.
 
+**For any target but Databricks, when a model or an optimiser result is chosen from MLflow on Databricks:**
+
+| Variable | Value | Options |
+|---|---|---|
+| `DATABRICKS_MLFLOW_HOST` | The workspace URL for MLflow and the model registry | Mask variable ✓ |
+| `DATABRICKS_MLFLOW_TOKEN` | A personal access token scoped for MLflow and the model registry | Mask variable ✓ |
+
+GitLab gives a project's variables to every job, so the deploys and the dry run that checks a merge request read them with nothing more to set up. Leave **Protect variable** unticked for these two on any target, Databricks included, or a merge request from an unprotected branch is checked without them and its dry run fails.
+
 **Also let the production job push its release tag.** The production job tags the release in Git, and pushing the tag uses the job's token. GitLab does not allow that token to push by default. To allow it, as a Maintainer or Owner of the project:
 
 1. In the left sidebar, click **Settings** → **CI/CD**

@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+    secrets:
+      DATABRICKS_MLFLOW_HOST:
+        required: false
+      DATABRICKS_MLFLOW_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -53,3 +58,6 @@ jobs:
         run: uv run haute lint
       - name: Dry-run deploy (score test quotes)
         run: uv run haute deploy --dry-run
+        env:
+          DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
+          DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}

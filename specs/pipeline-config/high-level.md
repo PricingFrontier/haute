@@ -397,7 +397,32 @@ provider is chosen, the generated workflow
 encodes the same fixed release flow: a validate job (lint, type check, test, pipeline lint,
 `haute deploy --dry-run`), an automatic deploy-to-staging job, a smoke test against staging
 (scores `tests/quotes/*.json`), an impact-analysis job comparing staging against production,
-and a production-deploy job gated behind a provider-specific approval mechanism. The
+and a production-deploy job gated behind a provider-specific approval mechanism.
+
+A node's model or optimiser result chosen by run or by registered model is fetched whenever
+the pipeline is resolved: by `haute deploy`, a dry run included, and by `haute app build`.
+So every generated step that runs one of those is given the credentials MLflow on Databricks
+takes, `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN` (`PIPELINE_READ_SECRETS`),
+beside its job's own secrets, the validation job's dry run among them (decided 11 December
+2026: until then the validation job held no secret, and a project whose pipeline read MLflow
+there could not pass its pull-request check on GitHub or Azure DevOps, nor deploy to a
+container target). No other step of the validation job holds a secret. The files name the
+pair whatever the pipeline reads, so choosing a registered model in the editor changes no CI
+file; a project that reads no MLflow there sets neither, and the step runs without them.
+GitHub gives a secret the repository lacks as empty: `ci.yml` declares the two as optional
+secrets of `workflow_call`, and a workflow that calls it passes them. Azure DevOps reads them
+from the `haute-credentials` variable group, which the Validate stage names where the project
+has one, or from the pipeline's own variables where it signs in through a service connection;
+it leaves the macro of a variable it lacks as written, and haute reads a variable whose value
+is its own macro, `$(NAME)`, as unset, at the start of every command
+(`haute._ci_environment.drop_unexpanded_macros`). GitLab gives a project's CI/CD variables to
+every job, so its file names none. Whether a project has to set the pair is read from its
+pipeline: while a node's source is MLflow on Databricks, `project_ci_secrets` adds the two to
+the secrets `haute ci secrets` and the editor's Push report and set
+(`pipeline_read_secrets`). A deploy that finds no credentials in a CI job says what to add.
+An MLflow server that needs a sign-in of its own is not covered: haute reads none for it.
+
+The
 deploy starts on a push to the default branch that changes a release input: the
 pipeline folder (`rating/`, its code, config and the versioned files under `files/`), the
 test quotes, `haute.toml`, and the dependency
@@ -985,7 +1010,7 @@ signs in to Azure.
 `service_connection` names the Azure Resource Manager service connection an Azure DevOps
 pipeline signs in to Azure through, which a workbench project's does, and an automated
 project's deploying to `azure-container-apps`: `haute init` writes `haute-azure` for those,
-and `haute ci update` refuses one naming none. Such a pipeline holds no secret and reads no
+and `haute ci update` refuses one naming none. Such a pipeline holds no secret of Azure's and reads no
 variable group: each step that reaches Azure is an `AzureCLI@2` task under the connection,
 and whether the connection itself holds a secret or signs in by workload identity
 federation is the choice of whoever makes it. No other provider or target reads the key.

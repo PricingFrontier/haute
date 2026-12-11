@@ -20,6 +20,9 @@ jobs:
   validate:
     name: Validate
     uses: ./.github/workflows/ci.yml
+    secrets:
+      DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
+      DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
 
   deploy-staging:
     name: Deploy → Staging

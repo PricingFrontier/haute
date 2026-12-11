@@ -126,6 +126,8 @@ CI needs AWS credentials to push images to ECR. It needs none for updating the E
 | `AWS_SECRET_ACCESS_KEY` | Your AWS secret key |
 | `AWS_DEFAULT_REGION` | e.g. `eu-west-1` |
 
+**If a model or an optimiser result is chosen from MLflow on Databricks**, add two more: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads ([what the token must be able to do](databricks.md#what-each-token-must-be-able-to-do)). A deploy fetches the model or result when it runs, and so does the dry run that checks each pull request, so the generated files give both to every step that resolves your pipeline. A project that reads no MLflow there leaves them unset. On GitHub the editor's Git panel counts them as missing once your pipeline needs them, and **Set from .env** stores them.
+
 ECR passwords last 12 hours, so there is no registry password to store. Before each staging and production deploy, the generated workflow uses these keys to fetch a fresh password, then logs in to the `registry` in `haute.toml`.
 
 How to add them depends on your CI provider - see [GitHub Actions](../ci/github-actions.md#step-1-add-your-credentials-as-github-secrets), [GitLab](../ci/gitlab.md#step-1-add-your-credentials-as-cicd-variables), or [Azure DevOps](../ci/azure-devops.md#step-1-create-a-variable-group-for-credentials).
