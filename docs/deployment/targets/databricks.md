@@ -69,7 +69,7 @@ A **Personal Access Token** (PAT) is like a password that Haute uses to talk to 
 5. Fill in:
     - **Comment:** `haute-deploy` (so you remember what it's for)
     - **Lifetime:** 90 days (or whatever your organisation allows)
-    - The scope type: choose **Other APIs**, which lets you pick the scopes, and add the ones the token needs ([What each token must be able to do](#what-each-token-must-be-able-to-do)). **BI Tools** is Databricks' choice for tools that query SQL warehouses, such as Tableau or Power BI
+    - The scope type: choose **Other APIs**, which lets you pick the scopes, and add the ones the token needs, or more if your team prefers a wider token ([What each token must be able to do](#what-each-token-must-be-able-to-do)). **BI Tools** is Databricks' choice for tools that query SQL warehouses, such as Tableau or Power BI
 6. Click **Generate**
 7. **Copy the token immediately** - you won't be able to see it again
 
@@ -96,12 +96,12 @@ The four values you need are:
 
 A token's scopes are the parts of Databricks it may use. Your team can give each token only what it needs, or use one token with wider scopes for both pairs. Either works, as long as each token covers this:
 
-| Token | What Haute does with it | Scopes that cover it |
+| Token | What Haute does with it | Scopes Databricks lists for it |
 |---|---|---|
 | `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each deploy to it. Checks that the Unity Catalog schema exists, and registers the model there. Reads the registered version for the release tag | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
 | `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis | `model-serving` |
 
-The scope names are from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
+The scope names are read from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. The list is where to start, not a tested minimum. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
 
 Scopes say which parts of Databricks a token may call. What it may do there is still decided by its user's permissions, listed under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy).
 
