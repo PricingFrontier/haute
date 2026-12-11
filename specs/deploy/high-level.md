@@ -452,7 +452,7 @@ back what the app ran, ten minutes on a first deploy whose placeholder never ser
 refusal names the app, the registry and what to ask IT for. The check reads that the
 registry is set on the app, not whether the identity set there holds the role to pull,
 which Azure still answers at the update; a registry that lets anyone pull needs no setting
-and is refused wrongly, which Ralph accepted (2026-12-12). A promotion makes the same check
+and is refused wrongly, which Ralph accepted (2026-12-11). A promotion makes the same check
 on the production app, for the registry of staging's image. A dry run reads none of
 this and needs no Azure credentials.
 

@@ -2131,7 +2131,7 @@ class TestResolveDataOutputPath:
     ) -> None:
         """The panel showed `files/outputs/scored_table` and the table was written under
         the pipeline's folder, `rating/files/outputs/scored_table`, which is the folder of
-        the pipeline's versioned files: found on 2026-12-12 answering what an analyst types
+        the pipeline's versioned files: found on 2026-12-11 answering what an analyst types
         in TABLE LOCATOR. A table's folder resolves as a file's does."""
         nested = haute_scratch / "rating"
         nested.mkdir()
@@ -2945,7 +2945,7 @@ def test_a_database_output_writes_a_relative_sqlite_address_where_a_data_input_r
     """A Data Input reads `sqlite:///results.sqlite` from the pipeline file's folder. A
     Data Output checked the same address against that folder and then handed it to the
     writer as written, which the driver opens from the working directory: one address,
-    read from one folder and written to another (found on 2026-12-12 with a run)."""
+    read from one folder and written to another (found on 2026-12-11 with a run)."""
     import sqlite3
 
     nested = haute_scratch / "rating"

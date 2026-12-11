@@ -293,7 +293,7 @@ class TestRegistrySchemaCompleteness:
     def test_iceberg_is_read_and_not_written(self) -> None:
         """Polars' Iceberg writers take a table's name in a pyiceberg catalog, and a Data
         Output hands its writer a folder inside the project. No write of one was ever
-        shown to work, so the format is not offered to a Data Output (Ralph, 2026-12-12:
+        shown to work, so the format is not offered to a Data Output (Ralph, 2026-12-11:
         "Take iceberg off then please")."""
         lakehouse = next(
             group for group in registry_capabilities()["groups"] if group["name"] == "lakehouse"

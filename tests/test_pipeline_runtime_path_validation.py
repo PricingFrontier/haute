@@ -924,7 +924,7 @@ def test_a_save_holds_the_folder_a_lakehouse_output_writes_to_one_spelling(
     tmp_path: Path, path: str, remedy: str | None
 ) -> None:
     """A Lakehouse output's table is a folder its writer resolves as it resolves a file,
-    from the project root (2026-12-12), so a save holds it to the same rule: no extension is
+    from the project root (2026-12-11), so a save holds it to the same rule: no extension is
     added, and the rest is the file's."""
     (tmp_path / "files" / "outputs" / "priced_table").mkdir(parents=True)
     if path == "<absolute>":
