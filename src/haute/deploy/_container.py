@@ -1209,10 +1209,11 @@ def runtime_versions(resolved: ResolvedDeploy) -> list[str]:
 
 
 def _pinned_extra_dockerfile_deps(resolved: ResolvedDeploy) -> list[str]:
-    """Pin the model-runtime packages the artifacts need (sorted by package)."""
+    """Pin what a deployment installs beside its runtime (:func:`_extra_deps`), sorted by
+    package: the engines the artifacts need and the packages the served code imports."""
     return [
-        _pinned_dockerfile_dependency(dependency, dependency, required_by=artifact_names)
-        for dependency, artifact_names in _extra_deps_by_artifact(resolved).items()
+        _pinned_dockerfile_dependency(dependency, dependency, required_by=needed_by)
+        for dependency, needed_by in _extra_deps(resolved).items()
     ]
 
 
@@ -1302,6 +1303,24 @@ def _extra_deps_by_artifact(resolved: ResolvedDeploy) -> dict[str, list[str]]:
         )
         for dependency in dependencies:
             needed.setdefault(dependency, []).append(artifact_name)
+    return dict(sorted(needed.items()))
+
+
+def _extra_deps(resolved: ResolvedDeploy) -> dict[str, list[str]]:
+    """Each package a deployment installs beside the scoring runtime, with what needs it:
+    the engine each bundled artefact loads under (:func:`_extra_deps_by_artifact`) and the
+    distributions the served code imports from (``ProjectModules.distributions``), which a
+    deployment holds at the version the project has. A distribution the scoring runtime
+    names already is left to it. Sorted, so what is generated from it is byte-stable."""
+    from packaging.utils import canonicalize_name
+
+    needed = {name: list(by) for name, by in _extra_deps_by_artifact(resolved).items()}
+    named: dict[str, str] = {canonicalize_name(name): name for name in needed}
+    runtime: set[str] = {canonicalize_name(name) for name, _ in _SCORING_RUNTIME_DEPENDENCIES}
+    for name, importers in resolved.project_modules.distributions:
+        if name in runtime:
+            continue
+        needed.setdefault(named.get(name, name), []).extend(importers)
     return dict(sorted(needed.items()))
 
 

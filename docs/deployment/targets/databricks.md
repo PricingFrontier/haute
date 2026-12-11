@@ -467,6 +467,7 @@ To keep only production running:
 - the Haute that ran the deploy: `haute==<version>` from PyPI for a released Haute, or, when your project installs Haute from Git, that Haute itself, packed into the model as a wheel
 - MLflow, Polars, pandas and NumPy at the versions the deploy ran, and the packages they need
 - the engine each model in the pipeline loads under (CatBoost, XGBoost, LightGBM, EBM, t-boost or the GLM's), at the version installed where the deploy ran
+- every package your own code imports (the pipeline's imports, its utility files and its nodes' code), at the version your project has
 
 A package that cannot be installed usually means the workspace cannot reach PyPI, or a Python version that Model Serving cannot provide: the build log names which.
 

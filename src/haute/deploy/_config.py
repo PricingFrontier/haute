@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from haute._artifact_paths import PATH_PROBLEMS, ordinary_path_problem
+from haute._global_constants import node_code_sources
 from haute._graph_shape import validate_singleton_groups
 from haute._logging import get_logger
 from haute._node_specs import NO_REQUEST_INPUT
@@ -918,8 +919,18 @@ def resolve_config(
             check_local_input_paths(pruned_graph, pipeline_dir, project_root)
             # Project code is read statically before anything runs the preamble: an
             # import the bundle does not carry is not importable here either, so the
-            # schema dry run below could only fail on it with a bare import error.
-            project_modules = resolve_project_modules(pruned_graph.preamble or "", pipeline_dir)
+            # schema dry run below could only fail on it with a bare import error. The
+            # same read finds the installed packages the served code imports, which the
+            # deployment installs.
+            project_modules = resolve_project_modules(
+                pruned_graph.preamble or "",
+                pipeline_dir,
+                [
+                    (node.id, code)
+                    for node in pruned_graph.nodes
+                    for code in node_code_sources(node.data.config)
+                ],
+            )
             if project_modules.unbundled_imports:
                 raise DeployError(" ".join(project_modules.unbundled_imports))
             # Only data in the pipeline folder ships, from a snapshot that is current.

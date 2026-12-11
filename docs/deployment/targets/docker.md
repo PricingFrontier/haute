@@ -150,6 +150,8 @@ You don't run any deploy command. When you merge to main, CI automatically:
 4. Builds the Docker image
 5. Pushes the image to your registry when `registry` is configured (otherwise the image remains only on that CI runner)
 
+**What the image holds.** Haute's scoring runtime (Polars and NumPy among it), the packages your model files need, and every package your own code imports: the pipeline's imports (**Imports** in the Utility panel), its utility files and its nodes' code. Each is installed at the version your project has, so a package you add with `uv add` and import is in the image without a setting. A package your project has and the pipeline never imports is left out.
+
 Once the image is in the registry, your IT team (or a separate platform workflow) can pull and run it.
 
 !!! success "What does success look like?"
@@ -224,8 +226,6 @@ The registry refused the login or the push. Check that:
 
 Check the CI logs for the build step. A common cause is a model file that is not found: ensure all model files referenced in your pipeline are committed to the repository.
 
-A package your pipeline imports and the image does not hold does not fail the build. It shows once the container prices a quote: see [Every quote is refused with "preamble_failed"](#every-quote-is-refused-with-preamble_failed).
-
 ### Container crashes on startup (reported by IT)
 
 Ask your IT team for the container logs. Common causes:
@@ -233,17 +233,12 @@ Ask your IT team for the container logs. Common causes:
 - Missing dependencies inside the image
 - Model files not found - ensure they're committed and referenced correctly in your pipeline
 
-### Every quote is refused with "preamble_failed"
+### The deploy refuses a package your pipeline imports
 
-The container is running, but each request to `/quote` is answered HTTP 422 with `"error_code": "preamble_failed"` and a message that names an import, such as `Preamble line 2: No module named 'scipy'`. When the import is in a utility file the message names the file instead, such as `Error in utility/features.py line 3: No module named 'rapidfuzz'`.
+`haute deploy` stops before it builds anything, naming the module and where it is imported, in two cases:
 
-Your pipeline's imports (**Imports** in the Utility panel) or one of its utility files import a package the image does not hold:
-
-- The image installs Haute's scoring runtime, Polars and NumPy among it, and the packages your model files need.
-- It does not install the packages listed in your `pyproject.toml`, so a package you added with `uv add` is not in it.
-- It does not install everything Haute brings to your own machine either. `scipy` and `pandas` are two examples: both work in the editor, and neither is in the image unless a model file needs it.
-
-The deploy job does not catch this. CI has those packages, so the deploy's own checks pass, and the container starts. No setting adds a package to the image, so remove the import, or do the same work with what the image holds.
+- **"which no installed package provides"**. The module imports on the machine that runs the deploy but belongs to no installed package, a loose file on Python's path for example, so there is nothing for the image to install. Move the code into the pipeline's utility package ([The Utility button](../../building-models/project-files.md#the-utility-button)), or install it as a package.
+- **"installed from ... and not from a package index"**. The package was installed from a folder or a URL. The image installs packages from the index by version, which would not be the same code. Install a released build of the package, or move the code into the utility package.
 
 ### API returns errors
 

@@ -114,6 +114,8 @@ listed under **Imports**, the first entry in the Utility panel's file list, for 
 - A file you create in the Utility panel gets its import line added automatically.
 - The starter `features.py` does not, so add its import yourself.
 
+**Importing a package.** A package your code imports has to be installed in your project: add it with `uv add`, which records it in `pyproject.toml` and `uv.lock`. A deployed pipeline then holds the same package at the same version, whether the import is under **Imports**, in a utility file or in a node's code.
+
 **Saving.** The panel saves your edit when you close it, when you open another file in it,
 and when you press Ctrl+S (Cmd+S on a Mac).
 

@@ -379,3 +379,247 @@ def test_a_utility_file_with_a_byte_order_mark_is_checked_like_python_imports_it
     with _resolve(project) as resolved:
         validate_deploy(resolved)
         assert resolved.project_modules.unbundled_imports == ()
+
+
+# ── The packages the served code imports (DPL-16) ────────────────────────────
+#
+# A deployment installs what the pipeline's imports, its utility files and its nodes'
+# own code import, at the versions installed where the deploy runs.
+
+_SCIPY_PREAMBLE = "from utility.helpers import FACTOR\nfrom scipy.stats import norm"
+
+
+def _distributions(project: Path) -> dict[str, tuple[str, ...]]:
+    with _resolve(project) as resolved:
+        return dict(resolved.project_modules.distributions)
+
+
+def test_a_package_the_preamble_imports_is_one_the_deployment_installs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    _make_project(project, monkeypatch, preamble=_SCIPY_PREAMBLE)
+
+    assert _distributions(project)["scipy"] == ("the preamble",)
+
+
+def test_a_utility_files_import_counts_as_the_pipelines_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    _make_project(project, monkeypatch, helpers="import tomlkit\n\nFACTOR = 3\n")
+
+    assert _distributions(project)["tomlkit"] == ("utility/helpers.py",)
+
+
+def test_a_nodes_own_code_names_its_packages_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    _make_project(project, monkeypatch)
+    pipeline = tmp_path / "project" / "pipeline.py"
+    body = "    return quote.with_columns("
+    source = pipeline.read_text(encoding="utf-8")
+    assert source.count(body) == 1
+    pipeline.write_text(source.replace(body, f"    import tomlkit\n{body}"), encoding="utf-8")
+
+    assert _distributions(project)["tomlkit"] == ("node 'scaled'",)
+
+
+def test_the_image_and_a_databricks_model_pin_what_the_served_code_imports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One list feeds the image's pins, the release's recorded runtime and a Databricks
+    model's lock, so every target installs the package at the version installed here."""
+    from importlib.metadata import version
+
+    from haute.deploy import _mlflow
+    from haute.deploy._container import _pinned_dockerfile_deps, runtime_versions
+
+    project = tmp_path / "project"
+    _make_project(project, monkeypatch, preamble=_SCIPY_PREAMBLE)
+    pin = f"scipy=={version('scipy')}"
+    roots: list[str] = []
+    monkeypatch.setattr(_mlflow, "lock_requirements", lambda given, **_: roots.extend(given))
+
+    with _resolve(project) as resolved:
+        assert pin in _pinned_dockerfile_deps(resolved)
+        assert pin in runtime_versions(resolved)
+        _mlflow.served_lock(resolved, ServedHaute(f"haute=={haute.__version__}"))
+
+    assert pin in roots
+
+
+def test_a_package_the_scoring_runtime_names_is_left_to_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pipeline file's own ``import polars`` adds no second pin beside the runtime's."""
+    from haute.deploy._container import _pinned_dockerfile_deps
+
+    project = tmp_path / "project"
+    _make_project(project, monkeypatch, helpers="import polars\n\nFACTOR = 3\n")
+
+    with _resolve(project) as resolved:
+        pins = _pinned_dockerfile_deps(resolved)
+
+    assert len([pin for pin in pins if pin.startswith("polars==")]) == 1
+
+
+@pytest.mark.timeout(300)
+def test_a_pipeline_importing_a_package_outside_the_scoring_runtime_is_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before DPL-16 this pipeline deployed green and answered every quote 422
+    ``preamble_failed``: scipy is installed wherever haute is and was left out of the image.
+    The app is served where nothing outside the image's lock can be imported."""
+    from haute.deploy._container import prepare_build_directory
+    from tests.test_container_smoke_script import _SLIM_APP_CHILD, _modules_outside_the_image
+
+    project = tmp_path / "project"
+    _make_project(
+        project,
+        monkeypatch,
+        preamble=_SCIPY_PREAMBLE,
+        factor="FACTOR * int(norm.cdf(0) * 2)",
+    )
+    with _resolve(project) as resolved:
+        validate_deploy(resolved)
+        image = tmp_path / "image"
+        manifest_path = prepare_build_directory(resolved, image)
+    runtime = json.loads(manifest_path.read_text(encoding="utf-8"))["container_dependencies"][1:]
+    blocked = _modules_outside_the_image(runtime)
+    assert any(pin.startswith("scipy==") for pin in runtime)
+    assert "scipy" not in blocked and "mlflow" in blocked
+
+    child = tmp_path / "serve_one_quote.py"
+    child.write_text(_SLIM_APP_CHILD, encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, str(child), str(project / "golden_request.json"), json.dumps(blocked)],
+        cwd=image,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=240,
+    )
+
+    assert completed.returncode == 0, completed.stderr[-4000:]
+    result = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert result["status"] == 200, result
+    assert result["body"]["rows"] == [{"fixture_value": 30}]
+
+
+class _InstalledPackage:
+    """A stand-in for an installed distribution: its recorded files and where it came from."""
+
+    def __init__(self, *files: str, direct_url: str | None = None) -> None:
+        from pathlib import PurePosixPath
+
+        self.files = [PurePosixPath(file) for file in files]
+        self._direct_url = direct_url
+
+    def read_text(self, filename: str) -> str | None:
+        return self._direct_url if filename == "direct_url.json" else None
+
+
+def _install(monkeypatch: pytest.MonkeyPatch, **packages: tuple[str, _InstalledPackage]) -> None:
+    """Make *packages* the installed ones: each distribution's top-level package and files."""
+    from haute.deploy import _project_modules
+
+    providers: dict[str, list[str]] = {}
+    for name, (top_level, _package) in packages.items():
+        providers.setdefault(top_level, []).append(name.replace("_", "-"))
+    monkeypatch.setattr(_project_modules, "_providers", lambda: providers)
+    monkeypatch.setattr(
+        _project_modules, "_distribution", lambda name: packages[name.replace("-", "_")][1]
+    )
+
+
+def test_of_the_packages_sharing_a_namespace_the_one_holding_the_module_is_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from haute.deploy._project_modules import resolve_project_modules
+
+    _install(
+        monkeypatch,
+        cloud_storage=("cloud", _InstalledPackage("cloud/storage/__init__.py")),
+        cloud_tables=("cloud", _InstalledPackage("cloud/tables.cpython-311-x86_64-linux-gnu.so")),
+        cloud_queues=("cloud", _InstalledPackage("cloud/queues/__init__.py")),
+    )
+
+    modules = resolve_project_modules(
+        "from cloud.storage import bucket\nfrom cloud import tables\n", tmp_path
+    )
+
+    assert modules.distributions == (
+        ("cloud-storage", ("the preamble",)),
+        ("cloud-tables", ("the preamble",)),
+    )
+
+
+def test_packages_sharing_a_namespace_are_all_taken_when_no_file_settles_which(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from haute.deploy._project_modules import resolve_project_modules
+
+    _install(
+        monkeypatch,
+        cloud_storage=("cloud", _InstalledPackage()),
+        cloud_queues=("cloud", _InstalledPackage()),
+    )
+
+    modules = resolve_project_modules("import cloud.storage\n", tmp_path)
+
+    assert [name for name, _ in modules.distributions] == ["cloud-queues", "cloud-storage"]
+
+
+def test_a_module_no_installed_package_provides_is_refused_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It imports here, so the deploy's own checks would pass, and no deployment could
+    install it."""
+    project = tmp_path / "project"
+    _make_project(
+        project, monkeypatch, preamble="from utility.helpers import FACTOR\nimport loose_dpl16"
+    )
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    module = tmp_path / "loose" / "loose_dpl16.py"
+    module.write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(loose))
+
+    with pytest.raises(DeployError, match=r"'loose_dpl16' \(line \d+\), which no installed"):
+        _resolve(project)
+
+
+def test_a_module_that_does_not_import_here_is_left_to_the_dry_run(tmp_path: Path) -> None:
+    from haute.deploy._project_modules import resolve_project_modules
+
+    modules = resolve_project_modules(
+        "try:\n    import nothing_provides_dpl16\nexcept ImportError:\n    pass\n", tmp_path
+    )
+
+    assert modules.unbundled_imports == () and modules.distributions == ()
+
+
+def test_a_package_installed_from_a_path_is_refused_since_its_version_names_other_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from haute.deploy._project_modules import resolve_project_modules
+
+    _install(
+        monkeypatch,
+        pricing_lib=(
+            "pricing_lib",
+            _InstalledPackage(
+                "pricing_lib/__init__.py", direct_url='{"url": "file:///work/pricing-lib"}'
+            ),
+        ),
+    )
+
+    modules = resolve_project_modules("import pricing_lib\n", tmp_path)
+
+    assert modules.distributions == ()
+    (message,) = modules.unbundled_imports
+    assert "'pricing_lib' (line 1)" in message
+    assert "installed from file:///work/pricing-lib" in message

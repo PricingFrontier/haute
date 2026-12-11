@@ -8,23 +8,22 @@ specification](../pipeline-config/high-level.md) describe them. The packages bel
 from the owner's answers, on 11 December 2026, to the documentation review's questions about
 the API Deployment pages: each started as a sentence a page could not say truthfully.
 
-`DPL-13`, `DPL-14` and `DPL-16` change what a user sees and relies on, and each entry says
-what and the date it was decided. The owner asked for all three on the branch that holds
-the review's other changes, `docs-undoing-a-release`.
+`DPL-13` and `DPL-14` change what a user sees and relies on, and each entry says what and
+the date it was decided. The owner asked for both on the branch that holds the review's
+other changes, `docs-undoing-a-release`.
 
 `DPL-15` waits for somewhere to run it: nobody here has an AWS or a Google Cloud account to
 try a service update against.
 
 ## Priorities
 
-**Start with:** `DPL-16`
+**Start with:** `DPL-14`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
 | DPL-13 | Planned | P2 | A merge to `main` on an Azure Container Apps project updates the staging app, then smoke-tests it and compares it with production, with nobody running a command. |
 | DPL-14 | Planned | P2 | A project whose model or optimiser result is chosen from MLflow passes its pull-request check and deploys, on every target and CI provider. |
 | DPL-15 | Deferred | P3 | AWS ECS and GCP Cloud Run projects are released as an Azure Container Apps project is. |
-| DPL-16 | Planned | P2 | A deployment holds every package the pipeline's imports and utility files import, at the version the project has. |
 
 ## Planned improvements
 
@@ -130,36 +129,3 @@ run it against.
 
 **Evidence:** `src/haute/deploy/_container.py::deploy_to_platform_container`;
 `docs/deployment/targets/aws.md`, Step 3.
-
-### DPL-16 — A deployment installs what the pipeline imports
-**Why:** Decided by the owner on 11 December 2026: "if a package is imported in utility, it
-should be installed in the repo, and the deployment should be in line with that". A scoring
-image installs Haute's scoring runtime and the engines its model files need, and a
-Databricks model's environment adds Haute's own requirements. Neither installs a package the
-pipeline's own code imports. Run on 11 December 2026: `minimal_live_quote` with
-`from scipy.stats import norm` among its imports passes the deploy's checks, where the
-package is installed, and the served app answers every quote 422 `preamble_failed`.
-
-**Plan:** Read the third-party packages the pipeline's imports and its bundled utility
-files import, find the installed distribution each comes from, and make those distributions
-roots of the deployment's lock beside the model engines, pinned to the versions installed
-where the deploy runs: one list, which the container image, a Databricks model's
-environment and the release's recorded runtime all read. A module that imports here and
-that no installed distribution provides cannot be installed by a deployment, so the deploy
-refuses it by name; one that does not import here is left to the dry run, which runs the
-same code. This changes what a user relies on: a package added to the project and imported
-by the pipeline is in the deployment without a setting.
-
-**Acceptance:** A pipeline whose imports name a package outside the scoring runtime is
-served, by an app in which nothing outside the image's lock can be imported, with a 200.
-The same package is among a Databricks model's locked requirements. A utility file's
-import counts as the pipeline's own. An import no distribution provides is refused naming
-the module and where it is imported.
-
-**Dependencies:** None.
-
-**Evidence:** `src/haute/deploy/_project_modules.py::resolve_project_modules`;
-`src/haute/deploy/_container.py::_extra_deps_by_artifact` and
-`_pinned_extra_dockerfile_deps`; `src/haute/deploy/_mlflow.py::served_lock`;
-`specs/deploy/high-level.md`, **Scoring runtime**. The 11 December run used the harness of
-`tests/test_container_smoke_script.py::TestScoringRuntime`.

@@ -345,8 +345,8 @@ MLflow code path, so the served preamble imports the files that were validated. 
 other static absolute import, in the preamble or in a bundled `utility` file, that
 resolves from the pipeline directory or the working directory is project code the bundle
 does not carry, and Haute does not import it in the editor either. Resolving the deploy refuses it,
-naming the module and the file that imports it. Imports that resolve from installed packages are for the serving environment to
-provide. The served preamble's names reach every code box, as in the editor: a bundled
+naming the module and the file that imports it. An import that resolves from an installed package is installed in the deployment, at the
+version installed where the deploy runs (see **Scoring runtime**). The served preamble's names reach every code box, as in the editor: a bundled
 External File's code sees them beside `obj`, and a Model Score's code beside `model`.
 A pipeline's submodel modules are never bundled, and need not be: deploy serves the
 expanded graph, which carries each occurrence's nodes itself, and runs only its preamble,
@@ -700,14 +700,28 @@ and `price-contour` — then `haute` itself with
 Scoring node or an Optimiser Apply chosen by run or registered model is resolved when the
 bundle is built, a run with no artifact path included, so its file is bundled and a model's
 engine follows from the file the resolution named; nothing a served graph reads comes from
-MLflow, and no container image installs `mlflow`. Every one of these roots is pinned to the version installed in the deploying
+MLflow, and no container image installs `mlflow` for it. Every one of these roots is pinned to the version installed in the deploying
 environment, and their whole closure is locked for the image (see **Dependency locks**),
 bounded by haute's own requirement ranges, since haute is installed beside it.
 `price-contour` is pinned to the version haute's compatibility guard verified
 (see [optimiser](../optimiser/low-level.md#the-price-contour-guard)); a build from an editable
 checkout or a direct URL refuses to deploy with a `DeployError`, because the container
-reinstalls from the package index by version and would not run the same solver code. A third-party package that the pipeline's own code imports, and that is
-neither in the runtime nor detected from an artefact, is not installed. haute's own
+reinstalls from the package index by version and would not run the same solver code. To the runtime and the engines it adds what the served code itself imports (decided
+11 December 2026: a package the project's code imports is installed in the project, and a
+deployment is in line with it). The imports read are the static absolute imports of the
+served preamble, of every bundled `utility` file and of each served node's own code (its
+`code` and its free-code steps). Each is traced to the installed distribution that provides
+its top-level package, and that distribution is a root of the lock beside the engines,
+pinned to the version installed in the deploying environment. Where several distributions
+share a top-level package (a namespace package), the ones that hold the imported module are
+taken, and every one of them when none can be told apart. `haute` and the scoring runtime's
+own distributions are roots already. A module that imports in the deploying environment and
+that no installed distribution provides, or whose distribution was installed from a path or
+a URL and so cannot be installed again from the package index by its version, is refused
+when the deploy resolves, naming the module and where it is imported. A module that does not
+import there is left to the dry run, which runs the same code. The same roots reach a
+Databricks model's locked requirements and the release's recorded runtime
+(`runtime_versions`), so every target serves the packages the editor ran. haute's own
 requirements the image leaves out are a reviewed list (`HAUTE_SCORING_OMISSIONS`: the
 editor, assistant, training, tuning, workbench-store, workbench-export (`openpyxl`) and
 registry stacks, and the engines no artefact needs); `pip check` would report exactly those, so the image checks itself

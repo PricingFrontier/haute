@@ -16,7 +16,7 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
 | `src/haute/deploy/_batch_scoring.py` | Multi-row `/quote` scoring in a hard-capped spawn worker: the picklable `BatchScoreRequest`/`BatchScoreOutcome` pair, the child entrypoint `score_batch_worker`, and the parent supervisor helpers `prepare_batch_scoring` (which admits the batch and stages its request) / `accept_batch_outcome` / `deploy_batch_timeout_seconds`; the child scores the batch as one frame, counting the rows it sank against the request's, or quote by quote as the deployment's `RequestRows` says. |
 | `src/haute/deploy/_request_rows.py` | How a deployed pipeline answers a request of several quotes: as one frame, in request order, or quote by quote. `prove_request_rows` walks the pruned graph from the request input to the response with `_FrameFacts` per edge (one row per quote, one row, or any rows; from the request; built only from what the deployment carries), each node by its type's rule in `_REQUEST_ROWS` (a `node_type_table`, so a new type fails at import until the proof has a rule for it), each code box parsed by the column-lineage program parser (`_parse_program`, cardinality form) with every expression of a kept selection, column addition or null fill classified by `classify_row_local_expression` and a selection that reads no column (`column_free_select_argument`, a literal alone is one row whatever the quotes) refused as dropping quotes, and returns the refusals (`RowRefusal`: node, operation, effect), each a reason the batch cannot be one frame, and the joins to check (`LookupCheck`). `check_lookups` builds each checked side through `score_graph_lazy` over the bundled artefacts and runs the streaming duplicate check (or the one-row check for a cross join). `RequestRows` is the manifest record (`to_manifest`, `from_manifest`). `answers_quote_by_quote` routes a served request, and `check_answer_rows` and `check_quote_answer` are the count backstops of the two ways. `record_digests` and `copy_verified` bind the bundle to the digests resolution recorded. |
 | `src/haute/deploy/_scorer.py` | Runtime scoring engine (`score_graph`, `score_graph_lazy`, taking a `QuoteRequest`, the quotes as their records, or a frame of them (`request_records` reads either: a Workbench Input's dry-run sample is a frame its tables type), which the request input reads, a Workbench Input or a Quote Input with its file chosen (`quote_input_with_tables`), any other input node refused by name; a Quote Input's shredded into a frame per port by `shred_request`, and `request_rows`, the deployment's `RequestRows`, under which `score_graph` answers a multi-quote request as one frame (counting its answer) or quote by quote (`score_quote_by_quote`), or None, the default, for a dry run; every served caller passes the manifest's; `reads_one_quote_per_request`) shared by every deploy target; `NodeBuildHooks` interception for live-input injection and artefact-path remapping; stat-gated model/contract caches; execution admission. |
-| `src/haute/deploy/_project_modules.py` | Project-module resolution for the bundle (`resolve_project_modules`): the project-local `utility` package the preamble resolves, which deploy ships, and every other project-local static import, which validation refuses. |
+| `src/haute/deploy/_project_modules.py` | Project-module resolution for the bundle (`resolve_project_modules`): the project-local `utility` package the preamble resolves, which deploy ships; every other project-local static import, which validation refuses; and the installed distributions the served code imports from (`ProjectModules.distributions`), which the deployment installs. |
 | `src/haute/deploy/_validators.py` | Pre-deploy validation (`validate_deploy`): structural checks + exactly one test-quote scoring pass, returning successful per-file results to its caller, the pass left out with `test_quotes=False` (a workbench project's build, which checks its test quotes itself); `score_test_quote_file`, one file scored and compared as `score_test_quotes` scores each, answering its result; golden test-quote parsing and expected-output tolerance comparison, walked into a Workbench Output's tables (`_first_mismatch`); `score_test_quotes`; `_workbench_form_errors`, the form the Workbench nodes took their tables from, as resolution kept it, held to the pipeline's sheets; `price_test_quotes_live` (`LiveTestQuotes`), a file's cases priced one request each against a live endpoint by `haute smoke`, each expected output checked by `_response_errors` as `score_test_quotes` checks it; `response_changes` (`ResponseChange`), every place a priced response differs from an accepted one, both first rendered by `pruned_document` as a deployed pipeline renders a response (a request, which holds no null and no empty table, is unchanged by it), walked into objects and lists, a leaf compared by `_expected_value_matches`, which the underwriter app's check of a save's prices uses; both walks pass each leaf through `served_temporal`, so a date, date-time or time is compared, and reported, by the ISO text the response serves; `_load_test_quote_cases`, a test-quote JSON file's rows as `_TestQuoteCase`s through `test_quote_files` (`src/haute/deploy/_config.py`). |
 | `src/haute/deploy/_utils.py` | Shared helpers: `get_user`, `get_haute_version`, `build_manifest` (the canonical deploy-manifest schema, `resolved.request_rows` and `resolved.artifact_digests` written in), `artifact_file_name` (the one flat file a bundle stores an artefact under: its key, or for a node inside a submodel, whose runtime id holds `/`, the key's digest and file name, so two occurrences of one definition never share a file), `shipped_graph` (the pruned graph as the bundle carries it, every Workbench Input's `sample` left out, submodels' graphs included), `owned_build_dir` (the fresh directory a build stages in under `<project root>/.haute_build`, `BUILD_DIR_NAME`, removed when the build ends unless kept). |
 | `src/haute/deploy/_mlflow.py` | Databricks target: `deploy_to_mlflow`, `get_deploy_status`, MLflow signature building (each rendered dtype parsed by `_polars_dtypes.parse_rendered_dtype` and mapped by `rendered_dtype_mlflow_type_name`; a struct a `Map` of `AnyType` and a list an `Array` of its inner type, a table's column not required, since the Workbench Input's reader holds the request to the table's columns and leaves others unread where MLflow's typed object would refuse them), conda-env building (`served_lock`: the served haute's whole closure with `mlflow`, Polars, pandas, NumPy and the bundled engines, locked for Model Serving; `_pip_requirements` names each locked distribution at its version), Databricks Model Serving endpoint create/update and the wait until it serves the registered version, connectivity pre-check, the up-front check that every Databricks credential is set (`check_databricks_credentials`), and the MLflow destination check (`_resolve_mlflow_databricks`) that binds its logging and registry calls; the artefacts MLflow logs are staged by `copy_verified` into a temporary directory, so the model carries the bytes resolution checked. |
@@ -446,7 +446,7 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    a side whose build raises `BoundedMemoryUnsupportedError` (`unproven`, too large to
    check). The proof and the checks finish as `RequestRows`, whose `checked_lookups` are
    the checks that passed.
-10. `resolve_project_modules(pruned_graph.preamble, pipeline_dir)`, run first, after the
+10. `resolve_project_modules(pruned_graph.preamble, pipeline_dir, node_code)`, run first, after the
    runtime path checks and before step 7, since nothing below may run the preamble before
    its project imports are known. The project directories
    are the pipeline directory and the project root, the directories the executor's
@@ -462,7 +462,21 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    the importing file (the preamble, or `utility/<path>`) and its line, and any found raise
    one `DeployError` joining them: the pipeline cannot run without the module, here (Haute
    imports no project code but `utility`) or in the bundle. A bundled file that
-   does not parse raises `DeployError` naming it. The pipeline's `modules/` folder is never
+   does not parse raises `DeployError` naming it. Every other of those imports, and each
+   static absolute import in a served node's own code (*node_code*: each pruned node's id
+   with `_global_constants.node_code_sources` of its config, parsed as a function's body by
+   `parse_node_body`, code that does not parse left to the dry run), is traced to what
+   provides it. `importlib.metadata.packages_distributions` names the installed
+   distributions that provide the import's top-level package. One is taken as it is; of
+   several (a namespace package) those whose recorded files hold the most specific dotted
+   name the import gives (`from a.b import c` gives `a.b.c`, `a.b`, `a`) are taken, and all
+   of them when no file settles it. `haute` is skipped. `ProjectModules.distributions` is
+   the result: each distribution's canonical name with where it is imported, sorted. Two
+   cases join the refusal above: a top-level package that imports here (`sys.modules`, or
+   `importlib.util.find_spec`) and that no distribution provides, and a distribution
+   installed from a path or a URL (PEP 610's `direct_url.json`), since `name==version` from
+   the index is not that code. A package that does not import here is not judged: the dry
+   run runs the code. The pipeline's `modules/` folder is never
    bundled: the pruned graph is expanded, so it holds the submodels' own nodes, and its
    preamble never holds the pipeline file's `from modules import ...`, which the parser
    leaves out as generated code. A `modules` import a definition file's preamble carries into
@@ -554,7 +568,9 @@ image; the lock's roots: the scoring runtime `_SCORING_RUNTIME_DEPENDENCIES` and
 model-runtime packages each artefact needs (never `mlflow`: a shipped graph reads every model
 and optimiser result from its bundle) — a Model Scoring artefact's
 registered model family's `distributions` (`family_for_suffix`), a Load File artefact's entry
-in `_LOAD_FILE_EXT_TO_DEPS`; then `haute` itself without its dependencies; every root pinned
+in `_LOAD_FILE_EXT_TO_DEPS` — and the distributions the served code imports from
+(`ProjectModules.distributions`, but those the scoring runtime already names), the two
+joined by `_extra_deps`, each with what needs it; then `haute` itself without its dependencies; every root pinned
 through `importlib.metadata` to the version installed in the deploying environment — the
 container unpickles the model, so a runtime resolved fresh at image-build time could load it
 under a different version than wrote it; a runtime the artefacts need that is not installed
@@ -736,7 +752,7 @@ runs, `mlflow` (Model Serving builds a model's container only with `mlflow` itse
 environment), Polars (a Polars release can change a pipeline's results and memory behaviour, so
 a range would let a later release change a deployed model without a redeploy), pandas and NumPy
 (the pyfunc boundary's own imports) and the engine each bundled artefact loads under
-(`_container._extra_deps_by_artifact`, the list a container image pins, so an XGBoost, LightGBM,
+(`_container._extra_deps`, the list a container image pins, which holds the distributions the served code imports from too, so an XGBoost, LightGBM,
 CatBoost, EBM, t-boost or GLM model serves under the release that trained it rather than whatever
 haute's ranges resolve at build time; `_pinned_dockerfile_dependency` refuses a distribution not
 installed here), each named once; the manifest records the lock as `dependency_lock`, and
@@ -1183,7 +1199,14 @@ what they cover:
   a project module outside `utility`, imported from the preamble or from a `utility` file,
   is refused when the deploy is resolved, naming the module and file, that a pipeline without
   project modules bundles none, and that a served haute wheel is logged under the model's
-  `code/`, the path its `conda.yaml` and `requirements.txt` require it by.
+  `code/`, the path its `conda.yaml` and `requirements.txt` require it by. For the packages
+  the served code imports it checks that an import in the preamble, in a `utility` file and
+  in a node's code each names its distribution; that the distribution is among the image's
+  pins and a Databricks model's lock roots; that such a pipeline is served with a 200 by an
+  app in which nothing outside the image's lock can be imported; that of the distributions
+  sharing a namespace package the one holding the imported module is taken; and that a
+  module no distribution provides and a distribution installed from a path are each refused
+  by name, while a module that does not import is left to the dry run.
 - **`test_deploy_lock.py`** — the resolver run through `tests/_fake_uv.py` (the suite-wide
   `_offline_dependency_resolver` fixture: an offline uv that pins each root, so no test reaches
   an index): resolved for Linux x86_64 from wheels with hashes whatever the host, constraints
