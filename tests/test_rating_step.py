@@ -1080,9 +1080,12 @@ class TestRatingStepCodegen:
             cfg_file.parent.mkdir(parents=True, exist_ok=True)
             cfg_file.write_text(content, encoding="utf-8")
 
+        # The Data Input reads its own file: the generated pipeline runs on that.
+        pl.DataFrame({"band": ["A", "B"]}).write_parquet(tmp_path / "data.parquet")
+
         ns = {"__file__": str(main_path)}
         exec(compile(code, str(main_path), "exec"), ns)
-        result = ns["pipeline"].score(pl.DataFrame({"band": ["A", "B"]}))
+        result = ns["pipeline"].run(source="live")
         if isinstance(result, pl.LazyFrame):
             result = result.collect()
 
