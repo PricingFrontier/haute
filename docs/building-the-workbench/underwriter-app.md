@@ -79,7 +79,7 @@ Beneath the bar are:
 - where it came from
 - who it is with, which you can change
 
-Assigning, archiving, restoring, marking final and amending a quote change those details alone: its values and price are kept. The quote's activity shows when it moved.
+Assigning, archiving, restoring, marking final and amending a quote change those details alone: its values and price are kept. **Activity**, under **History**, shows when it moved.
 
 ### Saving a quote
 

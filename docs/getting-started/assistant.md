@@ -97,6 +97,8 @@ What the check found appears on each change card (see [Checking the data](#check
 
 An `external` endpoint must use `max_sensitivity = "public"` and cannot allow executable source, row samples or aggregate statistics. In practice that means an external service gets an assistant that can neither read nor edit the pipeline, whichever provider it is: the panel says **Assistant cannot edit this project**. So use `organization` for your own Databricks workspace.
 
+**When an Anthropic or OpenAI endpoint may be `organization`.** Declaring `organization` lets the assistant send that service what an `external` one never gets: your pipeline's code and, where the settings above allow them, row samples and statistics of your data. Declare it only for a service your organisation has approved to receive those. Haute cannot check this, so the declaration is your organisation's decision to make. An endpoint it has not approved is `external`.
+
 ---
 
 ## The keys in .env

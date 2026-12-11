@@ -125,6 +125,24 @@ The third line starts the editor through the environment's own Python, so you do
 - Both of these forms and plain `haute serve` are the same command and accept the same options.
 - The `python -m haute` form works for `haute init` too: `python -m haute init`.
 
+### Starting a new project on a managed computer
+
+The `.venv` folder is the project's own environment, the same kind of folder `python -m venv` makes. To start a new project, make it from the approved Python in place of the three commands at the top of this page:
+
+```powershell
+uv init my-pricing-project --python "C:\Path\To\Approved\python.exe" --no-python-downloads
+cd my-pricing-project
+uv venv --python "C:\Path\To\Approved\python.exe" --no-managed-python --no-python-downloads
+uv add haute --no-python-downloads
+.\.venv\Scripts\python.exe -m haute init --target databricks
+.\.venv\Scripts\python.exe -m haute serve
+```
+
+- `uv venv` makes `.venv` from the approved Python, and `uv add` installs Haute into it.
+- The last two lines run Haute through that environment's own Python, since the `haute.exe` launcher is what the policy blocks.
+
+If uv itself is barred, see [Starting a new project without uv](#starting-a-new-project-without-uv).
+
 If the approved Python interpreter itself is blocked, IT must permit or provision it. Haute does not bypass operating-system policy.
 
 ### When uv itself is barred
@@ -181,6 +199,25 @@ A `git pull` in a terminal lists the files it changed. When `requirements.lock.t
 - **What you see.** `python -m venv --clear .venv` stops with `[WinError 5] Access is denied`, naming a file under `.venv` (often a `.pyd`).
 - **Why.** A Python process still holds files in that `.venv`: `haute serve` or `haute app serve`, or one of their worker processes. By the time the command stops, it has removed part of `.venv`.
 - **What to do.** Stop every terminal running `haute serve` or `haute app serve`, and check Task Manager for a `python.exe` from that `.venv`. Then run the first two lines again: they rebuild `.venv` whole.
+
+#### Starting a new project without uv
+
+A new project needs neither uv nor an existing project to copy. From the folder you keep projects in:
+
+```powershell
+mkdir my-pricing-project
+cd my-pricing-project
+git init
+& "C:\Path\To\Approved\python.exe" -m venv .venv
+.\.venv\Scripts\python.exe -m pip install haute
+.\.venv\Scripts\python.exe -m haute init --target databricks
+.\.venv\Scripts\python.exe -m haute serve
+```
+
+- `git init` makes the folder a Git repository, which Haute needs before it will open a project. (`uv init` does this for you, which is why the commands at the top of this page have no such line.)
+- `haute init` ends by suggesting `uv sync` and `uv run haute serve`. Without uv, the last line above is how you start the editor.
+
+One thing still needs uv, once: the project has no `uv.lock`, and the CI files `haute init` writes install from it. Before the project's first pull request, whoever maintains it runs `uv lock` on a computer where uv is installed, commits `uv.lock`, and does the maintainer's steps above.
 
 ---
 

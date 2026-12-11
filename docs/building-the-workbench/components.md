@@ -24,7 +24,7 @@ Select a component to open its properties on the right. The first is its **Compo
 
 A Table's and a Collection's properties are in two panes:
 
-- **Config**: its **fields**, the schema columns it shows. Tick them from the schema's tables of its kind (many-row tables for a Table, one-row tables for a Collection), and set their **order** (drag, or Alt+Up and Alt+Down). **Search fields** over them shows only the columns whose name or label holds what you type.
+- **Config**: its **Fields**, the schema columns it shows. Tick them from the schema's tables of its kind (many-row tables for a Table, one-row tables for a Collection), and set their **Order** (drag, or Alt+Up and Alt+Down). **Search fields** over them shows only the columns whose name or label holds what you type.
 - **Display**: its title, when it shows ([Show When](show-when.md)), whether it collapses, its **Layout** and its look.
 
 On **Display**, the title, when it shows and whether it collapses are always open. **Layout** and each part of the look are folds under them:
@@ -36,7 +36,7 @@ On **Display**, the title, when it shows and whether it collapses are always ope
 
 **Layout** sets:
 
-- for a Table: the rows it starts with, whether they are **fixed** (no rows inserted or deleted) and whether it is **transposed** ([Transposed Tables](#transposed-tables));
+- for a Table: the rows it starts with, **Fixed rows** (no rows inserted or deleted) and **Transposed** ([Transposed Tables](#transposed-tables));
 - for a Collection: its columns across.
 
 Output columns are shaded.
@@ -63,7 +63,7 @@ A transposed Table turns its grid on its side:
 
 ### Groups and spacers
 
-With **groups** ticked, the columns side by side in one schema group share a heading over their labels; a column in no group has none. On a transposed Table, the groups sit in a column before the labels. Order the fields so each group's columns are together.
+With **Groups** ticked, the columns side by side in one schema group share a heading over their labels; a column in no group has none. On a transposed Table, the groups sit in a column before the labels. Order the fields so each group's columns are together.
 
 To group a Collection's fields, press **Add spacer** under its order and drag the spacer between two fields (or move it with Alt+Up and Alt+Down). The Collection leaves a gap there, and the fields after it start a new row. Two spacers together make a wider gap, and a spacer's cross removes it.
 
@@ -84,7 +84,7 @@ Each part of a Table's look is a fold on its **Display** pane. Any colour you le
 
 | Fold | What it sets |
 |---|---|
-| **Text and rows** | **Compact** or **Comfortable** rows, the **Text size** of its values, and **Row numbers**, **groups** and **Striped rows** |
+| **Text and rows** | **Compact** or **Comfortable** rows, the **Text size** of its values, and **Row numbers**, **Groups** and **Striped rows** |
 | **Header** | Labels **As written** or in **Capitals**, their **Size** (**Auto** is the values' size, a pixel smaller in capitals), **Direction** and **Align**, a **Fill** and **Font** colour for the whole header, **Bold** and **Wrap** |
 | **Lines** | Which **Gridlines** to draw (**Between rows**, a **Full grid** or none), their **Style** (solid, dashed or dotted), **Weight** (thin, medium or thick) and **Colour**. The weight and colour also apply to the rule under the header and the line before the output columns, which stay solid |
 | **Frame** | Whether it is framed and, if so, the frame's **Weight** and **Colour**. The rule under its title takes the colour too |

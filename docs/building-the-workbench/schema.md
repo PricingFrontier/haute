@@ -227,7 +227,7 @@ The index is also each row's key in the saved quotes ([Reading quotes with SQL](
 - An Integer index that isn't **Numbered** takes a number format, and a **Typed** index in a table with inputs takes a placeholder (the table below gives the choices).
 - It takes no Required, range or default.
 
-An index is an Integer or Text, and gets its values in one of three ways, chosen under **Index values** in its config panel (the sliders button beside the field):
+An index is an Integer or Text, and gets its values in one of three ways, chosen under **Index values** in its details (**Label, help, rules and format**, the sliders button beside it; see [A column's details](#a-columns-details)):
 
 | Choice | In a table with inputs | In a table of outputs alone |
 |---|---|---|
@@ -263,7 +263,7 @@ For example, take a `coverage` table. Its index is renamed `peril`, made Text, a
 The schema becomes the pipeline's tables, and the schema pane names anything that would stop that:
 
 - A table's name must be an identifier (letters, digits and underscores), unique whatever its case. Its pipeline names, the name with `_input` and `_output`, follow the rules a [Quote Input](../building-models/nodes/quote-input.md)'s labels follow.
-- A column's name must be an identifier that isn't a Python keyword, unique in its table across both headings.
+- A column's name must be an identifier that isn't a Python keyword (a word Python keeps for itself, such as `class` or `from`), unique in its table across both headings.
 - An input's range must not be inverted.
 - Allowed values must be of the column's type and read from a params file. A True/false or Date column can have none.
 - An index that gives a row for each value needs allowed values. In an Integer index they must still differ once read as whole numbers: `1` and `01` are one value, so they can't key two rows.

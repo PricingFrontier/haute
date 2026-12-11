@@ -118,4 +118,5 @@ A run marks each test quote with one of four results:
 When you build the app (`haute app build`, which CI runs on every pull request), every test quote is priced the same way:
 
 - One whose answer moved is listed, and the build still passes. The move is the change the pull request makes. Its reviewers read it in `test_quotes_report.md`, which CI keeps with the run.
+- One that no longer compares is listed too, with the reason, and the build still passes.
 - One that doesn't price fails the build.
