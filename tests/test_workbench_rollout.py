@@ -65,6 +65,8 @@ class FakeHost:
             "containers": 1,
             "address": ADDRESS,
             "client_id": "app-client-id",
+            # The registry of OLD and NEW, set on the app as IT's setup sets it.
+            "registries": ("acr.example.io",),
         }
         self.settings.update(state)
         #: What each new revision of an image settles as: (provisioning, running).
@@ -144,6 +146,7 @@ class FakeHost:
             tag_names=frozenset(self.tags),
             recorded=rollouts._recorded(self.tags),
             ready_revision=self.ready,
+            registries=tuple(self.settings["registries"]),
         )
 
     def revision(self, name: str) -> RevisionState:
@@ -2134,12 +2137,29 @@ def test_azure_reads_the_state_the_rollout_needs(azure: Any) -> None:
         # Azure's latest ready revision, the one it sends requests to and the rollout waits
         # on: not the latest one, which is not ready until Azure says so.
         ready_revision="motor--serving",
+        registries=(),
     )
     assert state.ready_revision != state.latest_revision
     # A revision's own address is Azure's: the hosted check asks the revision there.
     assert host.revision("motor--new") == RevisionState(
         "motor--new", NEW, True, "Provisioned", "Running", f"motor--new.{ADDRESS}"
     )
+
+
+def test_azure_reads_the_registries_the_app_may_pull_from(azure: Any) -> None:
+    """A pricing API's deploy reads them before it builds (specs/deploy, Azure Container
+    Apps): by server, in lower case, as an image's reference names its registry."""
+    from azure.mgmt.appcontainers import models
+
+    host, sdk, _ = azure
+    assert host.state().registries == ()
+
+    sdk.app.properties.configuration.registries = [
+        models.RegistryCredentials(server="Pricing-A1B2C3.azurecr.io", identity="system"),
+        models.RegistryCredentials(server="ghcr.io", username="robot"),
+    ]
+
+    assert host.state().registries == ("pricing-a1b2c3.azurecr.io", "ghcr.io")
 
 
 def test_azure_sets_the_image_on_a_revision_of_its_own_within_the_deadline(azure: Any) -> None:

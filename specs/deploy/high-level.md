@@ -444,8 +444,16 @@ single hyphens, starting with a letter, ending in a letter or a digit, at most 3
 characters, which a staging suffix holding `_` or a capital breaks), no sign-in, the `azure`
 extra not installed, an app that cannot be read, one that keeps several revisions active,
 one running more than one container, one that takes no requests from outside its
-Container Apps environment, and an app or an image whose release could not be recorded
-(Azure allows a resource 50 tags and a tag's value 256 characters). A dry run reads none of
+Container Apps environment, an app or an image whose release could not be recorded
+(Azure allows a resource 50 tags and a tag's value 256 characters), and an app that holds no
+settings for the registry of the image it is about to be given (`_can_pull`). Azure refuses
+that update only once the image is built and pushed, and the deploy then waits on putting
+back what the app ran, ten minutes on a first deploy whose placeholder never serves; the
+refusal names the app, the registry and what to ask IT for. The check reads that the
+registry is set on the app, not whether the identity set there holds the role to pull,
+which Azure still answers at the update; a registry that lets anyone pull needs no setting
+and is refused wrongly, which Ralph accepted (2026-12-12). A promotion makes the same check
+on the production app, for the registry of staging's image. A dry run reads none of
 this and needs no Azure credentials.
 
 Once the image is pushed the deploy names it by digest and sets it as the app's image on a

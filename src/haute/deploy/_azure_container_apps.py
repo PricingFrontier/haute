@@ -207,6 +207,33 @@ def _record_fits(state: AppState, app: str, length: int) -> None:
         )
 
 
+def _registry(reference: str) -> str:
+    """The registry an image *reference*, or a ``[deploy.container] registry``, names: its
+    host, the part before the first ``/``, as a container app names the registries it may
+    pull from."""
+    return reference.split("/", 1)[0].lower()
+
+
+def _can_pull(state: AppState, app: str, registry: str, config: DeployConfig) -> None:
+    """Refuse an app that holds no settings for *registry*, the registry of the image it is
+    about to be given, before anything is built or changed.
+
+    Azure refuses such an update only once the image is built and pushed, and the deploy
+    then waits on putting back whatever the app ran: ten minutes on a first deploy, whose
+    placeholder never serves. This reads that the registry is set on the app. It cannot
+    read whether the identity or password set there may pull, which Azure still answers
+    at the update (``UNAUTHORIZED``)."""
+    if registry in state.registries:
+        return
+    group = config.azure_container_apps.resource_group
+    raise DeployError(
+        f"The container app {app} has no registry {registry} set on it, so it could not "
+        "pull the image a deploy gives it. Ask IT to let the app pull from the registry: "
+        "give the app's identity the AcrPull role on it, then run az containerapp registry "
+        f"set --name {app} --resource-group {group} --server {registry} --identity system."
+    )
+
+
 def _record(
     host: ContainerAppHost,
     app: str,
@@ -386,8 +413,10 @@ def deploy_to_container_app(
     if host is None:
         host = open_app(config, app)
     repository = f"{config.container.registry.rstrip('/')}/{config.model_name}"
+    state = checked_app(host, app)
     # A digest reference is the repository, "@sha256:" and 64 hexadecimal digits.
-    _record_fits(checked_app(host, app), app, len(repository) + len("@sha256:") + 64)
+    _record_fits(state, app, len(repository) + len("@sha256:") + 64)
+    _can_pull(state, app, _registry(repository), config)
     built = build_and_push_image(resolved, progress, keep_build=keep_build)
     address = update_app(
         host,
@@ -445,6 +474,8 @@ def promote_to_container_app(
     with _deploy_errors():
         staged = promoted_release(staging_host, _STAGING, commit, _REMEDIES)
     _record_fits(state, app, len(staged.image))
+    # The registry staging's image is in, which is where production pulls it from.
+    _can_pull(state, app, _registry(staged.image), config)
     say(f"  ✓ Staging ({staging_app}) runs {staged.image} for commit {commit[:12]}")
     address = update_app(
         host,

@@ -183,6 +183,7 @@ A deploy reads the container app first, and refuses, naming the app, when it cou
 |---|---|
 | `keeps several revisions active` | Ask IT to set the app's revision mode to **Single** |
 | `takes no requests from outside its Container Apps environment` | Ask IT to let ingress accept traffic from outside the environment. CI calls the app to check it |
+| `has no registry ... set on it` | The app has not been allowed to pull from your registry. Ask IT to finish [step 3 of the setup](#infrastructure-setup-one-time-done-by-it): the message gives the command |
 | `is not a name Azure allows a container app` | Change `container_app_name` or `[ci.staging] endpoint_suffix` in `haute.toml`: lower-case letters, digits and single hyphens, 32 characters at most together |
 | `Azure could not read the Container App` | No app of that name is in `resource_group`, or CI's identity may not read it. The staging app is `container_app_name` with the suffix after it |
 | a variable such as `AZURE_SUBSCRIPTION_ID` | A secret from [Step 2](#step-2-add-credentials-to-ci) is missing |
@@ -190,7 +191,7 @@ A deploy reads the container app first, and refuses, naming the app, when it cou
 
 ### The container app cannot pull the image
 
-The deploy job fails with Azure's `UNAUTHORIZED: authentication required`, naming your registry. The image was built and pushed, but the container app is not allowed to pull it. Ask IT to give each app pull access to the registry ([step 3 of the setup](#infrastructure-setup-one-time-done-by-it)), then run the deploy job again.
+A deploy checks, before it builds, that your registry is set on the container app ([The deploy stops before it builds anything](#the-deploy-stops-before-it-builds-anything)). It cannot see whether the identity set there may pull. When it may not, the deploy job fails with Azure's `UNAUTHORIZED: authentication required`, naming your registry: the image was built and pushed, but the app is not allowed to pull it. Ask IT to give each app's identity the `AcrPull` role on the registry ([step 3 of the setup](#infrastructure-setup-one-time-done-by-it)), then run the deploy job again.
 
 On an app's first deploy the job takes about ten minutes to fail this way, and the message goes on to say that putting the previous release back failed too. The previous release there is the placeholder image IT created the app with, which never served, so nothing was lost.
 

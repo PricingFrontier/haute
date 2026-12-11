@@ -150,7 +150,8 @@ class AppState:
     time, its containers' images, its address outside its Container Apps environment (None
     without external ingress), its latest revision
     and every active one, its Microsoft Entra ID registration's client ID (None without one),
-    the names of its Azure tags and the release recorded on it (None without a whole record)."""
+    the names of its Azure tags, the release recorded on it (None without a whole record) and
+    the registries it holds settings to pull from, each by its server in lower case."""
 
     single_revision: bool
     images: tuple[str, ...]
@@ -163,6 +164,8 @@ class AppState:
     #: Azure's latest ready revision: in single revision mode the one serving, while it is
     #: active. A revision on its way out can stay active beside it, taking no traffic.
     ready_revision: str | None = None
+    #: A pricing API's deploy reads these before it builds; a rollout does not.
+    registries: tuple[str, ...] = ()
 
 
 class ContainerAppHost(Protocol):
@@ -1067,6 +1070,11 @@ class AzureContainerApps:
             tag_names=frozenset(tags),
             recorded=_recorded(tags),
             ready_revision=properties.latest_ready_revision_name or None,
+            registries=tuple(
+                str(each.server).lower()
+                for each in getattr(configuration, "registries", None) or ()
+                if each.server
+            ),
         )
 
     def _client_id(self) -> str | None:

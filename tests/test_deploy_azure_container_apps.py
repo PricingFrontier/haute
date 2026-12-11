@@ -655,3 +655,76 @@ def test_only_a_target_whose_deploy_updates_its_service_promotes(target: str) ->
     assert "--from-staging" in str(refused.value)
     assert "azure-container-apps" in str(refused.value)
     assert target in str(refused.value)
+
+
+# ── an app that could not pull the image, refused before anything is built ────
+
+
+@pytest.mark.parametrize(
+    "registries",
+    [(), ("other.azurecr.io",)],
+    ids=["no registry set", "another registry set"],
+)
+def test_an_app_with_no_registry_set_on_it_is_refused_before_anything_is_built(
+    registries: tuple[str, ...],
+) -> None:
+    """On the Azure rig (2026-12-11) an app IT had not let pull from the registry failed
+    its first deploy only after the image was built and pushed, and the job then spent ten
+    minutes putting back a placeholder that never served. Ralph, asked whether a deploy
+    should look first: "Yes." """
+    host = FakeHost(registries=registries)
+
+    with (
+        patch("haute.deploy._container.build_and_push_image") as build,
+        pytest.raises(DeployError) as refused,
+    ):
+        _deploy(make_resolved_deploy(config=_config()), host)
+
+    message = str(refused.value)
+    assert "The container app motor-staging has no registry acr.example.io set on it" in message
+    # What to ask IT for, with the app and its resource group named.
+    assert "AcrPull" in message
+    assert (
+        "az containerapp registry set --name motor-staging --resource-group rg-pricing "
+        "--server acr.example.io --identity system" in message
+    )
+    build.assert_not_called()
+    assert host.calls == []
+
+
+def test_the_registry_is_the_images_host_whatever_its_case_or_its_path() -> None:
+    config = _config(
+        container=ContainerConfig(
+            base_image="python:3.11.9-slim", registry="ACR.Example.io/pricing/team"
+        )
+    )
+    built = ContainerBuildResult(
+        image_tag="acr.example.io/pricing/team/motor:abc1234",
+        model_name="motor",
+        model_version="abc1234",
+        build_dir=None,
+    )
+
+    with (
+        patch("haute.deploy._container.build_and_push_image", return_value=built),
+        patch("haute.deploy._container._docker_repo_digest", return_value=NEW),
+    ):
+        _deploy(make_resolved_deploy(config=config), FakeHost())
+
+
+def test_production_that_could_not_pull_stagings_image_is_refused_and_not_changed() -> None:
+    """The registry is the one staging's image is in, wherever haute.toml now points."""
+    production = FakeHost(OLD, registries=())
+
+    with pytest.raises(DeployError) as refused:
+        _promote(_staged(), production)
+
+    assert "The container app motor has no registry acr.example.io set on it" in str(refused.value)
+    assert production.calls == []
+
+
+def test_the_smoke_test_and_the_impact_analysis_read_an_address_whatever_registry_is_set() -> None:
+    """They change nothing and pull nothing: the check is the deploy's own."""
+    state = azure.checked_app(FakeHost(registries=()), "motor-staging")
+
+    assert state.address == ADDRESS
