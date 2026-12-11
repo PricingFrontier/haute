@@ -45,7 +45,7 @@ How long each kind of run may take, in minutes, up to 10,080 (a week):
 
 ## Automatic figures
 
-A number you have not set shows the figure Haute works out, with **Auto** beside it. Type a number to set your own. To go back to the automatic figure, clear the box or click the circular arrow beside it.
+Every number but **Preview rows** shows the figure Haute works out, with **Auto** beside it, until you set your own. Type a number to set it. To go back to the automatic figure, clear the box or click the circular arrow beside it.
 
 ## Where the settings are kept
 

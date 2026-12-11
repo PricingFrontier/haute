@@ -307,9 +307,8 @@ Whoever installed uv is the one to take it off:
 
 - **You installed it**, as [Setting up your environment](../getting-started/environment.md#2-uv)
   describes. Delete `uv.exe`, `uvx.exe` and `uvw.exe` from the `.local\bin` folder in your
-  user folder (on macOS or Linux, `uv` and `uvx` from `~/.local/bin`), then close and reopen
-  VS Code. These are [uv's own steps](https://docs.astral.sh/uv/getting-started/installation/#uninstallation),
-  and they need no administrator rights.
+  user folder (on macOS or Linux, `uv` and `uvx` from `~/.local/bin`). These are
+  [uv's own steps](https://docs.astral.sh/uv/getting-started/installation/#uninstallation).
 - **IT installed it.** Ask IT to remove it.
 
 [When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)

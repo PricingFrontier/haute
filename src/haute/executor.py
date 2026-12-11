@@ -2468,6 +2468,8 @@ def prepare_data_output(
                 recipe=output_write_recipe,
                 execution_context=execution_context,
                 node_id=output_node_id,
+                # The folder its destination was checked against (resolve_data_output_path).
+                base_dir=graph_pipeline_dir(graph) or root,
             )
 
         execution_context.checkpoint(label="before_output_write", node_id=output_node_id)

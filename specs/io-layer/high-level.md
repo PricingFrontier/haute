@@ -295,7 +295,14 @@ and writing use the same resolution, and writing creates missing parent director
 A lakehouse locator, a table's folder, resolves the same way: from the project root, a bare
 name in `files/outputs/`, with no extension added, so the destination the panel shows is
 the folder written. It used to be taken from the pipeline file's folder while the panel
-named the project's. A database locator keeps its own resolution.
+named the project's. A save and `haute lint` hold that folder to the rule a file's is
+held to (inside the project, not absolute, spelled as on disk).
+
+A database locator keeps its own resolution, the one a Data Input reads by: a relative
+SQLite address is taken from the pipeline file's folder, to check it and to write it. The
+writer used to be handed the address as written, which the driver opens from the working
+directory, so a Data Output wrote `sqlite:///out.db` beside the project's files while a
+Data Input read the same address from the pipeline's folder.
 
 **Reading an input's bytes.** One set of rules reads the bytes of an input's own file,
 whichever node reads it (`haute._input_files`), so one file reads alike as a request, as

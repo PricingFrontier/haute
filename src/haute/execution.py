@@ -1011,13 +1011,15 @@ def _data_output_file(config: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     if not isinstance(raw, str) or not raw.strip():
         return ()
     try:
-        writes_a_file = not is_databricks_output(config) and (
-            format_group(format_for_config(config)) == "file"
+        # A file, or a lakehouse table's folder: each is a path its writer takes from the
+        # project root.
+        writes_a_path = not is_databricks_output(config) and (
+            format_group(format_for_config(config)) in ("file", "lakehouse")
         )
     except PolarsIoConfigError:
         # A format the registry does not know names no file; its config is refused apart.
         return ()
-    return (("path", data_output_written_path(config)),) if writes_a_file else ()
+    return (("path", data_output_written_path(config)),) if writes_a_path else ()
 
 
 #: Each file of the project a node type writes, given its config: the setting naming it,

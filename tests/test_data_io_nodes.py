@@ -2940,6 +2940,48 @@ def test_prepare_database_output_without_staging_path_is_transactional(
     assert prepared.response.row_count == 1
 
 
+def test_a_database_output_writes_a_relative_sqlite_address_where_a_data_input_reads_one(
+    haute_scratch: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Data Input reads `sqlite:///results.sqlite` from the pipeline file's folder. A
+    Data Output checked the same address against that folder and then handed it to the
+    writer as written, which the driver opens from the working directory: one address,
+    read from one folder and written to another (found on 2026-12-12 with a run)."""
+    import sqlite3
+
+    nested = haute_scratch / "rating"
+    nested.mkdir()
+    # The working directory a server is usually started in: the project's root.
+    monkeypatch.chdir(haute_scratch)
+    source = haute_scratch / "input.parquet"
+    pl.DataFrame({"value": [1, 2]}).write_parquet(source)
+    graph = PipelineGraph(
+        nodes=[
+            _ready_data_input_node(
+                "din", {"input_type": "file", "format": "parquet", "path": str(source)}
+            ),
+            _data_output_node(
+                "dout",
+                {
+                    "output_type": "database",
+                    "format": "database",
+                    "table": "results",
+                    "uri": "sqlite:///results.sqlite",
+                },
+            ),
+        ],
+        edges=[_edge("din", "dout")],
+        source_file="rating/main.py",
+    )
+
+    prepared = prepare_data_output(graph, "dout", project_root=haute_scratch)
+
+    assert prepared.response.row_count == 2
+    assert not (haute_scratch / "results.sqlite").exists()
+    with sqlite3.connect(nested / "results.sqlite") as written:
+        assert written.execute("SELECT COUNT(*) FROM results").fetchone() == (2,)
+
+
 def _sink_route_graph() -> PipelineGraph:
     return PipelineGraph(
         nodes=[

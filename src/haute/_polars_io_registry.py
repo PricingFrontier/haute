@@ -1485,11 +1485,14 @@ def write_polars_output(
     recipe: WriteRecipe | None = None,
     execution_context: ExecutionContext | None = None,
     node_id: str | None = None,
+    base_dir: Any = None,
 ) -> int | None:
     """Execute the polars output invocation a dataOutput config describes.
 
     *resolved_path* is the filesystem target the caller resolved (sink-path
-    discipline lives with the executor); database outputs ignore it. Returns
+    discipline lives with the executor); database outputs ignore it, and take a
+    relative SQLite address from *base_dir*, the pipeline file's folder, as a
+    Data Input reads one. Returns
     a row count when the write path reports one (eager writes, database),
     else ``None`` (streaming sinks — the caller may re-scan).
 
@@ -1523,8 +1526,14 @@ def write_polars_output(
 
     try:
         if fmt.source_kind == "database":
+            from haute._database_io import anchored_sqlite_uri
+
             df = streaming_collect(lf)
-            rows = df.write_database(target["table"], connection=target["uri"], **arguments)
+            rows = df.write_database(
+                target["table"],
+                connection=anchored_sqlite_uri(target["uri"], base_dir),
+                **arguments,
+            )
             return int(rows) if isinstance(rows, int) else df.height
 
         if resolved_path is None:
