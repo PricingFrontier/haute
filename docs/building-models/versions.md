@@ -303,6 +303,18 @@ If the message instead says ruff could not run, the hook could not start `uv run
 check that uv is installed and that `uv sync` succeeds in the project folder. If your
 computer's policy blocks uv, take it off PATH: the hook then skips ruff, as below.
 
+Whoever installed uv is the one to take it off:
+
+- **You installed it**, as [Setting up your environment](../getting-started/environment.md#2-uv)
+  describes. Delete `uv.exe`, `uvx.exe` and `uvw.exe` from the `.local\bin` folder in your
+  user folder (on macOS or Linux, `uv` and `uvx` from `~/.local/bin`), then close and reopen
+  VS Code. These are [uv's own steps](https://docs.astral.sh/uv/getting-started/installation/#uninstallation),
+  and they need no administrator rights.
+- **IT installed it.** Ask IT to remove it.
+
+[When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)
+says how to work on a computer without uv.
+
 ## On a computer without uv
 
 The hook runs ruff through uv. Where it finds no uv, as on a laptop whose policy bars it,

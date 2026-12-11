@@ -245,16 +245,16 @@ What differs from a Transform node:
 - **Join another input** and **Append inputs** are offered only on a Load File node, because only there can the steps refer to the node's other inputs by name. On the other nodes the steps see only `df`.
 - The column boxes suggest the node's input columns and the columns the node itself produced in its last preview, such as a Model Scoring node's prediction column or a Data Input's columns. Where one of these nodes shows a [code box](#when-a-node-shows-a-code-box) instead of steps, the code box suggests the same columns.
 
-What `df` holds on each node, and the hint beside the code box where the node shows one:
+What `df` holds on each node:
 
-| Node | `df` holds | Hint |
-|---|---|---|
-| [Data Input](data-input.md) | The loaded data | "df = the opened input snapshot" |
-| [Load File](external-file.md) | The first input; the loaded file is `obj`, which only a **Free code** step, or the node's code when it is not steps, can use, for example to score with `obj.predict(...)` | "obj = loaded file, assign to df" |
-| [Rating Step](rating-step.md) | The rated data | "use df for rated data" |
-| [Expander](scenario-expander.md) | The expanded data | "use df for expanded data" |
-| [Model Scoring](model-score.md) | The scored data, with the prediction in the node's output column | "Post-processing Code (optional)" |
-| [Explore](explore.md) (**TRANSFORM** pane) | The node's input | "assign to df" |
+| Node | `df` holds |
+|---|---|
+| [Data Input](data-input.md) | The loaded data |
+| [Load File](external-file.md) | The first input; the loaded file is `obj`, which only a **Free code** step, or the node's code when it is not steps, can use, for example to score with `obj.predict(...)` |
+| [Rating Step](rating-step.md) | The rated data |
+| [Expander](scenario-expander.md) | The expanded data |
+| [Model Scoring](model-score.md) | The scored data, with the prediction in the node's output column |
+| [Explore](explore.md) (**TRANSFORM** pane) | The node's input |
 
 ## When a node shows a code box
 
@@ -297,35 +297,6 @@ If you're coming from a drag-and-drop pricing tool, the code on this page may lo
 | `.filter(...)` | Keeps only rows that match a condition. |
 | `pl.when(...).then(...).otherwise(...)` | An IF statement. |
 | `pl.lit("value")` | A fixed/literal value. |
-
-### Common patterns
-
-The examples below assume one upstream node called `policies`; start from the input's name and assign the result to `df`. In a **Free code** step, start from `df` in place of `policies`, so the code carries on from the steps before it.
-
-**Calculate a derived column:**
-
-```python
-df = policies.with_columns(
-    (pl.col("premium") * pl.col("expense_loading")).alias("loaded_premium")
-)
-```
-
-**Filter rows:**
-
-```python
-df = policies.filter(pl.col("cover_type") == "comprehensive")
-```
-
-**Conditional logic:**
-
-```python
-df = policies.with_columns(
-    pl.when(pl.col("driver_age") < 25)
-      .then(pl.lit("young"))
-      .otherwise(pl.lit("standard"))
-      .alias("driver_category")
-)
-```
 
 ## The COLUMNS tab
 

@@ -108,6 +108,7 @@ nav:
     - building-models/index.md
     - Price Tracing: building-models/price-tracing.md
     - Execution Strategy: building-models/execution-strategy.md
+    - Pipeline Settings: building-models/pipeline-settings.md
     - Project Files: building-models/project-files.md
     - Versions: building-models/versions.md
     - Recovering a Pipeline: building-models/recovering-a-pipeline.md

@@ -51,7 +51,7 @@ BEFORE                        AFTER
 The index column keeps its default name, `scenario_index`. Both ends of the range are included.
 
 !!! warning "Row multiplication"
-    The output has `rows × steps` rows. 1,000 rows with 50 steps produces 50,000 rows. A large expanded table is streamed in batches. **Chunk rows**, in Pipeline settings, sets how many rows a batch holds, and the optimiser uses the same setting.
+    The output has `rows × steps` rows. 1,000 rows with 50 steps produces 50,000 rows. A large expanded table is streamed in batches. **Chunk rows**, in [Pipeline settings](../pipeline-settings.md), sets how many rows a batch holds, and the optimiser uses the same setting.
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/expander/<node name>.json`, which the node's decorator in the pipeline's `.py` file names: `@pipeline.scenario_expander(config="config/expander/<node name>.json")`. Steps on the **TRANSFORM** tab are stored in the sidecar as `steps`, and the code they generate is the body of the node's function, which takes the expanded data as `df`; code the other steps cannot hold goes in a **Free code** step.

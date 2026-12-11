@@ -19,7 +19,8 @@ a diagnostic for two of the outcomes listed under
 
 - In a preview, the icon sits beside the row and column counts. Click it to read what
   happened, at which node and operator, and the **Suggested action**.
-- In the panels, open **Execution strategy technical details** under the message. Read the
+- In the panels, open **Execution strategy technical details** under the message. The
+  details start with **Profile** and the kind of run, such as `Profile preview`. Read the
   **Blocking node** and **Operator** first, then the **Reserved envelope** and the
   proposed **Remediation**.
 

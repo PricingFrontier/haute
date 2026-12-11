@@ -133,7 +133,7 @@ Model Training, Optimisation and Explore nodes split their settings into panes i
 
 Under the canvas, the preview shows the selected node's output.
 
-- **Calculation**, in Pipeline settings (the **Pipeline** button in the toolbar, under the source dropdown), sets when a preview is calculated. Set to **Automatic**, clicking a node calculates its preview. Set to **Manual**, a node shows its last result until you click **Refresh** (Ctrl+Enter).
+- **Calculation**, in [Pipeline settings](../pipeline-settings.md) (the **Pipeline** button in the toolbar, under the source dropdown), sets when a preview is calculated. Set to **Automatic**, clicking a node calculates its preview. Set to **Manual**, a node shows its last result until you click **Refresh** (Ctrl+Enter).
 - **Preview rows**, also in Pipeline settings, sets how many rows a preview shows (0 means no limit).
 - **Search columns...** narrows the columns shown.
 - Click a cell to trace how its value was calculated (see [Price tracing](../price-tracing.md)).

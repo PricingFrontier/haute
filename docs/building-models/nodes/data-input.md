@@ -44,7 +44,7 @@ For a **CSV** file, the tab also shows the columns and types Haute detects in th
 |---|---|
 | **FORMAT** | **Database (URI)**. This release reads SQLite databases. |
 | **CONNECTION ENVIRONMENT REFERENCE** | The name of an environment variable that holds the database URI. An environment variable is a named setting kept outside the pipeline: set it in the project's `.env` file, which the editor reads when it starts ([Credentials](../../deployment/index.md#credentials)). |
-| **CREDENTIAL-FREE URI** | A database URI, such as `sqlite:///policies.db`, used instead of a connection reference. Filling in one of the two clears the other. |
+| **CREDENTIAL-FREE URI** | A database URI, such as `sqlite:///policies.db`, used instead of a connection reference. A relative SQLite address, as in that example, is taken from the folder of your pipeline file. Filling in one of the two clears the other. |
 | **QUERY \*** | The read-only SQL query that selects the data. |
 
 !!! warning "Credentials never go in the pipeline"
@@ -120,7 +120,7 @@ The **COLUMNS** tab chooses which of the loaded columns the node passes on (see 
 
 A parquet file is read directly. Every other source - another file format, a database, a lakehouse or Databricks table, inline records - is first copied into a cached parquet snapshot, and the pipeline reads the snapshot. Haute refreshes a snapshot when it detects that the source has changed.
 
-For a snapshot source, **Import** sits beside **Refresh** in the node's data preview. It re-reads the source and caches it as a new snapshot, and its tooltip shows when the source was last imported. Haute cannot detect changes to a database, lakehouse or Databricks table, so for those sources **Import** is the only way to pick up new data. To delete cached snapshots, use **Cached data** in Pipeline settings.
+For a snapshot source, **Import** sits beside **Refresh** in the node's data preview. It re-reads the source and caches it as a new snapshot, and its tooltip shows when the source was last imported. Haute cannot detect changes to a database, lakehouse or Databricks table, so for those sources **Import** is the only way to pick up new data. To delete cached snapshots, use **Cached data** in [Pipeline settings](../pipeline-settings.md#cached-data).
 
 While an import runs, the button counts the rows written so far, for a source that is written in steps: a database or Databricks table, or a parquet or IPC file. A CSV is written in one pass and shows **Importing…** until it finishes.
 

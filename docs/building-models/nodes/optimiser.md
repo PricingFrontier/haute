@@ -91,7 +91,7 @@ The pane opens with **SOLVER SETTINGS**:
 | **CD iterations** | Ratebook mode: maximum coordinate descent iterations. Defaults to 10. |
 | **CD tolerance** | Ratebook mode: coordinate descent convergence tolerance. Defaults to `1e-3`. |
 
-The solver reads the scored scenarios in batches. The batch size is **Chunk rows** from Pipeline settings, raised for the solve when needed so that a batch holds at least one whole quote.
+The solver reads the scored scenarios in batches. The batch size is **Chunk rows** from [Pipeline settings](../pipeline-settings.md), raised for the solve when needed so that a batch holds at least one whole quote.
 
 Below the settings:
 
@@ -148,7 +148,7 @@ A finished solve opens in a results panel under the canvas. Its header shows whe
     - **More than one swept constraint.** **X axis:** chooses the constraint to plot against and **Holding … at** chooses the values the others are held at (a % of baseline constraint's as percentages).
 - **Summary** (under the frontier chart, or a view of its own when nothing was swept):
     - The objective and, per constraint, the bound the result was solved at, the achieved total, the slack, whether the bound is met, and λ, the constraint's multiplier. An **at least** constraint (absolute or % of baseline) enters each quote's choice as +λ × its column, and an **at most** constraint as −λ × its column.
-    - In ratebook mode, **Clamp rate** describes the search, not the result. The solver fits one factor at a time and, for each quote, tries every candidate value of that factor. Each trial gives the quote a product of factors. A product strictly outside the scenario range is scored at the nearest end of the range, and the clamp rate is the share of trials where that happened, averaged over every factor on every coordinate-descent pass. A high rate means the search often tried factor combinations the scenario range does not cover. It is not the share of quotes that finish at the edge of the range.
+    - In ratebook mode, **Clamp rate** describes the search, not the result. The solver fits one factor at a time and, for each quote, tries every candidate value of that factor. Each trial gives the quote a product of factors. A product strictly outside the scenario range is scored at the nearest end of the range, and the clamp rate is the share of trials where that happened, averaged over every factor on every coordinate-descent pass. For example, 8 quotes and 3 candidate values make 24 trials for one factor on one pass; if 16 of them give a product outside the range, that factor's share on that pass is 67%. A high rate means the search often tried factor combinations the scenario range does not cover. It is not the share of quotes that finish at the edge of the range.
     - For the solved result, with no frontier point selected, it also shows the shares of quotes adjusted up, down and to the edge of the range, with a link to **Adjustments**.
     - A ratebook result adds a **MECHANICAL PRICE EFFECT** chart: a dot for each level of the factors whose rates move most (the top 8, or **All**), placed by the effect of its rate on a log scale and coloured by the level's value.
 - **Rates** (ratebook): the rate chosen for each factor level. A quote's combined factor is the product of its levels' rates, collared to the scenario range the solve scored.

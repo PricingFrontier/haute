@@ -102,7 +102,7 @@ To join the tables, see [Joining the schema's tables](../../building-the-workben
 A quote and its rating tables are small, so pricing one gains nothing from writing intermediate data to disk to save memory.
 
 - **A request of one quote is always priced in memory.** That is a test quote, the underwriter app's price and a deployed pipeline's request, wherever they run. There is nothing to switch on.
-- **A workbench project's previews keep their data in memory too.** **In memory** in Pipeline settings (the toolbar's **Pipeline** button) is on unless you switch it off.
+- **A workbench project's previews keep their data in memory too.** **In memory** in [Pipeline settings](../pipeline-settings.md#memory) (the toolbar's **Pipeline** button) is on unless you switch it off.
 - **Switch it off for a pipeline whose previews read large data.** With it on, such a preview holds all its data in memory, and a preview that outgrows its memory limit stops.
 - **In a project without a workbench, In memory starts off**, since its previews may read large data.
 

@@ -74,7 +74,7 @@ Polars can process a large file in chunks, so it doesn't need to load everything
 
 Together, this means you can process datasets that are larger than your machine's available memory.
 
-The number of rows in each chunk is the **Chunk rows** setting in Pipeline settings (500,000 by default). Lower it if a wide dataset runs out of memory.
+The number of rows in each chunk is the **Chunk rows** setting in [Pipeline settings](../building-models/pipeline-settings.md) (500,000 by default). Lower it if a wide dataset runs out of memory.
 
 For preview, Haute caches each node's output based on a fingerprint of your pipeline's structure and configuration. Click between nodes and the data appears instantly - it's already been calculated. Change a node's configuration and the cache refreshes on the next run, but only the work needed for your current view is re-executed.
 
