@@ -245,7 +245,9 @@ Out of scope, owned elsewhere:
   value within tolerance. A failed request or mismatch is reported by its row in the file
   and the other quotes are still priced. HTTP health accepts any decodable 2xx JSON.
   An endpoint suffix is a Databricks naming override; HTTP targets reject it and direct operators
-  to configure the complete staging endpoint URL instead.
+  to configure the complete staging endpoint URL instead, but an `azure-container-apps`
+  project, whose staging app is named with `[ci.staging] endpoint_suffix` and whose address
+  is read from Azure (`endpoint_suffix_refusal`).
 - `haute app build [OUTPUT] [--image TAG | --push]` builds the workbench project's release for
   the underwriter app into `OUTPUT` (`.haute/app/release` by default, which git
   ignores): the pipeline resolved,

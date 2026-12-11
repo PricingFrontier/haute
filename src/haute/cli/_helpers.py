@@ -106,7 +106,24 @@ def _write_incident(incident: str, exc: BaseException, *, command: str) -> str:
 #
 # Any command that accepts ``--endpoint-suffix`` MUST use this constant.
 
-ENDPOINT_SUFFIX_HELP = 'Suffix appended to endpoint name (e.g. "-staging").'
+#: The target whose services are container apps a deploy updates itself.
+_AZURE_CONTAINER_APPS = "azure-container-apps"
+
+ENDPOINT_SUFFIX_HELP = 'Suffix appended to endpoint name (e.g. "-staging"). Databricks only.'
+
+
+def endpoint_suffix_refusal(target: str) -> str:
+    """What ``haute smoke`` and ``haute impact`` answer ``--endpoint-suffix`` with on a
+    target other than Databricks, which names its staging service another way: where that
+    is, for *target*."""
+    only = "Error: --endpoint-suffix is only supported for Databricks. "
+    if target == _AZURE_CONTAINER_APPS:
+        return (
+            f"{only}An {target} project's staging app is its container app's name with "
+            "[ci.staging] endpoint_suffix after it, set in haute.toml, and its address is "
+            "read from Azure."
+        )
+    return f"{only}Set the full [ci.staging].endpoint_url in haute.toml for HTTP targets."
 
 
 # ---------------------------------------------------------------------------
@@ -365,10 +382,6 @@ def _find_frontend_dir() -> Path:
 # ---------------------------------------------------------------------------
 # Transport dispatch helper — shared by ``smoke`` and ``impact`` commands
 # ---------------------------------------------------------------------------
-
-
-#: The target whose services are container apps a deploy updates itself.
-_AZURE_CONTAINER_APPS = "azure-container-apps"
 
 
 class TransportInfo:

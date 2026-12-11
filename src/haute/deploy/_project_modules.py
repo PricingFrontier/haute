@@ -22,7 +22,7 @@ import importlib.util
 import json
 import sys
 import tokenize
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import metadata
 from importlib.machinery import PathFinder
@@ -74,10 +74,14 @@ def resolve_project_modules(
     preamble: str,
     pipeline_dir: Path,
     node_code: Sequence[tuple[str, str]] = (),
+    *,
+    installed_anyway: Collection[str] = (),
 ) -> ProjectModules:
     """Resolve the project modules a pipeline's preamble depends on, and the installed
     distributions the served code imports from: the preamble, each bundled ``utility``
     file and *node_code*, each served node's id with a piece of its own code.
+    *installed_anyway* names the distributions a deployment pins whatever the pipeline
+    imports, its scoring runtime's: an import of one adds nothing and is not judged.
 
     Raises:
         DeployError: ``utility`` is a namespace package spanning both project
@@ -119,7 +123,9 @@ def resolve_project_modules(
             # A project module a node imports is the dry run's to refuse, as it always was.
             if PathFinder.find_spec(imported.root, project_dirs) is None:
                 installed.append(imported)
-    distributions, uninstallable = _imported_distributions(installed)
+    distributions, uninstallable = _imported_distributions(
+        installed, frozenset({_HAUTE, *installed_anyway})
+    )
     return ProjectModules(
         utility=utility,
         unbundled_imports=(*unbundled, *uninstallable),
@@ -229,8 +235,10 @@ def _importable(root: str) -> bool:
 
 def _imported_distributions(
     imports: Sequence[_Import],
+    installed_anyway: Collection[str],
 ) -> tuple[tuple[tuple[str, tuple[str, ...]], ...], tuple[str, ...]]:
-    """The distributions *imports* come from, each with where it is imported, and a message
+    """The distributions *imports* come from, but those in *installed_anyway*, which a
+    deployment pins itself and this rule leaves to it, each with where it is imported, and a message
     for each import a deployment cannot install: a module that imports here and that no
     installed distribution provides, and one whose distribution was installed from a path
     or a URL, which ``name==version`` from the package index does not reproduce. A module
@@ -260,7 +268,7 @@ def _imported_distributions(
             continue
         owners = sorted({canonicalize_name(name) for name in names})
         for name in _holders(owners, imported, distribution):
-            if name == _HAUTE:
+            if name in installed_anyway:
                 continue
             origin = _installed_from(distribution(name))
             if origin is not None:

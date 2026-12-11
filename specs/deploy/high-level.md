@@ -748,7 +748,8 @@ its top-level package, and that distribution is a root of the lock beside the en
 pinned to the version installed in the deploying environment. Where several distributions
 share a top-level package (a namespace package), the ones that hold the imported module are
 taken, and every one of them when none can be told apart. `haute` and the scoring runtime's
-own distributions are roots already. A module that imports in the deploying environment and
+own distributions are roots already, pinned as they always were, and this rule does not judge
+them: a machine whose Polars came from a local wheel deploys as before. A module that imports in the deploying environment and
 that no installed distribution provides, or whose distribution was installed from a path or
 a URL and so cannot be installed again from the package index by its version, is refused
 when the deploy resolves, naming the module and where it is imported. A module that does not

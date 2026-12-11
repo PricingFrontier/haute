@@ -471,7 +471,9 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    distributions that provide the import's top-level package. One is taken as it is; of
    several (a namespace package) those whose recorded files hold the most specific dotted
    name the import gives (`from a.b import c` gives `a.b.c`, `a.b`, `a`) are taken, and all
-   of them when no file settles it. `haute` is skipped. `ProjectModules.distributions` is
+   of them when no file settles it. `haute` and the distributions the scoring runtime pins
+   itself (*installed_anyway*, `_container.runtime_distribution_names`) are skipped, before
+   either refusal below. `ProjectModules.distributions` is
    the result: each distribution's canonical name with where it is imported, sorted. Two
    cases join the refusal above: a top-level package that imports here (`sys.modules`, or
    `importlib.util.find_spec`) and that no distribution provides, and a distribution
@@ -572,7 +574,7 @@ model-runtime packages each artefact needs (never `mlflow`: a shipped graph read
 and optimiser result from its bundle) — a Model Scoring artefact's
 registered model family's `distributions` (`family_for_suffix`), a Load File artefact's entry
 in `_LOAD_FILE_EXT_TO_DEPS` — and the distributions the served code imports from
-(`ProjectModules.distributions`, but those the scoring runtime already names), the two
+(`ProjectModules.distributions`, which resolution keeps free of those the scoring runtime names), the two
 joined by `_extra_deps`, each with what needs it; then `haute` itself without its dependencies; every root pinned
 through `importlib.metadata` to the version installed in the deploying environment — the
 container unpickles the model, so a runtime resolved fresh at image-build time could load it

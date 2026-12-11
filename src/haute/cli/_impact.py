@@ -20,6 +20,7 @@ from haute._without_uv import ADD_WITHOUT_UV
 from haute.cli._helpers import (
     ENDPOINT_SUFFIX_HELP,
     HauteCommand,
+    endpoint_suffix_refusal,
     require_command_settings,
     resolve_transport,
 )
@@ -65,11 +66,7 @@ def handle_impact(config: ImpactConfig) -> None:
     project_root = current_project().root
 
     if config.endpoint_suffix and deploy_config.target != "databricks":
-        click.echo(
-            "Error: --endpoint-suffix is only supported for Databricks. "
-            "Set the full [ci.staging].endpoint_url in haute.toml for HTTP targets.",
-            err=True,
-        )
+        click.echo(endpoint_suffix_refusal(deploy_config.target), err=True)
         raise SystemExit(1)
     transport = resolve_transport(deploy_config)
 

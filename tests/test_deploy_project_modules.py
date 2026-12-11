@@ -623,3 +623,27 @@ def test_a_package_installed_from_a_path_is_refused_since_its_version_names_othe
     (message,) = modules.unbundled_imports
     assert "'pricing_lib' (line 1)" in message
     assert "installed from file:///work/pricing-lib" in message
+
+
+def test_a_package_the_runtime_pins_itself_is_not_judged_by_the_import_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every pipeline imports Polars, which the scoring runtime pins as it always has: a
+    machine whose Polars came from a local wheel deploys as before. The same import of a
+    package only the pipeline brings in is refused."""
+    from haute.deploy._container import runtime_distribution_names
+    from haute.deploy._project_modules import resolve_project_modules
+
+    from_a_path = _InstalledPackage(
+        "polars/__init__.py", direct_url='{"url": "file:///wheels/polars.whl"}'
+    )
+    _install(monkeypatch, polars=("polars", from_a_path))
+    assert "polars" in runtime_distribution_names()
+
+    pinned_anyway = resolve_project_modules(
+        "import polars\n", tmp_path, installed_anyway=runtime_distribution_names()
+    )
+    judged = resolve_project_modules("import polars\n", tmp_path)
+
+    assert (pinned_anyway.distributions, pinned_anyway.unbundled_imports) == ((), ())
+    assert len(judged.unbundled_imports) == 1

@@ -1316,18 +1316,25 @@ def _extra_deps(resolved: ResolvedDeploy) -> dict[str, list[str]]:
     """Each package a deployment installs beside the scoring runtime, with what needs it:
     the engine each bundled artefact loads under (:func:`_extra_deps_by_artifact`) and the
     distributions the served code imports from (``ProjectModules.distributions``), which a
-    deployment holds at the version the project has. A distribution the scoring runtime
-    names already is left to it. Sorted, so what is generated from it is byte-stable."""
+    deployment holds at the version the project has; resolution leaves out those the scoring
+    runtime pins itself (:func:`runtime_distribution_names`). Sorted, so what is generated
+    from it is byte-stable."""
     from packaging.utils import canonicalize_name
 
     needed = {name: list(by) for name, by in _extra_deps_by_artifact(resolved).items()}
     named: dict[str, str] = {canonicalize_name(name): name for name in needed}
-    runtime: set[str] = {canonicalize_name(name) for name, _ in _SCORING_RUNTIME_DEPENDENCIES}
     for name, importers in resolved.project_modules.distributions:
-        if name in runtime:
-            continue
         needed.setdefault(named.get(name, name), []).extend(importers)
     return dict(sorted(needed.items()))
+
+
+def runtime_distribution_names() -> frozenset[str]:
+    """The canonical names of the distributions every deployment's scoring runtime pins
+    itself, whatever the pipeline imports: an import of one adds no package, and the rule
+    for imported packages does not judge it."""
+    from packaging.utils import canonicalize_name
+
+    return frozenset(canonicalize_name(name) for name, _ in _SCORING_RUNTIME_DEPENDENCIES)
 
 
 # ── Docker build / push ─────────────────────────────────────────────

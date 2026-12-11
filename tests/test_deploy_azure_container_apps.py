@@ -326,3 +326,26 @@ def test_an_address_set_in_haute_toml_is_refused_naming_it(table: str) -> None:
         resolve_transport(replace(config, ci=ci))
 
     assert f"[ci.{table}] endpoint_url is set" in refused.value.message
+
+
+@pytest.mark.parametrize("command", ["smoke", "impact"])
+def test_a_suffix_given_to_smoke_or_impact_is_answered_with_where_staging_is_named(
+    tmp_path: Path, command: str
+) -> None:
+    """Every other HTTP target is sent to `[ci.staging] endpoint_url`, which this target
+    refuses: its staging app is named in haute.toml and its address read from Azure."""
+    from click.testing import CliRunner
+
+    from haute.cli import cli
+    from tests._project import use_project
+
+    use_project(tmp_path)
+    runner = CliRunner()
+    made = runner.invoke(cli, ["init", "--target", "azure-container-apps", "--ci", "github"])
+    assert made.exit_code == 0, made.output
+
+    result = runner.invoke(cli, [command, "--endpoint-suffix", "-staging"])
+
+    assert result.exit_code == 1
+    assert "[ci.staging] endpoint_suffix" in result.output
+    assert "endpoint_url" not in result.output

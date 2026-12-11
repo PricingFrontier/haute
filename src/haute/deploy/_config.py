@@ -929,7 +929,9 @@ def resolve_config(
             # import the bundle does not carry is not importable here either, so the
             # schema dry run below could only fail on it with a bare import error. The
             # same read finds the installed packages the served code imports, which the
-            # deployment installs.
+            # deployment installs beside the runtime it pins whatever the code imports.
+            from haute.deploy._container import runtime_distribution_names
+
             project_modules = resolve_project_modules(
                 pruned_graph.preamble or "",
                 pipeline_dir,
@@ -938,6 +940,7 @@ def resolve_config(
                     for node in pruned_graph.nodes
                     for code in node_code_sources(node.data.config)
                 ],
+                installed_anyway=runtime_distribution_names(),
             )
             if project_modules.unbundled_imports:
                 raise DeployError(" ".join(project_modules.unbundled_imports))

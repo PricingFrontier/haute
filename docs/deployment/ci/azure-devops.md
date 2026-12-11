@@ -229,7 +229,7 @@ Azure DevOps stores shared secrets in **Variable Groups**. Haute's generated pip
 | `DATABRICKS_MLFLOW_HOST` | The workspace URL for MLflow and the model registry | ✓ Lock |
 | `DATABRICKS_MLFLOW_TOKEN` | A personal access token scoped for MLflow and the model registry | ✓ Lock |
 
-The pipeline gives both to every step that resolves your pipeline: each deploy, and the dry run that checks a pull request, whose `Validate` stage reads the group for them. A project that reads no MLflow there leaves them out. A project with no variable group (Azure Container Apps, below) adds the two as variables of the pipeline itself, under **Edit** → **Variables**, kept secret.
+The pipeline gives both to every step that resolves your pipeline: each deploy, and the dry run that checks a pull request, whose `Validate` stage reads the group for them. A project that reads no MLflow there leaves them out. A project with no variable group (Azure Container Apps, below) adds the two as variables of the pipeline itself: open the pipeline, select **Edit**, then **Variables**, and tick **Keep this value secret** on each.
 
 **For Azure Container Apps:** no variables, and no variable group. The pipeline signs in to Azure through a service connection instead: see [Signing in to Azure](#signing-in-to-azure).
 

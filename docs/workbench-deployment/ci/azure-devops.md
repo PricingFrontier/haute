@@ -43,7 +43,7 @@ What your IT team creates in Azure DevOps, once:
     - Where Push says it couldn't, add the policy as Step 3 describes, or pull requests aren't checked.
     - Skip Step 3's release-tag permission: a workbench release is recorded on the app, not as a Git tag.
 - **An agent pool of your own** when the registry or the apps can only be reached inside your network ([Where the jobs run](../../deployment/ci/azure-devops.md#where-the-jobs-run)).
-- **Two pipeline variables, only when your pipeline takes a model or an optimiser result from MLflow on Databricks**: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads, added under the pipeline's **Edit** → **Variables** and kept secret. Building the release fetches the model, so the steps that build it read them.
+- **Two pipeline variables, only when your pipeline takes a model or an optimiser result from MLflow on Databricks**: `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, the pair the editor reads, added under the pipeline's **Edit**, then **Variables**, with **Keep this value secret** ticked on each. Building the release fetches the model, so the steps that build it read them.
 - **The pipeline's permissions** to use the service connection, both environments and the agent pool: the first run asks for each, or allow them under each one's **Security** settings.
 
 The pricing team then fills in what `haute init` left empty in `haute.toml`: the registry in `[deploy.container]`, and each app's resource group and Container App name in `[workbench.app.staging]` and `[workbench.app.prod]`.

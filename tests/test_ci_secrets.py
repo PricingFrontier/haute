@@ -876,3 +876,50 @@ def test_the_mlflow_pair_is_a_projects_secret_once_its_pipeline_reads_mlflow_on_
     # The same model read from the project's local MLflow folder takes no credentials.
     config.write_text(json.dumps(registered))
     assert project_ci_secrets(project, "container", "github") == ("container", own)
+
+
+_NO_SIDECAR = (
+    "import haute\n\n"
+    'pipeline = haute.Pipeline("motor")\n\n\n'
+    '@pipeline.model_score(config="config/model_scoring/missing.json")\n'
+    "def score(): ...\n"
+)
+
+
+@pytest.mark.usefixtures("on_github")
+@pytest.mark.parametrize(
+    ("pipeline", "sidecar"),
+    [
+        pytest.param("def unfinished(:\n", None, id="does-not-parse"),
+        pytest.param(_NO_SIDECAR, None, id="names-a-sidecar-that-is-not-there"),
+        pytest.param(
+            _NO_SIDECAR.replace("missing.json", "broken.json"),
+            "{not json",
+            id="names-a-sidecar-that-is-not-json",
+        ),
+    ],
+)
+def test_a_pipeline_that_cannot_be_read_never_stops_a_push(
+    client: TestClient,
+    project: Path,
+    log: Path,
+    tmp_path: Path,
+    pipeline: str,
+    sidecar: str | None,
+) -> None:
+    """DPL-14 reads the pipeline to say whether the project has to set the MLflow
+    credentials. A pipeline it cannot read names none, and the push lands as it did."""
+    _env_file(project, _VALUES)
+    main = tmp_path / "motor" / "rating" / "main.py"
+    assert main.is_file()
+    main.write_text(pipeline, encoding="utf-8")
+    if sidecar is not None:
+        config = tmp_path / "motor" / "rating" / "config" / "model_scoring" / "broken.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(sidecar, encoding="utf-8")
+
+    res = _post(client, "/api/git/push", _Gh(log))
+
+    assert res.status_code == 200, res.text
+    assert res.json()["ci_secrets"]["state"] == "ready"
+    assert _published(project)
