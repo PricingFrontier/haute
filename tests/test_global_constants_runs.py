@@ -555,7 +555,7 @@ SPLIT = [
 
 
 class TestStandaloneRuns:
-    def test_run_and_score_agree_with_the_executor(self, tmp_path: Path) -> None:
+    def test_run_agrees_with_the_executor(self, tmp_path: Path) -> None:
         from haute.parser import parse_pipeline_file
 
         path = _write_pipeline(tmp_path, SPLIT)
@@ -569,7 +569,26 @@ class TestStandaloneRuns:
             assert standalone.to_dicts() == executed.preview
         assert pipeline.run(source="nb_batch")["scaled"].to_list() == [100.0, 200.0, 300.0]
 
-        scored = pipeline.score(pl.DataFrame({"g": ["c"], "x": [2.0]}))
+    def test_score_reads_the_live_values(self, tmp_path: Path) -> None:
+        """``score()`` gives its frame to the Quote Input and runs as ``live``."""
+        source = _write_pipeline(tmp_path, SPLIT).read_text()
+        for old, new in (
+            (
+                '@pipeline.data_input(config="config/data_input/base.json")\ndef base(): ...\n',
+                "@pipeline.api_input\n"
+                "def quote_input() -> pl.DataFrame:\n"
+                '    raise AssertionError("the Quote Input is seeded, not called")\n',
+            ),
+            ("def priced(base: pl.LazyFrame)", "def priced(quote_input: pl.LazyFrame)"),
+            ("return base.with_columns(", "return quote_input.with_columns("),
+            ('pipeline.connect("base", "priced")', 'pipeline.connect("quote_input", "priced")'),
+        ):
+            assert source.count(old) == 1, old
+            source = source.replace(old, new)
+        path = tmp_path / "main.py"
+        path.write_text(source)
+
+        scored = _import(path).pipeline.score(pl.DataFrame({"g": ["c"], "x": [2.0]}))
         assert scored.to_dicts() == [{"g": "c", "x": 2.0, "scaled": 20.0, "rate": 1.5}]
 
     def test_two_runs_on_two_threads_each_read_their_own_values(self, tmp_path: Path) -> None:

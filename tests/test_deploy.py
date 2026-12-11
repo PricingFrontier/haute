@@ -2109,7 +2109,7 @@ class TestHauteModel:
 
 class TestParserApiInput:
     def test_api_input_node_type(self) -> None:
-        """api_input=True in decorator should produce apiInput nodeType."""
+        """The api_input decorator should produce apiInput nodeType."""
         graph = parse_pipeline_file(PIPELINE_FILE)
         quotes_node = None
         for n in graph.nodes:

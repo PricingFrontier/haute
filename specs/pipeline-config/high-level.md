@@ -203,10 +203,19 @@ the run's source keeps every edge and refuses the run itself. Of the output node
 response node (`@pipeline.output` or `@pipeline.workbench_output`) wins if there is exactly one;
 two raise, naming both; otherwise the single node with no
 outgoing edge is used; anything more ambiguous than that raises, naming every candidate.
-`score(df)` additionally seeds a live input DataFrame into whichever source is marked as the
-deploy input (`@pipeline.api_input` or `@pipeline.workbench_input`, or `api_input=True`) — or, when nothing is marked and
-there is exactly one source, into that source — leaving every other source to run its own
-load logic. Seeding is port-aware, with a complete seed-shape × port-count matrix: a **bare
+`score(df)` additionally seeds a live input DataFrame into the pipeline's request input, its
+Quote Input (`@pipeline.api_input`) or Workbench Input (`@pipeline.workbench_input`), leaving
+every other source to run its own load logic. The frame goes to a request input and to
+nothing else (decided 11 December 2026), as a deployment's request does (the deploy spec's
+**Behaviour**): a pipeline whose response no request input leads to is refused, whatever
+its sources are, in deploy's sentence (`haute._node_specs.NO_REQUEST_INPUT`, "The pipeline
+has no Quote Input or Workbench Input leading to its response, so there is no request to
+price. ...") followed by where to go instead: "score() gives its frame to that input; to run
+the pipeline on what its own inputs read, call pipeline.run(source=...)." A Data Input is
+never seeded: not when it is the pipeline's only source, and not by an `api_input=True`
+keyword on its decorator, which nothing reads. A pipeline holding both a Quote Input and a
+Workbench Input is refused too ("score() found multiple live inputs. Only one Quote Input or
+Workbench Input node is allowed per pipeline."). Seeding is port-aware, with a complete seed-shape × port-count matrix: a **bare
 DataFrame** is accepted for zero named connected ports (a source-only pipeline, or an
 unnamed/`None` edge that consumes the source's whole output) and for exactly one distinct
 named port (routed to that port), and raises for two or more. An unnamed edge does not invent

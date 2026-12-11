@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from haute._artifact_paths import PATH_PROBLEMS, ordinary_path_problem
 from haute._graph_shape import validate_singleton_groups
 from haute._logging import get_logger
+from haute._node_specs import NO_REQUEST_INPUT
 from haute._sandbox import is_contained
 from haute._workbench_config import read_workbench_config
 from haute._workbench_form import FormDocument
@@ -903,12 +904,7 @@ def resolve_config(
         # nothing else. A Data Input is data the deployment carries, never the request.
         deploy_inputs = find_deploy_input_nodes(pruned_graph)
         if not deploy_inputs:
-            raise ValueError(
-                "The pipeline has no Quote Input or Workbench Input leading to its response, "
-                "so there is no request to price. Add a Quote Input "
-                "(@pipeline.api_input(...)) or a Workbench Input "
-                "(@pipeline.workbench_input(...)) and connect it through to the response."
-            )
+            raise ValueError(NO_REQUEST_INPUT)
 
         # Collect artifacts. Snapshot generations remain leased until the
         # resolved deployment is validated and shipped (or explicitly closed).

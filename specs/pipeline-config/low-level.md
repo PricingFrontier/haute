@@ -43,8 +43,9 @@
 
 - **`Node`** (dataclass, `src/haute/pipeline.py`) — `name`, `description`, `fn`, `is_source`,
   `config: dict`, and `kind` (`"transform"`, `"declaration"` or `"hook"`, fixed at
-  registration). Derived properties: `is_deploy_input` (config `_node_type == API_INPUT` or
-  `api_input=True`), `is_live_switch`, `n_inputs`, `input_arity` (an `_InputArity` computed by
+  registration). Derived properties: `is_deploy_input` (the node's type is a request input, a Quote
+  Input or a Workbench Input: `REQUEST_INPUT_NODE_TYPES`; no keyword marks another type as
+  one), `is_live_switch`, `n_inputs`, `input_arity` (an `_InputArity` computed by
   inspecting `fn`'s signature — keyword-only params are config, not edges; positional params
   with defaults are optional edges; a hook's `df` stands for its first input, and a source's
   arity is zero). `__call__` validates the number of wired DataFrame arguments against
@@ -1428,7 +1429,8 @@ it on the reading node instead of aborting the walk, and every other run propaga
   or `..` segments.
 - **`ExecutionError`** (`haute.errors`) — a hook returning something other than a frame; a
   source called with input frames; live node arity mismatch; multiple explicit output
-  nodes; ambiguous terminal nodes; multiple or ambiguous `score()` seed sources; a bare-frame `score()`
+  nodes; ambiguous terminal nodes; a `score()` of a pipeline whose response no request input
+  leads to, or two do; a bare-frame `score()`
   seed against a source with two or more distinct connected `source_port`s; a dict seed whose
   keys do not exactly match the distinct connected ports (missing and unknown port names are
   both listed in the message — a one-port source accepts only the exact one-key dict); and a
@@ -1591,7 +1593,9 @@ API and real JSON round-trips rather than mocks:
   resolution (`TestOutputResolution`), duplicate-name rejection
   (`TestDuplicateNodeName`), instance-reference fail-loud behaviour
   (`TestInstanceReferencesFailLoud`), the API-input deploy-seed marker
-  (`TestApiInputDecoratorMarksSeed`), and `to_graph()` shape/inference (`TestPipelineEdgeCases`
+  (`TestApiInputDecoratorMarksSeed`), `score()` refusing a pipeline with no request input
+  leading to its response in deploy's sentence and never seeding a Data Input
+  (`TestScoreSeedsARequestInputAlone`), and `to_graph()` shape/inference (`TestPipelineEdgeCases`
   and scattered `to_graph` tests across other classes). The input-identity release adds the
   full `score()` seed matrix here: an unnamed (`None`) source edge is the whole-output
   channel and does not create a labelable port; bare frame accepted at zero named ports
@@ -1749,7 +1753,8 @@ generated graphs.
   builder hands the run's table to `ModelScorer` and deployed Model Score code reads `live`
   values; that the cached preamble namespace is not mutated; the deploy validator's refusals;
   that a view pickles; that a trace formula shows and computes a constant's value; and that
-  standalone `run(source=...)` and `score()` agree with the executor, two runs on two threads
+  a standalone `run(source=...)` agrees with the executor and `score()`, through a Quote
+  Input, reads the `live` values, two runs on two threads
   with a grouped lazy callback each read their own values, a missing source value and a file
   that fails to load fail the reading node, and a module-level read says where constants are
   read.

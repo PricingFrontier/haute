@@ -205,9 +205,10 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    whatever sources the pruned graph holds (one Data Input, several, a Constant, none):
    "The pipeline has no Quote Input or Workbench Input leading to its response, so there
    is no request to price. Add a Quote Input (@pipeline.api_input(...)) or a Workbench
-   Input (@pipeline.workbench_input(...)) and connect it through to the response." No
-   other node takes a request: a Data Input the response reads is a table the deployment
-   carries (step 7).
+   Input (@pipeline.workbench_input(...)) and connect it through to the response." The
+   sentence is `haute._node_specs.NO_REQUEST_INPUT`, which a file's own `Pipeline.score()`
+   refuses the same pipeline in (pipeline-config). No other node takes a request: a Data
+   Input the response reads is a table the deployment carries (step 7).
 7. `collect_artifacts(pruned_graph, pipeline_dir, project_root=...)` →
    `artifacts` dict, an `ArtifactKeys` whose `add(node_id, key, path)` refuses, with a
    `DeployError` naming both nodes and files before anything is uploaded, a `<node>__<filename>`

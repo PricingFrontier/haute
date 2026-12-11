@@ -860,7 +860,7 @@ def test_edge_join_declaration_joins_in_pipeline_run() -> None:
 def test_edge_join_declaration_joins_in_pipeline_score() -> None:
     pipeline = Pipeline("joins")
 
-    @pipeline.api_input(api_input=True)
+    @pipeline.api_input
     def quote_input() -> pl.DataFrame:
         raise AssertionError("score() should seed API inputs without calling the source")
 
