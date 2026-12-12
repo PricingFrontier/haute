@@ -1038,11 +1038,31 @@ only once the project has a dev app: the stage naming them is in a run only when
 is started by hand to deploy to dev, since Azure DevOps checks a run's environments and
 service connections as it is queued.
 `requirements_lock = true` is for a project whose analysts' computers bar uv: they install
-with pip from `requirements.lock.txt`, a copy of `uv.lock` with every package's hash, which
-someone with uv exports and commits. The generated lint job then checks that the committed
-file is tracked and matches a fresh export of `uv.lock`, and fails printing the export
-command when it doesn't. It is off by default, so a project whose computers have uv gets no
-file and no check.
+with pip from `requirements.lock.txt`, a copy of `uv.lock` with every package's hash. Only uv
+writes `uv.lock`, and in such a project the one place uv runs is CI, so CI makes both files
+and nobody makes either by hand (Ralph, 2026-12-12: "There shouldn't be any files users have
+to make manually outside the editor, nor any additional terminal commands"). The generated
+checks lock the packages first when `uv.lock` is missing or no longer matches
+`pyproject.toml`, so every check still runs, and the lint job then holds the branch to its
+own files (`haute ci lock`): when `uv.lock` or `requirements.lock.txt` as committed is not
+what locking and exporting `pyproject.toml` gives, it publishes the two files it made to the
+repository as a tag, `haute-lock/<key>`, the key naming the three files as that commit holds
+them, and fails, saying to press Push in the editor. Push takes a lock published for the
+project's files as they are into the project, commits it and pushes it
+([git integration](../git-integration/high-level.md)), so the lock reaches a branch as the
+editor's own commit and the default branch through a pull request. CI installs from a
+published lock nowhere: what a deploy installs, and pins the served packages to, is the lock
+its commit holds, which a tag anyone allowed to push one could otherwise replace unreviewed.
+The lock is published as a tag and not committed to the branch because the editor is the one
+writer of a working branch and its save history (a commit CI added would leave Catch up
+refusing, and Spin off a copy the only way on, once the analyst had saved again), and because
+GitHub and GitLab start no checks for a commit a pipeline pushes with its own token.
+Publishing needs the pipeline allowed to push a tag: `contents: write` for the lint job on
+GitHub, which the generated workflow asks for; Contribute and Create tag for the project's
+build service on Azure DevOps, which the release tag needs already; and on GitLab the project
+setting that lets a job token push. `haute init` turns the setting on when it is run on a
+computer with no uv. Otherwise it is off, so a project whose computers have uv gets no file,
+no check and no publishing.
 None of these settings is asked by `haute init`. A company that asks more of a pipeline than
 these, a template every pipeline must extend or an internal mirror of the package index,
 is not given a setting for it: its team owns the file, with `[ci] provider = "none"` and a

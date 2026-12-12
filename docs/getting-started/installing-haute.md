@@ -147,20 +147,14 @@ If the approved Python interpreter itself is blocked, IT must permit or provisio
 
 ### When uv itself is barred
 
-Some organisations bar uv (and ruff) altogether. Haute runs without them: each laptop installs with pip from `requirements.lock.txt`, a copy of the project's `uv.lock` that lists every package with its hash. Whoever maintains the project makes it on a computer where uv is installed.
+Some organisations bar uv (and ruff) altogether. Haute runs without them: each laptop installs with pip from `requirements.lock.txt`, a copy of the project's `uv.lock` that lists every package with its hash. CI makes both files, since CI is the one place uv runs, and nobody makes them by hand.
 
-**The maintainer, once.**
+**How the lock is made.** When you open a pull request, CI makes `uv.lock` and `requirements.lock.txt` from the packages `pyproject.toml` lists. If the branch doesn't hold them as CI made them, the check named **Lock file and ruff checks** fails and says so. Press **Push** in the editor's Git panel: it brings the two files in, commits them on their own as "Lock the project's packages", and pushes them, and the checks then pass. The same happens each time `pyproject.toml` changes.
 
-1. Set `requirements_lock = true` under `[ci]` in `haute.toml`.
-2. Run `uv run haute ci update`, which adds a check of the file to CI.
-3. Export the file with the command below.
-4. Commit it.
+- **Push saved them but didn't commit them.** You had other saves waiting, so the lock is a save too. Commit, and it goes with them.
+- **Push brought nothing in.** The branch holds another `uv.lock` than the one CI started from, usually because the default branch's lock changed. Use **Bring in** in the Git panel, then Push again.
 
-```powershell
-uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
-```
-
-Export the file again, and commit it, whenever the project's dependencies change: CI fails while it doesn't match `uv.lock`.
+A project you start on a computer without uv is set up for this already ([Starting a new project without uv](#starting-a-new-project-without-uv)). To set an existing project up, whoever maintains it sets `requirements_lock = true` under `[ci]` in `haute.toml` and runs `haute ci update`. CI also needs permission to publish the two files: on GitLab and Azure DevOps it is the permission the production step's release tag already needs, and GitHub needs nothing ([GitHub Actions](../deployment/ci/github-actions.md#computers-without-uv), [GitLab](../deployment/ci/gitlab.md#computers-without-uv), [Azure DevOps](../deployment/ci/azure-devops.md#computers-without-uv)).
 
 The project must depend on a released Haute from PyPI, because pip refuses a path or editable dependency when it checks hashes.
 
@@ -176,7 +170,7 @@ The project must depend on a released Haute from PyPI, because pip refuses a pat
 - `python -m pip` and `python -m haute` avoid the generated `pip.exe` and `haute.exe` launchers, which application control often blocks.
 - `--require-hashes` checks every download against the hash in the file, and `--only-binary=:all:` makes a package with no ready-built wheel fail clearly instead of being built from source, which needs a compiler.
 
-**Adding or changing a dependency.** Ask whoever maintains the project: they change it where uv is, then lock, export and commit. `pip install` on a laptop changes that laptop, not the project.
+**Adding or changing a dependency.** Add it to `dependencies` in `pyproject.toml`, then commit and Push. CI makes the new lock at the pull request, and the next Push brings it in. `pip install` on a laptop changes that laptop, not the project.
 
 **When `requirements.lock.txt` changes.** Something you do in the editor's Git panel can bring in a changed `requirements.lock.txt`: Bring in, switching branch, a restore, or opening a teammate's branch. A banner at the top of the editor says so until you dismiss it or restart `haute serve`. When you see it:
 
@@ -215,9 +209,9 @@ git init
 ```
 
 - `git init` makes the folder a Git repository, which Haute needs before it will open a project. (`uv init` does this for you, which is why the commands at the top of this page have no such line.)
-- `haute init` ends by suggesting `uv sync` and `uv run haute serve`. Without uv, the last line above is how you start the editor.
+- `haute init` sees that uv is not installed. It sets the project up so that CI makes `uv.lock` and `requirements.lock.txt` (`requirements_lock = true` under `[ci]` in `haute.toml`), and its next steps start the editor as the last line above does.
 
-One thing still needs uv, once: the project has no `uv.lock`, and the CI files `haute init` writes install from it. Before the project's first pull request, whoever maintains it runs `uv lock` on a computer where uv is installed, commits `uv.lock`, and does the maintainer's steps above.
+The project has no lock yet. CI makes it at the first pull request, and Push brings it in ([How the lock is made](#when-uv-itself-is-barred)). A banner in the editor then says `requirements.lock.txt` changed: run the first two lines of the laptop setup above, so the laptop has the versions the lock names.
 
 ---
 

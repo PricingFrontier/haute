@@ -395,6 +395,8 @@ _MOVES_NO_REF = frozenset(
         "ls-tree",
         "merge-base",
         "merge-tree",
+        # Writes a tree object, and no ref.
+        "mktree",
         "push",
         "read-tree",
         "remote",

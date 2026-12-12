@@ -23,6 +23,7 @@ GIT_MODULES = (
     "haute._git_archive",
     "haute._git_merge",
     "haute._git_sign_in",
+    "haute._git_package_lock",
 )
 TRAINING_LEAF_MODULES = (
     "haute.routes._training_preparation",
@@ -46,6 +47,7 @@ GIT_SERIALIZED_MUTATORS = {
         "restore_version",
         "retry_interrupted",
     },
+    "haute._git_package_lock": {"take_in_published_lock"},
     "haute._git_remote": {
         "bundle_create",
         "catch_up_from_snapshot",

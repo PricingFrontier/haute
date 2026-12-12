@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 
@@ -27,6 +28,7 @@ from haute._artifact_paths import ordinary_path_problem
 from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_ci_secrets
 from haute._event_bus import default_bus
 from haute._git import (
+    GitError,
     GitMilestoneForkError,
     GitPushRejectedError,
     archive_working_pair,
@@ -69,6 +71,7 @@ from haute._git import (
     working_milestones,
 )
 from haute._git_lock import repository_mutation
+from haute._git_package_lock import prepare_published_lock, take_in_published_lock
 from haute._logging import get_logger
 from haute._project_context import current_project
 from haute._project_layout import pipeline_folder
@@ -115,6 +118,7 @@ from haute.schemas import (
     GitLedgerSavesResponse,
     GitMilestoneFork,
     GitMilestonesResponse,
+    GitPackageLock,
     GitPrefs,
     GitPushRejection,
     GitPushRequest,
@@ -685,7 +689,7 @@ def git_commit_context(sha: str, base: str | None = Query(None)) -> GitCommitCon
     response_model=GitPushResponse,
     responses={409: {"model": GitPushRejection}},
 )
-def git_push(body: GitPushRequest) -> GitPushResponse:
+def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushResponse:
     """Deliberately publish managed history to a chosen existing remote.
 
     An advertised-empty remote first receives its resolved default branch on its
@@ -699,12 +703,39 @@ def git_push(body: GitPushRequest) -> GitPushResponse:
 
     On a GitHub remote the response's ``ci_secrets`` reports the deploy's secrets
     there; a first publication sets the missing ones before the default branch is
-    created (:func:`haute._ci_secrets.push_with_ci_secrets`)."""
+    created (:func:`haute._ci_secrets.push_with_ci_secrets`).
+
+    First, a package lock CI published for the project's files is brought in
+    (:func:`_bring_in_package_lock`), so the push sends it."""
+    root = current_project().root
+    package_lock = _bring_in_package_lock(body.remote, root, background)
     try:
-        return push_with_ci_secrets(body.remote, current_project().root)
+        response = push_with_ci_secrets(body.remote, root)
     except GitPushRejectedError as e:
         logger.warning("git_push_rejected", remote=body.remote, message=e.rejection.message)
         raise ConflictError(e.rejection.model_dump())
+    return response.model_copy(update={"package_lock": package_lock})
+
+
+def _bring_in_package_lock(
+    remote: str, root: Path, background: BackgroundTasks
+) -> GitPackageLock | None:
+    """The package lock *remote* published for the project's files, written, recorded
+    and committed on its own when nothing else waits (``haute._git_package_lock``), with
+    the lock notice raised when ``requirements.lock.txt`` changed. A hosted session takes
+    none, its packages being its app's; a lock that cannot be read or taken is logged and
+    never stops the push."""
+    if _project_storage.state_volume_configured():
+        return None
+    try:
+        published = prepare_published_lock(remote, root)
+        if published is None:
+            return None
+        with _rewriting_tree(background):
+            return take_in_published_lock(published, root)
+    except (GitError, OSError) as exc:
+        logger.warning("package_lock_not_taken", remote=remote, error=str(exc))
+        return None
 
 
 # ---------------------------------------------------------------------------

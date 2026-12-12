@@ -183,6 +183,22 @@ that line, so a team's own hook is never taken for it. A clone carries no instal
 so choosing its working branch installs the project's tracked `.githooks/pre-commit` where
 none is set up.
 
+**The package lock CI made.** In a project whose computers bar uv (`[ci]
+requirements_lock`), CI makes `uv.lock` and `requirements.lock.txt` and publishes them as a
+tag named for the committed files they were made for
+([pipeline-config](../pipeline-config/high-level.md)). Push brings them in before it pushes,
+so a lock reaches the branch without a file made by hand or a terminal command: when the
+remote holds one made for the project's `pyproject.toml`, `uv.lock` and
+`requirements.lock.txt` as they are on disk now, and it differs from them, the two files are
+written and recorded as a save, and with nothing else waiting to be committed the save is
+committed on its own as "Lock the project's packages", which the push then sends and CI
+checks. With other saves waiting it stays a save, and the Push says it goes with the next
+Commit; a branch behind its remote copy takes nothing, since the push is refused anyway. A
+lock made for other files (the analyst changed `pyproject.toml` again, or the pull request's
+merge with the default branch holds another lock) is not taken: CI makes the one for the
+files it is given next. Nothing is taken where the setting is off, in a hosted session, or
+when the remote cannot be read, and none of it stops the push.
+
 **The lock file for pip.** On a computer that installs with pip from the project's
 `requirements.lock.txt`, a git action in the editor that changes that file (Bring in, a
 switch, a restore, opening a teammate's branch, Catch up, Spin off, a Retry: anything that

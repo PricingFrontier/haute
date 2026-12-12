@@ -18,7 +18,6 @@ from unittest.mock import patch
 import pytest
 
 from haute._scaffold import (
-    REQUIREMENTS_LOCK_EXPORT,
     app_env_example,
     ci_files,
     ci_secret_names,
@@ -839,7 +838,10 @@ def _lint_step_names(project: Path) -> list[str]:
     return list(_lint_steps(project))
 
 
-def test_update_checks_the_export_in_the_ruff_step_and_says_how_to_make_it(
+_CI_MAKES_IT = "CI makes it, with uv.lock, at the next pull request"
+
+
+def test_update_puts_the_lock_check_in_the_ruff_step_and_says_ci_makes_the_lock(
     runner, project: Path
 ) -> None:
     _set_under_ci(project, "requirements_lock = true")
@@ -851,11 +853,13 @@ def test_update_checks_the_export_in_the_ruff_step_and_says_how_to_make_it(
     steps = _lint_steps(project)
     assert "Ruff check and format" not in steps
     checks = steps["Lock file and ruff checks"]
-    assert checks.index("requirements.lock.txt") < checks.index("uv run ruff")
-    assert REQUIREMENTS_LOCK_EXPORT in result.output
+    assert checks.index("uv run haute ci lock") < checks.index("uv run ruff")
+    assert _CI_MAKES_IT in result.output
+    # Nothing to run by hand.
+    assert "uv export" not in result.output
 
 
-def test_update_says_nothing_of_an_export_the_project_has(runner, project: Path) -> None:
+def test_update_says_nothing_of_a_lock_the_project_has(runner, project: Path) -> None:
     _set_under_ci(project, "requirements_lock = true")
     (project / "requirements.lock.txt").write_text("", encoding="utf-8")
 
@@ -863,10 +867,10 @@ def test_update_says_nothing_of_an_export_the_project_has(runner, project: Path)
 
     assert result.exit_code == 0, result.output
     assert "Lock file and ruff checks" in _lint_step_names(project)
-    assert REQUIREMENTS_LOCK_EXPORT not in result.output
+    assert _CI_MAKES_IT not in result.output
 
 
-def test_update_checks_no_export_while_the_setting_is_off(runner, project: Path) -> None:
+def test_update_makes_no_lock_while_the_setting_is_off(runner, project: Path) -> None:
     _set_under_ci(project, "requirements_lock = false")
 
     result = runner.invoke(cli, ["ci", "update"])
@@ -874,8 +878,42 @@ def test_update_checks_no_export_while_the_setting_is_off(runner, project: Path)
     assert result.exit_code == 0, result.output
     workflows = (project / ".github" / "workflows").glob("*.yml")
     texts = [each.read_text(encoding="utf-8") for each in workflows]
-    assert not any("requirements.lock.txt" in text for text in texts)
-    assert REQUIREMENTS_LOCK_EXPORT not in result.output
+    assert not any("haute ci lock" in text or "uv lock" in text for text in texts)
+    assert _CI_MAKES_IT not in result.output
+
+
+@pytest.mark.parametrize(("passed", "code"), [(True, 0), (False, 1)])
+def test_lock_exits_on_what_the_check_found_and_says_it(
+    runner, project: Path, passed: bool, code: int
+) -> None:
+    toml = project / "haute.toml"
+    text = toml.read_text(encoding="utf-8")
+    provider = next(line for line in text.splitlines() if line.startswith("provider = "))
+    toml.write_text(text.replace(provider, 'provider = "gitlab"', 1), encoding="utf-8")
+
+    def check(root: Path, say: Any, *, provider: str) -> bool:
+        assert root == project and provider == "gitlab"
+        say("what the check found")
+        return passed
+
+    with patch("haute._package_lock.check_lock", side_effect=check):
+        result = runner.invoke(cli, ["ci", "lock"])
+
+    assert result.exit_code == code, result.output
+    assert "what the check found" in result.output
+
+
+def test_lock_that_cannot_run_exits_1_in_its_words(runner, project: Path) -> None:
+    from haute._package_lock import PackageLockError
+
+    with patch(
+        "haute._package_lock.check_lock",
+        side_effect=PackageLockError("haute ci lock needs uv, which is not on PATH."),
+    ):
+        result = runner.invoke(cli, ["ci", "lock"])
+
+    assert result.exit_code == 1
+    assert "needs uv" in result.output
 
 
 def test_update_refuses_a_requirements_lock_that_is_not_true_or_false(

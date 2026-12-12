@@ -1983,6 +1983,7 @@ export interface GitPushResponse {
   ci_secrets: GitCiSecrets | null;
   default_branch: string;
   ledger_branch: string;
+  package_lock: GitPackageLock | null;
   pushed_refs: string[];
   remote: string;
   working_branch: string;
@@ -2000,6 +2001,9 @@ export interface GitCiSecrets {
   problem: string | null;
   repository: string;
   state: 'ready' | 'missing' | 'unknown';
+}
+export interface GitPackageLock {
+  state: 'committed' | 'saved';
 }
 export interface GitFastForwardResponse {
   fast_forwarded: string[];

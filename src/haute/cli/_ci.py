@@ -157,7 +157,6 @@ def handle_ci_update() -> None:
     from haute._connections import ConnectionsError
     from haute._project_python import ProjectPythonError, project_python_version
     from haute._scaffold import (
-        REQUIREMENTS_LOCK_EXPORT,
         REQUIREMENTS_LOCK_FILE,
         app_env_example,
         ci_credentials,
@@ -283,10 +282,24 @@ def handle_ci_update() -> None:
         click.echo("The CI files are up to date.")
     if requirements_lock and not (project_dir / REQUIREMENTS_LOCK_FILE).exists():
         click.echo(
-            f"[ci] requirements_lock is on and there is no {REQUIREMENTS_LOCK_FILE} yet; CI "
-            f"checks it. Where uv is installed, run:\n  {REQUIREMENTS_LOCK_EXPORT}\n"
-            f"then commit {REQUIREMENTS_LOCK_FILE}."
+            f"[ci] requirements_lock is on and there is no {REQUIREMENTS_LOCK_FILE} yet. CI "
+            "makes it, with uv.lock, at the next pull request, and Push in the editor brings "
+            "both in."
         )
+
+
+def handle_ci_lock() -> None:
+    """``haute ci lock``: CI's lock check of a project whose computers bar uv
+    (:func:`haute._package_lock.check_lock`), exiting 1 when the commit lacks the lock."""
+    from haute._package_lock import PackageLockError, check_lock
+
+    project_dir, deploy_config = _project()
+    try:
+        passed = check_lock(project_dir, click.echo, provider=deploy_config.ci.provider)
+    except PackageLockError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not passed:
+        raise SystemExit(1)
 
 
 def registry_host(registry: str) -> str:
@@ -353,6 +366,13 @@ def secrets(check_only: bool, no_verify: bool) -> None:
 def update() -> None:
     """Rewrite the generated CI files and .env.example for this haute."""
     handle_ci_update()
+
+
+@ci.command(name="lock", need="project")
+def lock() -> None:
+    """Lock the packages, and publish the lock when the commit lacks it ([ci]
+    requirements_lock)."""
+    handle_ci_lock()
 
 
 @ci.command(name="registry-host", need="project")

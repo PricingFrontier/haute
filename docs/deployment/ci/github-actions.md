@@ -300,6 +300,16 @@ git push
 
 ---
 
+## Computers without uv
+
+A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). The checks then work differently:
+
+- Every check job runs `uv lock` before it installs, so each check runs on the lock `pyproject.toml` gives.
+- The lint job's **Lock file and ruff checks** step runs `haute ci lock`. When the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass.
+- No deploy job runs `uv lock`. A deploy installs the lock its commit holds, the one the pull request merged.
+
+Publishing the tag needs nothing set up. The lint job asks for permission to write to the repository, and so does the job of the staging workflow that runs the checks. A pull request from a fork gets no such permission, so its check says the files could not be published: open the pull request from a branch of the repository itself.
+
 ## Running the jobs on your own runners
 
 Every job runs on a GitHub-hosted Ubuntu runner unless you name a self-hosted runner's label:

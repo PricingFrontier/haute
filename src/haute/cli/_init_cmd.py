@@ -11,6 +11,7 @@ Split into:
 from __future__ import annotations
 
 import re
+import shutil
 import sys
 import tomllib
 from collections.abc import Collection, Mapping, MutableMapping, Sequence
@@ -1072,15 +1073,25 @@ def handle_init(config: InitConfig) -> None:
             (project_dir / "rating" / FILES_FOLDER / sub).mkdir(parents=True, exist_ok=True)
 
     # -- haute.toml - project, deploy or app image, safety, CI and workbench config --
-    # Written afresh from the answers; a re-run's previous file is left to git.
+    # Written afresh from the answers; a re-run's previous file is left to git. A project
+    # started where uv is not on PATH has its lock made by CI (``[ci] requirements_lock``),
+    # the one place uv runs; with no CI, nothing could make it.
+    lock_in_ci = ci != "none" and shutil.which("uv") is None
     if workbench:
         assert answers.host is not None and answers.store is not None
         toml_text = workbench_haute_toml(
-            name, ci, host=answers.host, store=answers.store, python_version=python_version
+            name,
+            ci,
+            host=answers.host,
+            store=answers.store,
+            python_version=python_version,
+            requirements_lock=lock_in_ci,
         )
     else:
         assert answers.target is not None
-        toml_text = haute_toml(name, answers.target, ci, python_version=python_version)
+        toml_text = haute_toml(
+            name, answers.target, ci, python_version=python_version, requirements_lock=lock_in_ci
+        )
     write_settings_text(project_dir, toml_text)
     report.add("haute.toml", "written")
 
@@ -1109,9 +1120,15 @@ def handle_init(config: InitConfig) -> None:
         else env_example(credentials, variables, ci=ci)
     )
     generated_ci = (
-        workbench_ci_files(credentials, ci, store=answers.store, python_version=python_version)
+        workbench_ci_files(
+            credentials,
+            ci,
+            store=answers.store,
+            python_version=python_version,
+            requirements_lock=lock_in_ci,
+        )
         if workbench
-        else ci_files(credentials, ci, python_version=python_version)
+        else ci_files(credentials, ci, python_version=python_version, requirements_lock=lock_in_ci)
     )
     # A re-run's provider, or kind of project, may have changed since the last run: every
     # generated file the new set does not hold is removed first, so no stale workflow lingers.
@@ -1191,7 +1208,18 @@ def handle_init(config: InitConfig) -> None:
     if hook_note:
         click.echo(f"\n{hook_note}")
     click.echo("\nNext steps:")
-    if rerun:
+    if shutil.which("uv") is None:
+        # Haute is installed in this environment already; the lock comes from CI.
+        if not rerun:
+            click.echo("  cp .env.example .env   # fill in credentials")
+        click.echo("  python -m haute serve  # with this environment's Python")
+        if lock_in_ci:
+            click.echo(
+                "\nuv is not on PATH, so CI makes uv.lock and requirements.lock.txt"
+                " ([ci] requirements_lock): at the first pull request it publishes them,"
+                " and Push in the editor brings them in."
+            )
+    elif rerun:
         if pyproject_changed:
             click.echo("  uv sync                # install what pyproject.toml now lists")
         click.echo("  git status; git diff   # review the changes, then commit them")

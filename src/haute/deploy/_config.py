@@ -193,8 +193,9 @@ class CIConfig:
     # since a branch's run can change what the stage does with it; ``haute ci update``
     # refuses it empty while the project has a dev app.
     dev_service_connection: str = ""
-    # The lint job checks requirements.lock.txt, the copy of uv.lock that computers barring
-    # uv install from with pip (``haute._scaffold.REQUIREMENTS_LOCK_FILE``).
+    # The project's computers bar uv: CI makes uv.lock and requirements.lock.txt, the copy
+    # of it they install from with pip, and the editor's Push brings them in
+    # (``haute._package_lock``, ``haute._git_package_lock``).
     requirements_lock: bool = False
 
 

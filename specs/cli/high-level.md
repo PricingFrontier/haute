@@ -220,9 +220,10 @@ Out of scope, owned elsewhere:
   changed `[ci.staging] endpoint_suffix`, a `[ci.production] environment` whose reviewers
   then gate production, a `[ci] runner` its jobs then run on, the `[ci]
   service_connection` its Azure DevOps pipeline signs in to Azure through, or a `[ci]
-  requirements_lock` whose check its lint job then runs, without being initialised again.
-  With `requirements_lock` on and no `requirements.lock.txt` yet, it prints the command that
-  exports one. A runner or a connection whose name the files cannot hold is refused,
+  requirements_lock` under which its checks lock the packages and its lint job runs `haute
+  ci lock`, without being initialised again. With `requirements_lock` on and no
+  `requirements.lock.txt` yet, it says CI makes one at the next pull request and Push
+  brings it in. A runner or a connection whose name the files cannot hold is refused,
   as is an Azure DevOps project that signs in to Azure and names no connection
   ([pipeline-config](../pipeline-config/high-level.md)). A workbench project's are the
   workbench's set, for its `[workbench.app] host`, which it refuses to run without, the dev
@@ -247,6 +248,13 @@ Out of scope, owned elsewhere:
   `[deploy.container] registry` is refused in the push's own words, so the job stops at its
   login step; a `container` target's image without one stays local, and it prints an empty
   line.
+- `haute ci lock` is the lint job's lock check in a project whose computers bar uv (`[ci]
+  requirements_lock`), where CI is the one place uv runs. It locks the packages and exports
+  `requirements.lock.txt`, and passes when the commit holds both files as it made them.
+  Otherwise it publishes the two files to the repository as a tag named for the committed
+  state they were made for, and fails saying to press Push in the editor, which takes them
+  in ([pipeline-config](../pipeline-config/high-level.md)). It installs nothing and reads no
+  published lock.
 - `haute smoke [--endpoint-suffix]` sends each test quote in `tests/quotes/` to a live
   serving endpoint as a request of its own, as a pipeline reading one quote per request takes it, and
   holds each quote with an `expected` output to it as the deploy check does, walked into a

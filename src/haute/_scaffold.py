@@ -459,26 +459,27 @@ def _service_connection(name: str) -> str:
     return name
 
 
-def _ci_table(target: str, ci: str) -> str:
-    """``haute.toml``'s ``[ci]`` table as ``haute init`` writes it: the provider, and the
-    service connection of one that signs in to Azure through one for *target*."""
+def _ci_table(target: str, ci: str, *, requirements_lock: bool = False) -> str:
+    """``haute.toml``'s ``[ci]`` table as ``haute init`` writes it: the provider, the service
+    connection of one that signs in to Azure through one for *target*, and
+    ``requirements_lock`` for a project started on a computer with no uv, whose lock CI makes
+    (:func:`_with_ci_lock`)."""
     connection = (
         f'service_connection = "{DEFAULT_SERVICE_CONNECTION}"\n'
         if uses_service_connection(target, ci)
         else ""
     )
-    return f'[ci]\nprovider = "{ci}"\n{connection}'
+    lock = "requirements_lock = true\n" if requirements_lock else ""
+    return f'[ci]\nprovider = "{ci}"\n{connection}{lock}'
 
 
-def _workbench_ci_table(host: str, ci: str) -> str:
+def _workbench_ci_table(host: str, ci: str, *, requirements_lock: bool = False) -> str:
     """A workbench project's ``[ci]`` table: :func:`_ci_table`, and where the pipeline signs in
     to Azure through a service connection, ``[ci.dev]`` naming the dev stage's own."""
+    table = _ci_table(host, ci, requirements_lock=requirements_lock)
     if not uses_service_connection(host, ci):
-        return _ci_table(host, ci)
-    return (
-        f"{_ci_table(host, ci)}\n"
-        f'[ci.dev]\nservice_connection = "{DEFAULT_DEV_SERVICE_CONNECTION}"\n'
-    )
+        return table
+    return f'{table}\n[ci.dev]\nservice_connection = "{DEFAULT_DEV_SERVICE_CONNECTION}"\n'
 
 
 def _github_trigger_paths() -> str:
@@ -627,10 +628,13 @@ def haute_toml(
     target: str,
     ci: str,
     python_version: str = DEFAULT_PYTHON,
+    *,
+    requirements_lock: bool = False,
 ) -> str:
     """Generate an automated project's ``haute.toml`` with only the relevant target section.
 
-    A container target's base image runs *python_version*, the project's Python. A workbench
+    A container target's base image runs *python_version*, the project's Python. With
+    *requirements_lock*, CI makes the project's lock (:func:`_ci_table`). A workbench
     project's is :func:`workbench_haute_toml`.
     """
     min_approvers = 2
@@ -659,7 +663,7 @@ endpoint_name = "{name}"
 [safety.approval]
 min_approvers = {min_approvers}
 
-{_ci_table(target, ci)}
+{_ci_table(target, ci, requirements_lock=requirements_lock)}
 [ci.staging]
 endpoint_suffix = "{DEFAULT_STAGING_ENDPOINT_SUFFIX}"
 {_service_addresses(name, target)}""",
@@ -674,6 +678,7 @@ def workbench_haute_toml(
     host: str,
     store: str,
     python_version: str = DEFAULT_PYTHON,
+    requirements_lock: bool = False,
 ) -> str:
     """A workbench project's ``haute.toml``: it hosts no scoring API, so ``[deploy]`` holds the
     underwriter app's image alone, ``[deploy.container]`` with its base image on
@@ -690,7 +695,7 @@ pipeline = "{PIPELINE_FILE}"
 registry = ""
 base_image = "{container_base_image(python_version)}"
 
-{_workbench_ci_table(host, ci)}
+{_workbench_ci_table(host, ci, requirements_lock=requirements_lock)}
 {workbench_table(host, store)}"""
 
 
@@ -1237,47 +1242,91 @@ REQUIREMENTS_LOCK_EXPORT = (
     "uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt "
     f"-o {REQUIREMENTS_LOCK_FILE}"
 )
-#: The lock check, run in the lint job's ruff block when ``[ci] requirements_lock`` is on:
-#: after setup's ``uv sync --frozen``, which never writes ``uv.lock``, and before any ``uv
-#: run``, which may re-lock. The export must be tracked (``git diff`` passes an untracked
-#: file), ``uv.lock`` must match ``pyproject.toml``, and a fresh export must be the committed
-#: one. The export's standard output goes to ``/dev/null``: ``uv export -o`` also prints
-#: every line it writes, thousands for a real project, while its refusals go to stderr. A
-#: failure names the command and the uv CI ran, whose version an export's format follows, and
+#: The lock check of a project whose computers bar uv (``[ci] requirements_lock``), run in the
+#: lint job's ruff block: ``haute ci lock`` locks the packages, exports
+#: :data:`REQUIREMENTS_LOCK_FILE`, and when the commit does not hold both as they come out,
+#: publishes them for the editor's Push to bring in and fails (``haute._package_lock``). It
 #: sets ``status`` as the ruff checks do, so their reports follow it.
-_REQUIREMENTS_LOCK_CHECK = (
-    f"if ! git ls-files --error-unmatch {REQUIREMENTS_LOCK_FILE} >/dev/null 2>&1 ||",
-    f"    ! {REQUIREMENTS_LOCK_EXPORT} >/dev/null ||",
-    f"    ! git diff --exit-code -- {REQUIREMENTS_LOCK_FILE}",
-    "then",
-    f'    echo "{REQUIREMENTS_LOCK_FILE} is not committed, or does not match uv.lock. Where'
-    f" uv is installed, run {REQUIREMENTS_LOCK_EXPORT}, then commit {REQUIREMENTS_LOCK_FILE}"
-    ' (CI ran $(uv --version))." >&2',
-    "    status=1",
-    "fi",
-)
+_LOCK_CHECK = ("uv run haute ci lock || status=1",)
 #: The lint job's one block with the lock check in it: ``status=0`` once, before every check,
-#: so a lock-only failure is not wiped; the lock check, ahead of any ``uv run``; the ruff
-#: checks; the final test, the step's result on every provider.
+#: so a lock-only failure is not wiped; the lock check; the ruff checks; the final test, the
+#: step's result on every provider.
 _LOCK_AND_RUFF_CHECKS = (
     "status=0",
-    *_REQUIREMENTS_LOCK_CHECK,
+    *_LOCK_CHECK,
     *_RUFF_LINES,
     '[ "$status" -eq 0 ]',
 )
+#: How GitLab's and Azure DevOps' jobs install, and how the checks of a project whose
+#: computers bar uv install: locked first, since ``uv sync --frozen`` fails without a lock
+#: and installs one that lags ``pyproject.toml`` as it is.
+_INSTALL = 'pip install "uv>=0.5,<1" && uv sync --frozen'
+_LOCK_THEN_INSTALL = 'pip install "uv>=0.5,<1" && uv lock && uv sync --frozen'
+_GITHUB_CHECKS = ".github/workflows/ci.yml"
+_GITHUB_SETUP = "      - uses: ./.github/actions/setup\n"
+_GITHUB_LINT_JOB = "  lint:\n    name: Lint & Format\n"
+_GITHUB_CALLS_CHECKS = "    uses: ./.github/workflows/ci.yml\n"
+#: Publishing a lock pushes a tag, which the token of GitHub's lint job may then do. A
+#: workflow that calls the checks grants it too, since a called workflow can only narrow
+#: what its caller's job is given.
+_GITHUB_MAY_PUSH = "    permissions:\n      contents: write\n"
 
 
-def _with_lock_check(files: dict[str, str], ci: str) -> dict[str, str]:
-    """*files*, *ci*'s generated set, with the lint job's ruff block made
-    :data:`_LOCK_AND_RUFF_CHECKS`, one block, so a failed lock check never hides ruff's
-    reports; ``"none"`` has no files to check in."""
+def _once(text: str, old: str, new: str, where: str) -> str:
+    """*text* with its one *old* made *new*; a generated file that holds it any other number
+    of times is a template that changed, refused naming *where*."""
+    if text.count(old) != 1:
+        raise RuntimeError(f"{where} does not hold {old.strip()!r} once")
+    return text.replace(old, new)
+
+
+def _with_ci_lock(files: dict[str, str], ci: str) -> dict[str, str]:
+    """*files*, *ci*'s generated set, for a project whose computers bar uv, where CI makes
+    ``uv.lock`` and :data:`REQUIREMENTS_LOCK_FILE` (specs/pipeline-config, ``[ci]
+    requirements_lock``): every check locks before it installs, the lint job's ruff block is
+    :data:`_LOCK_AND_RUFF_CHECKS`, and the lint job may push the tag a lock is published as.
+    No other job locks: a deploy installs the lock its commit holds. ``"none"`` has no files."""
     if not files:
         return files
     ruff = _lint_block(ci, _RUFF_CHECKS, _RUFF_STEP_NAME)
     if sum(text.count(ruff) for text in files.values()) != 1:
         raise RuntimeError(f"{ci}'s generated files do not hold one lint job's ruff checks")
     checks = _lint_block(ci, _LOCK_AND_RUFF_CHECKS, _LOCK_AND_RUFF_STEP_NAME)
-    return {path: text.replace(ruff, checks) for path, text in files.items()}
+    files = {path: text.replace(ruff, checks) for path, text in files.items()}
+    if ci == "github":
+        files[f"{_GITHUB_SETUP_ACTION_DIR}/action.yml"] = github_setup_action_yml(lock=True)
+        workflow = files[_GITHUB_CHECKS].replace(
+            _GITHUB_SETUP, f"{_GITHUB_SETUP}        with:\n          lock: true\n"
+        )
+        files[_GITHUB_CHECKS] = _once(
+            workflow, _GITHUB_LINT_JOB, _GITHUB_LINT_JOB + _GITHUB_MAY_PUSH, _GITHUB_CHECKS
+        )
+        for path, text in files.items():
+            if path != _GITHUB_CHECKS and _GITHUB_CALLS_CHECKS in text:
+                files[path] = _once(
+                    text, _GITHUB_CALLS_CHECKS, _GITHUB_CALLS_CHECKS + _GITHUB_MAY_PUSH, path
+                )
+    elif ci == "azure-devops":
+        path = "azure-pipelines.yml"
+        text = files[path]
+        start = text.index("  - stage: Validate\n")
+        end = text.index("\n  - stage: ", start)
+        validate = text[start:end].replace(_INSTALL, _LOCK_THEN_INSTALL)
+        # The lint job is the stage's first: its checkout keeps the pipeline's token, which
+        # the push of the tag needs.
+        checkout = "          - checkout: self\n"
+        validate = validate.replace(
+            checkout, f"{checkout}            persistCredentials: true\n", 1
+        )
+        files[path] = text[:start] + validate + text[end:]
+    elif ci == "gitlab":
+        path = ".gitlab-ci.yml"
+        validate = "  stage: validate\n"
+        own = f"{validate}  before_script:\n    - {_LOCK_THEN_INSTALL}\n"
+        if validate not in files[path] or own in files[path]:
+            raise RuntimeError(f"{path} holds no validate job to lock in")
+        files[path] = files[path].replace(validate, own)
+    return files
 
 
 #: The job of a merge-to-main workflow that runs ci.yml's checks. It passes the credentials a
@@ -1402,10 +1451,13 @@ _PRODUCTION_GROUP = "haute-app-prod"
 _DEV_GROUP = "haute-app-dev"
 
 
-def github_setup_action_yml() -> str:
+def github_setup_action_yml(*, lock: bool = False) -> str:
     """The composite action that sets a project up on GitHub: uv with its cache, on the Python
-    ``.python-version`` names, then the locked environment."""
-    return f"""\
+    ``.python-version`` names, then the locked environment. With *lock*, for a project whose
+    computers bar uv (:func:`_with_ci_lock`), it takes a ``lock`` input under which it locks
+    the packages first, which the checks pass and no deploy does."""
+    if not lock:
+        return f"""\
 name: Set up the project
 description: Install uv and the locked dependencies, on the Python .python-version names.
 runs:
@@ -1414,6 +1466,26 @@ runs:
     - uses: {_SETUP_UV}
       with:
         enable-cache: true
+    - run: uv sync --frozen
+      shell: bash
+"""
+    return f"""\
+name: Set up the project
+description: Install uv and the locked dependencies, on the Python .python-version names.
+inputs:
+  lock:
+    description: Lock the packages first, as the checks do where CI makes the lock.
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: {_SETUP_UV}
+      with:
+        enable-cache: true
+    - if: inputs.lock == 'true'
+      run: uv lock
+      shell: bash
     - run: uv sync --frozen
       shell: bash
 """
@@ -2469,9 +2541,8 @@ def ci_files(
     job runs on *runner*, its ``[ci] runner``, when it names one (:func:`_pin_ci_runner`),
     and an Azure DevOps pipeline that signs in to Azure does so through
     *service_connection*, its ``[ci] service_connection``, which ``haute init`` writes as
-    the default here. With *requirements_lock*, its ``[ci] requirements_lock``, the lint job
-    checks :data:`REQUIREMENTS_LOCK_FILE` (:func:`_with_lock_check`). Each file is headed by
-    :data:`CI_FILE_MARK`.
+    the default here. With *requirements_lock*, its ``[ci] requirements_lock``, CI makes the
+    project's lock (:func:`_with_ci_lock`). Each file is headed by :data:`CI_FILE_MARK`.
     """
     files = _automated_ci_files(
         target,
@@ -2482,7 +2553,7 @@ def ci_files(
         service_connection=service_connection,
     )
     if requirements_lock:
-        files = _with_lock_check(files, ci)
+        files = _with_ci_lock(files, ci)
     return _marked(_on_runner(files, ci, runner))
 
 
@@ -3101,9 +3172,9 @@ def workbench_ci_files(
     the one its ``.python-version`` names. Every job runs on *runner*, the project's ``[ci]
     runner``, when it names one (:func:`_pin_ci_runner`), and Azure DevOps' signs in to Azure
     through *service_connection*, its ``[ci] service_connection``, which ``haute init``
-    writes as the default here. With *requirements_lock*, its ``[ci] requirements_lock``, the
-    lint job checks :data:`REQUIREMENTS_LOCK_FILE` (:func:`_with_lock_check`). Each file is
-    headed by :data:`CI_FILE_MARK`."""
+    writes as the default here. With *requirements_lock*, its ``[ci] requirements_lock``, CI
+    makes the project's lock (:func:`_with_ci_lock`). Each file is headed by
+    :data:`CI_FILE_MARK`."""
     from haute._workbench_config import APP_HOSTS
 
     if host not in APP_HOSTS:
@@ -3117,7 +3188,7 @@ def workbench_ci_files(
         dev_service_connection=dev_service_connection,
     )
     if requirements_lock:
-        files = _with_lock_check(files, ci)
+        files = _with_ci_lock(files, ci)
     return _marked(_on_runner(files, ci, runner))
 
 

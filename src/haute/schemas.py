@@ -6691,6 +6691,14 @@ class GitCiPipeline(BaseModel):
     problem: str | None = None
 
 
+class GitPackageLock(BaseModel):
+    # The package lock CI published for the project's files, brought in by a Push in a
+    # project whose computers bar uv (specs/git-integration, The package lock CI made).
+    # `committed`: recorded and committed on its own, so the push sends it; `saved`:
+    # recorded as a save, which goes with the next Commit.
+    state: Literal["committed", "saved"]
+
+
 class GitPushResponse(BaseModel):
     remote: str
     working_branch: str
@@ -6703,6 +6711,8 @@ class GitPushResponse(BaseModel):
     ci_secrets: GitCiSecrets | None = None
     # Null for a remote no Azure DevOps pipeline applies to (not Azure Repos, say).
     ci_pipeline: GitCiPipeline | None = None
+    # Null unless this Push brought in a package lock CI published.
+    package_lock: GitPackageLock | None = None
 
 
 class GitBranchAwayRequest(BaseModel):

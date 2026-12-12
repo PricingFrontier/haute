@@ -2655,3 +2655,56 @@ def test_a_uv_that_cannot_run_stops_the_commit_and_says_once_how_to_skip(tmp_pat
     assert result.stderr.count(_UV_CANNOT_RUN_HINT) == 1
     assert CHECKS_LEFT_TO_CI_NOTE not in result.stderr
     assert git_run(repository, "rev-parse", "HEAD") == head
+
+
+class TestInitWithoutUv:
+    """A project started where uv is not on PATH (a computer whose policy bars it, set up with
+    pip): only uv writes ``uv.lock``, so ``haute init`` turns ``[ci] requirements_lock`` on and
+    CI makes the lock, and the next steps need no uv (specs/pipeline-config). Ralph
+    (2026-12-12): "There shouldn't be any files users have to make manually outside the
+    editor, nor any additional terminal commands." """
+
+    @staticmethod
+    def _init(
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        uv: str | None,
+        ci: str = "azure-devops",
+    ) -> tuple[str, dict[str, Any]]:
+        use_project(tmp_path)
+        monkeypatch.setattr("haute.cli._init_cmd.shutil.which", lambda name: uv)
+        result = runner.invoke(cli, ["init", "--ci", ci], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        settings = tomllib.loads((tmp_path / "haute.toml").read_text(encoding="utf-8"))
+        return result.output, settings
+
+    def test_ci_makes_the_lock_and_the_next_steps_need_no_uv(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None)
+
+        assert settings["ci"]["requirements_lock"] is True
+        assert "uv run haute ci lock" in (tmp_path / "azure-pipelines.yml").read_text()
+        steps = output.split("Next steps:")[1]
+        assert "uv sync" not in steps and "uv run" not in steps
+        assert "python -m haute serve" in steps
+        assert "Push in the editor brings them in" in steps
+
+    def test_where_uv_is_the_project_locks_itself(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv="/usr/bin/uv")
+
+        assert "requirements_lock" not in settings["ci"]
+        assert "haute ci lock" not in (tmp_path / "azure-pipelines.yml").read_text()
+        assert "uv sync" in output.split("Next steps:")[1]
+
+    def test_without_ci_nothing_could_make_it(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None, ci="none")
+
+        assert "requirements_lock" not in settings["ci"]
+        assert "python -m haute serve" in output.split("Next steps:")[1]

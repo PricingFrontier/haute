@@ -12152,6 +12152,23 @@
       "title": "GitMilestonesResponse",
       "type": "object"
     },
+    "GitPackageLock": {
+      "properties": {
+        "state": {
+          "enum": [
+            "committed",
+            "saved"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "title": "GitPackageLock",
+      "type": "object"
+    },
     "GitPrefs": {
       "properties": {
         "skip_switch_confirm": {
@@ -12250,6 +12267,17 @@
           "title": "Ledger Branch",
           "type": "string"
         },
+        "package_lock": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitPackageLock"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "pushed_refs": {
           "items": {
             "type": "string"
@@ -12274,7 +12302,8 @@
         "bootstrapped_default",
         "pushed_refs",
         "ci_secrets",
-        "ci_pipeline"
+        "ci_pipeline",
+        "package_lock"
       ],
       "title": "GitPushResponse",
       "type": "object"

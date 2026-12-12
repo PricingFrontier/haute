@@ -92,6 +92,24 @@ def uv_command() -> list[str]:
     return [uv]
 
 
+def run_uv(uv: str, arguments: Sequence[str], cwd: Path) -> tuple[int, str]:
+    """Run *uv* with *arguments* in *cwd*: its exit code and what it said on stderr, its
+    standard output dropped (an export prints every line it writes). For ``haute ci lock``
+    (``haute._package_lock``), which locks and exports a project's own lock in CI where its
+    computers bar uv: a resolve, as this module's others are."""
+    result = subprocess.run(
+        [uv, *arguments],
+        cwd=cwd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    return result.returncode, result.stderr.strip()
+
+
 def lock_requirements(
     roots: Sequence[str] | Path,
     *,

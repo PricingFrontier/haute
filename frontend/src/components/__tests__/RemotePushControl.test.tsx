@@ -959,6 +959,72 @@ describe("RemotePushControl", () => {
     })
   })
 
+  // A project whose computers bar uv: CI makes its package lock, and Push brings it in.
+  describe("the package lock CI made", () => {
+    const pushed = (over: Record<string, unknown> = {}) => ({
+      remote: "origin",
+      working_branch: "dev",
+      ledger_branch: "dev-save",
+      pushed_refs: ["dev", "dev-save"],
+      default_branch: "main",
+      bootstrapped_default: false,
+      ci_secrets: null,
+      ci_pipeline: null,
+      package_lock: null,
+      ...over,
+    })
+
+    async function pushOnce() {
+      await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+      fireEvent.click(screen.getByTestId("git-push-button"))
+      await waitFor(() => expect(mockGitPush).toHaveBeenCalled())
+    }
+
+    beforeEach(() => {
+      mockGetGitRemotes.mockResolvedValue({ remotes: [remote()], working_branch: "dev" })
+    })
+
+    it("says a lock it committed went with the push", async () => {
+      mockGitPush.mockResolvedValue(pushed({ package_lock: { state: "committed" } }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith(
+          "success",
+          "Brought in the package lock CI made, committed and pushed it",
+        ),
+      )
+    })
+
+    it("says a lock it saved goes with the next commit", async () => {
+      mockGitPush.mockResolvedValue(pushed({ package_lock: { state: "saved" } }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith(
+          "info",
+          "Brought in the package lock CI made as a save: it goes with your next commit",
+        ),
+      )
+    })
+
+    it("says nothing of a lock when none was brought in", async () => {
+      mockGitPush.mockResolvedValue(pushed())
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith("success", "Pushed 2 branches to origin"),
+      )
+      expect(mockAddToast).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("package lock"),
+      )
+    })
+  })
+
   // Catch up and Spin off a copy rewrite the project's files from the remote: like a
   // switch, they ask first about unsaved edits in the canvas or the workbench's form.
   describe("unsaved edits before Catch up and Spin off a copy", () => {

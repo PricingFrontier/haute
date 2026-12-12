@@ -14,11 +14,9 @@ import yaml
 from haute._scaffold import (
     _CONTAINER_BASED_TARGETS,
     _LOCK_AND_RUFF_CHECKS,
-    _REQUIREMENTS_LOCK_CHECK,
     _RUFF_CHECKS,
     BUILD_AND_PUSH_ONLY_TARGETS,
     PROMOTING_TARGETS,
-    REQUIREMENTS_LOCK_EXPORT,
     TARGETS,
     _release_tag_script,
     app_env_example,
@@ -3345,81 +3343,28 @@ class TestTheLintJobsRuffChecks:
             assert _lint_job_ruff_scripts(ci, files) == [checks]
 
 
-class TestTheRequirementsLockCheck:
-    """``[ci] requirements_lock``: the lint job's one block checks ``requirements.lock.txt``,
-    the copy of ``uv.lock`` computers barring uv install from, then runs ruff, and fails at
-    the end if either failed, so a failed check never hides ruff's reports
-    (specs/pipeline-config/low-level.md). The block runs here as each provider runs it, on
-    the real uv, offline, in a project with one dependency from a wheel made for it."""
+class TestCiMakesThePackageLock:
+    """``[ci] requirements_lock``, a project whose computers bar uv: only uv writes
+    ``uv.lock``, so CI makes it and ``requirements.lock.txt`` (specs/pipeline-config). Every
+    check locks before it installs, the lint job's one block runs ``haute ci lock`` and ruff
+    and fails at the end if either failed, and the lint job may push the tag a lock is
+    published as. No deploy job locks: it installs the lock its commit holds."""
 
-    @pytest.fixture
-    def project(self, tmp_path: Path) -> Path:
-        import base64
-        import hashlib
-        import zipfile
-
-        from tests._git_helpers import git_run, init_repo
-
-        root = tmp_path / "project"
-        (root / "wheels").mkdir(parents=True)
-        init_repo(root)
-        # One dependency, from a wheel made here, so the export has lines and no index is
-        # reached.
-        files = {
-            "tinydep/__init__.py": b"",
-            "tinydep-1.0.dist-info/METADATA": (
-                b"Metadata-Version: 2.1\nName: tinydep\nVersion: 1.0\n"
-            ),
-            "tinydep-1.0.dist-info/WHEEL": (
-                b"Wheel-Version: 1.0\nGenerator: haute-tests\nRoot-Is-Purelib: true\n"
-                b"Tag: py3-none-any\n"
-            ),
-        }
-        record = [
-            f"{path},sha256="
-            + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
-            + f",{len(data)}"
-            for path, data in files.items()
-        ]
-        files["tinydep-1.0.dist-info/RECORD"] = (
-            "\n".join([*record, "tinydep-1.0.dist-info/RECORD,,"]) + "\n"
-        ).encode()
-        with zipfile.ZipFile(root / "wheels" / "tinydep-1.0-py3-none-any.whl", "w") as wheel:
-            for path, data in files.items():
-                wheel.writestr(path, data)
-        (root / "pyproject.toml").write_text(
-            '[project]\nname = "pricing"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
-            'dependencies = ["tinydep"]\n\n[tool.uv]\nno-index = true\nfind-links = ["wheels"]\n',
-            encoding="utf-8",
-            newline="\n",
-        )
-        (root / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
-        subprocess.run(["uv", "lock", "--quiet"], cwd=root, env=self._offline(), check=True)
-        subprocess.run(
-            REQUIREMENTS_LOCK_EXPORT.split(),
-            cwd=root,
-            env=self._offline(),
-            check=True,
-            capture_output=True,
-        )
-        assert "tinydep==1.0" in (root / "requirements.lock.txt").read_text(encoding="utf-8")
-        git_run(root, "add", ".")
-        git_run(root, "commit", "-q", "-m", "locked")
-        return root
+    _GENERATORS = (
+        lambda ci, **on: ci_files("databricks", ci, **on),
+        lambda ci, **on: workbench_ci_files("azure-container-apps", ci, store="sqlserver", **on),
+    )
 
     @staticmethod
-    def _offline() -> dict[str, str]:
-        return {**os.environ, "UV_OFFLINE": "1"}
-
-    def _block(self, project: Path, provider: str) -> subprocess.CompletedProcess[str]:
-        """The block as *provider* runs it: GitLab runs a job's script entries in one shell
-        that stops at a failed command, so the next entry is in it too (``echo after``); Azure
-        DevOps runs a step as a bash script of its own, whose exit status is the step's.
-        ``uv run ruff`` is this interpreter's ruff; every other uv command is the real uv."""
+    def _block(folder: Path, provider: str, lock_status: int) -> subprocess.CompletedProcess[str]:
+        """The lint job's block as *provider* runs it, ``haute ci lock`` answering
+        *lock_status* and ruff this interpreter's. GitLab runs a job's script entries in one
+        shell that stops at a failed command, so the next entry is in it too (``echo
+        after``); Azure DevOps runs a step as a bash script of its own."""
         python = Path(sys.executable).as_posix()
         lines = [
-            'uv() { if [ "$1" = run ] && [ "$2" = ruff ]; then shift 2; '
-            f'"{python}" -m ruff "$@" --no-cache; else command uv "$@"; fi; }}',
+            f'uv() {{ if [ "$2" = haute ]; then echo "haute ci lock"; return {lock_status}; '
+            f'fi; shift 2; "{python}" -m ruff "$@" --no-cache; }}',
         ]
         if provider == "gitlab":
             lines.append("set -eo pipefail")
@@ -3428,113 +3373,115 @@ class TestTheRequirementsLockCheck:
             lines.append("echo after")
         return subprocess.run(
             [posix_shell(), "-c", "\n".join(lines)],
-            cwd=project,
-            env=self._offline(),
+            cwd=folder,
             capture_output=True,
             text=True,
         )
 
-    @staticmethod
-    def _stale(project: Path) -> None:
-        """An export other than uv.lock's, committed: what a re-lock without an export leaves."""
-        from tests._git_helpers import git_run
-
-        (project / "requirements.lock.txt").write_text(
-            "polars==1.0.0\n", encoding="utf-8", newline="\n"
-        )
-        git_run(project, "commit", "-q", "-am", "an old export")
-
     @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
-    def test_a_current_export_and_clean_code_pass_printing_no_export(
-        self, project: Path, provider: str
+    def test_a_lock_check_that_passes_with_clean_code_passes(
+        self, tmp_path: Path, provider: str
     ) -> None:
-        result = self._block(project, provider)
+        (tmp_path / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+
+        result = self._block(tmp_path, provider, 0)
 
         assert result.returncode == 0, result.stdout + result.stderr
-        assert "tinydep==1.0" not in result.stdout
         if provider == "gitlab":
             assert result.stdout.splitlines()[-1] == "after"
 
     @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
-    def test_a_stale_export_with_clean_code_fails(self, project: Path, provider: str) -> None:
-        """The lock check alone fails the block: its status is not wiped by the ruff checks
-        that pass after it."""
-        self._stale(project)
+    def test_a_lock_check_that_fails_fails_the_block_after_ruff_has_reported(
+        self, tmp_path: Path, provider: str
+    ) -> None:
+        (tmp_path / "pricing.py").write_text("import os\nx = 1\n", encoding="utf-8", newline="\n")
 
-        result = self._block(project, provider)
+        result = self._block(tmp_path, provider, 1)
 
         assert result.returncode != 0
-        assert "-polars==1.0.0" in result.stdout
-        assert "+tinydep==1.0" in result.stdout
-        # The export itself is not printed: only the diff names its lines.
-        assert "tinydep==1.0" not in result.stdout.splitlines()
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+        assert "haute ci lock" in result.stdout
+        assert "pricing.py:1:8: F401" in result.stdout
         assert "after" not in result.stdout.splitlines()
 
-    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
-    def test_a_stale_export_with_a_lint_problem_reports_both(
-        self, project: Path, provider: str
-    ) -> None:
-        self._stale(project)
-        (project / "pricing.py").write_text("import os\nx = 1\n", encoding="utf-8", newline="\n")
-
-        result = self._block(project, provider)
-
-        assert result.returncode != 0
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
-        assert "pricing.py:1:8: F401" in result.stdout
-
-    def test_an_export_git_does_not_track_fails(self, project: Path) -> None:
-        from tests._git_helpers import git_run
-
-        git_run(project, "rm", "-q", "--cached", "requirements.lock.txt")
-
-        result = self._block(project, "azure-devops")
-
-        assert result.returncode != 0
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
-
-    def test_a_uv_lock_pyproject_has_moved_on_from_fails_in_uvs_own_words(
-        self, project: Path
-    ) -> None:
-        pyproject = project / "pyproject.toml"
-        text = pyproject.read_text(encoding="utf-8")
-        # Lowered, so every Python CI runs on still satisfies it: raised past the interpreter,
-        # uv refuses the interpreter before it reads the lock.
-        pyproject.write_text(text.replace(">=3.11", ">=3.10"), encoding="utf-8", newline="\n")
-
-        result = self._block(project, "azure-devops")
-
-        assert result.returncode != 0
-        # uv's refusal goes to stderr, which the check leaves alone.
-        assert "needs to be updated" in result.stderr
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_off_the_files_are_as_they_were(self, ci: str) -> None:
+        for generate in self._GENERATORS:
+            assert generate(ci, requirements_lock=False) == generate(ci)
+            assert not any("haute ci lock" in text for text in generate(ci).values())
+            assert not any("uv lock" in text for text in generate(ci).values())
 
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
-    def test_the_lint_job_runs_it_in_its_ruff_block_only_when_it_is_on(self, ci: str) -> None:
+    def test_the_lint_job_runs_the_check_in_its_one_block(self, ci: str) -> None:
         block = "".join(f"{line}\n" for line in _LOCK_AND_RUFF_CHECKS)
         ruff = "".join(f"{line}\n" for line in _RUFF_CHECKS)
-        for generate in (
-            lambda **on: ci_files("databricks", ci, **on),
-            lambda **on: workbench_ci_files("azure-container-apps", ci, store="sqlserver", **on),
-        ):
-            assert generate(requirements_lock=False) == generate()
-            assert not any("requirements.lock.txt" in text for text in generate().values())
-            on = generate(requirements_lock=True)
-            scripts = _lint_job_scripts(ci, on)
-            # One block: the lock check and ruff together, no ruff block beside it.
+        for generate in self._GENERATORS:
+            scripts = _lint_job_scripts(ci, generate(ci, requirements_lock=True))
             assert scripts.count(block) == 1
             assert ruff not in scripts
-            # Once, first, so a lock-only failure is kept; the check before any `uv run`.
-            assert _LOCK_AND_RUFF_CHECKS.count("status=0") == 1
             assert _LOCK_AND_RUFF_CHECKS[0] == "status=0"
-            lock_at = block.index("git ls-files")
-            assert "uv run" not in block[:lock_at]
-            assert block.index("uv run") > block.index(_REQUIREMENTS_LOCK_CHECK[-1])
-            assert not any("uv run" in each for each in scripts[: scripts.index(block)])
-            assert sum(text.count(REQUIREMENTS_LOCK_EXPORT) for text in on.values()) == 2
+            assert _LOCK_AND_RUFF_CHECKS.count("status=0") == 1
 
-    def test_a_project_without_ci_has_nothing_to_check_in(self) -> None:
+    def test_on_github_every_check_locks_and_the_lint_job_may_push(self) -> None:
+        for generate in self._GENERATORS:
+            files = generate("github", requirements_lock=True)
+            checks = yaml.safe_load(files[CI_WORKFLOW])["jobs"]
+            for name, job in checks.items():
+                setup = [s for s in job["steps"] if s.get("uses") == "./.github/actions/setup"]
+                assert setup == [{"uses": "./.github/actions/setup", "with": {"lock": True}}], name
+            assert checks["lint"]["permissions"] == {"contents": "write"}
+            assert all("permissions" not in job for name, job in checks.items() if name != "lint")
+            action = yaml.safe_load(files[".github/actions/setup/action.yml"])
+            assert action["inputs"]["lock"]["default"] == "false"
+            locking = [s for s in action["runs"]["steps"] if s.get("run") == "uv lock"]
+            assert locking == [{"if": "inputs.lock == 'true'", "run": "uv lock", "shell": "bash"}]
+            for path, text in files.items():
+                if path == CI_WORKFLOW or path.startswith(".github/actions/"):
+                    continue
+                workflow = yaml.safe_load(text)
+                for job in workflow["jobs"].values():
+                    # A workflow that calls the checks grants what their lint job needs.
+                    if job.get("uses") == "./.github/workflows/ci.yml":
+                        assert job["permissions"] == {"contents": "write"}
+                    # No deploy job locks.
+                    for step in job.get("steps", []):
+                        assert "with" not in step or "lock" not in step["with"], path
+                        assert "uv lock" not in str(step.get("run", "")), path
+
+    def test_on_azure_devops_the_validate_stage_locks_and_nothing_else_does(self) -> None:
+        for generate in self._GENERATORS:
+            stages = yaml.safe_load(
+                generate("azure-devops", requirements_lock=True)["azure-pipelines.yml"]
+            )["stages"]
+            validate, *others = stages
+            assert validate["stage"] == "Validate"
+            for job in validate["jobs"]:
+                installs = [s["script"] for s in job["steps"] if "uv sync" in str(s.get("script"))]
+                assert installs == ['pip install "uv>=0.5,<1" && uv lock && uv sync --frozen']
+            checkouts = [
+                step
+                for job in validate["jobs"]
+                for step in job["steps"]
+                if step.get("checkout") == "self"
+            ]
+            assert [c.get("persistCredentials") for c in checkouts].count(True) == 1
+            lint = next(job for job in validate["jobs"] if job["job"] == "lint")
+            assert lint["steps"][0] == {"checkout": "self", "persistCredentials": True}
+            assert "uv lock" not in yaml.safe_dump(others)
+
+    def test_on_gitlab_the_validate_jobs_lock_and_nothing_else_does(self) -> None:
+        for generate in self._GENERATORS:
+            pipeline = yaml.safe_load(generate("gitlab", requirements_lock=True)[".gitlab-ci.yml"])
+            locking = 'pip install "uv>=0.5,<1" && uv lock && uv sync --frozen'
+            for name, job in pipeline.items():
+                if not isinstance(job, dict) or "stage" not in job:
+                    continue
+                if job["stage"] == "validate":
+                    assert job["before_script"] == [locking], name
+                else:
+                    assert locking not in job.get("before_script", []), name
+            assert locking not in pipeline["default"]["before_script"]
+
+    def test_a_project_without_ci_has_nothing_to_lock_in(self) -> None:
         assert ci_files("databricks", "none", requirements_lock=True) == {}
 
 

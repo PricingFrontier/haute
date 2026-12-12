@@ -78,6 +78,11 @@ from haute._git_merge import (
     same_as_checked,
     snapshot_for_bring_in,
 )
+from haute._git_package_lock import (
+    PublishedLock,
+    prepare_published_lock,
+    take_in_published_lock,
+)
 from haute._git_read_models import (
     ignore_rule,
     pipeline_file_states,
@@ -241,7 +246,10 @@ __all__ = [
     "prepare_open_remote_branch",
     "prepare_remote_pair",
     "pipeline_file_states",
+    "PublishedLock",
+    "prepare_published_lock",
     "push_working_pair",
+    "take_in_published_lock",
     "refresh_remotes",
     "remote_access",
     "remote_branches",
