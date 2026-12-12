@@ -60,6 +60,8 @@ def handle_impact(config: ImpactConfig) -> None:
         format_markdown,
         format_terminal,
     )
+    from haute.deploy._promotion import staging_under_check
+    from haute.errors import DeployError
 
     deploy_config = DeployConfig.from_settings(require_command_settings())
     click.echo("  \u2713 Loaded config from haute.toml")
@@ -98,6 +100,14 @@ def handle_impact(config: ImpactConfig) -> None:
     records, input_df, total_rows, dataset_label = _impact_records(
         deploy_config, project_root, sample=config.sample
     )
+
+    # Where the production step releases what staging runs, the artefact checked is read
+    # before scoring, and the pass recorded on it only if staging still runs it after.
+    try:
+        checking = staging_under_check(deploy_config, project_root)
+    except DeployError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
 
     click.echo(f"Impact analysis: {staging_name} vs {prod_name}")
     click.echo(f"  Dataset: {dataset_label} ({len(records):,} rows)")
@@ -165,6 +175,30 @@ def handle_impact(config: ImpactConfig) -> None:
         with open(github_summary, "a", encoding="utf-8") as f:
             f.write(md)
         click.echo("  \u2192 Report written to GitHub Step Summary")
+    if checking is not None:
+        _record_pass(deploy_config, project_root, checking)
+
+
+def _record_pass(deploy_config: DeployConfig, project_root: Path, checking: str) -> None:
+    """Record on staging that its checks, of which impact is the last, passed *checking*:
+    what production may take. Exits 1 when it cannot, or when staging changed meanwhile."""
+    from haute.deploy._promotion import record_staging_checked
+    from haute.errors import DeployError
+
+    try:
+        recorded = record_staging_checked(deploy_config, project_root, checking)
+    except DeployError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+    if not recorded:
+        click.echo(
+            f"Error: staging no longer runs {checking}, which these checks scored: a deploy "
+            "changed it meanwhile, so no pass is recorded and production will not take what "
+            "it runs now. Run the staging pipeline again.",
+            err=True,
+        )
+        raise SystemExit(1)
+    click.echo(f"  \u2713 Recorded on staging that its checks passed {checking}")
 
 
 def _impact_records(

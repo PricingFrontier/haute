@@ -134,6 +134,8 @@ Once approved, the pipeline releases to production and then tags the release in 
 - **The generic container target** only packages an image.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
+On Databricks and Azure Container Apps, the production job releases only what staging's checks passed: the impact analysis records the pass on what staging runs when it finishes, and the production job refuses anything without it. If it refuses, run the staging stages again, then the production job.
+
 On Databricks and Azure Container Apps, what the smoke test and the impact report checked is therefore what goes live. The step stops, changing nothing, when staging runs another commit than this run's, which happens when a newer run has deployed staging before this one was approved: approve that run's production stage instead.
 
 ---

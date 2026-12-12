@@ -25,6 +25,8 @@ PRODUCTION_MODEL = "pricing.models.motor"
 _PROJECT = Path("motor-pricing")
 #: The tracking and registry addresses of the MLflow destination, as a deploy resolves them.
 _ADDRESSES = ("databricks", "databricks-uc")
+#: A staging version's record once a deploy of COMMIT logged it and staging's checks passed it.
+_PASSED = {promotion.COMMIT_TAG: COMMIT, promotion.CHECKED_TAG: COMMIT}
 
 
 def _config(**overrides: object) -> DeployConfig:
@@ -133,7 +135,9 @@ class _Workspace:
 def _staged(commit: str = COMMIT) -> tuple[_Registry, _Workspace]:
     """Staging after a deploy of *commit*: version 7 of the staging model, served."""
     registry, workspace = _Registry(), _Workspace()
-    registry.version(STAGING_MODEL, "7", **{promotion.COMMIT_TAG: commit})
+    registry.version(
+        STAGING_MODEL, "7", **{promotion.COMMIT_TAG: commit, promotion.CHECKED_TAG: commit}
+    )
     workspace.serve("motor-staging", (STAGING_MODEL, "7"))
     return registry, workspace
 
@@ -181,7 +185,7 @@ def test_production_serves_a_copy_of_the_version_staging_serves() -> None:
 
     assert registry.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
     assert registry.tags[(PRODUCTION_MODEL, "1")] == {
-        promotion.COMMIT_TAG: COMMIT,
+        **_PASSED,
         promotion.SOURCE_TAG: f"{STAGING_MODEL}/7",
     }
     calls.pointed.assert_called_once()
@@ -195,7 +199,7 @@ def test_production_serves_a_copy_of_the_version_staging_serves() -> None:
         f"  ✓ Staging (motor-staging) serves version 7 of {STAGING_MODEL} for commit {COMMIT[:12]}"
     )
     # Staging is read and never changed.
-    assert registry.tags[(STAGING_MODEL, "7")] == {promotion.COMMIT_TAG: COMMIT}
+    assert registry.tags[(STAGING_MODEL, "7")] == _PASSED
 
 
 def test_the_copy_runs_with_mlflow_s_own_addresses_set_to_the_destination() -> None:
@@ -236,7 +240,7 @@ def test_a_later_staging_version_of_the_same_commit_is_released_as_a_new_copy() 
     serves now, not what it served when production was last released."""
     registry, workspace = _staged()
     _promote(registry, workspace)
-    registry.version(STAGING_MODEL, "8", **{promotion.COMMIT_TAG: COMMIT})
+    registry.version(STAGING_MODEL, "8", **_PASSED)
     workspace.serve("motor-staging", (STAGING_MODEL, "8"))
     registry.copies.clear()
 
@@ -378,7 +382,7 @@ def test_a_copy_databricks_refuses_leaves_the_endpoint_and_names_where_to_look()
             raise RuntimeError("PERMISSION_DENIED: no CREATE MODEL VERSION")
 
     registry, workspace = Uncopyable(), _Workspace()
-    registry.version(STAGING_MODEL, "7", **{promotion.COMMIT_TAG: COMMIT})
+    registry.version(STAGING_MODEL, "7", **_PASSED)
     workspace.serve("motor-staging", (STAGING_MODEL, "7"))
 
     message = _refused(registry, workspace)
@@ -402,7 +406,7 @@ def test_a_copy_that_cannot_be_tagged_is_not_put_into_service() -> None:
             raise RuntimeError("PERMISSION_DENIED: User does not have APPLY TAG")
 
     registry, workspace = Untaggable(), _Workspace()
-    registry.version(STAGING_MODEL, "7", **{promotion.COMMIT_TAG: COMMIT})
+    registry.version(STAGING_MODEL, "7", **_PASSED)
     workspace.serve("motor-staging", (STAGING_MODEL, "7"))
 
     with pytest.raises(DeployError, match="APPLY TAG privilege"):
@@ -473,6 +477,74 @@ def test_a_step_run_again_after_production_s_update_failed_points_it_at_the_copy
     assert calls.pointed.call_args.kwargs["model_version"] == 1
     assert promotion._served(workspace.get("motor")) == [(PRODUCTION_MODEL, "1")]
     assert result.model_version == "1"
+
+
+def test_a_staging_version_its_checks_have_not_passed_is_not_released() -> None:
+    """Codex codebase audit A10-1: production took whatever staging served for the commit.
+    Version 7 passed staging's checks and was released; staging was deployed again for the
+    same commit (an alias moved), its checks failed, and the production workflow approved
+    from the earlier, passing run released the unchecked version 8. Production takes only a
+    version staging's checks recorded a pass on."""
+    registry, workspace = _staged()
+    _promote(registry, workspace)
+    registry.version(STAGING_MODEL, "8", **{promotion.COMMIT_TAG: COMMIT})
+    workspace.serve("motor-staging", (STAGING_MODEL, "8"))
+    registry.copies.clear()
+
+    with pytest.raises(DeployError) as refused:
+        _promote(registry, workspace)
+
+    message = str(refused.value)
+    assert f"version 8 of {STAGING_MODEL}" in message
+    assert "staging's checks (the smoke test, then the impact analysis) have not passed" in (
+        message
+    )
+    assert registry.copies == []
+    assert promotion._served(workspace.get("motor")) == [(PRODUCTION_MODEL, "1")]
+
+
+def _checks(registry: _Registry, workspace: _Workspace) -> Any:
+    """Staging's checks reading staging and recording their pass, on the fakes."""
+    return patch.multiple(
+        promotion,
+        checked_out_commit=lambda _root: COMMIT,
+        _resolve_mlflow_databricks=lambda _why: _ADDRESSES,
+    )
+
+
+def test_staging_s_checks_record_their_pass_on_the_version_they_checked() -> None:
+    registry, workspace = _staged()
+    registry.tags[(STAGING_MODEL, "7")].pop(promotion.CHECKED_TAG)
+
+    with _checks(registry, workspace):
+        checked = promotion.staged_for_checks(
+            _config(), _PROJECT, client=registry, workspace=workspace
+        )
+        recorded = promotion.record_checked(
+            _config(), _PROJECT, checked, client=registry, workspace=workspace
+        )
+
+    assert (checked, recorded) == ("7", True)
+    assert registry.tags[(STAGING_MODEL, "7")] == _PASSED
+
+
+def test_no_pass_is_recorded_when_staging_changed_while_its_checks_ran() -> None:
+    registry, workspace = _staged()
+    registry.tags[(STAGING_MODEL, "7")].pop(promotion.CHECKED_TAG)
+    registry.version(STAGING_MODEL, "8", **{promotion.COMMIT_TAG: COMMIT})
+
+    with _checks(registry, workspace):
+        checked = promotion.staged_for_checks(
+            _config(), _PROJECT, client=registry, workspace=workspace
+        )
+        workspace.serve("motor-staging", (STAGING_MODEL, "8"))
+        recorded = promotion.record_checked(
+            _config(), _PROJECT, checked, client=registry, workspace=workspace
+        )
+
+    assert recorded is False
+    assert promotion.CHECKED_TAG not in registry.tags[(STAGING_MODEL, "7")]
+    assert promotion.CHECKED_TAG not in registry.tags[(STAGING_MODEL, "8")]
 
 
 def test_a_first_release_with_no_production_model_yet_makes_the_copy() -> None:

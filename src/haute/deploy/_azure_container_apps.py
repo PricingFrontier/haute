@@ -24,11 +24,13 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from haute._workbench_config import AppEnvironment, WorkbenchError
 from haute._workbench_rollout import (
+    CHECKED_TAG,
     CLOCK,
     DIGEST_REFERENCE,
     HEALTH_TIMEOUT_SECONDS,
@@ -54,7 +56,7 @@ from haute._workbench_rollout import (
     roll_back,
     wait_serving,
 )
-from haute.deploy._promotion import REMEDIES, STAGING, commit_or_refuse
+from haute.deploy._promotion import REMEDIES, STAGING, commit_or_refuse, unchecked
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -174,11 +176,13 @@ def _record_fits(state: AppState, app: str, length: int) -> None:
             "Azure tag holds, so the release could not be recorded on the container app: use "
             "a shorter registry path."
         )
-    if len(state.tag_names | set(RECORD_TAGS.values())) > TAG_LIMIT:
+    # The release's tags, and the one the staging checks record their pass in.
+    needed = {*RECORD_TAGS.values(), CHECKED_TAG}
+    if len(state.tag_names | needed) > TAG_LIMIT:
         raise DeployError(
             f"The container app {app} has {len(state.tag_names)} Azure tags, and a deploy "
-            f"records its release in {len(RECORD_TAGS)} of the {TAG_LIMIT} Azure allows: "
-            "remove some."
+            f"records its release and its checks in {len(needed)} of the {TAG_LIMIT} Azure "
+            "allows: remove some."
         )
 
 
@@ -412,6 +416,52 @@ def deploy_to_container_app(
     )
 
 
+def _staging_app(config: DeployConfig) -> str:
+    """The staging app's name, refused when there is no staging suffix to name it with."""
+    suffix = config.ci.staging_endpoint_suffix
+    if not suffix:
+        raise DeployError(
+            "[ci.staging] endpoint_suffix is empty, so staging and production are one "
+            "container app: there is no staging app to take the image from."
+        )
+    return container_app_name(config, suffix=suffix)
+
+
+def staged_image(
+    config: DeployConfig, project_root: Path, *, staging_host: ContainerAppHost | None = None
+) -> str:
+    """The image, by digest, the staging app runs and records for the commit checked out in
+    *project_root*: what staging's checks check (``haute._promotion.staging_under_check``)."""
+    staging_app = _staging_app(config)
+    commit = commit_or_refuse(checked_out_commit(project_root))
+    if staging_host is None:
+        staging_host = open_app(config, staging_app)
+    with _deploy_errors():
+        return promoted_release(staging_host, STAGING, commit, REMEDIES).image
+
+
+def record_checked(
+    config: DeployConfig,
+    project_root: Path,
+    image: str,
+    *,
+    staging_host: ContainerAppHost | None = None,
+) -> bool:
+    """Record on the staging app that its checks passed *image* (:data:`CHECKED_TAG`), when it
+    still runs and records it: True; False, recording nothing, when a deploy changed it while
+    the checks ran."""
+    staging_app = _staging_app(config)
+    commit = commit_or_refuse(checked_out_commit(project_root))
+    if staging_host is None:
+        staging_host = open_app(config, staging_app)
+    with _deploy_errors():
+        staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
+        if staged.image != image:
+            return False
+        staging_host.record(replace(staged, checked=image))
+    return True
+
+
 def promote_to_container_app(
     config: DeployConfig,
     project_root: Path,
@@ -427,19 +477,14 @@ def promote_to_container_app(
 
     The staging app's record is held to the commit checked out in *project_root*, as a
     workbench promotion holds its own (``promoted_release``): production is released from
-    the commit staging runs. Everything is refused before production changes; the hosts
+    the commit staging runs, and only an image staging's checks passed
+    (:data:`CHECKED_TAG`). Everything is refused before production changes; the hosts
     stand in for Azure in tests."""
     from haute.deploy._mlflow import DeployResult
 
     say = progress or _silent
-    suffix = config.ci.staging_endpoint_suffix
-    if not suffix:
-        raise DeployError(
-            "[ci.staging] endpoint_suffix is empty, so staging and production are one "
-            "container app: there is no staging app to take the image from."
-        )
+    staging_app = _staging_app(config)
     app = container_app_name(config, suffix="")
-    staging_app = container_app_name(config, suffix=suffix)
     commit = commit_or_refuse(checked_out_commit(project_root))
     if host is None:
         host = open_app(config, app)
@@ -448,6 +493,8 @@ def promote_to_container_app(
         staging_host = open_app(config, staging_app)
     with _deploy_errors():
         staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
+    if staged.checked != staged.image:
+        raise unchecked(f"{STAGING} ({staging_app}) runs {staged.image}")
     _record_fits(state, app, len(staged.image))
     # The registry staging's image is in, which is where production pulls it from.
     _can_pull(state, app, _registry(staged.image), config)

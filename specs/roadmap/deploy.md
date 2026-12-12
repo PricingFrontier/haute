@@ -87,8 +87,9 @@ so a token whose user does not own the model needs `APPLY TAG`. The branch's rev
 (12 December 2026) added two behaviours the stand-ins alone have shown: a production step run
 again after its endpoint update failed points the endpoint at the copy it made, which it
 finds in the registry with `search_model_versions` whether or not Databricks keeps the failed
-update's pending config; and a production endpoint serving the copy beside another version
-is pointed at the copy alone.
+update's pending config; a production endpoint serving the copy beside another version
+is pointed at the copy alone; and the impact job records `haute_checked` on the staging
+version its checks passed, which the production step requires (codebase audit A10-1).
 
 **Plan:** On the owner's workspace, set up a project from the Databricks page as a reader
 would, with tokens holding only the scopes it names, whose user does not own the registered
@@ -103,7 +104,10 @@ it; the production job copies that version into the production model with both M
 addresses set, tags the copy `haute_commit` and `haute_source`, and the production endpoint
 serves it with nothing registered from a build; a second run of the production job changes
 nothing; a production job run again after its endpoint update failed (a served entity
-refused, then put right) serves the copy it made and makes no second one; a production run
+refused, then put right) serves the copy it made and makes no second one; the impact job
+records `haute_checked` on the staging version, with the page's privileges, and a production
+run for a staging version without it (a staging deploy run again whose impact job did not
+pass) is refused; a production run
 for a commit staging does not serve is refused with the production endpoint untouched; and a token whose user lacks `APPLY TAG` fails the staging
 deploy with Databricks' reason.
 

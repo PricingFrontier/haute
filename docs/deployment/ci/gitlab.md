@@ -132,6 +132,8 @@ The production job releases to production and tags the release in Git. What the 
 - **The generic container target** only packages an image.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
+On Databricks and Azure Container Apps, the production job releases only what staging's checks passed: the impact analysis records the pass on what staging runs when it finishes, and the production job refuses anything without it. If it refuses, run the staging stages again, then the production job.
+
 On Databricks and Azure Container Apps, what the smoke test and the impact report checked is therefore what goes live. The job stops, changing nothing, when staging runs another commit than this pipeline's, which happens when a newer pipeline has deployed staging since: run that pipeline's `deploy-production` instead.
 
 GitLab does not let the job's token push the tag by default: [Step 1](#step-1-add-your-credentials-as-cicd-variables) says how to allow it.

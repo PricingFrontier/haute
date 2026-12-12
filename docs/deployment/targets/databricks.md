@@ -98,8 +98,8 @@ A token's scopes are the parts of Databricks it may use. Your team can give each
 
 | Token | What Haute does with it | Scopes Databricks lists for it |
 |---|---|---|
-| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. For production, copies the version staging serves into the production model. Reads the registered version for the release tag | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
-| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For production, reads which version the staging endpoint serves | `model-serving` |
+| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. At the end of the impact analysis, records on the staging version that staging's checks passed it. For production, copies the version staging serves into the production model. Reads the registered version for the release tag | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
+| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the impact analysis and for production, reads which version the staging endpoint serves | `model-serving` |
 
 The scope names are read from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. The list is where to start, not a tested minimum. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
 
@@ -435,7 +435,7 @@ Ask your Databricks admin to grant these if you see permission errors. This is u
 
 ### The production step stops
 
-The production step releases the model version staging serves, for the commit it was started on. When it cannot, it stops and leaves the production endpoint as it was:
+The production step releases the model version staging serves, for the commit it was started on, once staging's checks have passed it: the impact analysis records the pass on the version when it finishes. When it cannot, it stops and leaves the production endpoint as it was:
 
 | The message says | What it means | What to do |
 |---|---|---|
@@ -443,6 +443,7 @@ The production step releases the model version staging serves, for the commit it
 | `is being updated` | A staging deploy is still running | Wait until the staging endpoint is **Ready**, then run the production step again |
 | `staging runs commit ..., not ...` | Staging serves another commit than the one this step was started on: a newer merge has reached staging, or this commit never did | Release the commit staging runs. On GitHub, paste it into the production workflow's box. On GitLab and Azure DevOps, run the production step of the pipeline that deployed it |
 | `records no commit` | The version staging serves was deployed by an older Haute, which recorded none | Deploy staging again: merge a change to `main`, or run the staging workflow by hand |
+| `which staging's checks (the smoke test, then the impact analysis) have not passed` | Staging serves a version its checks have not passed: a staging deploy ran again and its smoke test or impact analysis failed or did not run | Run the staging pipeline again. Once its checks pass, run the production step again |
 | `serves no model version`, `serves 2 model versions` or `serves ..., not ...` | The staging endpoint was changed by hand in Databricks, so it no longer serves the one version a deploy put there | Deploy staging again |
 | `Databricks refused to copy version ...` or `refused to record ...` | Databricks would not copy the staging version, or would not tag the copy. The message carries Databricks' reason. A copy that could not be tagged stays in the production model as a version no endpoint serves | When the reason is a permission, grant those under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy), then run the step again |
 

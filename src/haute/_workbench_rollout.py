@@ -94,6 +94,10 @@ RECORD_TAGS: Mapping[str, str] = {
     "release": "haute-release",
     "commit": "haute-commit",
 }
+#: The Azure tag a pricing API's staging checks record on its app once they pass: the image,
+#: by digest, they passed (``haute impact``, the last of them). Every record of a release
+#: written without it removes it, so a deploy's new image is unchecked until they pass again.
+CHECKED_TAG = "haute-checked"
 #: Where a host's sign-in redirects a request it refuses: its own login path on the app's
 #: address, or Microsoft's login host.
 _SIGN_IN_PATH = "/.auth/login"
@@ -124,11 +128,14 @@ class QuotesClosedError(RolloutError):
 
 @dataclass(frozen=True, slots=True)
 class Recorded:
-    """The release a rollout recorded on an app: its image by digest, its id and its commit."""
+    """The release a rollout recorded on an app: its image by digest, its id and its commit;
+    and, on a pricing API's staging app, the image its checks passed (:data:`CHECKED_TAG`),
+    None until they have."""
 
     image: str
     release: str
     commit: str
+    checked: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +196,8 @@ class ContainerAppHost(Protocol):
         ...
 
     def record(self, recorded: Recorded) -> None:
-        """Set the record's Azure tags on the app, keeping its other tags."""
+        """Set the record's Azure tags on the app, keeping its other tags
+        (:func:`record_tags`: the checks' tag removed when the record has none)."""
         ...
 
     def token(self, client_id: str) -> str:
@@ -1173,12 +1181,7 @@ class AzureContainerApps:
         from azure.mgmt.appcontainers.models import ContainerApp
 
         app = self._app()
-        tags = {
-            **(app.tags or {}),
-            RECORD_TAGS["image"]: recorded.image,
-            RECORD_TAGS["release"]: recorded.release,
-            RECORD_TAGS["commit"]: recorded.commit,
-        }
+        tags = record_tags(app.tags or {}, recorded)
         what = f"record the release on {self._where}"
         with _azure(what):
             poller = self._client.container_apps.begin_update(
@@ -1264,4 +1267,20 @@ def _recorded(tags: Mapping[str, str]) -> Recorded | None:
     values = {key: str(tags.get(tag) or "") for key, tag in RECORD_TAGS.items()}
     if not all(values.values()):
         return None
-    return Recorded(**values)
+    return Recorded(**values, checked=str(tags.get(CHECKED_TAG) or "") or None)
+
+
+def record_tags(tags: Mapping[str, str], recorded: Recorded) -> dict[str, str]:
+    """*tags*, an app's, with *recorded* set over them: its image, release and commit, and
+    the checks' tag set to its checked image, or removed when it has none."""
+    written = {
+        **tags,
+        RECORD_TAGS["image"]: recorded.image,
+        RECORD_TAGS["release"]: recorded.release,
+        RECORD_TAGS["commit"]: recorded.commit,
+    }
+    if recorded.checked:
+        written[CHECKED_TAG] = recorded.checked
+    else:
+        written.pop(CHECKED_TAG, None)
+    return written

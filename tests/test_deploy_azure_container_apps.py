@@ -476,7 +476,8 @@ def test_an_app_with_no_room_for_the_record_is_refused_before_anything_is_built(
         _deploy(make_resolved_deploy(config=_config()), host)
 
     assert "motor-staging has 48 Azure tags" in str(refused.value)
-    assert "3 of the 50 Azure allows" in str(refused.value)
+    # The release's three, and the one staging's checks record their pass in.
+    assert "its release and its checks in 4 of the 50 Azure allows" in str(refused.value)
     build.assert_not_called()
 
 
@@ -508,11 +509,18 @@ def test_a_deploy_in_a_checkout_naming_no_commit_is_refused_before_anything_is_b
 # ── production takes the image staging runs ──────────────────────────────────
 
 
-def _staged(image: str = NEW, running: str | None = None, **record: str) -> FakeHost:
+def _staged(
+    image: str = NEW, running: str | None = None, *, passed: bool = True, **record: str
+) -> FakeHost:
     """The staging app after a deploy of ``COMMIT``: on *running* (*image* unless given),
-    with *image* recorded as its release."""
+    with *image* recorded as its release and, with *passed*, as what its checks passed."""
     host = FakeHost(running or image)
-    host.record(Recorded(**{"image": image, "release": RELEASE, "commit": COMMIT, **record}))
+    host.record(
+        Recorded(
+            **{"image": image, "release": RELEASE, "commit": COMMIT, **record},
+            checked=image if passed else None,
+        )
+    )
     host.calls.clear()
     return host
 
@@ -571,6 +579,47 @@ def test_a_production_step_run_again_changes_nothing() -> None:
 
     assert production.calls == []
     assert "changing nothing" in said[1]
+
+
+def test_an_image_staging_s_checks_have_not_passed_is_not_released() -> None:
+    """Codex codebase audit A10-1: production took whatever image staging ran for the
+    commit. A staging deploy run again for the same commit, whose checks failed, left an
+    image the production workflow approved from the earlier passing run would release.
+    Production takes only an image staging's checks recorded a pass on."""
+    staging, production = _staged(passed=False), FakeHost(OLD)
+
+    with pytest.raises(DeployError) as refused:
+        _promote(staging, production)
+
+    assert f"runs {NEW}, which staging's checks" in str(refused.value)
+    assert production.calls == []
+
+
+def test_a_deploy_s_new_release_clears_the_pass_its_checks_recorded() -> None:
+    """The pass names the image it was recorded on, and a deploy writing a new release
+    removes it, so the new image waits for its own checks."""
+    host, api = FakeHost(OLD), _Api()
+    host.record(Recorded(OLD, RELEASE, COMMIT, checked=OLD))
+
+    _update(host, api)
+
+    recorded = _recorded(host.tags)
+    assert recorded is not None and (recorded.image, recorded.checked) == (NEW, None)
+
+
+def test_staging_s_checks_record_their_pass_only_on_the_image_they_checked() -> None:
+    staging = _staged(passed=False)
+    with patch.object(azure, "checked_out_commit", return_value=COMMIT):
+        checked = azure.staged_image(_config(), _PROJECT, staging_host=staging)
+        assert azure.record_checked(_config(), _PROJECT, checked, staging_host=staging)
+        recorded = _recorded(staging.tags)
+        assert recorded is not None and recorded.checked == NEW == checked
+
+        # A deploy changed staging while its checks ran: nothing is recorded.
+        changed = _staged("acr.example/motor@sha256:" + "c" * 64, passed=False)
+        assert not azure.record_checked(_config(), _PROJECT, checked, staging_host=changed)
+        recorded = _recorded(changed.tags)
+        assert recorded is not None and recorded.checked is None
 
 
 @pytest.mark.parametrize(

@@ -190,13 +190,8 @@ class FakeHost:
 
     def record(self, recorded: Recorded) -> None:
         self.calls.append(("record", recorded.image, recorded.release, recorded.commit))
-        self.tags.update(
-            {
-                "haute-image": recorded.image,
-                "haute-release": recorded.release,
-                "haute-commit": recorded.commit,
-            }
-        )
+        # As Azure's host writes them: the checks' tag set or removed with the record.
+        self.tags = rollouts.record_tags(self.tags, recorded)
 
     def token(self, client_id: str) -> str:
         if self.token_refused:

@@ -197,13 +197,14 @@ On an app's first deploy the job takes about ten minutes to fail this way, and t
 
 ### The production step refuses to release
 
-The production step releases the image staging runs, for the commit it was started on. It stops before it changes anything when it cannot:
+The production step releases the image staging runs, for the commit it was started on, once staging's checks have passed it: the impact analysis records the pass on the staging app when it finishes, and the next staging deploy clears it. It stops before it changes anything when it cannot:
 
 | The message says | What it means | What to do |
 |---|---|---|
 | `staging's app records no release` | No deploy has reached the staging app yet | Merge to main, or run the staging deploy again, then release |
 | `staging runs commit ..., not ...` | Staging runs another commit than the one this step was started on: a newer merge has reached staging, or this commit never did | Release the commit staging runs. On GitHub, paste it into the production workflow's box. On GitLab and Azure DevOps, run the production step of that commit's pipeline |
 | `does not run the release it records` | The staging app's image was changed outside CI | Run the staging deploy again, then release |
+| `which staging's checks (the smoke test, then the impact analysis) have not passed` | Staging runs an image its checks have not passed: a staging deploy ran again and its smoke test or impact analysis failed or did not run | Run the staging pipeline again. Once its checks pass, release |
 
 ### The new revision did not serve
 

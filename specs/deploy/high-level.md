@@ -487,7 +487,8 @@ image other than by digest, does not run the image it records, or records anothe
 than the one checked out: production is released from the commit staging runs, so a later
 commit that was never staged is not released on the strength of an earlier one's checks.
 The generated production step runs it. Run against a fake of the host, and on Azure itself
-through the rehearsal rig's Azure DevOps pipeline (2026-12-11).
+through the rehearsal rig's Azure DevOps pipeline (2026-12-11); the checks' pass it now
+requires (below) has met only the fake.
 
 **Production serves the model version staging serves (Databricks).** A Databricks deploy
 logged a model for each stage, so production served a second log of the commit, never the
@@ -523,13 +524,29 @@ the registry and the workspace only: no Databricks workspace has met it.
 **Impact analysis.** `haute impact` (via `src/haute/deploy/_impact.py`) scores a shared dataset through
 both a staging and a production endpoint (Databricks serving or a container's `/quote`
 HTTP endpoint), computes per-column percent-change statistics and categorical-segment
-breakdowns, and renders a terminal or Markdown report. This is advisory, not a deploy
-gate — it exists so a human reviewer can see exactly what a release changes before
+breakdowns, and renders a terminal or Markdown report. What it reports is advisory, not a
+deploy gate — it exists so a human reviewer can see exactly what a release changes before
 approving it. The quotes are paired by position, so every batch must be answered with one
 prediction per quote sent and every source must hold one row per sampled quote: any other
 count fails the analysis rather than comparing the wrong quotes. Production is left out only
 on an authoritative record that it has never been released (see [cli](../cli/high-level.md)),
 never because it could not be reached.
+
+**Production takes only what staging's checks passed.** The production step of a target
+that releases what staging runs (`PROMOTING_TARGETS`) took whatever staging ran for the
+commit, so a staging deploy run again for the same commit (an alias moved, a model
+re-registered) whose checks failed left an artefact that a production run approved from an
+earlier, passing run released. Impact, the last of staging's checks, reads what staging runs
+before it scores (`haute.deploy._promotion.staging_under_check`: the image by digest on Azure
+Container Apps, the model version on Databricks, held to the commit checked out) and, once
+its report is written, records the pass on that artefact while staging still runs it
+(`record_staging_checked`): the `haute_checked` tag, the commit, on the staging model version,
+or the `haute-checked` tag, the image, on the staging app, which every record of a new release
+removes. When staging changed while the checks ran, nothing is recorded and impact fails.
+The production step refuses, changing nothing, an artefact without the pass, saying to run
+staging's checks again or deploy staging again. The impact job already has the credentials
+the record needs: the staging deploy's own (APPLY TAG on the staging model, the app's
+write access on Azure).
 
 ## Design rationale
 

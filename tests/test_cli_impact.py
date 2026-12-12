@@ -25,6 +25,98 @@ if TYPE_CHECKING:
 _NO_PRODUCTION = "the workspace has no production endpoint 'test-ep'."
 
 
+@pytest.fixture(autouse=True)
+def _staging_checked_elsewhere(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What impact records on staging is its own tests' (below, and the targets' own:
+    test_deploy_databricks_promotion.py, test_deploy_azure_container_apps.py); the rest of
+    this module is about the comparison, so staging names nothing to record a pass on."""
+    from haute.deploy import _promotion
+
+    recorded: list[str] = []
+    monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: None)
+    monkeypatch.setattr(
+        _promotion,
+        "record_staging_checked",
+        lambda _config, _root, checked: recorded.append(checked) or True,
+    )
+    return recorded
+
+
+class TestImpactRecordsStagingsPass:
+    """Codex codebase audit A10-1: production takes only what staging's checks passed, and
+    impact, the last of them, records the pass on what staging ran as it began."""
+
+    def _comparing(self) -> Any:
+        return (
+            patch("haute.cli._impact._impact_databricks", return_value=([], [], _NO_PRODUCTION)),
+            patch("haute.deploy._impact.format_terminal", return_value="Report"),
+            patch("haute.deploy._impact.format_markdown", return_value="# Report"),
+        )
+
+    def test_a_pass_is_recorded_once_the_report_is_written(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        _staging_checked_elsewhere: list[str],
+    ) -> None:
+        from haute.deploy import _promotion
+
+        _setup_impact_project(tmp_path, monkeypatch)
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: "7")
+        compare, terminal, markdown = self._comparing()
+
+        with compare, terminal, markdown:
+            result = runner.invoke(cli, ["impact"])
+
+        assert result.exit_code == 0, result.output
+        assert _staging_checked_elsewhere == ["7"]
+        assert result.output.index("Report written") < result.output.index(
+            "Recorded on staging that its checks passed 7"
+        )
+
+    def test_staging_changed_while_it_was_checked_fails_and_records_nothing(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from haute.deploy import _promotion
+
+        _setup_impact_project(tmp_path, monkeypatch)
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: "7")
+        monkeypatch.setattr(_promotion, "record_staging_checked", lambda *_: False)
+        compare, terminal, markdown = self._comparing()
+
+        with compare, terminal, markdown:
+            result = runner.invoke(cli, ["impact"])
+
+        assert result.exit_code == 1
+        assert "staging no longer runs 7" in result.output
+
+    def test_a_comparison_that_fails_records_no_pass(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        _staging_checked_elsewhere: list[str],
+    ) -> None:
+        from haute.deploy import _promotion
+        from haute.deploy._impact import ImpactEndpointError
+
+        _setup_impact_project(tmp_path, monkeypatch)
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: "7")
+
+        with patch(
+            "haute.cli._impact._impact_databricks",
+            side_effect=ImpactEndpointError("https://staging/invocations", "no answer"),
+        ):
+            result = runner.invoke(cli, ["impact"])
+
+        assert result.exit_code == 1
+        assert _staging_checked_elsewhere == []
+
+
 def _setup_impact_project(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

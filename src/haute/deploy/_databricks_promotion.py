@@ -13,6 +13,7 @@ released. Everything is refused before anything changes, as a
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -31,20 +32,32 @@ from haute.deploy._mlflow import (
     _resolve_mlflow_databricks,
     build_uc_model_name,
 )
-from haute.deploy._promotion import REMEDIES, STAGING, commit_or_refuse
+from haute.deploy._promotion import REMEDIES, STAGING, commit_or_refuse, unchecked
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
 
-__all__ = ["COMMIT_TAG", "SOURCE_TAG", "promote_to_endpoint", "staged_version", "tag_commit"]
+__all__ = [
+    "CHECKED_TAG",
+    "COMMIT_TAG",
+    "SOURCE_TAG",
+    "promote_to_endpoint",
+    "record_checked",
+    "staged_for_checks",
+    "staged_version",
+    "tag_commit",
+]
 
 #: The model-version tag naming the commit a version was logged from. Unity Catalog allows
 #: a tag's name none of ``. , - = / :``, so it is not the Azure record's ``haute-commit``.
 COMMIT_TAG = "haute_commit"
 #: The tag naming the staging version a production version was copied from.
 SOURCE_TAG = "haute_source"
+#: The tag staging's checks record on the staging version they passed (``haute impact``, the
+#: last of them), naming the commit: a production step releases no version without it.
+CHECKED_TAG = "haute_checked"
 
 
 def _tag(client: Any, name: str, version: int | str, key: str, value: str) -> None:
@@ -240,6 +253,87 @@ def _copied(
     return made
 
 
+@dataclass(frozen=True)
+class _Staging:
+    """Staging as a production step and staging's checks read it: the commit checked out,
+    the staging endpoint and model, the MLflow addresses, and the clients bound to them."""
+
+    commit: str
+    endpoint: str
+    model: str
+    tracking_uri: str
+    registry_uri: str
+    client: Any
+    workspace: Any
+
+
+def _staging(
+    config: DeployConfig,
+    project_root: Path,
+    say: Callable[[str], None],
+    *,
+    client: Any = None,
+    workspace: Any = None,
+) -> _Staging:
+    """Staging, refused when there is no staging suffix to name its endpoint with."""
+    suffix = config.ci.staging_endpoint_suffix
+    if not suffix:
+        raise DeployError(
+            "[ci.staging] endpoint_suffix is empty, so staging and production are one "
+            "endpoint: there is no staging endpoint to take the model version from."
+        )
+    commit = commit_or_refuse(checked_out_commit(project_root))
+    staging = config.override(endpoint_suffix=suffix)
+    tracking_uri, registry_uri = _resolve_mlflow_databricks("to release staging's model")
+    if client is None:
+        client = _registry_client(tracking_uri, registry_uri, say)
+    if workspace is None:
+        workspace = serving_workspace_client(serving_credentials())
+    return _Staging(
+        commit=commit,
+        endpoint=str(staging.effective_endpoint_name),
+        model=build_uc_model_name(staging),
+        tracking_uri=tracking_uri,
+        registry_uri=registry_uri,
+        client=client,
+        workspace=workspace,
+    )
+
+
+def staged_for_checks(
+    config: DeployConfig, project_root: Path, *, client: Any = None, workspace: Any = None
+) -> str:
+    """The version of the staging model the staging endpoint serves for the commit checked
+    out in *project_root*: what staging's checks check (``haute._promotion``)."""
+    stage = _staging(config, project_root, _quiet, client=client, workspace=workspace)
+    return staged_version(stage.workspace, stage.client, stage.endpoint, stage.model, stage.commit)
+
+
+def record_checked(
+    config: DeployConfig,
+    project_root: Path,
+    version: str,
+    *,
+    client: Any = None,
+    workspace: Any = None,
+) -> bool:
+    """Record on version *version* of the staging model that staging's checks passed it
+    (:data:`CHECKED_TAG`, the commit), when the staging endpoint still serves it: True;
+    False, recording nothing, when a deploy changed staging while the checks ran."""
+    stage = _staging(config, project_root, _quiet, client=client, workspace=workspace)
+    serving = staged_version(
+        stage.workspace, stage.client, stage.endpoint, stage.model, stage.commit
+    )
+    if serving != version:
+        return False
+    _tag(stage.client, stage.model, version, CHECKED_TAG, stage.commit)
+    return True
+
+
+def _quiet(_message: str) -> None:
+    """Staging's checks say nothing of binding the registry."""
+
+
 def promote_to_endpoint(
     config: DeployConfig,
     project_root: Path,
@@ -258,34 +352,29 @@ def promote_to_endpoint(
         if progress:
             progress(message)
 
-    suffix = config.ci.staging_endpoint_suffix
-    if not suffix:
-        raise DeployError(
-            "[ci.staging] endpoint_suffix is empty, so staging and production are one "
-            "endpoint: there is no staging endpoint to take the model version from."
-        )
     endpoint_name = config.effective_endpoint_name
     if not endpoint_name:
         raise DeployError(
             "[deploy] endpoint_name is not set, so there is no production endpoint to "
             "release to: name it in haute.toml."
         )
-    commit = commit_or_refuse(checked_out_commit(project_root))
-    staging = config.override(endpoint_suffix=suffix)
-    staging_endpoint = str(staging.effective_endpoint_name)
-    staging_model = build_uc_model_name(staging)
+    stage = _staging(config, project_root, say, client=client, workspace=workspace)
+    commit, staging_model, client, workspace = (
+        stage.commit,
+        stage.model,
+        stage.client,
+        stage.workspace,
+    )
+    tracking_uri, registry_uri = stage.tracking_uri, stage.registry_uri
     model = build_uc_model_name(config)
-    tracking_uri, registry_uri = _resolve_mlflow_databricks("to release staging's model")
-    if client is None:
-        client = _registry_client(tracking_uri, registry_uri, say)
-    if workspace is None:
-        workspace = serving_workspace_client(serving_credentials())
 
-    version = staged_version(workspace, client, staging_endpoint, staging_model, commit)
+    version = staged_version(workspace, client, stage.endpoint, staging_model, commit)
     say(
-        f"  ✓ Staging ({staging_endpoint}) serves version {version} of {staging_model} "
+        f"  ✓ Staging ({stage.endpoint}) serves version {version} of {staging_model} "
         f"for commit {commit[:12]}"
     )
+    if _tags(client, staging_model, version).get(CHECKED_TAG) != commit:
+        raise unchecked(f"{STAGING} ({stage.endpoint}) serves version {version} of {staging_model}")
     source = f"{staging_model}/{version}"
     copy = _existing_copy(client, model, commit, source)
     endpoint = _production_endpoint(workspace, endpoint_name)

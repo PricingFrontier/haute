@@ -23,6 +23,8 @@ Before a deploy that is not a dry run hands the package to the target, Haute val
 
 **What fails the run.** The report is advisory: the changes it shows never fail the run. An endpoint that cannot be reached does fail it, and so does one that answers with a different number of rows than the quotes it was sent.
 
+**What production may take.** On Databricks and Azure Container Apps, production is released from what staging runs, and only once staging's checks have passed it. When the impact analysis finishes, it records on what staging runs (the model version, or the container app's image) that the checks passed. If a deploy changed staging while they ran, it records nothing and fails. The production step refuses anything without that record, so a staging deploy run again whose checks failed is never released on the strength of an earlier run's.
+
 The workflow files `haute init` generates are ordinary files that your team owns. They run Haute commands in sequence. They do **not** themselves provision infrastructure or create a staging environment. Whether they run, whether production requires approval, and how a failed stage is handled are set in your CI provider and your repository's policies. Review the generated workflows, and decide [who can start production](#who-can-start-production), before relying on them for a release process. The CI setup guides ([GitHub Actions](github-actions.md), [GitLab](gitlab.md), [Azure DevOps](azure-devops.md)) cover the generated jobs' behaviour and the platform configuration they need.
 
 ### Who can start production

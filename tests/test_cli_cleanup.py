@@ -555,6 +555,14 @@ class TestImpactStagingSuffixSingleSource:
       needs a different suffix, it must be configured explicitly.)
     """
 
+    @pytest.fixture(autouse=True)
+    def _nothing_to_record(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """These are about the suffix: staging names nothing for impact to record a pass
+        on (its own tests are test_cli_impact.py's)."""
+        from haute.deploy import _promotion
+
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: None)
+
     def test_cli_flag_overrides_config(
         self,
         runner: CliRunner,
