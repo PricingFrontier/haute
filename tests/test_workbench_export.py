@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import datetime
 import io
+import math
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from haute._json_safe import to_json_safe
+from haute._json_safe import non_finite_float_sentinel, to_json_safe
 from haute._workbench_export import (
     CELL_TEXT_LIMIT,
     XLSX_MEDIA_TYPE,
@@ -956,6 +957,30 @@ def test_an_output_with_no_priced_row_is_left_empty() -> None:
     _, data = export(FORM, {})
 
     assert load_workbook(io.BytesIO(data))["Summary"]["C2"].value is None
+
+
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_an_output_that_is_no_finite_number_is_empty_as_the_quote_store_keeps_it(
+    value: float,
+) -> None:
+    """Codex review R4-1: Preview's priced rows carry an output that is no finite number as
+    JSON's marker for it, where the quote store keeps it, and the app's pricing answers it, as
+    null. The Export reads Preview's outputs as the store keeps them: a cell of one is empty,
+    and one no cell writes (a layer's rate) no longer refuses the export with "price the
+    sample again", which pricing again could not cure."""
+    marker = non_finite_float_sentinel(value)
+    tables = {
+        "pricing": [{**PRICED["pricing"][0], "rate": marker}],
+        "layers": [
+            {"quote_reference": "PREVIEW", "quote_option": 1, "layer": 1, "layer_rate": marker}
+        ],
+    }
+
+    _, data = export(FORM, tables)
+
+    summary = load_workbook(io.BytesIO(data))["Summary"]
+    assert summary["C3"].value is None
+    assert summary["C2"].value == 1234.5
 
 
 def test_text_holding_a_character_excel_cannot_hold_is_refused_naming_the_field() -> None:
