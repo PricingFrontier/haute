@@ -405,6 +405,17 @@ def _build_signature(resolved: ResolvedDeploy) -> object:
 _SERVED_RUNTIME = ("mlflow", "polars", "pandas", "numpy")
 
 
+def served_runtime_names() -> frozenset[str]:
+    """The canonical names of the distributions a Databricks model's lock pins itself,
+    whatever the pipeline imports (:data:`_SERVED_RUNTIME`): an import of one adds no
+    package, and the rule for imported packages does not judge it. Every other package the
+    served code imports is pinned to the version installed here, the image's own runtime
+    among them, which Model Serving does not have."""
+    from packaging.utils import canonicalize_name
+
+    return frozenset(canonicalize_name(name) for name in _SERVED_RUNTIME)
+
+
 def served_lock(resolved: ResolvedDeploy, haute: ServedHaute) -> DependencyLock:
     """The served model's runtime closure, locked for Model Serving: Linux x86_64 and the
     project's Python (``deployed_python_version``), wheels only.

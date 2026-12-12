@@ -61,6 +61,21 @@ _PLANNED_TARGETS: frozenset[str] = frozenset({"sagemaker", "azure-ml"})
 DATABRICKS_WORKLOAD_SIZES: tuple[str, ...] = ("Small", "Medium", "Large")
 
 
+def runtime_pins(target: str) -> frozenset[str]:
+    """The distributions *target*'s scoring runtime pins itself, whatever the pipeline
+    imports, which the rule for the packages the served code imports leaves to it: a
+    container image's whole runtime (``runtime_distribution_names``), or what a Databricks
+    model's lock pins (``served_runtime_names``). Each target's own, so a package one
+    runtime pins and the other does not is pinned by the import rule where it is not."""
+    if target in _CONTAINER_BASED_TARGETS:
+        from haute.deploy._container import runtime_distribution_names
+
+        return runtime_distribution_names()
+    from haute.deploy._mlflow import served_runtime_names
+
+    return served_runtime_names()
+
+
 # Deployed containers must start from a deterministic base image.  Floating
 # tags (``python:3.11-slim``, ``python:3.11``, ``python:latest``, or no tag at
 # all) silently drift to whatever "latest" means at build time, which means
@@ -933,9 +948,8 @@ def resolve_config(
             # import the bundle does not carry is not importable here either, so the
             # schema dry run below could only fail on it with a bare import error. The
             # same read finds the installed packages the served code imports, which the
-            # deployment installs beside the runtime it pins whatever the code imports.
-            from haute.deploy._container import runtime_distribution_names
-
+            # deployment installs beside the runtime it pins whatever the code imports: the
+            # target's own runtime, the image's or a Databricks model's lock.
             project_modules = resolve_project_modules(
                 pruned_graph.preamble or "",
                 pipeline_dir,
@@ -944,7 +958,7 @@ def resolve_config(
                     for node in pruned_graph.nodes
                     for code in node_code_sources(node.data.config)
                 ],
-                installed_anyway=runtime_distribution_names(),
+                installed_anyway=runtime_pins(config.target),
             )
             if project_modules.unbundled_imports:
                 raise DeployError(" ".join(project_modules.unbundled_imports))

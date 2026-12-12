@@ -1329,9 +1329,9 @@ def _extra_deps(resolved: ResolvedDeploy) -> dict[str, list[str]]:
     """Each package a deployment installs beside the scoring runtime, with what needs it:
     the engine each bundled artefact loads under (:func:`_extra_deps_by_artifact`) and the
     distributions the served code imports from (``ProjectModules.distributions``), which a
-    deployment holds at the version the project has; resolution leaves out those the scoring
-    runtime pins itself (:func:`runtime_distribution_names`). Sorted, so what is generated
-    from it is byte-stable."""
+    deployment holds at the version the project has; resolution leaves out those the
+    target's scoring runtime pins itself (``haute.deploy._config.runtime_pins``). Sorted, so
+    what is generated from it is byte-stable."""
     from packaging.utils import canonicalize_name
 
     needed = {name: list(by) for name, by in _extra_deps_by_artifact(resolved).items()}

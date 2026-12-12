@@ -450,6 +450,34 @@ def test_the_image_and_a_databricks_model_pin_what_the_served_code_imports(
     assert pin in roots
 
 
+def test_a_databricks_model_pins_a_package_only_the_image_pins_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex review R1-3 (codebase audit A10-6): resolution left out every package the
+    container image pins itself, for every target, but a Databricks model's lock pins only
+    MLflow, Polars, pandas and NumPy beside what it is given: a served ``import pyarrow``
+    reached Model Serving as whatever haute's own range let the resolver pick, not the
+    version the repository locks. Each target leaves out what its own runtime pins."""
+    import dataclasses
+    from importlib.metadata import version
+
+    from haute.deploy import _mlflow
+
+    project = tmp_path / "project"
+    _make_project(project, monkeypatch, helpers="import pyarrow.compute\n\nFACTOR = 3\n")
+    roots: list[str] = []
+    monkeypatch.setattr(_mlflow, "lock_requirements", lambda given, **_: roots.extend(given))
+    databricks = dataclasses.replace(DeployConfig.from_project(project), target="databricks")
+
+    with resolve_config(databricks) as resolved:
+        assert dict(resolved.project_modules.distributions)["pyarrow"] == ("utility/helpers.py",)
+        _mlflow.served_lock(resolved, ServedHaute(f"haute=={haute.__version__}"))
+    with _resolve(project) as resolved:
+        assert "pyarrow" not in dict(resolved.project_modules.distributions)
+
+    assert f"pyarrow=={version('pyarrow')}" in roots
+
+
 def test_a_package_the_scoring_runtime_names_is_left_to_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

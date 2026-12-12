@@ -473,9 +473,12 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    distributions that provide the import's top-level package. One is taken as it is; of
    several (a namespace package) those whose recorded files hold the most specific dotted
    name the import gives (`from a.b import c` gives `a.b.c`, `a.b`, `a`) are taken, and all
-   of them when no file settles it. `haute` and the distributions the scoring runtime pins
-   itself (*installed_anyway*, `_container.runtime_distribution_names`) are skipped, before
-   either refusal below. `ProjectModules.distributions` is
+   of them when no file settles it. `haute` and the distributions the target's scoring
+   runtime pins itself (*installed_anyway*, `_config.runtime_pins(target)`: a container
+   image's whole runtime, `_container.runtime_distribution_names`, or the four a Databricks
+   model's lock pins, `_mlflow.served_runtime_names`) are skipped, before either refusal
+   below; so a package the image pins and Model Serving does not (`pyarrow`, `pydantic`,
+   `joblib`) is pinned by this rule on Databricks. `ProjectModules.distributions` is
    the result: each distribution's canonical name with where it is imported, sorted. Two
    cases join the refusal above: a top-level package that imports here (`sys.modules`, or
    `importlib.util.find_spec`) and that no distribution provides, and a distribution
