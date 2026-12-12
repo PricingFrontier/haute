@@ -6138,6 +6138,9 @@ class GitWorkingBranchResponse(BaseModel):
     # A git action changed requirements.lock.txt since the server started and nobody has
     # dismissed it (a local session's alone; haute._lock_notice).
     lock_notice: GitLockNotice | None = None
+    # The editor offers to have CI make the package lock: a local session on a computer with
+    # no uv, in a project with CI and [ci] requirements_lock off (haute._ci_lock_offer).
+    ci_lock_offer: bool = False
 
 
 class GitBindStorageRequest(BaseModel):
@@ -6697,6 +6700,13 @@ class GitPackageLock(BaseModel):
     # `committed`: recorded and committed on its own, so the push sends it; `saved`:
     # recorded as a save, which goes with the next Commit.
     state: Literal["committed", "saved"]
+
+
+class GitCiLockResponse(BaseModel):
+    # Have CI make it: each path recorded, written or removed, as one save, and the haute
+    # requirement written to pyproject.toml when it was raised (haute._ci_lock_offer).
+    files: list[str]
+    haute_requirement: str | None
 
 
 class GitPushResponse(BaseModel):

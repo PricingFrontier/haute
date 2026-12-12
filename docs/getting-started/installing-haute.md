@@ -154,7 +154,15 @@ Some organisations bar uv (and ruff) altogether. Haute runs without them: each l
 - **Push saved them but didn't commit them.** You had other saves waiting, so the lock is a save too. Commit, and it goes with them.
 - **Push brought nothing in.** The branch holds another `uv.lock` than the one CI started from, usually because the default branch's lock changed. Use **Bring in** in the Git panel, then Push again.
 
-A project you start on a computer without uv is set up for this already ([Starting a new project without uv](#starting-a-new-project-without-uv)). To set an existing project up, whoever maintains it sets `requirements_lock = true` under `[ci]` in `haute.toml` and runs `haute ci update`. CI also needs permission to publish the two files: on GitLab and Azure DevOps it is the permission the production step's release tag already needs, and GitHub needs nothing ([GitHub Actions](../deployment/ci/github-actions.md#computers-without-uv), [GitLab](../deployment/ci/gitlab.md#computers-without-uv), [Azure DevOps](../deployment/ci/azure-devops.md#computers-without-uv)).
+A project you start on a computer without uv is set up for this already ([Starting a new project without uv](#starting-a-new-project-without-uv)).
+
+**Setting up a project started where uv is installed.** Open it in the editor on a computer without uv. A banner at the top says uv isn't on this computer and CI can make the project's package lock instead. Press **Have CI make it**:
+
+- The editor sets the project up as CI needs: `haute.toml` and the CI files change, and nothing else you have written does.
+- When the project's `uv.lock` holds an older Haute than the one you run, `pyproject.toml` is changed to ask for at least yours, because the CI it sets up runs your Haute's commands. CI then locks it with everything else.
+- The change is saved and goes with your next commit. Commit and Push, open a pull request, and CI makes the lock as above.
+
+**Not now** hides the banner until you restart `haute serve`. CI also needs permission to publish the two files: on GitLab and Azure DevOps it is the permission the production step's release tag already needs, and GitHub needs nothing ([GitHub Actions](../deployment/ci/github-actions.md#computers-without-uv), [GitLab](../deployment/ci/gitlab.md#computers-without-uv), [Azure DevOps](../deployment/ci/azure-devops.md#computers-without-uv)).
 
 The project must depend on a released Haute from PyPI, because pip refuses a path or editable dependency when it checks hashes.
 
@@ -169,6 +177,16 @@ The project must depend on a released Haute from PyPI, because pip refuses a pat
 - `--clear` empties `.venv` first, so a package the lock dropped goes too. Stop `haute serve` before running it: Windows won't delete files in use.
 - `python -m pip` and `python -m haute` avoid the generated `pip.exe` and `haute.exe` launchers, which application control often blocks.
 - `--require-hashes` checks every download against the hash in the file, and `--only-binary=:all:` makes a package with no ready-built wheel fail clearly instead of being built from source, which needs a compiler.
+
+**A project with no `requirements.lock.txt` yet.** Until CI has made it, install Haute on its own, so you can open the editor and set the project up ([Setting up a project started where uv is installed](#when-uv-itself-is-barred)):
+
+```powershell
+& "C:\Path\To\Approved\python.exe" -m venv .venv
+.\.venv\Scripts\python.exe -m pip install haute
+.\.venv\Scripts\python.exe -m haute serve
+```
+
+Once Push has brought the lock in, a banner says `requirements.lock.txt` changed: run the first two lines of the laptop setup above, so the laptop has the versions the lock names.
 
 **Adding or changing a dependency.** Add it to `dependencies` in `pyproject.toml`, then commit and Push. CI makes the new lock at the pull request, and the next Push brings it in. `pip install` on a laptop changes that laptop, not the project.
 

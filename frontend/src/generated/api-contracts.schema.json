@@ -10977,6 +10977,34 @@
       "title": "GitBrokenPair",
       "type": "object"
     },
+    "GitCiLockResponse": {
+      "properties": {
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "haute_requirement": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Haute Requirement"
+        }
+      },
+      "required": [
+        "files",
+        "haute_requirement"
+      ],
+      "title": "GitCiLockResponse",
+      "type": "object"
+    },
     "GitCiPipeline": {
       "properties": {
         "created": {
@@ -13015,6 +13043,11 @@
           "title": "Broken Pairs",
           "type": "array"
         },
+        "ci_lock_offer": {
+          "default": false,
+          "title": "Ci Lock Offer",
+          "type": "boolean"
+        },
         "current_branch": {
           "default": "",
           "title": "Current Branch",
@@ -13200,7 +13233,8 @@
         "user_name",
         "user_email",
         "broken_pairs",
-        "lock_notice"
+        "lock_notice",
+        "ci_lock_offer"
       ],
       "title": "GitWorkingBranchResponse",
       "type": "object"
@@ -31716,6 +31750,9 @@
     "GitBringInResponse": {
       "$ref": "#/$defs/GitBringInResponse"
     },
+    "GitCiLockResponse": {
+      "$ref": "#/$defs/GitCiLockResponse"
+    },
     "GitCiSecrets": {
       "$ref": "#/$defs/GitCiSecrets"
     },
@@ -32221,6 +32258,7 @@
     "GitRemotesResponse",
     "GitRemoteAccess",
     "GitPushResponse",
+    "GitCiLockResponse",
     "GitCiSecrets",
     "GitFastForwardResponse",
     "GitBranchAwayResponse",
@@ -32503,6 +32541,7 @@
       "GitRemotesResponse",
       "GitRemoteAccess",
       "GitPushResponse",
+      "GitCiLockResponse",
       "GitCiSecrets",
       "GitFastForwardResponse",
       "GitBranchAwayResponse",

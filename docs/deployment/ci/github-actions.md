@@ -302,13 +302,15 @@ git push
 
 ## Computers without uv
 
-A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). The checks then work differently:
+A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). A project started on a computer without uv has it set already, and the editor offers to set it when it runs on such a computer. The checks then work differently:
 
 - Every check job runs `uv lock` before it installs, so each check runs on the lock `pyproject.toml` gives.
 - The lint job's **Lock file and ruff checks** step runs `haute ci lock`. When the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass.
 - No deploy job runs `uv lock`. A deploy installs the lock its commit holds, the one the pull request merged.
 
 Publishing the tag needs nothing set up. The lint job asks for permission to write to the repository, and so does the job of the staging workflow that runs the checks. A pull request from a fork gets no such permission, so its check says the files could not be published: open the pull request from a branch of the repository itself.
+
+When the editor sets this up, it changes the workflow files, and GitHub accepts a push that changes a workflow only from a sign-in allowed to. If Push is refused with `refusing to allow` and `without workflow scope`, the credential Git uses for GitHub cannot change workflows: a personal access token (classic) needs the `workflow` scope, and a fine-grained one needs **Workflows** set to **Read and write**.
 
 ## Running the jobs on your own runners
 

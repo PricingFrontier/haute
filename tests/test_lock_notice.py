@@ -352,8 +352,9 @@ _LEAVES_THE_FILES = frozenset(
         "working_milestones",
     }
 )
-# The hosted session's upstream pull, called as _project_storage.pull_upstream.
-_STORAGE_REWRITES = frozenset({"pull_upstream"})
+# Called from outside haute._git: the hosted session's upstream pull
+# (_project_storage.pull_upstream), and Have CI make the package lock (haute._ci_lock_offer).
+_OTHER_REWRITES = frozenset({"pull_upstream", "turn_on_ci_lock"})
 
 
 def _routes_source() -> str:
@@ -415,9 +416,7 @@ def test_every_git_function_the_routes_call_is_classed() -> None:
 
 
 def test_every_call_that_rewrites_the_files_runs_inside_the_one_place_that_sees_it() -> None:
-    outside, calling = _outside_the_wrapper(
-        _routes_source(), _REWRITES_THE_FILES | _STORAGE_REWRITES
-    )
+    outside, calling = _outside_the_wrapper(_routes_source(), _REWRITES_THE_FILES | _OTHER_REWRITES)
     assert outside == []
     assert len({name for name in calling if name.startswith("git_")}) >= 10, calling
 
@@ -436,7 +435,7 @@ def test_the_guard_finds_a_call_moved_out_of_the_wrapper_or_into_its_items() -> 
         "def _helper(root):\n"
         "    _project_storage.pull_upstream(root)\n"
     )
-    outside, _calling = _outside_the_wrapper(moved, _REWRITES_THE_FILES | _STORAGE_REWRITES)
+    outside, _calling = _outside_the_wrapper(moved, _REWRITES_THE_FILES | _OTHER_REWRITES)
     assert outside == [
         "git_bring_in calls bring_in outside _rewriting_tree",
         "git_spin_off calls spin_off_from_snapshot outside _rewriting_tree",

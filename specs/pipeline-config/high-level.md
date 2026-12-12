@@ -1061,8 +1061,15 @@ Publishing needs the pipeline allowed to push a tag: `contents: write` for the l
 GitHub, which the generated workflow asks for; Contribute and Create tag for the project's
 build service on Azure DevOps, which the release tag needs already; and on GitLab the project
 setting that lets a job token push. `haute init` turns the setting on when it is run on a
-computer with no uv. Otherwise it is off, so a project whose computers have uv gets no file,
-no check and no publishing.
+computer with no uv. The editor offers to turn it on when it runs on a computer with no uv in
+a project that has CI and the setting off ([git integration](../git-integration/high-level.md)),
+which covers a project started where uv is installed and worked on from computers where it is
+not (Ralph, 2026-12-12). Turning it on there writes the setting and the CI files `haute ci
+update` would write with it. When the project's `uv.lock` holds an older Haute than the
+editor runs, it also makes the editor's version the least `pyproject.toml` asks for, since the
+CI files it writes run that Haute's commands (`haute ci lock`): CI then locks the newer Haute
+with everything else. Otherwise the setting is off, so a project whose computers have uv gets
+no file, no check and no publishing.
 None of these settings is asked by `haute init`. A company that asks more of a pipeline than
 these, a template every pipeline must extend or an internal mirror of the package index,
 is not given a setting for it: its team owns the file, with `[ci] provider = "none"` and a

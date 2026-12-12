@@ -1,0 +1,422 @@
+"""The editor's offer to have CI make the package lock (specs/git-integration, Having CI make
+the lock; specs/pipeline-config, `[ci] requirements_lock`).
+
+Ralph (2026-12-12) chose the editor offering it over the setting on for every project: a
+project started where uv is installed and worked on from laptops where it is not has the
+setting off, and those laptops have no ``requirements.lock.txt`` to install from. Turning it
+on does what a maintainer would do with uv and a terminal, and nothing else: the setting, the
+CI files ``haute ci update`` writes with it, and, when the project locks an older Haute than
+the editor runs, the editor's version as the least ``pyproject.toml`` asks for, since the CI
+files it writes run that Haute's commands.
+"""
+
+from __future__ import annotations
+
+import shutil
+import tomllib
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+
+import haute
+from haute import _ci_lock_offer
+from haute._project_settings import read_project_settings, settings_text_with
+from haute._scaffold import CI_FILE_MARK, ci_files, haute_toml
+from tests._git_helpers import git_run as _git
+from tests._git_helpers import init_repo as _init_repo
+from tests._project import use_project
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
+
+DEV = "pricing/test-user/dev"
+RUNNING = "0.9.0"
+_REAL_WHICH = shutil.which
+
+_STAGING_AND_PRODUCTION = """[ci.staging]
+# The suffix the staging endpoint's name ends in.
+endpoint_suffix = "-staging"
+
+[ci.production]
+# Approvals live on this environment.
+environment = "production"
+"""
+
+
+def _uv_lock(version: str | None) -> str:
+    package = (
+        ""
+        if version is None
+        else f'\n[[package]]\nname = "haute"\nversion = "{version}"\n'
+        'source = { registry = "https://pypi.org/simple" }\n'
+    )
+    return f'version = 1\nrequires-python = ">=3.11"\n{package}'
+
+
+def _pyproject(requirement: str | None) -> str:
+    dependencies = "" if requirement is None else f'\n    "{requirement}",\n    "polars>=1",\n'
+    return (
+        '[project]\nname = "pricing"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
+        f"dependencies = [{dependencies}]\n"
+    )
+
+
+def _settings(provider: str = "github") -> str:
+    text = haute_toml("pricing", "databricks", provider, "3.11")
+    # The generated [ci.staging] alone, replaced by one with comments and [ci.production].
+    head, _, _ = text.partition("[ci.staging]")
+    return head + _STAGING_AND_PRODUCTION
+
+
+def _write(root: Path, rel: str, text: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A project set up with uv: GitHub CI as ``haute ci update`` wrote it with the setting
+    off, a lock of Haute 0.8.0, committed on ``main``; this computer has no uv and runs
+    Haute :data:`RUNNING`."""
+    root = _init_repo(tmp_path)
+    _write(root, "haute.toml", _settings())
+    _write(root, "pyproject.toml", _pyproject("haute[databricks]>=0.8.0"))
+    _write(root, "uv.lock", _uv_lock("0.8.0"))
+    _write(root, ".python-version", "3.11\n")
+    for rel, text in ci_files(
+        "databricks", "github", python_version="3.11", production_environment="production"
+    ).items():
+        _write(root, rel, text)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "project")
+    use_project(root)
+    monkeypatch.setattr(
+        shutil, "which", lambda name, *a, **k: None if name == "uv" else _REAL_WHICH(name, *a, **k)
+    )
+    monkeypatch.setattr(haute, "__version__", RUNNING)
+    return root
+
+
+def _adopt(client: TestClient) -> None:
+    res = client.post("/api/git/working-branch", json={"branch": DEV, "create": True})
+    assert res.status_code == 200, res.text
+
+
+def _offered(client: TestClient) -> bool:
+    res = client.get("/api/git/working-branch")
+    assert res.status_code == 200, res.text
+    return bool(res.json()["ci_lock_offer"])
+
+
+def _turn_on(client: TestClient) -> dict[str, object]:
+    res = client.post("/api/git/ci-lock")
+    assert res.status_code == 200, res.text
+    return dict(res.json())
+
+
+def _refused(client: TestClient) -> str:
+    res = client.post("/api/git/ci-lock")
+    assert res.status_code == 400, res.text
+    return str(res.json()["detail"])
+
+
+def _setting(root: Path) -> object:
+    settings = read_project_settings(root)
+    assert settings is not None
+    ci = settings.table("ci")
+    assert ci is not None
+    return ci.get("requirements_lock")
+
+
+def _unrecorded(root: Path) -> str:
+    """What git sees changed in the project, but the editor's own state folder."""
+    return _git(root, "status", "--porcelain", "--", ".", ":(exclude).haute")
+
+
+def _head_message(root: Path, rev: str = "HEAD") -> str:
+    return _git(root, "log", "-1", "--format=%s", rev)
+
+
+def _changed_in(root: Path, rev: str = "HEAD") -> set[str]:
+    return set(_git(root, "show", "--name-only", "--format=", rev).split())
+
+
+# ---------------------------------------------------------------------------
+# When it is offered
+# ---------------------------------------------------------------------------
+
+
+def test_offered_on_a_computer_without_uv_in_a_project_with_ci_and_the_setting_off(
+    client: TestClient, project: Path
+) -> None:
+    _adopt(client)
+    assert _offered(client) is True
+
+
+def test_not_offered_before_a_working_branch_is_chosen(client: TestClient, project: Path) -> None:
+    assert _offered(client) is False
+
+
+def test_not_offered_where_uv_is_installed(
+    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _adopt(client)
+    monkeypatch.setattr(
+        shutil,
+        "which",
+        lambda name, *a, **k: "/usr/bin/uv" if name == "uv" else _REAL_WHICH(name, *a, **k),
+    )
+    assert _offered(client) is False
+
+
+def test_not_offered_in_a_hosted_session(
+    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from haute import _project_storage
+
+    _adopt(client)
+    monkeypatch.setattr(_project_storage, "state_volume_configured", lambda: True)
+    assert _offered(client) is False
+
+
+@pytest.mark.parametrize(
+    ("swap", "why"),
+    [
+        (('provider = "github"', 'provider = "none"'), "no CI to make the lock"),
+        (('provider = "github"\n', 'provider = "github"\nrequirements_lock = true\n'), "on"),
+    ],
+)
+def test_not_offered_without_ci_or_with_the_setting_on(
+    client: TestClient, project: Path, swap: tuple[str, str], why: str
+) -> None:
+    text = (project / "haute.toml").read_text(encoding="utf-8")
+    assert swap[0] in text, why
+    _write(project, "haute.toml", text.replace(swap[0], swap[1], 1))
+    _adopt(client)
+    assert _offered(client) is False
+
+
+def test_not_offered_where_the_settings_cannot_be_read(client: TestClient, project: Path) -> None:
+    _adopt(client)
+    _write(project, "haute.toml", "[ci\n")
+    assert _offered(client) is False
+
+
+def test_not_now_hides_it_until_the_server_restarts(client: TestClient, project: Path) -> None:
+    _adopt(client)
+    res = client.post("/api/git/ci-lock/dismiss")
+    assert res.status_code == 200, res.text
+    assert res.json()["ci_lock_offer"] is False
+    assert _offered(client) is False
+    _ci_lock_offer.clear()  # what a restart forgets
+    assert _offered(client) is True
+
+
+# ---------------------------------------------------------------------------
+# What Have CI make it writes
+# ---------------------------------------------------------------------------
+
+
+def test_the_setting_is_set_and_the_rest_of_haute_toml_kept_as_written(
+    client: TestClient, project: Path
+) -> None:
+    before = (project / "haute.toml").read_text(encoding="utf-8")
+    _adopt(client)
+    _turn_on(client)
+    after = (project / "haute.toml").read_text(encoding="utf-8")
+    assert _setting(project) is True
+    assert after.replace("requirements_lock = true\n", "", 1) == before
+    assert _STAGING_AND_PRODUCTION in after
+
+
+def test_settings_text_with_sets_one_key_of_a_table_with_sub_tables(project: Path) -> None:
+    text = settings_text_with(project, "ci", "requirements_lock", True)
+    ci_part = text[text.index("[ci]") :]
+    assert ci_part.index("requirements_lock = true") < ci_part.index("[ci.staging]")
+    assert _STAGING_AND_PRODUCTION in text
+
+
+def test_the_ci_files_are_haute_ci_updates_with_the_setting_on(
+    client: TestClient, project: Path
+) -> None:
+    _adopt(client)
+    _turn_on(client)
+    expected = ci_files(
+        "databricks",
+        "github",
+        python_version="3.11",
+        production_environment="production",
+        requirements_lock=True,
+    )
+    for rel, text in expected.items():
+        assert (project / rel).read_text(encoding="utf-8") == text, rel
+    assert "haute ci lock" in (project / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+
+
+def test_the_files_are_recorded_as_one_save_the_next_commit_takes(
+    client: TestClient, project: Path
+) -> None:
+    _adopt(client)
+    body = _turn_on(client)
+    assert _head_message(project) == "Have CI make the package lock"
+    recorded = _changed_in(project)
+    assert {"haute.toml", "pyproject.toml", ".github/workflows/ci.yml"} <= recorded
+    assert set(body["files"]) == recorded  # type: ignore[arg-type]
+    assert _unrecorded(project) == ""
+    # A save on the ledger, not a milestone: the working branch has not moved.
+    assert _git(project, "rev-parse", DEV) == _git(project, "rev-parse", "main")
+
+
+def test_an_edit_not_yet_in_version_history_is_recorded_before_the_rewrite(
+    client: TestClient, project: Path
+) -> None:
+    _adopt(client)
+    ci_yml = project / ".github/workflows/ci.yml"
+    edited = ci_yml.read_text(encoding="utf-8") + "# a line added by hand\n"
+    _write(project, ".github/workflows/ci.yml", edited)
+    _turn_on(client)
+    assert _head_message(project, "HEAD~1") == "Updated project files"
+    assert _git(project, "show", "HEAD~1:.github/workflows/ci.yml") + "\n" == edited
+    assert "# a line added by hand" not in ci_yml.read_text(encoding="utf-8")
+
+
+def test_a_ci_file_haute_wrote_that_the_new_set_does_not_hold_is_removed(
+    client: TestClient, project: Path
+) -> None:
+    stale = ".github/workflows/release-dev.yml"
+    _write(project, stale, f"{CI_FILE_MARK}\nname: release-dev\n")
+    _git(project, "add", stale)
+    _git(project, "commit", "-q", "-m", "a workbench workflow")
+    _adopt(client)
+    body = _turn_on(client)
+    assert not (project / stale).exists()
+    assert stale in body["files"]  # type: ignore[operator]
+    assert _git(project, "ls-tree", "--name-only", "HEAD", stale) == ""
+
+
+# ---------------------------------------------------------------------------
+# The project's Haute
+# ---------------------------------------------------------------------------
+
+
+def _requirement(root: Path) -> str:
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    return str(project["dependencies"][0])
+
+
+def test_an_older_locked_haute_is_raised_to_the_editors_with_its_extras_kept(
+    client: TestClient, project: Path
+) -> None:
+    _adopt(client)
+    body = _turn_on(client)
+    assert _requirement(project) == f"haute[databricks]>={RUNNING}"
+    assert body["haute_requirement"] == f"haute[databricks]>={RUNNING}"
+    assert '"polars>=1"' in (project / "pyproject.toml").read_text(encoding="utf-8")
+
+
+def test_a_lock_of_the_editors_haute_leaves_the_requirement(
+    client: TestClient, project: Path
+) -> None:
+    _write(project, "uv.lock", _uv_lock(RUNNING))
+    _git(project, "commit", "-qam", "locked")
+    _adopt(client)
+    before = (project / "pyproject.toml").read_bytes()
+    body = _turn_on(client)
+    assert (project / "pyproject.toml").read_bytes() == before
+    assert body["haute_requirement"] is None
+    assert "pyproject.toml" not in body["files"]  # type: ignore[operator]
+
+
+@pytest.mark.parametrize(
+    ("requirement", "raised"),
+    [
+        ("haute", None),
+        ("haute==0.8.0", f"haute>={RUNNING}"),
+    ],
+)
+def test_with_no_lock_the_requirement_is_raised_only_when_it_refuses_the_editors_haute(
+    client: TestClient, project: Path, requirement: str, raised: str | None
+) -> None:
+    (project / "uv.lock").unlink()
+    _write(project, "pyproject.toml", _pyproject(requirement))
+    _git(project, "add", "-A")
+    _git(project, "commit", "-q", "-m", "no lock")
+    _adopt(client)
+    body = _turn_on(client)
+    assert body["haute_requirement"] == raised
+    assert _requirement(project) == (raised or requirement)
+
+
+# ---------------------------------------------------------------------------
+# Refusals: nothing written
+# ---------------------------------------------------------------------------
+
+
+def _nothing_written(root: Path, head: str) -> None:
+    assert _git(root, "rev-parse", "HEAD") == head
+    assert _unrecorded(root) == ""
+
+
+def test_a_newer_locked_haute_is_refused(client: TestClient, project: Path) -> None:
+    _write(project, "uv.lock", _uv_lock("1.0.0"))
+    _git(project, "commit", "-qam", "newer")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    detail = _refused(client)
+    assert "1.0.0" in detail and RUNNING in detail
+    _nothing_written(project, head)
+
+
+def test_a_development_build_is_refused(
+    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(haute, "__version__", "0.9.0.dev3+gabc1234")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    assert "0.9.0.dev3+gabc1234" in _refused(client)
+    _nothing_written(project, head)
+
+
+def test_no_haute_requirement_is_refused(client: TestClient, project: Path) -> None:
+    _write(project, "pyproject.toml", _pyproject(None))
+    _git(project, "commit", "-qam", "no haute")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    assert "haute" in _refused(client)
+    _nothing_written(project, head)
+
+
+def test_a_ci_file_haute_did_not_write_is_refused(client: TestClient, project: Path) -> None:
+    _write(project, ".github/workflows/ci.yml", "name: our own checks\n")
+    _git(project, "commit", "-qam", "our own CI")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    assert ".github/workflows/ci.yml" in _refused(client)
+    _nothing_written(project, head)
+    assert _setting(project) is None
+
+
+def test_a_refusal_haute_ci_update_makes_is_said_in_its_words(
+    client: TestClient, project: Path
+) -> None:
+    text = (project / "haute.toml").read_text(encoding="utf-8")
+    _write(
+        project, "haute.toml", text.replace('endpoint_suffix = "-staging"', 'endpoint_suffix = ""')
+    )
+    _git(project, "commit", "-qam", "empty suffix")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    assert "[ci.staging] endpoint_suffix in haute.toml" in _refused(client)
+    _nothing_written(project, head)
+
+
+def test_no_git_identity_is_refused(
+    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _adopt(client)
+    monkeypatch.setattr(_ci_lock_offer, "get_identity", lambda cwd=None: (None, None))
+    head = _git(project, "rev-parse", "HEAD")
+    assert "name and email" in _refused(client)
+    _nothing_written(project, head)

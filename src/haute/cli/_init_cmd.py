@@ -23,6 +23,7 @@ import click
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from haute._ci_update import remove_stale_ci_files
 from haute._gitignore_guard import ensure_gitignore_guards
 from haute._io import read_user_text
 from haute._project_context import current_project
@@ -172,41 +173,6 @@ def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str =
     tomllib.loads(text)  # what is written must read back as TOML
     write_lf(pyproject_path, text)
     return True
-
-
-def _prune_stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]:
-    """Remove each of :data:`GENERATED_CI_FILES` that *keep*, the set about to be written,
-    does not hold, and Haute wrote; return those removed.
-
-    A file is Haute's when it holds the record every generated CI file is headed by
-    (``haute._scaffold.is_haute_ci_file``); one at a listed path without it is the team's own
-    (a GitHub project's ``release.yml``, a ``.gitlab-ci.yml`` kept for a mirror) and is left.
-    When no GitHub file is kept, the now-empty directories under ``.github``, and
-    ``.github`` itself, are cleaned up (but only if empty, so a user's other GitHub config is
-    left untouched).
-    """
-    from haute._scaffold import GENERATED_CI_FILES, is_haute_ci_file
-
-    removed: list[str] = []
-    for rel in GENERATED_CI_FILES:
-        if rel in keep:
-            continue
-        path = project_dir / rel
-        if path.is_file() and is_haute_ci_file(read_user_text(path)):
-            path.unlink()
-            removed.append(rel)
-
-    if not any(rel.startswith(".github/") for rel in keep):
-        for folder in (
-            ".github/workflows",
-            ".github/actions/setup",
-            ".github/actions",
-            ".github",
-        ):
-            path = project_dir / folder
-            if path.is_dir() and not any(path.iterdir()):
-                path.rmdir()
-    return removed
 
 
 def write_generated_files(project_dir: Path, files: Mapping[str, str]) -> list[str]:
@@ -1142,7 +1108,7 @@ def handle_init(config: InitConfig) -> None:
     # A re-run's provider, or kind of project, may have changed since the last run: every
     # generated file the new set does not hold is removed first, so no stale workflow lingers.
     # A new project's folder may hold the team's own workflows, which are not Haute's to remove.
-    removed = _prune_stale_ci_files(project_dir, keep=generated_ci.keys()) if rerun else []
+    removed = remove_stale_ci_files(project_dir, keep=generated_ci.keys()) if rerun else []
     generated = {
         ".env.example": env_text,
         ".githooks/pre-commit": pre_commit_hook(),

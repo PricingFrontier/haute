@@ -26,6 +26,8 @@ OTHER_TOML_READERS: dict[str, str] = {
     "src/haute/_project_python.py": "pyproject.toml, for the project's Python",
     "src/haute/_connections.py": "connections.toml, the team's connections",
     "src/haute/cli/_init_cmd.py": "pyproject.toml, which haute init adds Haute to",
+    "src/haute/_ci_lock_offer.py": "uv.lock and pyproject.toml, for the Haute the project "
+    "locks and the requirement Have CI make it raises",
 }
 
 #: Modules that take ``haute.toml``'s path from ``settings_path`` without reading it as

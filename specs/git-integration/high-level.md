@@ -199,6 +199,34 @@ merge with the default branch holds another lock) is not taken: CI makes the one
 files it is given next. Nothing is taken where the setting is off, in a hosted session, or
 when the remote cannot be read, and none of it stops the push.
 
+**Having CI make the lock.** A project started where uv is installed and worked on from
+computers where it is not has the setting off, and such a computer has no
+`requirements.lock.txt` to install from. So in a local session on a computer with no uv on
+`PATH`, a project whose `[ci] provider` is not `none` and whose `[ci] requirements_lock` is
+off, with a working branch chosen, is offered it: a banner above the editor says uv isn't on
+this computer and CI can make the project's package lock instead, with **Have CI make it**
+and **Not now**. Not now hides it until `haute serve` restarts. Have CI make it does what a
+maintainer would do with uv's help and a terminal, and nothing else
+([pipeline-config](../pipeline-config/high-level.md)):
+
+- it sets `requirements_lock = true` under `[ci]`, the rest of `haute.toml` kept as written;
+- it writes the CI files and `.env.example` as `haute ci update` writes them with the setting
+  on, and removes the CI files Haute wrote that the new set no longer holds;
+- when the project's `uv.lock` locks an older Haute than the editor runs, or locks none and
+  `pyproject.toml`'s haute requirement does not admit the editor's version, it makes that
+  version the least the requirement asks for (`>=`), keeping its extras and marker.
+
+A change to any of those files that is not yet in version history is recorded first, as a
+save of its own, so the rewrite loses nothing. The files are then recorded as one save, "Have
+CI make the package lock", which the next Commit takes and Push sends; CI makes the lock at
+the pull request, and Push brings it in. Nothing is written, and the editor says why, where
+`haute ci update` would refuse; where a path it would write holds a CI file Haute did not
+write, which is the team's own; where `uv.lock` locks a newer Haute than the editor's, or the
+editor is a development build, whose version no index serves; where `pyproject.toml` lists no
+haute requirement; and where no git identity is set. Nothing is offered where uv is
+installed, in a hosted session, or where the provider is `none`, since there is no CI to make
+the lock.
+
 **The lock file for pip.** On a computer that installs with pip from the project's
 `requirements.lock.txt`, a git action in the editor that changes that file (Bring in, a
 switch, a restore, opening a teammate's branch, Catch up, Spin off, a Retry: anything that

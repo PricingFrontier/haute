@@ -881,6 +881,7 @@ export type {
   GitBrokenPair,
   GitLockNotice,
   GitCiPipeline,
+  GitCiLockResponse,
   GitCiSecrets,
   GitCommitContext,
   GitCommitRef,

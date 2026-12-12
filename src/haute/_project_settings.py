@@ -38,6 +38,7 @@ __all__ = [
     "has_settings",
     "read_project_settings",
     "settings_path",
+    "settings_text_with",
     "write_settings_table",
     "write_settings_text",
 ]
@@ -215,6 +216,41 @@ def write_settings_table(
     text = tomlkit.dumps(document)
     _parse(path, text.encode("utf-8"))
     write(path, text)
+
+
+def settings_text_with(folder: Path, table: str, key: str, value: Any) -> str:
+    """*folder*'s ``haute.toml`` with *key* of its existing top-level *table* set to *value*,
+    as text, for a caller that writes it with the files it goes with.
+
+    Through tomlkit, so the rest of the file, the table's other keys, its sub-tables and every
+    comment stay as written; the text is checked by the one parse. Raises
+    :class:`ProjectSettingsError` for a file the parse refuses, none, or one without *table*.
+    """
+    import tomlkit
+    from tomlkit.exceptions import TOMLKitError
+    from tomlkit.items import Table
+
+    current = read_project_settings(folder)
+    path = settings_path(folder)
+    if current is None:
+        raise ProjectSettingsError(f"{SETTINGS_FILE} ({path}) is missing.", path=path, text="")
+    try:
+        document = tomlkit.parse(current.text)
+    except TOMLKitError as exc:  # the parse read it; tomlkit must too
+        raise ProjectSettingsError(
+            f"{SETTINGS_FILE} ({path}) is malformed and could not be parsed: {exc}",
+            path=path,
+            text=current.text,
+        ) from exc
+    section = document.get(table)
+    if not isinstance(section, Table):
+        raise ProjectSettingsError(
+            f"{SETTINGS_FILE} ({path}) has no [{table}] table.", path=path, text=current.text
+        )
+    section[key] = value
+    text = tomlkit.dumps(document)
+    _parse(path, text.encode("utf-8"))
+    return text
 
 
 # ---------------------------------------------------------------------------

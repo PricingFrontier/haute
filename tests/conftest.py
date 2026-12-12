@@ -434,13 +434,16 @@ def _one_training_thread_per_test(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def _no_lock_notices() -> Iterator[None]:
-    """Forget the server's lock notices (``haute._lock_notice``) between tests: they live in
-    the process, keyed by project root, as a running server keeps them."""
-    from haute import _lock_notice
+    """Forget the server's lock notices (``haute._lock_notice``) and each Not now to having CI
+    make the lock (``haute._ci_lock_offer``) between tests: they live in the process, keyed
+    by project root, as a running server keeps them."""
+    from haute import _ci_lock_offer, _lock_notice
 
     _lock_notice.clear()
+    _ci_lock_offer.clear()
     yield
     _lock_notice.clear()
+    _ci_lock_offer.clear()
 
 
 @pytest.fixture(autouse=True)

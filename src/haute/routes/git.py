@@ -23,8 +23,9 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 
-from haute import _lock_notice, _project_storage
+from haute import _ci_lock_offer, _lock_notice, _project_storage
 from haute._artifact_paths import ordinary_path_problem
+from haute._ci_lock_offer import CiLockError, turn_on_ci_lock
 from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_ci_secrets
 from haute._event_bus import default_bus
 from haute._git import (
@@ -101,6 +102,7 @@ from haute.schemas import (
     GitBringInRequest,
     GitBringInResponse,
     GitCaptureRequest,
+    GitCiLockResponse,
     GitCiSecrets,
     GitCiSecretsRequest,
     GitCommitContext,
@@ -157,9 +159,9 @@ router = APIRouter(prefix="/api/git", tags=["git"])
 
 
 def _with_storage_state(status: GitWorkingBranchResponse) -> GitWorkingBranchResponse:
-    """Attach durable-storage state, and the project's lock notice
-    (``haute._lock_notice``), to a readiness response: every readiness answer goes through
-    here, so none drops the notice.
+    """Attach durable-storage state, the project's lock notice (``haute._lock_notice``) and
+    whether the editor offers to have CI make the package lock (``haute._ci_lock_offer``), to
+    a readiness response: every readiness answer goes through here, so none drops either.
 
     Never raises: storage is additive to git readiness, and a storage
     fault must not blank the branch indicator. The failure surfaces
@@ -171,6 +173,7 @@ def _with_storage_state(status: GitWorkingBranchResponse) -> GitWorkingBranchRes
     bind = _project_storage.bind_task().status()
     return status.model_copy(
         update={
+            "ci_lock_offer": _ci_lock_offer.offered(current_project().root),
             "lock_notice": _lock_notice.pending(current_project().root),
             "storage": _project_storage.storage_state(),
             "storage_remote": binding.remote_url if binding is not None else None,
@@ -232,6 +235,35 @@ def git_dismiss_lock_notice(background: BackgroundTasks) -> GitWorkingBranchResp
     again, so the notice leaves them too."""
     _lock_notice.dismiss(current_project().root)
     background.add_task(default_bus.publish, "git.branch.changed", {"lock_notice": True})
+    return _with_storage_state(working_branch_status(current_project().root))
+
+
+# ---------------------------------------------------------------------------
+# POST /api/git/ci-lock — Have CI make the package lock
+# ---------------------------------------------------------------------------
+
+
+@router.post("/ci-lock", response_model=GitCiLockResponse)
+def git_turn_on_ci_lock(background: BackgroundTasks) -> GitCiLockResponse:
+    """Have CI make the package lock (``haute._ci_lock_offer.turn_on_ci_lock``): the setting,
+    the CI files for it and, where the project locks an older Haute, the requirement raised,
+    recorded as one save. A refusal is 400 in its words, with nothing written. Every tab is
+    told to read its readiness again, so the offer leaves them too."""
+    try:
+        with _rewriting_tree(background):
+            turned_on = turn_on_ci_lock(current_project().root)
+    except CiLockError as exc:
+        raise InvalidRequestError(str(exc)) from exc
+    background.add_task(default_bus.publish, "git.branch.changed", {"ci_lock_offer": True})
+    return GitCiLockResponse(files=turned_on.files, haute_requirement=turned_on.haute_requirement)
+
+
+@router.post("/ci-lock/dismiss", response_model=GitWorkingBranchResponse)
+def git_dismiss_ci_lock_offer(background: BackgroundTasks) -> GitWorkingBranchResponse:
+    """Not now: the offer to have CI make the package lock is not made again until the server
+    restarts. Answers the readiness without it; every other tab is told to read it again."""
+    _ci_lock_offer.decline(current_project().root)
+    background.add_task(default_bus.publish, "git.branch.changed", {"ci_lock_offer": True})
     return _with_storage_state(working_branch_status(current_project().root))
 
 

@@ -1704,6 +1704,7 @@ export interface RatingLevelValue {
 }
 export interface GitWorkingBranchResponse {
   broken_pairs: GitBrokenPair[];
+  ci_lock_offer: boolean;
   current_branch: string;
   eligible_branches: string[];
   errors: string[];
@@ -2004,6 +2005,10 @@ export interface GitCiSecrets {
 }
 export interface GitPackageLock {
   state: 'committed' | 'saved';
+}
+export interface GitCiLockResponse {
+  files: string[];
+  haute_requirement: string | null;
 }
 export interface GitFastForwardResponse {
   fast_forwarded: string[];

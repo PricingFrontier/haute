@@ -151,128 +151,29 @@ def handle_ci_update() -> None:
     reads there. Reports each file as written, updated, unchanged or removed, a GitHub
     project's existing ``.python-version`` among them, and records those Git does not track
     yet in version history: Commit would never take them. One :class:`FileReport` holds what
-    it prints and what it records. With ``[ci] requirements_lock`` on, the lint job checks
-    ``requirements.lock.txt``, and a project without one is told the command that exports it.
+    it prints and what it records. The files are :func:`haute._ci_update.ci_update`'s, which
+    the editor's offer to have CI make the package lock writes too. With ``[ci]
+    requirements_lock`` on, the checks lock the packages and the lint job runs ``haute ci
+    lock``, and a project without ``requirements.lock.txt`` is told CI makes it.
     """
-    from haute._connections import ConnectionsError
-    from haute._project_python import ProjectPythonError, project_python_version
-    from haute._scaffold import (
-        REQUIREMENTS_LOCK_FILE,
-        app_env_example,
-        ci_credentials,
-        ci_files,
-        ci_server_engine,
-        connection_variables,
-        env_example,
-        production_environment_problem,
-        runner_problem,
-        service_connection_problem,
-        staging_suffix_problem,
-        uses_service_connection,
-        workbench_ci_files,
-    )
-    from haute._workbench_config import WorkbenchConfigError, read_workbench_config
-    from haute.cli._init_cmd import FileReport, _prune_stale_ci_files
+    from haute._ci_update import CiUpdateError, ci_update, remove_stale_ci_files
+    from haute._scaffold import REQUIREMENTS_LOCK_FILE
+    from haute.cli._init_cmd import FileReport
 
     project_dir, deploy_config = _project()
-    provider = deploy_config.ci.provider
     try:
-        workbench_config = read_workbench_config(project_dir)
-        workbench = workbench_config.enabled
-        # A workbench project's CI reads its app host's credentials, a host it must name.
-        credentials = ci_credentials(project_dir, deploy_config.target)
-    except WorkbenchConfigError as exc:
+        update = ci_update(project_dir, deploy_config)
+    except CiUpdateError as exc:
         raise click.ClickException(str(exc)) from exc
-    staging_suffix = deploy_config.ci.staging_endpoint_suffix
-    production_environment = deploy_config.ci.production_environment
-    runner = deploy_config.ci.runner
-    service_connection = deploy_config.ci.service_connection
     requirements_lock = deploy_config.ci.requirements_lock
-    # A workbench project's workflows deploy no endpoint, so neither key reaches them.
-    endpoint_checks = (
-        ()
-        if workbench
-        else (
-            ("[ci.staging] endpoint_suffix", staging_suffix_problem(staging_suffix)),
-            ("[ci.production] environment", production_environment_problem(production_environment)),
-        )
-    )
-    # Only a pipeline that signs in to Azure through a service connection reads its name, and
-    # a workbench project's, which always holds the dev stage, the dev stage's too.
-    dev_service_connection = deploy_config.ci.dev_service_connection
-    connected = uses_service_connection(credentials, provider)
-    connection_checks = (
-        *(
-            (("[ci] service_connection", service_connection_problem(service_connection)),)
-            if connected
-            else ()
-        ),
-        *(
-            (
-                (
-                    "[ci.dev] service_connection",
-                    service_connection_problem(dev_service_connection),
-                ),
-            )
-            if connected and workbench
-            else ()
-        ),
-    )
-    checked = (*endpoint_checks, ("[ci] runner", runner_problem(runner)), *connection_checks)
-    for key, problem in checked:
-        if problem is not None:
-            raise click.ClickException(f"{key} in haute.toml {problem}.")
-    try:
-        python_version = project_python_version(project_dir)
-    except ProjectPythonError as exc:
-        raise click.ClickException(str(exc)) from exc
-    try:
-        generated = (
-            workbench_ci_files(
-                credentials,
-                provider,
-                store=ci_server_engine(workbench_config.store),
-                python_version=python_version,
-                runner=runner,
-                service_connection=service_connection,
-                requirements_lock=requirements_lock,
-                dev_service_connection=dev_service_connection,
-            )
-            if workbench
-            else ci_files(
-                credentials,
-                provider,
-                python_version=python_version,
-                staging_suffix=staging_suffix,
-                production_environment=production_environment,
-                runner=runner,
-                service_connection=service_connection,
-                requirements_lock=requirements_lock,
-            )
-        )
-    except ValueError as exc:
-        raise click.ClickException(f"{exc} in [ci] provider of haute.toml.") from exc
-    try:
-        variables = connection_variables(project_dir)
-    except ConnectionsError as exc:
-        raise click.ClickException(str(exc)) from exc
-    env_text = (
-        app_env_example(credentials, variables, ci=provider)
-        if workbench
-        else env_example(credentials, variables, ci=provider)
-    )
-    files = {**generated, ".env.example": env_text}
-    # GitHub's jobs name no Python: the pin they run on must exist and reach the repository.
-    python_pin = [".python-version"] if provider == "github" else []
-    if python_pin and not (project_dir / ".python-version").exists():
-        files[".python-version"] = f"{python_version}\n"
+    files = update.files
     report = FileReport()
-    for rel in _prune_stale_ci_files(project_dir, keep=generated.keys()):
+    for rel in remove_stale_ci_files(project_dir, keep=update.generated.keys()):
         report.add(rel, "removed")
     # Every generated file, not only those just changed: one written by an earlier run and
     # never committed is recorded now.
     report.write_generated(project_dir, files)
-    if python_pin and ".python-version" not in files:
+    if update.python_pin and ".python-version" not in files:
         report.add(".python-version", "unchanged")
     report.echo()
     report.capture(project_dir)
