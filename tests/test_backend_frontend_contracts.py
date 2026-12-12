@@ -8,8 +8,10 @@ contract tests so we stop drifting through handwritten mocks.
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -43,11 +45,13 @@ from haute.schemas import (
     OptimiserSolveResponse,
     OptimiserSolveResult,
     OptimiserStatusResponse,
+    PreviewNodeRequest,
     PreviewNodeResponse,
     RatingLevelsResponse,
     SaveModelResponse,
     SavePipelineResponse,
     SchemaResponse,
+    StreamingChunkSize,
     SubmodelGraphResponse,
     TraceResponse,
     TrainEstimateResponse,
@@ -196,3 +200,38 @@ def test_train_fixture_preserves_glm_fields_consumed_by_frontend() -> None:
         "reason": None,
     }
     assert validated.diagnostics_errors[0]["diagnostic"] == "shap"
+
+
+_SETTINGS_STORE = Path(__file__).parents[1] / "frontend" / "src" / "stores" / "useSettingsStore.ts"
+
+
+def _frontend_number(name: str) -> int:
+    """The number ``useSettingsStore.ts`` exports as *name*."""
+    text = _SETTINGS_STORE.read_text(encoding="utf-8")
+    match = re.search(rf"^export const {name} = ([\d_]+)$", text, re.MULTILINE)
+    assert match is not None, f"useSettingsStore.ts exports no number {name}"
+    return int(match.group(1).replace("_", ""))
+
+
+def _server_bounds(metadata: list[Any]) -> tuple[int, int]:
+    """The least and the most a field's constraints take."""
+    least = next(rule.ge for rule in metadata if hasattr(rule, "ge"))
+    most = next(rule.le for rule in metadata if hasattr(rule, "le"))
+    return int(least), int(most)
+
+
+@pytest.mark.parametrize(
+    ("setting", "server"),
+    [
+        ("PREVIEW_ROWS", lambda: PreviewNodeRequest.model_fields["row_limit"].metadata),
+        ("CHUNK_ROWS", lambda: get_args(StreamingChunkSize)[1].metadata),
+    ],
+)
+def test_the_settings_pane_takes_no_number_the_server_refuses(
+    setting: str, server: Callable[[], list[Any]]
+) -> None:
+    """Codex review D1-1: Preview rows took 0, and "0 means no limit", where the preview route
+    takes 1 to 10,000, so every preview failed. The pane's bounds are kept beside the
+    server's, so each may be stricter than the server's, never looser."""
+    least, most = _server_bounds(server())
+    assert least <= _frontend_number(f"MIN_{setting}") <= _frontend_number(f"MAX_{setting}") <= most

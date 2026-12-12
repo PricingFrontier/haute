@@ -25,7 +25,9 @@ import { answer, newest, under } from "../utils/answers"
 import { preparePipelineRequest } from "../utils/requestGateway"
 import useSettingsStore, {
   MAX_CHUNK_ROWS,
+  MAX_PREVIEW_ROWS,
   MIN_CHUNK_ROWS,
+  MIN_PREVIEW_ROWS,
   type PipelineSettingKey,
 } from "../stores/useSettingsStore"
 import useUIStore, { type CalculationMode } from "../stores/useUIStore"
@@ -362,13 +364,14 @@ function PreviewSettings() {
       <NumberSetting
         id="pipeline-settings-rows"
         label="Preview rows"
-        hint="Rows shown in a node preview. 0 means no limit."
+        hint="Rows shown in a node preview."
       >
         <div className="flex flex-wrap items-center justify-end shrink-0">
         <NumberField
           id="pipeline-settings-rows"
           integer
-          min={0}
+          min={MIN_PREVIEW_ROWS}
+          max={MAX_PREVIEW_ROWS}
           required
           value={rowLimit}
           onCommit={(next) => { if (next !== null) setRowLimit(next) }}
