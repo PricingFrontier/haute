@@ -159,26 +159,31 @@ def save_project_files(
 
     The files go through the project's path rules, all or none
     (:func:`haute._artifact_paths.write_project_files`), and every path written or removed is
-    then saved (:func:`commit_save`). When the save fails before its commit lands, the files
-    and the index entries it staged (those paths, and the new project files a save takes) are
-    put back as they were, other staged content left alone, so nothing of the attempt is left
-    on disk or staged for a later commit to take. When it fails after its commit landed, the
+    then saved (:func:`commit_save`). Whether the save's commit landed is read from the save
+    history's own tip, after the save history is found and checked out, as the save does
+    first. When it did not land, the files are put back as they were, then the index entries
+    the attempt changed (of those paths, and of the new project files a save takes), other
+    staged content left alone, so nothing of the attempt is left on disk or staged for a later
+    commit to take; each is put back even when the other cannot be (an index another git
+    process holds locked), and what could not be is said with the error. When it landed, the
     files are recorded: they stay, and the error is raised."""
     from haute._artifact_paths import project_write_targets, write_project_files
 
     paths = [*writes, *removes]
     targets = project_write_targets(cwd, paths)
     before = {rel: path.read_bytes() if path.is_file() else None for rel, path in targets.items()}
-    staged = _index_entries([*paths, *_new_project_files(cwd)], cwd)
-    head = _rev_parse("HEAD", cwd=cwd)
+    # The save checks the save history out first: its tip, not HEAD, says whether it landed.
+    ledger = resolve_ledger(working, cwd=cwd)
+    tip = _rev_parse(ledger, cwd=cwd)
+    staged_paths = [*paths, *_new_project_files(cwd)]
+    staged = _index_entries(staged_paths, cwd)
     write_project_files(cwd, writes, removes)
     try:
         return commit_save(paths, working, cwd=cwd, message=message)
     except BaseException as exc:
-        if _rev_parse("HEAD", cwd=cwd) != head:
+        if _rev_parse(ledger, cwd=cwd) != tip:
             raise
         try:
-            _restore_index_entries(staged, cwd)
             write_project_files(
                 cwd,
                 {rel: data for rel, data in before.items() if data is not None},
@@ -186,8 +191,15 @@ def save_project_files(
                     rel for rel, data in before.items() if data is None and targets[rel].exists()
                 ],
             )
-        except BaseException as restore_exc:
-            exc.add_note(f"The attempted save could not be put back: {restore_exc}")
+        except BaseException as files_exc:
+            exc.add_note(f"The files written could not be put back: {files_exc}")
+        try:
+            now = _index_entries(staged_paths, cwd)
+            _restore_index_entries(
+                {name: info for name, info in staged.items() if now.get(name) != info}, cwd
+            )
+        except BaseException as index_exc:
+            exc.add_note(f"What the save staged could not be unstaged: {index_exc}")
         raise
 
 

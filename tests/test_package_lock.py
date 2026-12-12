@@ -398,6 +398,70 @@ def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
     assert lock.prepare_published_lock("origin", repo) is not None
 
 
+def test_a_failed_save_from_the_working_branch_puts_the_files_back_too(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Codex review R2-8, third round: the save checks out its save history first. From the
+    working branch after a milestone (the save history another commit with the same files),
+    that checkout moved HEAD, which was taken for a commit that landed, so nothing was put
+    back. Whether the save landed is read from the save history's own tip."""
+    from haute import _git_transactions
+    from haute._git import commit_save, merge_to_working, push_working_pair
+    from haute._git_core import GitError
+
+    _managed(repo, tmp_path, old_lock=b"old\n")
+    (repo / "rating.py").write_text("# pipeline, edited\n")
+    commit_save(["rating.py"], WORKING, cwd=repo)
+    merge_to_working(WORKING, "a milestone", cwd=repo)
+    push_working_pair("origin", repo, cwd=repo)
+    _git(repo, "checkout", "-q", WORKING)
+    assert _git(repo, "rev-parse", WORKING) != _git(repo, "rev-parse", f"{WORKING}-save")
+    _ci_publishes(repo, tmp_path)
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+
+    def refuses(*_args: object, **_kwargs: object) -> None:
+        raise GitError("cannot lock ref 'refs/heads/pricing-dev-save'")
+
+    monkeypatch.setattr(_git_transactions, "_commit_staged_paths", refuses)
+
+    with pytest.raises(GitError):
+        lock.take_in_published_lock(published, repo)
+
+    assert (repo / "uv.lock").read_bytes() == b"old\n"
+    assert not (repo / "requirements.lock.txt").exists()
+    assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
+
+
+def test_a_save_with_the_index_locked_throughout_puts_the_files_back(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Codex review R2-9: another git process holds the index locked for the whole Push, so
+    the save cannot stage, and putting the index back could not write it either; that no
+    longer stops the files being put back, and an index the attempt never changed is not
+    written at all."""
+    from haute._git_core import GitError
+
+    _managed(repo, tmp_path, old_lock=b"old\n")
+    _ci_publishes(repo, tmp_path)
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+    held = repo / ".git" / "index.lock"
+    held.write_bytes(b"")
+
+    with pytest.raises(GitError):
+        lock.take_in_published_lock(published, repo)
+
+    assert (repo / "uv.lock").read_bytes() == b"old\n"
+    assert not (repo / "requirements.lock.txt").exists()
+    held.unlink()
+    assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
+    assert lock.prepare_published_lock("origin", repo) is not None
+
+
 def test_a_save_that_fails_after_its_commit_leaves_the_files_it_recorded(
     repo: Path,  # noqa: F811
     tmp_path: Path,
