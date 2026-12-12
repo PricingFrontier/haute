@@ -25,7 +25,7 @@ In the pipeline, an analyst can give an empty value a meaning in several ways:
 
 What a quote does give must fit what the Quote Input reads. A value its column's type does not hold, such as text where a whole number is expected, or a section of the wrong shape, such as a number where an object is expected, is refused with HTTP 422 (error code `api_input_schema_invalid`).
 
-On Databricks the rule is the same for a request of one quote. Model Serving turns a request's quotes into one table before Haute reads them, which matters for a request with several quotes:
+On Databricks the rule is the same for a request of one quote, unless that quote gives no field at all. Model Serving turns a request's quotes into one table before Haute reads them, and a table with no columns holds no rows: a request whose quotes give no field at all reaches Haute as no quotes, and is answered with none. It also matters for a request with several quotes:
 
 - A text, decimal or true/false value that one quote leaves out and another gives is still read as empty.
 - A section, or a whole-number column, that one quote leaves out and another gives cannot be held in that table. Model Serving refuses the whole request before Haute reads it. Send such quotes one per request.

@@ -284,6 +284,26 @@ def test_the_databricks_model_prices_a_quote_whatever_it_leaves_out(
     assert _databricks(_graph(sample), [quote]) == [ANSWERS[quote["quote_id"]]]
 
 
+@pytest.mark.parametrize("quotes", [[{}], [{}, {}]], ids=["one quote", "two quotes"])
+def test_quotes_that_give_no_field_reach_a_databricks_model_as_no_quotes(
+    sample: Path, client: TestClient, quotes: list[dict[str, Any]]
+) -> None:
+    """The limit the Requests page states for Databricks (Codex review R1-4): a request
+    whose every quote gives no field is a frame of rows and no columns, which MLflow's own
+    enforcement of the signature turns into no rows before ``predict`` runs, so the model
+    answers no quotes; the container reads each quote, here refusing its empty
+    ``quote_id``, the key its items are nested under. The signature requires no column of a
+    Quote Input (Ralph, 2026-12-10), so nothing in the model can tell these quotes apart from
+    none."""
+    from haute._output_assembler import OutputNestingKeyError
+
+    response = client.post("/quote", json=quotes)
+    assert response.status_code == 422, response.text
+    assert response.json()["error_code"] == OutputNestingKeyError.code
+
+    assert _databricks(_graph(sample), quotes) == []
+
+
 def test_the_databricks_model_reads_a_value_one_quote_of_several_leaves_out_as_empty(
     sample: Path,
 ) -> None:

@@ -164,7 +164,10 @@ as a null, so it reaches the pipeline empty as it does in a request of that quot
 MLflow's own enforcement of the signature runs first and refuses, before Haute sees it, a
 request of several quotes in which one leaves out a section or a whole-number column that
 another gives (a pandas frame holds no missing value in a `long` column, nor in a map or an
-array); sent one quote per request, each is priced.
+array); sent one quote per request, each is priced. The same enforcement turns a request
+whose every quote gives no field, a frame of rows and no columns, into no rows, so the model
+answers it as a request of no quotes; with no column of the request required, nothing in
+the model can tell those quotes from none, and the Requests page says so.
 
 The dry run reads each test quote as the service reads a request, its records handed to
 the request input, so it refuses a quote, or prices one that leaves out its exposure, as the

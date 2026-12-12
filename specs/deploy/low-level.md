@@ -1289,7 +1289,8 @@ what they cover:
   postcode, one at a time and as one batch, never refusing one; the Databricks model,
   through MLflow's own enforcement of the logged signature, prices the same quotes, reads
   as empty a value one quote of several leaves out, and MLflow refuses a batch in which
-  one quote leaves out a section or a whole-number column another gives.
+  one quote leaves out a section or a whole-number column another gives; a request whose
+  quotes give no field reaches the model as no quotes, where the container reads each.
   `test_deploy_mlflow_packaging.py` pins the signature: no column of a Quote Input's request
   required. `test_run_parity.py` holds the
   dry run to the service for a left-out column and a left-out exposure, priced as an
