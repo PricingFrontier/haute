@@ -98,8 +98,8 @@ A token's scopes are the parts of Databricks it may use. Your team can give each
 
 | Token | What Haute does with it | Scopes Databricks lists for it |
 |---|---|---|
-| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. At the end of the impact analysis, records on the staging version that staging's checks passed it. For production, copies the version staging serves into the production model. Reads the registered version for the release tag | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
-| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the impact analysis and for production, reads which version the staging endpoint serves | `model-serving` |
+| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. At the end of the smoke test and of the impact analysis, records on the staging version that each passed it. For production, copies the version staging serves into the production model. Reads the registered version for the release tag | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
+| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the smoke test, the impact analysis and production, reads which version the staging endpoint serves | `model-serving` |
 
 The scope names are read from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. The list is where to start, not a tested minimum. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
 
@@ -435,7 +435,7 @@ Ask your Databricks admin to grant these if you see permission errors. This is u
 
 ### The production step stops
 
-The production step releases the model version staging serves, for the commit it was started on, once staging's checks have passed it: the impact analysis records the pass on the version when it finishes. When it cannot, it stops and leaves the production endpoint as it was:
+The production step releases the model version staging serves, for the commit it was started on, once staging's checks have passed it: the smoke test and then the impact analysis each record their pass on the version when they finish. When it cannot, it stops and leaves the production endpoint as it was:
 
 | The message says | What it means | What to do |
 |---|---|---|

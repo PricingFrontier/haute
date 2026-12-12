@@ -32,12 +32,12 @@ def _staging_checked_elsewhere(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     this module is about the comparison, so staging names nothing to record a pass on."""
     from haute.deploy import _promotion
 
-    recorded: list[str] = []
-    monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: None)
+    recorded: list[tuple[str, str]] = []
+    monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root, _check: None)
     monkeypatch.setattr(
         _promotion,
-        "record_staging_checked",
-        lambda _config, _root, checked: recorded.append(checked) or True,
+        "record_staging_pass",
+        lambda _config, _root, checked, check: recorded.append((checked, check)) or True,
     )
     return recorded
 
@@ -58,19 +58,19 @@ class TestImpactRecordsStagingsPass:
         runner: CliRunner,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        _staging_checked_elsewhere: list[str],
+        _staging_checked_elsewhere: list[tuple[str, str]],
     ) -> None:
         from haute.deploy import _promotion
 
         _setup_impact_project(tmp_path, monkeypatch)
-        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: "7")
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root, _check: "7")
         compare, terminal, markdown = self._comparing()
 
         with compare, terminal, markdown:
             result = runner.invoke(cli, ["impact"])
 
         assert result.exit_code == 0, result.output
-        assert _staging_checked_elsewhere == ["7"]
+        assert _staging_checked_elsewhere == [("7", "impact")]
         assert result.output.index("Report written") < result.output.index(
             "Recorded on staging that its checks passed 7"
         )
@@ -84,8 +84,8 @@ class TestImpactRecordsStagingsPass:
         from haute.deploy import _promotion
 
         _setup_impact_project(tmp_path, monkeypatch)
-        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: "7")
-        monkeypatch.setattr(_promotion, "record_staging_checked", lambda *_: False)
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root, _check: "7")
+        monkeypatch.setattr(_promotion, "record_staging_pass", lambda *_: False)
         compare, terminal, markdown = self._comparing()
 
         with compare, terminal, markdown:
@@ -99,13 +99,13 @@ class TestImpactRecordsStagingsPass:
         runner: CliRunner,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
-        _staging_checked_elsewhere: list[str],
+        _staging_checked_elsewhere: list[tuple[str, str]],
     ) -> None:
         from haute.deploy import _promotion
         from haute.deploy._impact import ImpactEndpointError
 
         _setup_impact_project(tmp_path, monkeypatch)
-        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: "7")
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root, _check: "7")
 
         with patch(
             "haute.cli._impact._impact_databricks",
@@ -115,6 +115,32 @@ class TestImpactRecordsStagingsPass:
 
         assert result.exit_code == 1
         assert _staging_checked_elsewhere == []
+
+    def test_another_endpoint_than_staging_records_nothing(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        _staging_checked_elsewhere: list[tuple[str, str]],
+    ) -> None:
+        """Codex review R1-5: ``--endpoint-suffix`` naming another endpoint than staging
+        scores that one, so no pass is recorded on what staging runs, which it never
+        scored."""
+        from haute.deploy import _promotion
+
+        _setup_impact_project(tmp_path, monkeypatch)
+        read: list[str] = []
+        monkeypatch.setattr(
+            _promotion, "staging_under_check", lambda _c, _r, check: read.append(check) or "8"
+        )
+        compare, terminal, markdown = self._comparing()
+
+        with compare, terminal, markdown:
+            result = runner.invoke(cli, ["impact", "--endpoint-suffix", "-candidate"])
+
+        assert result.exit_code == 0, result.output
+        assert (read, _staging_checked_elsewhere) == ([], [])
+        assert "Recorded on staging" not in result.output
 
 
 def _setup_impact_project(

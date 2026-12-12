@@ -536,17 +536,23 @@ never because it could not be reached.
 that releases what staging runs (`PROMOTING_TARGETS`) took whatever staging ran for the
 commit, so a staging deploy run again for the same commit (an alias moved, a model
 re-registered) whose checks failed left an artefact that a production run approved from an
-earlier, passing run released. Impact, the last of staging's checks, reads what staging runs
-before it scores (`haute.deploy._promotion.staging_under_check`: the image by digest on Azure
-Container Apps, the model version on Databricks, held to the commit checked out) and, once
-its report is written, records the pass on that artefact while staging still runs it
-(`record_staging_checked`): the `haute_checked` tag, the commit, on the staging model version,
-or the `haute-checked` tag, the image, on the staging app, which every record of a new release
-removes. When staging changed while the checks ran, nothing is recorded and impact fails.
-The production step refuses, changing nothing, an artefact without the pass, saying to run
-staging's checks again or deploy staging again. The impact job already has the credentials
-the record needs: the staging deploy's own (APPLY TAG on the staging model, the app's
-write access on Azure).
+earlier, passing run released. Each of staging's checks reads what staging runs before it
+scores (`haute.deploy._promotion.staging_under_check`: the image by digest on Azure Container
+Apps, the model version on Databricks, held to the commit checked out) and, once it has
+passed, records its pass on that artefact while staging still runs it
+(`record_staging_pass`): the smoke test's (`haute_smoke_passed` on the staging model version,
+`haute-smoke-passed` on the staging app), then the impact analysis's (`haute_checked`,
+`haute-checked`), each naming the commit or the image. The impact analysis checks only an
+artefact carrying the smoke test's pass, so a deploy landing between one run's smoke test and
+its impact analysis (another run of the pipeline) is never checked on the strength of
+another artefact's smoke test; it fails saying so. Every record of a new release on the app
+removes both tags, and a new model version carries neither. When staging changed while a
+check ran, nothing is recorded and the check fails. A check of another endpoint than the
+staging the production step reads (`--endpoint-suffix` naming another, or a smoke test of
+production) records nothing. The production step refuses, changing nothing, an artefact
+without the impact analysis's pass, saying to run staging's checks again or deploy staging
+again. The smoke and impact jobs already have the credentials the records need: the staging
+deploy's own (APPLY TAG on the staging model, the app's write access on Azure).
 
 ## Design rationale
 

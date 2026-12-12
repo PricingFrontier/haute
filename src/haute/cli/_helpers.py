@@ -23,6 +23,7 @@ from haute._temp_folder import TemporaryFolderError, haute_temp_root
 
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
+    from haute.deploy._promotion import Check
 
 from haute._logging import get_logger
 from haute.errors import HauteError
@@ -447,3 +448,50 @@ def resolve_transport(config: DeployConfig, *, production: bool = True) -> Trans
         )
     prod_url = config.ci.production_endpoint_url
     return TransportInfo(kind="http", staging_url=staging_url, prod_url=prod_url)
+
+
+def staging_check_begins(
+    deploy_config: DeployConfig, project_root: Path, check: Check, *, scores_staging: bool
+) -> str | None:
+    """What staging runs as *check* begins, the artefact its pass will be recorded on
+    (``haute.deploy._promotion``): None when the endpoint it scores is not the staging the
+    production step releases from, or the target's production step builds its own, so
+    nothing is recorded. Exits 1 with the refusal when staging cannot be read, or, for the
+    impact analysis, runs what the smoke test has not passed."""
+    if not scores_staging:
+        return None
+    from haute.deploy._promotion import staging_under_check
+    from haute.errors import DeployError
+
+    try:
+        return staging_under_check(deploy_config, project_root, check)
+    except DeployError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+
+
+def record_check_pass(
+    deploy_config: DeployConfig, project_root: Path, checking: str, check: Check
+) -> None:
+    """Record on staging that *check* passed *checking*, what :func:`staging_check_begins`
+    read: the smoke test's pass, which the impact analysis requires, or the impact analysis's,
+    which the production step requires. Exits 1 when it cannot be recorded, or when a deploy
+    changed staging while the check ran."""
+    from haute.deploy._promotion import record_staging_pass
+    from haute.errors import DeployError
+
+    try:
+        recorded = record_staging_pass(deploy_config, project_root, checking, check)
+    except DeployError as exc:
+        click.echo(f"Error: {exc}", err=True)
+        raise SystemExit(1) from exc
+    if not recorded:
+        click.echo(
+            f"Error: staging no longer runs {checking}, which this check scored: a deploy "
+            "changed it meanwhile, so no pass is recorded and production will not take what "
+            "it runs now. Run the staging pipeline again.",
+            err=True,
+        )
+        raise SystemExit(1)
+    what = "smoke test" if check == "smoke" else "checks"
+    click.echo(f"  ✓ Recorded on staging that its {what} passed {checking}")

@@ -2203,12 +2203,13 @@ def test_azure_records_the_checks_pass_and_a_new_release_removes_it(azure: Any) 
     written without one removes it, keeping the app's other tags."""
     host, sdk, _ = azure
 
-    host.record(Recorded(NEW, "rel-1", COMMIT, checked=NEW))
+    host.record(Recorded(NEW, "rel-1", COMMIT, smoke_passed=NEW, checked=NEW))
 
-    assert dict(sdk.updates[0].tags)[rollouts.CHECKED_TAG] == NEW
-    sdk.app.tags = dict(sdk.updates[0].tags)
+    written = dict(sdk.updates[0].tags)
+    assert (written[rollouts.SMOKE_TAG], written[rollouts.CHECKED_TAG]) == (NEW, NEW)
+    sdk.app.tags = written
     recorded = host.state().recorded
-    assert recorded is not None and recorded.checked == NEW
+    assert recorded is not None and (recorded.smoke_passed, recorded.checked) == (NEW, NEW)
 
     host.record(Recorded(OLD, "rel-2", COMMIT))
 

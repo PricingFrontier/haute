@@ -121,7 +121,7 @@ If you're happy with the impact report, go to the **Actions** tab in GitHub, fin
 
 The workflow has one box, for the commit ID of the staging deploy (its "SHA", a string of letters and digits that identifies the commit). After the impact analysis, the staging run's summary page shows it on the line "Staged commit:". The workflow releases to production and then tags the release. What the release does depends on your target.
 
-**On Databricks and Azure Container Apps, the production workflow builds nothing.** It releases what staging runs, so what the smoke test and the impact report checked is what goes live, and only once they have passed: the impact job records the pass on what staging runs, and the production workflow refuses anything without it. On Databricks it copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy. On Azure Container Apps it updates the production container app to the image the staging app runs. The box is labelled "The commit staging runs, which production is released to":
+**On Databricks and Azure Container Apps, the production workflow builds nothing.** It releases what staging runs, so what the smoke test and the impact report checked is what goes live, and only once they have passed: the smoke and impact jobs each record their pass on what staging runs, and the production workflow refuses anything without the impact job's. On Databricks it copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy. On Azure Container Apps it updates the production container app to the image the staging app runs. The box is labelled "The commit staging runs, which production is released to":
 
 - **Left blank**, it releases the head of `main`.
 - **With a commit pasted in** (the one on the staging run's "Staged commit:" line), it releases that commit.
@@ -479,6 +479,8 @@ A Databricks or Azure Container Apps project's production workflow releases what
 ### "... which staging's checks (the smoke test, then the impact analysis) have not passed"
 
 A Databricks or Azure Container Apps project's production workflow releases only what staging's checks passed, and staging runs something they have not: a staging deploy ran again and its smoke test or impact analysis failed, or did not run. Open the **Actions** tab, re-run the last `Deploy` workflow, and once its impact job has passed, run the production workflow again.
+
+The impact job fails the same way, with "which the smoke test has not passed", when staging runs something its smoke test has not passed: a deploy from another run reached staging after this run's smoke test. Re-run the last `Deploy` workflow.
 
 ### "HEAD (...) does not match staged SHA (...)"
 

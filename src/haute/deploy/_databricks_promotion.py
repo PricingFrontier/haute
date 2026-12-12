@@ -32,7 +32,14 @@ from haute.deploy._mlflow import (
     _resolve_mlflow_databricks,
     build_uc_model_name,
 )
-from haute.deploy._promotion import REMEDIES, STAGING, commit_or_refuse, unchecked
+from haute.deploy._promotion import (
+    REMEDIES,
+    STAGING,
+    Check,
+    commit_or_refuse,
+    smoke_not_passed,
+    unchecked,
+)
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -42,6 +49,7 @@ if TYPE_CHECKING:
 __all__ = [
     "CHECKED_TAG",
     "COMMIT_TAG",
+    "SMOKE_TAG",
     "SOURCE_TAG",
     "promote_to_endpoint",
     "record_checked",
@@ -55,8 +63,10 @@ __all__ = [
 COMMIT_TAG = "haute_commit"
 #: The tag naming the staging version a production version was copied from.
 SOURCE_TAG = "haute_source"
-#: The tag staging's checks record on the staging version they passed (``haute impact``, the
-#: last of them), naming the commit: a production step releases no version without it.
+#: The tags staging's checks record on the staging version as each passes, naming the commit:
+#: the smoke test's, and the impact analysis's, the last of them, which checks only a version
+#: carrying the smoke test's. A production step releases no version without the last.
+SMOKE_TAG = "haute_smoke_passed"
 CHECKED_TAG = "haute_checked"
 
 
@@ -301,32 +311,51 @@ def _staging(
 
 
 def staged_for_checks(
-    config: DeployConfig, project_root: Path, *, client: Any = None, workspace: Any = None
+    config: DeployConfig,
+    project_root: Path,
+    check: Check,
+    *,
+    client: Any = None,
+    workspace: Any = None,
 ) -> str:
     """The version of the staging model the staging endpoint serves for the commit checked
-    out in *project_root*: what staging's checks check (``haute._promotion``)."""
+    out in *project_root*: what *check* checks (``haute._promotion``). For the impact
+    analysis, refused unless the smoke test passed that version (:data:`SMOKE_TAG`)."""
     stage = _staging(config, project_root, _quiet, client=client, workspace=workspace)
-    return staged_version(stage.workspace, stage.client, stage.endpoint, stage.model, stage.commit)
+    version = staged_version(
+        stage.workspace, stage.client, stage.endpoint, stage.model, stage.commit
+    )
+    if (
+        check == "impact"
+        and _tags(stage.client, stage.model, version).get(SMOKE_TAG) != stage.commit
+    ):
+        raise smoke_not_passed(
+            f"{STAGING} ({stage.endpoint}) serves version {version} of {stage.model}"
+        )
+    return version
 
 
 def record_checked(
     config: DeployConfig,
     project_root: Path,
     version: str,
+    check: Check,
     *,
     client: Any = None,
     workspace: Any = None,
 ) -> bool:
-    """Record on version *version* of the staging model that staging's checks passed it
-    (:data:`CHECKED_TAG`, the commit), when the staging endpoint still serves it: True;
-    False, recording nothing, when a deploy changed staging while the checks ran."""
+    """Record on version *version* of the staging model that *check* passed it
+    (:data:`SMOKE_TAG`, or for the impact analysis :data:`CHECKED_TAG`, each the commit),
+    when the staging endpoint still serves it: True; False, recording nothing, when a deploy
+    changed staging while the check ran."""
     stage = _staging(config, project_root, _quiet, client=client, workspace=workspace)
     serving = staged_version(
         stage.workspace, stage.client, stage.endpoint, stage.model, stage.commit
     )
     if serving != version:
         return False
-    _tag(stage.client, stage.model, version, CHECKED_TAG, stage.commit)
+    tag = SMOKE_TAG if check == "smoke" else CHECKED_TAG
+    _tag(stage.client, stage.model, version, tag, stage.commit)
     return True
 
 

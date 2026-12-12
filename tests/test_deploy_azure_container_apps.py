@@ -476,8 +476,8 @@ def test_an_app_with_no_room_for_the_record_is_refused_before_anything_is_built(
         _deploy(make_resolved_deploy(config=_config()), host)
 
     assert "motor-staging has 48 Azure tags" in str(refused.value)
-    # The release's three, and the one staging's checks record their pass in.
-    assert "its release and its checks in 4 of the 50 Azure allows" in str(refused.value)
+    # The release's three, and the two staging's checks record their passes in.
+    assert "its release and its checks in 5 of the 50 Azure allows" in str(refused.value)
     build.assert_not_called()
 
 
@@ -513,11 +513,13 @@ def _staged(
     image: str = NEW, running: str | None = None, *, passed: bool = True, **record: str
 ) -> FakeHost:
     """The staging app after a deploy of ``COMMIT``: on *running* (*image* unless given),
-    with *image* recorded as its release and, with *passed*, as what its checks passed."""
+    with *image* recorded as its release and, with *passed*, as what its checks, the smoke
+    test then the impact analysis, passed."""
     host = FakeHost(running or image)
     host.record(
         Recorded(
             **{"image": image, "release": RELEASE, "commit": COMMIT, **record},
+            smoke_passed=image if passed else None,
             checked=image if passed else None,
         )
     )
@@ -607,19 +609,37 @@ def test_a_deploy_s_new_release_clears_the_pass_its_checks_recorded() -> None:
     assert recorded is not None and (recorded.image, recorded.checked) == (NEW, None)
 
 
-def test_staging_s_checks_record_their_pass_only_on_the_image_they_checked() -> None:
+def test_staging_s_checks_record_their_passes_only_on_the_image_they_checked() -> None:
     staging = _staged(passed=False)
     with patch.object(azure, "checked_out_commit", return_value=COMMIT):
-        checked = azure.staged_image(_config(), _PROJECT, staging_host=staging)
-        assert azure.record_checked(_config(), _PROJECT, checked, staging_host=staging)
+        for check in ("smoke", "impact"):
+            checked = azure.staged_image(_config(), _PROJECT, check, staging_host=staging)
+            assert azure.record_checked(_config(), _PROJECT, checked, check, staging_host=staging)
         recorded = _recorded(staging.tags)
-        assert recorded is not None and recorded.checked == NEW == checked
+        assert recorded is not None
+        assert (recorded.smoke_passed, recorded.checked) == (NEW, NEW)
 
-        # A deploy changed staging while its checks ran: nothing is recorded.
+        # A deploy changed staging while a check ran: nothing is recorded.
         changed = _staged("acr.example/motor@sha256:" + "c" * 64, passed=False)
-        assert not azure.record_checked(_config(), _PROJECT, checked, staging_host=changed)
+        assert not azure.record_checked(_config(), _PROJECT, NEW, "smoke", staging_host=changed)
         recorded = _recorded(changed.tags)
-        assert recorded is not None and recorded.checked is None
+        assert recorded is not None and recorded.smoke_passed is None
+
+
+def test_the_impact_analysis_checks_only_an_image_the_smoke_test_passed() -> None:
+    """Codex review D2-5 and R1-6: a deploy landing between one run's smoke test and its
+    impact analysis left an image no smoke test passed, which the impact analysis then
+    checked and passed. It checks only an image carrying the smoke test's pass."""
+    staging = _staged(OLD, passed=False)
+    with patch.object(azure, "checked_out_commit", return_value=COMMIT):
+        smoked = azure.staged_image(_config(), _PROJECT, "smoke", staging_host=staging)
+        assert azure.record_checked(_config(), _PROJECT, smoked, "smoke", staging_host=staging)
+        # Another run's deploy reaches staging with a new image.
+        staging.set_image(NEW, "next", 60.0)
+        staging.record(Recorded(NEW, RELEASE, COMMIT))
+
+        with pytest.raises(DeployError, match="which the smoke test has not passed"):
+            azure.staged_image(_config(), _PROJECT, "impact", staging_host=staging)
 
 
 @pytest.mark.parametrize(

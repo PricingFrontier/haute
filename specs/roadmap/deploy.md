@@ -88,8 +88,9 @@ so a token whose user does not own the model needs `APPLY TAG`. The branch's rev
 again after its endpoint update failed points the endpoint at the copy it made, which it
 finds in the registry with `search_model_versions` whether or not Databricks keeps the failed
 update's pending config; a production endpoint serving the copy beside another version
-is pointed at the copy alone; and the impact job records `haute_checked` on the staging
-version its checks passed, which the production step requires (codebase audit A10-1).
+is pointed at the copy alone; and the smoke and impact jobs record `haute_smoke_passed` and
+`haute_checked` on the staging version they passed, the impact job checking only one with the
+first, and the production step requiring the second (codebase audit A10-1).
 
 **Plan:** On the owner's workspace, set up a project from the Databricks page as a reader
 would, with tokens holding only the scopes it names, whose user does not own the registered

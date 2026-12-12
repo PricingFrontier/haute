@@ -21,8 +21,10 @@ from haute.cli._helpers import (
     ENDPOINT_SUFFIX_HELP,
     HauteCommand,
     endpoint_suffix_refusal,
+    record_check_pass,
     require_command_settings,
     resolve_transport,
+    staging_check_begins,
 )
 
 if TYPE_CHECKING:
@@ -60,8 +62,6 @@ def handle_impact(config: ImpactConfig) -> None:
         format_markdown,
         format_terminal,
     )
-    from haute.deploy._promotion import staging_under_check
-    from haute.errors import DeployError
 
     deploy_config = DeployConfig.from_settings(require_command_settings())
     click.echo("  \u2713 Loaded config from haute.toml")
@@ -102,12 +102,15 @@ def handle_impact(config: ImpactConfig) -> None:
     )
 
     # Where the production step releases what staging runs, the artefact checked is read
-    # before scoring, and the pass recorded on it only if staging still runs it after.
-    try:
-        checking = staging_under_check(deploy_config, project_root)
-    except DeployError as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1) from exc
+    # before scoring (one the smoke test passed), and the pass recorded on it only if
+    # staging still runs it after; an override of the suffix scores another endpoint, on
+    # which nothing is recorded.
+    checking = staging_check_begins(
+        deploy_config,
+        project_root,
+        "impact",
+        scores_staging=staging_suffix == deploy_config.ci.staging_endpoint_suffix,
+    )
 
     click.echo(f"Impact analysis: {staging_name} vs {prod_name}")
     click.echo(f"  Dataset: {dataset_label} ({len(records):,} rows)")
@@ -176,29 +179,7 @@ def handle_impact(config: ImpactConfig) -> None:
             f.write(md)
         click.echo("  \u2192 Report written to GitHub Step Summary")
     if checking is not None:
-        _record_pass(deploy_config, project_root, checking)
-
-
-def _record_pass(deploy_config: DeployConfig, project_root: Path, checking: str) -> None:
-    """Record on staging that its checks, of which impact is the last, passed *checking*:
-    what production may take. Exits 1 when it cannot, or when staging changed meanwhile."""
-    from haute.deploy._promotion import record_staging_checked
-    from haute.errors import DeployError
-
-    try:
-        recorded = record_staging_checked(deploy_config, project_root, checking)
-    except DeployError as exc:
-        click.echo(f"Error: {exc}", err=True)
-        raise SystemExit(1) from exc
-    if not recorded:
-        click.echo(
-            f"Error: staging no longer runs {checking}, which these checks scored: a deploy "
-            "changed it meanwhile, so no pass is recorded and production will not take what "
-            "it runs now. Run the staging pipeline again.",
-            err=True,
-        )
-        raise SystemExit(1)
-    click.echo(f"  \u2713 Recorded on staging that its checks passed {checking}")
+        record_check_pass(deploy_config, project_root, checking, "impact")
 
 
 def _impact_records(

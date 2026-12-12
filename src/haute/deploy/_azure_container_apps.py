@@ -39,6 +39,7 @@ from haute._workbench_rollout import (
     RECORD_TAGS,
     RECOVERY_TIMEOUT_SECONDS,
     ROLLOUT_TIMEOUT_SECONDS,
+    SMOKE_TAG,
     TAG_LIMIT,
     TAG_VALUE_LIMIT,
     AppState,
@@ -56,7 +57,14 @@ from haute._workbench_rollout import (
     roll_back,
     wait_serving,
 )
-from haute.deploy._promotion import REMEDIES, STAGING, commit_or_refuse, unchecked
+from haute.deploy._promotion import (
+    REMEDIES,
+    STAGING,
+    Check,
+    commit_or_refuse,
+    smoke_not_passed,
+    unchecked,
+)
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -176,8 +184,8 @@ def _record_fits(state: AppState, app: str, length: int) -> None:
             "Azure tag holds, so the release could not be recorded on the container app: use "
             "a shorter registry path."
         )
-    # The release's tags, and the one the staging checks record their pass in.
-    needed = {*RECORD_TAGS.values(), CHECKED_TAG}
+    # The release's tags, and the two the staging checks record their passes in.
+    needed = {*RECORD_TAGS.values(), SMOKE_TAG, CHECKED_TAG}
     if len(state.tag_names | needed) > TAG_LIMIT:
         raise DeployError(
             f"The container app {app} has {len(state.tag_names)} Azure tags, and a deploy "
@@ -428,28 +436,37 @@ def _staging_app(config: DeployConfig) -> str:
 
 
 def staged_image(
-    config: DeployConfig, project_root: Path, *, staging_host: ContainerAppHost | None = None
+    config: DeployConfig,
+    project_root: Path,
+    check: Check,
+    *,
+    staging_host: ContainerAppHost | None = None,
 ) -> str:
     """The image, by digest, the staging app runs and records for the commit checked out in
-    *project_root*: what staging's checks check (``haute._promotion.staging_under_check``)."""
+    *project_root*: what *check* checks (``haute._promotion.staging_under_check``). For the
+    impact analysis, refused unless the smoke test passed that image (:data:`SMOKE_TAG`)."""
     staging_app = _staging_app(config)
     commit = commit_or_refuse(checked_out_commit(project_root))
     if staging_host is None:
         staging_host = open_app(config, staging_app)
     with _deploy_errors():
-        return promoted_release(staging_host, STAGING, commit, REMEDIES).image
+        staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
+    if check == "impact" and staged.smoke_passed != staged.image:
+        raise smoke_not_passed(f"{STAGING} ({staging_app}) runs {staged.image}")
+    return staged.image
 
 
 def record_checked(
     config: DeployConfig,
     project_root: Path,
     image: str,
+    check: Check,
     *,
     staging_host: ContainerAppHost | None = None,
 ) -> bool:
-    """Record on the staging app that its checks passed *image* (:data:`CHECKED_TAG`), when it
-    still runs and records it: True; False, recording nothing, when a deploy changed it while
-    the checks ran."""
+    """Record on the staging app that *check* passed *image* (:data:`SMOKE_TAG`, or for the
+    impact analysis :data:`CHECKED_TAG`), when it still runs and records it: True; False,
+    recording nothing, when a deploy changed it while the check ran."""
     staging_app = _staging_app(config)
     commit = commit_or_refuse(checked_out_commit(project_root))
     if staging_host is None:
@@ -458,7 +475,12 @@ def record_checked(
         staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
         if staged.image != image:
             return False
-        staging_host.record(replace(staged, checked=image))
+        passed = (
+            replace(staged, smoke_passed=image)
+            if check == "smoke"
+            else replace(staged, checked=image)
+        )
+        staging_host.record(passed)
     return True
 
 

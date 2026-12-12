@@ -561,7 +561,7 @@ class TestImpactStagingSuffixSingleSource:
         on (its own tests are test_cli_impact.py's)."""
         from haute.deploy import _promotion
 
-        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root: None)
+        monkeypatch.setattr(_promotion, "staging_under_check", lambda _config, _root, _check: None)
 
     def test_cli_flag_overrides_config(
         self,

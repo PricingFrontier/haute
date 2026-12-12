@@ -197,7 +197,7 @@ On an app's first deploy the job takes about ten minutes to fail this way, and t
 
 ### The production step refuses to release
 
-The production step releases the image staging runs, for the commit it was started on, once staging's checks have passed it: the impact analysis records the pass on the staging app when it finishes, and the next staging deploy clears it. It stops before it changes anything when it cannot:
+The production step releases the image staging runs, for the commit it was started on, once staging's checks have passed it: the smoke test and then the impact analysis each record their pass on the staging app when they finish, and the next staging deploy clears both. It stops before it changes anything when it cannot:
 
 | The message says | What it means | What to do |
 |---|---|---|

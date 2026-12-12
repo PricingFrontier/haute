@@ -94,9 +94,11 @@ RECORD_TAGS: Mapping[str, str] = {
     "release": "haute-release",
     "commit": "haute-commit",
 }
-#: The Azure tag a pricing API's staging checks record on its app once they pass: the image,
-#: by digest, they passed (``haute impact``, the last of them). Every record of a release
-#: written without it removes it, so a deploy's new image is unchecked until they pass again.
+#: The Azure tags a pricing API's staging checks record on its app as each passes: the image,
+#: by digest, the smoke test passed, and the image the impact analysis, the last of them,
+#: then passed (it checks only an image carrying the smoke test's). Every record of a release
+#: written without them removes them, so a deploy's new image is unchecked until both pass.
+SMOKE_TAG = "haute-smoke-passed"
 CHECKED_TAG = "haute-checked"
 #: Where a host's sign-in redirects a request it refuses: its own login path on the app's
 #: address, or Microsoft's login host.
@@ -129,12 +131,13 @@ class QuotesClosedError(RolloutError):
 @dataclass(frozen=True, slots=True)
 class Recorded:
     """The release a rollout recorded on an app: its image by digest, its id and its commit;
-    and, on a pricing API's staging app, the image its checks passed (:data:`CHECKED_TAG`),
-    None until they have."""
+    and, on a pricing API's staging app, the image its smoke test passed (:data:`SMOKE_TAG`)
+    and the image its checks passed in full (:data:`CHECKED_TAG`), each None until then."""
 
     image: str
     release: str
     commit: str
+    smoke_passed: str | None = None
     checked: str | None = None
 
 
@@ -1267,20 +1270,25 @@ def _recorded(tags: Mapping[str, str]) -> Recorded | None:
     values = {key: str(tags.get(tag) or "") for key, tag in RECORD_TAGS.items()}
     if not all(values.values()):
         return None
-    return Recorded(**values, checked=str(tags.get(CHECKED_TAG) or "") or None)
+    return Recorded(
+        **values,
+        smoke_passed=str(tags.get(SMOKE_TAG) or "") or None,
+        checked=str(tags.get(CHECKED_TAG) or "") or None,
+    )
 
 
 def record_tags(tags: Mapping[str, str], recorded: Recorded) -> dict[str, str]:
     """*tags*, an app's, with *recorded* set over them: its image, release and commit, and
-    the checks' tag set to its checked image, or removed when it has none."""
+    each check's tag set to the image it passed, or removed when it has passed none."""
     written = {
         **tags,
         RECORD_TAGS["image"]: recorded.image,
         RECORD_TAGS["release"]: recorded.release,
         RECORD_TAGS["commit"]: recorded.commit,
     }
-    if recorded.checked:
-        written[CHECKED_TAG] = recorded.checked
-    else:
-        written.pop(CHECKED_TAG, None)
+    for tag, passed in ((SMOKE_TAG, recorded.smoke_passed), (CHECKED_TAG, recorded.checked)):
+        if passed:
+            written[tag] = passed
+        else:
+            written.pop(tag, None)
     return written

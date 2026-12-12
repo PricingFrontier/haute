@@ -5,19 +5,21 @@ Azure container app's image or the model version a Databricks endpoint serves, i
 building it again. Each holds staging to the commit checked out and says the same things
 when it cannot.
 
-Production takes only what staging's checks passed. ``haute impact``, the last of them,
-reads what staging runs before it scores (:func:`staging_under_check`) and, once it has
-passed, records the pass on that artefact while staging still runs it
-(:func:`record_staging_checked`): the model version's tag on Databricks, the app's tag on
-Azure, which a deploy's new release clears. A staging deploy run again whose checks fail, or
-are not run, leaves its artefact unchecked, and the production step refuses it
-(:func:`unchecked`), whichever earlier run's approval releases it.
+Production takes only what staging's checks passed, the smoke test then the impact
+analysis, both on the one artefact. Each reads what staging runs before it calls it
+(:func:`staging_under_check`) and, once it has passed, records its pass on that artefact
+while staging still runs it (:func:`record_staging_pass`): a model version's tag on
+Databricks, the app's tag on Azure, which a deploy's new release clears. The impact analysis
+checks only an artefact that carries the smoke test's pass, so a deploy landing between the
+two (another run of the pipeline) leaves the new artefact unchecked. A staging deploy run
+again whose checks fail, or are not run, leaves its artefact without the final pass, and the
+production step refuses it (:func:`unchecked`), whichever earlier run's approval releases it.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from haute._workbench_rollout import PromotionRemedies
 from haute.errors import DeployError
@@ -28,11 +30,16 @@ if TYPE_CHECKING:
 __all__ = [
     "REMEDIES",
     "STAGING",
+    "Check",
     "commit_or_refuse",
-    "record_staging_checked",
+    "record_staging_pass",
+    "smoke_not_passed",
     "staging_under_check",
     "unchecked",
 ]
+
+#: Staging's two checks, in the order they run: each records its own pass.
+Check = Literal["smoke", "impact"]
 
 #: The staging service, as a refusal to release from it names it.
 STAGING = "staging"
@@ -58,10 +65,21 @@ def unchecked(runs: str) -> DeployError:
     )
 
 
-def staging_under_check(config: DeployConfig, project_root: Path) -> str | None:
-    """What staging runs as its checks begin, for a target whose production step releases
-    it (``PROMOTING_TARGETS``): the image by digest on Azure, the model version on
-    Databricks, each held to the commit checked out as the production step holds it. None
+def smoke_not_passed(runs: str) -> DeployError:
+    """The refusal of an impact analysis whose staging runs what the smoke test has not
+    passed: *runs* says what staging runs."""
+    return DeployError(
+        f"{runs}, which the smoke test has not passed: the impact analysis checks only what "
+        "it passed, so a deploy that reached staging after the smoke test is not taken for "
+        "the one it checked. Run the staging pipeline again."
+    )
+
+
+def staging_under_check(config: DeployConfig, project_root: Path, check: Check) -> str | None:
+    """What staging runs as *check* begins, for a target whose production step releases it
+    (``PROMOTING_TARGETS``): the image by digest on Azure, the model version on Databricks,
+    each held to the commit checked out as the production step holds it; for the impact
+    analysis, refused (:func:`smoke_not_passed`) unless it carries the smoke test's pass. None
     for another target, whose production step builds its own."""
     from haute.deploy._config import PROMOTING_TARGETS
 
@@ -70,23 +88,25 @@ def staging_under_check(config: DeployConfig, project_root: Path) -> str | None:
     if config.target == "databricks":
         from haute.deploy._databricks_promotion import staged_for_checks
 
-        return staged_for_checks(config, project_root)
+        return staged_for_checks(config, project_root, check)
     from haute.deploy._azure_container_apps import staged_image
 
-    return staged_image(config, project_root)
+    return staged_image(config, project_root, check)
 
 
-def record_staging_checked(config: DeployConfig, project_root: Path, checked: str) -> bool:
-    """Record on staging that its checks passed *checked*, what :func:`staging_under_check`
-    read as they began: True when staging still runs it, and False, with nothing recorded,
-    when a deploy changed staging while they ran."""
+def record_staging_pass(
+    config: DeployConfig, project_root: Path, checked: str, check: Check
+) -> bool:
+    """Record on staging that *check* passed *checked*, what :func:`staging_under_check` read
+    as it began: True when staging still runs it, and False, with nothing recorded, when a
+    deploy changed staging while it ran."""
     if config.target == "databricks":
         from haute.deploy._databricks_promotion import record_checked
 
-        return record_checked(config, project_root, checked)
+        return record_checked(config, project_root, checked, check)
     from haute.deploy._azure_container_apps import record_checked as record_checked_image
 
-    return record_checked_image(config, project_root, checked)
+    return record_checked_image(config, project_root, checked, check)
 
 
 def commit_or_refuse(commit: str | None) -> str:

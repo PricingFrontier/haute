@@ -25,8 +25,13 @@ PRODUCTION_MODEL = "pricing.models.motor"
 _PROJECT = Path("motor-pricing")
 #: The tracking and registry addresses of the MLflow destination, as a deploy resolves them.
 _ADDRESSES = ("databricks", "databricks-uc")
-#: A staging version's record once a deploy of COMMIT logged it and staging's checks passed it.
-_PASSED = {promotion.COMMIT_TAG: COMMIT, promotion.CHECKED_TAG: COMMIT}
+#: A staging version's record once a deploy of COMMIT logged it and staging's checks, the
+#: smoke test then the impact analysis, passed it.
+_PASSED = {
+    promotion.COMMIT_TAG: COMMIT,
+    promotion.SMOKE_TAG: COMMIT,
+    promotion.CHECKED_TAG: COMMIT,
+}
 
 
 def _config(**overrides: object) -> DeployConfig:
@@ -136,7 +141,13 @@ def _staged(commit: str = COMMIT) -> tuple[_Registry, _Workspace]:
     """Staging after a deploy of *commit*: version 7 of the staging model, served."""
     registry, workspace = _Registry(), _Workspace()
     registry.version(
-        STAGING_MODEL, "7", **{promotion.COMMIT_TAG: commit, promotion.CHECKED_TAG: commit}
+        STAGING_MODEL,
+        "7",
+        **{
+            promotion.COMMIT_TAG: commit,
+            promotion.SMOKE_TAG: commit,
+            promotion.CHECKED_TAG: commit,
+        },
     )
     workspace.serve("motor-staging", (STAGING_MODEL, "7"))
     return registry, workspace
@@ -512,39 +523,72 @@ def _checks(registry: _Registry, workspace: _Workspace) -> Any:
     )
 
 
-def test_staging_s_checks_record_their_pass_on_the_version_they_checked() -> None:
-    registry, workspace = _staged()
-    registry.tags[(STAGING_MODEL, "7")].pop(promotion.CHECKED_TAG)
-
+def _check(
+    registry: _Registry, workspace: _Workspace, check: str, *, then: Any = None
+) -> tuple[str, bool]:
+    """One of staging's checks on the fakes: what it reads, *then* (a deploy landing while it
+    runs), and whether its pass was recorded."""
     with _checks(registry, workspace):
         checked = promotion.staged_for_checks(
-            _config(), _PROJECT, client=registry, workspace=workspace
+            _config(), _PROJECT, check, client=registry, workspace=workspace
         )
+        if then is not None:
+            then()
         recorded = promotion.record_checked(
-            _config(), _PROJECT, checked, client=registry, workspace=workspace
+            _config(), _PROJECT, checked, check, client=registry, workspace=workspace
         )
-
-    assert (checked, recorded) == ("7", True)
-    assert registry.tags[(STAGING_MODEL, "7")] == _PASSED
+    return checked, recorded
 
 
-def test_no_pass_is_recorded_when_staging_changed_while_its_checks_ran() -> None:
+def _deployed(registry: _Registry, workspace: _Workspace, version: str) -> None:
+    """A staging deploy of COMMIT: *version* logged with its commit, and served."""
+    registry.version(STAGING_MODEL, version, **{promotion.COMMIT_TAG: COMMIT})
+    workspace.serve("motor-staging", (STAGING_MODEL, version))
+
+
+def test_staging_s_checks_record_their_passes_on_the_version_they_checked() -> None:
     registry, workspace = _staged()
-    registry.tags[(STAGING_MODEL, "7")].pop(promotion.CHECKED_TAG)
-    registry.version(STAGING_MODEL, "8", **{promotion.COMMIT_TAG: COMMIT})
+    _deployed(registry, workspace, "8")
 
-    with _checks(registry, workspace):
-        checked = promotion.staged_for_checks(
-            _config(), _PROJECT, client=registry, workspace=workspace
-        )
-        workspace.serve("motor-staging", (STAGING_MODEL, "8"))
-        recorded = promotion.record_checked(
-            _config(), _PROJECT, checked, client=registry, workspace=workspace
-        )
+    assert _check(registry, workspace, "smoke") == ("8", True)
+    assert _check(registry, workspace, "impact") == ("8", True)
+    assert registry.tags[(STAGING_MODEL, "8")] == _PASSED
+
+
+def test_no_pass_is_recorded_when_staging_changed_while_its_check_ran() -> None:
+    registry, workspace = _staged()
+    _deployed(registry, workspace, "8")
+    _check(registry, workspace, "smoke")
+
+    _, recorded = _check(
+        registry, workspace, "impact", then=lambda: _deployed(registry, workspace, "9")
+    )
 
     assert recorded is False
-    assert promotion.CHECKED_TAG not in registry.tags[(STAGING_MODEL, "7")]
     assert promotion.CHECKED_TAG not in registry.tags[(STAGING_MODEL, "8")]
+    assert promotion.CHECKED_TAG not in registry.tags[(STAGING_MODEL, "9")]
+
+
+def test_the_impact_analysis_checks_only_a_version_the_smoke_test_passed() -> None:
+    """Codex review D2-5 and R1-6: the impact analysis read what staging ran as it began, so a
+    deploy landing between one run's smoke test and its impact analysis (another run of the
+    pipeline, whose own smoke test failed or had not run) had its version checked and passed
+    on the strength of a smoke test of another. The impact analysis checks only a version
+    carrying the smoke test's pass."""
+    registry, workspace = _staged()
+    _deployed(registry, workspace, "8")
+    _check(registry, workspace, "smoke")
+    _deployed(registry, workspace, "9")
+
+    with _checks(registry, workspace), pytest.raises(DeployError) as refused:
+        promotion.staged_for_checks(
+            _config(), _PROJECT, "impact", client=registry, workspace=workspace
+        )
+
+    assert f"version 9 of {STAGING_MODEL}, which the smoke test has not passed" in str(
+        refused.value
+    )
+    assert registry.tags[(STAGING_MODEL, "9")] == {promotion.COMMIT_TAG: COMMIT}
 
 
 def test_a_first_release_with_no_production_model_yet_makes_the_copy() -> None:
