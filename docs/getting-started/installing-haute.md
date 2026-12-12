@@ -151,7 +151,7 @@ Some organisations bar uv (and ruff) altogether. Haute runs without them: each l
 
 **How the lock is made.** When you open a pull request, CI makes `uv.lock` and `requirements.lock.txt` from the packages `pyproject.toml` lists. If the branch doesn't hold them as CI made them, the check named **Lock file and ruff checks** fails and says so. Press **Push** in the editor's Git panel: it brings the two files in, commits them on their own as "Lock the project's packages", and pushes them, and the checks then pass. The same happens each time `pyproject.toml` changes.
 
-- **Push saved them but didn't commit them.** You had other saves waiting, so the lock is a save too. Commit, and it goes with them.
+- **Push saved them but didn't commit them.** You had other saves waiting, or a new project file went into the same save, so the lock is a save too. Commit, and it goes with them.
 - **Push brought nothing in.** The branch holds another `uv.lock` than the one CI started from, usually because the default branch's lock changed. Use **Bring in** in the Git panel, then Push again.
 
 A project you start on a computer without uv is set up for this already ([Starting a new project without uv](#starting-a-new-project-without-uv)).
@@ -159,12 +159,12 @@ A project you start on a computer without uv is set up for this already ([Starti
 **Setting up a project started where uv is installed.** Open it in the editor on a computer without uv. A banner at the top says uv isn't on this computer and CI can make the project's package lock instead. Press **Have CI make it**:
 
 - The editor sets the project up as CI needs: `haute.toml`, the CI files and `.env.example` change, as Haute writes them for the version you run.
-- When the project's `uv.lock` holds an older Haute than the one you run, `pyproject.toml` is changed to ask for at least yours, because the CI it sets up runs your Haute's commands. CI then locks it with everything else.
+- When the project's `uv.lock` holds an older Haute than the one you run, or `pyproject.toml` asks for a version that leaves yours out, `pyproject.toml` is changed to ask for at least yours, because the CI it sets up runs your Haute's commands. CI then locks it with everything else.
 - The change is saved and goes with your next commit. Commit and Push, open a pull request, and CI makes the lock as above.
 
 **Not now** hides the banner until you restart `haute serve`. CI also needs permission to publish the two files: on GitLab and Azure DevOps it is the permission the production step's release tag already needs, and GitHub needs nothing ([GitHub Actions](../deployment/ci/github-actions.md#computers-without-uv), [GitLab](../deployment/ci/gitlab.md#computers-without-uv), [Azure DevOps](../deployment/ci/azure-devops.md#computers-without-uv)).
 
-The project must depend on a released Haute from PyPI, because pip refuses a path or editable dependency when it checks hashes.
+The project must depend on a released Haute from a package index (PyPI, or one your company runs), because pip refuses a path or editable dependency when it checks hashes.
 
 **Each laptop.** Run these three lines from the project folder, using the approved Python's path from IT. The same three lines set a laptop up and bring it up to date after `requirements.lock.txt` changes:
 
