@@ -364,6 +364,35 @@ def test_a_lock_file_linked_to_one_outside_the_project_is_refused_and_left_alone
     assert _git(repo, "rev-parse", f"{WORKING}-save") == ledger
 
 
+def test_a_save_that_cannot_record_the_lock_puts_the_files_back(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Codex review R2-2, second round: when the save fails after the files are written (git's
+    index locked by another program), they are put back, so the next Push finds the lock it
+    has to take in rather than files that match no published lock."""
+    from haute._git_core import GitError
+
+    _managed(repo, tmp_path, old_lock=b"old\n")
+    _ci_publishes(repo, tmp_path)
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+
+    def refuses(*_args: object, **_kwargs: object) -> object:
+        raise GitError("git add: index.lock exists")
+
+    monkeypatch.setattr(lock, "commit_save", refuses)
+
+    with pytest.raises(GitError):
+        lock.take_in_published_lock(published, repo)
+
+    assert (repo / "uv.lock").read_bytes() == b"old\n"
+    assert not (repo / "requirements.lock.txt").exists()
+    monkeypatch.undo()
+    assert lock.prepare_published_lock("origin", repo) is not None
+
+
 def test_a_new_project_file_the_save_takes_leaves_the_lock_for_the_next_commit(
     repo: Path,  # noqa: F811
     tmp_path: Path,

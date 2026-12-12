@@ -227,11 +227,12 @@ A change to any of those files that is not yet in version history is recorded fi
 save of its own, so the rewrite loses nothing. The files are then written and removed all or
 none, under the project's path rules, and recorded as one save, "Have CI make the package
 lock", which the next Commit takes and Push sends; CI makes the lock at the pull request, and
-Push brings it in. Nothing is written, and the editor says why, where `haute ci update` would
-refuse; where a path it would write holds a CI file Haute did not write, which is the team's
+Push brings it in; the empty GitHub folders a project on another provider no longer needs are
+then removed, but for one reached through a link. Nothing is written, and the editor says
+why, where `haute ci update` would refuse; where a path it would write holds a CI file Haute did not write, which is the team's
 own; where a file it would write or remove is a link, or leads out of the project; where a
-file cannot be written (another program holds it open), which puts back any already
-written; where `uv.lock` locks a newer Haute than the editor's, or the editor is a
+file cannot be written (another program holds it open), or the save cannot record them,
+which puts back any already written; where `uv.lock` locks a newer Haute than the editor's, or the editor is a
 development build, whose version no index serves; where `pyproject.toml` lists no haute
 requirement, or takes Haute from a path or a link (a URL, or a `[tool.uv.sources]` entry
 with a `path`, `url`, `git` or `workspace`; one that only names the package index it comes

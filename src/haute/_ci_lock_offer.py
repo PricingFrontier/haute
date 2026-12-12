@@ -27,6 +27,7 @@ from pathlib import Path
 import haute
 from haute._git import commit_save, get_identity
 from haute._io import read_user_text
+from haute._logging import get_logger
 from haute._project_settings import (
     ProjectSettingsError,
     read_project_settings,
@@ -40,6 +41,7 @@ SAVE_MESSAGE = "Have CI make the package lock"
 #: The save that records the files as they were, when one held a change not yet recorded.
 _BEFORE_MESSAGE = "Updated project files"
 
+logger = get_logger(component="ci_lock_offer")
 _lock = threading.Lock()
 _declined: set[str] = set()
 
@@ -273,7 +275,7 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
     from haute._artifact_paths import (
         ProjectWriteRefusedError,
         project_write_targets,
-        write_project_files,
+        write_project_files_recorded,
     )
     from haute._ci_update import remove_empty_github_folders
     from haute._git_state import read_working_branch
@@ -306,15 +308,21 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         message=_BEFORE_MESSAGE,
     )
     try:
-        write_project_files(
+        # Written and removed all or none, and put back if the save cannot record them: the
+        # setting is never left on without the save, which would hide the offer for good.
+        write_project_files_recorded(
             project_root,
             {rel: lf_bytes(plan.writes[rel]) for rel in changed},
-            removes=plan.removes,
+            plan.removes,
+            lambda: commit_save(touched, working, cwd=project_root, message=SAVE_MESSAGE),
         )
     except ProjectWriteRefusedError as exc:
         raise CiLockError(str(exc)) from exc
     except OSError as exc:
         raise CiLockError(f"The files could not be written, so none was changed: {exc}") from exc
-    remove_empty_github_folders(project_root, keep=plan.writes.keys())
-    commit_save(touched, working, cwd=project_root, message=SAVE_MESSAGE)
+    # Git records no folder, so an empty one left behind changes nothing recorded.
+    try:
+        remove_empty_github_folders(project_root, keep=plan.writes.keys())
+    except OSError as exc:
+        logger.warning("ci_lock_empty_folder_kept", error=str(exc))
     return CiLockTurnedOn(files=touched, haute_requirement=plan.haute_requirement)

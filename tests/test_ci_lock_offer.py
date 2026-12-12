@@ -471,6 +471,59 @@ def test_a_write_that_fails_part_way_changes_nothing(
     assert _offered(client) is True
 
 
+def test_a_save_that_cannot_record_the_files_puts_them_back(
+    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex review R2-2, second round: the files are put back when the save recording them
+    fails, so the setting is never left on without the save, which would hide the offer."""
+    from haute._git_core import GitError
+
+    record = _ci_lock_offer.commit_save
+
+    def refuses_the_last_save(paths: list[str], working: str, **kwargs: object) -> object:
+        if kwargs.get("message") == _ci_lock_offer.SAVE_MESSAGE:
+            raise GitError("git add: index.lock exists")
+        return record(paths, working, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(_ci_lock_offer, "commit_save", refuses_the_last_save)
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+
+    res = client.post("/api/git/ci-lock")
+
+    assert res.status_code >= 400, res.text
+    _nothing_written(project, head)
+    assert _setting(project) is None
+    assert _offered(client) is True
+
+
+def test_a_github_folder_linked_outside_the_project_is_left_as_it_is(
+    client: TestClient, project: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Codex review R2-1, second round: the empty GitHub folders a GitLab project no longer
+    needs are removed under the project's path rules, so a ``.github`` that is a link or
+    junction to a folder outside is never followed, and that folder's empty ``workflows``
+    survives."""
+    _write(project, "haute.toml", _settings("gitlab"))
+    _git(project, "rm", "-rq", ".github")
+    _git(project, "add", "-A")
+    _git(project, "commit", "-qm", "on GitLab")
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "workflows").mkdir()
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(outside), str(project / ".github"))
+    else:
+        (project / ".github").symlink_to(outside, target_is_directory=True)
+    _adopt(client)
+
+    _turn_on(client)
+
+    assert (outside / "workflows").is_dir()
+    assert (project / ".github").exists()
+
+
 def test_no_git_identity_is_refused(
     client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

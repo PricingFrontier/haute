@@ -185,7 +185,11 @@ def remove_stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]
 def remove_empty_github_folders(project_dir: Path, keep: Collection[str]) -> None:
     """When *keep*, the CI files written, holds no GitHub file, remove the now-empty folders
     under ``.github``, and ``.github`` itself, each only if empty, so a team's other GitHub
-    configuration is left alone."""
+    configuration is left alone. A folder reached through a link or junction, or leading out
+    of the project, is not the project's own and is left as it is
+    (:func:`haute._artifact_paths.ordinary_path_problem`)."""
+    from haute._artifact_paths import ordinary_path_problem
+
     if not any(rel.startswith(".github/") for rel in keep):
         for folder in (
             ".github/workflows",
@@ -193,6 +197,6 @@ def remove_empty_github_folders(project_dir: Path, keep: Collection[str]) -> Non
             ".github/actions",
             ".github",
         ):
-            path = project_dir / folder
-            if path.is_dir() and not any(path.iterdir()):
+            path, problem = ordinary_path_problem(project_dir, folder)
+            if problem is None and path.is_dir() and not any(path.iterdir()):
                 path.rmdir()

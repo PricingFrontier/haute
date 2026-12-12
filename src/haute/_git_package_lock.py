@@ -18,7 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from haute._artifact_paths import write_project_files
+from haute._artifact_paths import write_project_files_recorded
 from haute._git_core import (
     _FETCH_TIMEOUT_SECONDS,
     SAFE_FETCH,
@@ -237,8 +237,9 @@ def take_in_published_lock(
     """The editor's apply half, under the repository lock: *published* written and recorded
     as a save, committed on its own as :data:`LOCK_MESSAGE` when the save history held
     nothing beyond it and the save holds the two files alone (a new project file it takes
-    too waits for the analyst's Commit). The two files are written both or neither
-    (:func:`~haute._artifact_paths.write_project_files`), which raises
+    too waits for the analyst's Commit). The two files are written both or neither, and put
+    back when the save fails (:func:`~haute._artifact_paths.write_project_files_recorded`),
+    which raises
     :class:`~haute._artifact_paths.ProjectWriteRefusedError` for one that is a link or
     leads out of the project. ``None``, with nothing changed, when the files on disk are no longer
     the ones it was made for, when the checkout is on neither the working branch nor its save
@@ -268,15 +269,17 @@ def take_in_published_lock(
         or not _is_ancestor(ledger_tip, working_tip, cwd=where)
     )
     # Both files or neither, through the project's path rules, as the editor's other writes
-    # of project files go: a link is never written through, and a pair never half new.
-    write_project_files(
+    # of project files go: a link is never written through, and a pair never half new; and
+    # put back when the save cannot record them, so the next Push takes them in again.
+    saved = write_project_files_recorded(
         where,
         {
             name: _run_git_process("cat-file", "blob", blob, binary=True, cwd=where).stdout
             for name, blob in zip(LOCK_FILES, published.blobs, strict=True)
         },
+        (),
+        lambda: commit_save(list(LOCK_FILES), working, cwd=where, message=_SAVE_MESSAGE),
     )
-    saved = commit_save(list(LOCK_FILES), working, cwd=where, message=_SAVE_MESSAGE)
     if saved is None:
         return None
     logger.info("package_lock_taken", remote=published.remote, key=published.key)

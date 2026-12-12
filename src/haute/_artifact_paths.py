@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 
 from haute._config_io import is_windows_reserved_filename
 from haute._file_ops import atomic_replace_files, literal_path
@@ -16,6 +16,8 @@ from haute._sandbox import contained_path
 from haute.errors import PathOutsideProjectError
 
 MAX_ARTIFACT_BYTES = 16 * 1024 * 1024
+
+_T = TypeVar("_T")
 
 #: Which rule a project-relative path breaks: not an ordinary relative name, a link or
 #: junction on the way, a multiply linked file, something other than a file or folder, or a
@@ -146,6 +148,40 @@ def write_project_files(
         [(targets[relative], data) for relative, data in writes.items()],
         [targets[relative] for relative in removes],
     )
+
+
+def write_project_files_recorded(
+    root: Path,
+    writes: Mapping[str, bytes],
+    removes: Collection[str],
+    record: Callable[[], _T],
+) -> _T:
+    """:func:`write_project_files`, then *record* (the save that records them): when *record*
+    raises, every file is put back as it was before the write, all or none, and the error is
+    raised. So a write is never left on disk unrecorded, where a retry would no longer see
+    what it had to do."""
+    targets = project_write_targets(root, [*writes, *removes])
+    before = {
+        relative: path.read_bytes() if path.is_file() else None
+        for relative, path in targets.items()
+    }
+    write_project_files(root, writes, removes)
+    try:
+        return record()
+    except BaseException as exc:
+        try:
+            write_project_files(
+                root,
+                {relative: data for relative, data in before.items() if data is not None},
+                removes=[
+                    relative
+                    for relative, data in before.items()
+                    if data is None and targets[relative].exists()
+                ],
+            )
+        except BaseException as restore_exc:
+            exc.add_note(f"The files written could not be put back: {restore_exc}")
+        raise
 
 
 def read_artifact(root: Path, relative: str) -> bytes | None:
