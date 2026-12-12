@@ -23,6 +23,8 @@ OTHER = "b" * 40
 STAGING_MODEL = "pricing.models.motor-staging"
 PRODUCTION_MODEL = "pricing.models.motor"
 _PROJECT = Path("motor-pricing")
+#: The tracking and registry addresses of the MLflow destination, as a deploy resolves them.
+_ADDRESSES = ("databricks", "databricks-uc")
 
 
 def _config(**overrides: object) -> DeployConfig:
@@ -44,6 +46,8 @@ class _Registry:
     def __init__(self) -> None:
         self.tags: dict[tuple[str, str], dict[str, str]] = {}
         self.copies: list[tuple[str, str]] = []
+        #: MLflow's process-global tracking and registry addresses as each copy began.
+        self.addresses: list[tuple[str, str]] = []
 
     def version(self, model: str, version: str, **tags: str) -> None:
         self.tags[(model, version)] = dict(tags)
@@ -52,6 +56,9 @@ class _Registry:
         return SimpleNamespace(name=name, version=version, tags=dict(self.tags[(name, version)]))
 
     def copy_model_version(self, src_model_uri: str, dst_name: str) -> Any:
+        import mlflow
+
+        self.addresses.append((mlflow.get_tracking_uri(), mlflow.get_registry_uri()))
         self.copies.append((src_model_uri, dst_name))
         source_name, source_version = src_model_uri.removeprefix("models:/").rsplit("/", 1)
         made = str(1 + sum(1 for model, _ in self.tags if model == dst_name))
@@ -123,6 +130,7 @@ def _promote(
 
     with (
         patch.object(promotion, "checked_out_commit", return_value=COMMIT) as head,
+        patch.object(promotion, "_resolve_mlflow_databricks", return_value=_ADDRESSES),
         patch.object(promotion, "_create_or_update_serving_endpoint", side_effect=point) as pointed,
         patch.object(promotion, "wait_for_endpoint") as waited,
         patch.dict(
@@ -162,6 +170,23 @@ def test_production_serves_a_copy_of_the_version_staging_serves() -> None:
     )
     # Staging is read and never changed.
     assert registry.tags[(STAGING_MODEL, "7")] == {promotion.COMMIT_TAG: COMMIT}
+
+
+def test_the_copy_runs_with_mlflow_s_own_addresses_set_to_the_destination() -> None:
+    """MLflow copies a Unity Catalog version by downloading its files and uploading them,
+    and its download finds the registry through MLflow's process-global address, not the
+    client's (``_local_model_dir`` in its Unity Catalog store). A CI job has none set, so
+    the copy would look for the staging version in a registry on the runner's disk."""
+    import mlflow
+
+    before = (mlflow.get_tracking_uri(), mlflow.get_registry_uri())
+    registry, workspace = _staged()
+
+    _promote(registry, workspace)
+
+    assert registry.addresses == [_ADDRESSES]
+    # And they are put back: another call in the process is not left on this destination.
+    assert (mlflow.get_tracking_uri(), mlflow.get_registry_uri()) == before
 
 
 def test_a_production_step_run_again_copies_nothing() -> None:
@@ -414,9 +439,7 @@ def test_the_release_binds_mlflow_and_the_workspace_as_a_deploy_does() -> None:
         patch.object(
             promotion,
             "_resolve_mlflow_databricks",
-            side_effect=lambda purpose: (
-                order.append(f"resolve {purpose}") or ("databricks", "databricks-uc")
-            ),
+            side_effect=lambda purpose: order.append(f"resolve {purpose}") or _ADDRESSES,
         ),
         patch.object(
             promotion,

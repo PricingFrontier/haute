@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from haute._mlflow_utils import mlflow_fluent_operation, set_tracking_uri_preserving_env
 from haute.deploy._databricks_serving import (
     endpoint_update_state,
     refusal_reason,
@@ -161,13 +162,30 @@ def _already_released(
     return None
 
 
-def _registry_client(say: Callable[[str], None]) -> Any:
+def _registry_client(tracking_uri: str, registry_uri: str, say: Callable[[str], None]) -> Any:
     """A client bound to the Databricks MLflow destination, as a deploy binds its own."""
     from mlflow.tracking import MlflowClient
 
-    tracking_uri, registry_uri = _resolve_mlflow_databricks("to release staging's model")
     _check_databricks_connectivity(say)
     return MlflowClient(tracking_uri=tracking_uri, registry_uri=registry_uri)
+
+
+def _copy(client: Any, tracking_uri: str, registry_uri: str, source: str, model: str) -> Any:
+    """Version *source* (``<registered model>/<version>``) copied into the registered model
+    *model*, which MLflow makes when it is not there yet.
+
+    MLflow copies a Unity Catalog version by downloading its files to this machine and
+    uploading them as the new version, and that download finds the registry through
+    MLflow's process-global address, not *client*'s. So the copy runs with the global
+    addresses set to the destination, and put back after, as a deploy's one logging call
+    does: left unset, as in a CI job, the download looks in a registry on this machine's
+    disk."""
+    import mlflow
+
+    with mlflow_fluent_operation():
+        set_tracking_uri_preserving_env(mlflow, tracking_uri)
+        mlflow.set_registry_uri(registry_uri)
+        return client.copy_model_version(f"models:/{source}", model)
 
 
 def promote_to_endpoint(
@@ -205,8 +223,9 @@ def promote_to_endpoint(
     staging_endpoint = str(staging.effective_endpoint_name)
     staging_model = build_uc_model_name(staging)
     model = build_uc_model_name(config)
+    tracking_uri, registry_uri = _resolve_mlflow_databricks("to release staging's model")
     if client is None:
-        client = _registry_client(say)
+        client = _registry_client(tracking_uri, registry_uri, say)
     if workspace is None:
         workspace = serving_workspace_client(serving_credentials())
 
@@ -232,7 +251,7 @@ def promote_to_endpoint(
             ),
         )
     try:
-        copied = client.copy_model_version(f"models:/{source}", model)
+        copied = _copy(client, tracking_uri, registry_uri, source, model)
     except Exception as exc:  # MLflow's refusals and the SDK's alike
         raise DeployError(
             f"Databricks refused to copy version {version} of {staging_model} to {model}: "

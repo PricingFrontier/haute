@@ -384,7 +384,9 @@ def mlflow_fluent_operation() -> Iterator[None]:
     logging (``mlflow.<flavor>.log_model`` resolves the global tracking URI and
     the thread's active run, and its uv detection is switched off only through
     environment variables), pyfunc downloads (MLflow's nested logged-model
-    lookup), and the optimiser route's log. Everything else — discovery, native
+    lookup), the optimiser route's log, and the copy of a model version a Databricks
+    release from staging makes (MLflow downloads the version through the global
+    registry address). Everything else — discovery, native
     reads, and training and deploy runs, parameters, metrics, tags and
     artifacts — uses destination-bound clients without this lock.
 

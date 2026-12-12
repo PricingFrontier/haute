@@ -499,7 +499,11 @@ takes the one version it serves, holds that version's `haute_commit` to the comm
 out, copies it into the production registered model with MLflow's `copy_model_version`
 (Databricks' own way to promote a version between environments: a new version of the
 production model holding the same model files and dependency lock, the model made when it
-is not there yet), tags the copy with the commit and with the version it came from
+is not there yet; MLflow makes the copy by downloading the version's files to the runner
+and uploading them, and finds the registry for that download through its process-global
+address, so the copy runs inside `mlflow_fluent_operation` with the destination's
+addresses set, as a deploy's one logging call does), tags the copy with the commit and
+with the version it came from
 (`haute_source`), and points the production endpoint at it as a deploy does, waiting until
 it serves. Model Serving still builds that version's environment, from the same lock. It
 refuses, changing nothing, when the staging endpoint does not exist, is being updated,
