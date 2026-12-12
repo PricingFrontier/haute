@@ -465,11 +465,21 @@ class TestScoreGraphStaticDataSourceRemap:
 # ===========================================================================
 
 
+#: The two forms a request reaches the scorer in: the records a service reads, and a frame
+#: (a Workbench Input's dry-run sample). Before this branch a frame was fed to any node named
+#: as the input, so each refusal is held for both (Codex review R3-2).
+_EITHER_FORM = pytest.mark.parametrize(
+    "sent", [quote_request, pl.DataFrame], ids=["quote-request", "frame"]
+)
+
+
 class TestScoreGraphInputTakesNoRequest:
     """A request goes to a Workbench Input or a Quote Input with its file chosen: any
-    other node named as the input is refused by name, never fed the request."""
+    other node named as the input is refused by name, never fed the request, in whichever
+    form it comes."""
 
-    def test_a_data_input_named_as_the_input_is_refused(self):
+    @_EITHER_FORM
+    def test_a_data_input_named_as_the_input_is_refused(self, sent):
         from haute.deploy._scorer import score_graph
 
         graph = _g(
@@ -516,12 +526,13 @@ class TestScoreGraphInputTakesNoRequest:
         with pytest.raises(ValueError, match=r"Node 'src' \(dataInput\) takes no request"):
             score_graph(
                 graph=graph,
-                input_df=quote_request([{"x": 1.0}, {"x": 2.0}]),
+                input_df=sent([{"x": 1.0}, {"x": 2.0}]),
                 input_node_ids=["src"],
                 output_node_id="out",
             )
 
-    def test_a_quote_input_with_no_file_chosen_is_refused(self):
+    @_EITHER_FORM
+    def test_a_quote_input_with_no_file_chosen_is_refused(self, sent):
         from haute.deploy._scorer import score_graph
 
         graph = _g(
@@ -542,7 +553,7 @@ class TestScoreGraphInputTakesNoRequest:
         with pytest.raises(ValueError, match=r"Node 'src' \(apiInput\) takes no request"):
             score_graph(
                 graph=graph,
-                input_df=quote_request([{"x": 1.0}]),
+                input_df=sent([{"x": 1.0}]),
                 input_node_ids=["src"],
                 output_node_id="src",
             )
