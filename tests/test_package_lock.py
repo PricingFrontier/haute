@@ -364,14 +364,48 @@ def test_a_lock_file_linked_to_one_outside_the_project_is_refused_and_left_alone
     assert _git(repo, "rev-parse", f"{WORKING}-save") == ledger
 
 
-def test_a_save_that_cannot_record_the_lock_puts_the_files_back(
+def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
     repo: Path,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Codex review R2-2, second round: when the save fails after the files are written (git's
-    index locked by another program), they are put back, so the next Push finds the lock it
-    has to take in rather than files that match no published lock."""
+    """Codex review R2-2 and R2-8: the real save stages the two files, then its commit fails
+    (another git process holds the branch's ref lock): the files on disk and the index entries
+    it staged are put back, so nothing of the attempt waits for a later commit to take, and
+    the next Push finds the lock it has to take in."""
+    from haute import _git_transactions
+    from haute._git_core import GitError
+
+    _managed(repo, tmp_path, old_lock=b"old\n")
+    _ci_publishes(repo, tmp_path)
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+    head = _git(repo, "rev-parse", "HEAD")
+
+    def refuses(*_args: object, **_kwargs: object) -> None:
+        raise GitError("cannot lock ref 'refs/heads/pricing-dev-save'")
+
+    monkeypatch.setattr(_git_transactions, "_commit_staged_paths", refuses)
+
+    with pytest.raises(GitError):
+        lock.take_in_published_lock(published, repo)
+
+    assert (repo / "uv.lock").read_bytes() == b"old\n"
+    assert not (repo / "requirements.lock.txt").exists()
+    assert _git(repo, "rev-parse", "HEAD") == head
+    assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
+    monkeypatch.undo()
+    assert lock.prepare_published_lock("origin", repo) is not None
+
+
+def test_a_save_that_fails_after_its_commit_leaves_the_files_it_recorded(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Codex review R2-8: a save that fails after its commit landed (its check that every path
+    was recorded) has recorded the files, so they stay as written, and the error is raised."""
+    from haute import _git_transactions
     from haute._git_core import GitError
 
     _managed(repo, tmp_path, old_lock=b"old\n")
@@ -379,18 +413,17 @@ def test_a_save_that_cannot_record_the_lock_puts_the_files_back(
     published = lock.prepare_published_lock("origin", repo)
     assert published is not None
 
-    def refuses(*_args: object, **_kwargs: object) -> object:
-        raise GitError("git add: index.lock exists")
+    def refuses(*_args: object, **_kwargs: object) -> None:
+        raise GitError("a path is still unrecorded")
 
-    monkeypatch.setattr(lock, "commit_save", refuses)
+    monkeypatch.setattr(_git_transactions, "_refuse_unrecorded", refuses)
 
     with pytest.raises(GitError):
         lock.take_in_published_lock(published, repo)
 
-    assert (repo / "uv.lock").read_bytes() == b"old\n"
-    assert not (repo / "requirements.lock.txt").exists()
-    monkeypatch.undo()
-    assert lock.prepare_published_lock("origin", repo) is not None
+    tip = f"{WORKING}-save"
+    for name in lock.LOCK_FILES:
+        assert _git(repo, "rev-parse", f"{tip}:{name}") == _git(repo, "hash-object", "--", name)
 
 
 def test_a_new_project_file_the_save_takes_leaves_the_lock_for_the_next_commit(

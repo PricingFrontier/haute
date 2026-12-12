@@ -471,21 +471,23 @@ def test_a_write_that_fails_part_way_changes_nothing(
     assert _offered(client) is True
 
 
-def test_a_save_that_cannot_record_the_files_puts_them_back(
+def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
     client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Codex review R2-2, second round: the files are put back when the save recording them
-    fails, so the setting is never left on without the save, which would hide the offer."""
+    """Codex review R2-2 and R2-8: the real save stages the files, then its commit fails:
+    the files on disk and the index entries it staged are put back, so the setting is never
+    left on without the save, which would hide the offer, nor staged for a later commit."""
+    from haute import _git_transactions
     from haute._git_core import GitError
 
-    record = _ci_lock_offer.commit_save
+    commit = _git_transactions._commit_staged_paths
 
-    def refuses_the_last_save(paths: list[str], working: str, **kwargs: object) -> object:
-        if kwargs.get("message") == _ci_lock_offer.SAVE_MESSAGE:
-            raise GitError("git add: index.lock exists")
-        return record(paths, working, **kwargs)  # type: ignore[arg-type]
+    def refuses_the_last_save(names: list[str], message: str, cwd: object) -> None:
+        if message == _ci_lock_offer.SAVE_MESSAGE:
+            raise GitError("cannot lock ref")
+        commit(names, message, cwd)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(_ci_lock_offer, "commit_save", refuses_the_last_save)
+    monkeypatch.setattr(_git_transactions, "_commit_staged_paths", refuses_the_last_save)
     _adopt(client)
     head = _git(project, "rev-parse", "HEAD")
 
@@ -493,6 +495,7 @@ def test_a_save_that_cannot_record_the_files_puts_them_back(
 
     assert res.status_code >= 400, res.text
     _nothing_written(project, head)
+    assert _git(project, "diff", "--cached", "--name-only") == ""
     assert _setting(project) is None
     assert _offered(client) is True
 

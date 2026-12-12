@@ -272,13 +272,10 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
     (:data:`SAVE_MESSAGE`). Raises :class:`CiLockError`, with nothing written, for each
     refusal: a file that is a link or leads out of the project, and a write that fails part
     way, which puts every file back."""
-    from haute._artifact_paths import (
-        ProjectWriteRefusedError,
-        project_write_targets,
-        write_project_files_recorded,
-    )
+    from haute._artifact_paths import ProjectWriteRefusedError, project_write_targets
     from haute._ci_update import remove_empty_github_folders
     from haute._git_state import read_working_branch
+    from haute._git_transactions import save_project_files
 
     working = read_working_branch(project_root)
     if working is None:
@@ -308,13 +305,15 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         message=_BEFORE_MESSAGE,
     )
     try:
-        # Written and removed all or none, and put back if the save cannot record them: the
-        # setting is never left on without the save, which would hide the offer for good.
-        write_project_files_recorded(
-            project_root,
+        # Written, removed and saved all or none, put back with what the save staged if it
+        # fails before its commit lands: the setting is never left on without the save, which
+        # would hide the offer for good.
+        save_project_files(
             {rel: lf_bytes(plan.writes[rel]) for rel in changed},
             plan.removes,
-            lambda: commit_save(touched, working, cwd=project_root, message=SAVE_MESSAGE),
+            working,
+            message=SAVE_MESSAGE,
+            cwd=project_root,
         )
     except ProjectWriteRefusedError as exc:
         raise CiLockError(str(exc)) from exc

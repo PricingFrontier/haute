@@ -18,7 +18,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from haute._artifact_paths import write_project_files_recorded
 from haute._git_core import (
     _FETCH_TIMEOUT_SECONDS,
     SAFE_FETCH,
@@ -40,7 +39,7 @@ from haute._git_core import (
     logger,
 )
 from haute._git_state import read_working_branch
-from haute._git_transactions import commit_save, merge_to_working
+from haute._git_transactions import merge_to_working, save_project_files
 from haute._project_settings import ProjectSettingsError, read_project_settings
 from haute._scaffold_files import REQUIREMENTS_LOCK_FILE
 from haute.schemas import GitPackageLock
@@ -237,9 +236,9 @@ def take_in_published_lock(
     """The editor's apply half, under the repository lock: *published* written and recorded
     as a save, committed on its own as :data:`LOCK_MESSAGE` when the save history held
     nothing beyond it and the save holds the two files alone (a new project file it takes
-    too waits for the analyst's Commit). The two files are written both or neither, and put
-    back when the save fails (:func:`~haute._artifact_paths.write_project_files_recorded`),
-    which raises
+    too waits for the analyst's Commit). The two files are written both or neither and saved,
+    put back with what the save staged when it fails before its commit lands
+    (:func:`~haute._git_transactions.save_project_files`), which raises
     :class:`~haute._artifact_paths.ProjectWriteRefusedError` for one that is a link or
     leads out of the project. ``None``, with nothing changed, when the files on disk are no longer
     the ones it was made for, when the checkout is on neither the working branch nor its save
@@ -271,14 +270,15 @@ def take_in_published_lock(
     # Both files or neither, through the project's path rules, as the editor's other writes
     # of project files go: a link is never written through, and a pair never half new; and
     # put back when the save cannot record them, so the next Push takes them in again.
-    saved = write_project_files_recorded(
-        where,
+    saved = save_project_files(
         {
             name: _run_git_process("cat-file", "blob", blob, binary=True, cwd=where).stdout
             for name, blob in zip(LOCK_FILES, published.blobs, strict=True)
         },
         (),
-        lambda: commit_save(list(LOCK_FILES), working, cwd=where, message=_SAVE_MESSAGE),
+        working,
+        message=_SAVE_MESSAGE,
+        cwd=where,
     )
     if saved is None:
         return None

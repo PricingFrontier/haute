@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
@@ -76,6 +77,7 @@ logger = get_logger(component="git")
 
 __all__ = [
     "commit_save",
+    "save_project_files",
     "check_invariants",
     "merge_to_working",
     "create_working_branch",
@@ -142,6 +144,84 @@ def commit_save(
         logger.info("save_committed", ledger=ledger, sha=sha, files=len(changed))
     _refuse_unrecorded(recorded, cwd)
     return sha
+
+
+def save_project_files(
+    writes: Mapping[str, bytes],
+    removes: Sequence[str],
+    working: str,
+    *,
+    message: str,
+    cwd: Path,
+) -> str | None:
+    """Write and remove a project's own files and record them as one save, all or none: the
+    editor's one path for doing so (Push's take-in of CI's lock, Have CI make it).
+
+    The files go through the project's path rules, all or none
+    (:func:`haute._artifact_paths.write_project_files`), and every path written or removed is
+    then saved (:func:`commit_save`). When the save fails before its commit lands, the files
+    and the index entries it staged (those paths, and the new project files a save takes) are
+    put back as they were, other staged content left alone, so nothing of the attempt is left
+    on disk or staged for a later commit to take. When it fails after its commit landed, the
+    files are recorded: they stay, and the error is raised."""
+    from haute._artifact_paths import project_write_targets, write_project_files
+
+    paths = [*writes, *removes]
+    targets = project_write_targets(cwd, paths)
+    before = {rel: path.read_bytes() if path.is_file() else None for rel, path in targets.items()}
+    staged = _index_entries([*paths, *_new_project_files(cwd)], cwd)
+    head = _rev_parse("HEAD", cwd=cwd)
+    write_project_files(cwd, writes, removes)
+    try:
+        return commit_save(paths, working, cwd=cwd, message=message)
+    except BaseException as exc:
+        if _rev_parse("HEAD", cwd=cwd) != head:
+            raise
+        try:
+            _restore_index_entries(staged, cwd)
+            write_project_files(
+                cwd,
+                {rel: data for rel, data in before.items() if data is not None},
+                removes=[
+                    rel for rel, data in before.items() if data is None and targets[rel].exists()
+                ],
+            )
+        except BaseException as restore_exc:
+            exc.add_note(f"The attempted save could not be put back: {restore_exc}")
+        raise
+
+
+def _index_entries(paths: Sequence[str], cwd: Path) -> dict[str, str | None]:
+    """Each of *paths*, from *cwd*, by its name from the repository's root: the index's entry
+    for it (``mode sha stage``, as ``ls-files -s`` gives it), or None when it holds none."""
+    prefix = _run_git("rev-parse", "--show-prefix", cwd=cwd).strip()
+    names = list(dict.fromkeys(f"{prefix}{path}" for path in paths))
+    listed = _run_git(
+        "ls-files",
+        "-s",
+        "-z",
+        "--full-name",
+        "--",
+        *(f":(top,literal){name}" for name in names),
+        cwd=cwd,
+    )
+    held: dict[str, str] = {}
+    for record in filter(None, listed.split("\0")):
+        info, _, name = record.partition("\t")
+        held[name] = info
+    return {name: held.get(name) for name in names}
+
+
+def _restore_index_entries(entries: Mapping[str, str | None], cwd: Path) -> None:
+    """Put the index's entries for these names back as :func:`_index_entries` read them: the
+    entry each held, and none (mode 0 removes it) where it held none."""
+    if not entries:
+        return
+    lines = [
+        f"{info}\t{name}" if info is not None else f"0 {'0' * 40}\t{name}"
+        for name, info in entries.items()
+    ]
+    _run_git("update-index", "--index-info", cwd=cwd, input_text="\n".join(lines) + "\n")
 
 
 def _commit_staged_paths(names: list[str], message: str, cwd: Path | None) -> None:
