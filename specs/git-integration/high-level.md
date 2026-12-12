@@ -196,8 +196,9 @@ checks. With other saves waiting it stays a save, and the Push says it goes with
 Commit; a branch behind its remote copy takes nothing, since the push is refused anyway. A
 lock made for other files (the analyst changed `pyproject.toml` again, or the pull request's
 merge with the default branch holds another lock) is not taken: CI makes the one for the
-files it is given next. Nothing is taken where the setting is off, in a hosted session, or
-when the remote cannot be read, and none of it stops the push.
+files it is given next. Nothing is taken where the setting is off, in a hosted session, when
+the project is checked out on another branch (a terminal moved it), or when the remote
+cannot be read, and none of it stops the push.
 
 **Having CI make the lock.** A project started where uv is installed and worked on from
 computers where it is not has the setting off, and such a computer has no

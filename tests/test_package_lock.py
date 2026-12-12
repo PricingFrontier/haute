@@ -305,6 +305,27 @@ def test_files_changed_between_reading_the_lock_and_taking_it_take_nothing(
     assert _git(repo, "rev-parse", WORKING) == before
 
 
+def test_a_checkout_moved_off_the_working_branch_takes_nothing_and_writes_nothing(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A terminal checked out another branch holding the same package files: the take-in
+    leaves that branch's files alone, rather than writing them and then having the save
+    refuse the checkout (codebase audit A09-9)."""
+    _managed(repo, tmp_path)
+    _ci_publishes(repo, tmp_path)
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+    _git(repo, "checkout", "-q", "-b", "elsewhere", WORKING)
+    before = _git(repo, "rev-parse", "HEAD")
+
+    assert lock.take_in_published_lock(published, repo) is None
+    assert not (repo / "uv.lock").exists()
+    assert not (repo / "requirements.lock.txt").exists()
+    assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
+    assert _git(repo, "rev-parse", "HEAD") == before
+
+
 def test_a_project_whose_computers_have_uv_takes_nothing(
     repo: Path,  # noqa: F811
     tmp_path: Path,

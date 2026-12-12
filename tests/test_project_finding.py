@@ -47,6 +47,7 @@ COMMANDS: dict[tuple[str, ...], tuple[str, tuple[str, ...]]] = {
     ("impact",): ("project", ()),
     ("ci", "secrets"): ("project", ()),
     ("ci", "update"): ("project", ()),
+    ("ci", "lock"): ("project", ()),
     ("ci", "registry-host"): ("project", ()),
     ("app", "build"): ("project", ()),
     ("app", "rollout"): ("project", ("dev",)),

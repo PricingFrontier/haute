@@ -25,6 +25,7 @@ from haute._git_core import (
     _assert_no_git_op_in_progress,
     _commit_tree,
     _fetch_refs,
+    _get_current_branch,
     _is_ancestor,
     _remote_env,
     _rev_parse,
@@ -226,7 +227,8 @@ def take_in_published_lock(
     """The editor's apply half, under the repository lock: *published* written and recorded
     as a save, committed on its own as :data:`LOCK_MESSAGE` when the save history held
     nothing beyond it. ``None``, with nothing changed, when the files on disk are no longer
-    the ones it was made for, or when the remote's copy of the working branch or its save
+    the ones it was made for, when the checkout is on neither the working branch nor its save
+    history (a terminal moved it), or when the remote's copy of the working branch or its save
     history, as the prepare half fetched it, holds a commit this one lacks: that push is
     refused anyway, and a milestone made first would leave Catch up refusing too."""
     where = cwd or project_root
@@ -234,6 +236,10 @@ def take_in_published_lock(
     _assert_no_git_op_in_progress(where)
     working = read_working_branch(project_root)
     if working is None or lock_key(disk_blobs(where)) != published.key:
+        return None
+    # A checkout a terminal moved to another branch is not the editor's to write: the save
+    # would refuse it, after the files were written.
+    if _get_current_branch(where) not in (working, ledger_name(working)):
         return None
     for branch in (working, ledger_name(working)):
         theirs = _rev_parse(f"refs/remotes/{published.remote}/{branch}", cwd=where)
