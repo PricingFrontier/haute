@@ -158,7 +158,7 @@ A project you start on a computer without uv is set up for this already ([Starti
 
 **Setting up a project started where uv is installed.** Open it in the editor on a computer without uv. A banner at the top says uv isn't on this computer and CI can make the project's package lock instead. Press **Have CI make it**:
 
-- The editor sets the project up as CI needs: `haute.toml` and the CI files change, and nothing else you have written does.
+- The editor sets the project up as CI needs: `haute.toml`, the CI files and `.env.example` change, as Haute writes them for the version you run.
 - When the project's `uv.lock` holds an older Haute than the one you run, `pyproject.toml` is changed to ask for at least yours, because the CI it sets up runs your Haute's commands. CI then locks it with everything else.
 - The change is saved and goes with your next commit. Commit and Push, open a pull request, and CI makes the lock as above.
 

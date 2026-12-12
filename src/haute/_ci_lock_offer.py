@@ -163,6 +163,22 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
             "pyproject.toml lists no haute under [project] dependencies, so CI would not "
             "install the Haute its checks run."
         )
+    tool = document.get("tool")
+    uv = tool.get("uv") if isinstance(tool, Mapping) else None
+    sources = uv.get("sources") if isinstance(uv, Mapping) else None
+    named = (
+        {canonicalize_name(str(name)) for name in sources}
+        if isinstance(sources, Mapping)
+        else set()
+    )
+    if requirement.url is not None or "haute" in named:
+        # pip, checking hashes, refuses a package from a path or a link, and no version
+        # bound can be set on one.
+        raise CiLockError(
+            "pyproject.toml takes haute from a path or a link, not a package index: a "
+            "computer without uv installs only released packages, so depend on a released "
+            "Haute first."
+        )
     locked = _locked_haute(project_root)
     if locked is not None:
         try:

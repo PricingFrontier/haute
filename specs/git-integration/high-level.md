@@ -223,7 +223,8 @@ the pull request, and Push brings it in. Nothing is written, and the editor says
 `haute ci update` would refuse; where a path it would write holds a CI file Haute did not
 write, which is the team's own; where `uv.lock` locks a newer Haute than the editor's, or the
 editor is a development build, whose version no index serves; where `pyproject.toml` lists no
-haute requirement; and where no git identity is set. Nothing is offered where uv is
+haute requirement, or takes Haute from a path or a link (a URL, or a `[tool.uv.sources]`
+entry), which pip checking hashes refuses; and where no git identity is set. Nothing is offered where uv is
 installed, in a hosted session, or where the provider is `none`, since there is no CI to make
 the lock.
 

@@ -420,3 +420,67 @@ def test_no_git_identity_is_refused(
     head = _git(project, "rev-parse", "HEAD")
     assert "name and email" in _refused(client)
     _nothing_written(project, head)
+
+
+# ---------------------------------------------------------------------------
+# The [ci] table in every shape the settings take
+# ---------------------------------------------------------------------------
+
+_PROJECT_TABLE = '[project]\nname = "pricing"\n'
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        (_PROJECT_TABLE, _PROJECT_TABLE + "\n[ci]\nrequirements_lock = true\n"),
+        (
+            _PROJECT_TABLE + '\n[ci.staging]\nendpoint_suffix = "-staging"\n',
+            _PROJECT_TABLE
+            + '\n[ci]\nrequirements_lock = true\n\n[ci.staging]\nendpoint_suffix = "-staging"\n',
+        ),
+        (
+            'ci = {provider = "github"}\n\n' + _PROJECT_TABLE,
+            'ci = {provider = "github",requirements_lock = true}\n\n' + _PROJECT_TABLE,
+        ),
+    ],
+    ids=["no-table", "only-sub-tables", "inline"],
+)
+def test_settings_text_with_sets_the_key_in_whatever_shape_the_table_has(
+    tmp_path: Path, settings: str, expected: str
+) -> None:
+    _write(tmp_path, "haute.toml", settings)
+    text = settings_text_with(tmp_path, "ci", "requirements_lock", True)
+    assert text == expected
+
+
+def test_a_project_with_no_ci_table_is_offered_and_turned_on(
+    client: TestClient, project: Path
+) -> None:
+    """With no [ci] table the provider is GitHub's, as ``haute ci update`` reads it."""
+    text = (project / "haute.toml").read_text(encoding="utf-8")
+    head, _, _ = text.partition("[ci]")
+    _write(project, "haute.toml", head)
+    _git(project, "commit", "-qam", "no ci table")
+    _adopt(client)
+    assert _offered(client) is True
+    _turn_on(client)
+    assert _setting(project) is True
+
+
+@pytest.mark.parametrize(
+    ("requirement", "sources"),
+    [
+        ("haute @ https://example.com/haute-0.8.0-py3-none-any.whl", ""),
+        ("haute>=0.8.0", '\n[tool.uv.sources]\nhaute = { path = "../haute", editable = true }\n'),
+    ],
+    ids=["link", "uv-source"],
+)
+def test_haute_from_a_path_or_a_link_is_refused(
+    client: TestClient, project: Path, requirement: str, sources: str
+) -> None:
+    _write(project, "pyproject.toml", _pyproject(requirement) + sources)
+    _git(project, "commit", "-qam", "haute from elsewhere")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    assert "a path or a link" in _refused(client)
+    _nothing_written(project, head)

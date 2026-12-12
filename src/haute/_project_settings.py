@@ -219,16 +219,17 @@ def write_settings_table(
 
 
 def settings_text_with(folder: Path, table: str, key: str, value: Any) -> str:
-    """*folder*'s ``haute.toml`` with *key* of its existing top-level *table* set to *value*,
-    as text, for a caller that writes it with the files it goes with.
+    """*folder*'s ``haute.toml`` with *key* of its top-level *table* set to *value*, as text,
+    for a caller that writes it with the files it goes with.
 
     Through tomlkit, so the rest of the file, the table's other keys, its sub-tables and every
-    comment stay as written; the text is checked by the one parse. Raises
-    :class:`ProjectSettingsError` for a file the parse refuses, none, or one without *table*.
+    comment stay as written; the text is checked by the one parse. *table* is set in whatever
+    shape the file gives it (a header, only sub-tables' headers, or inline) and made where the
+    file has none. Raises :class:`ProjectSettingsError` for a file the parse refuses or none.
     """
     import tomlkit
     from tomlkit.exceptions import TOMLKitError
-    from tomlkit.items import Table
+    from tomlkit.items import InlineTable, Table
 
     current = read_project_settings(folder)
     path = settings_path(folder)
@@ -243,9 +244,12 @@ def settings_text_with(folder: Path, table: str, key: str, value: Any) -> str:
             text=current.text,
         ) from exc
     section = document.get(table)
-    if not isinstance(section, Table):
+    if section is None:
+        document[table] = tomlkit.table()
+        section = document[table]
+    if not isinstance(section, Table | InlineTable):  # the parse refuses any other shape
         raise ProjectSettingsError(
-            f"{SETTINGS_FILE} ({path}) has no [{table}] table.", path=path, text=current.text
+            f"{SETTINGS_FILE} ({path}): [{table}] is not a table.", path=path, text=current.text
         )
     section[key] = value
     text = tomlkit.dumps(document)
