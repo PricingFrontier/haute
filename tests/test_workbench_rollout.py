@@ -2197,6 +2197,29 @@ def test_azure_records_the_release_keeping_the_apps_other_tags(azure: Any) -> No
     assert set(sdk.updates[0].as_dict()) == {"location", "tags"}
 
 
+def test_azure_records_the_checks_pass_and_a_new_release_removes_it(azure: Any) -> None:
+    """Codex review R4-2: the pass a pricing API's staging checks record (``haute-checked``)
+    is written and read back by the adapter Azure runs, not only by the fake, and a record
+    written without one removes it, keeping the app's other tags."""
+    host, sdk, _ = azure
+
+    host.record(Recorded(NEW, "rel-1", COMMIT, checked=NEW))
+
+    assert dict(sdk.updates[0].tags)[rollouts.CHECKED_TAG] == NEW
+    sdk.app.tags = dict(sdk.updates[0].tags)
+    recorded = host.state().recorded
+    assert recorded is not None and recorded.checked == NEW
+
+    host.record(Recorded(OLD, "rel-2", COMMIT))
+
+    assert dict(sdk.updates[1].tags) == {
+        "owner": "pricing",
+        "haute-image": OLD,
+        "haute-release": "rel-2",
+        "haute-commit": COMMIT,
+    }
+
+
 def test_azure_asks_a_token_for_the_app_registrations_client_id(azure: Any) -> None:
     host, _, credential = azure
 
