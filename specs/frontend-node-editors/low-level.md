@@ -191,8 +191,10 @@
    grid keying its rows with `useRowKeys` and its cells with the shared draft, so a cell's edit
    reaches the factor once, on leaving the cell or Enter, as one undo step; Enter in the last
    rule's label cell commits it and adds a rule in that one update. No row key is written into
-   the config. A rating table's status (`ratingTableStatus`) asks for an entry only when the
-   table has none and no default: one with a default prices every row with it.
+   the config. A rating table's status (`ratingTableStatus`, given the tables and the combined
+   outputs) asks for an entry only when the table has none and no default: one with a default
+   prices every row with it; and it names each other row, a table or a combined output, that
+   writes its column, so a loaded clash marks every row it touches.
 5. Format, file, catalog and MLflow controls issue their own API calls. I/O capabilities are
    fetched for each later editor mount, while consumers mounting during one pending fetch share
    that request. Request state is local to the editor; the editor never assumes an out-of-order response still describes a

@@ -269,13 +269,15 @@ export default function RatingStepEditor({
   }))
   const safeIdx = Math.min(activeTab, tables.length - 1)
   const table = tables[safeIdx] || newRatingTable()
-  const tableStatuses = tables.map((candidate, idx) => ratingTableStatus(candidate, idx, tables))
+  const tableStatuses = tables.map((candidate, idx) =>
+    ratingTableStatus(candidate, idx, tables, combinedOutputs),
+  )
   const activeTableStatus = tableStatuses[safeIdx] || { state: "problem" as const, issues: [] }
   // Every issue of the table, its output column's among them: the name is set
   // in the list, which has no room to say what is wrong with it.
   const activeTableSummaryIssues = activeTableStatus.issues
   const tableItems: SearchableListItem[] = tables.map((candidate, idx) => {
-    const status = tableStatuses[idx] || ratingTableStatus(candidate, idx, tables)
+    const status = tableStatuses[idx] || ratingTableStatus(candidate, idx, tables, combinedOutputs)
     const factorCount = candidate.factors.length
     const entryCount = (candidate.entries || []).length
     return {

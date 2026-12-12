@@ -210,11 +210,12 @@ export function ratingTableStatus(
   table: RatingTable,
   idx: number,
   tables: RatingTable[],
+  combinedOutputs: readonly RatingWriter[],
 ): RatingTableStatus {
   const issues: string[] = []
-  // Two tables of one column are the tables' problem; a combined output of a table's column
-  // is the combined output's, as execution reports them.
-  const clash = ratingOutputClash(tables, [], idx)
+  // A clash marks each row that writes the column, the combined outputs' among them, as the
+  // rename refuses them: the table shows in the list's Problems too.
+  const clash = ratingOutputClash(tables, combinedOutputs, idx)
 
   if (!table.output_column.trim()) {
     issues.push("Output column is required")

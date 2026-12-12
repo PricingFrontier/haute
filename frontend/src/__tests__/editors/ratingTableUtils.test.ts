@@ -248,7 +248,7 @@ describe("ratingTableStatus", () => {
       entries: [{ age_band: "young", value: 1.1 }],
     }]
 
-    expect(ratingTableStatus(tables[0], 0, tables)).toEqual({
+    expect(ratingTableStatus(tables[0], 0, tables, [])).toEqual({
       state: "healthy",
       issues: [],
     })
@@ -261,7 +261,7 @@ describe("ratingTableStatus", () => {
       entries: [],
     }]
 
-    expect(ratingTableStatus(tables[0], 0, tables)).toEqual({
+    expect(ratingTableStatus(tables[0], 0, tables, [])).toEqual({
       state: "problem",
       issues: [
         "Output column is required",
@@ -274,7 +274,7 @@ describe("ratingTableStatus", () => {
   it("marks a table with a default and no entries as healthy: the default prices every row", () => {
     const tables = [{ factors: ["region"], output_column: "region_factor", default_value: 1.0, entries: [] }]
 
-    expect(ratingTableStatus(tables[0], 0, tables)).toEqual({ state: "healthy", issues: [] })
+    expect(ratingTableStatus(tables[0], 0, tables, [])).toEqual({ state: "healthy", issues: [] })
   })
 
   it("reports duplicate output column names across tables", () => {
@@ -293,13 +293,29 @@ describe("ratingTableStatus", () => {
       },
     ]
 
-    expect(ratingTableStatus(tables[0], 0, tables)).toEqual({
+    expect(ratingTableStatus(tables[0], 0, tables, [])).toEqual({
       state: "problem",
       issues: ["Table 2 also writes region_factor"],
     })
-    expect(ratingTableStatus(tables[1], 1, tables)).toEqual({
+    expect(ratingTableStatus(tables[1], 1, tables, [])).toEqual({
       state: "problem",
       issues: ["Table 1 also writes region_factor"],
+    })
+  })
+
+  // A clash a loaded file holds marks each row (specs/frontend-node-editors), so the table
+  // shares a combined output's column shows in the list's Problems too (Codex review R5-1).
+  it("marks a table whose column a combined output writes too", () => {
+    const tables = [{
+      factors: ["age"],
+      output_column: "age_factor",
+      default_value: 1.0,
+      entries: [{ age: "17-25", value: 1.4 }],
+    }]
+
+    expect(ratingTableStatus(tables[0], 0, tables, [{ output_column: "age_factor" }])).toEqual({
+      state: "problem",
+      issues: ["Combined output 1 also writes age_factor"],
     })
   })
 })
