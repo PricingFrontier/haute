@@ -137,29 +137,51 @@ def staged_version(workspace: Any, client: Any, endpoint_name: str, model: str, 
     return version
 
 
-def _already_released(
-    workspace: Any, client: Any, endpoint_name: str, model: str, commit: str, source: str
-) -> str | None:
-    """The version of *model* the production endpoint serves, or is being moved to, when it
-    is a copy of *source* for *commit*: a production step run again finds its own work and
-    copies nothing. None when production serves anything else, or does not exist yet."""
+def _production_endpoint(workspace: Any, endpoint_name: str) -> Any | None:
+    """The production endpoint as Databricks shows it, or None while it does not exist."""
     from databricks.sdk.errors import DatabricksError, NotFound
 
     try:
-        endpoint = workspace.serving_endpoints.get(endpoint_name)
+        return workspace.serving_endpoints.get(endpoint_name)
     except NotFound:
         return None
     except DatabricksError as exc:
         raise DeployError(
             f"Databricks refused to read the endpoint {endpoint_name}: {refusal_reason(exc)}"
         ) from exc
-    for name, version in (*_served(endpoint, pending=True), *_served(endpoint)):
-        if name != model:
-            continue
-        tags = _tags(client, name, version)
+
+
+def _existing_copy(client: Any, model: str, commit: str, source: str) -> int | None:
+    """The version of *model* a production step made of *source* for *commit*, read from the
+    registry by the record each copy carries, whatever the endpoint shows of it: a step run
+    again finds its own copy, after an update that failed or an endpoint changed by hand, and
+    copies nothing. None when there is none."""
+    try:
+        found = client.search_model_versions(f"name='{model}'")
+    except Exception as exc:  # MLflow's refusals and the SDK's alike
+        if _missing(exc):
+            return None
+        raise DeployError(
+            f"Databricks refused to list the versions of {model}: {refusal_reason(exc)}"
+        ) from exc
+    # The registry answers each version's number, newest first.
+    for version in sorted((int(each.version) for each in found), reverse=True):
+        tags = _tags(client, model, str(version))
         if tags.get(COMMIT_TAG) == commit and tags.get(SOURCE_TAG) == source:
             return version
     return None
+
+
+def _missing(exc: Exception) -> bool:
+    """Whether *exc* is MLflow's refusal of a registered model that does not exist yet, as
+    before the first release (its ``error_code``)."""
+    return getattr(exc, "error_code", None) == "RESOURCE_DOES_NOT_EXIST"
+
+
+def _serves_only(endpoint: Any, model: str, version: int, *, pending: bool = False) -> bool:
+    """Whether *endpoint* serves version *version* of *model* and nothing beside it, or with
+    *pending* is being moved to that alone."""
+    return _served(endpoint, pending=pending) == [(model, str(version))]
 
 
 def _registry_client(tracking_uri: str, registry_uri: str, say: Callable[[str], None]) -> Any:
@@ -186,6 +208,36 @@ def _copy(client: Any, tracking_uri: str, registry_uri: str, source: str, model:
         set_tracking_uri_preserving_env(mlflow, tracking_uri)
         mlflow.set_registry_uri(registry_uri)
         return client.copy_model_version(f"models:/{source}", model)
+
+
+def _copied(
+    client: Any,
+    tracking_uri: str,
+    registry_uri: str,
+    source: str,
+    model: str,
+    commit: str,
+    say: Callable[[str], None],
+) -> int:
+    """*source* copied into *model* and the copy tagged with *commit* and *source*: the new
+    version's number."""
+    try:
+        copied = _copy(client, tracking_uri, registry_uri, source, model)
+    except Exception as exc:  # MLflow's refusals and the SDK's alike
+        staging_model, version = source.rsplit("/", 1)
+        raise DeployError(
+            f"Databricks refused to copy version {version} of {staging_model} to {model}: "
+            f"{refusal_reason(exc)} If that is a missing permission, the MLflow token's user "
+            "needs EXECUTE on the staging model, CREATE MODEL VERSION and APPLY TAG on the "
+            "production one, and CREATE MODEL on the schema when the production model is not "
+            "there yet; a model's owner has the first three."
+        ) from exc
+    # The registry answers the new version's number.
+    made = int(copied.version)
+    say(f"  ✓ Copied it to version {made} of {model}")
+    _tag(client, model, made, COMMIT_TAG, commit)
+    _tag(client, model, made, SOURCE_TAG, source)
+    return made
 
 
 def promote_to_endpoint(
@@ -235,36 +287,35 @@ def promote_to_endpoint(
         f"for commit {commit[:12]}"
     )
     source = f"{staging_model}/{version}"
-    serving = _already_released(workspace, client, endpoint_name, model, commit, source)
-    if serving is not None:
-        say(
-            f"  ✓ {endpoint_name} already serves version {serving} of {model}, copied from "
-            "it: checking it, changing nothing"
-        )
-        wait_for_endpoint(workspace, endpoint_name, version=serving, progress=say)
-        return DeployResult(
-            model_name=config.model_name,
-            model_version=serving,
-            model_uri=f"models:/{model}/{serving}",
-            endpoint_url=(
-                f"{serving_credentials().host}/serving-endpoints/{endpoint_name}/invocations"
-            ),
-        )
-    try:
-        copied = _copy(client, tracking_uri, registry_uri, source, model)
-    except Exception as exc:  # MLflow's refusals and the SDK's alike
-        raise DeployError(
-            f"Databricks refused to copy version {version} of {staging_model} to {model}: "
-            f"{refusal_reason(exc)} If that is a missing permission, the MLflow token's user "
-            "needs EXECUTE on the staging model, CREATE MODEL VERSION and APPLY TAG on the "
-            "production one, and CREATE MODEL on the schema when the production model is not "
-            "there yet; a model's owner has the first three."
-        ) from exc
-    # The registry answers the new version's number.
-    made = int(copied.version)
-    say(f"  ✓ Copied it to version {made} of {model}")
-    _tag(client, model, made, COMMIT_TAG, commit)
-    _tag(client, model, made, SOURCE_TAG, source)
+    copy = _existing_copy(client, model, commit, source)
+    endpoint = _production_endpoint(workspace, endpoint_name)
+    if copy is not None and endpoint is not None:
+        update = endpoint_update_state(endpoint)
+        # Production serves the copy and nothing beside it, or an update to that alone is
+        # under way (a run cut off while it moved): nothing to change but to wait on it.
+        settled = update in ("", "NOT_UPDATING") and _serves_only(endpoint, model, copy)
+        moving = update == "IN_PROGRESS" and _serves_only(endpoint, model, copy, pending=True)
+        if settled or moving:
+            say(
+                f"  ✓ {endpoint_name} already serves version {copy} of {model}, copied from "
+                "it: checking it, changing nothing"
+            )
+            wait_for_endpoint(workspace, endpoint_name, version=str(copy), progress=say)
+            return DeployResult(
+                model_name=config.model_name,
+                model_version=str(copy),
+                model_uri=f"models:/{model}/{copy}",
+                endpoint_url=(
+                    f"{serving_credentials().host}/serving-endpoints/{endpoint_name}/invocations"
+                ),
+            )
+    if copy is None:
+        made = _copied(client, tracking_uri, registry_uri, source, model, commit, say)
+    else:
+        # The copy is there and production does not serve it alone: an update that failed,
+        # or a version added beside it by hand. Production is pointed at it again.
+        made = copy
+        say(f"  ✓ Version {made} of {model} is already a copy of it: serving it alone")
     endpoint_url = _create_or_update_serving_endpoint(
         config=config, uc_model_name=model, model_version=made, progress=say
     )

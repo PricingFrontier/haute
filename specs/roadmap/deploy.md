@@ -83,7 +83,12 @@ documentation, not tried. The owner confirmed the release's refusals on 12 Decem
 project naming no endpoint is refused; `--from-staging` refuses
 `--model-name`, `--keep-build` and a pipeline file; a commit staging does not run is refused
 in the Azure release's words; and a staging deploy now records the commit on the version,
-so a token whose user does not own the model needs `APPLY TAG`.
+so a token whose user does not own the model needs `APPLY TAG`. The branch's review
+(12 December 2026) added two behaviours the stand-ins alone have shown: a production step run
+again after its endpoint update failed points the endpoint at the copy it made, which it
+finds in the registry with `search_model_versions` whether or not Databricks keeps the failed
+update's pending config; and a production endpoint serving the copy beside another version
+is pointed at the copy alone.
 
 **Plan:** On the owner's workspace, set up a project from the Databricks page as a reader
 would, with tokens holding only the scopes it names, whose user does not own the registered
@@ -97,8 +102,9 @@ a staging deploy registers a version tagged `haute_commit` and the staging endpo
 it; the production job copies that version into the production model with both MLflow
 addresses set, tags the copy `haute_commit` and `haute_source`, and the production endpoint
 serves it with nothing registered from a build; a second run of the production job changes
-nothing; a production run for a commit staging does not serve is refused with the
-production endpoint untouched; and a token whose user lacks `APPLY TAG` fails the staging
+nothing; a production job run again after its endpoint update failed (a served entity
+refused, then put right) serves the copy it made and makes no second one; a production run
+for a commit staging does not serve is refused with the production endpoint untouched; and a token whose user lacks `APPLY TAG` fails the staging
 deploy with Databricks' reason.
 
 **Dependencies:** The owner's Databricks workspace. This branch's Databricks release on

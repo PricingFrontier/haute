@@ -508,10 +508,12 @@ with the version it came from
 it serves. Model Serving still builds that version's environment, from the same lock. It
 refuses, changing nothing, when the staging endpoint does not exist, is being updated,
 serves no version or more than one, serves another registered model than this project's
-staging model, serves a version with no commit recorded, or one of another commit. A
-production endpoint that already serves a version copied from that staging version for
-that commit is waited on and nothing is copied, so a production step run again changes
-nothing. The targets whose production step releases what staging runs are
+staging model, serves a version with no commit recorded, or one of another commit. The
+copy is found by the record it carries, in the registry, so a production step run again
+copies nothing: when the production endpoint serves that copy and nothing beside it, or an
+update to that alone is under way, it is waited on and nothing changes; otherwise (an update
+to it that failed, or a version someone added beside it) the endpoint is pointed at the copy
+alone again. The targets whose production step releases what staging runs are
 `PROMOTING_TARGETS`: `databricks` and the `SERVICE_UPDATED_TARGETS`. Run against fakes of
 the registry and the workspace only: no Databricks workspace has met it.
 

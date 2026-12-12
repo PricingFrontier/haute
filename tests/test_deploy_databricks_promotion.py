@@ -69,6 +69,12 @@ class _Registry:
     def set_model_version_tag(self, name: str, version: str, key: str, value: str) -> None:
         self.tags[(name, str(version))][key] = value
 
+    def search_model_versions(self, filter_string: str) -> list[Any]:
+        """The versions of the one model ``name='<model>'`` names, without their tags, as
+        Unity Catalog's search answers them."""
+        name = filter_string.removeprefix("name='").removesuffix("'")
+        return [SimpleNamespace(name=name, version=v) for model, v in self.tags if model == name]
+
 
 class _Workspace:
     """Serving endpoints by name: each the registered model and version it serves."""
@@ -82,7 +88,12 @@ class _Workspace:
     def _entities(entities: tuple[tuple[str, str], ...]) -> Any:
         return SimpleNamespace(
             served_entities=[
-                SimpleNamespace(entity_name=model, entity_version=version)
+                SimpleNamespace(
+                    name=f"{model.rsplit('.', 1)[-1]}-{version}",
+                    entity_name=model,
+                    entity_version=version,
+                    state=None,
+                )
                 for model, version in entities
             ]
         )
@@ -103,6 +114,14 @@ class _Workspace:
         endpoint.state.config_update = "IN_PROGRESS"
         endpoint.pending_config = self._entities(entities)
 
+    def failed_moving_to(self, name: str, *entities: tuple[str, str], pending_kept: bool) -> None:
+        """An update of *name* to *entities* that failed: Databricks may keep the config it
+        was moving to as pending, or clear it; both are covered, since which it does has not
+        been seen on a workspace (DPL-18)."""
+        endpoint = self.endpoints[name]
+        endpoint.state.config_update = "UPDATE_FAILED"
+        endpoint.pending_config = self._entities(entities) if pending_kept else None
+
     def get(self, name: str) -> Any:
         if name in self.refusing:
             raise PermissionDenied(f"User may not view the endpoint {name}")
@@ -120,19 +139,26 @@ def _staged(commit: str = COMMIT) -> tuple[_Registry, _Workspace]:
 
 
 def _promote(
-    registry: _Registry, workspace: _Workspace, **settings: object
+    registry: _Registry, workspace: _Workspace, *, real_waiter: bool = False, **settings: object
 ) -> tuple[Any, list[str], Any]:
+    """The production step on the fakes; with *real_waiter*, the endpoint is waited on by the
+    real ``wait_for_endpoint`` against the fake workspace, so what it would refuse, it does."""
     said: list[str] = []
 
     def point(*, config: Any, uc_model_name: str, model_version: int, progress: Any) -> str:
         workspace.serve(config.effective_endpoint_name, (uc_model_name, str(model_version)))
         return f"https://dbx.example/serving-endpoints/{config.effective_endpoint_name}/invocations"
 
+    waiter = (
+        patch.object(promotion, "wait_for_endpoint", wraps=promotion.wait_for_endpoint)
+        if real_waiter
+        else patch.object(promotion, "wait_for_endpoint")
+    )
     with (
         patch.object(promotion, "checked_out_commit", return_value=COMMIT) as head,
         patch.object(promotion, "_resolve_mlflow_databricks", return_value=_ADDRESSES),
         patch.object(promotion, "_create_or_update_serving_endpoint", side_effect=point) as pointed,
-        patch.object(promotion, "wait_for_endpoint") as waited,
+        waiter as waited,
         patch.dict(
             "os.environ",
             {"DATABRICKS_RATING_HOST": "https://dbx.example", "DATABRICKS_RATING_TOKEN": "t"},
@@ -402,6 +428,78 @@ def test_a_step_run_again_while_production_is_still_moving_waits_on_that_update(
     calls.pointed.assert_not_called()
     assert calls.waited.call_args.kwargs["version"] == "1"
     assert result.model_version == "1"
+
+
+def test_production_serving_the_copy_beside_another_version_is_pointed_at_the_copy_alone() -> None:
+    """Codex review R1-1: production serving the copy and another version beside it (a
+    second entity someone added, taking traffic) was taken as released, so the step
+    reported success while quotes were priced by the other version. Production serves the
+    copy alone after the step, and no second copy is made."""
+    registry, workspace = _staged()
+    _promote(registry, workspace)
+    registry.version(PRODUCTION_MODEL, "2", **{promotion.COMMIT_TAG: OTHER})
+    workspace.serve("motor", (PRODUCTION_MODEL, "1"), (PRODUCTION_MODEL, "2"))
+    registry.copies.clear()
+
+    result, _, calls = _promote(registry, workspace, real_waiter=True)
+
+    assert registry.copies == []
+    calls.pointed.assert_called_once()
+    assert calls.pointed.call_args.kwargs["model_version"] == 1
+    assert promotion._served(workspace.get("motor")) == [(PRODUCTION_MODEL, "1")]
+    assert result.model_version == "1"
+
+
+@pytest.mark.parametrize("pending_kept", [True, False], ids=["pending-kept", "pending-cleared"])
+def test_a_step_run_again_after_production_s_update_failed_points_it_at_the_copy_again(
+    pending_kept: bool,
+) -> None:
+    """Codex review R1-2: after the endpoint's update to the copy failed (fixed since, say a
+    quota raised), a step run again found the copy in the failed update's pending config,
+    waited on it, and the wait failed at once on the failed update: every re-run did the same.
+    The copy is found in the registry by its record, whatever the endpoint kept, and the
+    endpoint is pointed at it again."""
+    registry, workspace = _staged()
+    _promote(registry, workspace)
+    registry.version(PRODUCTION_MODEL, "0", **{promotion.COMMIT_TAG: OTHER})
+    workspace.serve("motor", (PRODUCTION_MODEL, "0"))
+    workspace.failed_moving_to("motor", (PRODUCTION_MODEL, "1"), pending_kept=pending_kept)
+    registry.copies.clear()
+
+    result, _, calls = _promote(registry, workspace, real_waiter=True)
+
+    assert registry.copies == []
+    calls.pointed.assert_called_once()
+    assert calls.pointed.call_args.kwargs["model_version"] == 1
+    assert promotion._served(workspace.get("motor")) == [(PRODUCTION_MODEL, "1")]
+    assert result.model_version == "1"
+
+
+def test_a_first_release_with_no_production_model_yet_makes_the_copy() -> None:
+    """Before the first release the production model does not exist, and MLflow refuses to
+    search its versions; that is no copy yet, not a refusal. Any other refusal stops."""
+    from mlflow.exceptions import MlflowException
+    from mlflow.protos.databricks_pb2 import PERMISSION_DENIED, RESOURCE_DOES_NOT_EXIST
+
+    class _Refusing(_Registry):
+        refusal = RESOURCE_DOES_NOT_EXIST
+
+        def search_model_versions(self, filter_string: str) -> list[Any]:
+            raise MlflowException(f"refused: {filter_string}", error_code=self.refusal)
+
+    def staged(refusal: int) -> tuple[_Refusing, _Workspace]:
+        registry, workspace = _staged()
+        refusing = _Refusing()
+        refusing.tags = registry.tags
+        refusing.refusal = refusal
+        return refusing, workspace
+
+    refusing, workspace = staged(RESOURCE_DOES_NOT_EXIST)
+    result, _, _ = _promote(refusing, workspace)
+
+    assert refusing.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
+    assert result.model_version == "1"
+    assert "refused to list the versions of" in _refused(*staged(PERMISSION_DENIED))
 
 
 def test_production_serving_another_model_is_no_release_of_this_one() -> None:
