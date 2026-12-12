@@ -10,7 +10,8 @@ the API Deployment pages: each started as a sentence a page could not say truthf
 
 `DPL-15` waits for somewhere to run it: nobody here has an AWS or a Google Cloud account to
 try a service update against. `DPL-17` is what the MLflow credentials' package left, and
-waits for a project that needs it.
+waits for a project that needs it. `DPL-18` waits for the Databricks workspace the owner is
+setting up (12 December 2026), and goes in a pull request of its own.
 
 ## Priorities
 
@@ -20,6 +21,7 @@ waits for a project that needs it.
 |---|---|---:|---|
 | DPL-15 | Deferred | P3 | AWS ECS and GCP Cloud Run projects are released as an Azure Container Apps project is. |
 | DPL-17 | Deferred | P3 | A project whose model comes from an MLflow server that needs a sign-in passes its pull-request check and deploys. |
+| DPL-18 | Deferred | P2 | A Databricks project's release, staging then production from staging, has run from generated CI against a real workspace. |
 
 ## Planned improvements
 
@@ -68,3 +70,41 @@ gives something to run it against.
 
 **Evidence:** `src/haute/_scaffold.py::PIPELINE_READ_SECRETS`;
 `src/haute/modelling/_mlflow_settings.py`, which names no sign-in variable for a server.
+
+### DPL-18 — The Databricks release runs against a workspace
+**Why:** `haute deploy --from-staging` on Databricks (production serves the model version
+staging serves) was built on 11 December 2026 and has met only stand-ins for the Databricks
+SDK and MLflow. A stand-in cannot show what the SDK does behind a call: the first real
+release would have failed on MLflow's process-global registry address, found only by
+reading MLflow's source (`5568f8584`). The privileges the Databricks page names for a token
+whose user does not own the registered models (`EXECUTE` on the staging model, `CREATE MODEL
+VERSION` on the production one, `APPLY TAG` on both) are read from Databricks'
+documentation, not tried. The owner confirmed the release's refusals on 12 December 2026: a
+project naming no endpoint is refused; `--from-staging` refuses
+`--model-name`, `--keep-build` and a pipeline file; a commit staging does not run is refused
+in the Azure release's words; and a staging deploy now records the commit on the version,
+so a token whose user does not own the model needs `APPLY TAG`.
+
+**Plan:** On the owner's workspace, set up a project from the Databricks page as a reader
+would, with tokens holding only the scopes it names, whose user does not own the registered
+models and holds only the privileges it names, and run its generated CI on one provider: a
+merge to `main`, then the production workflow. Then run the refusals from a terminal
+against the same workspace. Fix what fails at its cause, and correct the page
+where Databricks behaves otherwise.
+
+**Acceptance:** From a generated CI job, with the page's scopes and privileges and no more:
+a staging deploy registers a version tagged `haute_commit` and the staging endpoint serves
+it; the production job copies that version into the production model with both MLflow
+addresses set, tags the copy `haute_commit` and `haute_source`, and the production endpoint
+serves it with nothing registered from a build; a second run of the production job changes
+nothing; a production run for a commit staging does not serve is refused with the
+production endpoint untouched; and a token whose user lacks `APPLY TAG` fails the staging
+deploy with Databricks' reason.
+
+**Dependencies:** The owner's Databricks workspace. This branch's Databricks release on
+`main` (`docs-undoing-a-release`), since a package's branch is cut from `main`.
+
+**Evidence:** `src/haute/deploy/_databricks_promotion.py::promote_to_endpoint`, `_copy` and
+`tag_commit`; `src/haute/deploy/_promotion.py`; `tests/test_deploy_databricks_promotion.py`,
+whose clients are stand-ins; `docs/deployment/targets/databricks.md`, Step 3, Step 8 and
+"PERMISSION_DENIED" on deploy.
