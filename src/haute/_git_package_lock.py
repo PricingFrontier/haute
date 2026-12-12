@@ -38,6 +38,7 @@ from haute._git_core import (
     ledger_name,
     logger,
 )
+from haute._git_setup import resolve_ledger
 from haute._git_state import read_working_branch
 from haute._git_transactions import merge_to_working, save_project_files
 from haute._project_settings import ProjectSettingsError, read_project_settings
@@ -249,11 +250,16 @@ def take_in_published_lock(
     _assert_git_repo(where)
     _assert_no_git_op_in_progress(where)
     working = read_working_branch(project_root)
-    if working is None or lock_key(disk_blobs(where)) != published.key:
+    if working is None:
         return None
     # A checkout a terminal moved to another branch is not the editor's to write: the save
     # would refuse it, after the files were written.
     if _get_current_branch(where) not in (working, ledger_name(working)):
+        return None
+    # The save history checked out first, as the save would: the files the key is held to
+    # are then the ones the lock is saved beside, which pending saves may have changed.
+    resolve_ledger(working, cwd=where)
+    if lock_key(disk_blobs(where)) != published.key:
         return None
     for branch in (working, ledger_name(working)):
         theirs = _rev_parse(f"refs/remotes/{published.remote}/{branch}", cwd=where)

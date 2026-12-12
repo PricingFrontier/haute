@@ -435,6 +435,33 @@ def test_a_failed_save_from_the_working_branch_puts_the_files_back_too(
     assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
 
 
+def test_a_lock_made_for_the_working_branch_is_not_taken_over_pending_saves(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Codex review R2-10: from the working branch, whose save history holds pending saves
+    with another pyproject.toml, the key was held to the working branch's files and the save
+    then checked the save history out, so the lock made for the old requirements was saved
+    beside the new ones. The save history is checked out first, and the key is held to its
+    files: this lock is for other files, and is not taken."""
+    from haute._git import commit_save
+
+    _managed(repo, tmp_path)
+    _ci_publishes(repo, tmp_path)
+    (repo / "pyproject.toml").write_bytes(_PYPROJECT.replace("0.1.0", "0.2.0").encode())
+    commit_save(["pyproject.toml"], WORKING, cwd=repo)
+    ledger = _git(repo, "rev-parse", f"{WORKING}-save")
+    _git(repo, "checkout", "-q", WORKING)
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+
+    assert lock.take_in_published_lock(published, repo) is None
+
+    assert not (repo / "uv.lock").exists()
+    assert _git(repo, "rev-parse", f"{WORKING}-save") == ledger
+    assert b"0.2.0" in (repo / "pyproject.toml").read_bytes()
+
+
 def test_a_save_with_the_index_locked_throughout_puts_the_files_back(
     repo: Path,  # noqa: F811
     tmp_path: Path,

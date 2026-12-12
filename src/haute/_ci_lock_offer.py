@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import haute
-from haute._git import commit_save, get_identity
+from haute._git import commit_save, get_identity, resolve_ledger
 from haute._io import read_user_text
 from haute._logging import get_logger
 from haute._project_settings import (
@@ -285,6 +285,9 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         raise CiLockError(
             "Version history needs your name and email first: set them, then try again."
         )
+    # The save history checked out first, as the saves below would: the plan is worked out
+    # from the files they are made over, which pending saves may have changed.
+    resolve_ledger(working, cwd=project_root)
     plan = _plan(project_root)
     changed = [
         rel

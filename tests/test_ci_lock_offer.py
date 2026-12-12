@@ -500,6 +500,28 @@ def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
     assert _offered(client) is True
 
 
+def test_the_files_are_worked_out_from_the_pending_saves_not_the_working_branch(
+    client: TestClient, project: Path
+) -> None:
+    """Codex review R2-10: from the working branch, the plan was worked out from its files and
+    the saves then checked out the save history, whose pending saves hold others, and wrote
+    the plan over them. The save history is checked out first, so a pending save's change to
+    haute.toml is kept beside the setting."""
+    from haute._git import commit_save
+
+    _adopt(client)
+    text = (project / "haute.toml").read_text(encoding="utf-8")
+    _write(project, "haute.toml", text.replace("[ci]\n", "[ci]\n# Kept from a pending save.\n"))
+    commit_save(["haute.toml"], DEV, cwd=project)
+    _git(project, "checkout", "-q", DEV)
+
+    _turn_on(client)
+
+    written = (project / "haute.toml").read_text(encoding="utf-8")
+    assert "# Kept from a pending save." in written
+    assert _setting(project) is True
+
+
 def test_a_github_folder_linked_outside_the_project_is_left_as_it_is(
     client: TestClient, project: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:

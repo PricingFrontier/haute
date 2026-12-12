@@ -169,12 +169,13 @@ def save_project_files(
     files are recorded: they stay, and the error is raised."""
     from haute._artifact_paths import project_write_targets, write_project_files
 
+    # The save history checked out first, as the save does, so every snapshot below is of the
+    # files the save is made over; its tip, not HEAD, says whether the save landed.
+    ledger = resolve_ledger(working, cwd=cwd)
+    tip = _rev_parse(ledger, cwd=cwd)
     paths = [*writes, *removes]
     targets = project_write_targets(cwd, paths)
     before = {rel: path.read_bytes() if path.is_file() else None for rel, path in targets.items()}
-    # The save checks the save history out first: its tip, not HEAD, says whether it landed.
-    ledger = resolve_ledger(working, cwd=cwd)
-    tip = _rev_parse(ledger, cwd=cwd)
     staged_paths = [*paths, *_new_project_files(cwd)]
     staged = _index_entries(staged_paths, cwd)
     write_project_files(cwd, writes, removes)
