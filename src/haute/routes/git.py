@@ -24,7 +24,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 
 from haute import _ci_lock_offer, _lock_notice, _project_storage
-from haute._artifact_paths import ordinary_path_problem
+from haute._artifact_paths import ProjectWriteRefusedError, ordinary_path_problem
 from haute._ci_lock_offer import CiLockError, turn_on_ci_lock
 from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_ci_secrets
 from haute._event_bus import default_bus
@@ -755,7 +755,8 @@ def _bring_in_package_lock(
     """The package lock *remote* published for the project's files, written, recorded
     and committed on its own when nothing else waits (``haute._git_package_lock``), with
     the lock notice raised when ``requirements.lock.txt`` changed. A hosted session takes
-    none, its packages being its app's; a lock that cannot be read or taken is logged and
+    none, its packages being its app's; a lock that cannot be read or taken (a lock file that
+    is a link, one another program holds open) is logged, leaves both files as they were, and
     never stops the push."""
     if _project_storage.state_volume_configured():
         return None
@@ -765,7 +766,7 @@ def _bring_in_package_lock(
             return None
         with _rewriting_tree(background):
             return take_in_published_lock(published, root)
-    except (GitError, OSError) as exc:
+    except (GitError, OSError, ProjectWriteRefusedError) as exc:
         logger.warning("package_lock_not_taken", remote=remote, error=str(exc))
         return None
 

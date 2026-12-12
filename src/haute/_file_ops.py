@@ -49,6 +49,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from types import TracebackType
 
@@ -294,8 +295,8 @@ def _temp_path_for(target: Path) -> Path:
 
 
 def _backup_path_for(target: Path) -> Path:
-    """A unique hidden sibling that :func:`atomic_copy_files` moves *target* to while its
-    copy replaces it."""
+    """A unique hidden sibling that :func:`_publish_together` moves *target* to while its
+    new copy replaces it, or while it is removed."""
     return target.with_name(f".{target.name}.{uuid.uuid4().hex}.backup")
 
 
@@ -570,27 +571,56 @@ def atomic_copy_files(pairs: Sequence[tuple[Path, Path]]) -> None:
     """Copy each (source, target) pair transactionally: all targets change or none do.
 
     Every source is first staged with ``shutil.copyfile`` to a unique sibling
-    temp file of its target, so a copy failure changes nothing. Each existing
-    target is then moved to a unique sibling backup before its staged copy
-    replaces it (both renames use the Windows sharing-violation retry of
-    ``atomic_write_bytes``). If any step fails, every newly published target is
-    removed, every backup is restored, and every remaining staged copy is
-    deleted before the error is re-raised. Backups are deleted only after every
-    replacement succeeded, a read-only one made writable first; a backup that still
-    cannot be deleted then is logged and left as a hidden sibling, because the copy
-    has already committed. As with
+    temp file of its target, so a copy failure changes nothing; the staged copies
+    are then published as :func:`_publish_together` publishes them. As with
     ``atomic_write_bytes``, the parent directory of each target must already exist.
+    """
+    _publish_together([(target, partial(shutil.copyfile, source)) for source, target in pairs])
+
+
+def atomic_replace_files(
+    writes: Sequence[tuple[Path, bytes]], removes: Sequence[Path] = ()
+) -> None:
+    """Write each (target, bytes) pair and remove each of *removes*, transactionally: every
+    target changes or none does (:func:`_publish_together`). The parent directory of each
+    target must already exist."""
+    _publish_together([(target, _writing(data)) for target, data in writes], removes)
+
+
+def _writing(data: bytes) -> Callable[[Path], object]:
+    """A stage that writes *data* to the staging path it is given."""
+
+    def stage(staged: Path) -> object:
+        return staged.write_bytes(data)
+
+    return stage
+
+
+def _publish_together(
+    stages: Sequence[tuple[Path, Callable[[Path], object]]], removes: Sequence[Path] = ()
+) -> None:
+    """Publish each target its stage writes, and remove each of *removes*, all or none.
+
+    Each stage first writes its target's complete new bytes to a unique sibling temp file,
+    so a failure while staging changes nothing. Each existing target, and each file to
+    remove, is then moved to a unique sibling backup, and each staged file replaces its
+    target (both renames use the Windows sharing-violation retry of
+    ``atomic_write_bytes``). If any step fails, every newly published target is removed,
+    every backup is restored, and every remaining staged file is deleted before the error
+    is re-raised. Backups are deleted only after every step succeeded, a read-only one made
+    writable first; a backup that still cannot be deleted then is logged and left as a
+    hidden sibling, because the change has already committed.
     """
     staged: list[tuple[Path, Path]] = []
     backups: list[tuple[Path, Path]] = []
     published: list[Path] = []
     try:
-        for source, target in pairs:
+        for target, stage in stages:
             tmp = _temp_path_for(target)
-            # Registered before copying: a copy that writes part of the file
-            # and then fails still leaves a staged file to clean up.
+            # Registered before writing: a stage that writes part of the file and then
+            # fails still leaves a staged file to clean up.
             staged.append((tmp, target))
-            shutil.copyfile(source, tmp)
+            stage(tmp)
         for tmp, target in staged:
             if target.exists() or target.is_symlink():
                 backup = _backup_path_for(target)
@@ -598,6 +628,10 @@ def atomic_copy_files(pairs: Sequence[tuple[Path, Path]]) -> None:
                 backups.append((backup, target))
             _replace_with_windows_contention_retry(tmp, target)
             published.append(target)
+        for target in removes:
+            backup = _backup_path_for(target)
+            _replace_with_windows_contention_retry(target, backup)
+            backups.append((backup, target))
     except BaseException as exc:
         for target in reversed(published):
             try:

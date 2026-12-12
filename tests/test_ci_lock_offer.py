@@ -12,6 +12,7 @@ files it writes run that Haute's commands.
 
 from __future__ import annotations
 
+import os
 import shutil
 import tomllib
 from pathlib import Path
@@ -329,6 +330,21 @@ def test_a_lock_of_the_editors_haute_leaves_the_requirement(
     assert "pyproject.toml" not in body["files"]  # type: ignore[operator]
 
 
+def test_a_requirement_that_refuses_the_editors_haute_is_raised_though_the_lock_holds_it(
+    client: TestClient, project: Path
+) -> None:
+    """Codex review R2-4: a pin edited below the locked Haute, never locked again, would have
+    CI's ``uv lock`` go back to the old Haute, which has no ``haute ci lock``; the
+    requirement is raised whatever the lock holds."""
+    _write(project, "uv.lock", _uv_lock(RUNNING))
+    _write(project, "pyproject.toml", _pyproject("haute==0.8.0"))
+    _git(project, "commit", "-qam", "pinned below the lock")
+    _adopt(client)
+    body = _turn_on(client)
+    assert body["haute_requirement"] == f"haute>={RUNNING}"
+    assert _requirement(project) == f"haute>={RUNNING}"
+
+
 @pytest.mark.parametrize(
     ("requirement", "raised"),
     [
@@ -412,6 +428,49 @@ def test_a_refusal_haute_ci_update_makes_is_said_in_its_words(
     _nothing_written(project, head)
 
 
+def test_a_settings_file_linked_outside_the_project_is_refused_and_left_alone(
+    client: TestClient, project: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Codex review R2-1: Have CI make it writes through the project's path rules, as the
+    editor's other writes of project files do: a ``haute.toml`` that is a hard link to a file
+    outside the project is refused, and neither it nor anything else is written."""
+    outside = tmp_path_factory.mktemp("outside") / "haute.toml"
+    outside.write_bytes((project / "haute.toml").read_bytes())
+    (project / "haute.toml").unlink()
+    os.link(outside, project / "haute.toml")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    before = outside.read_bytes()
+    assert "haute.toml is a hard link" in _refused(client)
+    assert outside.read_bytes() == before
+    _nothing_written(project, head)
+
+
+def test_a_write_that_fails_part_way_changes_nothing(
+    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex review R2-2: the settings and the CI files are written all or none, so a file
+    another program holds open never leaves the setting on without the CI files that make
+    the lock, which would hide the offer for good."""
+    from haute import _file_ops
+
+    replace = _file_ops._replace_with_windows_contention_retry
+
+    def refuses_the_workflow(source: Path, target: Path) -> None:
+        # The new workflow's publication only: putting the old one back is allowed.
+        if target.name == "ci.yml" and source.suffix == ".tmp":
+            raise PermissionError(13, "held open by another program", str(target))
+        replace(source, target)
+
+    monkeypatch.setattr(_file_ops, "_replace_with_windows_contention_retry", refuses_the_workflow)
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+    assert "held open by another program" in _refused(client)
+    _nothing_written(project, head)
+    assert _setting(project) is None
+    assert _offered(client) is True
+
+
 def test_no_git_identity_is_refused(
     client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -484,3 +543,20 @@ def test_haute_from_a_path_or_a_link_is_refused(
     head = _git(project, "rev-parse", "HEAD")
     assert "a path or a link" in _refused(client)
     _nothing_written(project, head)
+
+
+def test_haute_from_a_package_index_the_project_names_is_turned_on(
+    client: TestClient, project: Path
+) -> None:
+    """Codex review R2-7: a ``[tool.uv.sources]`` entry that only picks the index Haute comes
+    from, a company's own, keeps a released package and a version bound."""
+    index = (
+        '\n[tool.uv.sources]\nhaute = { index = "company" }\n\n'
+        '[[tool.uv.index]]\nname = "company"\nurl = "https://packages.example.com/simple"\n'
+    )
+    _write(project, "pyproject.toml", _pyproject("haute[databricks]>=0.8.0") + index)
+    _git(project, "commit", "-qam", "haute from the company's index")
+    _adopt(client)
+    body = _turn_on(client)
+    assert body["haute_requirement"] == f"haute[databricks]>={RUNNING}"
+    assert _setting(project) is True

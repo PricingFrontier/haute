@@ -32,7 +32,7 @@ from haute._project_settings import (
     read_project_settings,
     settings_text_with,
 )
-from haute._scaffold_files import lf_bytes, write_lf
+from haute._scaffold_files import lf_bytes
 from haute.errors import ConfigError
 
 #: The save that records the files Have CI make it writes.
@@ -123,6 +123,22 @@ def _locked_haute(project_root: Path) -> str | None:
     return None
 
 
+#: The keys of a ``[tool.uv.sources]`` entry that only says which package index a released
+#: package comes from: one with any other (``path``, ``url``, ``git``, ``workspace``) is no
+#: released package.
+_INDEX_SOURCE_KEYS = frozenset({"index", "marker", "extra", "group"})
+
+
+def _from_an_index(entry: object) -> bool:
+    """Whether a ``[tool.uv.sources]`` entry, a table or a list of them, takes its package
+    from a package index alone."""
+    entries = entry if isinstance(entry, list) else [entry]
+    return all(
+        isinstance(each, Mapping) and "index" in each and set(each) <= _INDEX_SOURCE_KEYS
+        for each in entries
+    )
+
+
 def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
     """``pyproject.toml``'s text and the haute requirement in it raised to ``>=`` the running
     Haute, when the CI files the running Haute writes would otherwise run an older one; ``None``
@@ -166,12 +182,12 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
     tool = document.get("tool")
     uv = tool.get("uv") if isinstance(tool, Mapping) else None
     sources = uv.get("sources") if isinstance(uv, Mapping) else None
-    named = (
-        {canonicalize_name(str(name)) for name in sources}
+    haute_sources = (
+        [entry for name, entry in sources.items() if canonicalize_name(str(name)) == "haute"]
         if isinstance(sources, Mapping)
-        else set()
+        else []
     )
-    if requirement.url is not None or "haute" in named:
+    if requirement.url is not None or not all(_from_an_index(each) for each in haute_sources):
         # pip, checking hashes, refuses a package from a path or a link, and no version
         # bound can be set on one.
         raise CiLockError(
@@ -180,6 +196,7 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
             "Haute first."
         )
     locked = _locked_haute(project_root)
+    locked_version = None
     if locked is not None:
         try:
             locked_version = Version(locked)
@@ -190,9 +207,10 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
                 f"The project locks Haute {locked}, newer than this editor's {running}. "
                 f"Install Haute {locked} on this computer and turn it on from there."
             )
-        if locked_version == version:
-            return None
-    elif requirement.specifier.contains(version, prereleases=True):
+    # CI's `uv lock` keeps a locked version only while the requirement allows it, so the
+    # requirement is read whatever the lock holds.
+    older_locked = locked_version is not None and locked_version < version
+    if requirement.specifier.contains(version, prereleases=True) and not older_locked:
         return None
     requirement.specifier = SpecifierSet(f">={running}")
     raised = str(requirement)
@@ -247,9 +265,17 @@ def _plan(project_root: Path) -> _Plan:
 
 def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
     """Have CI make it, inside the caller's ``_rewriting_tree``: the plan's files recorded as
-    they are, written, and recorded as one save (:data:`SAVE_MESSAGE`). Raises
-    :class:`CiLockError`, with nothing written, for each refusal."""
-    from haute._ci_update import remove_stale_ci_files
+    they are, written and removed all or none through the project's path rules
+    (:func:`~haute._artifact_paths.write_project_files`), and recorded as one save
+    (:data:`SAVE_MESSAGE`). Raises :class:`CiLockError`, with nothing written, for each
+    refusal: a file that is a link or leads out of the project, and a write that fails part
+    way, which puts every file back."""
+    from haute._artifact_paths import (
+        ProjectWriteRefusedError,
+        project_write_targets,
+        write_project_files,
+    )
+    from haute._ci_update import remove_empty_github_folders
     from haute._git_state import read_working_branch
 
     working = read_working_branch(project_root)
@@ -267,6 +293,11 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         if not (project_root / rel).is_file() or (project_root / rel).read_bytes() != lf_bytes(text)
     ]
     touched = [*changed, *plan.removes]
+    try:
+        # Before anything is recorded, so a refusal records nothing either.
+        project_write_targets(project_root, touched)
+    except ProjectWriteRefusedError as exc:
+        raise CiLockError(str(exc)) from exc
     # What is on disk now, recorded first: a change not yet in version history survives.
     commit_save(
         [rel for rel in touched if (project_root / rel).exists()],
@@ -274,10 +305,16 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         cwd=project_root,
         message=_BEFORE_MESSAGE,
     )
-    for rel in changed:
-        path = project_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_lf(path, plan.writes[rel])
-    remove_stale_ci_files(project_root, keep=plan.writes.keys())
+    try:
+        write_project_files(
+            project_root,
+            {rel: lf_bytes(plan.writes[rel]) for rel in changed},
+            removes=plan.removes,
+        )
+    except ProjectWriteRefusedError as exc:
+        raise CiLockError(str(exc)) from exc
+    except OSError as exc:
+        raise CiLockError(f"The files could not be written, so none was changed: {exc}") from exc
+    remove_empty_github_folders(project_root, keep=plan.writes.keys())
     commit_save(touched, working, cwd=project_root, message=SAVE_MESSAGE)
     return CiLockTurnedOn(files=touched, haute_requirement=plan.haute_requirement)

@@ -1,14 +1,16 @@
-"""Contained project-relative artifact paths shared by recovery and locking."""
+"""Contained project-relative paths shared by recovery, locking and the editor's writes of a
+project's own files (:func:`write_project_files`)."""
 
 from __future__ import annotations
 
 import os
 import stat
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Literal
 
 from haute._config_io import is_windows_reserved_filename
-from haute._file_ops import literal_path
+from haute._file_ops import atomic_replace_files, literal_path
 from haute._pipeline_repair import PipelineRepairError
 from haute._sandbox import contained_path
 from haute.errors import PathOutsideProjectError
@@ -101,6 +103,49 @@ def safe_path(root: Path, relative: str, *, private: bool = False) -> Path:
     if problem is not None:
         raise conflict(_RECOVERY_REFUSALS[problem])
     return path
+
+
+class ProjectWriteRefusedError(Exception):
+    """A project file a write names is no ordinary file of the project's: said with its
+    path, before anything is written."""
+
+
+def project_write_targets(root: Path, paths: Iterable[str]) -> dict[str, Path]:
+    """Each of *paths*, a file's path from *root* that a write replaces, makes or removes,
+    resolved under the project's path rules (:func:`ordinary_path_problem`); a folder where
+    the file would be is refused too. Raises :class:`ProjectWriteRefusedError` for the first
+    one that breaks a rule."""
+    targets: dict[str, Path] = {}
+    for relative in paths:
+        path, problem = ordinary_path_problem(root, relative)
+        if problem is not None:
+            raise ProjectWriteRefusedError(f"{relative} {PATH_PROBLEMS[problem]}.")
+        if path.is_dir():
+            raise ProjectWriteRefusedError(f"{relative} is a folder, not a file.")
+        targets[relative] = path
+    return targets
+
+
+def write_project_files(
+    root: Path, writes: Mapping[str, bytes], removes: Collection[str] = ()
+) -> None:
+    """Write each of *writes*, its bytes by its path from *root*, and remove each of
+    *removes*: every one or none, the one path the editor's writes of a project's own files
+    take.
+
+    Every path is held to the project's rules first (:func:`project_write_targets`), so a
+    link or junction, a hard link to a file outside, or a path leading out is refused with
+    nothing written. The files are then published together
+    (:func:`~haute._file_ops.atomic_replace_files`): a write that fails part way, such as a
+    file another program holds open on Windows, puts every file back and raises.
+    """
+    targets = project_write_targets(root, [*writes, *removes])
+    for relative in writes:
+        targets[relative].parent.mkdir(parents=True, exist_ok=True)
+    atomic_replace_files(
+        [(targets[relative], data) for relative, data in writes.items()],
+        [targets[relative] for relative in removes],
+    )
 
 
 def read_artifact(root: Path, relative: str) -> bytes | None:

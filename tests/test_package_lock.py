@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 import zipfile
 from pathlib import Path
 
@@ -190,15 +191,25 @@ def test_a_project_whose_dependencies_cannot_be_locked_is_refused_with_uvs_words
 # ── The editor's half ────────────────────────────────────────────────────────
 
 
-def _managed(repo: Path, tmp_path: Path, *, setting: bool = True) -> Path:  # noqa: F811
+def _managed(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+    *,
+    setting: bool = True,
+    old_lock: bytes | None = None,
+) -> Path:
     """*repo* as the editor keeps it: a project made with pip, its working pair, pushed to a
-    bare ``origin``. Returns the remote."""
+    bare ``origin``; with *old_lock*, a ``uv.lock`` holding it committed too. Returns the
+    remote."""
     from haute._git import push_working_pair, resolve_ledger
     from haute._git_state import write_working_branch
 
     ci = '[ci]\nprovider = "azure-devops"\n' + ("requirements_lock = true\n" if setting else "")
     (repo / "haute.toml").write_bytes(f'[project]\nname = "pricing"\n\n{ci}'.encode())
     (repo / "pyproject.toml").write_bytes(_PYPROJECT.encode())
+    if old_lock is not None:
+        (repo / "uv.lock").write_bytes(old_lock)
+        _git(repo, "add", "uv.lock")
     _git(repo, "add", "haute.toml", "pyproject.toml")
     _git(repo, "commit", "-q", "-m", "a project made with pip")
     resolve_ledger(WORKING, cwd=repo)
@@ -324,6 +335,92 @@ def test_a_checkout_moved_off_the_working_branch_takes_nothing_and_writes_nothin
     assert not (repo / "requirements.lock.txt").exists()
     assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
     assert _git(repo, "rev-parse", "HEAD") == before
+
+
+def test_a_lock_file_linked_to_one_outside_the_project_is_refused_and_left_alone(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Codex review R2-1: the take-in writes through the project's path rules, as the
+    editor's other writes of project files do, so a ``uv.lock`` that is a hard link to a
+    file outside the project is never written through, and nothing is recorded."""
+    from haute._artifact_paths import ProjectWriteRefusedError
+
+    _managed(repo, tmp_path, old_lock=b"old\n")
+    _ci_publishes(repo, tmp_path)
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+    outside = tmp_path / "outside.lock"
+    outside.write_bytes(b"old\n")
+    (repo / "uv.lock").unlink()
+    os.link(outside, repo / "uv.lock")
+    ledger = _git(repo, "rev-parse", f"{WORKING}-save")
+
+    with pytest.raises(ProjectWriteRefusedError, match="uv.lock is a hard link"):
+        lock.take_in_published_lock(published, repo)
+
+    assert outside.read_bytes() == b"old\n"
+    assert not (repo / "requirements.lock.txt").exists()
+    assert _git(repo, "rev-parse", f"{WORKING}-save") == ledger
+
+
+def test_a_new_project_file_the_save_takes_leaves_the_lock_for_the_next_commit(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Codex review R2-3: the take-in's save takes every new project file, as every save
+    does, so a milestone named for the lock is made only when the save holds the lock
+    alone; one holding a new ``connections.toml`` too waits for the analyst's Commit."""
+    _managed(repo, tmp_path)
+    _ci_publishes(repo, tmp_path)
+    (repo / "connections.toml").write_bytes(b"[connections]\n")
+    before = _git(repo, "rev-parse", WORKING)
+
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+    taken = lock.take_in_published_lock(published, repo)
+
+    assert taken is not None and taken.state == "saved"
+    assert _git(repo, "rev-parse", WORKING) == before
+    assert {"uv.lock", "connections.toml"} <= set(_tip_files(repo, f"{WORKING}-save"))
+
+
+def test_a_remote_the_project_has_not_set_up_is_never_fetched_from(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Codex review R2-6: Push's lock comes from one of the project's remotes only; a path
+    or an address given as the remote's name, which git would fetch from, gives nothing,
+    and nothing is fetched."""
+    _managed(repo, tmp_path)
+    _ci_publishes(repo, tmp_path)
+    # A folder git reads as a repository when given as a remote: no remote of the project's.
+    _git(repo, "clone", "-q", "--bare", str(tmp_path / "origin.git"), str(repo / "incoming"))
+
+    assert lock.prepare_published_lock("incoming", repo) is None
+    assert _git(repo, "for-each-ref", "refs/remotes/haute-lock/", "refs/remotes/incoming/") == ""
+
+
+def test_the_committed_files_are_read_from_a_project_in_a_folder_of_its_repository(
+    tmp_path: Path,
+) -> None:
+    """Codex review R2-5: a project in a folder of its repository keys its lock by its own
+    ``pyproject.toml``, read from that folder as the files on disk are, not by one at the
+    repository's root."""
+    root = tmp_path / "repository"
+    project = root / "products" / "motor"
+    project.mkdir(parents=True)
+    _git(root, "init", "-b", "main")
+    _git(root, "config", "user.name", "Test Actuary")
+    _git(root, "config", "user.email", "test@example.com")
+    (root / "pyproject.toml").write_bytes(b'[project]\nname = "workspace"\n')
+    (project / "pyproject.toml").write_bytes(_PYPROJECT.encode())
+    _git(root, "add", ".")
+    _git(root, "commit", "-q", "-m", "a project in a folder")
+
+    assert lock.head_blobs(project) == lock.disk_blobs(project)
+    nested = _git(root, "rev-parse", "HEAD:products/motor/pyproject.toml")
+    assert lock.head_blobs(project)[0] == nested
 
 
 def test_a_project_whose_computers_have_uv_takes_nothing(

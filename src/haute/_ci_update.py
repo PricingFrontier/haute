@@ -173,15 +173,19 @@ def stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]:
 
 
 def remove_stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]:
-    """Remove each of :func:`stale_ci_files`; return those removed.
-
-    When no GitHub file is kept, the now-empty directories under ``.github``, and ``.github``
-    itself, are cleaned up (but only if empty, so a user's other GitHub config is left
-    untouched).
-    """
+    """Remove each of :func:`stale_ci_files`, then the folders that leaves empty
+    (:func:`remove_empty_github_folders`); return those removed."""
     removed = stale_ci_files(project_dir, keep)
     for rel in removed:
         (project_dir / rel).unlink()
+    remove_empty_github_folders(project_dir, keep)
+    return removed
+
+
+def remove_empty_github_folders(project_dir: Path, keep: Collection[str]) -> None:
+    """When *keep*, the CI files written, holds no GitHub file, remove the now-empty folders
+    under ``.github``, and ``.github`` itself, each only if empty, so a team's other GitHub
+    configuration is left alone."""
     if not any(rel.startswith(".github/") for rel in keep):
         for folder in (
             ".github/workflows",
@@ -192,4 +196,3 @@ def remove_stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]
             path = project_dir / folder
             if path.is_dir() and not any(path.iterdir()):
                 path.rmdir()
-    return removed

@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from haute._artifact_paths import write_project_files
 from haute._git_core import (
     _FETCH_TIMEOUT_SECONDS,
     SAFE_FETCH,
@@ -28,6 +29,7 @@ from haute._git_core import (
     _get_current_branch,
     _is_ancestor,
     _remote_env,
+    _remote_names,
     _rev_parse,
     _run_git,
     _run_git_ok,
@@ -96,14 +98,18 @@ def lock_tag(key: str) -> str:
     return f"{_TAG_PREFIX}{key}"
 
 
-def _blob_at(ref: str, name: str, cwd: Path) -> str | None:
-    ok, sha = _run_git_ok("rev-parse", "--verify", "--quiet", f"{ref}:{name}", cwd=cwd)
+def _blob_at(ref: str, path: str, cwd: Path) -> str | None:
+    """The blob *ref* holds at *path*, git's spelling: from the tree's root, or from *cwd*'s
+    folder when it starts ``./``."""
+    ok, sha = _run_git_ok("rev-parse", "--verify", "--quiet", f"{ref}:{path}", cwd=cwd)
     return sha.strip() if ok and sha.strip() else None
 
 
 def head_blobs(project_root: Path) -> tuple[str | None, ...]:
-    """The blob id ``HEAD`` holds for each of :data:`KEY_FILES`, ``None`` for one it lacks."""
-    return tuple(_blob_at("HEAD", name, project_root) for name in KEY_FILES)
+    """The blob id ``HEAD`` holds for each of :data:`KEY_FILES`, ``None`` for one it lacks,
+    each read from the project's folder as :func:`disk_blobs` reads it, so a project in a
+    folder of its repository is keyed by its own files."""
+    return tuple(_blob_at("HEAD", f"./{name}", project_root) for name in KEY_FILES)
 
 
 def disk_blobs(project_root: Path) -> tuple[str | None, ...]:
@@ -188,10 +194,14 @@ def prepare_published_lock(
 ) -> PublishedLock | None:
     """The editor's prepare half, before the repository lock: the lock *remote* published for
     the project's files as they are on disk, fetched into the clone, or ``None`` when the
-    setting is off, the project has no working branch or ``pyproject.toml``, *remote* holds no
-    lock for those files or cannot be read, or the lock it holds is what they are already."""
+    setting is off, the project has no working branch or ``pyproject.toml``, *remote* is no
+    remote of the project's (git would fetch from a folder or an address given as one),
+    *remote* holds no lock for those files or cannot be read, or the lock it holds is what
+    they are already."""
     where = cwd or project_root
     if not _setting_on(project_root) or read_working_branch(project_root) is None:
+        return None
+    if remote not in _remote_names(where):
         return None
     blobs = disk_blobs(where)
     if blobs[0] is None:
@@ -226,7 +236,11 @@ def take_in_published_lock(
 ) -> GitPackageLock | None:
     """The editor's apply half, under the repository lock: *published* written and recorded
     as a save, committed on its own as :data:`LOCK_MESSAGE` when the save history held
-    nothing beyond it. ``None``, with nothing changed, when the files on disk are no longer
+    nothing beyond it and the save holds the two files alone (a new project file it takes
+    too waits for the analyst's Commit). The two files are written both or neither
+    (:func:`~haute._artifact_paths.write_project_files`), which raises
+    :class:`~haute._artifact_paths.ProjectWriteRefusedError` for one that is a link or
+    leads out of the project. ``None``, with nothing changed, when the files on disk are no longer
     the ones it was made for, when the checkout is on neither the working branch nor its save
     history (a terminal moved it), or when the remote's copy of the working branch or its save
     history, as the prepare half fetched it, holds a commit this one lacks: that push is
@@ -253,13 +267,30 @@ def take_in_published_lock(
         or ledger_tip is None
         or not _is_ancestor(ledger_tip, working_tip, cwd=where)
     )
-    for name, blob in zip(LOCK_FILES, published.blobs, strict=True):
-        content = _run_git_process("cat-file", "blob", blob, binary=True, cwd=where)
-        (where / name).write_bytes(content.stdout)
-    if commit_save(list(LOCK_FILES), working, cwd=where, message=_SAVE_MESSAGE) is None:
+    # Both files or neither, through the project's path rules, as the editor's other writes
+    # of project files go: a link is never written through, and a pair never half new.
+    write_project_files(
+        where,
+        {
+            name: _run_git_process("cat-file", "blob", blob, binary=True, cwd=where).stdout
+            for name, blob in zip(LOCK_FILES, published.blobs, strict=True)
+        },
+    )
+    saved = commit_save(list(LOCK_FILES), working, cwd=where, message=_SAVE_MESSAGE)
+    if saved is None:
         return None
     logger.info("package_lock_taken", remote=published.remote, key=published.key)
-    if waiting:
+    # The save takes every new project file too, as every save does: a milestone named for
+    # the lock is made only of a save that holds the lock alone.
+    if waiting or not _changes_only(saved, LOCK_FILES, where):
         return GitPackageLock(state="saved")
     merge_to_working(working, LOCK_MESSAGE, cwd=where)
     return GitPackageLock(state="committed")
+
+
+def _changes_only(commit: str, names: Sequence[str], cwd: Path) -> bool:
+    """Whether *commit* changes *names*, files of *cwd*'s folder, and nothing else."""
+    prefix = _run_git("rev-parse", "--show-prefix", cwd=cwd).strip()
+    # A save always has a parent: the save before it, or the working branch it starts from.
+    changed = _run_git("diff", "--name-only", "-z", f"{commit}^", commit, cwd=cwd)
+    return {path for path in changed.split("\0") if path} <= {f"{prefix}{name}" for name in names}
