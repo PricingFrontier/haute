@@ -328,9 +328,9 @@ def test_a_branch_behind_its_remote_copy_takes_nothing(
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    """Its push is refused anyway: Catch up first, then the next Push takes it."""
-    from haute._git import refresh_remotes
-
+    """Its push is refused anyway: Catch up first, then the next Push takes it. The clone
+    has not fetched since the colleague pushed, so the take-in sees it through Push's own
+    fetch: a milestone made first would leave Catch up refusing too."""
     _managed(repo, tmp_path)
     _ci_publishes(repo, tmp_path)
     other = tmp_path / "colleague"
@@ -340,7 +340,6 @@ def test_a_branch_behind_its_remote_copy_takes_nothing(
     (other / "rating.py").write_text("# a colleague's change\n")
     _git(other, "commit", "-q", "-am", "a colleague's change")
     _git(other, "push", "-q", "origin", WORKING)
-    refresh_remotes(cwd=repo)
     published = lock.prepare_published_lock("origin", repo)
     assert published is not None
     before = _git(repo, "rev-parse", WORKING)
@@ -388,3 +387,15 @@ def test_a_project_without_pyproject_takes_nothing(
     (repo / "pyproject.toml").unlink()
 
     assert lock.prepare_published_lock("origin", repo) is None
+
+
+def test_a_remote_that_does_not_answer_in_time_is_a_refusal_in_words(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def hangs(*args: object, **kwargs: object) -> object:
+        raise TimeoutError("git ls-remote ran past its deadline")
+
+    monkeypatch.setattr(lock, "_run_git_process", hangs)
+
+    with pytest.raises(lock.PublishRefusedError, match="did not finish reaching the remote"):
+        lock.publish_lock(checkout, "k")

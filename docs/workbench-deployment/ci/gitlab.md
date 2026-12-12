@@ -40,3 +40,9 @@ The dev job reads four variables of its own: `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_A
 
 - Add the four once you have a dev app ([The apps](../targets/azure-container-apps.md#the-apps)). Until they are set, the job stops at once, naming the first it lacks.
 - Leave those four unprotected, since the dev job runs on unprotected branches. Keep the other four protected.
+
+## Computers without uv
+
+A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). Every check job runs `uv lock` before it installs. The lint job's **Lock file and ruff checks** step runs `haute ci lock`: when the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass. No release job runs `uv lock`: a release installs the lock its commit holds.
+
+Publishing the tag uses the job's token, which GitLab does not let push by default. As a Maintainer or Owner of the project, go to **Settings** → **CI/CD**, expand **Job token permissions**, and under **Permissions** select **Allow Git push requests to the repository**. The setting is in GitLab 18.4 and later. Without it the lint job says the files could not be published.

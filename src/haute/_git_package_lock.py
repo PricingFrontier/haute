@@ -24,6 +24,7 @@ from haute._git_core import (
     _assert_git_repo,
     _assert_no_git_op_in_progress,
     _commit_tree,
+    _fetch_refs,
     _is_ancestor,
     _remote_env,
     _rev_parse,
@@ -31,7 +32,6 @@ from haute._git_core import (
     _run_git_ok,
     _run_git_process,
     _serialized_mutation,
-    divergence_state,
     fetch_lock,
     ledger_name,
     logger,
@@ -117,7 +117,14 @@ def disk_blobs(project_root: Path) -> tuple[str | None, ...]:
 
 
 def _remote(*args: str, cwd: Path) -> tuple[int, str, str]:
-    result = _run_git_process(*args, cwd=cwd, env=_remote_env(cwd), timeout=_FETCH_TIMEOUT_SECONDS)
+    """A git command that reaches a remote: its exit code, output and what it said. One that
+    does not finish in time, or cannot be started, is a failure in words, never a raise."""
+    try:
+        result = _run_git_process(
+            *args, cwd=cwd, env=_remote_env(cwd), timeout=_FETCH_TIMEOUT_SECONDS
+        )
+    except (OSError, UnicodeError) as exc:  # a timeout is an OSError
+        return 1, "", f"git did not finish reaching the remote: {exc}"
     return result.returncode, result.stdout, result.stderr.strip()
 
 
@@ -204,6 +211,11 @@ def prepare_published_lock(
     held = tuple(_blob_at(tip, name, where) for name in LOCK_FILES)
     if any(blob is None for blob in held) or held == blobs[1:]:
         return None
+    # The branch's copy on the remote as it is now, which the take-in holds the branch to: a
+    # copy that moved on (another computer pushed, perhaps this very lock) refuses the push.
+    with fetch_lock():
+        if _fetch_refs(remote, cwd=where) is not None:
+            return None
     return PublishedLock(remote=remote, key=key, blobs=tuple(str(blob) for blob in held))
 
 
@@ -214,17 +226,20 @@ def take_in_published_lock(
     """The editor's apply half, under the repository lock: *published* written and recorded
     as a save, committed on its own as :data:`LOCK_MESSAGE` when the save history held
     nothing beyond it. ``None``, with nothing changed, when the files on disk are no longer
-    the ones it was made for or the working branch is behind or diverged from its remote
-    copy, whose push is refused anyway."""
+    the ones it was made for, or when the remote's copy of the working branch or its save
+    history, as the prepare half fetched it, holds a commit this one lacks: that push is
+    refused anyway, and a milestone made first would leave Catch up refusing too."""
     where = cwd or project_root
     _assert_git_repo(where)
     _assert_no_git_op_in_progress(where)
     working = read_working_branch(project_root)
     if working is None or lock_key(disk_blobs(where)) != published.key:
         return None
-    leg = divergence_state(working, cwd=where)
-    if leg is not None and leg.status in ("behind", "diverged"):
-        return None
+    for branch in (working, ledger_name(working)):
+        theirs = _rev_parse(f"refs/remotes/{published.remote}/{branch}", cwd=where)
+        ours = _rev_parse(branch, cwd=where)
+        if theirs is not None and (ours is None or not _is_ancestor(theirs, ours, cwd=where)):
+            return None
     working_tip = _rev_parse(working, cwd=where)
     ledger_tip = _rev_parse(ledger_name(working), cwd=where)
     waiting = (

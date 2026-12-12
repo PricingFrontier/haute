@@ -1075,8 +1075,17 @@ def handle_init(config: InitConfig) -> None:
     # -- haute.toml - project, deploy or app image, safety, CI and workbench config --
     # Written afresh from the answers; a re-run's previous file is left to git. A project
     # started where uv is not on PATH has its lock made by CI (``[ci] requirements_lock``),
-    # the one place uv runs; with no CI, nothing could make it.
-    lock_in_ci = ci != "none" and shutil.which("uv") is None
+    # the one place uv runs; with no CI, nothing could make it. A re-run keeps the setting
+    # the project has: whose computer runs it says nothing of the team's.
+    if previous is not None:
+        previous_ci = previous.get("ci")
+        lock_in_ci = (
+            ci != "none"
+            and isinstance(previous_ci, dict)
+            and previous_ci.get("requirements_lock") is True
+        )
+    else:
+        lock_in_ci = ci != "none" and shutil.which("uv") is None
     if workbench:
         assert answers.host is not None and answers.store is not None
         toml_text = workbench_haute_toml(

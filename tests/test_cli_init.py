@@ -2708,3 +2708,24 @@ class TestInitWithoutUv:
 
         assert "requirements_lock" not in settings["ci"]
         assert "python -m haute serve" in output.split("Next steps:")[1]
+
+    @pytest.mark.parametrize(
+        ("first", "again", "on"), [(None, "/usr/bin/uv", True), ("/usr/bin/uv", None, False)]
+    )
+    def test_a_rerun_keeps_the_setting_the_project_has(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        first: str | None,
+        again: str | None,
+        on: bool,
+    ) -> None:
+        """Whose computer runs the re-run says nothing of the team's: a maintainer with uv
+        does not turn it off, nor a laptop without uv on."""
+        self._init(runner, tmp_path, monkeypatch, uv=first)
+
+        _, settings = self._init(runner, tmp_path, monkeypatch, uv=again)
+
+        assert settings["ci"].get("requirements_lock", False) is on
+        assert ("haute ci lock" in (tmp_path / "azure-pipelines.yml").read_text()) is on

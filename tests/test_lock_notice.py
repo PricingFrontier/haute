@@ -649,14 +649,14 @@ def test_push_brings_in_the_lock_ci_made_sends_it_and_raises_the_notice(
     _git(tmp_path, "add", "haute.toml", "pyproject.toml")
     _git(tmp_path, "commit", "-q", "-m", "a project made with pip")
     _adopt(client)
-    origin = tmp_path.parent / "origin.git"
+    origin = tmp_path.parent / f"{tmp_path.name}-origin.git"
     _git(tmp_path, "init", "--bare", str(origin))
     _git(tmp_path, "remote", "add", "origin", str(origin))
     first = client.post("/api/git/push", json={"remote": "origin"})
     assert first.status_code == 200, first.text
     assert first.json()["package_lock"] is None
     # CI, in a clone of what was pushed.
-    ci = tmp_path.parent / "ci"
+    ci = tmp_path.parent / f"{tmp_path.name}-ci"
     _git(tmp_path, "clone", "-q", "-b", DEV, str(origin), str(ci))
     (ci / "uv.lock").write_bytes(b"version = 1\n")
     (ci / LOCK).write_bytes(b"haute==0.8.6\n")
@@ -669,3 +669,30 @@ def test_push_brings_in_the_lock_ci_made_sends_it_and_raises_the_notice(
     assert (tmp_path / LOCK).read_bytes() == b"haute==0.8.6\n"
     assert _git(tmp_path, "show", f"origin/{DEV}:{LOCK}") == "haute==0.8.6"
     assert _notice(client) == {"state": "changed", "detail": None}
+
+
+@pytest.mark.parametrize("hosted", [True, False], ids=["hosted session", "lock unreadable"])
+def test_a_lock_that_is_not_taken_never_stops_the_push(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hosted: bool
+) -> None:
+    """A hosted session takes none, its packages being its app's; a failure reading the
+    published lock is logged and the push goes ahead."""
+    from haute._git import GitError
+
+    def refuses(*args: object, **kwargs: object) -> object:
+        if hosted:
+            raise AssertionError("a hosted session reads no published lock")
+        raise GitError("the remote could not be read")
+
+    monkeypatch.setattr("haute.routes.git.prepare_published_lock", refuses)
+    monkeypatch.setattr("haute.routes.git._project_storage.state_volume_configured", lambda: hosted)
+    _adopt(client)
+    origin = tmp_path.parent / f"{tmp_path.name}-origin.git"
+    _git(tmp_path, "init", "--bare", str(origin))
+    _git(tmp_path, "remote", "add", "origin", str(origin))
+
+    pushed = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert pushed.status_code == 200, pushed.text
+    assert pushed.json()["package_lock"] is None
+    assert DEV in pushed.json()["pushed_refs"]

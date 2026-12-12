@@ -32,3 +32,9 @@ If your pipeline takes a model or an optimiser result from MLflow on Databricks,
 `release-dev.yml` reads secrets of its own instead: `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID` and `DEV_AZURE_CLIENT_SECRET`. They hold a second service principal, which has rights on the dev app and the registry alone. `haute ci secrets` also sets them from `.env` once you have a dev app.
 
 GitHub gives repository secrets to a workflow on any branch. So the dev secrets keep the staging and production secrets out of the dev workflow, but the staging and production secrets stay within reach of a workflow on any branch.
+
+## Computers without uv
+
+A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). Every check job runs `uv lock` before it installs. The lint job's **Lock file and ruff checks** step runs `haute ci lock`: when the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass. No release job runs `uv lock`: a release installs the lock its commit holds.
+
+Publishing the tag needs nothing set up: the lint job asks for permission to write to the repository, and so does the job of `release.yml` that runs the checks. A pull request from a fork gets no such permission, so open it from a branch of the repository itself.
