@@ -164,9 +164,12 @@ class TestEndpointSuffixHelpSharedConstant:
         for command_name in _ENDPOINT_SUFFIX_COMMANDS:
             help_text = _render_help(command_name)
             # Locate the ``--endpoint-suffix`` block and grab the help half
-            # of the option description regardless of Click's column widths.
+            # of the option description regardless of Click's column widths:
+            # its own line and the help wrapped under it, indented past the two
+            # spaces each option starts with, so the next option is not taken
+            # for its help (deploy's ``--from-staging`` follows it).
             match = re.search(
-                r"--endpoint-suffix\b[^\n]*\n(?:\s{2,}[^\n]+\n)*",
+                r"--endpoint-suffix\b[^\n]*\n(?: {3,}\S[^\n]*\n)*",
                 help_text,
             )
             if match is None:
