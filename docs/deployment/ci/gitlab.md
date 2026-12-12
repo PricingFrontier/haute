@@ -83,13 +83,13 @@ The `deploy-staging` stage runs `haute deploy --endpoint-suffix "-staging"`. Wha
 
 ### 5. Smoke test (automatic)
 
-If deploy succeeds, the `smoke-test` stage runs `haute smoke --endpoint-suffix "-staging"` against an existing live staging endpoint. On Databricks the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target the stage runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints). On Azure Container Apps it calls the staging container app, whose address it reads from Azure.
+If deploy succeeds, the `smoke-test` stage scores your test quotes against an existing live staging endpoint. On Databricks it runs `haute smoke --endpoint-suffix "-staging"`, and the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target and Azure Container Apps it runs `haute smoke`: the generic target calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints), and Azure Container Apps calls the staging container app, whose address it reads from Azure.
 
 ### 6. Impact analysis (automatic)
 
 If smoke succeeds, the `impact-analysis` stage compares existing staging and production endpoints.
 
-- It runs `haute impact --endpoint-suffix "-staging"`. On the generic container target it runs `haute impact`, at the addresses in `haute.toml`.
+- On Databricks it runs `haute impact --endpoint-suffix "-staging"`. On the other targets it runs `haute impact`, at the addresses in `haute.toml`, or on Azure Container Apps at the container apps' addresses read from Azure.
 - It compares them on the [portfolio sample in the repository](../targets/databricks.md#what-each-setting-means), or on your test quotes when no sample is named.
 - The report is saved as a **pipeline artifact**, a file attached to the pipeline that you can download. It is saved only when this command runs.
 
@@ -283,7 +283,7 @@ git push
 A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). A project started on a computer without uv has it set already, and the editor offers to set it when it runs on such a computer. The checks then work differently:
 
 - Every check job runs `uv lock` before it installs, so each check runs on the lock `pyproject.toml` gives.
-- The lint job's **Lock file and ruff checks** step runs `haute ci lock`. When the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass.
+- The lint job's **Lock file and ruff checks** step runs `haute ci lock`. When the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass. If you had other saves waiting, Push records the lock as a save instead: **Commit**, then **Push** again ([what Push does with the lock](../../getting-started/installing-haute.md#when-uv-itself-is-barred)).
 - No deploy job runs `uv lock`. A deploy installs the lock its commit holds, the one the pull request merged.
 
 Publishing the tag uses the job's token, as the production job's release tag does, so it needs the setting under [Step 1](#step-1-add-your-credentials-as-cicd-variables) that lets the job's token push. Without it the lint job says the files could not be published.
@@ -359,8 +359,8 @@ Each runner with that tag needs:
     |---|---|---|
     | validate (the `lint` job) | `ruff check` and `ruff format --diff`, `mypy .`, `pytest -v`, `haute lint`, `haute deploy --dry-run` | 10 min |
     | deploy-staging | `haute deploy --endpoint-suffix "-staging"` | 60 min on Databricks, which waits for its endpoint; 45 min on Azure Container Apps, which waits for its new revision; 15 min on the other container targets |
-    | smoke-test | `haute smoke --endpoint-suffix "-staging"` (container: `haute smoke`) | 10 min |
-    | impact-analysis | `haute impact --endpoint-suffix "-staging"` (container: `haute impact`) | 10 min |
+    | smoke-test | `haute smoke --endpoint-suffix "-staging"` (other targets: `haute smoke`) | 10 min |
+    | impact-analysis | `haute impact --endpoint-suffix "-staging"` (other targets: `haute impact`) | 10 min |
     | deploy-production | `haute deploy --from-staging` on Databricks and Azure Container Apps, `haute deploy` on the other targets, then the git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
 
 ---

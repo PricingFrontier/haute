@@ -118,7 +118,7 @@ Two of the most common operations in pricing - rating table lookups and banding 
 
 A row that doesn't match never stops the run. What happens to it is the table's **ON MISS** setting (see [Rating Step](../building-models/nodes/rating-step.md#what-happens-on-a-miss)):
 
-- **Leave empty**, a new table's setting, leaves the value empty and logs a warning naming the missing keys.
+- **Leave empty**, a new table's setting, leaves the value empty.
 - **Use default** prices every such row at the table's **DEFAULT** instead.
 
 The lookup table is validated before the join runs. Entries with NaN or infinite values are rejected, because a silent bad value in a rating table can corrupt an entire book of prices.

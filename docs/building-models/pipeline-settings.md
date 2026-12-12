@@ -15,7 +15,7 @@ When a node's preview is calculated:
 
 | Setting | What it does |
 |---|---|
-| **Preview rows** | Rows shown in a node preview. 0 means no limit. It starts at 100. |
+| **Preview rows** | Rows shown in a node preview, from 1 to 10,000. It starts at 100. |
 | **Chunk rows** | Rows per streaming chunk, 500,000 unless you set it. Lower this if a wide dataset runs out of memory ([Memory and large datasets](../getting-started/polars.md#memory-and-large-datasets)). |
 
 ## Caching

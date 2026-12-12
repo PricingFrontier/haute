@@ -290,7 +290,7 @@ As an analyst, **you can stop reading here** - your job is done after Step 5 abo
 
     | Case | What the caller gets |
     |---|---|
-    | An array of several quotes, sent to a pipeline that answers one quote per request (see [Requests with several quotes](../requests.md#requests-with-several-quotes)) | HTTP 422, naming the nodes that stop it. `/health` reports which kind the deployment is, under `request_rows` |
+    | An array of several quotes, sent to a pipeline whose quotes can't run together (see [Requests with several quotes](../requests.md#requests-with-several-quotes)) | Each quote is answered as if sent on its own, one row per quote in order. A quote that gives no row or several fails the request with HTTP 422 (`quote_answer_rows`), naming its place. `/health` reports which kind the deployment is, under `request_rows` |
     | A result larger than `limit` | `rows` is capped at `limit`, `row_count` reports the full result size, and `truncated` is `true`. Send `Accept: application/x-ndjson` to receive every row as newline-delimited JSON instead |
     | A request body over the size limit | HTTP 413 |
     | A failure while scoring | HTTP 500 with `"error_code": "deploy_internal_error"` and a `request_id`. The container's log holds the detail under that id |

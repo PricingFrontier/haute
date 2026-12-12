@@ -82,14 +82,15 @@ That's the endpoint. Other systems send requests to that address to get premiums
 
 Many release processes use **two copies** of an API:
 
-- **Staging** is a **private test copy** that only your team can see. On Databricks, the generated workflow's staging deploy creates it, naming it with `[ci.staging] endpoint_suffix` (`motor-pricing-staging`). On the container targets, your platform team runs it, at the address in `[ci.staging] endpoint_url`.
+- **Staging** is a **private test copy** that only your team can see. On Databricks, the generated workflow's staging deploy creates it, naming it with `[ci.staging] endpoint_suffix` (`motor-pricing-staging`). On Azure Container Apps the staging deploy updates the staging container app, the one IT created named `container_app_name` followed by `[ci.staging] endpoint_suffix`, and Haute reads its address from Azure. On the other container targets your platform team runs it, at the address in `[ci.staging] endpoint_url`.
 - **Production** is the **real one** that your policy admin system calls. It serves actual quotes to customers.
 
 Haute does **not** ask anyone for approval, and does not move a release from staging to production by itself. What it does:
 
 - **On Databricks**, `haute deploy` creates or updates the endpoint it names, staging included, and returns once that endpoint serves the new version.
+- **On Azure Container Apps**, `haute deploy` updates the container app it names, staging included, to the image it pushed, and returns once the new revision serves. IT creates both container apps once.
 - **The CI files Haute generates** run the staging deploy, a smoke test and an impact comparison in sequence ([What is CI/CD?](#what-is-cicd) lists the steps). The settings in your CI provider decide who approves a release and who can deploy to production.
-- **On the container targets**, arrange with your platform team how the image gets hosted before those commands run.
+- **On the other container targets**, arrange with your platform team how the image gets hosted before those commands run.
 
 Before you treat that sequence as a release gate, set two kinds of rule in your CI provider: branch protection, which says who may merge, and environment rules, which say who must approve a deploy ([Who can start production](ci/index.md#who-can-start-production)).
 
@@ -98,7 +99,8 @@ When you see "deploys to staging" in these docs, it means that your target's sta
 | Target | What "deploys to staging" does |
 |---|---|
 | Databricks | Creates or updates the staging endpoint, and finishes once that endpoint serves the new version |
-| The container targets | Builds the image, and pushes it when a registry is configured. It creates or updates no endpoint: your platform team runs the staging copy |
+| Azure Container Apps | Builds and pushes the image, updates the staging container app to it, and finishes once the new revision serves |
+| The other container targets | Builds the image, and pushes it when a registry is configured. It creates or updates no endpoint: your platform team runs the staging copy |
 
 When you see "promotes to production," it means: "runs the production deployment step configured by your release process."
 
@@ -316,7 +318,7 @@ print(response.json())
 | **Merge** | Accepting reviewed changes into the main version |
 | **API / endpoint** | A web address that other systems call to get premiums |
 | **REST API** | A specific type of API that uses standard web addresses and JSON data |
-| **Staging** | A private test copy of your API that only your team can see - the staging deploy creates it on Databricks; on the container targets your platform runs it |
+| **Staging** | A private test copy of your API that only your team can see - the staging deploy creates it on Databricks and updates it on Azure Container Apps; on the other container targets your platform runs it |
 | **Production** | The real, live API that your policy admin system calls |
 | **Target** | Where your pipeline runs in production, such as Databricks or Docker |
 | **CI/CD** | Automated testing and deployment that runs every time you make a change |

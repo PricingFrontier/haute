@@ -146,7 +146,7 @@ A preview file might look like this:
 
 ## When a request leaves a field out
 
-Not every caller sends every field. A home quote for buildings alone may have no contents section at all. A deployed pipeline still prices it: nothing is refused for being left out.
+Not every caller sends every field. A home quote for buildings alone may have no contents section at all. A deployed pipeline still prices it: nothing is refused for being left out. On Databricks there is a limit for a request of several quotes: when one quote leaves out a section, or a whole-number field, that another quote gives, Model Serving refuses the whole request before Haute reads it. Send such quotes one per request ([Requests](../../deployment/requests.md#what-a-quote-may-leave-out)).
 
 - **A field left out** arrives empty in its column, exactly as if the request had sent `null`.
 - **A nested object left out**, such as `contents`: every column read from it is empty.

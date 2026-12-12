@@ -65,7 +65,7 @@ A **target** is where your pipeline will run in production. Haute supports sever
 | [**Databricks**](targets/databricks.md) | Teams already using Databricks | A Databricks workspace - the simplest option, no containers involved |
 | [**Docker**](targets/docker.md) | Companies without Databricks, local testing, or IT-managed infrastructure | A portable image your IT team can deploy anywhere: IT takes the image and deploys it on their infrastructure |
 | [**AWS ECS**](targets/aws.md) | Teams on AWS (with IT support) | An AWS account, a registry and a manual ECS service-update handoff: Haute pushes the image and prints its tag |
-| [**Azure Container Apps**](targets/azure.md) | Teams on Azure (with IT support) | An Azure subscription, a registry and a manual Container Apps revision handoff: Haute pushes the image and prints its tag |
+| [**Azure Container Apps**](targets/azure.md) | Teams on Azure (with IT support) | An Azure subscription, a registry and two container apps that IT creates once: Haute pushes the image and updates each app to it |
 | GCP Cloud Run | Teams on GCP (with IT support) | A registry and a manual Cloud Run service update: Haute pushes the image and prints its tag |
 | SageMaker / Azure ML | Planned targets | Not offered by `haute init`; a `haute.toml` naming one is rejected before deployment with `NotImplementedError` |
 

@@ -8,7 +8,7 @@ As generated, anyone with write access to the repository can start the productio
 
 What a deploy does depends on your target:
 
-- **Databricks**: Haute deploys end to end and updates the serving endpoint itself. It is the only target where it does.
+- **Databricks**: Haute deploys end to end and updates the serving endpoint itself.
 - **The generic container target** (Docker): Haute only builds and pushes the image.
 - **Azure Container Apps**: Haute builds and pushes the image, then updates the container app to it and waits until the new revision serves.
 - **AWS ECS and GCP Cloud Run**: Haute builds and pushes the image, and leaves the service update to you.
@@ -88,8 +88,8 @@ The deploy workflow:
     - **The generic container target**: it does not host an endpoint.
     - **Azure Container Apps**: it pushes the image, updates the staging container app to it and waits until the new revision serves and answers its health check. A revision that does not is replaced by the image before it, and the deploy fails.
     - **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you, so their workflow ends there.
-3. **Smoke tests staging**, only after a successful deploy. It runs `haute smoke --endpoint-suffix "-staging"` against an existing live endpoint. On the generic container target it runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints). On Azure Container Apps it calls the staging container app, whose address it reads from Azure.
-4. **Runs impact analysis**, only after smoke succeeds. It runs `haute impact --endpoint-suffix "-staging"` against existing staging and production endpoints. On the generic container target it runs `haute impact`, at the addresses in `haute.toml`.
+3. **Smoke tests staging**, only after a successful deploy. On Databricks it runs `haute smoke --endpoint-suffix "-staging"`. On the generic container target and Azure Container Apps it runs `haute smoke`: the generic target calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints), and Azure Container Apps calls the staging container app, whose address it reads from Azure.
+4. **Runs impact analysis**, only after smoke succeeds. On Databricks it runs `haute impact --endpoint-suffix "-staging"`. On the other targets it runs `haute impact`, at the addresses in `haute.toml`, or on Azure Container Apps at the container apps' addresses read from Azure.
 
 ### 5. You review the impact report
 
@@ -305,7 +305,7 @@ git push
 A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). A project started on a computer without uv has it set already, and the editor offers to set it when it runs on such a computer. The checks then work differently:
 
 - Every check job runs `uv lock` before it installs, so each check runs on the lock `pyproject.toml` gives.
-- The lint job's **Lock file and ruff checks** step runs `haute ci lock`. When the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass.
+- The lint job's **Lock file and ruff checks** step runs `haute ci lock`. When the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass. If you had other saves waiting, Push records the lock as a save instead: **Commit**, then **Push** again ([what Push does with the lock](../../getting-started/installing-haute.md#when-uv-itself-is-barred)).
 - No deploy job runs `uv lock`. A deploy installs the lock its commit holds, the one the pull request merged.
 
 Publishing the tag needs nothing set up. The lint job asks for permission to write to the repository, and so does the job of the staging workflow that runs the checks. A pull request from a fork gets no such permission, so its check says the files could not be published: open the pull request from a branch of the repository itself.
@@ -387,8 +387,8 @@ Each runner with that label needs:
     jobs:
       validate:     # runs the checks in ci.yml
       deploy-staging:  # haute deploy --endpoint-suffix "-staging"
-      smoke-test:      # haute smoke --endpoint-suffix "-staging" (container: haute smoke)
-      impact-analysis: # haute impact --endpoint-suffix "-staging" (container: haute impact)
+      smoke-test:      # haute smoke --endpoint-suffix "-staging" (other targets: haute smoke)
+      impact-analysis: # haute impact --endpoint-suffix "-staging" (other targets: haute impact)
     ```
 
     A push to main triggers it only when relevant files change:
