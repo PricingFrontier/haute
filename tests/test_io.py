@@ -1,4 +1,4 @@
-"""Tests for haute._io — read_source and load_external_object."""
+"""Tests for haute._io — read_source, _select_columns and load_external_object."""
 
 from __future__ import annotations
 
@@ -10,14 +10,14 @@ import polars as pl
 import pytest
 
 from haute._api_input_schema import is_json_api_input_path
-from haute._execution_context import ExecutionProfile
 from haute._io import (
     UnsupportedSourceFormatError,
     _load_cached,
+    _select_columns,
     load_external_object,
     read_source,
 )
-from haute.errors import BoundedMemoryUnsupportedError, InputFileError, SchemaMismatchError
+from haute.errors import InputFileError
 
 # ---------------------------------------------------------------------------
 # read_source
@@ -41,86 +41,6 @@ class TestReadSourceCSV:
         result = read_source(str(path)).collect()
         assert result["col"].to_list() == [4, 5]
 
-    @pytest.mark.parametrize(
-        "profile",
-        [
-            ExecutionProfile.LAZY_SINK,
-            ExecutionProfile.TRAINING_PREP,
-            ExecutionProfile.OPTIMISER_SETUP,
-            ExecutionProfile.OPTIMISER_SOLVE,
-            ExecutionProfile.DEPLOY_BATCH,
-        ],
-    )
-    def test_bounded_profiles_require_declared_csv_schema(
-        self,
-        tmp_path: Path,
-        profile: ExecutionProfile,
-    ) -> None:
-        path = tmp_path / "data.csv"
-        pl.DataFrame({"quote_id": ["001"], "premium": [10.5]}).write_csv(path)
-
-        with patch.object(pl, "scan_csv", wraps=pl.scan_csv) as scan_csv:
-            with pytest.raises(BoundedMemoryUnsupportedError, match="CSV sources require"):
-                read_source(path, profile=profile)
-
-        scan_csv.assert_not_called()
-
-    @pytest.mark.parametrize(
-        "profile",
-        [ExecutionProfile.PREVIEW_EAGER, ExecutionProfile.DEPLOY_LIVE],
-    )
-    def test_small_eager_profiles_can_infer_csv_schema(
-        self,
-        tmp_path: Path,
-        profile: ExecutionProfile,
-    ) -> None:
-        path = tmp_path / "data.csv"
-        pl.DataFrame({"col": [4, 5]}).write_csv(path)
-
-        result = read_source(path, profile=profile).collect()
-
-        assert result["col"].to_list() == [4, 5]
-
-    def test_bounded_profile_accepts_declared_csv_schema(self, tmp_path: Path) -> None:
-        path = tmp_path / "data.csv"
-        path.write_text("quote_id,premium\n001,10.5\n", encoding="utf-8")
-
-        result = read_source(
-            path,
-            profile=ExecutionProfile.OPTIMISER_SOLVE,
-            schema_overrides={"quote_id": "String", "premium": "Float64"},
-        ).collect()
-
-        assert result["quote_id"].to_list() == ["001"]
-
-    def test_bounded_profile_requires_declared_dtype_for_every_unprojected_csv_column(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "data.csv"
-        path.write_text("quote_id,premium\n001,10.5\n", encoding="utf-8")
-
-        with pytest.raises(BoundedMemoryUnsupportedError, match="premium"):
-            read_source(
-                path,
-                profile=ExecutionProfile.LAZY_SINK,
-                schema_overrides={"quote_id": "String"},
-            )
-
-    def test_bounded_profile_projection_requires_declared_dtype_for_projected_csv_column(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "data.csv"
-        path.write_text("quote_id,premium\n001,10.5\n", encoding="utf-8")
-
-        with pytest.raises(BoundedMemoryUnsupportedError, match="premium"):
-            read_source(
-                path,
-                profile=ExecutionProfile.LAZY_SINK,
-                columns=["premium"],
-            )
-
 
 class TestReadSourceJSON:
     def test_reads_json_file(self, tmp_path: Path) -> None:
@@ -128,19 +48,6 @@ class TestReadSourceJSON:
         pl.DataFrame({"name": ["alice", "bob"]}).write_json(str(path))
         result = read_source(str(path)).collect()
         assert result["name"].to_list() == ["alice", "bob"]
-
-    def test_bounded_profile_rejects_plain_json_before_eager_read(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "data.json"
-        pl.DataFrame({"name": ["alice"]}).write_json(str(path))
-
-        with patch.object(pl, "read_json", wraps=pl.read_json) as read_json:
-            with pytest.raises(BoundedMemoryUnsupportedError, match="Plain JSON"):
-                read_source(str(path), profile=ExecutionProfile.LAZY_SINK)
-
-        read_json.assert_not_called()
 
     @pytest.mark.parametrize(
         "raw",
@@ -211,14 +118,6 @@ class TestReadSourceJSON:
                 )
         assert callers == ["src/haute/_io.py::read_json_table"]
 
-    def test_deploy_live_can_read_plain_json(self, tmp_path: Path) -> None:
-        path = tmp_path / "data.json"
-        pl.DataFrame({"name": ["alice"]}).write_json(str(path))
-
-        result = read_source(str(path), profile=ExecutionProfile.DEPLOY_LIVE).collect()
-
-        assert result["name"].to_list() == ["alice"]
-
 
 class TestReadSourceJSONL:
     def test_reads_ndjson_file(self, tmp_path: Path) -> None:
@@ -238,12 +137,14 @@ class TestReadSourceJSONL:
         assert is_json_api_input_path(path) is True
 
 
-class TestReadSourceProjectionAndSchema:
+class TestSelectColumns:
+    """The source projection a Data Input's builder applies to its opened scan."""
+
     def test_parquet_projection_pushes_into_scan_plan(self, tmp_path: Path) -> None:
         path = tmp_path / "wide.parquet"
         pl.DataFrame({"a": [1], "b": [2], "c": [3]}).write_parquet(path)
 
-        lf = read_source(path, columns=["a", "c"])
+        lf = _select_columns(pl.scan_parquet(path), ("a", "c"))
 
         assert lf.collect_schema().names() == ["a", "c"]
         assert "PROJECT 2/3 COLUMNS" in lf.explain()
@@ -255,124 +156,11 @@ class TestReadSourceProjectionAndSchema:
         path = tmp_path / "wide.parquet"
         pl.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]}).write_parquet(path)
 
-        lf = read_source(path, columns=[])
+        lf = _select_columns(pl.scan_parquet(path), ())
 
         assert lf.collect_schema().names() == ["a"]
         assert "PROJECT 1/2 COLUMNS" in lf.explain()
         assert lf.select(pl.len().alias("row_count")).collect().item() == 3
-
-    def test_bounded_csv_empty_projection_uses_the_first_schema_column_as_carrier(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "wide.csv"
-        path.write_text("a,b\n1,4\n2,5\n3,6\n", encoding="utf-8")
-
-        lf = read_source(
-            path,
-            profile=ExecutionProfile.OPTIMISER_SOLVE,
-            columns=[],
-            schema_overrides={"a": "Int64"},
-        )
-
-        assert lf.collect_schema().names() == ["a"]
-        assert lf.select(pl.len().alias("row_count")).collect().item() == 3
-
-    def test_csv_schema_overrides_are_applied(self, tmp_path: Path) -> None:
-        path = tmp_path / "quoted.csv"
-        path.write_text("quote_id,premium\n001,10.5\n002,11.5\n", encoding="utf-8")
-
-        lf = read_source(
-            path,
-            schema_overrides={"quote_id": "String", "premium": "Float64"},
-        )
-
-        schema = lf.collect_schema()
-        assert schema["quote_id"] == pl.String
-        assert schema["premium"] == pl.Float64
-        assert lf.collect()["quote_id"].to_list() == ["001", "002"]
-
-    def test_csv_schema_declaration_missing_column_fails_loudly(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "quoted.csv"
-        path.write_text("quote_id,premium\n001,10.5\n", encoding="utf-8")
-
-        with pytest.raises(SchemaMismatchError, match="Declared source schema mismatch"):
-            read_source(path, schema_overrides={"missing": "String"})
-
-    def test_ndjson_schema_declaration_missing_column_fails_loudly(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "source.jsonl"
-        pl.DataFrame({"premium": [10.5]}).write_ndjson(path)
-
-        with pytest.raises(SchemaMismatchError, match="Declared source schema mismatch"):
-            read_source(path, schema_overrides={"missing": "String"})
-
-    def test_invalid_declared_dtype_fails_loudly(self, tmp_path: Path) -> None:
-        path = tmp_path / "data.csv"
-        pl.DataFrame({"a": [1]}).write_csv(path)
-
-        with pytest.raises(SchemaMismatchError, match="Unsupported declared dtype"):
-            read_source(path, schema_overrides={"a": "NotAType"})
-
-    @pytest.mark.parametrize("name", ["col", "DataFrame", "Expr", "Config"])
-    def test_a_polars_attribute_that_is_not_a_dtype_is_rejected(
-        self, tmp_path: Path, name: str
-    ) -> None:
-        path = tmp_path / "data.csv"
-        pl.DataFrame({"a": [1]}).write_csv(path)
-
-        with pytest.raises(SchemaMismatchError, match=rf"column=a, dtype={name}\)"):
-            read_source(path, schema_overrides={"a": name})
-
-    def test_declared_dtypes_use_the_shared_dtype_vocabulary(self, tmp_path: Path) -> None:
-        path = tmp_path / "data.csv"
-        pl.DataFrame({"a": [1], "b": ["1.25"]}).write_csv(path)
-
-        lf = read_source(
-            path,
-            schema_overrides={"a": "float", "b": {"type": "Decimal", "precision": 6, "scale": 2}},
-        )
-
-        assert lf.collect_schema() == pl.Schema({"a": pl.Float64, "b": pl.Decimal(6, 2)})
-
-    def test_parquet_schema_declarations_validate_without_replacing_schema(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "source.parquet"
-        pl.DataFrame(
-            {"quote_id": ["001"], "premium": [10.5], "unused": [99]},
-        ).write_parquet(path)
-
-        lf = read_source(path, schema_overrides={"quote_id": "String"})
-
-        assert lf.collect_schema().names() == ["quote_id", "premium", "unused"]
-        assert lf.collect()["quote_id"].to_list() == ["001"]
-
-    def test_parquet_schema_declaration_mismatch_fails_loudly(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "source.parquet"
-        pl.DataFrame({"premium": [10.5]}).write_parquet(path)
-
-        with pytest.raises(SchemaMismatchError, match="Declared source schema mismatch"):
-            read_source(path, schema_overrides={"premium": "String"})
-
-    def test_json_schema_declaration_mismatch_fails_loudly(
-        self,
-        tmp_path: Path,
-    ) -> None:
-        path = tmp_path / "source.json"
-        pl.DataFrame({"premium": [10.5]}).write_json(path)
-
-        with pytest.raises(SchemaMismatchError, match="Declared source schema mismatch"):
-            read_source(path, schema_overrides={"premium": "String"})
 
 
 class TestReadSourceCaseInsensitive:

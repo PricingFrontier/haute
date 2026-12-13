@@ -106,7 +106,6 @@ _LITERAL_KEYWORDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
             "infer_schema_length",
             "quote_char",
             "raise_if_empty",
-            "schema_overrides",
             "separator",
             "truncate_ragged_lines",
         ),
@@ -121,8 +120,8 @@ _LITERAL_KEYWORDS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 # Polars defaults haute RELIES ON by leaving an argument unset. The plain CSV
-# scan in ``haute._io.read_source()`` -- ``pl.scan_csv(path_string)`` when no
-# schema is declared -- takes every inference default polars ships, so a column
+# scan in ``haute._io.read_source()`` -- ``pl.scan_csv(path_string, **CSV_STRICTNESS)``,
+# which declares no schema -- takes every inference default polars ships, so a column
 # inferred as String on one hundred rows and Int64 on a thousand is a pricing
 # input changing type with no error. A changed default is invisible to both
 # the config-argument intersection (the name still exists) and
@@ -253,8 +252,8 @@ class TestNoBreakingDriftAcrossTheCap:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Polars 2 resolves ``raise_if_empty`` and ``truncate_ragged_lines`` from the
-        other arguments when they are unset, so ``read_source`` passes both, with and
-        without declared types (``CSV_STRICTNESS``)."""
+        other arguments when they are unset, so ``read_source`` passes both
+        (``CSV_STRICTNESS``)."""
         from haute import _io
 
         path = tmp_path / "rows.csv"
@@ -268,12 +267,10 @@ class TestNoBreakingDriftAcrossTheCap:
 
         monkeypatch.setattr(polars, "scan_csv", recording_scan_csv)
         _io.read_source(path)
-        _io.read_source(path, schema_overrides={"id": "Int64"})
 
-        assert len(calls) == 2
+        assert len(calls) == 1
         assert _io.CSV_STRICTNESS == {"raise_if_empty": True, "truncate_ragged_lines": False}
-        for kwargs in calls:
-            assert {name: kwargs.get(name) for name in _io.CSV_STRICTNESS} == _io.CSV_STRICTNESS
+        assert {name: calls[0].get(name) for name in _io.CSV_STRICTNESS} == _io.CSV_STRICTNESS
 
     def test_defaults_the_bare_csv_scan_relies_on_still_hold(self) -> None:
         """A cap-range contract on the INSTALLED signature, not the committed JSON.

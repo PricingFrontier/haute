@@ -859,8 +859,7 @@ and environment with a branch control check).
 - **[io-layer](../io-layer/high-level.md)** — `_bundler.py` validates retained Data
   Inputs through the canonical provider registry and snapshot cache. `deploy/_schema.py`
   reads the top-level shape of a Quote Input's JSON sample
-  through `read_source`. Both respect `ExecutionProfile.DEPLOY_BATCH` /
-  `DEPLOY_LIVE` bounded-execution semantics.
+  through `read_source`, which takes the path alone and no execution profile.
 - **[cli](../cli/high-level.md)** — `src/haute/cli/_deploy.py`, `_smoke.py`,
   `src/haute/cli/_impact.py`, and `_status.py` are the production CLI consumers of this
   component's callable surface (`deploy_resolved()`, `resolve_config()`,

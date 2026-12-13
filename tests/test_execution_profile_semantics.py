@@ -2,9 +2,9 @@
 
 A snapshot is only safe to share between two executions if those executions
 would have produced the same data. Bounded profiles read their sources
-differently from the interactive preview — they project scans, refuse formats
-that cannot be scanned, and require a CSV's dtypes to be declared — so "the same
-node, the same graph" is not on its own a reason to reuse anything.
+differently from the interactive preview — they project scans and refuse what
+they cannot read within their memory policy — so "the same node, the same
+graph" is not on its own a reason to reuse anything.
 
 These fixtures materialise the same node under every bounded profile and compare
 schema, values and row order exactly. Where a profile differs, that difference
@@ -25,10 +25,8 @@ from haute._builders import _build_node_fn
 from haute._execution_admission import create_admitted_execution_context
 from haute._execution_context import ExecutionProfile
 from haute._graph_walker import CollectPolicy, walk_graph
-from haute._io import read_source
 from haute._polars_utils import bounded_collect_batches, bounded_sink
 from haute._types import PipelineGraph
-from haute.errors import BoundedMemoryUnsupportedError
 from haute.execution import execute_lazy_graph
 from tests._project import use_project
 from tests.conftest import make_edge, make_graph
@@ -606,70 +604,11 @@ def test_a_limited_preview_is_the_first_rows_of_the_bounded_data(
     )
 
 
-# ---------------------------------------------------------------- refusals
+# ------------------------------------------------------------ source paths
 
-# A file Data Input in a bounded execution always reads a *published input
-# snapshot*, which is built by inspecting the source completely. The direct
-# bounded read below is the other source path — the one that refuses what it
-# cannot read within its memory policy — and these fixtures pin that the
-# refusal is the same one under every bounded profile.
-
-
-def _csv_without_declared_dtypes(project: Path) -> tuple[Path, dict[str, Any] | None]:
-    QUOTES.write_csv(project / "quotes.csv")
-    return project / "quotes.csv", None
-
-
-def _plain_json(project: Path) -> tuple[Path, dict[str, Any] | None]:
-    (project / "quotes.json").write_text(QUOTES.write_json(), encoding="utf-8")
-    return project / "quotes.json", None
-
-
-REJECTION_FIXTURES = {
-    "csv_without_declared_dtypes": _csv_without_declared_dtypes,
-    "plain_json": _plain_json,
-}
-
-
-@pytest.mark.parametrize("fixture_name", sorted(REJECTION_FIXTURES))
-def test_every_bounded_profile_refuses_the_same_sources_the_same_way(
-    fixture_name: str, project: Path
-) -> None:
-    """A source one bounded profile will not read directly, none of them will.
-
-    A profile that read what the others refuse could publish a generation the
-    rest could never have produced, and the store would hand it to them as
-    though it were their own.
-    """
-    path, overrides = REJECTION_FIXTURES[fixture_name](project)
-
-    messages: dict[ExecutionProfile, str] = {}
-    for profile in BOUNDED_PROFILES:
-        with pytest.raises(BoundedMemoryUnsupportedError) as refusal:
-            read_source(path, profile=profile, schema_overrides=overrides).collect()
-        # Each refusal names the profile that refused, which is the one thing
-        # they are allowed to differ by.
-        messages[profile] = str(refusal.value).replace(profile.value, "<profile>")
-
-    assert len(set(messages.values())) == 1, (
-        f"{fixture_name} is refused differently per profile: {messages}"
-    )
-
-
-@pytest.mark.parametrize("fixture_name", sorted(REJECTION_FIXTURES))
-def test_an_unprofiled_read_takes_what_the_bounded_profiles_refuse(
-    fixture_name: str, project: Path
-) -> None:
-    """The refusal is the profile's, not the file's — which is why it matters.
-
-    The same source read without a bounded profile succeeds, so a generation
-    could exist for data no bounded execution would ever have read itself.
-    """
-    path, overrides = REJECTION_FIXTURES[fixture_name](project)
-
-    frame = read_source(path, schema_overrides=overrides).collect()
-
-    assert frame.height == QUOTES.height
+# A file Data Input in a bounded execution reads a *published input snapshot*,
+# which is built by inspecting the source completely, unless it is a Parquet file,
+# which is scanned directly.
 
 
 def test_a_bounded_execution_reads_an_undeclared_csv_through_its_input_snapshot(

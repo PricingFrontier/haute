@@ -14,8 +14,7 @@ Design rules carried over from the io-nodes review (IO12):
 - **Chunkability is opt-in** — nothing here registers with the chunking
   machinery; new formats are not chunkable by omission.
 - **Bounded memory is enforced before parse** — eager-only formats are
-  refused in bounded profiles up front, mirroring the plain-JSON rule in
-  ``read_source``.
+  refused in bounded profiles up front.
 - **Security posture is format-independent** — every path-kind source/target
   goes through the same URL/`..` guard as the existing nodes; remote object
   stores stay a separate policy decision (their argument surface —

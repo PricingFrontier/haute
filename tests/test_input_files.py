@@ -244,60 +244,18 @@ def test_an_empty_json_lines_file_holds_no_quotes(tmp_path: Path) -> None:
         list(_iter_records(tmp_path / "quotes.json"))
 
 
-@pytest.mark.parametrize(
-    ("body", "offset"),
-    [
-        (b"id,r\xe9gion\n1,N\n", 4),
-        # A two-byte character split across the decoder's chunks, then a bad byte.
-        (b"x" * (1024 * 1024 - 1) + "é".encode() + b"\xff", 1024 * 1024 + 1),
-        # A sequence the file's end leaves unfinished.
-        (b"id,value\n1,\xc3", 11),
-    ],
-    ids=["latin-1-header", "across-chunks", "unfinished-at-the-end"],
-)
-def test_a_file_that_is_not_utf8_is_refused_at_its_first_bad_byte(
-    tmp_path: Path, body: bytes, offset: int
-) -> None:
-    from haute._input_files import not_utf8_file_error
-
-    path = tmp_path / "quotes.csv"
-    path.write_bytes(body)
-
-    refused = not_utf8_file_error(path)
-
-    assert refused is not None
-    line, column = file_position(path, offset)
-    assert refused.message == (
-        f"quotes.csv is not valid UTF-8: byte 0x{body[offset]:02X} at line {line}, "
-        f"column {column}. Save it as UTF-8."
-    )
-
-
-def test_a_utf8_file_is_not_refused_as_not_utf8(tmp_path: Path) -> None:
-    from haute._input_files import not_utf8_file_error
-
-    path = tmp_path / "quotes.csv"
-    path.write_bytes("id,région\n1,N\n".encode())
-
-    assert not_utf8_file_error(path) is None
-
-
-@pytest.mark.parametrize("compressed", [False, True], ids=["raw", "gzip"])
-def test_a_fault_is_placed_without_holding_what_comes_before_it(
-    tmp_path: Path, compressed: bool
-) -> None:
-    """A fault 12 MiB into a file, on a line as long, is placed holding a bounded chunk (and,
-    for a gzip file, the decompressor's own bounded buffers), never what comes before it."""
-    import gzip
+def test_a_fault_is_placed_without_holding_what_comes_before_it(tmp_path: Path) -> None:
+    """A fault 12 MiB into a file, on a line as long, is placed holding a bounded chunk,
+    never what comes before it."""
     import tracemalloc
 
     body = b'{"id": 1}\n' + b"x" * (12 * 1024 * 1024)
     path = tmp_path / "quotes.jsonl"
-    path.write_bytes(gzip.compress(body, mtime=0) if compressed else body)
+    path.write_bytes(body)
 
     tracemalloc.start()
     try:
-        position = file_position(path, len(body), decompressed=compressed)
+        position = file_position(path, len(body))
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -348,38 +306,14 @@ def _compressed(kind: str, data: bytes) -> bytes:
 def test_a_compressed_csv_that_cannot_be_decompressed_is_refused_in_words(
     tmp_path: Path, kind: str
 ) -> None:
-    """A small file truncated by its last byte: each decompressor's own failure, said for
-    the file by a read that reaches it (a probe of a large file's first bytes need not)."""
+    """A small file truncated by its last byte, which the encoding check's read of its
+    first bytes reaches: each decompressor's own failure is said for the file."""
     path = tmp_path / "quotes.csv"
     path.write_bytes(_compressed(kind, b"row_id,value\n1,a\n2,b\n")[:-1])
 
-    from haute._input_files import not_utf8_file_error
-
-    said = (
-        f"quotes.csv is a {kind} file that cannot be decompressed: it may be truncated or damaged."
-    )
-    # Read in full (the header check's decode) and only its first bytes (the encoding check).
-    with pytest.raises(InputFileError) as decoded:
-        not_utf8_file_error(path)
     with pytest.raises(InputFileError) as probed:
         text_encoding_refusal(path)
 
-    assert decoded.value.message == probed.value.message == said
-
-
-def test_a_readers_own_refusal_inside_a_compressed_stream_passes_as_it_is(
-    tmp_path: Path,
-) -> None:
-    """Only the decompressor's read is guarded: a header that is not UTF-8 inside a gzip
-    file is refused as not UTF-8, never as a damaged stream."""
-    from haute._input_files import not_utf8_file_error
-
-    path = tmp_path / "quotes.csv"
-    path.write_bytes(_compressed("gzip", "id,r\xe9gion\n1,N\n".encode("latin-1")))
-
-    refused = not_utf8_file_error(path)
-
-    assert refused is not None
-    assert refused.message == (
-        "quotes.csv is not valid UTF-8: byte 0xE9 at line 1, column 5. Save it as UTF-8."
+    assert probed.value.message == (
+        f"quotes.csv is a {kind} file that cannot be decompressed: it may be truncated or damaged."
     )
