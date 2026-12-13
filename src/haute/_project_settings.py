@@ -227,7 +227,10 @@ def settings_text_with(folder: Path, table: str, key: str, value: Any) -> str:
     shape the file gives it (a header, only sub-tables' headers, or inline) and made where the
     file has none. Raises :class:`ProjectSettingsError` for a file the parse refuses or none.
     """
+    import tomllib
+
     import tomlkit
+    from tomlkit.container import OutOfOrderTableProxy
     from tomlkit.exceptions import TOMLKitError
     from tomlkit.items import InlineTable, Table
 
@@ -247,13 +250,24 @@ def settings_text_with(folder: Path, table: str, key: str, value: Any) -> str:
     if section is None:
         document[table] = tomlkit.table()
         section = document[table]
-    if not isinstance(section, Table | InlineTable):  # the parse refuses any other shape
+    # A table whose headers other tables split (``[ci]``, then ``[deploy]``, then
+    # ``[ci.staging]``) is tomlkit's out-of-order proxy, which sets the key in its first part
+    # (second branch review P05-6: it was refused as no table).
+    if not isinstance(section, Table | InlineTable | OutOfOrderTableProxy):
         raise ProjectSettingsError(
             f"{SETTINGS_FILE} ({path}): [{table}] is not a table.", path=path, text=current.text
         )
     section[key] = value
     text = tomlkit.dumps(document)
     _parse(path, text.encode("utf-8"))
+    written = tomllib.loads(text).get(table)
+    if not isinstance(written, dict) or written.get(key) != value:
+        raise ProjectSettingsError(
+            f"{SETTINGS_FILE} ({path}): {key} could not be set in [{table}] as the file lays it "
+            "out: set it there by hand.",
+            path=path,
+            text=current.text,
+        )
     return text
 
 

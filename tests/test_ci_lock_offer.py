@@ -644,8 +644,17 @@ _PROJECT_TABLE = '[project]\nname = "pricing"\n'
             'ci = {provider = "github"}\n\n' + _PROJECT_TABLE,
             'ci = {provider = "github",requirements_lock = true}\n\n' + _PROJECT_TABLE,
         ),
+        # Second branch review P05-6: [ci] split by another table was refused.
+        (
+            _PROJECT_TABLE
+            + '\n[ci]\nprovider = "github"\n\n[safety]\nimpact_dataset = ""\n'
+            + '\n[ci.staging]\nendpoint_suffix = "-staging"\n',
+            _PROJECT_TABLE
+            + '\n[ci]\nprovider = "github"\nrequirements_lock = true\n\n[safety]\n'
+            + 'impact_dataset = ""\n\n[ci.staging]\nendpoint_suffix = "-staging"\n',
+        ),
     ],
-    ids=["no-table", "only-sub-tables", "inline"],
+    ids=["no-table", "only-sub-tables", "inline", "split"],
 )
 def test_settings_text_with_sets_the_key_in_whatever_shape_the_table_has(
     tmp_path: Path, settings: str, expected: str
