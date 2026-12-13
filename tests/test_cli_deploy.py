@@ -671,7 +671,9 @@ class TestResolutionFailures:
 
         use_project(tmp_path)
         _make_toml(tmp_path)
-        failure = MlflowDestinationUnconfigured("Databricks is not configured for MLflow")
+        failure = MlflowDestinationUnconfigured(
+            "Databricks is not configured for MLflow", destination="databricks"
+        )
         monkeypatch.setenv("CI", "true")
         with patch("haute.deploy._config.resolve_config", side_effect=failure):
             result = runner.invoke(cli, ["deploy", "--dry-run"])

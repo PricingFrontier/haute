@@ -46,7 +46,9 @@ def test_every_command_reads_its_environment_that_way(monkeypatch: pytest.Monkey
 
 
 def test_a_ci_job_with_no_mlflow_credentials_is_told_what_to_add() -> None:
-    unconfigured = MlflowDestinationUnconfigured("Databricks is not configured for MLflow")
+    unconfigured = MlflowDestinationUnconfigured(
+        "Databricks is not configured for MLflow", destination="databricks"
+    )
 
     hint = missing_credentials_hint(unconfigured, {"CI": "true"})
 
@@ -55,3 +57,14 @@ def test_a_ci_job_with_no_mlflow_credentials_is_told_what_to_add() -> None:
     # On an analyst's machine the error's own words, which name .env, are the remedy.
     assert missing_credentials_hint(unconfigured, {}) is None
     assert missing_credentials_hint(ValueError("no output node"), {"CI": "true"}) is None
+
+
+def test_a_server_destination_left_unset_is_not_told_to_add_the_databricks_pair() -> None:
+    """Second branch review P05-7: the hint named the Databricks pair whatever destination
+    was unset, so a pipeline reading an MLflow server was told to add secrets it never
+    reads."""
+    unconfigured = MlflowDestinationUnconfigured(
+        "MLflow server is not configured", destination="server"
+    )
+
+    assert missing_credentials_hint(unconfigured, {"CI": "true"}) is None

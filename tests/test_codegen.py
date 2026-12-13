@@ -3974,7 +3974,9 @@ class TestFormatContractKwargFailLoud:
         """
         from haute.modelling._mlflow_settings import MlflowDestinationUnconfigured
 
-        unconfigured = MlflowDestinationUnconfigured("MLflow server is not configured")
+        unconfigured = MlflowDestinationUnconfigured(
+            "MLflow server is not configured", destination="server"
+        )
         assert self._rescued(monkeypatch, unconfigured) is None
 
     def test_other_mlflow_config_error_propagates(self, monkeypatch):

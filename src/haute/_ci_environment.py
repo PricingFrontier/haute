@@ -27,12 +27,16 @@ def drop_unexpanded_macros(environ: MutableMapping[str, str] | None = None) -> l
 
 
 def missing_credentials_hint(error: BaseException, environ: Mapping[str, str]) -> str | None:
-    """What to add to a CI job's provider when *error* is MLflow's destination holding no
-    credentials there, or None for any other failure or outside a CI job."""
+    """What to add to a CI job's provider when *error* is MLflow on Databricks holding no
+    credentials there, or None for any other failure, another destination (a server's
+    address is no secret the generated files pass, and the error's own words say where it
+    goes), or outside a CI job (second branch review P05-7)."""
     from haute._scaffold import PIPELINE_READ_SECRETS
     from haute.modelling._mlflow_settings import MlflowDestinationUnconfigured
 
     if not isinstance(error, MlflowDestinationUnconfigured) or not environ.get("CI"):
+        return None
+    if error.destination != "databricks":
         return None
     names = " and ".join(PIPELINE_READ_SECRETS)
     return (
