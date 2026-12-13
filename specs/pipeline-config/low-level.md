@@ -958,7 +958,9 @@ made in one place:
   `AzureCLI@2` step's through `_azure_cli_step`'s `env`), the Validate stage naming the
   `haute-credentials` group with `_azure_devops_head`'s `group`, which an automated project
   passes unless it signs in through a service connection. GitLab's file names none.
-  `pipeline_read_secrets(project_root)` parses the project's pipeline, flattened, and answers
+  `pipeline_read_secrets(project_root)` parses, flattened, the pipeline a deploy run in the
+  project's folder resolves (`_project.resolve_pipeline_file`: `[project] pipeline`, else
+  `main.py`, else the folder's one pipeline file), and answers
   the names while a node's config has `mlflow_destination` `databricks` and a `source_type` of
   `run` or `registered`, none for a pipeline that cannot be read; `project_ci_secrets` puts
   them after the project's own. `haute._ci_environment` holds `drop_unexpanded_macros`

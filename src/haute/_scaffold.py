@@ -989,18 +989,17 @@ def pipeline_read_secrets(project_root: Path) -> list[str]:
     """:data:`PIPELINE_READ_SECRETS` when a node of *project_root*'s pipeline reads a model
     or an optimiser result from MLflow on Databricks, which resolving it then takes: the
     generated steps are given them either way, and this says whether the project has to set
-    them. None when no node does, and none for a pipeline that cannot be read, which a
-    deploy refuses in its own words."""
+    them. None when no node does, and none for a pipeline that cannot be found or read, which
+    a deploy refuses in its own words. The pipeline is the one a deploy run in the project's
+    folder resolves (:func:`~haute._project.resolve_pipeline_file`): ``[project] pipeline``,
+    else ``main.py``, else the folder's one pipeline file."""
+    from haute._project import resolve_pipeline_file
     from haute._project_context import ProjectContext, project_scope
-    from haute._project_settings import read_project_settings
     from haute.errors import HauteError
     from haute.parser import parse_pipeline_file
 
-    settings = read_project_settings(project_root)
-    if settings is None:
-        return []
-    pipeline = project_root / (settings.path_setting("project", "pipeline") or "main.py")
     try:
+        pipeline = resolve_pipeline_file(project_root)
         with project_scope(ProjectContext.at(project_root)):
             graph = parse_pipeline_file(pipeline, flatten=True)
     except (OSError, SyntaxError, ValueError, HauteError):
