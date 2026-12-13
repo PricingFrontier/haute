@@ -712,3 +712,95 @@ def test_haute_from_a_package_index_the_project_names_is_turned_on(
     body = _turn_on(client)
     assert body["haute_requirement"] == f"haute[databricks]>={RUNNING}"
     assert _setting(project) is True
+
+
+# ---------------------------------------------------------------------------
+# Raising the haute requirement: the lower bound alone (second branch review P05-1, P05-2)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("given", "clauses"),
+    [
+        ("haute==0.8.0", {">=0.9.0"}),
+        ("haute~=0.8.0", {">=0.9.0"}),
+        ("haute>=0.8,<2", {"<2", ">=0.9.0"}),
+        ("haute>0.7,!=0.8.1", {"!=0.8.1", ">=0.9.0"}),
+        ("haute~=0.9.0", {"~=0.9.0", ">=0.9.0"}),
+    ],
+)
+def test_only_the_lower_bound_is_raised_and_the_rest_kept(given: str, clauses: set[str]) -> None:
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    raised = _ci_lock_offer.raised_lower_bound(Requirement(given), Version(RUNNING))
+
+    assert {str(clause) for clause in raised.specifier} == clauses
+
+
+def test_extras_and_markers_are_kept_when_the_bound_is_raised() -> None:
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    given = Requirement('haute[databricks]>=0.8 ; python_version >= "3.11"')
+
+    raised = _ci_lock_offer.raised_lower_bound(given, Version(RUNNING))
+
+    assert raised.extras == {"databricks"}
+    assert str(raised.marker) == 'python_version >= "3.11"'
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        ("haute>=1.0.0", "newer than this editor's Haute 0.9.0"),
+        ("haute==1.2.0", "newer than this editor's Haute 0.9.0"),
+        ("haute>0.9.0", "newer than this editor's Haute 0.9.0"),
+        ("haute<0.9", "excludes this editor's Haute 0.9.0 by more than its lower bound"),
+        ("haute>=0.8,!=0.9.0", "excludes this editor's Haute 0.9.0 by more than its lower bound"),
+    ],
+)
+def test_a_requirement_raising_its_lower_bound_cannot_satisfy_is_refused(
+    given: str, says: str
+) -> None:
+    """``haute>=1.0.0`` awaiting its lock was lowered to the editor's Haute, and an upper
+    bound or an exclusion was dropped: neither is raising a lower bound."""
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    with pytest.raises(_ci_lock_offer.CiLockError, match=says):
+        _ci_lock_offer.raised_lower_bound(Requirement(given), Version(RUNNING))
+
+
+def test_every_haute_requirement_a_project_splits_by_markers_is_raised(
+    client: TestClient, project: Path
+) -> None:
+    # Markers in single quotes: _pyproject writes each requirement in a TOML string.
+    text = _pyproject("haute>=0.8.0 ; sys_platform == 'win32'").replace(
+        '    "polars>=1",\n',
+        '    "haute[databricks]>=0.8.0 ; sys_platform != \'win32\'",\n    "polars>=1",\n',
+    )
+    _write(project, "pyproject.toml", text)
+    _git(project, "commit", "-qam", "split by markers")
+    _adopt(client)
+
+    body = _turn_on(client)
+
+    dependencies = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["dependencies"]
+    assert dependencies[:2] == [
+        f'haute>={RUNNING}; sys_platform == "win32"',
+        f'haute[databricks]>={RUNNING}; sys_platform != "win32"',
+    ]
+    assert body["haute_requirement"] == "; ".join(dependencies[:2])
+
+
+def test_a_lock_split_by_markers_holding_a_newer_haute_is_refused(
+    client: TestClient, project: Path
+) -> None:
+    _write(project, "uv.lock", _uv_lock("0.8.0") + _uv_lock("1.0.0").split("\n", 1)[1])
+    _git(project, "commit", "-qam", "two locked")
+    _adopt(client)
+
+    assert "locks Haute 1.0.0, newer than this editor's" in _refused(client)

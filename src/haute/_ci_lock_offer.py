@@ -23,6 +23,7 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import haute
 from haute._git import commit_save, get_identity, resolve_ledger
@@ -35,6 +36,10 @@ from haute._project_settings import (
 )
 from haute._scaffold_files import lf_bytes
 from haute.errors import ConfigError, DeployError
+
+if TYPE_CHECKING:
+    from packaging.requirements import Requirement
+    from packaging.version import Version
 
 #: The save that records the files Have CI make it writes.
 SAVE_MESSAGE = "Have CI make the package lock"
@@ -109,21 +114,66 @@ class _Plan:
     haute_requirement: str | None
 
 
-def _locked_haute(project_root: Path) -> str | None:
-    """The Haute version the project's ``uv.lock`` locks; ``None`` with no lock, no Haute in
-    it, or a lock that does not read, which CI's ``uv lock`` makes again anyway."""
+def _locked_haute(project_root: Path) -> list[str]:
+    """Every Haute version the project's ``uv.lock`` locks (a resolution split by markers
+    locks one per fork); none with no lock, no Haute in it, or a lock that does not read,
+    which CI's ``uv lock`` makes again anyway."""
     try:
         lock = tomllib.loads(read_user_text(project_root / "uv.lock"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError):
-        return None
+        return []
     packages = lock.get("package")
     if not isinstance(packages, list):
-        return None
-    for package in packages:
-        if isinstance(package, dict) and package.get("name") == "haute":
-            version = package.get("version")
-            return version if isinstance(version, str) else None
-    return None
+        return []
+    return [
+        package["version"]
+        for package in packages
+        if isinstance(package, dict)
+        and package.get("name") == "haute"
+        and isinstance(package.get("version"), str)
+    ]
+
+
+def raised_lower_bound(requirement: Requirement, running: Version) -> Requirement:
+    """*requirement* with its lower bound raised to *running*, the rest of it kept (an upper
+    bound, an exclusion, its extras and markers): each clause that excludes *running* from
+    below (``>=``, ``>``, ``==``, ``===``, ``~=`` with a version below it) gives way to
+    ``>=running``. Raises :class:`CiLockError` for a lower bound above *running* (the project
+    asks for a newer Haute than this editor's) and for a requirement the rest of which still
+    excludes *running* (second branch review P05-1: the whole specifier was replaced, which
+    could lower ``haute>=1.0.0`` to the editor's and dropped every other bound)."""
+    from packaging.requirements import Requirement
+    from packaging.specifiers import Specifier, SpecifierSet
+    from packaging.version import InvalidVersion, Version
+
+    kept: list[str] = []
+    for clause in requirement.specifier:
+        bound = clause.version.removesuffix(".*")
+        try:
+            version = Version(bound)
+        except InvalidVersion:
+            version = None
+        lower = clause.operator in (">=", ">", "==", "===", "~=")
+        excludes = not clause.contains(running, prereleases=True)
+        if lower and excludes and version is not None and version >= running:
+            raise CiLockError(
+                f"pyproject.toml asks for {requirement}, newer than this editor's Haute "
+                f"{running}. Install that Haute on this computer and turn it on from there."
+            )
+        # A plain lower bound gives way to the raised one; a pin or a compatible release
+        # that allows the running Haute stays, and an upper bound or an exclusion always does.
+        if clause.operator in (">=", ">") or (lower and excludes):
+            continue
+        kept.append(str(clause))
+    raised = Requirement(str(requirement))
+    raised.specifier = SpecifierSet(",".join([*kept, str(Specifier(f">={running}"))]))
+    if not raised.specifier.contains(running, prereleases=True):
+        raise CiLockError(
+            f"pyproject.toml asks for {requirement}, which excludes this editor's Haute "
+            f"{running} by more than its lower bound: change it to allow {running}, then turn "
+            "this on."
+        )
+    return raised
 
 
 #: The keys of a ``[tool.uv.sources]`` entry that only says which package index a released
@@ -148,7 +198,6 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
     when they would not."""
     import tomlkit
     from packaging.requirements import InvalidRequirement, Requirement
-    from packaging.specifiers import SpecifierSet
     from packaging.utils import canonicalize_name
     from packaging.version import InvalidVersion, Version
     from tomlkit.exceptions import TOMLKitError
@@ -168,16 +217,17 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
         raise CiLockError(f"pyproject.toml could not be read: {exc}") from exc
     project = document.get("project")
     dependencies = project.get("dependencies") if isinstance(project, Mapping) else None
-    index, requirement = None, None
+    # Every haute requirement: a project may split it by markers, one per platform or Python
+    # (second branch review P05-2: the first alone was raised).
+    hautes: list[tuple[int, Requirement]] = []
     for position, entry in enumerate(dependencies if isinstance(dependencies, list) else []):
         try:
             parsed = Requirement(str(entry))
         except InvalidRequirement:
             continue
         if canonicalize_name(parsed.name) == "haute":
-            index, requirement = position, parsed
-            break
-    if index is None or requirement is None or not isinstance(dependencies, list):
+            hautes.append((position, parsed))
+    if not hautes or not isinstance(dependencies, list):
         raise CiLockError(
             "pyproject.toml lists no haute under [project] dependencies, so CI would not "
             "install the Haute its checks run."
@@ -190,7 +240,9 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
         if isinstance(sources, Mapping)
         else []
     )
-    if requirement.url is not None or not all(_from_an_index(each) for each in haute_sources):
+    if any(requirement.url is not None for _, requirement in hautes) or not all(
+        _from_an_index(each) for each in haute_sources
+    ):
         # pip, checking hashes, refuses a package from a path or a link, and no version
         # bound can be set on one.
         raise CiLockError(
@@ -198,29 +250,34 @@ def _raised_haute_requirement(project_root: Path) -> tuple[str, str] | None:
             "computer without uv installs only released packages, so depend on a released "
             "Haute first."
         )
-    locked = _locked_haute(project_root)
-    locked_version = None
-    if locked is not None:
+    locked_versions = []
+    for locked in _locked_haute(project_root):
         try:
-            locked_version = Version(locked)
+            locked_versions.append(Version(locked))
         except InvalidVersion:
-            locked_version = None
-        if locked_version is not None and locked_version > version:
-            raise CiLockError(
-                f"The project locks Haute {locked}, newer than this editor's {running}. "
-                f"Install Haute {locked} on this computer and turn it on from there."
-            )
+            continue
+    newer = [locked for locked in locked_versions if locked > version]
+    if newer:
+        raise CiLockError(
+            f"The project locks Haute {max(newer)}, newer than this editor's {running}. "
+            f"Install Haute {max(newer)} on this computer and turn it on from there."
+        )
     # CI's `uv lock` keeps a locked version only while the requirement allows it, so the
     # requirement is read whatever the lock holds.
-    older_locked = locked_version is not None and locked_version < version
-    if requirement.specifier.contains(version, prereleases=True) and not older_locked:
+    older_locked = any(locked < version for locked in locked_versions)
+    raised_any: list[str] = []
+    for position, requirement in hautes:
+        if requirement.specifier.contains(version, prereleases=True) and not older_locked:
+            continue
+        raised = str(raised_lower_bound(requirement, version))
+        if raised != str(requirement):
+            dependencies[position] = raised
+            raised_any.append(raised)
+    if not raised_any:
         return None
-    requirement.specifier = SpecifierSet(f">={running}")
-    raised = str(requirement)
-    dependencies[index] = raised
     text = tomlkit.dumps(document)
     tomllib.loads(text)  # what is written must read back as TOML
-    return text, raised
+    return text, "; ".join(raised_any)
 
 
 def _plan(project_root: Path) -> _Plan:
