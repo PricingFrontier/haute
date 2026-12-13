@@ -2092,8 +2092,8 @@ class TestModelsFromCode:
                 f"Expected file path (str), got {type(python_model_arg)}"
             )
             assert python_model_arg.endswith("_model_code.py")
-            # The signature is the one predict's type hints give, a quote per object:
-            # a signature passed here would make MLflow frame and type the request.
+            # No signature is built from the pipeline's columns: MLflow records the one
+            # predict's type hints give, an object per quote.
             assert "signature" not in log_call.kwargs
 
 

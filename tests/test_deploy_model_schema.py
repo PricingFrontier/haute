@@ -243,27 +243,37 @@ class TestHauteModelPredict:
     def test_predict_answers_as_the_container_writes_json(self):
         """The answer is the container's response rows as JSON values: an empty value left
         out (a pandas answer sent an empty number as ``NaN``, which is not JSON), a date as
-        its ISO text and a decimal as its exact digits, which MLflow's own writer cannot
-        write from Python's values."""
+        its ISO text, a decimal as its exact digits, which MLflow's own writer cannot write
+        from Python's values, and a 128-bit integer whole."""
         from datetime import date
         from decimal import Decimal
+
+        from haute.deploy._response_json import response_json, response_rows
 
         answer = pl.DataFrame(
             {
                 "premium": [None, 1.5],
                 "start": [date(2026, 1, 2), date(2026, 1, 3)],
                 "rate": [Decimal("1.10"), Decimal("2.25")],
+                "key": [2**100, 7],
             },
-            schema={"premium": pl.Float64, "start": pl.Date, "rate": pl.Decimal(10, 2)},
+            schema={
+                "premium": pl.Float64,
+                "start": pl.Date,
+                "rate": pl.Decimal(10, 2),
+                "key": pl.Int128,
+            },
         )
 
         with patch("haute.deploy._scorer.score_graph", return_value=answer):
             result = self._model().predict(MagicMock(), [{"x": 1.0}, {"x": 2.0}])
 
         assert result == [
-            {"start": "2026-01-02", "rate": "1.10"},
-            {"premium": 1.5, "start": "2026-01-03", "rate": "2.25"},
+            {"start": "2026-01-02", "rate": "1.10", "key": 2**100},
+            {"premium": 1.5, "start": "2026-01-03", "rate": "2.25", "key": 7},
         ]
+        # Exactly the rows a container's response writes.
+        assert result == json.loads(response_json(response_rows(answer)))
 
     def test_predict_admits_before_scoring(self, monkeypatch):
         """A request is admitted, by its number of quotes, before anything reads it."""

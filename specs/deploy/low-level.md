@@ -750,8 +750,9 @@ give, an object of any values per quote in and out (`list[dict[str, Any]]`), so 
 request or response is in it (a Unity Catalog model needs a signature with both, which this
 is). Haute's reader is the request's one typing, on Databricks as in a container: a value
 that does not fit is refused by it, a decimal in an answer is written as the container writes
-it (its exact digits, as text), and no column is refused at deploy for its MLflow type, as
-none is for a container. The model is logged with the manifest + every bundled artefact attached (each staged first by
+it (its exact digits, as text), a 128-bit integer too (whole, as a JSON number, which a client
+reading numbers as doubles rounds past 2^53), and no column is refused at deploy for its MLflow
+type, as none is for a container. The model is logged with the manifest + every bundled artefact attached (each staged first by
 `copy_verified` into a temporary directory removed after logging, under its flat file name,
 `artifact_file_name`, since MLflow copies a model's artefacts into one directory by file name, so a file changed since
 resolution fails the deploy before MLflow copies it), the bundled `utility` package and, when
@@ -1379,7 +1380,8 @@ what they cover:
   error paths, temp-file cleanup, `.env` loading, `resolve_config` edge cases (the one
   refusal of a pipeline with no request input leading to its response: a sole Data Input,
   two Data Inputs and a Constant alone, in the same words),
-  `get_deploy_status`, MLflow signature/conda-env building, Databricks connectivity
+  `get_deploy_status`, the quotes MLflow hands `predict` as the Workbench Input reads them,
+  conda-env building, Databricks connectivity
   checks, and, in `test_deploy_impact_report.py`, the full `src/haute/deploy/_impact.py` surface — batched scoring,
   `ColumnStats`/`SegmentRow`/report building, terminal/Markdown formatting — plus the
   `TestBugB4PrunerUsesOriginalEdges` and `TestBugB10LexicographicVersionComparison`
