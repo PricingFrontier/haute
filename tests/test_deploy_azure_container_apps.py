@@ -34,6 +34,9 @@ from tests.test_workbench_rollout import (
 TAG = "acr.example.io/pricing/motor:abc1234"
 #: An image's version: its tag, the short form of the commit it was built from.
 RELEASE = "abc1234"
+#: The image IT's setup puts on a production app before its first release, as the docs
+#: give it: of another repository than the project's, and recorded by nothing.
+PLACEHOLDER = "mcr.microsoft.com/k8se/quickstart:latest"
 #: The project a promotion is run in.
 _PROJECT = Path("motor-pricing")
 
@@ -556,7 +559,7 @@ def test_production_is_updated_to_the_image_the_run_checked_and_nothing_is_built
     analysis recorded, whatever staging runs by then (second branch review X4-2)."""
     from haute.deploy._release_record import AppImage
 
-    production = FakeHost(OLD)
+    production = FakeHost(PLACEHOLDER)
 
     result, said = _promote(production)
 
@@ -578,7 +581,7 @@ def test_production_is_updated_to_the_image_the_run_checked_and_nothing_is_built
 
 
 def test_a_production_step_run_again_changes_nothing() -> None:
-    production = FakeHost(OLD)
+    production = FakeHost(PLACEHOLDER)
     _promote(production)
     production.calls.clear()
 
@@ -698,7 +701,7 @@ def test_the_registry_is_the_images_host_whatever_its_case_or_its_path() -> None
 
 def test_production_that_could_not_pull_the_checked_image_is_refused_and_not_changed() -> None:
     """The registry is the one the checked image is in, wherever haute.toml now points."""
-    production = FakeHost(OLD, registries=())
+    production = FakeHost(PLACEHOLDER, registries=())
 
     with pytest.raises(DeployError) as refused:
         _promote(production)
@@ -821,9 +824,65 @@ def test_production_is_held_to_the_commit_its_app_records() -> None:
 
 
 def test_production_with_no_recorded_release_is_held_to_nothing() -> None:
-    production = FakeHost(OLD)
+    production = FakeHost(PLACEHOLDER)
 
     with patch.object(azure, "not_behind") as held:
         _promote(production)
 
     assert held.call_args.args[:3] == (COMMIT, (), _PROJECT)
+
+
+#: A later release than the record's, put into service by a production step that could not
+#: record it.
+LATER = "acr.example.io/pricing/motor@sha256:" + "b" * 64
+
+
+def test_an_app_serving_a_release_its_record_does_not_name_is_refused() -> None:
+    """Confirmation round of the second branch review, release finding 2: production ran A
+    and recorded it; B went into service and its record could not be written, so the app
+    serves B under A's record. Releasing A's run again passed the commit check against A's
+    record and put B's older predecessor back. Now the app serving an image its record does
+    not name is refused before anything is compared or changed."""
+    from dataclasses import replace
+
+    production = FakeHost(OLD)
+    production.record(Recorded(OLD, "older", COMMIT))
+    production.revisions["motor--old"] = replace(production.revisions["motor--old"], image=LATER)
+    production.calls.clear()
+
+    with (
+        patch.object(azure, "not_behind", side_effect=AssertionError("compared")),
+        pytest.raises(DeployError) as refused,
+    ):
+        _promote(production, _checked(image=OLD))
+
+    said = str(refused.value)
+    assert f"serves {LATER}, which its record does not name (it names {OLD})" in said
+    assert "Run the production step that released it again, which records it" in said
+    assert production.calls == []
+
+
+def test_an_app_serving_an_unrecorded_release_of_the_project_is_refused() -> None:
+    """The first production release whose record could not be written leaves the app serving
+    an image of the project's repository with no record: that is not Azure's placeholder."""
+    production = FakeHost(LATER)
+
+    with pytest.raises(DeployError, match=f"serves {LATER}, which no record on it names"):
+        _promote(production)
+
+    assert production.calls == []
+
+
+def test_the_production_step_that_could_not_record_run_again_records_it() -> None:
+    """The way out the refusal names: the step that released the image the app serves, run
+    again, finds it serving, changes nothing and records it."""
+    production = FakeHost(NEW)
+    production.record(Recorded(OLD, "older", "c" * 40))
+    production.calls.clear()
+
+    with patch.object(azure, "not_behind"):
+        _, said = _promote(production)
+
+    assert [call[0] for call in production.calls] == ["record"]
+    assert _recorded(production.tags) == Recorded(NEW, RELEASE, COMMIT)
+    assert "changing nothing" in said[1]

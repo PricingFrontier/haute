@@ -748,6 +748,16 @@ back is a revert on main, released as any change is, never the approval of an ol
   the production endpoint serves; on Azure Container Apps, the commit of the release recorded
   on the production app. Production runs nothing recorded when there is no endpoint or app
   yet, it serves no version, or what it serves carries no commit.
+- An Azure record is written once its release serves, so a release whose record could not be
+  written (its production step says so) leaves the app serving one image under the record of
+  another, and the record's commit would say production runs the release before it. So the
+  production step refuses, changing nothing, when the app serves an image other than the one
+  it releases that its record does not name, or, with no record, an image of the released
+  image's repository: "The container app <app> serves <image>, which its record does not
+  name ...: run the production step that released it again, which records it, then release
+  this run." That step, given the image the app serves, changes nothing and records it. An
+  image of another repository with no record (Azure's placeholder) is nothing recorded
+  (confirmation round of the second branch review).
 - Released: when production runs nothing recorded; when it runs the record's own commit
   (another build of it, as a second run of one commit makes); and when its commit is an
   ancestor of the record's (`git merge-base --is-ancestor`), the release moving forward.

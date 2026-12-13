@@ -440,6 +440,45 @@ def _staging_app(config: DeployConfig) -> str:
     return container_app_name(config, suffix=suffix)
 
 
+def _repository(reference: str) -> str:
+    """The repository *reference*, an image by digest or by tag, is of, in lower case."""
+    name = reference.split("@", 1)[0]
+    folder, slash, last = name.rpartition("/")
+    return f"{folder}{slash}{last.split(':', 1)[0]}".lower()
+
+
+def _record_describes(host: ContainerAppHost, state: AppState, app: str, image: str) -> None:
+    """Refuse, changing nothing, when *app* serves an image other than *image*, the one being
+    released, that its record does not name, or, with no record, one of *image*'s repository.
+    A record is written once its release serves (:func:`_record`), so a release whose record
+    could not be written leaves the app serving it under the record of the release before,
+    whose commit would let an older run back in (specs/deploy, Never behind what production
+    runs). The production step that released it, run again, changes nothing and records it,
+    so *image* being the one served passes. An image of another repository with no record is
+    Azure's placeholder, which runs nothing recorded."""
+    serving_name = state.ready_revision if state.ready_revision in state.active_revisions else None
+    if serving_name is None:
+        return
+    with _deploy_errors():
+        serving = host.revision(serving_name).image
+    if serving is None or serving == image:
+        return
+    if state.recorded is not None:
+        if serving == state.recorded.image:
+            return
+        named = f"which its record does not name (it names {state.recorded.image})"
+    elif _repository(serving) == _repository(image):
+        named = "which no record on it names"
+    else:
+        return
+    raise DeployError(
+        f"The container app {app} serves {serving}, {named}: a release put it into service "
+        "and could not record itself, so whether this run is behind it cannot be told. Run the "
+        "production step that released it again, which records it, then release this run. "
+        "Nothing was changed."
+    )
+
+
 def promote_to_container_app(
     config: DeployConfig,
     project_root: Path,
@@ -475,6 +514,7 @@ def promote_to_container_app(
     if host is None:
         host = open_app(config, app)
     state = checked_app(host, app)
+    _record_describes(host, state, app, image)
     not_behind(
         commit,
         () if state.recorded is None else (state.recorded.commit,),
