@@ -871,7 +871,7 @@ def test_the_mlflow_pair_is_a_projects_secret_once_its_pipeline_reads_mlflow_on_
     own = ci_secret_names("container", "github")
     assert project_ci_secrets(project, "container", "github") == ("container", own)
 
-    config, registered = _scores_from_databricks(project)
+    _, registered = _scores_from_databricks(project)
     assert project_ci_secrets(project, "container", "github") == (
         "container",
         [*own, *PIPELINE_READ_SECRETS],
@@ -883,7 +883,9 @@ def test_the_mlflow_pair_is_a_projects_secret_once_its_pipeline_reads_mlflow_on_
     )
 
     # The same model read from the project's local MLflow folder takes no credentials.
-    config.write_text(json.dumps(registered))
+    (tmp_path / "motor" / "config" / "model_scoring" / "score.json").write_text(
+        json.dumps(registered)
+    )
     assert project_ci_secrets(project, "container", "github") == ("container", own)
 
 
