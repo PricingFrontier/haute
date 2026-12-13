@@ -18,6 +18,7 @@ import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, 
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { readableName, type SampleRow, type SampleValue } from "./workbenchForm"
+import { holdsOutput } from "./workbenchTables"
 
 export type CheckKind = "required" | "range" | "allowed" | "validation"
 
@@ -65,11 +66,15 @@ function typedPasses(kind: CheckKind, column: SchemaColumn, value: SampleValue |
   return (column.min === null || number >= column.min) && (column.max === null || number <= column.max)
 }
 
-/** Whether a priced value passes a rule of its output column. */
+/**
+ * Whether a priced value passes a rule of its output column, read as the quote store keeps it
+ * (`holdsOutput`, the server's `finite_tables` before its checks): a number that is not
+ * finite, which a JSON answer carries as a marker, is no value.
+ */
 function pricedPasses(kind: CheckKind, value: unknown): boolean {
   if (kind === "validation") return value === true
   // Required, the one other rule an output holds.
-  return value !== null && value !== undefined && !(typeof value === "string" && value.trim() === "") && !(typeof value === "number" && !Number.isFinite(value))
+  return holdsOutput(value) && !(typeof value === "string" && value.trim() === "")
 }
 
 /** A many-row table's typed row as a check names it: its index's value as the server types it, a numbered index's its place on the sheet. */

@@ -20,7 +20,7 @@ from haute._quote_store._rows import input_rows, output_rows, with_outputs
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_quote_details
-from haute._workbench_tables import sample_quote
+from haute._workbench_tables import finite_tables, sample_quote
 from haute._workbench_visibility import visibility
 
 FIXTURE = (
@@ -37,10 +37,12 @@ def test_the_fixtures_form_is_canonical_so_the_cases_cannot_drift_from_the_files
 
 def stored(values: dict[str, Any], tables: dict[str, list[Any]] | None) -> dict[str, Any]:
     """The rows the store writes for *values* typed and the *tables* their price gave, as a
-    save makes them."""
+    save makes them: a number the price left not finite, which Preview's rows carry as JSON's
+    marker, kept empty, as the app keeps a pricing (``finite_document``)."""
     form = with_quote_details(FORM)
     document = None
     if tables is not None:
+        tables = finite_tables(tables)
         one_row = {table.name for table in form.data_schema.tables if table.rows == "one"}
         document = {
             name: rows[0] if name in one_row else rows for name, rows in tables.items() if rows
