@@ -2379,7 +2379,10 @@ Out of scope:
     hosted app reads a connection from the host's variables named for it alone,
     `HAUTE_CONNECTION_<NAME>_URL` (a database's credential-free URL, a Databricks
     `databricks://<host>/<http_path>`, an API's base URL), with `_USERNAME` and `_PASSWORD` for a
-    password sign-in, `_TOKEN` for a Databricks token or an API's bearer token: no file a
+    password sign-in (without them the app signs in to SQL Server with its managed identity,
+    and a PostgreSQL connection is refused naming the two, since PostgreSQL takes an identity's
+    token only beside the role mapped to it, which the app does not know), `_TOKEN` for a
+    Databricks token or an API's bearer token: no file a
     release carries says where a source is or how to sign in to it. `<NAME>` is the
     connection's name in capitals, each `-` an `_`, so `connections.toml` refuses two names
     making one, as `policy-db` and `policy_db` would.

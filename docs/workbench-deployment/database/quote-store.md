@@ -112,5 +112,5 @@ The hosted app reads an Import's connection from environment variables named aft
 | Variable | Holds |
 |---|---|
 | `HAUTE_CONNECTION_<NAME>_URL` | A database's URL with no sign-in in it (`postgresql+psycopg://host/db`), a Databricks warehouse as `databricks://<host>/<http_path>`, or an API's base URL |
-| `HAUTE_CONNECTION_<NAME>_USERNAME`, `_PASSWORD` | A database login. Without them the app signs in with its own managed identity |
+| `HAUTE_CONNECTION_<NAME>_USERNAME`, `_PASSWORD` | A database login. Without them the app signs in to a SQL Server database with its own managed identity. A PostgreSQL database needs both: the app can't sign in to PostgreSQL with its managed identity |
 | `HAUTE_CONNECTION_<NAME>_TOKEN` | A Databricks token, or an API's bearer token |
