@@ -1322,6 +1322,10 @@ _GITHUB_CHECKS = ".github/workflows/ci.yml"
 #: The Package lock workflow of a project whose computers bar uv (:func:`_with_ci_lock`),
 #: whose push runs keep the lock the editor's Push reads (``haute._ci_lock_run``).
 _GITHUB_LOCK_WORKFLOW = ".github/workflows/lock.yml"
+#: The editor's save branches (``_git_core.LEDGER_SUFFIX``), whose pushes the Package lock
+#: workflow skips: Push reads the working branch's runs alone, and Haute refuses a working
+#: branch whose name ends so.
+_GITHUB_SAVE_BRANCHES = "**-save"
 _GITHUB_SETUP = "      - uses: ./.github/actions/setup\n"
 #: The setup action as a step that locks the packages first: the checks' and Package lock's.
 _GITHUB_SETUP_LOCKING = f"{_GITHUB_SETUP}        with:\n          lock: true\n"
@@ -1383,10 +1387,11 @@ def _with_ci_lock(files: dict[str, str], ci: str) -> dict[str, str]:
 
 def github_lock_yml() -> str:
     """The Package lock workflow (:data:`_GITHUB_LOCK_WORKFLOW`) of a project whose computers
-    bar uv: on each push to a branch other than :data:`CI_PUBLISH_BRANCH` that changes the
-    project's packages, ``haute ci lock`` locks them, and a lock it finds stale is kept with
-    the run as ``haute-lock-<attempt>``, named for the attempt so a run again never collides
-    with an earlier one. The workflow and the setup action it runs are among the paths, so
+    bar uv: on each push to a branch other than :data:`CI_PUBLISH_BRANCH` and the editor's
+    save branches (:data:`_GITHUB_SAVE_BRANCHES`) that changes the project's packages,
+    ``haute ci lock`` locks them, and a lock it finds stale is kept with the run as
+    ``haute-lock-<attempt>``, named for the attempt so a run again never collides with an
+    earlier one. The workflow and the setup action it runs are among the paths, so
     the push that brings them in starts its first run whatever else it changes. A push's run
     executes the pushed commit's own workflow file, with no merge, so the run that made a
     lock ran that commit's code: the editor's Push reads it from such a run alone
@@ -1407,7 +1412,7 @@ name: Package lock
 
 on:
   push:
-    branches-ignore: [{CI_PUBLISH_BRANCH}]
+    branches-ignore: [{CI_PUBLISH_BRANCH}, "{_GITHUB_SAVE_BRANCHES}"]
     paths:
 {paths}
 permissions:

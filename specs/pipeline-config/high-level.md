@@ -1072,7 +1072,7 @@ checks lock the packages first when `uv.lock` is missing or no longer matches
 own files (`haute ci lock`): when `uv.lock` or `requirements.lock.txt` as committed is not
 what locking and exporting `pyproject.toml` gives, it fails, saying to press Push in the
 editor. A workflow of its own, Package lock (`lock.yml`), runs the same check on each push to a
-branch other than `main` that changes `pyproject.toml`, `uv.lock` or `requirements.lock.txt`,
+branch other than `main` and the editor's save branches that changes `pyproject.toml`, `uv.lock` or `requirements.lock.txt`,
 or the workflow and its setup (so the push that brings the workflow in starts its first run),
 and when the lock is stale keeps the two files it made with the run, as the run's artifact
 `haute-lock-<attempt>`, together with the key naming the three files as the pushed commit holds

@@ -1183,7 +1183,9 @@ kept for one.
    `<project>/.github/workflows/lock.yml` (`_GITHUB_LOCK_WORKFLOW`), headed by `CI_FILE_MARK` as every
    generated file is and listed in `GENERATED_CI_FILES`, so `haute ci update` removes it with
    the setting off or another provider: `name: Package lock`; `on: push` with
-   `branches-ignore: [<CI_PUBLISH_BRANCH>]` and `paths:` `pyproject.toml`, `uv.lock`,
+   `branches-ignore: [<CI_PUBLISH_BRANCH>, "**-save"]` (`_GITHUB_SAVE_BRANCHES`: the editor's
+   save branches, whose runs Push never reads, Haute refusing a working branch whose name
+   ends `-save`; found rehearsing on GitHub, 2026-12-13) and `paths:` `pyproject.toml`, `uv.lock`,
    `requirements.lock.txt`, and the workflow's own file and the setup action's (as
    `_GITHUB_LOCK_WORKFLOW` and `_GITHUB_SETUP_ACTION_DIR` name them), so the push that brings the workflow in (Have CI make
    it, `haute ci update`, `haute init`) starts its first run even where no package file

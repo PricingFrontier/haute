@@ -250,6 +250,15 @@ The lock notice is raised for a lock taken in, as for any change to `requirement
 the lock is CI's own, made from code the analyst has, so reinstalling from it before CI checks
 the commit that holds it installs nothing CI did not choose.
 
+Rehearsed on GitHub on 13 December 2026, in a private repository, with Haute e0a984ee1 and
+the editor's Push under Git Credential Manager's own sign-in: the first Push of a branch that
+added a package brought nothing in and started the Package lock run, which failed and kept
+`haute-lock-1`, the pull request's lock check failing with its words; the next Push read the
+lock through GitHub's API, committed it as "Lock the project's packages" and pushed it, the
+lock notice raised and the pull request's lock check then passing; that push's run found the
+lock current, and a third Push brought nothing in, reading no artifact. A save branch's push
+started a run too, which the Package lock workflow now skips (pipeline-config).
+
 **Having CI make the lock.** A project started where uv is installed and worked on from
 computers where it is not has the setting off, and such a computer has no
 `requirements.lock.txt` to install from. So in a local session on a computer with no uv on

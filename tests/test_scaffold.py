@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import yaml
 
+from haute._git_core import LEDGER_SUFFIX
 from haute._scaffold import (
     _CONTAINER_BASED_TARGETS,
     _GITHUB_VERIFY_SCRIPT,
@@ -3550,7 +3551,8 @@ class TestCiMakesThePackageLock:
             # PyYAML reads the key `on` as True.
             assert workflow[True] == {
                 "push": {
-                    "branches-ignore": ["main"],
+                    # The editor's save branches too, whose runs Push never reads.
+                    "branches-ignore": ["main", f"**{LEDGER_SUFFIX}"],
                     "paths": [
                         "pyproject.toml",
                         "uv.lock",

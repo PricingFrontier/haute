@@ -708,8 +708,13 @@ Rehearsed the same day with Haute 3a45324d2 (builds 72 and 73, an approval check
 production environment for it): both runs staged and waited for approval at once; the later
 was approved and released while the earlier still waited, so a run waiting for approval holds
 no lock; the earlier, approved after it, released its own older build, which is what Never
-behind what production runs, above, now refuses for an older commit. Not rehearsed: an impact
-analysis failing and run again.
+behind what production runs, above, now refuses for an older commit. Rehearsed the same
+evening with Haute e0a984ee1 (build 78): with production's ingress refusing every address,
+the impact analysis failed naming production's address (HTTP 403), the step looking for a
+report found none, so none was published and nothing was published for approval, and
+production was skipped; with production answering again, the Staging stage run again passed
+`check-run`, which found no publishing step in the earlier attempt, deployed, checked and
+published, and production released the digest that attempt checked.
 
 **Receipts and retention.** The production step's `released.json` is published before the
 release tag is pushed, under a name of its attempt (`production-release-<attempt>`; on GitLab
