@@ -202,8 +202,9 @@ def test_a_change_made_before_the_record_is_not_recorded_over() -> None:
 def test_a_record_azure_refuses_fails_saying_the_app_runs_the_image_unrecorded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Nothing is undone: the revision serves. A re-run finds the app on the image, changes
-    nothing and records it."""
+    """Nothing is undone: the revision serves. The refusal says to run the deploy again,
+    which builds an image of its own, since a build stamps its time into the image (second
+    branch review P01-3: it said the re-run changed nothing)."""
     host, api = FakeHost(), _Api()
 
     def refused(recorded: Recorded) -> None:
@@ -217,7 +218,7 @@ def test_a_record_azure_refuses_fails_saying_the_app_runs_the_image_unrecorded(
     message = str(failed.value)
     assert "Azure could not record the release" in message
     assert f"motor-staging runs {NEW}" in message
-    assert "run the deploy again" in message
+    assert "Run the deploy again, which builds an image of its own" in message
     assert [call[1] for call in host.calls if call[0] == "set_image"] == [NEW]
     assert host.revisions[host.ready].image == NEW
 

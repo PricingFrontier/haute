@@ -220,9 +220,10 @@ def _record(
     say: Callable[[str], None],
 ) -> None:
     """Record the release on *app* while *ours*, the revision checked, is still its latest:
-    the record is what the production step takes the image from. A record already there is
-    left. A refusal of Azure's undoes nothing, since the revision serves; a re-run finds the
-    app on the image, changes nothing and records it."""
+    the record says what the app runs (the image by digest, its version and commit). A
+    record already there is left. A refusal of Azure's undoes nothing, since the revision
+    serves; a re-run of the deploy builds an image of its own (each build stamps its time
+    into the image), puts it into service and records it."""
     try:
         state = host.state()
         if state.latest_revision != ours:
@@ -236,9 +237,9 @@ def _record(
         host.record(recorded)
     except RolloutError as failure:
         raise DeployError(
-            f"{failure} {app} runs {recorded.image}, but that is not recorded on it, so "
-            "production cannot take the image from there: run the deploy again, which "
-            "changes nothing and records it."
+            f"{failure} {app} runs {recorded.image}, but that is not recorded on it. Run the "
+            "deploy again, which builds an image of its own, puts it into service and records "
+            "it."
         ) from failure
     say(f"  ✓ Recorded release {recorded.release} on {app}")
 
