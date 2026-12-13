@@ -1702,15 +1702,24 @@ def _github_deploy_yml(target: str) -> str:
     verification = ""
     if checks is not None:
         smoke, impact = checks
+        # What the production workflow is started with: a promoting target's takes this run,
+        # another target's the commit it deployed.
+        summary = (
+            "      - name: Say which run production takes\n"
+            "        run: >-\n"
+            '          echo "To release what this run checked, start Deploy → Production with run '
+            '$GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"\n'
+            if promoting
+            else "      - name: Record deployed SHA\n"
+            "        run: >-\n"
+            '          echo "Staged commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"\n'
+        )
         verification = f"""\
       - name: Score test quotes against staging endpoint
         run: {smoke}
       - name: Compare staging vs production predictions
         run: {impact}
-      - name: Record deployed SHA
-        run: >-
-          echo "Staged commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-"""
+{summary}"""
         if promoting:
             verification += f"""\
       - name: {PUBLISH_STEP_NAME}

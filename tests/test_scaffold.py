@@ -468,10 +468,15 @@ class TestGithubDeployYmlImprovements:
         assert "actions/upload-artifact@" in result
         assert "impact-report" in result
 
-    def test_deployed_sha_recorded(self) -> None:
-        result = github_deploy_yml("databricks")
-        assert "GITHUB_SHA" in result
-        assert "GITHUB_STEP_SUMMARY" in result
+    def test_the_summary_names_what_production_is_started_with(self) -> None:
+        """A promoting target's production workflow takes the Deploy run, so the summary
+        names the run; another target's takes the commit, so it names the commit."""
+        for target in ("databricks", "azure-container-apps"):
+            result = github_deploy_yml(target)
+            assert "start Deploy → Production with run $GITHUB_RUN_ID" in result
+            assert "GITHUB_SHA" not in result
+        result = github_deploy_yml("container")
+        assert 'echo "Staged commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"' in result
 
     @pytest.mark.parametrize("target", TARGETS)
     def test_timeouts_on_all_jobs(self, target: str) -> None:

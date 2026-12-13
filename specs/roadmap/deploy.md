@@ -119,7 +119,8 @@ releases the version its run's impact analysis recorded, after another run has d
 staging again; the production workflow refuses a run whose staging job did not pass and a run
 of another workflow or branch; the staging record's version `id` and `metastore_id`, read with
 the MLflow destination's token, are the ones the serving workspace reads for the version its
-endpoint serves, with the privileges the page names; a production run after the staging model
+endpoint serves, with the privileges the page names and a serving token whose scopes are
+`model-serving` and `unity-catalog:read`; a production run after the staging model
 was renamed and a model made again under its name is refused before any copy; a token whose
 user lacks `APPLY TAG` fails the staging
 deploy with Databricks' reason; Unity Catalog registers the model with its signature of one

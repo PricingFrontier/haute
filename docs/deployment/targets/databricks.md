@@ -88,7 +88,7 @@ The four values you need are:
 | `DATABRICKS_MLFLOW_HOST` | The workspace URL that hosts your MLflow experiments and Unity Catalog models |
 | `DATABRICKS_MLFLOW_TOKEN` | A personal access token whose scopes cover MLflow and the model registry |
 | `DATABRICKS_RATING_HOST` | Your workspace URL from Step 1 |
-| `DATABRICKS_RATING_TOKEN` | A personal access token whose scopes cover Model Serving |
+| `DATABRICKS_RATING_TOKEN` | A personal access token whose scopes cover Model Serving and reading Unity Catalog |
 
 **Only have the one token?** When one token's scopes cover everything, the MLflow pair and the `RATING` pair can both hold the same workspace URL and the same token. Only the names differ.
 
@@ -99,7 +99,7 @@ A token's scopes are the parts of Databricks it may use. Your team can give each
 | Token | What Haute does with it | Scopes Databricks lists for it |
 |---|---|---|
 | `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. Reads the version's identity in Unity Catalog, so each later step can check it is the version the run deployed. For production, copies the version the run checked into the production model | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
-| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the smoke test and the impact analysis, reads which version the staging endpoint serves. For the staging deploy, the two checks and production, reads the version's identity in Unity Catalog as the serving workspace resolves it | `model-serving` |
+| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the smoke test and the impact analysis, reads which version the staging endpoint serves. For the staging deploy, the two checks and production, reads the version's identity in Unity Catalog as the serving workspace resolves it | `model-serving`, and `unity-catalog` for reading the model version (its read-only form, `unity-catalog:read`, is enough) |
 
 The scope names are read from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. The list is where to start, not a tested minimum. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
 
@@ -435,12 +435,12 @@ A deploy records the commit on each model version it registers, and the producti
 - **EXECUTE** on the staging model
 - **CREATE MODEL VERSION** on the production model
 
-The serving token's user (`DATABRICKS_RATING_TOKEN`) reads the model versions too, to check that each is the version the run deployed. It needs:
+The serving token's user (`DATABRICKS_RATING_TOKEN`) reads the model versions too, to check that each is the version the run deployed. It needs, unless it owns the models:
 
 - **EXECUTE** on the staging registered model and on the production registered model
 - **USE CATALOG** on their catalog and **USE SCHEMA** on their schema
 
-These are read from Databricks' documentation. They are where to start, not a tested minimum: if Databricks refuses the copy, the record or the read, the step stops with Databricks' reason.
+Databricks' page for reading a model version ([Get a Model Version](https://docs.databricks.com/api/uc-registered-models/v1/get-model-version)) names these, and the `unity-catalog` scope. They are read from Databricks' documentation. They are where to start, not a tested minimum: if Databricks refuses the copy, the record or the read, the step stops with Databricks' reason.
 
 Ask your Databricks admin to grant these if you see permission errors. This is usually someone in your IT or data engineering team - the person who set up the Databricks workspace.
 

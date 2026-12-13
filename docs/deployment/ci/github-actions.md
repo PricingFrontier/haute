@@ -133,7 +133,7 @@ The report is advisory: it never fails the job. Reading it is where you decide: 
 
 If you're happy with the impact report, go to the **Actions** tab in GitHub, find the `Deploy → Production` workflow, and click **Run workflow**. The workflow releases to production and then tags the release. What its box takes, and what the release does, depend on your target.
 
-**On Databricks and Azure Container Apps, you release a Deploy run, and the workflow builds nothing.** The box takes the Deploy run whose report you read: paste the run's address from your browser, or its run ID, the number after `/runs/` in that address. It does not take a commit. The workflow releases exactly the model version or image that run's smoke test and impact analysis checked, even if staging has been deployed again since:
+**On Databricks and Azure Container Apps, you release a Deploy run, and the workflow builds nothing.** The box takes the Deploy run whose report you read: paste the run's address from your browser, or its run ID, the number after `/runs/` in that address, which the run's summary page also gives ("start Deploy → Production with run ..."). It does not take a commit. The workflow releases exactly the model version or image that run's smoke test and impact analysis checked, even if staging has been deployed again since:
 
 - **On Databricks** it copies that model version into the production model and points the production endpoint at the copy.
 - **On Azure Container Apps** it updates the production container app to that image.
@@ -153,7 +153,7 @@ Running only the **deploy-production** job again releases what **verify** handed
 
 A run can be released for as long as GitHub keeps its artifacts, which your repository's retention settings decide. Once its `checked-release` has expired, start a new Deploy run and release that one.
 
-**On the other targets, the production workflow runs `haute deploy`, which builds.** The generic container target packages an image, and AWS ECS and GCP Cloud Run build and push one for a manual service update. The box takes a commit, and its label starts "Git SHA that was staged & impact-analysed": paste the commit the Deploy run deployed, which the run's page shows. With a commit pasted in, the workflow stops if anything has been merged since, so you deploy the commit that was tested.
+**On the other targets, the production workflow runs `haute deploy`, which builds.** The generic container target packages an image, and AWS ECS and GCP Cloud Run build and push one for a manual service update. The box takes a commit, and its label starts "Git SHA that was staged & impact-analysed": paste the commit the Deploy run deployed, which its summary page gives on the line "Staged commit:". With a commit pasted in, the workflow stops if anything has been merged since, so you deploy the commit that was tested.
 
 Anyone with write access to the repository can run it, whatever the branch protection. To make a reviewer approve each run, name an environment in `[ci.production] environment` and give it required reviewers ([Who can start production](index.md#who-can-start-production)).
 
