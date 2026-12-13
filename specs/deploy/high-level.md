@@ -492,8 +492,8 @@ takes the image, by digest, from the impact analysis's record of the run being r
 to it with the same wait, health check, roll-back and record. It refuses, changing nothing,
 a record whose commit is not the one checked out. The generated production step runs it.
 Run against a fake of the host, and on Azure itself through the rehearsal rig's Azure DevOps
-pipeline (2026-12-11) before it took the image from the run's record; the record has met
-only the fake until the rig rehearses it (Ralph's yes, 13 December 2026).
+pipeline: on 2026-12-11 taking the image staging ran, and on 2026-12-13 (builds 70 and 71)
+taking it from the run's record (below).
 
 **Production serves the model version staging serves (Databricks).** A Databricks deploy
 logged a model for each stage, so production served a second log of the commit, never the
@@ -693,7 +693,18 @@ place of a deployment job's automatic download, a failed staging stage run again
 one run again, whether running a stage again runs `DeployProduction` again, a production
 stage run again, and what the Exclusive lock with `lockBehavior: sequential` does when one
 run's production stage waits for approval while a later run reaches it. GitHub's and GitLab's
-files meet their providers only once a rig of theirs exists.
+files meet their providers only once a rig of theirs exists. Rehearsed on 13 December 2026
+with Haute b84537103 (builds 70 and 71 of the rig's pipeline 6): the whole flow passed, the
+checks scoring the new revision at its own address and production taking the image by the
+digest the run checked; the passed Staging stage of build 70 run again was refused by
+`check-run`, which read the earlier attempt's publishing task in the build's timeline, before
+staging was touched, and running it again queued `DeployProduction` again, which was skipped;
+build 71, a second run of the same commit, built and released its own image and left the
+release tag, which named that commit; and build 71's production stage run again on its own
+changed nothing, published `production-release-2` and left the tag. It also showed a failed
+staging job's report step failing where no report was written, fixed since (719d3bd39). Not
+rehearsed: an impact analysis failing and run again, and the lock while one run's production
+stage waits for approval.
 
 **Receipts and retention.** The production step's `released.json` is published before the
 release tag is pushed, under a name of its attempt (`production-release-<attempt>`; on GitLab
