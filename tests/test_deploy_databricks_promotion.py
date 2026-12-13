@@ -659,3 +659,33 @@ def test_workspaces_resolving_the_version_differently_are_refused_before_scoring
 
     with pytest.raises(DeployError, match="to different versions"):
         promotion.serves_record(_version_record(), workspace=workspace, registry=registry)
+
+
+def test_production_is_held_to_the_commit_of_the_version_it_serves() -> None:
+    """The production step reads the haute_commit of each version the production endpoint
+    serves before it copies anything, and holds the record's commit to it (Never behind
+    what production runs); a refusal copies nothing."""
+    registry, workspace = _staged()
+    registry.version(PRODUCTION_MODEL, "3", **{promotion.COMMIT_TAG: OTHER})
+    workspace.serve("motor", (PRODUCTION_MODEL, "3"))
+    refused = DeployError("Production runs commit bbbbbbbbbbbb, which comes after")
+
+    with (
+        patch.object(promotion, "not_behind", side_effect=refused) as held,
+        pytest.raises(DeployError, match="which comes after"),
+    ):
+        _promote(registry, workspace)
+
+    assert held.call_args.args[:3] == (COMMIT, [OTHER], _PROJECT)
+    assert promotion.COMMIT_TAG in held.call_args.kwargs["untag"]
+    assert registry.copies == []
+
+
+def test_what_production_serves_is_read_by_its_commit_tags() -> None:
+    registry, workspace = _staged()
+    registry.version(PRODUCTION_MODEL, "3", **{promotion.COMMIT_TAG: OTHER})
+    registry.version(PRODUCTION_MODEL, "4")
+    workspace.serve("motor", (PRODUCTION_MODEL, "3"), (PRODUCTION_MODEL, "4"))
+
+    assert promotion._running_commits(registry, workspace.get("motor")) == [OTHER]
+    assert promotion._running_commits(registry, None) == []

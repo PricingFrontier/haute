@@ -33,7 +33,7 @@ from haute.deploy._mlflow import (
     _resolve_mlflow_databricks,
     build_uc_model_name,
 )
-from haute.deploy._promotion import STAGING, commit_or_refuse
+from haute.deploy._promotion import STAGING, commit_or_refuse, not_behind
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -85,6 +85,19 @@ def _served(endpoint: Any) -> list[tuple[str, str]]:
         (str(entity.entity_name), str(entity.entity_version))
         for entity in getattr(config, "served_entities", None) or []
     ]
+
+
+def _running_commits(client: Any, endpoint: Any | None) -> list[str]:
+    """The commit each version *endpoint* serves was released from, its ``haute_commit``;
+    none for no endpoint or a version without the tag."""
+    if endpoint is None:
+        return []
+    commits = []
+    for model, version in _served(endpoint):
+        tags = getattr(client.get_model_version(model, version), "tags", None) or {}
+        if tags.get(COMMIT_TAG):
+            commits.append(str(tags[COMMIT_TAG]))
+    return commits
 
 
 def _production_endpoint(workspace: Any, endpoint_name: str) -> Any | None:
@@ -333,6 +346,13 @@ def promote_to_endpoint(
             "in the workspace: wait until that update ends, then run this step again. Nothing "
             "was copied."
         )
+    not_behind(
+        commit,
+        _running_commits(client, endpoint),
+        project_root,
+        untag=f"the {COMMIT_TAG} tag from the version of {model} the endpoint {endpoint_name} "
+        "serves",
+    )
     recorded = (staged.version_id, staged.metastore_id)
     if (
         same_identity(staged.model, staged.version, registry=registry, workspace=workspace)

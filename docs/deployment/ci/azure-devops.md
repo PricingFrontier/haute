@@ -140,7 +140,7 @@ Segment tables follow, one for each text column of the portfolio sample with 2 t
 
 Once approved, the production stage releases to production and then tags the release in Git. What the release does depends on your target.
 
-**On Databricks and Azure Container Apps, the production stage releases what this run's `Staging` stage checked, and builds nothing.** It downloads this run's `checked-release` and releases exactly the model version or image that record names, even if staging has been deployed again since, by a later run for example. Approving a run's production stage releases what that run's report was of:
+**On Databricks and Azure Container Apps, the production stage releases what this run's `Staging` stage checked, and builds nothing.** It downloads this run's `checked-release` and releases exactly the model version or image that record names, even if staging has been deployed again since, by a later run for example. Approving a run's production stage releases what that run's report was of, unless production already runs a later commit ([Never an older release](index.md#never-an-older-release)):
 
 - **Databricks** logs no new model. It copies the model version the run checked into the production model and points the production endpoint at the copy.
 - **Azure Container Apps** updates the production container app to the image the run checked.
@@ -283,7 +283,7 @@ Then give each environment an **Exclusive lock**, as for a workbench project, so
 2. Click the **⋮** menu (top right) → **Approvals and checks**
 3. Click **+ Add check** → **Exclusive lock**, then **Create**
 
-The pipeline sets `lockBehavior: sequential`, so runs waiting for an environment take it in turn. Let the pipeline use both environments: the first run asks for each, or allow it under each environment's **Security** settings.
+The pipeline sets `lockBehavior: sequential`, so runs waiting for an environment take it in turn. A run waiting for approval does not hold the lock: approving a later run releases it while the earlier one still waits ([Never an older release](index.md#never-an-older-release)). Let the pipeline use both environments: the first run asks for each, or allow it under each environment's **Security** settings.
 
 Haute does not configure or enforce approval checks: add them in Azure DevOps, as below, if you need them. Without one, every merge to main that passes the earlier stages deploys production.
 

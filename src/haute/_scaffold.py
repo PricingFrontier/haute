@@ -2190,6 +2190,8 @@ jobs:
       - uses: {_CHECKOUT}
         with:
           ref: ${{{{ needs.verify.outputs.commit }}}}
+          # The whole history: the release is held to the commit production runs.
+          fetch-depth: 0
       # Set up here, not through the shared action: this commit may predate it.
       - uses: {_SETUP_UV}
         with:
@@ -2364,6 +2366,8 @@ def _gitlab_ci_yml(target: str, environment: str) -> str:
         + "".join(f"      - {path}\n" for path in kept)
     )
     production_needs = "  needs:\n    - job: staging\n      artifacts: true\n" if promoting else ""
+    # The whole history: the release is held to the commit production runs.
+    production_history = '    GIT_DEPTH: "0"\n' if promoting else ""
     production_artifacts = (
         f"  artifacts:\n    when: always\n    paths:\n      - {_RELEASED_RECORD}\n"
         if promoting
@@ -2392,7 +2396,7 @@ deploy-production:
 {environment_line}  timeout: {_deploy_timeout_minutes(target)} minutes
   resource_group: deploy
 {production_needs}  variables:
-{secrets_env}
+{production_history}{secrets_env}
   script:
 {production_login}    - {_production_command(target, release_code=True)}
     - |
@@ -2766,6 +2770,8 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
         if promoting
         else ""
     )
+    # The whole history: the release is held to the commit production runs.
+    production_history = f"{step}  fetchDepth: 0\n" if promoting else ""
     receipt = (
         f"""\
 {step}- publish: {_RELEASED_RECORD}
@@ -2823,7 +2829,7 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
 {download}                # The release tag is pushed with the pipeline's token.
 {step}- checkout: self
 {step}  persistCredentials: true
-{install}{login_production}{deploy_production}{receipt}{step}- script: |
+{production_history}{install}{login_production}{deploy_production}{receipt}{step}- script: |
 {step}    set -euo pipefail
 {release_tag}
 {step}  displayName: Tag release

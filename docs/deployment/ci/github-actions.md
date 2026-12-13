@@ -133,7 +133,7 @@ The report is advisory: it never fails the job. Reading it is where you decide: 
 
 If you're happy with the impact report, go to the **Actions** tab in GitHub, find the `Deploy → Production` workflow, and click **Run workflow**. The workflow releases to production and then tags the release. What its box takes, and what the release does, depend on your target.
 
-**On Databricks and Azure Container Apps, you release a Deploy run, and the workflow builds nothing.** The box takes the Deploy run whose report you read: paste the run's address from your browser, or its run ID, the number after `/runs/` in that address, which the run's summary page also gives ("start Deploy → Production with run ..."). It does not take a commit. The workflow releases exactly the model version or image that run's smoke test and impact analysis checked, even if staging has been deployed again since:
+**On Databricks and Azure Container Apps, you release a Deploy run, and the workflow builds nothing.** The box takes the Deploy run whose report you read: paste the run's address from your browser, or its run ID, the number after `/runs/` in that address, which the run's summary page also gives ("start Deploy → Production with run ..."). It does not take a commit. The workflow releases exactly the model version or image that run's smoke test and impact analysis checked, even if staging has been deployed again since, unless production already runs a later commit ([Never an older release](index.md#never-an-older-release)):
 
 - **On Databricks** it copies that model version into the production model and points the production endpoint at the copy.
 - **On Azure Container Apps** it updates the production container app to that image.

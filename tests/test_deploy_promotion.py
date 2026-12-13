@@ -6,6 +6,7 @@ its own module's tests hold it."""
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -167,3 +168,111 @@ def test_a_check_scores_azure_at_the_recorded_revisions_address() -> None:
 
 def test_a_check_scores_databricks_at_the_recorded_endpoint() -> None:
     assert _promotion.check_address(_databricks(), _record(VERSION)) == "motor-staging"
+
+
+# -- never behind what production runs ------------------------------------------------------
+
+_GIT = (
+    "git",
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.invalid",
+    "-c",
+    "commit.gpgsign=false",
+    "-c",
+    "init.defaultBranch=main",
+)
+_UNTAG = "the haute-commit tag from the container app motor"
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        [*_GIT, *args], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def _commit(repo: Path, name: str) -> str:
+    (repo / f"{name}.txt").write_text(name, encoding="utf-8")
+    _git(repo, "add", f"{name}.txt")
+    _git(repo, "commit", "-q", "-m", name)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def history(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """main: a, b, c; and d, a commit on another history from a (as after a rewrite)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    commits = {"a": _commit(repo, "a")}
+    commits["b"] = _commit(repo, "b")
+    commits["c"] = _commit(repo, "c")
+    _git(repo, "checkout", "-q", "-b", "rewritten", commits["a"])
+    commits["d"] = _commit(repo, "d")
+    _git(repo, "checkout", "-q", "main")
+    return repo, commits
+
+
+@pytest.mark.parametrize(
+    ("running", "released"),
+    [((), "b"), (("b",), "b"), (("a",), "b"), (("a", "b"), "c")],
+    ids=["production runs nothing", "the same commit", "a commit before it", "two before"],
+)
+def test_a_release_at_or_after_what_production_runs_goes_ahead(
+    history: tuple[Path, dict[str, str]], running: tuple[str, ...], released: str
+) -> None:
+    repo, commits = history
+    _promotion.not_behind(
+        commits[released], [commits[each] for each in running], repo, untag=_UNTAG
+    )
+
+
+def test_a_run_behind_what_production_runs_is_refused_naming_the_revert(
+    history: tuple[Path, dict[str, str]],
+) -> None:
+    """On the rig (builds 72 and 73) the earlier of two waiting runs, approved after the
+    later was released, put its own older build back."""
+    repo, commits = history
+    with pytest.raises(DeployError) as refused:
+        _promotion.not_behind(commits["b"], [commits["c"]], repo, untag=_UNTAG)
+    said = str(refused.value)
+    assert f"Production runs commit {commits['c'][:12]}, which comes after this run's" in said
+    assert commits["b"][:12] in said
+    assert "revert the change on main" in said
+
+
+def test_a_run_on_another_history_is_refused_naming_the_tag_to_remove(
+    history: tuple[Path, dict[str, str]],
+) -> None:
+    repo, commits = history
+    with pytest.raises(DeployError, match="is on another history") as refused:
+        _promotion.not_behind(commits["b"], [commits["d"]], repo, untag=_UNTAG)
+    assert f"remove {_UNTAG}" in str(refused.value)
+
+
+def test_a_commit_the_history_does_not_hold_is_refused(
+    history: tuple[Path, dict[str, str]],
+) -> None:
+    repo, commits = history
+    with pytest.raises(DeployError, match="does not hold"):
+        _promotion.not_behind(commits["b"], ["f" * 40], repo, untag=_UNTAG)
+
+
+def test_a_checkout_of_the_latest_commit_alone_is_refused(
+    history: tuple[Path, dict[str, str]], tmp_path: Path
+) -> None:
+    """A provider's default checkout holds the commit built and nothing before it."""
+    repo, commits = history
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth", "1", repo.as_uri(), str(shallow))
+    with pytest.raises(DeployError, match="check the repository out with its whole history"):
+        _promotion.not_behind(commits["c"], [commits["a"]], shallow, untag=_UNTAG)
+
+
+def test_a_comparison_git_cannot_make_is_refused_not_read_as_no(
+    history: tuple[Path, dict[str, str]],
+) -> None:
+    repo, commits = history
+    with pytest.raises(DeployError, match="git could not compare commits"):
+        _promotion._is_ancestor("f" * 40, commits["a"], repo)

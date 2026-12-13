@@ -884,7 +884,11 @@ class TestCompleteYamlParity:
         expected = _target_secrets(target, "${secret}")
         for job_name in ("staging", "deploy-production"):
             job = document[job_name]
-            assert job["variables"] == expected
+            variables = dict(job["variables"])
+            if job_name == "deploy-production" and target in PROMOTING_TARGETS:
+                # The whole history, which holding the release to production's commit needs.
+                assert variables.pop("GIT_DEPTH") == "0"
+            assert variables == expected
             assert job["rules"] == [{"if": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"}]
         if target in _CONTAINER_BASED_TARGETS:
             # The Docker-in-Docker variables come from the hidden job a deploy that builds
@@ -1832,7 +1836,10 @@ class TestDeployJobs:
         azure = yaml.safe_load(azure_devops_yml(target))
         [production] = [s for s in azure["stages"] if s["stage"] == "DeployProduction"]
         steps = production["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
-        assert {"checkout": "self", "persistCredentials": True} in steps
+        checkout = {"checkout": "self", "persistCredentials": True}
+        if target in PROMOTING_TARGETS:
+            checkout["fetchDepth"] = 0
+        assert checkout in steps
         [tag] = [step for step in steps if step.get("displayName") == "Tag release"]
         assert "env" not in tag
 
@@ -3965,6 +3972,7 @@ class TestAzureDevOpsStagingIsOneLockedDeployment:
             {"download": "current", "artifact": CHECKED_RELEASE_ARTIFACT}
         ]
         assert steps[0] == {"download": "current", "artifact": CHECKED_RELEASE_ARTIFACT}
+        assert steps[1] == {"checkout": "self", "persistCredentials": True, "fetchDepth": 0}
         assert _script_of("azure-devops", deploy).splitlines()[-1] == (
             "uv run haute deploy --from-staging "
             "$(Pipeline.Workspace)/checked-release/checked.json --record released.json"
@@ -3991,6 +3999,7 @@ class TestGitlabProductionTakesTheStagingJobsRecord:
         release, tag = production["script"]
 
         assert production["needs"] == [{"job": "staging", "artifacts": True}]
+        assert production["variables"]["GIT_DEPTH"] == "0"
         assert release == (
             "uv run haute deploy --from-staging checked.json "
             '--release-code "$HAUTE_RELEASE_CODE" --record released.json'
@@ -4059,7 +4068,8 @@ class TestGithubProductionReleasesTheRunsCheckedRelease:
         upload = steps[names.index("Upload release record")]
 
         assert job["needs"] == "verify"
-        assert steps[0]["with"] == {"ref": "${{ needs.verify.outputs.commit }}"}
+        # The whole history, which holding the release to production's commit needs.
+        assert steps[0]["with"] == {"ref": "${{ needs.verify.outputs.commit }}", "fetch-depth": 0}
         for step in steps:
             assert "download-artifact" not in step.get("uses", "")
             for calling in ("curl", "wget", "gh ", "api.github.com", "GITHUB_API_URL"):

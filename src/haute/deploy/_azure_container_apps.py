@@ -53,7 +53,7 @@ from haute._workbench_rollout import (
     roll_back,
     wait_serving,
 )
-from haute.deploy._promotion import STAGING, commit_or_refuse
+from haute.deploy._promotion import STAGING, commit_or_refuse, not_behind
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -475,6 +475,12 @@ def promote_to_container_app(
     if host is None:
         host = open_app(config, app)
     state = checked_app(host, app)
+    not_behind(
+        commit,
+        () if state.recorded is None else (state.recorded.commit,),
+        project_root,
+        untag=f"the {RECORD_TAGS['commit']} tag from the container app {app}",
+    )
     _record_fits(state, app, len(image))
     # The registry the checked image is in, which is where production pulls it from.
     _can_pull(state, app, _registry(image), config)

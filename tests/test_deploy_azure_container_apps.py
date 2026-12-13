@@ -799,3 +799,31 @@ def test_a_check_scores_the_recorded_revision_at_its_own_address_never_the_apps(
     host.revisions["motor--old"] = replace(host.revisions["motor--old"], address=None)
     with pytest.raises(DeployError, match="no address of its own"):
         azure.revision_address(_record_of(), host=host)  # type: ignore[arg-type]
+
+
+def test_production_is_held_to_the_commit_its_app_records() -> None:
+    """The production step reads the release recorded on the production app before it
+    changes anything, and holds the record's commit to it (Never behind what production
+    runs); a refusal changes nothing."""
+    production = FakeHost(OLD)
+    production.record(Recorded(OLD, "older", "c" * 40))
+    refused = DeployError("Production runs commit cccccccccccc, which comes after")
+
+    with (
+        patch.object(azure, "not_behind", side_effect=refused) as held,
+        pytest.raises(DeployError, match="which comes after"),
+    ):
+        _promote(production)
+
+    assert held.call_args.args[:3] == (COMMIT, ("c" * 40,), _PROJECT)
+    assert "haute-commit" in held.call_args.kwargs["untag"]
+    assert not [call for call in production.calls if call[0] == "set_image"]
+
+
+def test_production_with_no_recorded_release_is_held_to_nothing() -> None:
+    production = FakeHost(OLD)
+
+    with patch.object(azure, "not_behind") as held:
+        _promote(production)
+
+    assert held.call_args.args[:3] == (COMMIT, (), _PROJECT)

@@ -17,7 +17,7 @@ Before a deploy that is not a dry run hands the package to the target, Haute val
 | **Smoke testing** | `haute smoke` scores configured test quotes against an existing Databricks or HTTP endpoint. For HTTP endpoints it reads the address from `[ci.staging] endpoint_url` in `haute.toml` and does not accept `--endpoint-suffix` (see [Docker](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints)). An Azure Container Apps project sets no address: each container app's is read from Azure. An HTTP endpoint must run the image built from the commit being checked: the step stops, sending no quote, when the service names another commit |
 | **Impact analysis** | `haute impact` compares existing staging and production endpoints on a set of quotes (details below) |
 | **Approval gate** | Name an environment for the production deploy and give it reviewers in your CI provider ([Who can start production](#who-can-start-production)). `min_approvers` in `haute.toml` is a note only: nothing enforces it |
-| **Rollback** | Use your target platform's model/image revision and rollback procedure |
+| **Rollback** | On Databricks and Azure Container Apps, revert the change on main and release the run the revert starts ([Never an older release](#never-an-older-release)). On the other targets, use your platform's model or image revision and its rollback procedure |
 
 **What `haute impact` compares.** The Parquet portfolio sample named by `[safety] impact_dataset`, or the test quotes when none is named, as `haute init` leaves it. A sample must be committed to the repository for CI to read it, and `haute init` gitignores the project root's `files/`.
 
@@ -31,6 +31,16 @@ Before a deploy that is not a dry run hands the package to the target, Haute val
 - The smoke test, then the impact analysis, each check that staging serves exactly that, before they score and again after. If a deploy changed staging while a check ran, that check records nothing and fails.
 - Once the job has passed, it publishes the impact analysis's record with the report, as the run's `checked-release` artifact.
 - The production step releases what that record names, and nothing else: it builds nothing, and never falls back to what staging serves.
+
+### Never an older release
+
+Two runs can wait for approval at the same time, and each can be approved on its own: approving the later one does not cancel the earlier one. So the production step first reads which commit production runs now, and refuses a run that would take production back:
+
+- **A run of a later commit, or of the same commit, is released.** A second run of one commit builds its own image or logs its own model version, and either may be released.
+- **A run of an earlier commit is refused, and nothing changes.** The step says which commit production runs. To go back to an earlier release, revert the change on `main`: the revert starts a new run, and you release that run.
+- **A run whose commit is on another history is refused too,** as happens after `main`'s history is rewritten. The message names the tag to remove from production's model version or container app, if that rewrite was meant.
+
+The comparison reads production's own record of its commit: on Databricks, the `haute_commit` tag of the model version the endpoint serves; on Azure Container Apps, the container app's `haute-commit` tag. The generated production job checks out the repository's whole history so that it can compare the two commits.
 
 The other targets run the same staging job without these records, and their production step builds.
 

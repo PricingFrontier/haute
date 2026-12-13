@@ -136,7 +136,7 @@ If you're happy with the impact report, start the `deploy-production` job in the
 
 The ▶ button gives the job no variable, so its release step refuses, with "No release code was given...". Nothing is released.
 
-The production job releases exactly the model version or image this pipeline's `staging` job checked, even if staging has been deployed again since. It builds nothing, and it refuses a code that is not that job's latest: one from another pipeline's report, or one from before the `staging` job was run again. What it does:
+The production job releases exactly the model version or image this pipeline's `staging` job checked, even if staging has been deployed again since. It builds nothing, and it refuses a code that is not that job's latest: one from another pipeline's report, or one from before the `staging` job was run again. It also refuses a pipeline of an earlier commit than the one production runs ([Never an older release](index.md#never-an-older-release)). What it does:
 
 - **Databricks** logs no new model. It copies the model version the run checked into the production model and points the production endpoint at the copy.
 - **Azure Container Apps** updates the production container app to the image the run checked.
