@@ -220,8 +220,10 @@ maintainer would do with uv's help and a terminal, and nothing else
 - when the project's `uv.lock` locks an older Haute than the editor runs, or
   `pyproject.toml`'s haute requirement does not admit the editor's version whatever the lock
   holds (CI's `uv lock` keeps a locked version only while the requirement allows it), it
-  makes that version the least the requirement asks for (`>=`), keeping its extras and
-  marker.
+  raises each haute requirement's lower bound to that version (`>=`), keeping the rest of
+  it (an upper bound, an exclusion, its extras and markers), and refuses in words a
+  requirement that cannot be raised so, as `haute ci update` and `haute init` do through the
+  same step ([pipeline-config](../pipeline-config/high-level.md)).
 
 A change to any of those files that is not yet in version history is recorded first, as a
 save of its own, so the rewrite loses nothing. The files are then written and removed all or

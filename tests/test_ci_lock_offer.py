@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import haute
-from haute import _ci_lock_offer
+from haute import _ci_lock_offer, _ci_update
 from haute._project_settings import read_project_settings, settings_text_with
 from haute._scaffold import CI_FILE_MARK, ci_files, haute_toml
 from tests._git_helpers import git_run as _git
@@ -715,7 +715,8 @@ def test_haute_from_a_package_index_the_project_names_is_turned_on(
 
 
 # ---------------------------------------------------------------------------
-# Raising the haute requirement: the lower bound alone (second branch review P05-1, P05-2)
+# Raising the haute requirement: the lower bound alone (second branch review P05-1, P05-2).
+# The raise is haute._ci_update's, which haute ci update and haute init share (P05-3).
 # ---------------------------------------------------------------------------
 
 
@@ -733,7 +734,7 @@ def test_only_the_lower_bound_is_raised_and_the_rest_kept(given: str, clauses: s
     from packaging.requirements import Requirement
     from packaging.version import Version
 
-    raised = _ci_lock_offer.raised_lower_bound(Requirement(given), Version(RUNNING))
+    raised = _ci_update.raised_lower_bound(Requirement(given), Version(RUNNING))
 
     assert {str(clause) for clause in raised.specifier} == clauses
 
@@ -744,7 +745,7 @@ def test_extras_and_markers_are_kept_when_the_bound_is_raised() -> None:
 
     given = Requirement('haute[databricks]>=0.8 ; python_version >= "3.11"')
 
-    raised = _ci_lock_offer.raised_lower_bound(given, Version(RUNNING))
+    raised = _ci_update.raised_lower_bound(given, Version(RUNNING))
 
     assert raised.extras == {"databricks"}
     assert str(raised.marker) == 'python_version >= "3.11"'
@@ -753,11 +754,11 @@ def test_extras_and_markers_are_kept_when_the_bound_is_raised() -> None:
 @pytest.mark.parametrize(
     ("given", "says"),
     [
-        ("haute>=1.0.0", "newer than this editor's Haute 0.9.0"),
-        ("haute==1.2.0", "newer than this editor's Haute 0.9.0"),
-        ("haute>0.9.0", "newer than this editor's Haute 0.9.0"),
-        ("haute<0.9", "excludes this editor's Haute 0.9.0 by more than its lower bound"),
-        ("haute>=0.8,!=0.9.0", "excludes this editor's Haute 0.9.0 by more than its lower bound"),
+        ("haute>=1.0.0", "newer than this Haute 0.9.0"),
+        ("haute==1.2.0", "newer than this Haute 0.9.0"),
+        ("haute>0.9.0", "newer than this Haute 0.9.0"),
+        ("haute<0.9", "excludes this Haute 0.9.0 by more than its lower bound"),
+        ("haute>=0.8,!=0.9.0", "excludes this Haute 0.9.0 by more than its lower bound"),
     ],
 )
 def test_a_requirement_raising_its_lower_bound_cannot_satisfy_is_refused(
@@ -768,8 +769,36 @@ def test_a_requirement_raising_its_lower_bound_cannot_satisfy_is_refused(
     from packaging.requirements import Requirement
     from packaging.version import Version
 
-    with pytest.raises(_ci_lock_offer.CiLockError, match=says):
-        _ci_lock_offer.raised_lower_bound(Requirement(given), Version(RUNNING))
+    with pytest.raises(_ci_update.HauteRequirementError, match=says):
+        _ci_update.raised_lower_bound(Requirement(given), Version(RUNNING))
+
+
+@pytest.mark.parametrize(
+    ("requirement", "says"),
+    [
+        (
+            "haute>=1.0.0",
+            "asks for haute>=1.0.0, newer than this editor's Haute 0.9.0. Install that Haute on "
+            "this computer and turn it on from there.",
+        ),
+        (
+            "haute<0.9",
+            "asks for haute<0.9, which excludes this editor's Haute 0.9.0 by more than its lower "
+            "bound: change it to allow 0.9.0, then turn it on.",
+        ),
+    ],
+)
+def test_a_requirement_the_raise_cannot_ready_is_said_in_the_editors_words(
+    client: TestClient, project: Path, requirement: str, says: str
+) -> None:
+    """The refusal is ``haute ci update``'s, said of the editor's Haute and of turning it on."""
+    _write(project, "pyproject.toml", _pyproject(requirement))
+    _git(project, "commit", "-qam", "a requirement the raise cannot ready")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+
+    assert says in _refused(client)
+    _nothing_written(project, head)
 
 
 def test_every_haute_requirement_a_project_splits_by_markers_is_raised(

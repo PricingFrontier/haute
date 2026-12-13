@@ -104,16 +104,47 @@ def _with_extras(dependency: str, extras: Collection[str]) -> str:
     return str(requirement)
 
 
-def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str = "haute") -> bool:
+def _ensure_haute_dependency(
+    pyproject_path: Path, name: str, requirement: str = "haute", *, ci_lock: bool = False
+) -> bool:
     """Make pyproject.toml's dependencies list *requirement*, ``haute`` or ``haute`` with
-    extras; return whether the file changed.
+    extras (:func:`_haute_dependency_text`), with every haute requirement readied for CI's
+    lock check when *ci_lock* (:func:`_readied_for_ci_lock`), in one write; return whether the
+    file changed. What is written must read back as TOML."""
+    text = _haute_dependency_text(pyproject_path, name, requirement)
+    if ci_lock:
+        text = _readied_for_ci_lock(pyproject_path.parent, text)
+    if pyproject_path.exists() and read_user_text(pyproject_path) == text:
+        return False
+    tomllib.loads(text)
+    write_lf(pyproject_path, text)
+    return True
+
+
+def _readied_for_ci_lock(project_dir: Path, text: str) -> str:
+    """*text*, pyproject.toml as ``haute init`` writes it, with every haute requirement readied
+    for CI's lock check as ``haute ci update`` readies it
+    (:func:`haute._ci_update.raised_haute_requirement`); each refusal a Click error said of
+    this Haute and ``haute init``."""
+    from haute._ci_update import HauteRequirementError, raised_haute_requirement
+
+    try:
+        raised = raised_haute_requirement(project_dir, text)
+    except HauteRequirementError as exc:
+        raise click.ClickException(exc.said(haute="this Haute", then="run haute init")) from exc
+    return text if raised is None else raised.text
+
+
+def _haute_dependency_text(pyproject_path: Path, name: str, requirement: str) -> str:
+    """What pyproject.toml is to hold with *requirement* among its dependencies; nothing is
+    written.
 
     An existing file is edited through :mod:`tomlkit`, which keeps its formatting and
     comments: *requirement* goes first in ``[project].dependencies`` (created where there
     is none) when no ``haute`` requirement is listed, and one that is gains each of
     *requirement*'s extras it lacks, keeping its version specifier, marker and other
     extras and losing none. A one-line array is laid out one entry a line once
-    *requirement* joins it. Without a file a minimal pyproject.toml is written.
+    *requirement* joins it. Without a file it is a minimal pyproject.toml.
 
     A ``[dependency-groups]`` dev group of ruff, mypy and pytest and a ``[tool.mypy]``
     table are added when the file has none, so the generated CI workflows work.
@@ -130,8 +161,7 @@ def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str =
         new_project["dependencies"] = tomlkit.array().multiline(True)
         new_project["dependencies"].append(requirement)
         document["project"] = new_project
-        write_lf(pyproject_path, tomlkit.dumps(document) + _DEV_DEPS_BLOCK + _MYPY_BLOCK)
-        return True
+        return tomlkit.dumps(document) + _DEV_DEPS_BLOCK + _MYPY_BLOCK
 
     original = read_user_text(pyproject_path)
     document = tomlkit.parse(original)
@@ -168,11 +198,7 @@ def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str =
     tool = document.get("tool")
     if not (isinstance(tool, Mapping) and "mypy" in tool):
         text += _MYPY_BLOCK
-    if text == original:
-        return False
-    tomllib.loads(text)  # what is written must read back as TOML
-    write_lf(pyproject_path, text)
-    return True
+    return text
 
 
 def write_generated_files(project_dir: Path, files: Mapping[str, str]) -> list[str]:
@@ -983,6 +1009,24 @@ def handle_init(config: InitConfig) -> None:
         requirement = f"haute[{answers.store},azure]"
     else:
         requirement = "haute[azure]" if answers.target in SERVICE_UPDATED_TARGETS else "haute"
+    # A project started where uv is not on PATH has its lock made by CI (``[ci]
+    # requirements_lock``), the one place uv runs; with no CI, nothing could make it. A re-run
+    # keeps the setting the project has: whose computer runs it says nothing of the team's.
+    if previous is not None:
+        previous_ci = previous.get("ci")
+        lock_in_ci = (
+            ci != "none"
+            and isinstance(previous_ci, dict)
+            and previous_ci.get("requirements_lock") is True
+        )
+    else:
+        lock_in_ci = ci != "none" and shutil.which("uv") is None
+    # The lint job then runs this Haute's `haute ci lock` over the Haute pyproject.toml lets CI
+    # install, so its haute requirement is readied for it in the write below; a refusal comes
+    # here, before anything is written. uv init's leftovers, removed in between, touch nothing
+    # the raise reads, so the write readies the file as this checked it.
+    if lock_in_ci:
+        _readied_for_ci_lock(project_dir, _haute_dependency_text(pyproject_path, name, requirement))
     # A first init removes uv init's leftovers that are still as uv wrote them; a re-run
     # never removes a file (READ-41).
     leftovers = [] if rerun else remove_uv_init_leftovers(project_dir, pyproject_path)
@@ -992,7 +1036,9 @@ def handle_init(config: InitConfig) -> None:
     # and records those Git does not track yet: one list for both.
     report = FileReport()
     pyproject_existed = pyproject_path.exists()
-    pyproject_changed = _ensure_haute_dependency(pyproject_path, name, requirement)
+    pyproject_changed = _ensure_haute_dependency(
+        pyproject_path, name, requirement, ci_lock=lock_in_ci
+    )
     report.add("pyproject.toml", file_state(existed=pyproject_existed, changed=pyproject_changed))
 
     # -- .python-version - one Python for local, CI and the deployed model -----
@@ -1039,19 +1085,8 @@ def handle_init(config: InitConfig) -> None:
             (project_dir / "rating" / FILES_FOLDER / sub).mkdir(parents=True, exist_ok=True)
 
     # -- haute.toml - project, deploy or app image, safety, CI and workbench config --
-    # Written afresh from the answers; a re-run's previous file is left to git. A project
-    # started where uv is not on PATH has its lock made by CI (``[ci] requirements_lock``),
-    # the one place uv runs; with no CI, nothing could make it. A re-run keeps the setting
-    # the project has: whose computer runs it says nothing of the team's.
-    if previous is not None:
-        previous_ci = previous.get("ci")
-        lock_in_ci = (
-            ci != "none"
-            and isinstance(previous_ci, dict)
-            and previous_ci.get("requirements_lock") is True
-        )
-    else:
-        lock_in_ci = ci != "none" and shutil.which("uv") is None
+    # Written afresh from the answers, with the lock setting decided above; a re-run's
+    # previous file is left to git.
     if workbench:
         assert answers.host is not None and answers.store is not None
         toml_text = workbench_haute_toml(

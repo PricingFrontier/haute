@@ -167,7 +167,9 @@ def handle_ci_update() -> None:
     it prints and what it records. The files are :func:`haute._ci_update.ci_update`'s, which
     the editor's offer to have CI make the package lock writes too. With ``[ci]
     requirements_lock`` on, the checks lock the packages and the lint job runs ``haute ci
-    lock``, and a project without ``requirements.lock.txt`` is told CI makes it.
+    lock``, and a project without ``requirements.lock.txt`` is told CI makes it; the haute
+    requirement in ``pyproject.toml`` is raised to this Haute where CI would otherwise install
+    an older one, which it says, and a requirement that cannot be is refused in its words.
     """
     from haute._ci_update import CiUpdateError, ci_update, remove_stale_ci_files
     from haute._scaffold import REQUIREMENTS_LOCK_FILE
@@ -190,6 +192,11 @@ def handle_ci_update() -> None:
         report.add(".python-version", "unchanged")
     report.echo()
     report.capture(project_dir)
+    if update.haute_requirement is not None:
+        click.echo(
+            f"pyproject.toml now asks for {update.haute_requirement}, so CI installs the Haute "
+            "these CI files were written for, whose haute ci lock the lint job runs."
+        )
     if report.changed:
         click.echo("Review the changes (git status, then git diff) and commit them.")
     else:

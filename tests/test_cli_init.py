@@ -2729,3 +2729,53 @@ class TestInitWithoutUv:
 
         assert settings["ci"].get("requirements_lock", False) is on
         assert ("haute ci lock" in (tmp_path / "azure-pipelines.yml").read_text()) is on
+
+    @staticmethod
+    def _dependencies(root: Path) -> list[str]:
+        pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        return list(pyproject["project"]["dependencies"])
+
+    def test_a_rerun_with_the_lock_on_raises_an_older_pin(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Second branch review P05-3: the re-run wrote a lint job running this Haute's
+        ``haute ci lock`` over the older Haute the pin allowed, so CI failed. The pin is raised
+        as ``haute ci update`` and the editor's offer raise it."""
+        monkeypatch.setattr("haute.__version__", "0.9.0")
+        self._init(runner, tmp_path, monkeypatch, uv=None)
+        # A new project's requirement allows any Haute: nothing to raise.
+        assert self._dependencies(tmp_path)[0] == "haute"
+        pyproject = tmp_path / "pyproject.toml"
+        text = pyproject.read_text(encoding="utf-8")
+        pyproject.write_bytes(text.replace('"haute",', '"haute[databricks]==0.8.0",').encode())
+
+        output, _ = self._init(runner, tmp_path, monkeypatch, uv=None)
+
+        assert self._dependencies(tmp_path)[0] == "haute[databricks]>=0.9.0"
+        assert re.search(r"updated\s+pyproject\.toml", output)
+        assert "uv run haute ci lock" in (tmp_path / "azure-pipelines.yml").read_text()
+
+    def test_a_requirement_asking_for_a_newer_haute_is_refused_before_anything_is_written(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("haute.__version__", "0.9.0")
+        use_project(tmp_path)
+        monkeypatch.setattr("haute.cli._init_cmd.shutil.which", lambda name: None)
+        pyproject = (
+            b'[project]\nname = "pricing"\nversion = "0.1.0"\n'
+            b'description = "Add your description here"\n'
+            b'dependencies = [\n    "haute>=1.0.0",\n]\n'
+        )
+        (tmp_path / "pyproject.toml").write_bytes(pyproject)
+
+        result = runner.invoke(cli, ["init", "--ci", "azure-devops"])
+
+        assert result.exit_code == 1
+        assert (
+            "pyproject.toml asks for haute>=1.0.0, newer than this Haute 0.9.0. Install that "
+            "Haute on this computer and run haute init from there."
+            in " ".join(result.output.split())
+        )
+        # uv init's placeholder description, which a first init removes, is left too.
+        assert [path.name for path in tmp_path.iterdir()] == ["pyproject.toml"]
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject

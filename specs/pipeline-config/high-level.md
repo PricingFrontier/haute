@@ -1090,10 +1090,14 @@ computer with no uv. The editor offers to turn it on when it runs on a computer 
 a project that has CI and the setting off ([git integration](../git-integration/high-level.md)),
 which covers a project started where uv is installed and worked on from computers where it is
 not (Ralph, 2026-12-12). Turning it on there writes the setting and the CI files `haute ci
-update` would write with it. When the project's `uv.lock` holds an older Haute than the
-editor runs, it also makes the editor's version the least `pyproject.toml` asks for, since the
-CI files it writes run that Haute's commands (`haute ci lock`): CI then locks the newer Haute
-with everything else. Otherwise the setting is off, so a project whose computers have uv gets
+update` would write with it. Whichever of the three writes CI files with the setting on
+(the offer, `haute ci update`, `haute init`), one shared step prepares the project's haute
+requirement, since the CI files run that Haute's commands (`haute ci lock`): when `uv.lock`
+holds an older Haute than the one writing the files, or a haute requirement does not admit
+it, it raises each haute requirement's lower bound to that version and keeps the rest (an
+upper bound, an exclusion, the extras and markers), and refuses in words what that cannot
+satisfy (a newer Haute asked for or locked, or a requirement that still excludes it); CI then
+locks the newer Haute with everything else (second branch review P05-1 to P05-3). Otherwise the setting is off, so a project whose computers have uv gets
 no file, no check and no publishing.
 None of these settings is asked by `haute init`. A company that asks more of a pipeline than
 these, a template every pipeline must extend or an internal mirror of the package index,

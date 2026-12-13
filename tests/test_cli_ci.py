@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -916,6 +918,186 @@ def test_lock_that_cannot_run_exits_1_in_its_words(runner, project: Path) -> Non
 
     assert result.exit_code == 1
     assert "needs uv" in result.output
+
+
+def _haute_requirement(project: Path, requirement: str) -> None:
+    """Make *requirement* pyproject.toml's haute requirement, as ``haute init`` wrote it."""
+    pyproject = project / "pyproject.toml"
+    text = pyproject.read_text(encoding="utf-8")
+    assert text.count('"haute",') == 1
+    pyproject.write_bytes(text.replace('"haute",', f'"{requirement}",').encode("utf-8"))
+
+
+def _dependencies(project: Path) -> list[str]:
+    pyproject = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    return list(pyproject["project"]["dependencies"])
+
+
+def _uv_lock(project: Path, version: str) -> None:
+    (project / "uv.lock").write_bytes(
+        f'version = 1\n\n[[package]]\nname = "haute"\nversion = "{version}"\n'.encode()
+    )
+
+
+@pytest.mark.parametrize(
+    ("requirement", "locked", "raised"),
+    [
+        ("haute==0.8.0", None, "haute>=0.9.0"),
+        ("haute>=0.8,<2", "0.8.0", "haute<2,>=0.9.0"),
+    ],
+)
+def test_update_with_the_lock_on_raises_an_older_haute_and_says_so(
+    runner,
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    requirement: str,
+    locked: str | None,
+    raised: str,
+) -> None:
+    """Second branch review P05-3: with the lock on, the lint job runs this Haute's ``haute ci
+    lock`` over whatever Haute pyproject.toml lets CI install, and only the editor's offer
+    raised the requirement, so CI failed over the older Haute the pin allowed."""
+    import haute
+
+    monkeypatch.setattr(haute, "__version__", "0.9.0")
+    _set_under_ci(project, "requirements_lock = true")
+    _haute_requirement(project, requirement)
+    if locked is not None:
+        _uv_lock(project, locked)
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    assert _dependencies(project)[0] == raised
+    assert re.search(r"updated\s+pyproject\.toml", result.output)
+    assert f"pyproject.toml now asks for {raised}" in result.output
+    assert "uv run haute ci lock" in _lint_steps(project)["Lock file and ruff checks"]
+
+
+@pytest.mark.parametrize(("requirement", "locked"), [("haute", None), ("haute>=0.8.0", "0.9.0")])
+def test_update_with_the_lock_on_leaves_a_requirement_that_needs_no_raise(
+    runner, project: Path, monkeypatch: pytest.MonkeyPatch, requirement: str, locked: str | None
+) -> None:
+    import haute
+
+    monkeypatch.setattr(haute, "__version__", "0.9.0")
+    _set_under_ci(project, "requirements_lock = true")
+    _haute_requirement(project, requirement)
+    if locked is not None:
+        _uv_lock(project, locked)
+    before = (project / "pyproject.toml").read_bytes()
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    assert (project / "pyproject.toml").read_bytes() == before
+    assert "pyproject.toml" not in result.output
+    assert "now asks for" not in result.output
+
+
+def test_update_with_the_lock_on_refuses_a_requirement_asking_for_a_newer_haute(
+    runner, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import haute
+
+    monkeypatch.setattr(haute, "__version__", "0.9.0")
+    _set_under_ci(project, "requirements_lock = true")
+    _haute_requirement(project, "haute>=1.0.0")
+    checks = project / ".github" / "workflows" / "ci.yml"
+    checks.write_text("name: edited\n", encoding="utf-8")
+    before = (project / "pyproject.toml").read_bytes()
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 1
+    assert (
+        "pyproject.toml asks for haute>=1.0.0, newer than this Haute 0.9.0. Install that Haute "
+        "on this computer and run haute ci update from there." in " ".join(result.output.split())
+    )
+    assert "Traceback" not in result.output
+    assert checks.read_text(encoding="utf-8") == "name: edited\n"
+    assert (project / "pyproject.toml").read_bytes() == before
+
+
+@pytest.mark.parametrize(("setting", "code"), [("requirements_lock = true", 1), ("", 0)])
+def test_update_refuses_a_missing_pyproject_only_with_the_lock_on(
+    runner, project: Path, setting: str, code: int
+) -> None:
+    """The lock check runs whatever Haute pyproject.toml lets CI install, so with the lock on
+    a project without one is refused in words, nothing written; with it off nothing reads it."""
+    if setting:
+        _set_under_ci(project, setting)
+    (project / "pyproject.toml").unlink()
+    checks = project / ".github" / "workflows" / "ci.yml"
+    checks.write_text("name: edited\n", encoding="utf-8")
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == code, result.output
+    assert ("pyproject.toml could not be read" in result.output) is bool(code)
+    assert (checks.read_text(encoding="utf-8") == "name: edited\n") is bool(code)
+    assert not (project / "pyproject.toml").exists()
+
+
+def test_a_pyproject_that_does_not_read_is_refused_in_words(tmp_path: Path) -> None:
+    from haute._ci_update import HauteRequirementError, raised_haute_requirement
+
+    with pytest.raises(HauteRequirementError, match="pyproject.toml could not be read"):
+        raised_haute_requirement(tmp_path, '[project\nname = "pricing"\n')
+
+
+@pytest.mark.parametrize("running", ["0.9.0.dev3+gabc1234", "0.0.0-dev"])
+def test_update_with_a_development_build_refuses_only_a_raise_it_would_need(
+    runner, project: Path, monkeypatch: pytest.MonkeyPatch, running: str
+) -> None:
+    """No package index serves a development build, so a requirement it would raise is
+    refused; one that needs no raise is left, so a checkout's own Haute still writes the
+    files. The 0.0.0-dev of a checkout without metadata is never told a release is newer."""
+    import haute
+
+    monkeypatch.setattr(haute, "__version__", running)
+    _set_under_ci(project, "requirements_lock = true")
+    before = (project / "pyproject.toml").read_bytes()
+
+    left = runner.invoke(cli, ["ci", "update"])
+
+    assert left.exit_code == 0, left.output
+    assert (project / "pyproject.toml").read_bytes() == before
+
+    _haute_requirement(project, "haute==0.8.0")
+    pinned = (project / "pyproject.toml").read_bytes()
+
+    refused = runner.invoke(cli, ["ci", "update"])
+
+    assert refused.exit_code == 1
+    said = " ".join(refused.output.split())
+    assert f"raised to this Haute, {running}, for CI's lock check, but that is a development" in (
+        said
+    )
+    assert "newer" not in said
+    assert (project / "pyproject.toml").read_bytes() == pinned
+
+
+@pytest.mark.meta
+def test_the_ci_files_are_generated_only_where_the_haute_requirement_is_readied() -> None:
+    """Second branch review P05-3: the raise lived beside one writer of the CI files, so the
+    other two wrote the lock check without it. ``ci_update``, which the editor's offer shares,
+    and ``haute init`` ready the requirement (``raised_haute_requirement``); a new caller of the
+    generators fails here until it readies it too."""
+    import ast
+
+    from tests._source_files import REPO_ROOT, source_files
+
+    generators = {"ci_files", "workbench_ci_files"}
+    callers = set()
+    for path in source_files(REPO_ROOT / "src" / "haute"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+                if name in generators:
+                    callers.add(path.relative_to(REPO_ROOT).as_posix())
+    assert callers == {"src/haute/_ci_update.py", "src/haute/cli/_init_cmd.py"}
 
 
 def test_update_refuses_a_requirements_lock_that_is_not_true_or_false(

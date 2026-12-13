@@ -123,7 +123,13 @@ Out of scope, owned elsewhere:
   pipeline keeps its input and output nodes, so the summary names the ones to replace (a
   Quote Input and a Quote Response by a Workbench Input and a Workbench Output, or the
   reverse). The `haute` requirement in `pyproject.toml` gains each extra the answers need
-  that it lacks, keeping its version, marker and other extras; none is taken away.
+  that it lacks, keeping its version, marker and other extras; none is taken away. When the
+  CI files it writes run the lock check (`[ci] requirements_lock`, on for a new project
+  started where uv is not on `PATH` and kept as the project has it on a re-run), an existing
+  `pyproject.toml`'s haute requirements are readied for it as `haute ci update` readies
+  them: raised to this Haute where one does not allow it or `uv.lock` locks an older one,
+  with the same refusals, made before anything is written. A new project's requirement,
+  `haute` with no version, allows this Haute and is left as it is.
   `connections.toml` is written, the sign-in asked, when there is none or when one of its
   `dev`, `staging` or `prod` connections, those of the environments the new
   `haute.toml` declares, is on another database than the one answered (SQLite
@@ -229,7 +235,18 @@ Out of scope, owned elsewhere:
   requirements_lock` under which its checks lock the packages and its lint job runs `haute
   ci lock`, without being initialised again. With `requirements_lock` on and no
   `requirements.lock.txt` yet, it says CI makes one at the next pull request and Push
-  brings it in. A runner or a connection whose name the files cannot hold is refused,
+  brings it in. With it on, the lint job runs this Haute's `haute ci lock`, so where
+  `pyproject.toml`'s haute requirement does not allow this Haute, or `uv.lock` locks an
+  older one, it raises the requirement's lower bound to this Haute's version, keeping the
+  rest of it (an upper bound, an exclusion, its extras and marker), every haute requirement
+  a project splits by markers among them, and says what `pyproject.toml` now asks for; one
+  that needs no raise is left as it is. This is the same preparation the editor's offer to
+  have CI make the lock makes ([git integration](../git-integration/high-level.md)), and it
+  refuses in words, writing nothing, where it cannot be made: a `pyproject.toml` that does
+  not read, lists no haute or takes it from a path or a link, a project that locks or asks for a newer Haute
+  than this one, a requirement that would still exclude this Haute with its lower bound
+  raised, and a development build of Haute, which no package index serves, where a raise is
+  needed (where none is, a checkout's own Haute writes the files as before). A runner or a connection whose name the files cannot hold is refused,
   as is an Azure DevOps project that signs in to Azure and names no connection
   ([pipeline-config](../pipeline-config/high-level.md)). A workbench project's are the
   workbench's set, for its `[workbench.app] host`, which it refuses to run without, the dev
