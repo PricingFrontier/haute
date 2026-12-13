@@ -640,6 +640,13 @@ def _deploy_timeout_minutes(target: str) -> int:
 #: The minutes a staging job with checks may run beyond its deploy's
 #: (:func:`_deploy_timeout_minutes`): the smoke test's 10 and the impact analysis's 10.
 _CHECK_MINUTES = 20
+#: The Azure DevOps job variable a staging job sets once the impact analysis wrote its report.
+_REPORT_WRITTEN = "hauteImpactReport"
+#: The script that sets it: the report is there, else nothing.
+_LOOK_FOR_REPORT = (
+    f"if [ -f {_IMPACT_REPORT} ]; then "
+    f'echo "##vso[task.setvariable variable={_REPORT_WRITTEN}]yes"; fi'
+)
 
 
 def _staging_timeout_minutes(target: str) -> int:
@@ -2733,11 +2740,17 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
 """
     if checks is not None:
         kept = "failed()" if promoting else "succeededOrFailed()"
+        # A job stopped before the impact analysis wrote no report, and a publish of a missing
+        # file fails, so the report is published only once a step has seen it there (on the
+        # rehearsal rig, 13 December 2026, a staging stage check-run refused failed here too).
         published += f"""\
+{step}- script: {_LOOK_FOR_REPORT}
+{step}  displayName: Look for the impact report
+{step}  condition: {kept}
 {step}- publish: {_IMPACT_REPORT}
 {step}  artifact: impact-report-$(System.JobAttempt)
 {step}  displayName: Publish the impact report
-{step}  condition: {kept}
+{step}  condition: and({kept}, eq(variables.{_REPORT_WRITTEN}, 'yes'))
 """
     download = (
         f"{step}- download: current\n{step}  artifact: {CHECKED_RELEASE_ARTIFACT}\n"

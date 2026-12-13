@@ -906,7 +906,7 @@ release", which `check-run` looks for in earlier attempts: the step's `name` on 
 `overwrite: false`; Azure DevOps a
 `publish` of a folder holding the two), and on failure `impact_report.md` as
 `impact-report-<attempt>` (`${{ github.run_attempt }}` under `if: failure()`;
-`$(System.JobAttempt)` under `condition: failed()`); GitLab keeps `checked.json` and
+`$(System.JobAttempt)` under `condition: failed()`, published only once a step has seen the report there, `_REPORT_WRITTEN` set by `_LOOK_FOR_REPORT`, since a job stopped before the impact analysis has none and a publish of a missing file fails); GitLab keeps `checked.json` and
 `impact_report.md` as the job's artifacts, `when: always`. A target outside
 `PROMOTING_TARGETS` has the same job without `check-run`, `--record` or `--staged`, keeping
 its report as `impact-report-<attempt>` whether it passes or fails; a build-and-push-only

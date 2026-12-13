@@ -3875,8 +3875,25 @@ class TestOneCheckedReleasePerRun:
             "publish": "impact_report.md",
             "artifact": "impact-report-$(System.JobAttempt)",
             "displayName": "Publish the impact report",
-            "condition": "failed()",
+            "condition": "and(failed(), eq(variables.hauteImpactReport, 'yes'))",
         }
+        # The report is published on a failure only once a step has seen it: a job stopped
+        # before the impact analysis (check-run refusing, say) has none, and a publish of a
+        # missing file fails (the rehearsal rig, 13 December 2026).
+        look = steps[names.index("Look for the impact report")]
+        assert look["condition"] == "failed()"
+        for written, said in (
+            (False, ""),
+            (True, "##vso[task.setvariable variable=hauteImpactReport]yes"),
+        ):
+            folder = tmp_path / f"report-{written}"
+            folder.mkdir()
+            if written:
+                (folder / "impact_report.md").write_text("# Report\n", encoding="utf-8")
+            ran = subprocess.run(
+                [posix_shell(), "-c", look["script"]], cwd=folder, capture_output=True, text=True
+            )
+            assert (ran.returncode, ran.stdout.strip()) == (0, said)
         # The folder it publishes holds the impact analysis's record and its report.
         (tmp_path / "checked.json").write_text("{}\n", encoding="utf-8")
         (tmp_path / "impact_report.md").write_text("# Release code\n", encoding="utf-8")
