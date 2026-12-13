@@ -236,15 +236,16 @@ def _managed(
     *,
     setting: bool = True,
     old_lock: bytes | None = None,
-    provider: str = "github",
+    provider: str | None = "github",
 ) -> Path:
     """*repo* as the editor keeps it: a project made with pip, its working pair, pushed to a
-    bare ``origin``; with *old_lock*, a ``uv.lock`` holding it committed too. Returns the
-    remote."""
+    bare ``origin``; with *old_lock*, a ``uv.lock`` holding it committed too; with *provider*
+    ``None``, ``[ci]`` naming none. Returns the remote."""
     from haute._git import push_working_pair, resolve_ledger
     from haute._git_state import write_working_branch
 
-    ci = f'[ci]\nprovider = "{provider}"\n' + ("requirements_lock = true\n" if setting else "")
+    named = f'provider = "{provider}"\n' if provider is not None else ""
+    ci = "[ci]\n" + named + ("requirements_lock = true\n" if setting else "")
     (repo / "haute.toml").write_bytes(f'[project]\nname = "pricing"\n\n{ci}'.encode())
     (repo / "pyproject.toml").write_bytes(_PYPROJECT.encode())
     if old_lock is not None:
@@ -630,6 +631,19 @@ def test_a_project_whose_ci_keeps_no_lock_reads_no_run(
     assert lock.prepare_ci_lock("origin", repo) is None
 
 
+def test_a_project_naming_no_provider_is_githubs_and_its_lock_is_read(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Confirmation round of the second branch review, lock finding 1: ``[ci]`` with the
+    setting and no provider, as Have CI make it writes it for a project with no ``[ci]``,
+    is GitHub's as every reader of ``[ci]`` reads it, so the lock its run kept is taken,
+    not passed over with nothing said."""
+    _ci_keeps(repo, _managed(repo, tmp_path, provider=None))
+
+    assert lock.prepare_ci_lock("origin", repo) is not None
+
+
 def test_a_branch_whose_run_kept_no_lock_takes_nothing(
     repo: Path,  # noqa: F811
     tmp_path: Path,
@@ -804,6 +818,26 @@ def test_a_push_that_fails_after_the_take_in_still_announces_it(
     assert ("git.branch.changed", {"lock_notice": True}) in published
     assert _notice(client) == {"state": "changed", "detail": None}
     assert _git(project, "log", "-1", "--format=%s", WORKING) == "Lock the project's packages"
+
+
+def test_a_fetch_that_fails_is_said_and_the_push_goes_ahead(
+    project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Confirmation round of the second branch review, lock finding 2 (X4-5): the prepare
+    half's fetch failing, though the push then goes through, is said in the fetch's own
+    words rather than read as nothing to take, and the lock files stay as they were."""
+    from haute._git_core import GitRemoteUnavailableError
+
+    _ci_keeps(project, project.parent / "origin.git")
+    tips = _tips(project)
+    failure = GitRemoteUnavailableError("Could not refresh 'origin': it did not answer.")
+    monkeypatch.setattr(lock, "_fetch_refs", lambda *args, **kwargs: failure)
+
+    answer = _push(client)
+
+    assert answer["package_lock"] == {"state": "not-taken", "reason": str(failure)}
+    assert WORKING in answer["pushed_refs"]
+    _untouched(client, project, tips)
 
 
 def test_a_milestone_refused_after_the_save_leaves_the_lock_a_save(

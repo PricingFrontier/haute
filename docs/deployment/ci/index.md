@@ -156,6 +156,7 @@ It writes the files for the `[ci] provider` in `haute.toml`, as the installed Ha
 - It rewrites each generated workflow file and `.env.example`. Changes you made to those files by hand are overwritten.
 - It deletes the files Haute generates for another CI provider, or for the other kind of project (an automated project's or a [workbench project's](../../building-the-workbench/index.md)).
 - On GitHub, it writes `.python-version` when the project has none, since the jobs run the Python that file names.
+- On GitHub with `requirements_lock = true` under `[ci]`, it raises the `haute` requirement in `pyproject.toml` to the Haute you run when the CI files would otherwise run an older one (the requirement leaves your version out, or `uv.lock` holds an older Haute): those files call `haute ci lock`, which older versions lack. It refuses, writing nothing, when `uv.lock` holds a newer Haute or `pyproject.toml` takes Haute from a path or a link.
 - It changes no other file: `haute.toml`, `rating/` and `tests/` stay as they are.
 
 It reports each file as updated or unchanged. A file it adds is recorded in version history at once, as a save on your working branch, and your next Commit takes it. Review what changed with `git status` and `git diff`, then commit it. (`git diff` alone does not list new files.)

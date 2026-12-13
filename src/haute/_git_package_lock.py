@@ -43,6 +43,7 @@ from haute._git_state import read_operation, read_working_branch
 from haute._git_transactions import merge_to_working, save_project_files
 from haute._project_settings import ProjectSettingsError, read_project_settings
 from haute._scaffold_files import REQUIREMENTS_LOCK_FILE
+from haute.errors import ConfigError
 from haute.schemas import GitPackageLock
 
 __all__ = [
@@ -118,19 +119,20 @@ def _blobs_of(files: Mapping[str, bytes], cwd: Path) -> tuple[str, ...]:
 
 def _lock_on(project_root: Path) -> bool:
     """Whether ``[ci] requirements_lock`` is on with a ``[ci] provider`` whose runs keep a
-    lock Push reads (``CI_LOCK_PROVIDERS``); settings that cannot be read have it off."""
+    lock Push reads (``CI_LOCK_PROVIDERS``), ``[ci]`` read as every reader of it reads it
+    (``CIConfig``: a provider left out is GitHub, whose files the offer and ``haute ci
+    update`` then write); settings that cannot be read have it off."""
     from haute._scaffold import CI_LOCK_PROVIDERS
+    from haute.deploy._config import CIConfig
 
     try:
         settings = read_project_settings(project_root)
-    except (OSError, ProjectSettingsError):
+        if settings is None:
+            return False
+        ci = CIConfig.from_settings(settings)
+    except (OSError, ProjectSettingsError, ConfigError, ValueError):
         return False
-    ci = None if settings is None else settings.table("ci")
-    return (
-        ci is not None
-        and ci.get("requirements_lock") is True
-        and ci.get("provider") in CI_LOCK_PROVIDERS
-    )
+    return ci.requirements_lock and ci.provider in CI_LOCK_PROVIDERS
 
 
 @dataclass(frozen=True)
@@ -160,7 +162,9 @@ def prepare_ci_lock(remote: str, project_root: Path, cwd: Path | None = None) ->
     hold already.
 
     Raises ``CiLockNotTakenError`` (``haute._ci_lock_run``) when the run's lock could not
-    be read, and :data:`OTHER_FILES` when its key is not the key of the files on disk."""
+    be read, and :data:`OTHER_FILES` when its key is not the key of the files on disk; and
+    the fetch's own failure (:class:`~haute._git_core.GitRemoteUnavailableError`) when the
+    remote could not be fetched, which Push says rather than read as nothing to take."""
     from haute import _ci_lock_run
     from haute._ci_lock_run import CiLockNotTakenError
 
@@ -176,10 +180,12 @@ def prepare_ci_lock(remote: str, project_root: Path, cwd: Path | None = None) ->
     url = _git_remote.remote_url(remote, cwd=where)
     if url is None:
         return None
-    # The branch's copy on the remote as it is now, which the take-in holds the branch to.
+    # The branch's copy on the remote as it is now, which the take-in holds the branch to. A
+    # fetch that fails is said, never read as nothing to take (second branch review X4-5).
     with fetch_lock():
-        if _fetch_refs(remote, cwd=where) is not None:
-            return None
+        failure = _fetch_refs(remote, cwd=where)
+    if failure is not None:
+        raise failure
     tip = _rev_parse(f"refs/remotes/{remote}/{working}", cwd=where)
     if tip is None or not _is_ancestor(tip, f"refs/heads/{working}", cwd=where):
         return None
