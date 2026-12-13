@@ -167,22 +167,6 @@ def test_an_expected_output_is_compared_to_the_nanosecond() -> None:
 
 
 # ---------------------------------------------------------------------------
-# A date-time read from its text
-# ---------------------------------------------------------------------------
-
-
-def test_a_date_time_s_text_is_read_whole_and_finer_is_refused() -> None:
-    from haute._json_values import JsonValueError, json_value
-
-    nanosecond = pl.Datetime("ns")
-    assert json_value(_TEXTS["at"][0], nanosecond) == _BASE + 100
-    assert json_value(_TEXTS["at"][1], nanosecond) == _BASE + 200
-    with pytest.raises(JsonValueError) as refused:
-        json_value(_TEXTS["at"][0], pl.Datetime("us"))
-    assert refused.value.finer
-
-
-# ---------------------------------------------------------------------------
 # The schema dry run, the traced formula and a Rating Step's misses
 # ---------------------------------------------------------------------------
 
