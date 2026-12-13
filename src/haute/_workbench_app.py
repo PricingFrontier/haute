@@ -347,6 +347,10 @@ class ResolvedRelease:
         self.resolved.close()
 
 
+#: The target whose runtime a workbench release's image is: a container's.
+RELEASE_RUNTIME = "container"
+
+
 def resolve_release(project_dir: Path, *, dry_run: bool = True) -> ResolvedRelease:
     """The project at *project_dir* as saved, resolved as :func:`build_release` and the test
     quotes price it, its pipeline dry-run as deploy's check unless *dry_run* is false
@@ -381,7 +385,12 @@ def resolve_release(project_dir: Path, *, dry_run: bool = True) -> ResolvedRelea
         deploy_config = DeployConfig.from_project(project_dir)
         deploy_config.pipeline_file = resolve_pipeline_file(project_dir)
         # The workbench nodes take their tables from the form the release ships, read once.
-        resolved = resolve_config(deploy_config, form=document, dry_run=dry_run)
+        # The release's image is a container's, whatever [deploy] target says (a workbench
+        # project names none, which reads as Databricks): the packages its code imports are
+        # pinned unless the container's runtime pins them itself (second branch review P03-1).
+        resolved = resolve_config(
+            deploy_config, form=document, dry_run=dry_run, runtime_target=RELEASE_RUNTIME
+        )
         return ResolvedRelease(config, document, form, deploy_config, resolved)
 
 

@@ -4,9 +4,10 @@ packages the served code imports.
 The project's ``utility`` package is the one piece of project code a preamble
 imports: the executor's finder answers it from the pipeline directory and the
 project root (:func:`haute._project_imports.utility_search_dirs`), and deploy
-ships the same package. Any other module found in those directories is project code
-the bundle does not carry, which the editor does not import either, so validation
-refuses it.
+ships the same package. Every other import is judged as execution resolves it, on a path
+that never holds the project's folders: one that resolves there is an installed package's,
+whatever file of that name the project holds, and one that does not, where a project file
+answers it, is project code the bundle does not carry, which validation refuses.
 
 Every other import the served code makes comes from an installed package, and a
 deployment installs that package at the version installed here (specs/deploy,
@@ -70,6 +71,29 @@ class _Import:
         return self.names[-1]
 
 
+def _execution_path(project_dirs: Sequence[str]) -> list[str]:
+    """The import path as execution searches it: this process's, without the project's
+    folders or the current directory, which Haute never puts on it."""
+    excluded = {_same(Path(folder)) for folder in project_dirs}
+    return [entry for entry in sys.path if entry and _same(Path(entry)) not in excluded]
+
+
+def _same(path: Path) -> str:
+    """*path* as a key that compares one folder equal however it is spelled."""
+    try:
+        return str(path.resolve()).casefold()
+    except OSError:
+        return str(path.absolute()).casefold()
+
+
+def _installed(root: str, searched: Sequence[str]) -> bool:
+    """Whether the top-level module *root* resolves on *searched*, the execution path, or
+    is built into the interpreter."""
+    return (
+        root in sys.builtin_module_names or PathFinder.find_spec(root, list(searched)) is not None
+    )
+
+
 def resolve_project_modules(
     preamble: str,
     pipeline_dir: Path,
@@ -100,29 +124,39 @@ def resolve_project_modules(
 
     unbundled: list[str] = []
     installed: list[_Import] = []
+    # Each import is judged as execution resolves it: the project's own folders are never
+    # on its path, so a project file named like an installed package hides nothing there
+    # (second branch review P03-2), and ``utility`` is the project's only when the project
+    # has one, else an installed package's like any other (P03-3).
+    searched = _execution_path(project_dirs)
+
+    def judge(imported: _Import) -> None:
+        if imported.root in _NON_PROJECT_NAMES:
+            return
+        if imported.root == UTILITY_PACKAGE and utility is not None:
+            return
+        if _installed(imported.root, searched):
+            installed.append(imported)
+        elif PathFinder.find_spec(imported.root, project_dirs) is not None:
+            unbundled.append(
+                f"{imported.label} imports project module {imported.root!r} (line "
+                f"{imported.line}), which the deploy bundle does not carry. Move it into the "
+                "pipeline's utility package or install it as a package."
+            )
+        else:
+            # Neither installed nor the project's: distribution discovery says so.
+            installed.append(imported)
+
     for label, source in sources:
         for imported in _absolute_imports(_parsed(source, label=label), label):
-            if imported.root == UTILITY_PACKAGE or imported.root in _NON_PROJECT_NAMES:
-                continue
-            if PathFinder.find_spec(imported.root, project_dirs) is not None:
-                unbundled.append(
-                    f"{label} imports project module {imported.root!r} (line {imported.line}), "
-                    "which the deploy bundle does not carry. Move it into the pipeline's "
-                    "utility package or install it as a package."
-                )
-                continue
-            installed.append(imported)
+            judge(imported)
     for node_id, code in node_code:
         # Code that does not parse holds no import Python would run: the dry run refuses it.
         tree = parse_node_body(code)
         if tree is None:
             continue
         for imported in _absolute_imports(tree, f"node {node_id!r}"):
-            if imported.root == UTILITY_PACKAGE or imported.root in _NON_PROJECT_NAMES:
-                continue
-            # A project module a node imports is the dry run's to refuse, as it always was.
-            if PathFinder.find_spec(imported.root, project_dirs) is None:
-                installed.append(imported)
+            judge(imported)
     distributions, uninstallable = _imported_distributions(
         installed, frozenset({_HAUTE, *installed_anyway})
     )

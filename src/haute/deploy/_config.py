@@ -847,7 +847,11 @@ def check_deploy_settings(config: DeployConfig) -> None:
 
 
 def resolve_config(
-    config: DeployConfig, *, form: FormDocument | None = None, dry_run: bool = True
+    config: DeployConfig,
+    *,
+    form: FormDocument | None = None,
+    dry_run: bool = True,
+    runtime_target: str | None = None,
 ) -> ResolvedDeploy:
     """Parse pipeline, prune graph, detect I/O nodes, collect artifacts, infer schemas.
 
@@ -861,6 +865,12 @@ def resolve_config(
     false leaves out where nothing is deployed (``haute app serve``, the Preview's test
     quotes). Any other output's schema is learned only by the dry run, which runs whatever
     *dry_run* says.
+
+    The packages the served code imports are pinned unless the runtime the release runs on
+    pins them itself (``runtime_pins``): *runtime_target*'s, the target whose runtime is
+    built, which is *config*'s own unless the caller builds another (a workbench release's
+    image is a container's whatever ``[deploy] target`` says, and a workbench project names
+    none).
     """
     from haute._project import resolve_pipeline_file
     from haute._project_context import ProjectContext, project_scope
@@ -971,7 +981,7 @@ def resolve_config(
                     for node in pruned_graph.nodes
                     for code in node_code_sources(node.data.config)
                 ],
-                installed_anyway=runtime_pins(config.target),
+                installed_anyway=runtime_pins(runtime_target or config.target),
             )
             if project_modules.unbundled_imports:
                 raise DeployError(" ".join(project_modules.unbundled_imports))

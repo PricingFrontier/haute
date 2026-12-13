@@ -688,3 +688,62 @@ def test_a_package_the_runtime_pins_itself_is_not_judged_by_the_import_rule(
 
     assert (pinned_anyway.distributions, pinned_anyway.unbundled_imports) == ((), ())
     assert len(judged.unbundled_imports) == 1
+
+
+# ── each import judged as execution resolves it ───────────────────────────────
+
+
+def test_a_project_file_named_like_an_installed_package_hides_nothing(tmp_path: Path) -> None:
+    """Second branch review P03-2: execution never imports from the project's folders, so a
+    node's ``import packaging`` imports the installed package whatever ``packaging.py`` the
+    pipeline folder holds; the scan let that file hide the import, and the deployment
+    installed no ``packaging``."""
+    from haute.deploy._project_modules import resolve_project_modules
+
+    pipeline_dir = tmp_path / "rating"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "packaging.py").write_text("SHADOW = 1\n", encoding="utf-8")
+
+    modules = resolve_project_modules("", pipeline_dir, [("score", "import packaging\ndf = df")])
+
+    assert "packaging" in dict(modules.distributions)
+    assert modules.unbundled_imports == ()
+
+
+def test_a_node_importing_project_code_the_bundle_does_not_carry_is_refused(
+    tmp_path: Path,
+) -> None:
+    from haute.deploy._project_modules import resolve_project_modules
+
+    pipeline_dir = tmp_path / "rating"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "helpers_only_here.py").write_text("RATE = 1\n", encoding="utf-8")
+
+    modules = resolve_project_modules(
+        "", pipeline_dir, [("score", "import helpers_only_here\ndf = df")]
+    )
+
+    (message,) = modules.unbundled_imports
+    assert "node 'score' imports project module 'helpers_only_here'" in message
+
+
+def test_utility_is_judged_like_any_import_when_the_project_has_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second branch review P03-3: with no project ``utility``, an import of ``utility``
+    is another package's, which execution imports from the path; the scan let it through
+    unjudged, so the deployment carried neither the files nor the package."""
+    from haute.deploy._project_modules import resolve_project_modules
+
+    pipeline_dir = tmp_path / "rating"
+    pipeline_dir.mkdir()
+    elsewhere = tmp_path / "site"
+    (elsewhere / "utility").mkdir(parents=True)
+    (elsewhere / "utility" / "__init__.py").write_text("FACTOR = 2\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(elsewhere))
+
+    modules = resolve_project_modules("from utility import FACTOR\n", pipeline_dir)
+
+    assert modules.utility is None
+    # A folder on the path is no installed distribution: refused, never passed unjudged.
+    assert any("utility" in message for message in modules.unbundled_imports)

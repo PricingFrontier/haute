@@ -999,6 +999,29 @@ print(json.dumps(answered.json()))
 """
 
 
+def test_a_release_pins_what_its_code_imports_as_the_container_image_runs_it(
+    project: Path,
+) -> None:
+    """Second branch review P03-1: a workbench project names no [deploy] target, which reads
+    as Databricks, so the release left out what a Databricks model's lock pins (pandas among
+    them), though its image is a container's, whose runtime has no pandas: utility code
+    importing it shipped without it. The release resolves for the container's runtime."""
+    from tests.test_workbench_output import _priced, _write
+
+    graph = _priced()
+    graph.preamble = "from utility import RATE\n"
+    _write(graph, project, "main")
+    (project / "utility.py").write_text("import pandas\n\nRATE = 1\n", encoding="utf-8")
+
+    release = workbench_app.resolve_release(project, dry_run=False)
+    try:
+        distributions = release.resolved.project_modules.distributions
+    finally:
+        release.close()
+
+    assert "pandas" in dict(distributions)
+
+
 def test_the_app_prices_on_the_utility_code_the_release_carries(project: Path) -> None:
     """Served from the project, as `haute app serve` serves it, the app imports the release's
     copy of the utility code: an edit to the project's afterwards changes no price."""
