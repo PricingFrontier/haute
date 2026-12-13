@@ -23,7 +23,7 @@ In the pipeline, an analyst can give an empty value a meaning in several ways:
 - a [Rating Step](../building-models/nodes/rating-step.md)'s **ON MISS** sets what a factor with no entry gets;
 - a [Model Scoring](../building-models/nodes/model-score.md) node prices an empty exposure (an offset the model applies through a log link) as a full policy term, and refuses an empty base premium (an additive offset).
 
-What a quote does give must fit what the Quote Input reads. A value its column's type does not hold, such as text where a whole number is expected, or a section of the wrong shape, such as a number where an object is expected, is refused with HTTP 422 (error code `api_input_schema_invalid`).
+What a quote does give must fit what the Quote Input reads. A value its column's type does not hold, such as text where a whole number is expected, or a section of the wrong shape, such as a number where an object is expected, is refused. A container answers with HTTP 422 (error code `api_input_schema_invalid`). On Databricks, Model Serving answers with an error of its own.
 
 On Databricks, send the quotes as `inputs`, a list holding each quote as it is (see [Call the API](targets/databricks.md#step-9-call-the-api)). Haute reads each quote as it was sent, so the same rules hold whatever the other quotes in the request give or leave out. The answer holds a row per quote under `predictions`.
 
@@ -68,6 +68,6 @@ A join keeps each quote's row when all four of these hold:
 
 ### When quotes are answered one at a time
 
-Answered one at a time, each quote must still give one row, so that the answers line up with the quotes. A quote that gives no row, or several, fails the request with HTTP 422 (error code `quote_answer_rows`), and the error names the quote's place in the request. A quote that a filter drops gives no row, for example. The same quote sent in a request of its own is answered with every row it gives. To decline a quote, keep its row and add a column saying so, for example `declined` set to true, instead of filtering the quote out.
+Answered one at a time, each quote must still give one row, so that the answers line up with the quotes. A quote that gives no row, or several, fails the request, and the error names the quote's place in the request: a container answers with HTTP 422 (error code `quote_answer_rows`), and Model Serving on Databricks with an error of its own. A quote that a filter drops gives no row, for example. The same quote sent in a request of its own is answered with every row it gives. To decline a quote, keep its row and add a column saying so, for example `declined` set to true, instead of filtering the quote out.
 
 A deployment that answers the quotes one at a time scores its test quotes one request each. A [Workbench Input](../building-models/nodes/workbench-input.md) reads one quote per request; its project is not deployed but released as the [underwriter app](../workbench-deployment/index.md), whose build scores each test quote as a request of its own.
