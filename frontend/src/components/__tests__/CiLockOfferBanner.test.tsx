@@ -91,11 +91,12 @@ describe("CiLockOfferBanner", () => {
     )
   })
 
-  it("says a refusal in the server's words and keeps the banner", async () => {
+  it("says a refusal in the server's words, reads the readiness again and keeps the banner", async () => {
     useGitStore.setState({ status: ready(true) })
     mockTurnOnCiLock.mockRejectedValue(
       new ApiError(REFUSAL, 400, REFUSAL),
     )
+    mockGetWorkingBranch.mockResolvedValue(ready(true))
     render(<CiLockOfferBanner />)
 
     fireEvent.click(screen.getByTestId("ci-lock-offer-turn-on"))
@@ -105,8 +106,34 @@ describe("CiLockOfferBanner", () => {
       "error",
       "The project locks Haute 1.0.0, newer than this editor's 0.9.0.",
     ])
+    await waitFor(() => expect(mockGetWorkingBranch).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByTestId("ci-lock-offer-turn-on")).not.toBeDisabled())
     expect(screen.getByTestId("ci-lock-offer-banner")).toBeInTheDocument()
-    expect(screen.getByTestId("ci-lock-offer-turn-on")).not.toBeDisabled()
+  })
+
+  it("goes once a failure that stopped part-way leaves the readiness interrupted", async () => {
+    // Second branch review P04-2: the clone is interrupted, so the toolbar shows Unfinished
+    // with Retry, and the readiness withholds the offer until Retry.
+    const stopped =
+      "Having CI make the package lock stopped part-way: haute.toml, pyproject.toml. " +
+      "Choose Retry to finish it or put it back."
+    useGitStore.setState({ status: ready(true) })
+    mockTurnOnCiLock.mockRejectedValue(new ApiError(stopped, 400, stopped))
+    mockGetWorkingBranch.mockResolvedValue(
+      makeGitWorkingBranch({
+        state: "interrupted",
+        working_branch: "dev",
+        ci_lock_offer: false,
+        errors: ["Having CI make the package lock stopped part-way: haute.toml, pyproject.toml."],
+      }),
+    )
+    render(<CiLockOfferBanner />)
+
+    fireEvent.click(screen.getByTestId("ci-lock-offer-turn-on"))
+
+    await waitFor(() => expect(screen.queryByTestId("ci-lock-offer-banner")).toBeNull())
+    expect(toasts()).toEqual([["error", stopped]])
+    expect(useGitStore.getState().status?.state).toBe("interrupted")
   })
 
   it("Not now takes the dismiss route's readiness", async () => {

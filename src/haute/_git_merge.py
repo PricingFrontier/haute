@@ -42,6 +42,7 @@ from haute._git_core import (
     _run_git,
     _run_git_process,
     _serialized_mutation,
+    _tree_with,
     fetch_lock,
     ledger_name,
     tracking_snapshot,
@@ -87,7 +88,6 @@ FileState = Literal["changed", "added", "deleted"]
 MERGE_TREE_GIT = (2, 40)
 TEXT_LIMIT = 256 * 1024
 INCOMING_LIMIT = 200
-_ZERO = "0" * 40
 
 
 @dataclass(frozen=True)
@@ -285,49 +285,6 @@ def _file_side(
     if len(content) > TEXT_LIMIT:
         return GitConflictFile(path=path, state=state, too_large=True)
     return GitConflictFile(path=path, state=state, text=content.decode("utf-8", errors="replace"))
-
-
-@contextmanager
-def _scratch_index(cwd: Path | None) -> Iterator[dict[str, str]]:
-    root = cwd or current_project().root
-    index = root / _run_git("rev-parse", "--git-path", "haute-merge.index", cwd=cwd)
-    try:
-        yield {"GIT_INDEX_FILE": str(index)}
-    finally:
-        index.unlink(missing_ok=True)
-
-
-def _index_record(path: str, entry: tuple[str, str] | None) -> str:
-    """One ``update-index --index-info`` record: the path at its mode and blob, or (mode 0)
-    removed."""
-    mode, oid = entry if entry is not None else ("0", _ZERO)
-    return f"{mode} {oid}\t{path}"
-
-
-def _tree_with(
-    base_tree: str, entries: Mapping[str, tuple[str, str] | None], cwd: Path | None
-) -> str:
-    """*base_tree* with each path set to its ``(mode, oid)``, or removed for None."""
-    records = [_index_record(path, entries[path]) for path in sorted(entries)]
-    with _scratch_index(cwd) as env:
-        _run_git("read-tree", base_tree, cwd=cwd, env=env)
-        if records:
-            _run_git(
-                "update-index",
-                "-z",
-                "--index-info",
-                cwd=cwd,
-                env=env,
-                input_text="".join(f"{r}\0" for r in records),
-            )
-        staged = _run_git("ls-files", "-z", "--stage", cwd=cwd, env=env)
-        if any(
-            line.split(" ")[2].startswith(("1\t", "2\t", "3\t"))
-            for line in staged.split("\0")
-            if line
-        ):
-            raise GitError("the merged tree kept an unmerged entry")
-        return _run_git("write-tree", cwd=cwd, env=env).strip()
 
 
 @contextmanager

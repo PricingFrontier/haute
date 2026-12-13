@@ -526,6 +526,30 @@ describe("RemotePushControl", () => {
     expect(screen.queryByTestId("git-push-rejected")).not.toBeInTheDocument()
   })
 
+  it("reads the readiness again after a refused push, so an interrupted take-in shows Retry", async () => {
+    // Second branch review P04-2: the take-in of CI's lock before the push stopped part-way,
+    // and the Push is refused naming it; the toolbar's Unfinished comes from the readiness.
+    const stopped = "Bringing in the package lock CI made stopped part-way. Choose Retry first."
+    mockGetGitRemotes.mockResolvedValue({ remotes: [remote()], working_branch: "dev" })
+    mockGitPush.mockRejectedValue(new ApiError(stopped, 400, stopped))
+    mockGetWorkingBranch.mockResolvedValue(
+      makeGitWorkingBranch({
+        working_branch: "dev",
+        state: "interrupted",
+        errors: ["Bringing in the package lock CI made stopped part-way: uv.lock."],
+      }),
+    )
+    render(<RemotePushControl pendingSaveCount={0} />)
+    await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+    mockGetWorkingBranch.mockClear()
+
+    fireEvent.click(screen.getByTestId("git-push-button"))
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("error", `Push failed: ${stopped}`))
+    await waitFor(() => expect(mockGetWorkingBranch).toHaveBeenCalled())
+    await waitFor(() => expect(useGitStore.getState().status?.state).toBe("interrupted"))
+  })
+
   it("offers Catch up when a leg is behind-clean and fast-forwards on click (D1/D2)", async () => {
     mockGetGitRemotes.mockResolvedValue({
       remotes: [

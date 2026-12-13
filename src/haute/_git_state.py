@@ -241,6 +241,8 @@ _OPERATION_WORDS = {
     "milestone-hooks": "Running the project's commit hooks",
     "open-remote-branch": "Opening a teammate's branch",
     "bring-in": "Bringing in the latest default",
+    "ci-lock": "Having CI make the package lock",
+    "take-in-lock": "Bringing in the package lock CI made",
 }
 
 #: The operations a record can name.

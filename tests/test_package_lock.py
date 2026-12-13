@@ -261,9 +261,9 @@ def test_push_brings_in_the_lock_ci_made_and_commits_it_on_its_own(
     # The milestone holds the lock and nothing else that was not there.
     changed = _git(repo, "diff", "--name-only", before, WORKING).splitlines()
     assert sorted(changed) == ["requirements.lock.txt", "uv.lock"]
-    assert (
-        repo / "requirements.lock.txt"
-    ).read_bytes() == b"tinydep==1.0 \\\n    --hash=sha256:00\n"
+    # Git wrote the files from the save, with the line endings a checkout gives them.
+    assert (repo / "requirements.lock.txt").read_text() == "tinydep==1.0 \\\n    --hash=sha256:00\n"
+    assert _git(repo, "status", "--porcelain", "--untracked-files=no") == ""
     # Nothing left to take: the files now hold it.
     assert lock.prepare_published_lock("origin", repo) is None
 
@@ -364,77 +364,6 @@ def test_a_lock_file_linked_to_one_outside_the_project_is_refused_and_left_alone
     assert _git(repo, "rev-parse", f"{WORKING}-save") == ledger
 
 
-def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
-    repo: Path,  # noqa: F811
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Codex review R2-2 and R2-8: the real save stages the two files, then its commit fails
-    (another git process holds the branch's ref lock): the files on disk and the index entries
-    it staged are put back, so nothing of the attempt waits for a later commit to take, and
-    the next Push finds the lock it has to take in."""
-    from haute import _git_transactions
-    from haute._git_core import GitError
-
-    _managed(repo, tmp_path, old_lock=b"old\n")
-    _ci_publishes(repo, tmp_path)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
-    head = _git(repo, "rev-parse", "HEAD")
-
-    def refuses(*_args: object, **_kwargs: object) -> None:
-        raise GitError("cannot lock ref 'refs/heads/pricing-dev-save'")
-
-    monkeypatch.setattr(_git_transactions, "_commit_staged_paths", refuses)
-
-    with pytest.raises(GitError):
-        lock.take_in_published_lock(published, repo)
-
-    assert (repo / "uv.lock").read_bytes() == b"old\n"
-    assert not (repo / "requirements.lock.txt").exists()
-    assert _git(repo, "rev-parse", "HEAD") == head
-    assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
-    monkeypatch.undo()
-    assert lock.prepare_published_lock("origin", repo) is not None
-
-
-def test_a_failed_save_from_the_working_branch_puts_the_files_back_too(
-    repo: Path,  # noqa: F811
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Codex review R2-8, third round: the save checks out its save history first. From the
-    working branch after a milestone (the save history another commit with the same files),
-    that checkout moved HEAD, which was taken for a commit that landed, so nothing was put
-    back. Whether the save landed is read from the save history's own tip."""
-    from haute import _git_transactions
-    from haute._git import commit_save, merge_to_working, push_working_pair
-    from haute._git_core import GitError
-
-    _managed(repo, tmp_path, old_lock=b"old\n")
-    (repo / "rating.py").write_text("# pipeline, edited\n")
-    commit_save(["rating.py"], WORKING, cwd=repo)
-    merge_to_working(WORKING, "a milestone", cwd=repo)
-    push_working_pair("origin", repo, cwd=repo)
-    _git(repo, "checkout", "-q", WORKING)
-    assert _git(repo, "rev-parse", WORKING) != _git(repo, "rev-parse", f"{WORKING}-save")
-    _ci_publishes(repo, tmp_path)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
-
-    def refuses(*_args: object, **_kwargs: object) -> None:
-        raise GitError("cannot lock ref 'refs/heads/pricing-dev-save'")
-
-    monkeypatch.setattr(_git_transactions, "_commit_staged_paths", refuses)
-
-    with pytest.raises(GitError):
-        lock.take_in_published_lock(published, repo)
-
-    assert (repo / "uv.lock").read_bytes() == b"old\n"
-    assert not (repo / "requirements.lock.txt").exists()
-    assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
-
-
 def test_a_lock_made_for_the_working_branch_is_not_taken_over_pending_saves(
     repo: Path,  # noqa: F811
     tmp_path: Path,
@@ -467,9 +396,9 @@ def test_a_save_with_the_index_locked_throughout_puts_the_files_back(
     tmp_path: Path,
 ) -> None:
     """Codex review R2-9: another git process holds the index locked for the whole Push, so
-    the save cannot stage, and putting the index back could not write it either; that no
-    longer stops the files being put back, and an index the attempt never changed is not
-    written at all."""
+    git cannot write the files from the save: the files step fails and the operation is put
+    back from its record, the save history and both files as they were, and the next Push
+    finds the lock to take in."""
     from haute._git_core import GitError
 
     _managed(repo, tmp_path, old_lock=b"old\n")
@@ -489,41 +418,27 @@ def test_a_save_with_the_index_locked_throughout_puts_the_files_back(
     assert lock.prepare_published_lock("origin", repo) is not None
 
 
-def test_a_save_that_fails_after_its_commit_leaves_the_files_it_recorded(
-    repo: Path,  # noqa: F811
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Codex review R2-8: a save that fails after its commit landed (its check that every path
-    was recorded) has recorded the files, so they stay as written, and the error is raised."""
-    from haute import _git_transactions
-    from haute._git_core import GitError
-
-    _managed(repo, tmp_path, old_lock=b"old\n")
-    _ci_publishes(repo, tmp_path)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
-
-    def refuses(*_args: object, **_kwargs: object) -> None:
-        raise GitError("a path is still unrecorded")
-
-    monkeypatch.setattr(_git_transactions, "_refuse_unrecorded", refuses)
-
-    with pytest.raises(GitError):
-        lock.take_in_published_lock(published, repo)
-
-    tip = f"{WORKING}-save"
-    for name in lock.LOCK_FILES:
-        assert _git(repo, "rev-parse", f"{tip}:{name}") == _git(repo, "hash-object", "--", name)
+def _recorded_first_then_the_lock(repo: Path, before: str, first_holds: list[str]) -> None:  # noqa: F811
+    """The save history: a save of its own recording *first_holds* as they were, then the
+    lock's save on it holding the two lock files alone; the working branch at *before*."""
+    saves = f"{WORKING}-save"
+    assert _git(repo, "rev-parse", WORKING) == before
+    lock_changed = _git(repo, "diff", "--name-only", f"{saves}^", saves).splitlines()
+    assert sorted(lock_changed) == ["requirements.lock.txt", "uv.lock"]
+    assert _git(repo, "log", "-1", "--format=%s", f"{saves}^") == "Updated project files"
+    first_changed = _git(repo, "diff", "--name-only", f"{saves}^^", f"{saves}^").splitlines()
+    assert first_changed == first_holds
+    assert _git(repo, "status", "--porcelain", "--untracked-files=no") == ""
 
 
-def test_a_new_project_file_the_save_takes_leaves_the_lock_for_the_next_commit(
+def test_a_project_file_in_no_save_yet_is_recorded_first_and_the_lock_waits_as_a_save(
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    """Codex review R2-3: the take-in's save takes every new project file, as every save
-    does, so a milestone named for the lock is made only when the save holds the lock
-    alone; one holding a new ``connections.toml`` too waits for the analyst's Commit."""
+    """Codex review R2-3, second branch review P04-2: the take-in's save changes the two lock
+    files alone. A new ``connections.toml`` is recorded first, as a save of its own, as every
+    save of the project's own files records them, and the lock after it waits for the
+    analyst's Commit: no milestone named for the lock holds another file."""
     _managed(repo, tmp_path)
     _ci_publishes(repo, tmp_path)
     (repo / "connections.toml").write_bytes(b"[connections]\n")
@@ -534,8 +449,32 @@ def test_a_new_project_file_the_save_takes_leaves_the_lock_for_the_next_commit(
     taken = lock.take_in_published_lock(published, repo)
 
     assert taken is not None and taken.state == "saved"
-    assert _git(repo, "rev-parse", WORKING) == before
-    assert {"uv.lock", "connections.toml"} <= set(_tip_files(repo, f"{WORKING}-save"))
+    _recorded_first_then_the_lock(repo, before, ["connections.toml"])
+
+
+def test_a_lock_file_changed_by_hand_is_recorded_first_and_the_lock_waits_as_a_save(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A ``uv.lock`` changed by hand, for which CI published a lock: the hand's change is
+    recorded first, so the rewrite loses nothing, and the lock is a save after it."""
+    _managed(repo, tmp_path, old_lock=b"old\n")
+    (repo / "uv.lock").write_bytes(b"changed by hand\n")
+    clone = tmp_path / "ci"
+    _git(repo, "clone", "-q", "-b", WORKING, str(tmp_path / "origin.git"), str(clone))
+    (clone / "uv.lock").write_bytes(b'version = 1\n[[package]]\nname = "tinydep"\n')
+    (clone / "requirements.lock.txt").write_bytes(b"tinydep==1.0\n")
+    # CI's lock for the files as they are on disk now.
+    assert lock.publish_lock(clone, lock.lock_key(lock.disk_blobs(repo)))
+    before = _git(repo, "rev-parse", WORKING)
+
+    published = lock.prepare_published_lock("origin", repo)
+    assert published is not None
+    taken = lock.take_in_published_lock(published, repo)
+
+    assert taken is not None and taken.state == "saved"
+    _recorded_first_then_the_lock(repo, before, ["uv.lock"])
+    assert _git(repo, "show", f"{WORKING}-save^:uv.lock") == "changed by hand"
 
 
 def test_a_remote_the_project_has_not_set_up_is_never_fetched_from(

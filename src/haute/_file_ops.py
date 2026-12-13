@@ -296,7 +296,7 @@ def _temp_path_for(target: Path) -> Path:
 
 def _backup_path_for(target: Path) -> Path:
     """A unique hidden sibling that :func:`_publish_together` moves *target* to while its
-    new copy replaces it, or while it is removed."""
+    new copy replaces it."""
     return target.with_name(f".{target.name}.{uuid.uuid4().hex}.backup")
 
 
@@ -578,38 +578,17 @@ def atomic_copy_files(pairs: Sequence[tuple[Path, Path]]) -> None:
     _publish_together([(target, partial(shutil.copyfile, source)) for source, target in pairs])
 
 
-def atomic_replace_files(
-    writes: Sequence[tuple[Path, bytes]], removes: Sequence[Path] = ()
-) -> None:
-    """Write each (target, bytes) pair and remove each of *removes*, transactionally: every
-    target changes or none does (:func:`_publish_together`). The parent directory of each
-    target must already exist."""
-    _publish_together([(target, _writing(data)) for target, data in writes], removes)
-
-
-def _writing(data: bytes) -> Callable[[Path], object]:
-    """A stage that writes *data* to the staging path it is given."""
-
-    def stage(staged: Path) -> object:
-        return staged.write_bytes(data)
-
-    return stage
-
-
-def _publish_together(
-    stages: Sequence[tuple[Path, Callable[[Path], object]]], removes: Sequence[Path] = ()
-) -> None:
-    """Publish each target its stage writes, and remove each of *removes*, all or none.
+def _publish_together(stages: Sequence[tuple[Path, Callable[[Path], object]]]) -> None:
+    """Publish each target its stage writes, all or none.
 
     Each stage first writes its target's complete new bytes to a unique sibling temp file,
-    so a failure while staging changes nothing. Each existing target, and each file to
-    remove, is then moved to a unique sibling backup, and each staged file replaces its
-    target (both renames use the Windows sharing-violation retry of
-    ``atomic_write_bytes``). If any step fails, every newly published target is removed,
-    every backup is restored, and every remaining staged file is deleted before the error
-    is re-raised. Backups are deleted only after every step succeeded, a read-only one made
-    writable first; a backup that still cannot be deleted then is logged and left as a
-    hidden sibling, because the change has already committed.
+    so a failure while staging changes nothing. Each existing target is then moved to a
+    unique sibling backup, and each staged file replaces its target (both renames use the
+    Windows sharing-violation retry of ``atomic_write_bytes``). If any step fails, every
+    newly published target is removed, every backup is restored, and every remaining staged
+    file is deleted before the error is re-raised. Backups are deleted only after every step
+    succeeded, a read-only one made writable first; a backup that still cannot be deleted
+    then is logged and left as a hidden sibling, because the change has already committed.
     """
     staged: list[tuple[Path, Path]] = []
     backups: list[tuple[Path, Path]] = []
@@ -628,10 +607,6 @@ def _publish_together(
                 backups.append((backup, target))
             _replace_with_windows_contention_retry(tmp, target)
             published.append(target)
-        for target in removes:
-            backup = _backup_path_for(target)
-            _replace_with_windows_contention_retry(target, backup)
-            backups.append((backup, target))
     except BaseException as exc:
         for target in reversed(published):
             try:

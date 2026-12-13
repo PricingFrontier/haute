@@ -541,9 +541,10 @@ to it and writes the files from it (second branch review P04-2):
    writes. Each is held to the project's rules (`_artifact_paths.project_write_targets`): the
    first that is a link, a hard link, a folder or leads out raises `ProjectWriteRefusedError`
    naming it, before any object is made.
-3. The first save: `commit_save` ("Updated project files") of those paths that are on disk
-   or in the index and of the project's new files (`_new_project_files`), when there are
-   any, records what is on disk as it is, so the rewrite loses nothing and every save from
+3. The first save: `commit_save` ("Updated project files") of those paths git takes
+   (`ls-files --cached --others --exclude-standard`: tracked, or new and not ignored) and of
+   the project's new files (`_new_project_files`), when there are any, records what is on
+   disk as it is, so the rewrite loses nothing and every save from
    then on holds every project file (The project's own files, above); it records nothing
    when they are already as the save history has them. Each path must then be in step with
    the save history's tip: unchanged against it, index and disk, where the tip has it, and

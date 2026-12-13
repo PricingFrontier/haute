@@ -6,24 +6,33 @@ step is failed in turn; the record must say where the refs are, readiness must n
 the stop, and Retry (or the caught failure's put-back) must leave the operation
 finished or as it was. A child process killed with ``os._exit`` leaves what the
 in-process stop leaves. The runners refuse a ref move outside an operation's step.
+``TestSavesThatWriteTheProjectsOwnFiles`` kills the two saves that write the project's own
+files at each named point and recovers them from the record alone.
 """
 
 from __future__ import annotations
 
 import ast
+import base64
+import importlib
 import json
 import re
+import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
+import haute
 import haute._git as haute_git
 import haute._git_core as git_core
 import haute._git_operation as git_operation
+import haute._git_state as git_state
+from haute import _ci_lock_offer
 from haute._git import (
     GitDomainError,
     GitError,
@@ -52,12 +61,22 @@ from haute._git_state import (
 )
 from tests._git_engine_helpers import LEDGER, WORKING, _git, _write_and_save, seen_now
 from tests._git_helpers import install_hook
+from tests._project import use_project
 from tests._source_files import source_files
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 ROOT = "<root>"
 # A delete's confirmation: the branch (the call's first argument) as listed just before it.
 SEEN = "<seen>"
+# A take-in's published lock, prepared from the repository's ``origin`` when the call runs,
+# by the test and by a child process alike.
+PUBLISHED = "<published>"
 SRC = Path(__file__).resolve().parents[1] / "src" / "haute"
+# The released Haute the editor runs where Have CI make it is arranged.
+RUNNING = "0.9.0"
+_REAL_WHICH = shutil.which
 
 
 @pytest.fixture(autouse=True)
@@ -75,24 +94,61 @@ def _fixed_commit_dates(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @dataclass(frozen=True)
 class _Call:
-    """A public git action, with ``ROOT`` standing for the repository it runs in."""
+    """A git action, with ``ROOT`` standing for the repository it runs in: *fn* of *module*
+    (``haute._git``, the facade, unless the action is not there), run by an editor whose Haute
+    is *version* when one is given."""
 
     fn: str
     args: tuple[object, ...] = ()
     kwargs: dict[str, object] = field(default_factory=dict)
+    module: str = "haute._git"
+    version: str | None = None
 
     def run(self, root: Path) -> object:
         def at(value: object) -> object:
             if value == SEEN:
                 return seen_now(root, str(self.args[0]))
+            if value == PUBLISHED:
+                return _published(root)
             return root if value == ROOT else value
 
-        action = getattr(haute_git, self.fn)
-        return action(*map(at, self.args), **{key: at(v) for key, v in self.kwargs.items()})
+        action = getattr(importlib.import_module(self.module), self.fn)
+        with pytest.MonkeyPatch.context() as patch:
+            if self.version is not None:
+                patch.setattr(haute, "__version__", self.version)
+            return action(*map(at, self.args), **{key: at(v) for key, v in self.kwargs.items()})
 
     def spec(self, root: Path) -> dict[str, object]:
         """What a child process needs to run the same call."""
-        return {"root": str(root), "fn": self.fn, "args": self.args, "kwargs": self.kwargs}
+        return {
+            "root": str(root),
+            "fn": self.fn,
+            "args": _jsonable(self.args),
+            "kwargs": _jsonable(self.kwargs),
+            "module": self.module,
+            "version": self.version,
+        }
+
+
+def _jsonable(value: object) -> object:
+    """*value* as JSON carries it to a child process, bytes as base64 under ``<bytes>``."""
+    if isinstance(value, bytes):
+        return {"<bytes>": base64.b64encode(value).decode("ascii")}
+    if isinstance(value, dict):
+        return {key: _jsonable(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_jsonable(item) for item in value]
+    return value
+
+
+def _published(root: Path) -> object:
+    """The lock ``origin`` published for the project's files, fetched as Push's prepare half
+    fetches it."""
+    from haute._git_package_lock import prepare_published_lock
+
+    published = prepare_published_lock("origin", root)
+    assert published is not None
+    return published
 
 
 def _write(root: Path, path: str, text: str) -> None:
@@ -401,6 +457,75 @@ def _arrange_open_remote_branch(base: Path) -> tuple[Path, _Call]:
     return clone, _Call("open_remote_branch", (snapshot, ROOT), {"cwd": ROOT})
 
 
+def _write_bytes(root: Path, path: str, data: bytes) -> None:
+    """Write *data* to *path* under the repository *root*, byte for byte on every computer."""
+    target = root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+
+
+def _git_repository(root: Path, files: dict[str, bytes]) -> None:
+    """A repository at *root* holding *files*, committed on ``main``, with the working branch
+    made there and checked out. Git writes files as it is given them on every computer
+    (``core.autocrlf`` off), so the bytes a test compares are the same on Windows."""
+    root.mkdir(parents=True)
+    _git(root, "init", "-q", "-b", "main")
+    _git(root, "config", "user.name", "Test Actuary")
+    _git(root, "config", "user.email", "test@example.com")
+    _git(root, "config", "core.autocrlf", "false")
+    for path, data in files.items():
+        _write_bytes(root, path, data)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "the project")
+    _git(root, "checkout", "-q", "-b", WORKING)
+
+
+def _arrange_ci_lock(base: Path) -> tuple[Path, _Call]:
+    """Have CI make it, in a project arranged as ``tests/test_ci_lock_offer.py``'s is: GitHub
+    CI as ``haute ci update`` wrote it with the setting off and a lock of Haute 0.8.0, from an
+    editor running a released Haute. The save writes three files or more."""
+    from haute._scaffold import ci_files
+    from tests.test_ci_lock_offer import _pyproject, _settings, _uv_lock
+
+    ci = ci_files(
+        "databricks", "github", python_version="3.11", production_environment="production"
+    )
+    files = {
+        "haute.toml": _settings(),
+        "pyproject.toml": _pyproject("haute[databricks]>=0.8.0"),
+        "uv.lock": _uv_lock("0.8.0"),
+        ".python-version": "3.11\n",
+        **ci,
+    }
+    root = base / "repo"
+    _git_repository(root, {path: text.encode("utf-8") for path, text in files.items()})
+    set_working_branch(WORKING, root, cwd=root)
+    return root, _Call("turn_on_ci_lock", (ROOT,), module="haute._ci_lock_offer", version=RUNNING)
+
+
+def _managed_repository(base: Path) -> Path:
+    """A project made with pip, as ``tests/test_package_lock.py`` keeps one: its working pair
+    pushed to ``origin`` (*base*/origin.git), an older ``uv.lock`` committed."""
+    from tests.test_package_lock import _managed
+
+    root = base / "repo"
+    _git_repository(root, {"rating.py": b"# pipeline\n"})
+    _managed(root, base, old_lock=b"old\n")
+    return root
+
+
+def _arrange_take_in(base: Path) -> tuple[Path, _Call]:
+    """Push bringing in the lock CI published, as ``tests/test_package_lock.py`` publishes
+    one: the save rewrites ``uv.lock`` and adds ``requirements.lock.txt``."""
+    from tests.test_package_lock import _ci_publishes
+
+    root = _managed_repository(base)
+    _ci_publishes(root, base)
+    return root, _Call(
+        "take_in_published_lock", (PUBLISHED, ROOT), module="haute._git_package_lock"
+    )
+
+
 @dataclass(frozen=True)
 class _Operation:
     """One row of the table: an operation, its steps and commit point, and how to
@@ -443,6 +568,11 @@ OPERATIONS = [
     _Operation("milestone-hooks", "milestone-hooks", 3, 3, _arrange_milestone_hooks),
     _Operation("open-remote-branch", "open-remote-branch", 3, 3, _arrange_open_remote_branch),
     _Operation("bring-in", "bring-in", 2, 1, _arrange_bring_in),
+    # The ledger to the save, then its files: the commit point is the last step, so a file
+    # another program holds puts the save back, while a stop after the ledger moved is
+    # finished by Retry (the files step sets no slot: the refs say how far it got).
+    _Operation("ci-lock", "ci-lock", 2, 2, _arrange_ci_lock),
+    _Operation("take-in-lock", "take-in-lock", 2, 2, _arrange_take_in),
 ]
 _BY_ID = {row.id: row for row in OPERATIONS}
 
@@ -532,6 +662,18 @@ def _slots(record: OperationRecord, root: Path) -> dict[str, object]:
     return {slot: git_operation._read_slot(slot, root, root) for slot in record.initial}
 
 
+def _retry_goes(record: OperationRecord, root: Path) -> tuple[bool, int]:
+    """Which way Retry goes from the slots as they are now, and the state it starts from,
+    read from the record's states as ``recover`` reads them: forward from the last state
+    the slots match when it is at or past the commit point, else back from the first. A
+    step that sets no slot (a save's file write) leaves the slots matching two states, so
+    the stop's step number alone does not say."""
+    live = _slots(record, root)
+    reached = [k for k, state in enumerate(_states(record)) if state == live]
+    forward = max(reached) >= record.commit_point
+    return forward, max(reached) if forward else min(reached)
+
+
 def _worktree(root: Path) -> dict[str, bytes]:
     """Every file's content, outside ``.git`` and ``.haute``."""
     return {
@@ -580,10 +722,10 @@ def test_a_stop_after_each_step_is_found_and_retry_finishes_or_puts_it_back(
     assert status.errors == [interruption_message(record)]
     assert status.errors[0].startswith(f"{record.words} stopped part-way")
     _refuse_while_interrupted(root)
+    forward, _start = _retry_goes(record, root)
 
     retry_interrupted(root, cwd=root)
 
-    forward = after >= record.commit_point
     assert read_operation(root) is None
     assert _slots(record, root) == states[-1 if forward else 0]
     assert git_operation._files_out_of_step(record.files, root) == []
@@ -654,31 +796,75 @@ def test_a_step_that_failed_after_its_own_work_before_the_commit_point_is_put_ba
     assert git_operation._files_out_of_step(planned.files, root) == []
 
 
-# What a child process runs: the call, killed with os._exit once the operation has
-# done *after* of its steps, so nothing after that runs, not even a ``finally``.
+# What a child process runs: the call, of its module, by an editor running the version it
+# names, killed with os._exit at a point of the operation it names, so nothing after that
+# runs, not even a ``finally``: once *after* of its steps are done; with *point* "record",
+# as its record is about to be written; with "between", once git has written the first of
+# its files alone.
 _KILL_SCRIPT = """
-import json, os, sys
+import base64, importlib, json, os, sys
 from pathlib import Path
 
+import haute
 import haute._git as haute_git
 import haute._git_operation as git_operation
 
 spec = json.loads(sys.argv[1])
 root = Path(spec["root"])
-real, done = git_operation._perform, [0]
+if spec.get("version"):
+    haute.__version__ = spec["version"]
 
-def perform(step, files, project_root, cwd):
+
+def ours(project_root):
     record = git_operation.read_operation(project_root)
-    if record is None or record.operation != spec["operation"]:
-        return real(step, files, project_root, cwd)
-    if spec["after"] == 0:
-        os._exit(9)
-    real(step, files, project_root, cwd)
-    done[0] += 1
-    if done[0] == spec["after"]:
-        os._exit(9)
+    return record is not None and record.operation == spec["operation"]
 
-git_operation._perform = perform
+
+if spec.get("point") == "record":
+    real_write = git_operation.write_operation
+
+    def write_operation(project_root, record):
+        if record.operation == spec["operation"]:
+            os._exit(9)
+        real_write(project_root, record)
+
+    git_operation.write_operation = write_operation
+elif spec.get("point") == "between":
+    real_capture = git_operation._run_git_capture
+
+    def capture(*args, cwd=None, input_text=None):
+        if args[0] == "restore" and ours(root):
+            real_capture(*args, cwd=cwd, input_text=input_text.split("\\0")[0] + "\\0")
+            os._exit(9)
+        return real_capture(*args, cwd=cwd, input_text=input_text)
+
+    git_operation._run_git_capture = capture
+else:
+    real, done = git_operation._perform, [0]
+
+    def perform(step, files, project_root, cwd):
+        if not ours(project_root):
+            return real(step, files, project_root, cwd)
+        if spec["after"] == 0:
+            os._exit(9)
+        real(step, files, project_root, cwd)
+        done[0] += 1
+        if done[0] == spec["after"]:
+            os._exit(9)
+
+    git_operation._perform = perform
+
+
+def decoded(value):
+    if isinstance(value, dict):
+        if set(value) == {"<bytes>"}:
+            return base64.b64decode(value["<bytes>"])
+        return {key: decoded(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [decoded(item) for item in value]
+    return value
+
+
 def at(value):
     if value == "<seen>":
         from haute.schemas import GitBranchSeen
@@ -692,12 +878,35 @@ def at(value):
             is_current=row.is_current,
             is_checked_out=row.is_checked_out,
         )
+    if value == "<published>":
+        from haute._git_package_lock import prepare_published_lock
+
+        return prepare_published_lock("origin", root)
     return root if value == "<root>" else value
 
-kwargs = {key: at(value) for key, value in spec["kwargs"].items()}
-getattr(haute_git, spec["fn"])(*map(at, spec["args"]), **kwargs)
+
+args = [at(decoded(value)) for value in spec["args"]]
+kwargs = {key: at(decoded(value)) for key, value in spec["kwargs"].items()}
+getattr(importlib.import_module(spec["module"]), spec["fn"])(*args, **kwargs)
 sys.exit(0)
 """
+
+
+def _kill(call: _Call, root: Path, operation: str, scripts: Path, **where: object) -> None:
+    """Run *call* on *root* in a child process and kill it with ``os._exit(9)`` at *where*
+    of *operation* (``after`` steps, or a ``point``: see ``_KILL_SCRIPT``). Nothing in the
+    child catches the kill or puts anything back."""
+    script = scripts / "kill.py"
+    script.write_text(_KILL_SCRIPT, encoding="utf-8")
+    spec = {**call.spec(root), "operation": operation, **where}
+    result = subprocess.run(
+        [sys.executable, str(script), json.dumps(spec)],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        cwd=scripts,
+    )
+    assert result.returncode == 9, result.stderr
 
 
 def _comparable(record: OperationRecord) -> str:
@@ -716,6 +925,7 @@ def _comparable(record: OperationRecord) -> str:
         ("spin-off", 2),
         ("delete-confirmed-dirty", 2),
         ("milestone-hooks", 1),
+        *((row_id, after) for row_id in ("ci-lock", "take-in-lock") for after in range(3)),
     ],
 )
 def test_a_killed_process_leaves_what_the_stop_leaves(
@@ -729,27 +939,17 @@ def test_a_killed_process_leaves_what_the_stop_leaves(
             stopped_call.run(stopped)
 
     killed, killed_call = row.arrange(tmp_path / "killed")
-    script = tmp_path / "kill.py"
-    script.write_text(_KILL_SCRIPT, encoding="utf-8")
-    spec = {**killed_call.spec(killed), "operation": row.operation, "after": after}
-    result = subprocess.run(
-        [sys.executable, str(script), json.dumps(spec)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=tmp_path,
-    )
-    assert result.returncode == 9, result.stderr
+    _kill(killed_call, killed, row.operation, tmp_path, after=after)
 
     record, twin = read_operation(killed), read_operation(stopped)
     assert record is not None and twin is not None
     assert _comparable(record) == _comparable(twin)
     assert _slots(record, killed) == _states(record)[after]
     assert _worktree(killed) == _worktree(stopped)
+    forward, _start = _retry_goes(record, killed)
 
     retry_interrupted(killed, cwd=killed)
 
-    forward = after >= record.commit_point
     assert read_operation(killed) is None
     assert _slots(record, killed) == _states(record)[-1 if forward else 0]
 
@@ -806,9 +1006,10 @@ def _interrupt_recovery(monkeypatch: pytest.MonkeyPatch, after: int, *, fail: bo
     monkeypatch.setattr(git_operation, "_apply_transition", apply)
 
 
-def _transitions(record: OperationRecord, after: int) -> int:
-    """How many transitions Retry makes from a stop after *after* steps."""
-    steps = record.steps[after:] if after >= record.commit_point else record.steps[:after]
+def _transitions(record: OperationRecord, root: Path) -> int:
+    """How many transitions Retry makes from the stop *root* is left at."""
+    forward, start = _retry_goes(record, root)
+    steps = record.steps[start:] if forward else record.steps[:start]
     return sum(1 for sets in steps if sets)
 
 
@@ -828,11 +1029,13 @@ def test_a_recovery_that_itself_stops_leaves_a_state_retry_goes_on_from(
     for after in {row.commit_point - 1, row.commit_point}:
         if not 0 <= after <= row.steps:
             continue
-        probe = _stop(*row.arrange(tmp_path / f"probe-{after}"), row.operation, after)
-        for transition in range(_transitions(probe, after)):
+        probe_root, probe_call = row.arrange(tmp_path / f"probe-{after}")
+        probe = _stop(probe_root, probe_call, row.operation, after)
+        for transition in range(_transitions(probe, probe_root)):
             root, call = row.arrange(tmp_path / f"{after}-{transition}")
             record = _stop(root, call, row.operation, after)
             states = _states(record)
+            forward, _start = _retry_goes(record, root)
             with pytest.MonkeyPatch.context() as patch:
                 _interrupt_recovery(patch, transition, fail=fail)
                 expected = GitTransactionError if fail else _Stopped
@@ -844,7 +1047,6 @@ def test_a_recovery_that_itself_stops_leaves_a_state_retry_goes_on_from(
             retry_interrupted(root, cwd=root)
 
             assert read_operation(root) is None
-            forward = after >= record.commit_point
             assert _slots(record, root) == states[-1 if forward else 0]
             assert git_operation._files_out_of_step(record.files, root) == []
 
@@ -1144,6 +1346,496 @@ def test_a_catch_up_over_a_file_held_open_on_windows_changes_nothing_until_it_cl
     assert _git(root, "rev-parse", LEDGER) != tips[LEDGER]
     assert not (root / "utility" / "old_rates.py").exists()
     assert (root / "rating.py").read_text() == "# the colleague's rating\n"
+
+
+# ---------------------------------------------------------------------------
+# The saves that write the project's own files (second branch review P04-2)
+# ---------------------------------------------------------------------------
+
+_WRITERS = ["ci-lock", "take-in-lock"]
+_WRITER_WORDS = {
+    "ci-lock": "Having CI make the package lock",
+    "take-in-lock": "Bringing in the package lock CI made",
+}
+# Where a writer's child process is killed, as _KILL_SCRIPT reads it.
+_KILL_POINTS = {
+    "before-the-record": {"point": "record"},
+    "before-the-ledger-moves": {"after": 0},
+    "after-the-ledger-moves": {"after": 1},
+    "between-two-files": {"point": "between"},
+    "after-the-files": {"after": 2},
+}
+
+
+def _index_of(root: Path) -> dict[str, str]:
+    """Each path the index holds, by its entry (mode, blob and stage)."""
+    listed = _git(root, "ls-files", "-s", "-z")
+    return {
+        entry.partition("\t")[2]: entry.partition("\t")[0] for entry in listed.split("\0") if entry
+    }
+
+
+def _tree_blobs(root: Path, commit: str) -> dict[str, str]:
+    """Each file *commit* holds, by its blob, named from the repository's top level."""
+    listed = _git(root, "ls-tree", "-r", "-z", "--full-tree", commit)
+    return {
+        entry.partition("\t")[2]: entry.partition("\t")[0].split()[2]
+        for entry in listed.split("\0")
+        if entry
+    }
+
+
+def _as_the_save_has_them(top: Path, save: str, paths: Iterable[str]) -> None:
+    """Each of *paths* (from *top*, the repository's top level) on disk as git writes the
+    save's blob, and in the index as the save holds it; absent from both where the save
+    lacks it; and no tracked change left."""
+    held, staged = _tree_blobs(top, save), _index_of(top)
+    for path in paths:
+        if path in held:
+            assert _git(top, "hash-object", "--", path) == held[path], path
+            assert staged[path].split()[1] == held[path], path
+        else:
+            assert not (top / path).exists() and path not in staged, path
+    assert _git(top, "status", "--porcelain", "--untracked-files=no") == ""
+
+
+class TestSavesThatWriteTheProjectsOwnFiles:
+    """Have CI make it and Push's take-in of CI's lock (``save_project_files``): the save is
+    made before any file changes, then the save history moves to it and its files are
+    written from it as one recorded operation. A process killed part-way leaves a record
+    Retry finishes or puts back from the repository alone; nothing is put back in memory.
+
+    Each kill is a child process ended with ``os._exit(9)``, nothing in it left to catch the
+    kill, and everything after it is done here from the repository and the record. Each
+    arrangement holds a project file in no save yet, which the first save records on its
+    own."""
+
+    @staticmethod
+    def _arrange(writer: str, base: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, _Call]:
+        root, call = _BY_ID[writer].arrange(base)
+        _write_bytes(root, "connections.toml", b"# The project's connections.\n")
+        use_project(root)
+        monkeypatch.setattr(
+            shutil,
+            "which",
+            lambda name, *a, **k: None if name == "uv" else _REAL_WHICH(name, *a, **k),
+        )
+        monkeypatch.setattr(haute, "__version__", RUNNING)
+        return root, call
+
+    @staticmethod
+    def _refused_while_interrupted(root: Path) -> None:
+        """Commit, Restore, a save's capture, a Push and Have CI make it each refuse."""
+        _refuse_while_interrupted(root)
+        for action in (
+            lambda: push_working_pair("origin", root, cwd=root),
+            lambda: _ci_lock_offer.turn_on_ci_lock(root),
+        ):
+            with pytest.raises(GitInterruptedError, match="stopped part-way. Choose Retry first."):
+                action()
+        assert _ci_lock_offer.offered(root) is False
+
+    @staticmethod
+    def _first_save(root: Path, tip: str, first: str = LEDGER) -> str:
+        """*first*, the save history's tip unless given, as the first save on *tip*: the new
+        project file, recorded alone."""
+        first = _git(root, "rev-parse", first)
+        assert _git(root, "rev-parse", f"{first}^") == tip
+        assert _git(root, "show", "--name-only", "--format=", first) == "connections.toml"
+        return first
+
+    @staticmethod
+    def _taken_or_offered_again(writer: str, root: Path) -> None:
+        if writer == "ci-lock":
+            assert _ci_lock_offer.offered(root) is True
+            return
+        from haute._git_package_lock import take_in_published_lock
+
+        taken = take_in_published_lock(_published(root), root)  # type: ignore[arg-type]
+        assert taken is not None and taken.state == "saved"
+
+    @pytest.mark.parametrize("point", list(_KILL_POINTS))
+    @pytest.mark.parametrize("writer", _WRITERS)
+    def test_killed_at_each_point_and_retried_from_the_record_alone(
+        self, writer: str, point: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tests.test_ci_lock_offer import _setting
+
+        root, call = self._arrange(writer, tmp_path / "project", monkeypatch)
+        tip = _git(root, "rev-parse", LEDGER)
+        before, indexed = _worktree(root), _index_of(root)
+
+        _kill(call, root, writer, tmp_path, **_KILL_POINTS[point])
+
+        if point == "before-the-record":
+            assert read_operation(root) is None
+            assert working_branch_status(root, cwd=root).state != "interrupted"
+            first = self._first_save(root, tip)
+            assert _worktree(root) == before
+            assert _git(root, "diff", "--cached", "--name-only") == ""
+            call.run(root)
+            assert read_operation(root) is None
+            assert _git(root, "rev-parse", f"{LEDGER}^") == first
+            return
+
+        record = read_operation(root)
+        assert record is not None and record.operation == writer
+        ledger = f"refs/heads/{LEDGER}"
+        first, save = record.initial[ledger], record.steps[0][ledger]
+        assert isinstance(first, str) and isinstance(save, str)
+        assert self._first_save(root, tip, first) == first
+        assert _git(root, "rev-parse", f"{save}^") == first
+        changed = sorted(_git(root, "diff", "--name-only", first, save).splitlines())
+        assert len(changed) >= 2 and record.files == changed
+        status = working_branch_status(root, cwd=root)
+        assert status.state == "interrupted"
+        assert status.errors == [interruption_message(record)]
+        assert status.errors[0].startswith(f"{_WRITER_WORDS[writer]} stopped part-way: ")
+        self._refused_while_interrupted(root)
+
+        retry_interrupted(root)  # no cwd, as its route calls it
+
+        assert read_operation(root) is None
+        if point == "before-the-ledger-moves":
+            assert _git(root, "rev-parse", LEDGER) == first
+            assert _worktree(root) == before
+            assert {path: _index_of(root).get(path) for path in changed} == {
+                path: indexed.get(path) for path in changed
+            }
+            self._taken_or_offered_again(writer, root)
+            return
+        # The ledger had moved: Retry finished the save, files part written by the process
+        # that died (between two files) included.
+        assert _git(root, "rev-parse", LEDGER) == save
+        _as_the_save_has_them(root, save, changed)
+        if writer == "ci-lock":
+            assert _setting(root) is True
+            assert _ci_lock_offer.offered(root) is False
+        else:
+            from haute._git_package_lock import prepare_published_lock
+
+            assert prepare_published_lock("origin", root) is None
+
+    @staticmethod
+    def _holding(monkeypatch: pytest.MonkeyPatch, *, put_back_too: bool) -> None:
+        """The files step's ``restore`` writes the first file and leaves the rest, as when
+        another program holds them; with *put_back_too*, the recovery's writes none."""
+        real = git_operation._run_git_capture
+        restores = [0]
+
+        def capture(
+            *args: str, cwd: Path | None = None, input_text: str | None = None
+        ) -> tuple[int, str]:
+            if args[0] != "restore" or input_text is None:
+                return real(*args, cwd=cwd, input_text=input_text)
+            restores[0] += 1
+            if restores[0] == 1:
+                real(*args, cwd=cwd, input_text=input_text.split("\0")[0] + "\0")
+                return 0, ""
+            if put_back_too:
+                return 1, "error: the files are held"
+            return real(*args, cwd=cwd, input_text=input_text)
+
+        monkeypatch.setattr(git_operation, "_run_git_capture", capture)
+
+    @pytest.mark.parametrize("writer", _WRITERS)
+    def test_a_file_that_cannot_be_written_puts_the_save_and_every_file_back(
+        self, writer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: TestClient
+    ) -> None:
+        root, _call = self._arrange(writer, tmp_path, monkeypatch)
+        tip = _git(root, "rev-parse", LEDGER)
+        before, indexed = _worktree(root), _index_of(root)
+
+        with pytest.MonkeyPatch.context() as patch:
+            self._holding(patch, put_back_too=False)
+            if writer == "ci-lock":
+                res = client.post("/api/git/ci-lock", json={"working_branch": WORKING})
+                assert res.status_code == 400, res.text
+                assert res.json()["detail"].startswith(
+                    "The files could not be written, so none was changed: "
+                )
+            else:
+                res = client.post("/api/git/push", json={"remote": "origin"})
+                assert res.status_code == 200, res.text
+                assert res.json()["package_lock"] is None
+
+        assert read_operation(root) is None
+        self._first_save(root, tip)
+        assert _worktree(root) == before
+        assert {path: entry for path, entry in _index_of(root).items() if path in indexed} == (
+            indexed
+        )
+        if writer == "ci-lock":
+            assert _ci_lock_offer.offered(root) is True
+            return
+        # The next Push takes it in.
+        again = client.post("/api/git/push", json={"remote": "origin"})
+        assert again.status_code == 200, again.text
+        assert again.json()["package_lock"] == {"state": "saved"}
+
+    @pytest.mark.parametrize("writer", _WRITERS)
+    def test_a_put_back_that_cannot_finish_keeps_the_record_until_retry(
+        self, writer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: TestClient
+    ) -> None:
+        root, _call = self._arrange(writer, tmp_path, monkeypatch)
+        tip = _git(root, "rev-parse", LEDGER)
+        before = _worktree(root)
+        published = _git(root, "ls-remote", "origin") if writer == "take-in-lock" else ""
+        pushed: list[object] = []
+
+        with pytest.MonkeyPatch.context() as patch:
+            self._holding(patch, put_back_too=True)
+            patch.setattr("haute.routes.git.push_with_ci_secrets", lambda *a: pushed.append(a))
+            if writer == "ci-lock":
+                res = client.post("/api/git/ci-lock", json={"working_branch": WORKING})
+            else:
+                res = client.post("/api/git/push", json={"remote": "origin"})
+            record = read_operation(root)
+            assert record is not None and record.operation == writer
+            assert res.status_code == 400, res.text
+            if writer == "ci-lock":
+                assert res.json()["detail"] == (
+                    f"{interruption_message(record)} Choose Retry to finish it or put it back."
+                )
+            else:
+                assert res.json()["detail"] == (
+                    f"{_WRITER_WORDS[writer]} stopped part-way. Choose Retry first."
+                )
+                assert pushed == []
+                assert _git(root, "ls-remote", "origin") == published
+
+        retried = client.post("/api/git/interrupted/retry")
+
+        assert retried.status_code == 200, retried.text
+        assert read_operation(root) is None
+        self._first_save(root, tip)
+        assert _worktree(root) == before
+        assert _git(root, "status", "--porcelain", "--untracked-files=no") == ""
+
+    def test_a_project_in_a_folder_of_its_repository_is_recovered_where_it_is(
+        self, tmp_path: Path
+    ) -> None:
+        """Retry, from the project's own root, writes ``products/motor/uv.lock``, not a
+        ``uv.lock`` at the repository's root."""
+        from haute import _git_package_lock as package_lock
+        from tests.test_package_lock import _managed
+
+        top, project = self._a_project_in_a_folder(tmp_path / "work")
+        _managed(project, tmp_path / "work", old_lock=b"old\n")
+        clone = tmp_path / "work" / "ci"
+        _git(top, "clone", "-q", "-b", WORKING, str(tmp_path / "work" / "origin.git"), str(clone))
+        made = clone / "products" / "motor"
+        (made / "uv.lock").write_bytes(b'version = 1\n[[package]]\nname = "tinydep"\n')
+        (made / "requirements.lock.txt").write_bytes(b"tinydep==1.0\n")
+        assert package_lock.publish_lock(made, package_lock.lock_key(package_lock.head_blobs(made)))
+        call = _Call("take_in_published_lock", (PUBLISHED, ROOT), module="haute._git_package_lock")
+
+        _kill(call, project, "take-in-lock", tmp_path, after=1)
+
+        record = read_operation(project)
+        assert record is not None
+        assert record.files == ["products/motor/requirements.lock.txt", "products/motor/uv.lock"]
+        use_project(project)
+        retry_interrupted(project)
+
+        assert read_operation(project) is None
+        save = _git(top, "rev-parse", LEDGER)
+        _as_the_save_has_them(top, save, record.files)
+        assert not (top / "uv.lock").exists()
+        assert not (top / "requirements.lock.txt").exists()
+        assert (project / "requirements.lock.txt").read_bytes() == b"tinydep==1.0\n"
+
+    def test_a_restore_in_a_folder_of_its_repository_writes_and_checks_its_files_there(
+        self, tmp_path: Path
+    ) -> None:
+        """An existing operation killed after its files step began: Retry names, writes and
+        checks the files under ``products/motor/``."""
+        top, project = self._a_project_in_a_folder(tmp_path / "work")
+        set_working_branch(WORKING, project, cwd=project)
+        first = _write_and_save(project, WORKING, {"rating.py": "# v1\n", "keep.txt": "keep\n"})
+        _write_and_save(project, WORKING, {"rating.py": "# v2\n", "keep.txt": "kept\n"})
+        call = _Call("restore_version", (first, ROOT), {"cwd": ROOT})
+
+        _kill(call, project, "restore", tmp_path, point="between")
+
+        record = read_operation(project)
+        assert record is not None
+        assert record.files == ["products/motor/keep.txt", "products/motor/rating.py"]
+        use_project(project)
+        retry_interrupted(project)
+
+        assert read_operation(project) is None
+        assert (project / "rating.py").read_text() == "# v1\n"
+        assert (project / "keep.txt").read_text() == "keep\n"
+        assert not (top / "rating.py").exists() and not (top / "keep.txt").exists()
+        assert _git(top, "status", "--porcelain", "--untracked-files=no") == ""
+
+    def test_a_path_no_save_takes_refuses_before_anything_is_written(self, tmp_path: Path) -> None:
+        """A file at a write path that an ignore rule keeps out of every save cannot be
+        recorded as it is first, so the rewrite would lose it: refused, nothing written."""
+        from haute._git_transactions import save_project_files
+
+        root = tmp_path / "repo"
+        _git_repository(root, {".gitignore": b"generated.txt\n", "rating.py": b"# pipeline\n"})
+        set_working_branch(WORKING, root, cwd=root)
+        _write_bytes(root, "generated.txt", b"made by hand\n")
+        tip = _git(root, "rev-parse", LEDGER)
+        before = _worktree(root)
+
+        with pytest.raises(
+            GitDomainError,
+            match=re.escape(
+                "generated.txt could not be recorded as they are, so nothing was written."
+            ),
+        ):
+            save_project_files(
+                {"rating.py": b"# rewritten\n", "generated.txt": b"rewritten\n"},
+                (),
+                WORKING,
+                operation="ci-lock",
+                message="Have CI make the package lock",
+                cwd=root,
+            )
+
+        assert _git(root, "rev-parse", LEDGER) == tip
+        assert read_operation(root) is None
+        assert _worktree(root) == before
+        assert _git(root, "status", "--porcelain", "--untracked-files=no") == ""
+
+    def test_a_rewritten_file_keeps_the_mode_the_save_history_gives_it(
+        self, tmp_path: Path
+    ) -> None:
+        """Each write's mode is the tip's for that path, read from a project in a folder of its
+        repository as from one at its root."""
+        from haute._git_transactions import save_project_files
+
+        top, project = self._a_project_in_a_folder(tmp_path)
+        _write_bytes(project, "run.sh", b"#!/bin/sh\necho old\n")
+        _git(top, "add", "--chmod=+x", "products/motor/run.sh")
+        _git(top, "commit", "-q", "-m", "an executable script")
+        set_working_branch(WORKING, project, cwd=project)
+
+        saved = save_project_files(
+            {"run.sh": b"#!/bin/sh\necho new\n"},
+            (),
+            WORKING,
+            operation="ci-lock",
+            message="Have CI make the package lock",
+            cwd=project,
+        )
+
+        assert saved is not None
+        assert _git(top, "ls-tree", saved, "products/motor/run.sh").startswith("100755 blob ")
+        assert (project / "run.sh").read_bytes() == b"#!/bin/sh\necho new\n"
+        assert _git(top, "status", "--porcelain", "--untracked-files=no") == ""
+
+    @staticmethod
+    def _a_project_in_a_folder(base: Path) -> tuple[Path, Path]:
+        """A repository whose project is ``products/motor``, on the working branch."""
+        top = base / "repository"
+        _git_repository(
+            top, {"README.md": b"# products\n", "products/motor/rating.py": b"# pipeline\n"}
+        )
+        return top, top / "products" / "motor"
+
+    @staticmethod
+    def _meanwhile(monkeypatch: pytest.MonkeyPatch, writer: str, act: Callable[[], None]) -> None:
+        """*act*, as a terminal would, once the save is built and before its operation runs."""
+        real = git_operation.Operation.run
+
+        def run(self: git_operation.Operation) -> None:
+            if self.name == writer:
+                act()
+            real(self)
+
+        monkeypatch.setattr(git_operation.Operation, "run", run)
+
+    @pytest.mark.parametrize("writer", _WRITERS)
+    def test_a_commit_made_to_the_save_history_meanwhile_refuses_and_is_kept(
+        self, writer: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        root, call = self._arrange(writer, tmp_path, monkeypatch)
+        before = _worktree(root)
+
+        def commit_from_a_terminal() -> None:
+            (root / "notes.txt").write_bytes(b"from a terminal\n")
+            _git(root, "add", "notes.txt")
+            _git(root, "commit", "-q", "-m", "From a terminal")
+
+        self._meanwhile(monkeypatch, writer, commit_from_a_terminal)
+        refusal = "The save history changed while the files were being prepared, so nothing "
+        with pytest.raises(GitDomainError, match=re.escape(f"{refusal}was written: try again.")):
+            call.run(root)
+
+        assert read_operation(root) is None
+        assert _git(root, "log", "-1", "--format=%s", LEDGER) == "From a terminal"
+        assert _git(root, "symbolic-ref", "--short", "HEAD") == LEDGER
+        assert {path: data for path, data in _worktree(root).items() if path != "notes.txt"} == (
+            before
+        )
+        assert (root / "notes.txt").read_bytes() == b"from a terminal\n"
+        assert _git(root, "status", "--porcelain", "--untracked-files=no") == ""
+
+    @pytest.mark.parametrize(
+        ("writer", "edited"), [("ci-lock", "haute.toml"), ("take-in-lock", "uv.lock")]
+    )
+    def test_an_edit_made_meanwhile_refuses_naming_it_and_is_kept(
+        self, writer: str, edited: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        root, call = self._arrange(writer, tmp_path, monkeypatch)
+        tip = _git(root, "rev-parse", LEDGER)
+        before = _worktree(root)
+        edit = b"# edited from a terminal\n"
+        self._meanwhile(monkeypatch, writer, lambda: (root / edited).write_bytes(edit))
+
+        with pytest.raises(
+            GitDomainError,
+            match=re.escape(
+                f"{edited} changed while the save was being made, so nothing was written: "
+                "save again."
+            ),
+        ):
+            call.run(root)
+
+        assert read_operation(root) is None
+        self._first_save(root, tip)
+        assert (root / edited).read_bytes() == edit
+        assert {path: data for path, data in _worktree(root).items() if path != edited} == {
+            path: data for path, data in before.items() if path != edited
+        }
+
+    @pytest.mark.parametrize("interrupted", ["take-in-lock", "restore"])
+    def test_a_push_with_a_record_there_refuses_before_anything_is_published(
+        self, interrupted: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: TestClient
+    ) -> None:
+        """An interrupted take-in, or any other operation in a project whose remote has no
+        lock to take in: the Push sets no secret and publishes nothing."""
+        if interrupted == "take-in-lock":
+            root, call = self._arrange("take-in-lock", tmp_path, monkeypatch)
+        else:
+            root = _managed_repository(tmp_path)
+            use_project(root)
+            first = _write_and_save(root, WORKING, {"rating.py": "# v1\n"})
+            _write_and_save(root, WORKING, {"rating.py": "# v2\n"})
+            call = _Call("restore_version", (first, ROOT), {"cwd": ROOT})
+        record = _stop(root, call, interrupted, 1)
+        published = _git(root, "ls-remote", "origin")
+        pushed: list[object] = []
+        monkeypatch.setattr("haute.routes.git.push_with_ci_secrets", lambda *a: pushed.append(a))
+
+        res = client.post("/api/git/push", json={"remote": "origin"})
+
+        assert res.status_code == 400, res.text
+        assert res.json()["detail"] == f"{record.words} stopped part-way. Choose Retry first."
+        assert pushed == []
+        assert _git(root, "ls-remote", "origin") == published
+        assert read_operation(root) is not None
+
+
+@pytest.mark.meta
+def test_every_operation_a_record_can_name_is_a_row_of_the_table() -> None:
+    """A new operation is stopped, failed and killed at each of its steps before it ships."""
+    assert {row.operation for row in OPERATIONS} == set(git_state.OPERATIONS)
 
 
 # ---------------------------------------------------------------------------

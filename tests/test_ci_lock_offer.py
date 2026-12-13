@@ -486,82 +486,45 @@ def test_a_settings_file_linked_outside_the_project_is_refused_and_left_alone(
     _nothing_written(project, head)
 
 
-def test_a_write_that_fails_part_way_changes_nothing(
+class _Stopped(BaseException):
+    """A stop that is not an error, as a killed process makes: nothing catches it."""
+
+
+def test_no_offer_while_the_clone_is_interrupted_and_again_once_retry_puts_it_back(
     client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Codex review R2-2: the settings and the CI files are written all or none, so a file
-    another program holds open never leaves the setting on without the CI files that make
-    the lock, which would hide the offer for good."""
-    from haute import _file_ops
+    """Have CI make it stopped part-way leaves the clone interrupted (second branch review
+    P04-2): the banner is not shown until Retry finishes the save or, as here, the ledger not
+    having moved, puts it back, which offers it again. A file that cannot be written and a
+    stop at each point are held by ``tests/test_git_operations.py``'s
+    ``TestSavesThatWriteTheProjectsOwnFiles``."""
+    from haute import _git_operation as git_operation
+    from haute._git_state import read_operation
 
-    replace = _file_ops._replace_with_windows_contention_retry
-
-    def refuses_the_workflow(source: Path, target: Path) -> None:
-        # The new workflow's publication only: putting the old one back is allowed.
-        if target.name == "ci.yml" and source.suffix == ".tmp":
-            raise PermissionError(13, "held open by another program", str(target))
-        replace(source, target)
-
-    monkeypatch.setattr(_file_ops, "_replace_with_windows_contention_retry", refuses_the_workflow)
     _adopt(client)
-    head = _git(project, "rev-parse", "HEAD")
-    assert "held open by another program" in _refused(client)
-    _nothing_written(project, head)
+    real = git_operation._perform
+
+    def stops_before_the_first_step(step: Any, files: Any, project_root: Path, cwd: Any) -> None:
+        record = read_operation(project_root)
+        if record is not None and record.operation == "ci-lock":
+            raise _Stopped
+        real(step, files, project_root, cwd)
+
+    monkeypatch.setattr(git_operation, "_perform", stops_before_the_first_step)
+    with pytest.raises(_Stopped):
+        _ci_lock_offer.turn_on_ci_lock(project)
+    monkeypatch.setattr(git_operation, "_perform", real)
+
+    assert _offered(client) is False
+    readiness = client.get("/api/git/working-branch").json()
+    assert readiness["state"] == "interrupted"
+    assert readiness["errors"][0].startswith("Having CI make the package lock stopped part-way: ")
+
+    retried = client.post("/api/git/interrupted/retry")
+
+    assert retried.status_code == 200, retried.text
     assert _setting(project) is None
-    assert _offered(client) is True
-
-
-def test_a_save_that_fails_after_its_commit_landed_says_the_change_was_saved(
-    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Second branch review X5-1: a save whose commit landed keeps its files, so an error
-    after it was reported as nothing changed though the setting was on and recorded."""
-    from haute import _git_transactions
-
-    commit = _git_transactions.commit_save
-
-    def fails_after_landing(*args: Any, **kwargs: Any) -> Any:
-        made = commit(*args, **kwargs)
-        if kwargs.get("message") == _ci_lock_offer.SAVE_MESSAGE:
-            raise OSError("the post-commit hook could not be run")
-        return made
-
-    monkeypatch.setattr(_git_transactions, "commit_save", fails_after_landing)
-    _adopt(client)
-
-    refused = _refused(client)
-
-    assert "The change was saved, and CI now makes the package lock" in refused
-    assert "the post-commit hook could not be run" in refused
-    assert _setting(project) is True
-
-
-def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
-    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Codex review R2-2 and R2-8: the real save stages the files, then its commit fails:
-    the files on disk and the index entries it staged are put back, so the setting is never
-    left on without the save, which would hide the offer, nor staged for a later commit."""
-    from haute import _git_transactions
-    from haute._git_core import GitError
-
-    commit = _git_transactions._commit_staged_paths
-
-    def refuses_the_last_save(names: list[str], message: str, cwd: object) -> None:
-        if message == _ci_lock_offer.SAVE_MESSAGE:
-            raise GitError("cannot lock ref")
-        commit(names, message, cwd)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(_git_transactions, "_commit_staged_paths", refuses_the_last_save)
-    _adopt(client)
-    head = _git(project, "rev-parse", "HEAD")
-
-    res = client.post("/api/git/ci-lock", json={"working_branch": DEV})
-
-    assert res.status_code >= 400, res.text
-    _nothing_written(project, head)
-    assert _git(project, "diff", "--cached", "--name-only") == ""
-    assert _setting(project) is None
+    assert _unrecorded(project) == ""
     assert _offered(client) is True
 
 

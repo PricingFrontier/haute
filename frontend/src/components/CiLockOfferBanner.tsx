@@ -28,7 +28,12 @@ export default function CiLockOfferBanner() {
         addToast("success", `Saved: CI makes the package lock once your next commit is pushed.${raised}`)
         return asked.answer(loadStatus({ refresh: true }), {})
       },
-      failed: (err) => addToast("error", apiErrorMessage(err, "CI could not be set up to make the package lock.")),
+      // A refusal changed nothing, but one that stopped part-way left the clone interrupted:
+      // the readiness read again shows Unfinished with Retry, and withholds the offer.
+      failed: (err, asked) => {
+        addToast("error", apiErrorMessage(err, "CI could not be set up to make the package lock."))
+        return asked.answer(loadStatus({ refresh: true }), {})
+      },
     }, { inFlight: setBusy })
 
   const notNow = () =>

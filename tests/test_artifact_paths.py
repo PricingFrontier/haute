@@ -4,80 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from pathlib import Path
 
 import pytest
 
-from haute import _file_ops
-from haute._artifact_paths import ProjectWriteRefusedError, safe_path, write_project_files
+from haute._artifact_paths import ProjectWriteRefusedError, project_write_targets, safe_path
 from haute._pipeline_repair import PipelineRepairError
 from haute._project_mutation_lock import ProjectMutationLock
 from tests._project import use_project
 
 
-def _files(root: Path) -> dict[str, bytes]:
-    """Every file under *root*, by its path from it: what a write left, staging files too."""
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file()
-    }
-
-
-def test_project_files_are_written_and_removed_together(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "kept.txt").write_bytes(b"old")
-    (project / "stale.yml").write_bytes(b"stale")
-
-    write_project_files(
-        project, {"kept.txt": b"new", "ci/made.yml": b"made"}, removes=["stale.yml"]
-    )
-
-    assert _files(project) == {"kept.txt": b"new", "ci/made.yml": b"made"}
-
-
-def test_a_project_write_that_fails_part_way_puts_every_file_back(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Codex review R2-2: two files the editor writes together, the second refused (a file
-    another program holds open on Windows), leave neither changed, so the pair a lock's key
-    names is never half new."""
-    project = tmp_path / "project"
-    project.mkdir()
-    (project / "uv.lock").write_bytes(b"old lock")
-    (project / "requirements.lock.txt").write_bytes(b"old export")
-    (project / "stale.yml").write_bytes(b"stale")
-    replace = _file_ops._replace_with_windows_contention_retry
-
-    def refuses_the_export(source: Path, target: Path) -> None:
-        # The new export's publication only: putting the old one back is allowed.
-        if target.name == "requirements.lock.txt" and source.suffix == ".tmp":
-            raise PermissionError(13, "held open by another program", str(target))
-        replace(source, target)
-
-    monkeypatch.setattr(_file_ops, "_replace_with_windows_contention_retry", refuses_the_export)
-
-    with pytest.raises(PermissionError):
-        write_project_files(
-            project,
-            {"uv.lock": b"new lock", "requirements.lock.txt": b"new export"},
-            removes=["stale.yml"],
-        )
-
-    assert _files(project) == {
-        "uv.lock": b"old lock",
-        "requirements.lock.txt": b"old export",
-        "stale.yml": b"stale",
-    }
-
-
-def test_a_project_write_through_a_link_or_onto_a_folder_is_refused_before_anything_changes(
+def test_every_path_a_save_of_the_projects_own_files_writes_is_held_to_the_path_rules(
     tmp_path: Path,
 ) -> None:
-    """Codex review R2-1: the editor's writes of project files go through the project's
-    path rules, so a file that is a link to one outside the project is never written
-    through, and neither is anything else of the same write."""
+    """Codex review R2-1: the editor's saves of the project's own files (Push's take-in of
+    CI's lock, Have CI make it) hold every path they write or remove to the project's rules,
+    before anything is recorded: a link or a hard link to a file outside is never written
+    through, a folder is no file, and a path never leads out."""
     project = tmp_path / "project"
     project.mkdir()
     outside = tmp_path / "outside.txt"
@@ -86,15 +30,20 @@ def test_a_project_write_through_a_link_or_onto_a_folder_is_refused_before_anyth
     os.link(outside, project / "linked.txt")
     (project / "folder.txt").mkdir()
 
-    for rel, problem in (("linked.txt", "hard link"), ("folder.txt", "folder, not a file")):
-        with pytest.raises(ProjectWriteRefusedError, match=f"{rel} .*{problem}"):
-            write_project_files(project, {"first.txt": b"new", rel: b"new"})
-        with pytest.raises(ProjectWriteRefusedError, match=rel):
-            write_project_files(project, {"first.txt": b"new"}, removes=[rel])
+    targets = project_write_targets(project, ["first.txt", "ci/made.yml"])
 
+    assert {rel: path.relative_to(project.resolve()) for rel, path in targets.items()} == {
+        "first.txt": Path("first.txt"),
+        "ci/made.yml": Path("ci/made.yml"),
+    }
+    for rel, problem in (
+        ("linked.txt", "is a hard link"),
+        ("folder.txt", "is a folder, not a file"),
+        ("../outside.txt", "isn't a path inside the project"),
+    ):
+        with pytest.raises(ProjectWriteRefusedError, match=f"^{re.escape(rel)} {problem}"):
+            project_write_targets(project, ["first.txt", rel])
     assert outside.read_bytes() == b"someone else's"
-    assert (project / "first.txt").read_bytes() == b"old"
-    assert (project / "folder.txt").is_dir()
 
 
 def test_safe_path_rejects_lexical_and_alias_paths(tmp_path: Path) -> None:

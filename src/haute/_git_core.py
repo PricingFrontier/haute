@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache, wraps
@@ -751,7 +751,7 @@ def _run_git(
     check: bool = True,
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
-    input_text: str | None = None,
+    input_text: str | bytes | None = None,
 ) -> str:
     """Run a git command and return stdout.  Raises ``GitError`` on failure.
 
@@ -763,7 +763,8 @@ def _run_git(
     structured log.
 
     *env* overlays the inherited environment (used to preserve author/committer
-    identity + dates when replaying commits via ``commit-tree``).
+    identity + dates when replaying commits via ``commit-tree``). *input_text* reaches
+    stdin as UTF-8, or as it is when given bytes (a file's content to hash).
     """
     cmd = _git_argv(args)
     if input_text is None:
@@ -787,7 +788,7 @@ def _run_git(
             capture_output=True,
             cwd=cwd or current_project().root,
             env=_git_env(env),
-            input=input_text.encode("utf-8"),
+            input=input_text if isinstance(input_text, bytes) else input_text.encode("utf-8"),
         )
         returncode = byte_result.returncode
         stdout = byte_result.stdout.decode("utf-8", errors="replace")
@@ -885,6 +886,47 @@ def _commit_tree(
     signed = _signature(cwd, env)
     on = [arg for parent in parents for arg in ("-p", parent)]
     return _run_git("commit-tree", *signed, tree, *on, "-m", message, cwd=cwd, env=env)
+
+
+_ZERO = "0" * 40
+
+
+def _tree_with(
+    base_tree: str, entries: Mapping[str, tuple[str, str] | None], cwd: Path | None
+) -> str:
+    """*base_tree* with each path, named from the repository's top level, set to its
+    ``(mode, oid)``, or removed for None: built in a scratch index of its own, removed after,
+    so the real index is never read or changed (a bring-in's merged tree, a save of the
+    project's own files)."""
+    records = []
+    for path in sorted(entries):
+        mode, oid = entries[path] or ("0", _ZERO)  # mode 0 removes the path
+        records.append(f"{mode} {oid}\t{path}")
+    index = (cwd or current_project().root) / _run_git(
+        "rev-parse", "--git-path", "haute-tree.index", cwd=cwd
+    )
+    env = {"GIT_INDEX_FILE": str(index)}
+    try:
+        _run_git("read-tree", base_tree, cwd=cwd, env=env)
+        if records:
+            _run_git(
+                "update-index",
+                "-z",
+                "--index-info",
+                cwd=cwd,
+                env=env,
+                input_text="".join(f"{record}\0" for record in records),
+            )
+        staged = _run_git("ls-files", "-z", "--stage", cwd=cwd, env=env)
+        if any(
+            line.split(" ")[2].startswith(("1\t", "2\t", "3\t"))
+            for line in staged.split("\0")
+            if line
+        ):
+            raise GitError("the tree kept an unmerged entry")
+        return _run_git("write-tree", cwd=cwd, env=env).strip()
+    finally:
+        index.unlink(missing_ok=True)
 
 
 # Haute's transport when the analyst has not chosen one: OpenSSH that never prompts.

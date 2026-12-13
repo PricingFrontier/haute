@@ -30,6 +30,7 @@ from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_
 from haute._event_bus import default_bus
 from haute._git import (
     GitError,
+    GitInterruptedError,
     GitMilestoneForkError,
     GitPushRejectedError,
     archive_working_pair,
@@ -73,6 +74,7 @@ from haute._git import (
 )
 from haute._git_lock import repository_mutation
 from haute._git_package_lock import prepare_published_lock, take_in_published_lock
+from haute._git_state import read_operation
 from haute._logging import get_logger
 from haute._project_context import current_project
 from haute._project_layout import pipeline_folder
@@ -248,7 +250,8 @@ def git_dismiss_lock_notice(background: BackgroundTasks) -> GitWorkingBranchResp
 def git_turn_on_ci_lock(body: GitCiLockRequest, background: BackgroundTasks) -> GitCiLockResponse:
     """Have CI make the package lock (``haute._ci_lock_offer.turn_on_ci_lock``): the setting,
     the CI files for it and, where the project locks an older Haute, the requirement raised,
-    recorded as one save. A refusal is 400 in its words, with nothing written; a project that
+    recorded as one save. A refusal is 400 in its words, with nothing written, but for one
+    that stopped part-way, which leaves the clone interrupted for Retry; a project that
     another tab or a terminal has moved off the working branch the asking tab shows is 409
     ``branch_changed``, checked under the repository lock before anything is written, as a
     save is. Every tab is told to read its readiness again, so the offer leaves them too."""
@@ -758,23 +761,35 @@ def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushRespon
 def _bring_in_package_lock(
     remote: str, root: Path, background: BackgroundTasks
 ) -> GitPackageLock | None:
-    """The package lock *remote* published for the project's files, written, recorded
-    and committed on its own when nothing else waits (``haute._git_package_lock``), with
-    the lock notice raised when ``requirements.lock.txt`` changed. A hosted session takes
-    none, its packages being its app's; a lock that cannot be read or taken (a lock file that
-    is a link, one another program holds open) is logged, leaves both files as they were, and
-    never stops the push."""
-    if _project_storage.state_volume_configured():
-        return None
-    try:
-        published = prepare_published_lock(remote, root)
-        if published is None:
-            return None
-        with _rewriting_tree(background):
-            return take_in_published_lock(published, root)
-    except (GitError, OSError, ProjectWriteRefusedError) as exc:
-        logger.warning("package_lock_not_taken", remote=remote, error=str(exc))
-        return None
+    """The package lock *remote* published for the project's files, saved and written, and
+    committed on its own when nothing else waits (``haute._git_package_lock``), with the
+    lock notice raised when ``requirements.lock.txt`` changed. A hosted session takes none,
+    its packages being its app's; a lock that cannot be read or taken (a lock file that is a
+    link, one another program holds open) is logged, leaves both files as they were, and
+    never stops the push.
+
+    But for an operation's record there, after the take-in or before it (``read_operation``):
+    a take-in stopped part-way, or a clone already interrupted, refuses the Push here with
+    ``GitInterruptedError``, before anything is published or any secret set."""
+    record = read_operation(root)
+    if record is not None:
+        raise GitInterruptedError(record)
+    taken: GitPackageLock | None = None
+    failure: Exception | None = None
+    if not _project_storage.state_volume_configured():
+        try:
+            published = prepare_published_lock(remote, root)
+            if published is not None:
+                with _rewriting_tree(background):
+                    taken = take_in_published_lock(published, root)
+        except (GitError, OSError, ProjectWriteRefusedError) as exc:
+            failure = exc
+    record = read_operation(root)
+    if record is not None:
+        raise GitInterruptedError(record) from failure
+    if failure is not None:
+        logger.warning("package_lock_not_taken", remote=remote, error=str(failure))
+    return taken
 
 
 # ---------------------------------------------------------------------------

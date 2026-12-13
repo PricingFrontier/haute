@@ -12,9 +12,9 @@ for, since the CI files it writes run that Haute's commands (``haute ci lock``).
 ``ci_update``'s, the one ``haute ci update`` and ``haute init`` make too; the offer says its
 refusals in the editor's words.
 
-The files are worked out first and written only once every one is, so a refusal writes
-nothing. Each is recorded as it is before it is written, so a change not yet in version
-history survives the rewrite, and all of them are recorded after as one save.
+The files are worked out first, so a refusal writes nothing, and then saved and written as
+one recorded operation (``_git_transactions.save_project_files``, ``ci-lock``), which records
+each as it is first, so a change not yet in version history survives the rewrite.
 """
 
 from __future__ import annotations
@@ -25,7 +25,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import haute
-from haute._git import commit_save, get_identity, resolve_ledger
+from haute._artifact_paths import ProjectWriteRefusedError
+from haute._git import get_identity, resolve_ledger
+from haute._git_core import GitFilesInUseError
+from haute._git_state import interruption_message, read_operation
 from haute._io import read_user_text
 from haute._logging import get_logger
 from haute._project_settings import (
@@ -38,8 +41,6 @@ from haute.errors import ConfigError, DeployError
 
 #: The save that records the files Have CI make it writes.
 SAVE_MESSAGE = "Have CI make the package lock"
-#: The save that records the files as they were, when one held a change not yet recorded.
-_BEFORE_MESSAGE = "Updated project files"
 
 logger = get_logger(component="ci_lock_offer")
 _lock = threading.Lock()
@@ -47,7 +48,8 @@ _declined: set[str] = set()
 
 
 class CiLockError(Exception):
-    """Have CI make it refused, with nothing written: the message says why."""
+    """Have CI make it refused, with nothing written, or stopped part-way, leaving the clone
+    interrupted for Retry: the message says which, and why."""
 
 
 @dataclass(frozen=True)
@@ -78,7 +80,9 @@ def clear() -> None:
 def offered(project_root: Path) -> bool:
     """Whether the editor offers to have CI make the package lock: a local session on a
     computer with no uv, a working branch chosen, settings that read with a CI provider and
-    the setting off, and no Not now since the server started. Never raises."""
+    the setting off, no Not now since the server started, and no operation's record there:
+    an interrupted clone is offered nothing until Retry, which may leave the setting on.
+    Never raises."""
     from haute import _project_storage
     from haute._git_state import read_working_branch
     from haute.deploy._config import CIConfig
@@ -90,6 +94,8 @@ def offered(project_root: Path) -> bool:
         if _key(project_root) in _declined:
             return False
     try:
+        if read_operation(project_root) is not None:
+            return False
         settings = read_project_settings(project_root)
         if settings is None:
             return False
@@ -168,15 +174,21 @@ def _plan(project_root: Path) -> _Plan:
 
 
 def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
-    """Have CI make it, inside the caller's ``_rewriting_tree``: the plan's files recorded as
-    they are, written and removed all or none through the project's path rules
-    (:func:`~haute._artifact_paths.write_project_files`), and recorded as one save
-    (:data:`SAVE_MESSAGE`). Raises :class:`CiLockError`, with nothing written, for each
-    refusal: a file that is a link or leads out of the project, and a write that fails part
-    way, which puts every file back."""
-    from haute._artifact_paths import ProjectWriteRefusedError, project_write_targets
+    """Have CI make it, inside the caller's ``_rewriting_tree``: the plan's changed files
+    written and its stale ones removed as one save (:data:`SAVE_MESSAGE`), saved and written
+    as the ``ci-lock`` recorded operation
+    (:func:`~haute._git_transactions.save_project_files`), which holds every path to the
+    project's rules and records each as it is first.
+
+    What it raises is told apart by whether the operation's record is there after it, never
+    by reading the save history's tip. With no record, nothing of the save is left: a path
+    the rules refuse (``ProjectWriteRefusedError``), a file another program holds
+    (``GitFilesInUseError``) and an operating-system error are :class:`CiLockError`
+    refusals, and any other git failure propagates as every git failure does. With the record
+    there, the clone is interrupted and Retry decides whether the save stands: a
+    :class:`CiLockError` naming the operation and its files, asking for Retry. Nothing after
+    a finished save raises."""
     from haute._ci_update import remove_empty_github_folders
-    from haute._git_core import _rev_parse, ledger_name
     from haute._git_state import read_working_branch
     from haute._git_transactions import save_project_files
 
@@ -188,8 +200,8 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         raise CiLockError(
             "Version history needs your name and email first: set them, then try again."
         )
-    # The save history checked out first, as the saves below would: the plan is worked out
-    # from the files they are made over, which pending saves may have changed.
+    # The save history checked out first, as the save would: the plan is worked out from the
+    # files it is made over, which pending saves may have changed.
     resolve_ledger(working, cwd=project_root)
     plan = _plan(project_root)
     changed = [
@@ -197,47 +209,32 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         for rel, text in plan.writes.items()
         if not (project_root / rel).is_file() or (project_root / rel).read_bytes() != lf_bytes(text)
     ]
-    touched = [*changed, *plan.removes]
     try:
-        # Before anything is recorded, so a refusal records nothing either.
-        project_write_targets(project_root, touched)
-    except ProjectWriteRefusedError as exc:
-        raise CiLockError(str(exc)) from exc
-    # What is on disk now, recorded first: a change not yet in version history survives.
-    commit_save(
-        [rel for rel in touched if (project_root / rel).exists()],
-        working,
-        cwd=project_root,
-        message=_BEFORE_MESSAGE,
-    )
-    # The save history's tip before the save: whether its commit landed is read from it.
-    saves = ledger_name(working)
-    tip = _rev_parse(saves, cwd=project_root)
-    try:
-        # Written, removed and saved all or none, put back with what the save staged if it
-        # fails before its commit lands: the setting is never left on without the save, which
-        # would hide the offer for good.
         save_project_files(
             {rel: lf_bytes(plan.writes[rel]) for rel in changed},
             plan.removes,
             working,
+            operation="ci-lock",
             message=SAVE_MESSAGE,
             cwd=project_root,
         )
-    except ProjectWriteRefusedError as exc:
-        raise CiLockError(str(exc)) from exc
-    except OSError as exc:
-        if _rev_parse(saves, cwd=project_root) != tip:
-            # The save's commit landed, so its files stay recorded: the error came after it
-            # (second branch review X5-1: it was reported as nothing changed).
+    except Exception as exc:
+        record = read_operation(project_root)
+        if record is not None:
+            logger.warning("ci_lock_interrupted", operation=record.operation, error=str(exc))
             raise CiLockError(
-                f"The change was saved, and CI now makes the package lock, but something "
-                f"failed after the save: {exc}"
+                f"{interruption_message(record)} Choose Retry to finish it or put it back."
             ) from exc
-        raise CiLockError(f"The files could not be written, so none was changed: {exc}") from exc
+        if isinstance(exc, ProjectWriteRefusedError):
+            raise CiLockError(str(exc)) from exc
+        if isinstance(exc, GitFilesInUseError | OSError):
+            raise CiLockError(
+                f"The files could not be written, so none was changed: {exc}"
+            ) from exc
+        raise
     # Git records no folder, so an empty one left behind changes nothing recorded.
     try:
         remove_empty_github_folders(project_root, keep=plan.writes.keys())
     except OSError as exc:
         logger.warning("ci_lock_empty_folder_kept", error=str(exc))
-    return CiLockTurnedOn(files=touched, haute_requirement=plan.haute_requirement)
+    return CiLockTurnedOn(files=[*changed, *plan.removes], haute_requirement=plan.haute_requirement)

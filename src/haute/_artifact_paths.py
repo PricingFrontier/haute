@@ -1,16 +1,16 @@
-"""Contained project-relative paths shared by recovery, locking and the editor's writes of a
-project's own files (:func:`write_project_files`)."""
+"""Contained project-relative paths shared by recovery, locking and the editor's saves of a
+project's own files (:func:`project_write_targets`)."""
 
 from __future__ import annotations
 
 import os
 import stat
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal
 
 from haute._config_io import is_windows_reserved_filename
-from haute._file_ops import atomic_replace_files, literal_path
+from haute._file_ops import literal_path
 from haute._pipeline_repair import PipelineRepairError
 from haute._sandbox import contained_path
 from haute.errors import PathOutsideProjectError
@@ -111,10 +111,12 @@ class ProjectWriteRefusedError(Exception):
 
 
 def project_write_targets(root: Path, paths: Iterable[str]) -> dict[str, Path]:
-    """Each of *paths*, a file's path from *root* that a write replaces, makes or removes,
-    resolved under the project's path rules (:func:`ordinary_path_problem`); a folder where
-    the file would be is refused too. Raises :class:`ProjectWriteRefusedError` for the first
-    one that breaks a rule."""
+    """Each of *paths*, a file's path from *root* that the editor's save of the project's own
+    files writes or removes (Push's take-in of CI's lock, Have CI make it), resolved under
+    the project's path rules (:func:`ordinary_path_problem`), before anything is recorded; a
+    folder where the file would be is refused too. Raises :class:`ProjectWriteRefusedError`
+    for the first one that breaks a rule. The files themselves are written by git, from the
+    save that records them (``_git_transactions.save_project_files``)."""
     targets: dict[str, Path] = {}
     for relative in paths:
         path, problem = ordinary_path_problem(root, relative)
@@ -124,28 +126,6 @@ def project_write_targets(root: Path, paths: Iterable[str]) -> dict[str, Path]:
             raise ProjectWriteRefusedError(f"{relative} is a folder, not a file.")
         targets[relative] = path
     return targets
-
-
-def write_project_files(
-    root: Path, writes: Mapping[str, bytes], removes: Collection[str] = ()
-) -> None:
-    """Write each of *writes*, its bytes by its path from *root*, and remove each of
-    *removes*: every one or none, the one path the editor's writes of a project's own files
-    take.
-
-    Every path is held to the project's rules first (:func:`project_write_targets`), so a
-    link or junction, a hard link to a file outside, or a path leading out is refused with
-    nothing written. The files are then published together
-    (:func:`~haute._file_ops.atomic_replace_files`): a write that fails part way, such as a
-    file another program holds open on Windows, puts every file back and raises.
-    """
-    targets = project_write_targets(root, [*writes, *removes])
-    for relative in writes:
-        targets[relative].parent.mkdir(parents=True, exist_ok=True)
-    atomic_replace_files(
-        [(targets[relative], data) for relative, data in writes.items()],
-        [targets[relative] for relative in removes],
-    )
 
 
 def read_artifact(root: Path, relative: str) -> bytes | None:

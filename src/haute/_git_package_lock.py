@@ -234,18 +234,20 @@ def prepare_published_lock(
 def take_in_published_lock(
     published: PublishedLock, project_root: Path, cwd: Path | None = None
 ) -> GitPackageLock | None:
-    """The editor's apply half, under the repository lock: *published* written and recorded
-    as a save, committed on its own as :data:`LOCK_MESSAGE` when the save history held
-    nothing beyond it and the save holds the two files alone (a new project file it takes
-    too waits for the analyst's Commit). The two files are written both or neither and saved,
-    put back with what the save staged when it fails before its commit lands
-    (:func:`~haute._git_transactions.save_project_files`), which raises
-    :class:`~haute._artifact_paths.ProjectWriteRefusedError` for one that is a link or
-    leads out of the project. ``None``, with nothing changed, when the files on disk are no longer
-    the ones it was made for, when the checkout is on neither the working branch nor its save
-    history (a terminal moved it), or when the remote's copy of the working branch or its save
-    history, as the prepare half fetched it, holds a commit this one lacks: that push is
-    refused anyway, and a milestone made first would leave Catch up refusing too."""
+    """The editor's apply half, under the repository lock: *published* saved and written as
+    the ``take-in-lock`` recorded operation
+    (:func:`~haute._git_transactions.save_project_files`), both files or neither, which
+    raises :class:`~haute._artifact_paths.ProjectWriteRefusedError` for one that is a link
+    or leads out of the project. The save changes the two files alone: a project file in no
+    save yet, or a lock file changed by hand, is recorded first as a save of its own. The lock
+    is then committed on its own as :data:`LOCK_MESSAGE` when the save's parent is in the
+    working branch's history, the save history holding nothing beyond it; otherwise it waits
+    as a save for the analyst's Commit. ``None``, with nothing changed, when the files on disk
+    are no longer the ones it was made for, when the checkout is on neither the working branch
+    nor its save history (a terminal moved it), or when the remote's copy of the working
+    branch or its save history, as the prepare half fetched it, holds a commit this one lacks:
+    that push is refused anyway, and a milestone made first would leave Catch up refusing
+    too."""
     where = cwd or project_root
     _assert_git_repo(where)
     _assert_no_git_op_in_progress(where)
@@ -266,16 +268,8 @@ def take_in_published_lock(
         ours = _rev_parse(branch, cwd=where)
         if theirs is not None and (ours is None or not _is_ancestor(theirs, ours, cwd=where)):
             return None
-    working_tip = _rev_parse(working, cwd=where)
-    ledger_tip = _rev_parse(ledger_name(working), cwd=where)
-    waiting = (
-        working_tip is None
-        or ledger_tip is None
-        or not _is_ancestor(ledger_tip, working_tip, cwd=where)
-    )
-    # Both files or neither, through the project's path rules, as the editor's other writes
-    # of project files go: a link is never written through, and a pair never half new; and
-    # put back when the save cannot record them, so the next Push takes them in again.
+    # Both files or neither, under the project's path rules, as one recorded operation: a
+    # link is never written through, a pair never half new, and a stop part-way is Retry's.
     saved = save_project_files(
         {
             name: _run_git_process("cat-file", "blob", blob, binary=True, cwd=where).stdout
@@ -283,23 +277,19 @@ def take_in_published_lock(
         },
         (),
         working,
+        operation="take-in-lock",
         message=_SAVE_MESSAGE,
         cwd=where,
     )
     if saved is None:
         return None
     logger.info("package_lock_taken", remote=published.remote, key=published.key)
-    # The save takes every new project file too, as every save does: a milestone named for
-    # the lock is made only of a save that holds the lock alone.
-    if waiting or not _changes_only(saved, LOCK_FILES, where):
+    # A milestone named for the lock holds the lock alone: anything the save history held
+    # beyond the working branch (a save of the project's files as they were among them)
+    # waits for the analyst's Commit.
+    working_tip = _rev_parse(working, cwd=where)
+    parent = _rev_parse(f"{saved}^", cwd=where)
+    if working_tip is None or parent is None or not _is_ancestor(parent, working_tip, cwd=where):
         return GitPackageLock(state="saved")
     merge_to_working(working, LOCK_MESSAGE, cwd=where)
     return GitPackageLock(state="committed")
-
-
-def _changes_only(commit: str, names: Sequence[str], cwd: Path) -> bool:
-    """Whether *commit* changes *names*, files of *cwd*'s folder, and nothing else."""
-    prefix = _run_git("rev-parse", "--show-prefix", cwd=cwd).strip()
-    # A save always has a parent: the save before it, or the working branch it starts from.
-    changed = _run_git("diff", "--name-only", "-z", f"{commit}^", commit, cwd=cwd)
-    return {path for path in changed.split("\0") if path} <= {f"{prefix}{name}" for name in names}

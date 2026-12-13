@@ -39,13 +39,14 @@ from haute._git_core import (
     _serialized_mutation,
     _serialized_while_interrupted,
     _tree_of,
+    _tree_with,
     _unrecorded_token,
     _validate_ref_name,
     divergence_state,
     ledger_name,
     stage_paths,
 )
-from haute._git_operation import Operation, recover
+from haute._git_operation import HEAD, Operation, _files_out_of_step, recover
 from haute._git_setup import (
     _crystallize_milestone,
     _folding_anchor,
@@ -54,6 +55,7 @@ from haute._git_setup import (
     resolve_ledger,
     set_working_branch,
 )
+from haute._git_state import name_files
 from haute._io import read_user_text
 from haute._logging import get_logger
 
@@ -146,95 +148,126 @@ def commit_save(
     return sha
 
 
+#: The message of the save that records a project's own files as they are on disk before a
+#: save of them rewrites them.
+_AS_THEY_ARE = "Updated project files"
+
+
+@_serialized_mutation
 def save_project_files(
     writes: Mapping[str, bytes],
     removes: Sequence[str],
     working: str,
     *,
+    operation: str,
     message: str,
     cwd: Path,
 ) -> str | None:
-    """Write and remove a project's own files and record them as one save, all or none: the
-    editor's one path for doing so (Push's take-in of CI's lock, Have CI make it).
+    """Write and remove a project's own files and record them as one save, *message*: the
+    editor's one way of doing so (Have CI make it, the ``ci-lock`` *operation*, and Push's
+    take-in of CI's lock, ``take-in-lock``). *writes* maps each path, from *cwd*, the
+    project's root, to its new bytes; *removes* lists the paths to remove.
 
-    The files go through the project's path rules, all or none
-    (:func:`haute._artifact_paths.write_project_files`), and every path written or removed is
-    then saved (:func:`commit_save`). Whether the save's commit landed is read from the save
-    history's own tip, after the save history is found and checked out, as the save does
-    first. When it did not land, the files are put back as they were, then the index entries
-    the attempt changed (of those paths, and of the new project files a save takes), other
-    staged content left alone, so nothing of the attempt is left on disk or staged for a later
-    commit to take; each is put back even when the other cannot be (an index another git
-    process holds locked), and what could not be is said with the error. When it landed, the
-    files are recorded: they stay, and the error is raised."""
-    from haute._artifact_paths import project_write_targets, write_project_files
+    The save is made before any file or ref changes, and one recorded operation then moves
+    the save history to it and writes the files from it (second branch review P04-2), so a
+    process stopped part-way leaves a record Retry finishes or puts back from the commits
+    alone. Every path is named once, as git spells it (P04-4), and held to the project's
+    path rules (``ProjectWriteRefusedError``) before anything is recorded. What is on disk
+    is recorded first, as a save of its own, with the project's new files, so the rewrite
+    loses nothing; a path that is then not as the save history has it (an ignored file)
+    refuses. The operation expects the tip the save was built on and must write every path
+    the save changes: a commit or an edit made meanwhile refuses it, nothing written.
 
-    # The save history checked out first, as the save does, so every snapshot below is of the
-    # files the save is made over; its tip, not HEAD, says whether the save landed.
+    Returns the save, or None when the files are already as the save history has them."""
+    from haute._artifact_paths import project_write_targets
+    from haute._scaffold_files import EXECUTABLE_FILES
+
+    _assert_no_git_op_in_progress(cwd)
+    # 1. The save history checked out first, as every save does: all that follows is of the
+    # files the save is made over.
     ledger = resolve_ledger(working, cwd=cwd)
-    tip = _rev_parse(ledger, cwd=cwd)
-    paths = [*writes, *removes]
-    targets = project_write_targets(cwd, paths)
-    before = {rel: path.read_bytes() if path.is_file() else None for rel, path in targets.items()}
-    staged_paths = [*paths, *_new_project_files(cwd)]
-    staged = _index_entries(staged_paths, cwd)
-    write_project_files(cwd, writes, removes)
-    try:
-        return commit_save(paths, working, cwd=cwd, message=message)
-    except BaseException as exc:
-        if _rev_parse(ledger, cwd=cwd) != tip:
-            raise
-        try:
-            write_project_files(
-                cwd,
-                {rel: data for rel, data in before.items() if data is not None},
-                removes=[
-                    rel for rel, data in before.items() if data is None and targets[rel].exists()
-                ],
-            )
-        except BaseException as files_exc:
-            exc.add_note(f"The files written could not be put back: {files_exc}")
-        try:
-            now = _index_entries(staged_paths, cwd)
-            _restore_index_entries(
-                {name: info for name, info in staged.items() if now.get(name) != info}, cwd
-            )
-        except BaseException as index_exc:
-            exc.add_note(f"What the save staged could not be unstaged: {index_exc}")
-        raise
+    # 2. Each path given git's spelling once, the only one used after.
+    given = [*writes, *removes]
+    spelled = dict(zip(given, _git_spelling(given, cwd), strict=True))
+    paths = list(dict.fromkeys(spelled.values()))
+    project_write_targets(cwd, paths)
 
-
-def _index_entries(paths: Sequence[str], cwd: Path) -> dict[str, str | None]:
-    """Each of *paths*, from *cwd*, by its name from the repository's root: the index's entry
-    for it (``mode sha stage``, as ``ls-files -s`` gives it), or None when it holds none."""
-    prefix = _run_git("rev-parse", "--show-prefix", cwd=cwd).strip()
-    names = list(dict.fromkeys(f"{prefix}{path}" for path in paths))
-    listed = _run_git(
+    # 3. What is on disk recorded as it is: each path git takes (tracked, or new and not
+    # ignored) and the project's new files. Each path must then be as the save history has it.
+    takeable = _run_git(
         "ls-files",
-        "-s",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        *map(_literal, paths),
+        cwd=cwd,
+    ).split("\0")
+    recorded = [path for path in paths if path in takeable]
+    commit_save([*recorded, *_new_project_files(cwd)], working, cwd=cwd, message=_AS_THEY_ARE)
+    prefix = _run_git("rev-parse", "--show-prefix", cwd=cwd)
+    full = {path: f"{prefix}{path}" for path in paths}
+    out_of_step = set(_files_out_of_step(list(full.values()), cwd))
+    if out_of_step:
+        named = name_files([path for path in paths if full[path] in out_of_step])
+        raise GitDomainError(f"{named} could not be recorded as they are, so nothing was written.")
+
+    # 4. The save, on the tip the first save leaves, made with plumbing: each write's blob as
+    # a save of those bytes on disk would record it (the path's filters applied), its mode the
+    # tip's, each removal a mode-0 entry, every path named from the repository's top level.
+    ref = f"refs/heads/{ledger}"
+    tip = _rev_parse(ref, cwd=cwd)
+    if tip is None:
+        raise GitDomainError(f"The save history '{ledger}' does not exist.")
+    held = _tree_entries(tip, list(full.values()), cwd)
+    entries: dict[str, tuple[str, str] | None] = {full[spelled[path]]: None for path in removes}
+    for path, data in writes.items():
+        name = full[spelled[path]]
+        blob = _run_git(
+            "hash-object", "-w", "--stdin", f"--path={spelled[path]}", cwd=cwd, input_text=data
+        )
+        if name in held:
+            mode = held[name][0]
+        else:
+            mode = "100755" if spelled[path] in EXECUTABLE_FILES else "100644"
+        entries[name] = (mode, blob)
+    tip_tree = _tree_of(tip, cwd=cwd)
+    tree = _tree_with(tip_tree, entries, cwd)
+    if tree == tip_tree:
+        return None
+    save = _commit_tree(tree, tip, message=message, cwd=cwd)
+
+    # 5. The save history to the save, then its files written from it, as one operation that
+    # expects the tip the save was built on and must write every path the save changes.
+    writing = Operation(operation, cwd, cwd)
+    writing.expect(ref, tip)
+    writing.expect(HEAD, f"ref: {ref}")
+    writing.refs({ref: save})
+    writing.write_files(must=[name for name, entry in entries.items() if entry != held.get(name)])
+    writing.run()
+    logger.info("project_files_saved", operation=operation, ledger=ledger, sha=save)
+    return save
+
+
+def _tree_entries(commit: str, names: list[str], cwd: Path) -> dict[str, tuple[str, str]]:
+    """The ``(mode, blob)`` *commit* holds for each of *names*, named from the repository's
+    top level; a name it does not hold is left out."""
+    listed = _run_git(
+        "ls-tree",
         "-z",
         "--full-name",
+        commit,
         "--",
         *(f":(top,literal){name}" for name in names),
         cwd=cwd,
     )
-    held: dict[str, str] = {}
-    for record in filter(None, listed.split("\0")):
-        info, _, name = record.partition("\t")
-        held[name] = info
-    return {name: held.get(name) for name in names}
-
-
-def _restore_index_entries(entries: Mapping[str, str | None], cwd: Path) -> None:
-    """Put the index's entries for these names back as :func:`_index_entries` read them: the
-    entry each held, and none (mode 0 removes it) where it held none."""
-    if not entries:
-        return
-    lines = [
-        f"{info}\t{name}" if info is not None else f"0 {'0' * 40}\t{name}"
-        for name, info in entries.items()
-    ]
-    _run_git("update-index", "--index-info", cwd=cwd, input_text="\n".join(lines) + "\n")
+    held: dict[str, tuple[str, str]] = {}
+    for entry in filter(None, listed.split("\0")):
+        meta, _, name = entry.partition("\t")
+        mode, _kind, blob = meta.split()
+        held[name] = (mode, blob)
+    return held
 
 
 def _commit_staged_paths(names: list[str], message: str, cwd: Path | None) -> None:
