@@ -264,8 +264,9 @@ Out of scope, owned elsewhere:
 - `haute ci check-run` is the first step of a generated staging job on GitHub Actions and
   Azure DevOps: it passes when the provider's own record shows this run has never published
   a `checked-release` artifact (on GitHub, no earlier attempt of the run started the staging
-  job's publishing step and the run holds no such artifact; on Azure DevOps, whose pipeline
-  artifacts cannot be deleted on their own, the build has none), and refuses when it has,
+  job's publishing step and the run holds no such artifact; on Azure DevOps, likewise, no
+  earlier attempt of the staging job in the build's timeline started it and the build holds
+  no such artifact), and refuses when it has,
   saying to start a new run, or when the provider gives any other answer (a token refused, an
   error, none at all). It reads the
   run from the provider's own variables and the token the step is given (`GITHUB_TOKEN`, or

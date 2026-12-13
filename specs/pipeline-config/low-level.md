@@ -898,7 +898,9 @@ the target has one; `haute deploy --endpoint-suffix "-staging" --record staged.j
 `haute smoke --staged staged.json --record smoked.json`; `haute impact --staged smoked.json
 --record checked.json`; then, on success, `checked.json` and `impact_report.md` published
 together as `checked-release` by a step named `PUBLISH_STEP_NAME` ("Publish the checked
-release", which `check-run` looks for in earlier attempts; GitHub's upload with
+release", which `check-run` looks for in earlier attempts: the step's `name` on GitHub, its
+`displayName` on Azure DevOps, whose staging `deployment` job's `displayName` is
+`STAGING_JOB_NAME` too; GitHub's upload with
 `overwrite: false`; Azure DevOps a
 `publish` of a folder holding the two), and on failure `impact_report.md` as
 `impact-report-<attempt>` (`${{ github.run_attempt }}` under `if: failure()`;

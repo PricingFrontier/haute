@@ -637,9 +637,13 @@ production releases:
     it reads every earlier attempt of the run (the jobs of each attempt, with their steps)
     and refuses when the `Staging` job's step publishing `checked-release` started in any of
     them, whatever it then concluded; it also refuses when the run holds the artifact now.
-  - On Azure DevOps a pipeline artifact can be neither deleted nor overwritten while its run
-    is kept (deleting the run deletes its artifacts), so the build's artifact lookup is that
-    evidence: only its answer that the build has no such artifact passes.
+  - On Azure DevOps a pipeline artifact cannot be deleted or overwritten on its own, but the
+    project's retention keeps artifacts for fewer days than it may keep runs (artifacts 60 at
+    most, runs up to 731), and a passed stage can be run again, so an artifact absent now is
+    no evidence either. It reads the build's timeline: the staging job's record lists its
+    earlier attempts (`previousAttempts`), each the timeline of its own, and it refuses when
+    the step publishing `checked-release` started in any of them, whatever it then
+    concluded; it also refuses when the build holds the artifact now.
 
   It passes only on those answers; a token refused, any other error or no answer refuses,
   since a check that passed on a failure would let a second release into the run. A staging
