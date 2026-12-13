@@ -752,12 +752,16 @@ back is a revert on main, released as any change is, never the approval of an ol
   written (its production step says so) leaves the app serving one image under the record of
   another, and the record's commit would say production runs the release before it. So the
   production step refuses, changing nothing, when the app serves an image other than the one
-  it releases that its record does not name, or, with no record, an image of the released
-  image's repository: "The container app <app> serves <image>, which its record does not
-  name ...: run the production step that released it again, which records it, then release
-  this run." That step, given the image the app serves, changes nothing and records it. An
-  image of another repository with no record (Azure's placeholder) is nothing recorded
-  (confirmation round of the second branch review).
+  it releases that its record does not name, or, with no record, any image but Microsoft's
+  sample one: "The container app <app> serves <image>, which its record does not name ...:
+  run the production step that released it again, which records it, then release this
+  run." That step, given the image the app serves, changes nothing and records it. An
+  image with no record is a release until it is known to be the placeholder the setup puts
+  on a new app (`mcr.microsoft.com/k8se/quickstart`, or the portal's
+  `mcr.microsoft.com/azuredocs/containerapps-helloworld`), which runs nothing recorded: a
+  repository other than the released image's proves nothing, since a project may move its
+  images, and the refusal of another unrecorded image says to put the sample image on the
+  app first if it is no release (confirmation round of the second branch review).
 - Released: when production runs nothing recorded; when it runs the record's own commit
   (another build of it, as a second run of one commit makes); and when its commit is an
   ancestor of the record's (`git merge-base --is-ancestor`), the release moving forward.

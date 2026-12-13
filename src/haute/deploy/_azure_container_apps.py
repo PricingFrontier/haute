@@ -447,15 +447,27 @@ def _repository(reference: str) -> str:
     return f"{folder}{slash}{last.split(':', 1)[0]}".lower()
 
 
+#: The repositories of Microsoft's sample images, one of which the setup puts on an app before
+#: its first release (docs/deployment/targets/azure.md: ``mcr.microsoft.com/k8se/quickstart``;
+#: Azure's portal offers the other): an app serving one with no record runs nothing recorded.
+PLACEHOLDER_REPOSITORIES = frozenset(
+    {"mcr.microsoft.com/k8se/quickstart", "mcr.microsoft.com/azuredocs/containerapps-helloworld"}
+)
+#: The placeholder the refusal of an unrecorded image names, the one the setup uses.
+PLACEHOLDER_IMAGE = "mcr.microsoft.com/k8se/quickstart:latest"
+
+
 def _record_describes(host: ContainerAppHost, state: AppState, app: str, image: str) -> None:
     """Refuse, changing nothing, when *app* serves an image other than *image*, the one being
-    released, that its record does not name, or, with no record, one of *image*'s repository.
-    A record is written once its release serves (:func:`_record`), so a release whose record
-    could not be written leaves the app serving it under the record of the release before,
-    whose commit would let an older run back in (specs/deploy, Never behind what production
-    runs). The production step that released it, run again, changes nothing and records it,
-    so *image* being the one served passes. An image of another repository with no record is
-    Azure's placeholder, which runs nothing recorded."""
+    released, that its record does not name, or, with no record, any image but Microsoft's
+    sample one (:data:`PLACEHOLDER_REPOSITORIES`). A record is written once its release
+    serves (:func:`_record`), so a release whose record could not be written leaves the app
+    serving it under the record of the release before, or under none, and that record's
+    commit would let an older run back in (specs/deploy, Never behind what production runs).
+    An image without a record is a release until it is known to be the placeholder: a
+    repository other than the released image's proves nothing, since a project may move its
+    images. The production step that released it, run again, changes nothing and records it,
+    so *image* being the one served passes."""
     serving_name = state.ready_revision if state.ready_revision in state.active_revisions else None
     if serving_name is None:
         return
@@ -467,15 +479,20 @@ def _record_describes(host: ContainerAppHost, state: AppState, app: str, image: 
         if serving == state.recorded.image:
             return
         named = f"which its record does not name (it names {state.recorded.image})"
-    elif _repository(serving) == _repository(image):
-        named = "which no record on it names"
-    else:
+        otherwise = ""
+    elif _repository(serving) in PLACEHOLDER_REPOSITORIES:
         return
+    else:
+        named = "which no record on it names"
+        otherwise = (
+            f" If it is not a release of this project, put Microsoft's sample image "
+            f"({PLACEHOLDER_IMAGE}) on the app first, as its setup does."
+        )
     raise DeployError(
         f"The container app {app} serves {serving}, {named}: a release put it into service "
         "and could not record itself, so whether this run is behind it cannot be told. Run the "
-        "production step that released it again, which records it, then release this run. "
-        "Nothing was changed."
+        "production step that released it again, which records it, then release this run."
+        f"{otherwise} Nothing was changed."
     )
 
 

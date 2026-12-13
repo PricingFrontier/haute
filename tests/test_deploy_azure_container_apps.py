@@ -864,13 +864,46 @@ def test_an_app_serving_a_release_its_record_does_not_name_is_refused() -> None:
 
 def test_an_app_serving_an_unrecorded_release_of_the_project_is_refused() -> None:
     """The first production release whose record could not be written leaves the app serving
-    an image of the project's repository with no record: that is not Azure's placeholder."""
-    production = FakeHost(LATER)
+    an image with no record: that is not Microsoft's placeholder, whatever its repository.
+    A later release may move the project's images (the confirmation round's resumed review:
+    a repository other than the released image's was read as the placeholder, so the older
+    run went back in)."""
+    moved = "acr.example.io/pricing/motor-v2@sha256:" + "b" * 64
+    for serving in (LATER, moved):
+        production = FakeHost(serving)
 
-    with pytest.raises(DeployError, match=f"serves {LATER}, which no record on it names"):
+        with pytest.raises(DeployError) as refused:
+            _promote(production)
+
+        said = str(refused.value)
+        assert f"serves {serving}, which no record on it names" in said
+        assert f"put Microsoft's sample image ({azure.PLACEHOLDER_IMAGE}) on the app" in said
+        assert production.calls == []
+
+
+@pytest.mark.parametrize(
+    "placeholder",
+    [PLACEHOLDER, "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"],
+)
+def test_microsofts_sample_image_with_no_record_runs_nothing_recorded(placeholder: str) -> None:
+    production = FakeHost(placeholder)
+
+    with patch.object(azure, "not_behind") as held:
         _promote(production)
 
-    assert production.calls == []
+    assert held.call_args.args[:3] == (COMMIT, (), _PROJECT)
+    assert _recorded(production.tags) == Recorded(NEW, RELEASE, COMMIT)
+
+
+def test_the_setup_puts_on_the_app_the_placeholder_production_knows() -> None:
+    """The image the Azure page's setup gives a new app is one production reads as running
+    nothing recorded, and the one its refusal names."""
+    import re
+
+    page = Path(__file__).parents[1] / "docs" / "deployment" / "targets" / "azure.md"
+    given = re.findall(r"--image (\S+)", page.read_text(encoding="utf-8"))
+    assert given == [azure.PLACEHOLDER_IMAGE]
+    assert azure._repository(given[0]) in azure.PLACEHOLDER_REPOSITORIES
 
 
 def test_the_production_step_that_could_not_record_run_again_records_it() -> None:
