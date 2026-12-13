@@ -1070,27 +1070,50 @@ to make manually outside the editor, nor any additional terminal commands"). The
 checks lock the packages first when `uv.lock` is missing or no longer matches
 `pyproject.toml`, so every check still runs, and the lint job then holds the branch to its
 own files (`haute ci lock`): when `uv.lock` or `requirements.lock.txt` as committed is not
-what locking and exporting `pyproject.toml` gives, it publishes the two files it made to the
-repository as a tag, `haute-lock/<key>`, the key naming the three files as that commit holds
-them, and fails, saying to press Push in the editor. Push takes a lock published for the
-project's files as they are into the project, commits it and pushes it
+what locking and exporting `pyproject.toml` gives, it fails, saying to press Push in the
+editor. A workflow of its own, Package lock (`lock.yml`), runs the same check on each push to a
+branch other than `main` that changes `pyproject.toml`, `uv.lock` or `requirements.lock.txt`,
+or the workflow and its setup (so the push that brings the workflow in starts its first run),
+and when the lock is stale keeps the two files it made with the run, as the run's artifact
+`haute-lock-<attempt>`, together with the key naming the three files as the pushed commit holds
+them. Push reads the lock from such a run of a commit the analyst has, through GitHub's API,
+takes it into the project, commits it and pushes it
 ([git integration](../git-integration/high-level.md)), so the lock reaches a branch as the
-editor's own commit and the default branch through a pull request. CI installs from a
-published lock nowhere: what a deploy installs, and pins the served packages to, is the lock
-its commit holds, which a tag anyone allowed to push one could otherwise replace unreviewed.
-The lock is published as a tag and not committed to the branch because the editor is the one
-writer of a working branch and its save history (a commit CI added would leave Catch up
-refusing, and Spin off a copy the only way on, once the analyst had saved again), and because
-GitHub and GitLab start no checks for a commit a pipeline pushes with its own token.
-Publishing needs the pipeline allowed to push a tag: `contents: write` for the lint job on
-GitHub, which the generated workflow asks for; Contribute and Create tag for the project's
-build service on Azure DevOps, which the release tag needs already; and on GitLab the project
-setting that lets a job token push. `haute init` turns the setting on when it is run on a
-computer with no uv. The editor offers to turn it on when it runs on a computer with no uv in
-a project that has CI and the setting off ([git integration](../git-integration/high-level.md)),
-which covers a project started where uv is installed and worked on from computers where it is
-not (Ralph, 2026-12-12). Turning it on there writes the setting and the CI files `haute ci
-update` would write with it. Whichever of the three writes CI files with the setting on
+editor's own commit and the default branch through a pull request. The lock is read from a
+push's run because GitHub runs the pushed commit's own workflow file there, and writes a run's
+artifacts from that run's own jobs alone: what Push takes in is what CI made running code from
+the analyst's own history. A pull request's run would not do, since it runs the pull request
+merged with `main`, whose workflow someone else may have changed (Codex's design review of
+this decision, round 2). A tag, which this replaced, proved nothing of the kind, since anyone
+allowed to push a tag could push one under the expected name (second branch review P04-1;
+Ralph, 2026-12-13). CI installs from a kept lock nowhere: what a
+deploy installs, and pins the served packages to, is the lock its commit holds. CI does not
+commit the lock to the branch because the editor is the one writer of a working branch and its
+save history (a commit CI added would leave Catch up refusing, and Spin off a copy the only way
+on, once the analyst had saved again), and because GitHub and GitLab start no checks for a
+commit a pipeline pushes with its own token. Keeping an artifact needs nothing a run lacks, so
+the lint job is given no permission to push. Reading it needs the sign-in Git holds for github.com, which may read
+the repository's workflow runs. The setting is GitHub's alone: GitHub writes a run's artifacts
+from that run's own jobs and nowhere else.
+
+Azure DevOps and GitLab have no CI lock (Ralph, 2026-12-13), since the editor could not tell a
+lock their CI made from one put there by someone else. On GitLab the sign-in Git Credential
+Manager holds may read and write the repository and nothing else, and a pipeline's artifacts
+need API access. On Azure DevOps any project Contributor may attach an artifact to any build
+(Update build information, which Contributors hold by default), and a job of any pipeline,
+which any Contributor can run, may add records to any build's timeline and mark a skipped step
+succeeded (probed on the rehearsal organisation, 2026-12-13), so neither a build's artifacts
+nor its timeline say which job produced a lock. `requirements_lock` with `provider =
+"azure-devops"` or `"gitlab"` is refused by `haute ci update`, never written by `haute init`,
+and never offered by the editor; such a project whose computers bar uv has its `uv.lock` and
+`requirements.lock.txt` made where uv is installed, and committed.
+
+`haute init` turns the setting on when it is run on a computer with no uv, for GitHub. The
+editor offers to turn it on when it runs on a computer with no uv in a project whose CI is
+GitHub's and the setting off
+([git integration](../git-integration/high-level.md)), which covers a project started where uv
+is installed and worked on from computers where it is not (Ralph, 2026-12-12). Turning it on
+there writes the setting and the CI files `haute ci update` would write with it. Whichever of the three writes CI files with the setting on
 (the offer, `haute ci update`, `haute init`), one shared step prepares the project's haute
 requirement, since the CI files run that Haute's commands (`haute ci lock`): when `uv.lock`
 holds an older Haute than the one writing the files, or a haute requirement does not admit
@@ -1098,7 +1121,7 @@ it, it raises each haute requirement's lower bound to that version and keeps the
 upper bound, an exclusion, the extras and markers), and refuses in words what that cannot
 satisfy (a newer Haute asked for or locked, or a requirement that still excludes it); CI then
 locks the newer Haute with everything else (second branch review P05-1 to P05-3). Otherwise the setting is off, so a project whose computers have uv gets
-no file, no check and no publishing.
+no file, no check and no lock kept.
 None of these settings is asked by `haute init`. A company that asks more of a pipeline than
 these, a template every pipeline must extend or an internal mirror of the package index,
 is not given a setting for it: its team owns the file, with `[ci] provider = "none"` and a

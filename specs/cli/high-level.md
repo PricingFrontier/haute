@@ -124,7 +124,7 @@ Out of scope, owned elsewhere:
   Quote Input and a Quote Response by a Workbench Input and a Workbench Output, or the
   reverse). The `haute` requirement in `pyproject.toml` gains each extra the answers need
   that it lacks, keeping its version, marker and other extras; none is taken away. When the
-  CI files it writes run the lock check (`[ci] requirements_lock`, on for a new project
+  CI files it writes run the lock check (`[ci] requirements_lock`, on for a new GitHub project
   started where uv is not on `PATH` and kept as the project has it on a re-run), an existing
   `pyproject.toml`'s haute requirements are readied for it as `haute ci update` readies
   them: raised to this Haute where one does not allow it or `uv.lock` locks an older one,
@@ -233,8 +233,10 @@ Out of scope, owned elsewhere:
   then gate production, a `[ci] runner` its jobs then run on, the `[ci]
   service_connection` its Azure DevOps pipeline signs in to Azure through, or a `[ci]
   requirements_lock` under which its checks lock the packages and its lint job runs `haute
-  ci lock`, without being initialised again. With `requirements_lock` on and no
-  `requirements.lock.txt` yet, it says CI makes one at the next pull request and Push
+  ci lock`, without being initialised again; it refuses `requirements_lock` with Azure
+  DevOps and GitLab, whose CI lock the editor could not tell from a planted one. With `requirements_lock` on and no
+  `requirements.lock.txt` yet, it says CI makes one at the next push (its Package lock
+  run) and Push
   brings it in. With it on, the lint job runs this Haute's `haute ci lock`, so where
   `pyproject.toml`'s haute requirement does not allow this Haute, or `uv.lock` locks an
   older one, it raises the requirement's lower bound to this Haute's version, keeping the
@@ -274,10 +276,11 @@ Out of scope, owned elsewhere:
 - `haute ci lock` is the lint job's lock check in a project whose computers bar uv (`[ci]
   requirements_lock`), where CI is the one place uv runs. It locks the packages and exports
   `requirements.lock.txt`, and passes when the commit holds both files as it made them.
-  Otherwise it publishes the two files to the repository as a tag named for the committed
-  state they were made for, and fails saying to press Push in the editor, which takes them
-  in ([pipeline-config](../pipeline-config/high-level.md)). It installs nothing and reads no
-  published lock.
+  Otherwise it writes the two files, with the key of the committed state they were made
+  for, to the folder `haute-lock/`, which the Package lock workflow keeps with its run, and fails saying
+  to press Push in the editor, which reads them from the run and takes them in
+  ([pipeline-config](../pipeline-config/high-level.md)). It installs nothing, pushes nothing,
+  reads no kept lock, and refuses an Azure DevOps or GitLab project, which has no CI lock.
 - `haute ci check-run` is the first step of a generated staging job on GitHub Actions and
   Azure DevOps: it passes when the provider's own record shows this run has never published
   a `checked-release` artifact (on GitHub, no earlier attempt of the run started the staging
