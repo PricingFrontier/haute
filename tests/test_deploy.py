@@ -244,6 +244,17 @@ _AMBIENT_MLFLOW_DATABRICKS_ENV = (
 )
 
 
+#: The commit a deploy in these tests is logged from.
+DEPLOYED_COMMIT = "d" * 40
+
+
+def _unity_catalog() -> MagicMock:
+    """A workspace whose Unity Catalog gives every model version one identity."""
+    workspace = MagicMock()
+    workspace.model_versions.get.return_value = MagicMock(id="mv-1", metastore_id="ms-1")
+    return workspace
+
+
 @contextmanager
 def mock_mlflow_deploy():
     """Patch all 9 MLflow/deploy targets used by deploy_to_mlflow().
@@ -267,6 +278,17 @@ def mock_mlflow_deploy():
         patch(
             "haute.deploy._mlflow.served_haute",
             return_value=ServedHaute(f"haute=={haute.__version__}"),
+        ),
+        # A deploy logs from a commit, and reads the version's identity through the
+        # registry's workspace and the serving one, which answer alike here.
+        patch("haute.deploy._mlflow.checked_out_commit", return_value=DEPLOYED_COMMIT),
+        patch(
+            "haute.deploy._databricks_promotion.registry_workspace",
+            return_value=_unity_catalog(),
+        ),
+        patch(
+            "haute.deploy._databricks_serving.serving_workspace_client",
+            return_value=_unity_catalog(),
         ),
     ):
         for name in _AMBIENT_MLFLOW_DATABRICKS_ENV:
@@ -2349,19 +2371,70 @@ class TestTheCommitAVersionWasLoggedFrom:
 
         mocks.create_or_update_endpoint.assert_not_called()
 
-    def test_a_deploy_outside_a_git_checkout_records_none(self, deploy_pipeline_file: Path) -> None:
+    def test_a_deploy_outside_a_git_checkout_is_refused_before_anything_is_logged(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        """Second branch review P02-3: with no commit the deploy skipped the commit tag and
+        still replaced staging. The run's record names the commit, so none is refused
+        before anything is logged or served."""
         from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.errors import DeployError
 
         resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
 
         with (
             mock_mlflow_deploy() as mocks,
             patch("haute.deploy._mlflow.checked_out_commit", return_value=None),
+            pytest.raises(DeployError, match="git names none"),
         ):
             deploy_to_mlflow(resolved)
 
-        mocks.client.return_value.set_model_version_tag.assert_not_called()
-        mocks.create_or_update_endpoint.assert_called_once()
+        mocks.log_model.assert_not_called()
+        mocks.create_or_update_endpoint.assert_not_called()
+
+    def test_a_deploy_names_the_version_by_its_unity_catalog_identity(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        """specs/deploy, Production releases what the approved run checked: the staging
+        deploy's record names the version by the id and metastore id Unity Catalog gives
+        it, read through the registry's workspace and the serving one."""
+        from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.deploy._release_record import ModelVersion
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+
+        with mock_mlflow_deploy():
+            result = deploy_to_mlflow(resolved)
+
+        assert isinstance(result.artefact, ModelVersion)
+        assert (result.artefact.version, result.artefact.version_id) == ("1", "mv-1")
+        assert result.artefact.metastore_id == "ms-1"
+        assert result.artefact.model.endswith(resolved.config.model_name)
+
+    def test_workspaces_resolving_the_version_differently_fail_before_the_endpoint(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        """Codex design review X2: the endpoints resolve a model's name in the serving
+        workspace and the copy reads the registry's, so the two must agree on what the
+        version is before anything is served."""
+        from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.errors import DeployError
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+        elsewhere = MagicMock()
+        elsewhere.model_versions.get.return_value = MagicMock(id="mv-9", metastore_id="ms-9")
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch(
+                "haute.deploy._databricks_serving.serving_workspace_client",
+                return_value=elsewhere,
+            ),
+            pytest.raises(DeployError, match="resolve version 1 of .* to different versions"),
+        ):
+            deploy_to_mlflow(resolved)
+
+        mocks.create_or_update_endpoint.assert_not_called()
 
 
 # ===========================================================================

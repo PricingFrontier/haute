@@ -146,6 +146,11 @@ def deploy_to_mlflow(
     _check_databricks_connectivity(_log)
     _check_registry_schema(config, registry_uri)
     client = MlflowClient(tracking_uri=tracking_uri, registry_uri=registry_uri)
+    # The commit the version is logged from, which the run's record names, before anything
+    # is logged: a checkout git names no commit in is refused, never served untagged.
+    from haute.deploy._promotion import commit_or_refuse
+
+    commit = commit_or_refuse(checked_out_commit(resolved.project_root))
 
     # Use Unity Catalog three-level namespace: catalog.schema.model_name
     uc_model_name = build_uc_model_name(config)
@@ -214,15 +219,30 @@ def deploy_to_mlflow(
 
         _log(f"Model URI: {model_uri}")
 
-        # The commit the version was logged from, which the production step holds the
-        # version staging serves to. Before the endpoint is touched: a version that cannot
-        # be recorded is not put into service.
-        commit = checked_out_commit(resolved.project_root)
-        if commit is not None:
-            from haute.deploy._databricks_promotion import tag_commit
+        # The commit the version was logged from, for people reading the registry, and
+        # the version's identity as Unity Catalog gives it, read through the registry's
+        # workspace and the serving one alike. Before the endpoint is touched: a version
+        # that cannot be recorded, or that the endpoints would resolve to another model, is
+        # not put into service.
+        from haute.deploy._databricks_promotion import (
+            registry_workspace,
+            staged_model_version,
+            tag_commit,
+        )
+        from haute.deploy._databricks_serving import serving_workspace_client
 
-            tag_commit(client, uc_model_name, model_version, commit)
-            _log(f"Recorded commit {commit[:12]} on version {model_version}")
+        tag_commit(client, uc_model_name, model_version, commit)
+        _log(f"Recorded commit {commit[:12]} on version {model_version}")
+        artefact = staged_model_version(
+            str(config.effective_endpoint_name),
+            uc_model_name,
+            str(model_version),
+            registry=registry_workspace(registry_uri),
+            workspace=serving_workspace_client(),
+        )
+        _log(
+            f"Version {model_version} is {artefact.version_id} in metastore {artefact.metastore_id}"
+        )
 
     # 7. Create or update the serving endpoint, and wait until it serves the version
     endpoint_url = _create_or_update_serving_endpoint(
@@ -245,6 +265,7 @@ def deploy_to_mlflow(
         model_uri=model_uri,
         endpoint_url=endpoint_url,
         build_dir=build_dir if keep_build else None,
+        artefact=artefact,
     )
 
 

@@ -163,7 +163,14 @@ def hold_staging(config: DeployConfig, record: ReleaseRecord) -> None:
             )
         runs_record(record, host=open_app(config, app))
         return
-    raise DeployError("A Databricks release record cannot be checked by this version of Haute.")
+    from haute.deploy._databricks_promotion import registry_workspace, serves_record
+    from haute.deploy._databricks_serving import serving_workspace_client
+    from haute.deploy._mlflow import _resolve_mlflow_databricks
+
+    _, registry_uri = _resolve_mlflow_databricks("to check staging's model")
+    serves_record(
+        record, workspace=serving_workspace_client(), registry=registry_workspace(registry_uri)
+    )
 
 
 def check_address(config: DeployConfig, record: ReleaseRecord) -> str:

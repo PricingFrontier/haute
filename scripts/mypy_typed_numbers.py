@@ -46,6 +46,10 @@ _REGEX_TEMPORAL_DIGITS = (
 #: anyone. Each exception covers its one call (a second of the same call in one function is
 #: ``call#2``), so another conversion beside it is still refused.
 NOT_TYPED: dict[str, str] = {
+    "haute.deploy._databricks_promotion.version_identity::int(version)": (
+        "a registered model version's number, which MLflow's registry answered and a release "
+        "record carries, not text anyone types"
+    ),
     "haute._project_settings._parse_bytes::int(at.group(1))": (
         "the line tomllib's own refusal names in digits, not text anyone types"
     ),

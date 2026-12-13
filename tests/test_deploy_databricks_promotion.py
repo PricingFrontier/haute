@@ -710,3 +710,117 @@ def test_the_public_promotion_hands_a_databricks_project_to_the_endpoint() -> No
         promote_staging(config, progress=print)
 
     promote.assert_called_once_with(config, _PROJECT, print)
+
+
+# ── the run's release record ──────────────────────────────────────────────────
+
+_IDENTITY = ("mv-7", "ms-1")
+
+
+class _Catalog:
+    """Unity Catalog's model versions as one workspace reads them: each version's identity."""
+
+    def __init__(self, identities: dict[tuple[str, str], tuple[str, str]]) -> None:
+        self.identities = identities
+
+    def get(self, full_name: str, version: int) -> Any:
+        version_id, metastore_id = self.identities[(full_name, str(version))]
+        return SimpleNamespace(id=version_id, metastore_id=metastore_id)
+
+
+def _reads(
+    served: tuple[str, str] = _IDENTITY, held: tuple[str, str] = _IDENTITY
+) -> tuple[_Workspace, Any]:
+    """The serving workspace, staging serving version 7, and the registry's workspace,
+    each giving version 7 of the staging model the identity it is given."""
+    _, workspace = _staged()
+    workspace.model_versions = _Catalog({(STAGING_MODEL, "7"): served})  # type: ignore[attr-defined]
+    registry = SimpleNamespace(model_versions=_Catalog({(STAGING_MODEL, "7"): held}))
+    return workspace, registry
+
+
+def _version_record() -> Any:
+    from haute.deploy._release_record import ModelVersion, staged
+
+    return staged(
+        target="databricks",
+        model="motor",
+        commit=COMMIT,
+        artefact=ModelVersion(
+            endpoint="motor-staging",
+            model=STAGING_MODEL,
+            version="7",
+            version_id=_IDENTITY[0],
+            metastore_id=_IDENTITY[1],
+        ),
+        environ={},
+    )
+
+
+def test_a_staging_deploy_names_its_version_by_the_identity_both_workspaces_give() -> None:
+    workspace, registry = _reads()
+
+    version = promotion.staged_model_version(
+        "motor-staging", STAGING_MODEL, "7", registry=registry, workspace=workspace
+    )
+
+    assert (version.version, version.version_id, version.metastore_id) == ("7", *_IDENTITY)
+
+
+@pytest.mark.parametrize("empty", [("", "ms-1"), ("mv-7", "")])
+def test_a_version_unity_catalog_gives_no_identity_is_refused(empty: tuple[str, str]) -> None:
+    workspace, registry = _reads(served=empty, held=empty)
+
+    with pytest.raises(DeployError, match="no id or metastore id"):
+        promotion.staged_model_version(
+            "motor-staging", STAGING_MODEL, "7", registry=registry, workspace=workspace
+        )
+
+
+def test_staging_serving_the_recorded_version_alone_is_held() -> None:
+    workspace, registry = _reads()
+    promotion.serves_record(_version_record(), workspace=workspace, registry=registry)
+
+
+@pytest.mark.parametrize(
+    ("change", "says"),
+    [
+        (lambda ws: ws.endpoints.pop("motor-staging"), "does not exist"),
+        (
+            lambda ws: ws.serve("motor-staging", (STAGING_MODEL, "7"), updating=True),
+            "being updated",
+        ),
+        (lambda ws: ws.serve("motor-staging", (STAGING_MODEL, "8")), "serves version 8"),
+        (
+            lambda ws: ws.serve("motor-staging", (STAGING_MODEL, "7"), (STAGING_MODEL, "8")),
+            "not version 7 of .* alone",
+        ),
+        (
+            lambda ws: ws.serve("motor-staging", ("pricing.models.other", "7")),
+            "serves version 7 of pricing.models.other",
+        ),
+    ],
+)
+def test_staging_serving_anything_else_is_refused(change: Any, says: str) -> None:
+    workspace, registry = _reads()
+    change(workspace)
+
+    with pytest.raises(DeployError, match=says):
+        promotion.serves_record(_version_record(), workspace=workspace, registry=registry)
+
+
+def test_a_version_made_again_under_the_recorded_number_is_refused() -> None:
+    """The model renamed and another made under its name: version 7 is another version."""
+    workspace, registry = _reads(served=("mv-other", "ms-1"), held=("mv-other", "ms-1"))
+
+    with pytest.raises(DeployError, match="no longer the version this run deployed"):
+        promotion.serves_record(_version_record(), workspace=workspace, registry=registry)
+
+
+def test_workspaces_resolving_the_version_differently_are_refused_before_scoring() -> None:
+    """Codex design review X2: the endpoint resolves the name in the serving workspace's
+    metastore; one that gives another version than the registry's is refused."""
+    workspace, registry = _reads(served=("mv-9", "ms-9"))
+
+    with pytest.raises(DeployError, match="to different versions"):
+        promotion.serves_record(_version_record(), workspace=workspace, registry=registry)

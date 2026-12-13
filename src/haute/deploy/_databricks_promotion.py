@@ -45,6 +45,7 @@ from haute.errors import DeployError
 
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
+    from haute.deploy._release_record import ModelVersion, ReleaseRecord
 
 __all__ = [
     "CHECKED_TAG",
@@ -261,6 +262,124 @@ def _copied(
     _tag(client, model, made, COMMIT_TAG, commit)
     _tag(client, model, made, SOURCE_TAG, source)
     return made
+
+
+def registry_workspace(registry_uri: str) -> Any:
+    """The Databricks SDK client of the MLflow destination's own credentials (the
+    ``DATABRICKS_MLFLOW_HOST`` and ``DATABRICKS_MLFLOW_TOKEN`` pair, or the destination's
+    profile): the workspace the registry, and a copy's download, are reached through."""
+    from mlflow.utils.databricks_utils import get_databricks_host_creds
+
+    from haute.deploy._databricks_serving import pat_workspace_client
+
+    creds = get_databricks_host_creds(registry_uri)
+    if not creds.host or not creds.token:
+        raise DeployError(
+            "The MLflow destination has no personal access token to read a model version's "
+            "identity with: set DATABRICKS_MLFLOW_HOST and DATABRICKS_MLFLOW_TOKEN."
+        )
+    return pat_workspace_client(creds.host.rstrip("/"), creds.token)
+
+
+def version_identity(workspace: Any, model: str, version: str) -> tuple[str, str]:
+    """The ``id`` and ``metastore_id`` Unity Catalog gives version *version* of *model*, as
+    *workspace* reads it; refused when either is empty or the version cannot be read."""
+    from databricks.sdk.errors import DatabricksError
+
+    try:
+        found = workspace.model_versions.get(model, int(version))
+    except DatabricksError as exc:
+        raise DeployError(
+            f"Version {version} of {model} could not be read from Unity Catalog: "
+            f"{refusal_reason(exc)}"
+        ) from exc
+    version_id = str(getattr(found, "id", "") or "")
+    metastore_id = str(getattr(found, "metastore_id", "") or "")
+    if not version_id or not metastore_id:
+        raise DeployError(
+            f"Unity Catalog gives version {version} of {model} no id or metastore id, so "
+            "nothing could show a later step that it is the version this run deployed."
+        )
+    return version_id, metastore_id
+
+
+def same_identity(model: str, version: str, *, registry: Any, workspace: Any) -> tuple[str, str]:
+    """Version *version* of *model*'s identity, read through the registry's workspace and
+    through the serving workspace, where the endpoints resolve the name; refused when the
+    two differ, since what the endpoint serves would then not be what the registry holds."""
+    held = version_identity(registry, model, version)
+    served = version_identity(workspace, model, version)
+    if held != served:
+        raise DeployError(
+            f"The MLflow workspace and the serving workspace resolve version {version} of "
+            f"{model} to different versions ({held[0]} in metastore {held[1]}, {served[0]} in "
+            f"metastore {served[1]}): the two must share a metastore, so the endpoints serve "
+            "what the registry holds."
+        )
+    return held
+
+
+def staged_model_version(
+    endpoint: str, model: str, version: str, *, registry: Any, workspace: Any
+) -> ModelVersion:
+    """The ``ModelVersion`` a staging deploy registered, for the run's release record: its
+    endpoint, model, version and identity, read through both workspaces."""
+    from haute.deploy._release_record import ModelVersion
+
+    version_id, metastore_id = same_identity(model, version, registry=registry, workspace=workspace)
+    return ModelVersion(
+        endpoint=endpoint,
+        model=model,
+        version=version,
+        version_id=version_id,
+        metastore_id=metastore_id,
+    )
+
+
+def _recorded_version(record: ReleaseRecord) -> ModelVersion:
+    from haute.deploy._release_record import ModelVersion
+
+    if not isinstance(record.staging, ModelVersion):
+        raise DeployError(
+            f"The release record names an image on a container app, not a model version: it "
+            f"is a record of a {record.target} release."
+        )
+    return record.staging
+
+
+def serves_record(record: ReleaseRecord, *, workspace: Any, registry: Any) -> None:
+    """Refuse unless the staging endpoint the record names serves exactly the record's
+    version: there, not updating, that version of that model and nothing beside it, whose
+    identity, read through both workspaces, is still the record's."""
+    from databricks.sdk.errors import NotFound
+
+    staged = _recorded_version(record)
+    try:
+        endpoint = workspace.serving_endpoints.get(staged.endpoint)
+    except NotFound:
+        raise DeployError(
+            f"{STAGING} ({staged.endpoint}) does not exist, so it serves nothing this run deployed."
+        ) from None
+    if endpoint_update_state(endpoint) == "IN_PROGRESS":
+        raise DeployError(
+            f"{STAGING} ({staged.endpoint}) is being updated, by another deploy or in the "
+            "workspace: start a new run to deploy and check staging again."
+        )
+    served = _served(endpoint)
+    if served != [(staged.model, staged.version)]:
+        shown = ", ".join(f"version {v} of {m}" for m, v in served) or "nothing"
+        raise DeployError(
+            f"{STAGING} ({staged.endpoint}) serves {shown}, not version {staged.version} of "
+            f"{staged.model} alone, which this run deployed: another deploy changed it. Start "
+            "a new run to deploy and check staging again."
+        )
+    identity = same_identity(staged.model, staged.version, registry=registry, workspace=workspace)
+    if identity != (staged.version_id, staged.metastore_id):
+        raise DeployError(
+            f"Version {staged.version} of {staged.model} is no longer the version this run "
+            f"deployed ({staged.version_id}): the model was renamed, or the version made "
+            "again. Start a new run."
+        )
 
 
 @dataclass(frozen=True)
