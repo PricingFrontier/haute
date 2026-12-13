@@ -60,7 +60,9 @@ The node reads no data file. While you build, it runs on the workbench's sample 
 ### What still needs a save
 
 - Only the sample is live. The tables, their columns and the sheets' **Show when** rules are the saved ones. A table or column you have added or renamed but not saved isn't in the pipeline yet, and values typed under it read as nothing typed until you save.
-- Everything other than a preview, trace or data panel reads the sample as saved: writing a Data Output, training a model, running an optimiser, the Assistant, test quotes, `haute run`, deploy and the app's build.
+- Writing a Data Output, training a model, running an optimiser, the Assistant and `haute run` read the sample as saved.
+- Test quotes don't read the sample: each prices the request saved with it, so changing the sample doesn't change what a test quote prices.
+- Deploy and the app's build don't read the sample either. Their checks price a quote of their own whose values are all empty, so filling a value in the sample doesn't make a check pass.
 
 ### How the sample becomes tables
 

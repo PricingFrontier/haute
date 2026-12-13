@@ -3210,11 +3210,13 @@ Out of scope:
     node reads (its point, run, profile and clear), the cache report, Explore's pivots,
     members and relationships, and the Quote Response's assembly dry run, so each answers
     for the same quote; Preview's pricing sends the whole form instead (above), and a
-    request sends one or the other, never both. Every other run reads the folder alone, the
-    sample as saved: a data output written, a model trained, an optimiser run, a recovery
-    document's preview, the Assistant's reads, test quotes, `haute run`, deploy and the
-    app's build. Nothing is written: the sample reaches the folder with the next save, as
-    before. The pipeline editor stays mounted behind the workbench, so the sample changing
+    request sends one or the other, never both. Every other run that reads the sample reads
+    the folder alone, the sample as saved: a data output written, a model trained, an
+    optimiser run, a recovery document's preview, the Assistant's reads and `haute run`. Test
+    quotes read no sample (each prices the request saved with it,
+    `_workbench_test_quotes.check_test_quote`), nor do deploy and the app's build, whose
+    checks price a quote of nulls (`deploy/_schema.py::_read_sample_row`). Nothing is
+    written: the sample reaches the folder with the next save, as before. The pipeline editor stays mounted behind the workbench, so the sample changing
     there runs nothing; when the pipeline editor shows again, or at once when the sample
     changes while it shows, a sample unlike the one the editor's reads last took raises the
     node-data epoch: the preview on screen runs again in automatic calculation, and is
