@@ -599,7 +599,8 @@ artefact the impact analysis's record names:
    takes only the impact analysis's record and releases the artefact it names, whatever
    staging serves now: approval is of that run's checked artefact and its report, so a later
    deploy to staging neither changes what is released nor stops it. It holds the record's
-   commit to the commit checked out. Given `--release-code CODE` (GitLab's production job
+   commit to the commit checked out, and refuses one behind the commit production runs
+   (Never behind what production runs, below). Given `--release-code CODE` (GitLab's production job
    passes the code the person starting it typed), it refuses, changing nothing, an empty
    code, saying how to give one, and a code that is not the record's. It records the release
    it made (the production model's version and its `id`, or the image and the revision on the
@@ -702,9 +703,13 @@ staging was touched, and running it again queued `DeployProduction` again, which
 build 71, a second run of the same commit, built and released its own image and left the
 release tag, which named that commit; and build 71's production stage run again on its own
 changed nothing, published `production-release-2` and left the tag. It also showed a failed
-staging job's report step failing where no report was written, fixed since (719d3bd39). Not
-rehearsed: an impact analysis failing and run again, and the lock while one run's production
-stage waits for approval.
+staging job's report step failing where no report was written, fixed since (719d3bd39).
+Rehearsed the same day with Haute 3a45324d2 (builds 72 and 73, an approval check added to the
+production environment for it): both runs staged and waited for approval at once; the later
+was approved and released while the earlier still waited, so a run waiting for approval holds
+no lock; the earlier, approved after it, released its own older build, which is what Never
+behind what production runs, above, now refuses for an older commit. Not rehearsed: an impact
+analysis failing and run again.
 
 **Receipts and retention.** The production step's `released.json` is published before the
 release tag is pushed, under a name of its attempt (`production-release-<attempt>`; on GitLab
@@ -727,6 +732,35 @@ Container Apps `deploy/<short commit>`, which marks the commit released, not the
 runs of one commit build two images and share the tag); the receipt names the image. A tag
 already there is left in place when it names the commit being released and fails the job
 when it names another.
+
+**Never behind what production runs.** Approving a run releases what that run checked even
+after a later run has been released: on the rig, two runs waited for approval at once, the
+later was approved and released, and the earlier, approved after it, then put its own older
+build back. So before it changes anything the production step reads the commit production
+runs now and holds the record's commit to it (Ralph, 13 December 2026): rolling production
+back is a revert on main, released as any change is, never the approval of an older run.
+- What production runs: on Databricks, the `haute_commit` of each production model version
+  the production endpoint serves; on Azure Container Apps, the commit of the release recorded
+  on the production app. Production runs nothing recorded when there is no endpoint or app
+  yet, it serves no version, or what it serves carries no commit.
+- Released: when production runs nothing recorded; when it runs the record's own commit
+  (another build of it, as a second run of one commit makes); and when its commit is an
+  ancestor of the record's (`git merge-base --is-ancestor`), the release moving forward.
+- Refused, changing nothing: a record whose commit is an ancestor of production's ("Production
+  runs commit <production>, which comes after this run's commit <record>: releasing this run
+  would put an older release back. To go back, revert the change on main and release the run
+  that revert starts."); one whose commit and production's are each outside the other's
+  history, as after main's history was rewritten, saying so and that removing the
+  `haute_commit` tag from what production runs (the version, or the app's `haute-commit` tag)
+  lets the next release through when that is meant; and one where production's commit is not
+  in the history checked out, which a checkout of the latest commit alone gives, saying to
+  check out the whole history.
+- Each generated production job checks out the whole history for that comparison: GitHub's
+  production job with `fetch-depth: 0`, Azure DevOps' `DeployProduction` job with
+  `fetchDepth: 0`, GitLab's production job with `GIT_DEPTH: 0`.
+- The commit production runs is read from tags that whoever may edit production's model
+  versions or app can change. The rule guards against approving the wrong run, not against
+  someone who can change production itself (Who these checks hold off).
 
 **Who these checks hold off.** They keep a trusted pipeline from releasing an artefact other
 than the one approved. They do not hold off someone who can change the pipeline: whoever can

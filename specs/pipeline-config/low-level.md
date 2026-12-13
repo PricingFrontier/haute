@@ -942,7 +942,9 @@ not JSON exits 1 naming the check. Only when every check has passed does it writ
 `commit` and `record` (the record's text, one line), to `GITHUB_OUTPUT`, so a refusal leaves
 none; the job's `outputs` are those two.
 The `deploy-production` job `needs: verify`, keeps its environment line and secrets, checks
-out `needs.verify.outputs.commit`, sets the project up, writes the record from an `env:`
+out `needs.verify.outputs.commit` with its whole history (`fetch-depth: 0`, which the
+production step's comparison with the commit production runs needs: specs/deploy, Never
+behind what production runs), sets the project up, writes the record from an `env:`
 value (`printf '%s' "$RECORD" > checked.json`), runs `haute deploy --from-staging
 checked.json --record released.json`, uploads `released.json` as
 `production-release-${{ github.run_attempt }}`, then tags; it holds no download step and
@@ -953,12 +955,14 @@ keeps `_github_deploy_prod_yml`'s `sha` input and builds.
 
 GitLab's file for a target in `PROMOTING_TARGETS` has the stages `validate`, `staging` and
 `deploy-production`; its manual `deploy-production` job `needs: [{job: staging, artifacts:
-true}]`, so it is given that job's artifacts and no other's, runs `haute deploy
+true}]`, so it is given that job's artifacts and no other's, clones the whole history
+(`GIT_DEPTH: "0"` among its variables), runs `haute deploy
 --from-staging checked.json --release-code "$HAUTE_RELEASE_CODE" --record released.json`,
 then tags, and keeps `released.json` as its artifact, `when: always` (uploaded after the
 script, so kept when the tag push fails but not after a timeout or a cancel). Azure DevOps'
 `DeployProduction` stage `dependsOn: Staging`; its `deployment` job's steps open with
-`- download: current` and `artifact: checked-release`, the one artifact it takes, and run
+`- download: current` and `artifact: checked-release`, the one artifact it takes, check the
+repository out with its whole history (`fetchDepth: 0`), and run
 `haute deploy --from-staging $(Pipeline.Workspace)/checked-release/checked.json --record
 released.json`, then `publish: released.json` as `production-release-$(System.JobAttempt)`,
 then the tag.
@@ -1859,7 +1863,8 @@ API and real JSON round-trips rather than mocks:
   every other target one staging job with no record; GitHub's `staging` job and `verify` job
   holding exactly `actions: read` and `contents: read`, `verify` holding no secret and no
   environment, the `run` input reaching the script only as an environment value, and the
-  production job checking out `verify`'s commit, holding no download step and no API call,
+  production job checking out `verify`'s commit with `fetch-depth: 0`, holding no download
+  step and no API call,
   and uploading `production-release-<attempt>` before its Tag release step; the verify
   script, taken out of the generated workflow and run with this interpreter against a
   stand-in of GitHub's API on a local port, refusing with no output written: an input that
@@ -1870,10 +1875,12 @@ API and real JSON round-trips rather than mocks:
   401, a 404, a 500, a timeout and an answer that is not JSON; and for a run that passes,
   writing exactly the compare's commit and the downloaded record, the storage address asked
   for without the token; GitLab's production
-  job needing the `staging` job alone and passing `HAUTE_RELEASE_CODE`; Azure DevOps'
+  job needing the `staging` job alone, cloning with `GIT_DEPTH: "0"` and passing
+  `HAUTE_RELEASE_CODE`; Azure DevOps'
   `Staging` stage one `deployment` under `staging` with `download: none`, the file's
   `lockBehavior: sequential`, and `DeployProduction` downloading `checked-release` alone
-  and releasing it from `$(Pipeline.Workspace)/checked-release/checked.json`; the Tag release
+  and releasing it from `$(Pipeline.Workspace)/checked-release/checked.json`, its checkout
+  with `fetchDepth: 0`; the Tag release
   script, run in a scratch repository with a stand-in `uv`, tagging a new tag, leaving one
   on `HEAD` and failing on one naming another commit, an annotated one read by its peeled
   commit; every CI provider × deploy target combination, complete
