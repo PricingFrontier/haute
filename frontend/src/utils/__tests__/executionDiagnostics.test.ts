@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { makeExecutionMetricsFixture } from "../../testSupport/executionMetricsFixture"
 import {
   buildExecutionDiagnostic,
-  buildExecutionStrategyDiagnostic,
   buildExecutionFailureMessage,
   buildMemoryPressureDiagnostic,
   executionErrorDetailMessage,
@@ -85,34 +84,27 @@ describe("executionDiagnostics", () => {
   })
 
   it("builds a warned strategy diagnostic naming the blocking node and reserved envelope", () => {
-    const metrics = makeExecutionMetricsFixture({
-      memory_pressure_events: [],
-      execution_strategy: {
-        schema_version: 1,
-        status: "warned",
-        strategy: "full-width-conservative",
-        profile: "preview_eager",
-        boundedness: "unbounded",
-        reason_code: "materialisation_estimate_unavailable_conservative",
-        detail_state: "available",
-        boundaries: { state: "available", total_count: 0, items: [] },
-        reasons: { state: "available", total_count: 0, items: [] },
-        provenance: { state: "available", total_count: 0, items: [] },
-        blocking_node_id: "aggregate",
-        blocking_operator: "group_by",
-        headroom_bytes: 2048,
-        remediation: "Give this aggregation a bounded key set.",
-      },
-    })
+    const diagnostic = buildExecutionDiagnostic(warnedMetrics({ memory_pressure_events: [] }))
 
-    const diagnostic = buildExecutionStrategyDiagnostic(metrics)
-
+    expect(diagnostic?.kind).toBe("strategy")
     expect(diagnostic?.message).toBe("Execution ran without a memory estimate at 'aggregate' (group_by)")
     expect(diagnostic?.details).toContain("Reserved envelope 2.0 KB")
     expect(diagnostic?.details).toContain("Reason materialisation_estimate_unavailable_conservative")
     expect(diagnostic?.details).toContain("Remediation Give this aggregation a bounded key set.")
-    expect(buildExecutionDiagnostic(metrics)).toEqual(diagnostic)
-    expect(diagnostic?.kind).toBe("strategy")
+  })
+
+  it.each([
+    ["projected", "projected"],
+    ["boundary", "materialisation-boundary"],
+    ["boundary", "unprojected-streaming-boundary"],
+    ["admitted_eager", "full-width-admitted-eager"],
+    ["not_planned", "not-planned"],
+  ] as const)("gives no diagnostic for a %s (%s) strategy without memory pressure", (status, strategy) => {
+    const metrics = warnedMetrics({ memory_pressure_events: [] })
+    if (!metrics.execution_strategy) throw new Error("the warned fixture has a strategy")
+    Object.assign(metrics.execution_strategy, { status, strategy })
+
+    expect(buildExecutionDiagnostic(metrics)).toBeNull()
   })
 
   it("names the blocking node by its label, and a submodel child with its occurrence", () => {
@@ -120,14 +112,14 @@ describe("executionDiagnostics", () => {
       memory_pressure_events: [],
       node_addresses: { aggregate: { occurrence: null, node_id: "aggregate", label: "Claims totals" } },
     })
-    const relabelledDiagnostic = buildExecutionStrategyDiagnostic(relabelled)
+    const relabelledDiagnostic = buildExecutionDiagnostic(relabelled)
     expect(relabelledDiagnostic?.message).toBe("Execution ran without a memory estimate at 'Claims totals' (group_by)")
     expect(relabelledDiagnostic?.details).toContain("Blocking node Claims totals")
 
     const child = warnedMetrics({ memory_pressure_events: [], node_addresses: { [CHILD_KEY]: CHILD } })
     if (!child.execution_strategy) throw new Error("the warned fixture has a strategy")
     child.execution_strategy.blocking_node_id = runtimeKey(CHILD_KEY)
-    const childDiagnostic = buildExecutionStrategyDiagnostic(child)
+    const childDiagnostic = buildExecutionDiagnostic(child)
     expect(childDiagnostic?.message).toBe("Execution ran without a memory estimate at 'Claims by region in pricing' (group_by)")
     expect(childDiagnostic?.details).toContain("Blocking node Claims by region in pricing")
     expect([childDiagnostic?.message, ...(childDiagnostic?.details ?? [])].join(" ")).not.toContain(CHILD_KEY)
@@ -257,9 +249,12 @@ describe("executionDiagnostics", () => {
     })
 
     expect(executionWarnings(metrics)).toEqual({ requested: true, keys: ["SaleJoin", "fill_na"] })
-    expect(buildExecutionStrategyDiagnostic(metrics)?.details).toContain(
-      "Projection cause fill_na (polars) from SaleJoin: polars_lineage_unsupported in with_columns; 1 total",
-    )
+    // The preview's indicator shows a limited projection; the diagnostic banner does not.
+    expect(buildExecutionDiagnostic(metrics)).toBeNull()
+    expect(buildExecutionDiagnostic({
+      ...metrics,
+      memory_pressure_events: makeExecutionMetricsFixture().memory_pressure_events,
+    })?.kind).toBe("pressure")
 
     const relabelled = makeExecutionMetricsFixture({
       ...metrics,
@@ -268,10 +263,36 @@ describe("executionDiagnostics", () => {
         fill_na: { occurrence: "pricing", node_id: "fill_na", label: "Fill gaps" },
       },
     })
-    expect(buildExecutionStrategyDiagnostic(relabelled)?.details).toContain(
+    expect(executionWarnings(relabelled)).toEqual({ requested: true, keys: ["SaleJoin", "fill_na"] })
+  })
+
+  it("lists a warned strategy's projection cause by the nodes' labels", () => {
+    const projectionCause = {
+      node_id: "fill_na",
+      operator: "polars",
+      kind: "input",
+      reason_code: "polars_lineage_unsupported",
+      message: "Polars code is outside the closed column-lineage model",
+      total_count: 1,
+      parent_node_id: "SaleJoin",
+      operation: "with_columns",
+    } as const
+    const metrics = warnedMetrics({ memory_pressure_events: [] })
+    if (!metrics.execution_strategy) throw new Error("the warned fixture has a strategy")
+    const strategy = { ...metrics.execution_strategy, projection_cause: projectionCause }
+
+    expect(buildExecutionDiagnostic(makeExecutionMetricsFixture({ ...metrics, execution_strategy: strategy }))?.details)
+      .toContain("Projection cause fill_na (polars) from SaleJoin: polars_lineage_unsupported in with_columns; 1 total")
+    expect(buildExecutionDiagnostic(makeExecutionMetricsFixture({
+      ...metrics,
+      execution_strategy: strategy,
+      node_addresses: {
+        SaleJoin: { occurrence: null, node_id: "SaleJoin", label: "Sale join" },
+        fill_na: { occurrence: "pricing", node_id: "fill_na", label: "Fill gaps" },
+      },
+    }))?.details).toContain(
       "Projection cause Fill gaps in pricing (polars) from Sale join: polars_lineage_unsupported in with_columns; 1 total",
     )
-    expect(executionWarnings(relabelled)).toEqual({ requested: true, keys: ["SaleJoin", "fill_na"] })
   })
 
   it.each(["contract_error", "timed_out", "cancelled", "superseded"] as const)(

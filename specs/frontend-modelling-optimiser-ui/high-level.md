@@ -124,8 +124,9 @@ results are supplied by API and result-store layers.
   refuse every previewed row, the panes still open with the notices (no chart and no quote
   navigation), rather than the no-data notice.
 - Modelling and optimiser action areas render actionable memory-pressure and
-  warned-strategy diagnostics with profile, blocking node/operator, cost, reserved
-  envelope, reason, and remediation when the guarded payload supplies them. A run
+  warned-strategy diagnostics with profile, blocking node/operator, reserved envelope,
+  reason, and remediation when the guarded payload supplies them (a warned run has no
+  memory estimate, so no cost; a memory-pressure diagnostic gives its own). A run
   the planner refuses reports no strategy: it ends with its request or status
   error, which these areas show as they show any other failure. Other,
   missing, or unsupported planner detail never becomes an invented success or

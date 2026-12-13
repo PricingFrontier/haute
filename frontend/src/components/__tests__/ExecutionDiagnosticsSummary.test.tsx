@@ -44,10 +44,9 @@ describe("ExecutionDiagnosticsSummary", () => {
   it.each(["projected", "boundary", "admitted_eager", "not_planned"] as const)(
     "does not turn the successful or informational %s strategy into a warning banner",
     (status) => {
-      render(<ExecutionDiagnosticsSummary metrics={strategyMetrics(status)} />)
+      const { container } = render(<ExecutionDiagnosticsSummary metrics={strategyMetrics(status)} />)
 
-      expect(screen.queryByText(/Execution|Projection|Eager/)).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Execution strategy technical details")).not.toBeInTheDocument()
+      expect(container).toBeEmptyDOMElement()
     },
   )
 

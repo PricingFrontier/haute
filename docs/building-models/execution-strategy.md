@@ -9,12 +9,12 @@ cannot run a step safely, the run stops with an error.
 ## Reading diagnostics
 
 Most runs need no attention, and the editor then shows nothing about the strategy. It shows
-a diagnostic for two of the outcomes listed under
+a diagnostic for these outcomes, listed under
 [What the strategy means](#what-the-strategy-means):
 
 | Outcome | In a node's preview | In the Explore, Model Training and Optimisation panels |
 |---|---|---|
-| **Streaming boundary** | A warning icon, **Column projection was limited** | Nothing |
+| **Streaming boundary**, or a **Materialisation boundary** whose run also passes a streaming boundary | A warning icon, **Column projection was limited** | Nothing |
 | **Warned** | A warning icon, **Execution ran without a memory estimate** | A warning strip with the same message |
 
 - In a preview, the icon sits beside the row and column counts. Click it to read what
