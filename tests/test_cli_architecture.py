@@ -1061,7 +1061,7 @@ class TestHandleStatusCallable:
         import haute.cli._status as status_mod
 
         config_cls = _find_config_class(status_mod, "status")
-        config = config_cls(model_name=None, version_only=False)
+        config = config_cls(model_name=None)
 
         mock_info = {"model_name": "motor", "latest_version": 7, "status": "READY"}
         mock_fn = MagicMock(return_value=mock_info)

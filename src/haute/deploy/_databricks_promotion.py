@@ -1,19 +1,21 @@
-"""Production served the model version staging serves: ``haute deploy --from-staging`` on
-Databricks (specs/deploy, Production serves the model version staging serves).
+"""Production released to a copy of the staging version the run checked: ``haute deploy
+--from-staging RECORD`` on Databricks (specs/deploy, Production releases what the approved run
+checked).
 
-Every deploy tags the version it registers with the commit it was logged from
-(:func:`tag_commit`). The production step then logs nothing: it reads the one version the
-staging endpoint serves, holds its commit to the one checked out, copies it into the
-production registered model with MLflow's ``copy_model_version`` and points the production
-endpoint at the copy, so the model the smoke test and the impact analysis called is the one
-released. Everything is refused before anything changes, as a
-:class:`~haute.errors.DeployError`.
+A staging deploy names the version it registered by the identity Unity Catalog gives it, read
+through the registry's own workspace and the serving one alike (:func:`staged_model_version`);
+the run's checks hold staging to that record (:func:`serves_record`). The production step
+logs nothing: it takes the version the impact analysis's record names, whatever staging serves
+now, checks its identity in both workspaces before and after copying it into the production
+registered model with MLflow's ``copy_model_version``, and points the production endpoint at
+the copy. Every production run makes a new copy: a copy's tags, ``source`` and ``run_id`` are
+written by whoever makes the version, so none could show a re-run its own. Everything is
+refused before the endpoint changes, as a :class:`~haute.errors.DeployError`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -23,7 +25,6 @@ from haute.deploy._databricks_serving import (
     refusal_reason,
     serving_credentials,
     serving_workspace_client,
-    wait_for_endpoint,
 )
 from haute.deploy._mlflow import (
     DeployResult,
@@ -32,14 +33,7 @@ from haute.deploy._mlflow import (
     _resolve_mlflow_databricks,
     build_uc_model_name,
 )
-from haute.deploy._promotion import (
-    REMEDIES,
-    STAGING,
-    Check,
-    commit_or_refuse,
-    smoke_not_passed,
-    unchecked,
-)
+from haute.deploy._promotion import STAGING, commit_or_refuse
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -48,27 +42,22 @@ if TYPE_CHECKING:
     from haute.deploy._release_record import ModelVersion, ReleaseRecord
 
 __all__ = [
-    "CHECKED_TAG",
     "COMMIT_TAG",
-    "SMOKE_TAG",
     "SOURCE_TAG",
     "promote_to_endpoint",
-    "record_checked",
-    "staged_for_checks",
-    "staged_version",
+    "registry_workspace",
+    "same_identity",
+    "serves_record",
+    "staged_model_version",
     "tag_commit",
+    "version_identity",
 ]
 
-#: The model-version tag naming the commit a version was logged from. Unity Catalog allows
-#: a tag's name none of ``. , - = / :``, so it is not the Azure record's ``haute-commit``.
+#: The model-version tag naming the commit a version was logged from, for people reading the
+#: registry. Unity Catalog allows a tag's name none of ``. , - = / :``.
 COMMIT_TAG = "haute_commit"
-#: The tag naming the staging version a production version was copied from.
+#: The tag naming the staging version a production version was copied from, likewise.
 SOURCE_TAG = "haute_source"
-#: The tags staging's checks record on the staging version as each passes, naming the commit:
-#: the smoke test's, and the impact analysis's, the last of them, which checks only a version
-#: carrying the smoke test's. A production step releases no version without the last.
-SMOKE_TAG = "haute_smoke_passed"
-CHECKED_TAG = "haute_checked"
 
 
 def _tag(client: Any, name: str, version: int | str, key: str, value: str) -> None:
@@ -85,80 +74,17 @@ def _tag(client: Any, name: str, version: int | str, key: str, value: str) -> No
 
 def tag_commit(client: Any, name: str, version: int | str, commit: str) -> None:
     """Record on version *version* of the registered model *name* the commit it was logged
-    from: what the production step holds the version staging serves to."""
+    from, for people reading the registry."""
     _tag(client, name, version, COMMIT_TAG, commit)
 
 
-def _served(endpoint: Any, *, pending: bool = False) -> list[tuple[str, str]]:
-    """The (registered model, version) pairs *endpoint* serves, or with *pending* the ones
-    an update under way is moving it to."""
-    config = getattr(endpoint, "pending_config" if pending else "config", None)
+def _served(endpoint: Any) -> list[tuple[str, str]]:
+    """The (registered model, version) pairs *endpoint* serves."""
+    config = getattr(endpoint, "config", None)
     return [
         (str(entity.entity_name), str(entity.entity_version))
         for entity in getattr(config, "served_entities", None) or []
     ]
-
-
-def _tags(client: Any, name: str, version: str) -> dict[str, str]:
-    try:
-        found = client.get_model_version(name, version)
-    except Exception as exc:  # MLflow's refusals and the SDK's alike
-        raise DeployError(
-            f"Databricks refused to read version {version} of {name}: {refusal_reason(exc)}"
-        ) from exc
-    return dict(getattr(found, "tags", None) or {})
-
-
-def staged_version(workspace: Any, client: Any, endpoint_name: str, model: str, commit: str) -> str:
-    """The one version of *model* the staging endpoint *endpoint_name* serves, held to
-    *commit*. Refused when the endpoint does not exist, is being updated, serves no version
-    or more than one, serves another registered model, or serves a version that records no
-    commit or another one."""
-    from databricks.sdk.errors import DatabricksError, NotFound
-
-    first, again, other = (
-        each.format(source=STAGING)
-        for each in (REMEDIES.first, REMEDIES.again, REMEDIES.other_commit)
-    )
-    try:
-        endpoint = workspace.serving_endpoints.get(endpoint_name)
-    except NotFound as exc:
-        raise DeployError(f"{STAGING}'s endpoint {endpoint_name} does not exist: {first}") from exc
-    except DatabricksError as exc:
-        raise DeployError(
-            f"Databricks refused to read {STAGING}'s endpoint {endpoint_name}: "
-            f"{refusal_reason(exc)}"
-        ) from exc
-    if endpoint_update_state(endpoint) == "IN_PROGRESS":
-        raise DeployError(
-            f"{STAGING}'s endpoint {endpoint_name} is being updated: wait until it serves, "
-            "then run this step again."
-        )
-    served = _served(endpoint)
-    if len(served) != 1:
-        count = "no model version" if not served else f"{len(served)} model versions"
-        raise DeployError(
-            f"{STAGING}'s endpoint {endpoint_name} serves {count}: production takes the one "
-            f"version a deploy puts there, so {again}"
-        )
-    ((name, version),) = served
-    if name != model:
-        raise DeployError(
-            f"{STAGING}'s endpoint {endpoint_name} serves {name}, not {model}, this project's "
-            f"staging model: {again}"
-        )
-    recorded = _tags(client, name, version).get(COMMIT_TAG)
-    if not recorded:
-        raise DeployError(
-            f"Version {version} of {model}, which {STAGING}'s endpoint serves, records no "
-            f"commit: {again}"
-        )
-    if recorded != commit:
-        raise DeployError(
-            f"{STAGING} runs commit {recorded[:12]}, not {commit[:12]}, the commit checked "
-            f"out: {other}"
-        )
-    return version
 
 
 def _production_endpoint(workspace: Any, endpoint_name: str) -> Any | None:
@@ -173,39 +99,6 @@ def _production_endpoint(workspace: Any, endpoint_name: str) -> Any | None:
         raise DeployError(
             f"Databricks refused to read the endpoint {endpoint_name}: {refusal_reason(exc)}"
         ) from exc
-
-
-def _existing_copy(client: Any, model: str, commit: str, source: str) -> int | None:
-    """The version of *model* a production step made of *source* for *commit*, read from the
-    registry by the record each copy carries, whatever the endpoint shows of it: a step run
-    again finds its own copy, after an update that failed or an endpoint changed by hand, and
-    copies nothing. None when there is none."""
-    try:
-        found = client.search_model_versions(f"name='{model}'")
-    except Exception as exc:  # MLflow's refusals and the SDK's alike
-        if _missing(exc):
-            return None
-        raise DeployError(
-            f"Databricks refused to list the versions of {model}: {refusal_reason(exc)}"
-        ) from exc
-    # The registry answers each version's number, newest first.
-    for version in sorted((int(each.version) for each in found), reverse=True):
-        tags = _tags(client, model, str(version))
-        if tags.get(COMMIT_TAG) == commit and tags.get(SOURCE_TAG) == source:
-            return version
-    return None
-
-
-def _missing(exc: Exception) -> bool:
-    """Whether *exc* is MLflow's refusal of a registered model that does not exist yet, as
-    before the first release (its ``error_code``)."""
-    return getattr(exc, "error_code", None) == "RESOURCE_DOES_NOT_EXIST"
-
-
-def _serves_only(endpoint: Any, model: str, version: int, *, pending: bool = False) -> bool:
-    """Whether *endpoint* serves version *version* of *model* and nothing beside it, or with
-    *pending* is being moved to that alone."""
-    return _served(endpoint, pending=pending) == [(model, str(version))]
 
 
 def _registry_client(tracking_uri: str, registry_uri: str, say: Callable[[str], None]) -> Any:
@@ -258,7 +151,7 @@ def _copied(
         ) from exc
     # The registry answers the new version's number.
     made = int(copied.version)
-    say(f"  ✓ Copied it to version {made} of {model}")
+    say(f"  \u2713 Copied it to version {made} of {model}")
     _tag(client, model, made, COMMIT_TAG, commit)
     _tag(client, model, made, SOURCE_TAG, source)
     return made
@@ -382,119 +275,23 @@ def serves_record(record: ReleaseRecord, *, workspace: Any, registry: Any) -> No
         )
 
 
-@dataclass(frozen=True)
-class _Staging:
-    """Staging as a production step and staging's checks read it: the commit checked out,
-    the staging endpoint and model, the MLflow addresses, and the clients bound to them."""
-
-    commit: str
-    endpoint: str
-    model: str
-    tracking_uri: str
-    registry_uri: str
-    client: Any
-    workspace: Any
-
-
-def _staging(
-    config: DeployConfig,
-    project_root: Path,
-    say: Callable[[str], None],
-    *,
-    client: Any = None,
-    workspace: Any = None,
-) -> _Staging:
-    """Staging, refused when there is no staging suffix to name its endpoint with."""
-    suffix = config.ci.staging_endpoint_suffix
-    if not suffix:
-        raise DeployError(
-            "[ci.staging] endpoint_suffix is empty, so staging and production are one "
-            "endpoint: there is no staging endpoint to take the model version from."
-        )
-    commit = commit_or_refuse(checked_out_commit(project_root))
-    staging = config.override(endpoint_suffix=suffix)
-    tracking_uri, registry_uri = _resolve_mlflow_databricks("to release staging's model")
-    if client is None:
-        client = _registry_client(tracking_uri, registry_uri, say)
-    if workspace is None:
-        workspace = serving_workspace_client(serving_credentials())
-    return _Staging(
-        commit=commit,
-        endpoint=str(staging.effective_endpoint_name),
-        model=build_uc_model_name(staging),
-        tracking_uri=tracking_uri,
-        registry_uri=registry_uri,
-        client=client,
-        workspace=workspace,
-    )
-
-
-def staged_for_checks(
-    config: DeployConfig,
-    project_root: Path,
-    check: Check,
-    *,
-    client: Any = None,
-    workspace: Any = None,
-) -> str:
-    """The version of the staging model the staging endpoint serves for the commit checked
-    out in *project_root*: what *check* checks (``haute._promotion``). For the impact
-    analysis, refused unless the smoke test passed that version (:data:`SMOKE_TAG`)."""
-    stage = _staging(config, project_root, _quiet, client=client, workspace=workspace)
-    version = staged_version(
-        stage.workspace, stage.client, stage.endpoint, stage.model, stage.commit
-    )
-    if (
-        check == "impact"
-        and _tags(stage.client, stage.model, version).get(SMOKE_TAG) != stage.commit
-    ):
-        raise smoke_not_passed(
-            f"{STAGING} ({stage.endpoint}) serves version {version} of {stage.model}"
-        )
-    return version
-
-
-def record_checked(
-    config: DeployConfig,
-    project_root: Path,
-    version: str,
-    check: Check,
-    *,
-    client: Any = None,
-    workspace: Any = None,
-) -> bool:
-    """Record on version *version* of the staging model that *check* passed it
-    (:data:`SMOKE_TAG`, or for the impact analysis :data:`CHECKED_TAG`, each the commit),
-    when the staging endpoint still serves it: True; False, recording nothing, when a deploy
-    changed staging while the check ran."""
-    stage = _staging(config, project_root, _quiet, client=client, workspace=workspace)
-    serving = staged_version(
-        stage.workspace, stage.client, stage.endpoint, stage.model, stage.commit
-    )
-    if serving != version:
-        return False
-    tag = SMOKE_TAG if check == "smoke" else CHECKED_TAG
-    _tag(stage.client, stage.model, version, tag, stage.commit)
-    return True
-
-
-def _quiet(_message: str) -> None:
-    """Staging's checks say nothing of binding the registry."""
-
-
 def promote_to_endpoint(
     config: DeployConfig,
     project_root: Path,
+    record: ReleaseRecord,
     progress: Callable[[str], None] | None = None,
     *,
     client: Any = None,
     workspace: Any = None,
+    registry: Any = None,
 ) -> DeployResult:
-    """Serve on the production endpoint the model version the staging endpoint serves, by
-    copying it into the production registered model: nothing is logged, and nothing changes
-    unless staging serves one version of this project's staging model for the commit
-    checked out in *project_root*. *client* and *workspace* stand in for MLflow and the
-    workspace in tests."""
+    """Serve on the production endpoint a new copy of the staging version the impact
+    analysis's *record* names, whatever staging serves now: nothing is logged, and nothing
+    changes unless the record's commit is the one checked out in *project_root*, the
+    production endpoint is not being updated, and the version is still the one the record
+    names in both workspaces. *client*, *workspace* and *registry* stand in for MLflow, the
+    serving workspace and the registry's workspace in tests."""
+    from haute.deploy._release_record import ModelVersion
 
     def say(message: str) -> None:
         if progress:
@@ -506,53 +303,64 @@ def promote_to_endpoint(
             "[deploy] endpoint_name is not set, so there is no production endpoint to "
             "release to: name it in haute.toml."
         )
-    stage = _staging(config, project_root, say, client=client, workspace=workspace)
-    commit, staging_model, client, workspace = (
-        stage.commit,
-        stage.model,
-        stage.client,
-        stage.workspace,
-    )
-    tracking_uri, registry_uri = stage.tracking_uri, stage.registry_uri
+    if not config.ci.staging_endpoint_suffix:
+        raise DeployError(
+            "[ci.staging] endpoint_suffix is empty, so staging and production are one "
+            "endpoint: there is no staging model to release from."
+        )
+    staged = _recorded_version(record)
+    commit = commit_or_refuse(checked_out_commit(project_root))
+    if record.commit != commit:
+        raise DeployError(
+            f"The release record is of commit {record.commit[:12]}, and {commit[:12]} is "
+            "checked out: production is released from the commit its run checked."
+        )
+    tracking_uri, registry_uri = _resolve_mlflow_databricks("to release staging's model")
+    if client is None:
+        client = _registry_client(tracking_uri, registry_uri, say)
+    if workspace is None:
+        workspace = serving_workspace_client(serving_credentials())
+    if registry is None:
+        registry = registry_workspace(registry_uri)
     model = build_uc_model_name(config)
 
-    version = staged_version(workspace, client, stage.endpoint, staging_model, commit)
-    say(
-        f"  ✓ Staging ({stage.endpoint}) serves version {version} of {staging_model} "
-        f"for commit {commit[:12]}"
-    )
-    if _tags(client, staging_model, version).get(CHECKED_TAG) != commit:
-        raise unchecked(f"{STAGING} ({stage.endpoint}) serves version {version} of {staging_model}")
-    source = f"{staging_model}/{version}"
-    copy = _existing_copy(client, model, commit, source)
+    # A production run cancelled while it waited leaves Databricks' update going: no copy
+    # is made beside it.
     endpoint = _production_endpoint(workspace, endpoint_name)
-    if copy is not None and endpoint is not None:
-        update = endpoint_update_state(endpoint)
-        # Production serves the copy and nothing beside it, or an update to that alone is
-        # under way (a run cut off while it moved): nothing to change but to wait on it.
-        settled = update in ("", "NOT_UPDATING") and _serves_only(endpoint, model, copy)
-        moving = update == "IN_PROGRESS" and _serves_only(endpoint, model, copy, pending=True)
-        if settled or moving:
-            say(
-                f"  ✓ {endpoint_name} already serves version {copy} of {model}, copied from "
-                "it: checking it, changing nothing"
-            )
-            wait_for_endpoint(workspace, endpoint_name, version=str(copy), progress=say)
-            return DeployResult(
-                model_name=config.model_name,
-                model_version=str(copy),
-                model_uri=f"models:/{model}/{copy}",
-                endpoint_url=(
-                    f"{serving_credentials().host}/serving-endpoints/{endpoint_name}/invocations"
-                ),
-            )
-    if copy is None:
-        made = _copied(client, tracking_uri, registry_uri, source, model, commit, say)
-    else:
-        # The copy is there and production does not serve it alone: an update that failed,
-        # or a version added beside it by hand. Production is pointed at it again.
-        made = copy
-        say(f"  ✓ Version {made} of {model} is already a copy of it: serving it alone")
+    if endpoint is not None and endpoint_update_state(endpoint) == "IN_PROGRESS":
+        raise DeployError(
+            f"The endpoint {endpoint_name} is being updated, by an earlier production run or "
+            "in the workspace: wait until that update ends, then run this step again. Nothing "
+            "was copied."
+        )
+    recorded = (staged.version_id, staged.metastore_id)
+    if (
+        same_identity(staged.model, staged.version, registry=registry, workspace=workspace)
+        != recorded
+    ):
+        raise DeployError(
+            f"Version {staged.version} of {staged.model} is no longer the version the run "
+            f"checked ({staged.version_id}): the model was renamed, or the version made "
+            "again. Nothing was copied: release a new run."
+        )
+    say(
+        f"  \u2713 The run checked version {staged.version} of {staged.model} for commit "
+        f"{commit[:12]}"
+    )
+    source = f"{staged.model}/{staged.version}"
+    made = _copied(client, tracking_uri, registry_uri, source, model, commit, say)
+    if (
+        same_identity(staged.model, staged.version, registry=registry, workspace=workspace)
+        != recorded
+    ):
+        raise DeployError(
+            f"Version {staged.version} of {staged.model} changed while it was copied, so "
+            f"version {made} of {model} may hold another version's files: the endpoint was "
+            "not changed. Release a new run."
+        )
+    copy_id, copy_metastore = same_identity(
+        model, str(made), registry=registry, workspace=workspace
+    )
     endpoint_url = _create_or_update_serving_endpoint(
         config=config, uc_model_name=model, model_version=made, progress=say
     )
@@ -561,4 +369,11 @@ def promote_to_endpoint(
         model_version=str(made),
         model_uri=f"models:/{model}/{made}",
         endpoint_url=endpoint_url,
+        artefact=ModelVersion(
+            endpoint=endpoint_name,
+            model=model,
+            version=str(made),
+            version_id=copy_id,
+            metastore_id=copy_metastore,
+        ),
     )

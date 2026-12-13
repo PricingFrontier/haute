@@ -477,8 +477,8 @@ def test_an_app_with_no_room_for_the_record_is_refused_before_anything_is_built(
         _deploy(make_resolved_deploy(config=_config()), host)
 
     assert "motor-staging has 48 Azure tags" in str(refused.value)
-    # The release's three, and the two staging's checks record their passes in.
-    assert "its release and its checks in 5 of the 50 Azure allows" in str(refused.value)
+    # The release's three tags: the checks write none.
+    assert "its release in 3 of the 50 Azure allows" in str(refused.value)
     build.assert_not_called()
 
 
@@ -507,192 +507,105 @@ def test_a_deploy_in_a_checkout_naming_no_commit_is_refused_before_anything_is_b
     build.assert_not_called()
 
 
-# ── production takes the image staging runs ──────────────────────────────────
+# ── production takes the image the run checked ───────────────────────────────
 
 
-def _staged(
-    image: str = NEW, running: str | None = None, *, passed: bool = True, **record: str
-) -> FakeHost:
-    """The staging app after a deploy of ``COMMIT``: on *running* (*image* unless given),
-    with *image* recorded as its release and, with *passed*, as what its checks, the smoke
-    test then the impact analysis, passed."""
-    host = FakeHost(running or image)
-    host.record(
-        Recorded(
-            **{"image": image, "release": RELEASE, "commit": COMMIT, **record},
-            smoke_passed=image if passed else None,
-            checked=image if passed else None,
-        )
+def _checked(image: str = NEW, commit: str = COMMIT) -> object:
+    """The impact analysis's record of *image* on the staging app, for *commit*."""
+    from haute.deploy._release_record import AppImage, passed, staged
+
+    first = staged(
+        target="azure-container-apps",
+        model="motor",
+        commit=commit,
+        artefact=AppImage(app="motor-staging", image=image, version=RELEASE, revision="r1"),
+        environ={},
     )
-    host.calls.clear()
-    return host
+    return passed(passed(first, "smoked", environ={}), "checked", environ={})
 
 
 def _promote(
-    staging: FakeHost, production: FakeHost, api: _Api | None = None, **settings: object
+    production: FakeHost, record: object = None, api: _Api | None = None, **settings: object
 ) -> tuple[object, list[str]]:
     said: list[str] = []
     with (
         patch.object(azure, "checked_out_commit", return_value=COMMIT) as head,
         patch("haute.deploy._container.build_and_push_image") as build,
+        # Staging is never read: production takes the image the record names.
+        patch.object(azure, "open_app", side_effect=AssertionError("an app was opened")),
     ):
         result = azure.promote_to_container_app(
             _config(endpoint_suffix=None, **settings),
             _PROJECT,
+            _checked() if record is None else record,  # type: ignore[arg-type]
             said.append,
-            staging_host=staging,
             host=production,
             get=api or _Api(),
             clock=FakeClock().clock(),
         )
     build.assert_not_called()
-    # The commit staging's record is held to is the one checked out in the project.
     head.assert_called_once_with(_PROJECT)
     return result, said
 
 
-def test_production_is_updated_to_the_image_staging_runs_and_nothing_is_built() -> None:
+def test_production_is_updated_to_the_image_the_run_checked_and_nothing_is_built() -> None:
     """On the Azure rig (2026-12-11) staging and production ran two digests of one commit:
     each stage built its own image, so the one the smoke test and the impact analysis
-    checked was never the one released. Ralph: "Prod should use staging." """
-    staging, production = _staged(), FakeHost(OLD)
+    checked was never the one released. Now production takes the image the run's impact
+    analysis recorded, whatever staging runs by then (second branch review X4-2)."""
+    from haute.deploy._release_record import AppImage
 
-    result, said = _promote(staging, production)
+    production = FakeHost(OLD)
 
-    assert [call[1] for call in production.calls if call[0] == "set_image"] == [NEW]
+    result, said = _promote(production)
+
+    made = [call for call in production.calls if call[0] == "set_image"]
+    assert [call[1] for call in made] == [NEW]
     assert production.revisions[production.ready].image == NEW
     # Production records the same release, by the same digest.
     assert _recorded(production.tags) == Recorded(NEW, RELEASE, COMMIT)
-    assert staging.calls == []
     assert (result.model_name, result.model_version, result.model_uri) == (  # type: ignore[attr-defined]
         "motor",
         RELEASE,
         NEW,
     )
     assert result.endpoint_url == f"https://{ADDRESS}"  # type: ignore[attr-defined]
-    assert said[0] == f"  ✓ Staging (motor-staging) runs {NEW} for commit {COMMIT[:12]}"
+    assert result.artefact == AppImage(  # type: ignore[attr-defined]
+        app="motor", image=NEW, version=RELEASE, revision=f"motor--{made[0][2]}"
+    )
+    assert said[0] == f"  ✓ The run checked {NEW} for commit {COMMIT[:12]}"
 
 
 def test_a_production_step_run_again_changes_nothing() -> None:
-    staging, production = _staged(), FakeHost(OLD)
-    _promote(staging, production)
+    production = FakeHost(OLD)
+    _promote(production)
     production.calls.clear()
 
-    _, said = _promote(staging, production)
+    _, said = _promote(production)
 
     assert production.calls == []
     assert "changing nothing" in said[1]
 
 
-def test_an_image_staging_s_checks_have_not_passed_is_not_released() -> None:
-    """Codex codebase audit A10-1: production took whatever image staging ran for the
-    commit. A staging deploy run again for the same commit, whose checks failed, left an
-    image the production workflow approved from the earlier passing run would release.
-    Production takes only an image staging's checks recorded a pass on."""
-    staging, production = _staged(passed=False), FakeHost(OLD)
-
-    with pytest.raises(DeployError) as refused:
-        _promote(staging, production)
-
-    assert f"runs {NEW}, which staging's checks" in str(refused.value)
-    assert production.calls == []
-
-
-def test_a_deploy_s_new_release_clears_the_pass_its_checks_recorded() -> None:
-    """The pass names the image it was recorded on, and a deploy writing a new release
-    removes it, so the new image waits for its own checks."""
-    host, api = FakeHost(OLD), _Api()
-    host.record(Recorded(OLD, RELEASE, COMMIT, checked=OLD))
-
-    _update(host, api)
-
-    recorded = _recorded(host.tags)
-    assert recorded is not None and (recorded.image, recorded.checked) == (NEW, None)
-
-
-def test_staging_s_checks_record_their_passes_only_on_the_image_they_checked() -> None:
-    staging = _staged(passed=False)
-    with patch.object(azure, "checked_out_commit", return_value=COMMIT):
-        for check in ("smoke", "impact"):
-            checked = azure.staged_image(_config(), _PROJECT, check, staging_host=staging)
-            assert azure.record_checked(_config(), _PROJECT, checked, check, staging_host=staging)
-        recorded = _recorded(staging.tags)
-        assert recorded is not None
-        assert (recorded.smoke_passed, recorded.checked) == (NEW, NEW)
-
-        # A deploy changed staging while a check ran: nothing is recorded.
-        changed = _staged("acr.example/motor@sha256:" + "c" * 64, passed=False)
-        assert not azure.record_checked(_config(), _PROJECT, NEW, "smoke", staging_host=changed)
-        recorded = _recorded(changed.tags)
-        assert recorded is not None and recorded.smoke_passed is None
-
-
-def test_the_impact_analysis_checks_only_an_image_the_smoke_test_passed() -> None:
-    """Codex review D2-5 and R1-6: a deploy landing between one run's smoke test and its
-    impact analysis left an image no smoke test passed, which the impact analysis then
-    checked and passed. It checks only an image carrying the smoke test's pass."""
-    staging = _staged(OLD, passed=False)
-    with patch.object(azure, "checked_out_commit", return_value=COMMIT):
-        smoked = azure.staged_image(_config(), _PROJECT, "smoke", staging_host=staging)
-        assert azure.record_checked(_config(), _PROJECT, smoked, "smoke", staging_host=staging)
-        # Another run's deploy reaches staging with a new image.
-        staging.set_image(NEW, "next", 60.0)
-        staging.record(Recorded(NEW, RELEASE, COMMIT))
-
-        with pytest.raises(DeployError, match="which the smoke test has not passed"):
-            azure.staged_image(_config(), _PROJECT, "impact", staging_host=staging)
-
-
-@pytest.mark.parametrize(
-    ("staging", "said"),
-    [
-        (FakeHost(NEW), "staging's app records no release: deploy staging first"),
-        (
-            _staged(commit="b" * 40),
-            f"staging runs commit {'b' * 12}, not {COMMIT[:12]}, the commit checked out",
-        ),
-        (_staged(running=OLD), f"does not run the release it records ({NEW})"),
-        (_staged(TAG), "which names no image by digest"),
-    ],
-    ids=["never deployed", "another commit", "changed since", "recorded by tag"],
-)
-def test_a_staging_app_production_cannot_take_from_is_refused_and_nothing_changes(
-    staging: FakeHost, said: str
-) -> None:
-    """Production is released from the commit staging runs: a commit that was never staged
-    is not released on the strength of another one's checks."""
+def test_a_record_of_another_commit_is_refused_and_nothing_changes() -> None:
     production = FakeHost(OLD)
 
-    with pytest.raises(DeployError) as refused:
-        _promote(staging, production)
+    with pytest.raises(DeployError, match="production is released from the commit its run"):
+        _promote(production, _checked(commit="b" * 40))
 
-    assert said in str(refused.value)
     assert production.calls == []
-    assert production.revisions[production.ready].image == OLD
-
-
-def test_the_refusal_of_another_commit_says_what_to_do() -> None:
-    with pytest.raises(DeployError) as refused:
-        _promote(_staged(commit="b" * 40), FakeHost(OLD))
-
-    message = str(refused.value)
-    assert "release the commit staging runs" in message
-    assert "or deploy this one to staging first" in message
 
 
 def test_a_project_with_no_staging_app_has_nothing_to_take() -> None:
     from haute.deploy._config import CIConfig
 
     with pytest.raises(DeployError, match=r"\[ci\.staging\] endpoint_suffix is empty"):
-        _promote(_staged(), FakeHost(OLD), ci=CIConfig(staging_endpoint_suffix=""))
+        _promote(FakeHost(OLD), ci=CIConfig(staging_endpoint_suffix=""))
 
 
-def test_a_production_app_that_could_not_be_updated_is_refused_before_staging_is_read() -> None:
-    staging = _staged()
-    staging.on_state = lambda _host: pytest.fail("staging was read")
-
+def test_a_production_app_that_could_not_be_updated_is_refused() -> None:
     with pytest.raises(DeployError, match="keeps several revisions active"):
-        _promote(staging, FakeHost(OLD, single_revision=False))
+        _promote(FakeHost(OLD, single_revision=False))
 
 
 def test_a_promotion_in_a_checkout_naming_no_commit_is_refused() -> None:
@@ -703,7 +616,7 @@ def test_a_promotion_in_a_checkout_naming_no_commit_is_refused() -> None:
         azure.promote_to_container_app(
             _config(endpoint_suffix=None),
             _PROJECT,
-            staging_host=_staged(),
+            _checked(),  # type: ignore[arg-type]
             host=FakeHost(OLD),
         )
 
@@ -720,7 +633,7 @@ def test_a_target_that_puts_nothing_into_service_has_nothing_to_release(target: 
     )
 
     with pytest.raises(DeployError) as refused:
-        promote_staging(config)
+        promote_staging(config, Path("checked.json"))
 
     assert "--from-staging" in str(refused.value)
     assert "azure-container-apps" in str(refused.value)
@@ -782,12 +695,12 @@ def test_the_registry_is_the_images_host_whatever_its_case_or_its_path() -> None
         _deploy(make_resolved_deploy(config=config), FakeHost())
 
 
-def test_production_that_could_not_pull_stagings_image_is_refused_and_not_changed() -> None:
-    """The registry is the one staging's image is in, wherever haute.toml now points."""
+def test_production_that_could_not_pull_the_checked_image_is_refused_and_not_changed() -> None:
+    """The registry is the one the checked image is in, wherever haute.toml now points."""
     production = FakeHost(OLD, registries=())
 
     with pytest.raises(DeployError) as refused:
-        _promote(_staged(), production)
+        _promote(production)
 
     assert "The container app motor has no registry acr.example.io set on it" in str(refused.value)
     assert production.calls == []

@@ -772,8 +772,9 @@ class TestDryRunSettings:
 
 
 class TestFromStaging:
-    """``haute deploy --from-staging``: production released from what staging runs,
-    nothing built (specs/deploy, Azure Container Apps)."""
+    """``haute deploy --from-staging RECORD``: production released from the artefact the
+    run's impact analysis checked, nothing built (specs/deploy, Production releases what the
+    approved run checked)."""
 
     DIGEST = "acr.example.io/motor@sha256:" + "a" * 64
 
@@ -809,9 +810,12 @@ class TestFromStaging:
     ) -> None:
         self._project(tmp_path, monkeypatch)
 
-        def promote(config: object, *, progress: object) -> MagicMock:
+        def promote(
+            config: object, record: object, *, release_code: object, progress: object
+        ) -> MagicMock:
+            assert (record, release_code) == (Path("checked.json"), None)
             assert callable(progress)
-            progress(f"  ✓ Staging (motor-staging) runs {self.DIGEST} for commit c0ffee000000")
+            progress(f"  ✓ The run checked {self.DIGEST} for commit c0ffee000000")
             return self._released()
 
         with (
@@ -825,15 +829,13 @@ class TestFromStaging:
                 side_effect=AssertionError("nothing is built"),
             ),
         ):
-            result = runner.invoke(cli, ["deploy", "--from-staging"])
+            result = runner.invoke(cli, ["deploy", "--from-staging", "checked.json"])
 
         assert result.exit_code == 0, result.output
-        (config,) = promoted.call_args.args
+        (config, _record) = promoted.call_args.args
         assert (config.target, config.endpoint_suffix) == ("azure-container-apps", None)
         lines = result.output.splitlines()
-        staged = lines.index(
-            f"  ✓ Staging (motor-staging) runs {self.DIGEST} for commit c0ffee000000"
-        )
+        staged = lines.index(f"  ✓ The run checked {self.DIGEST} for commit c0ffee000000")
         assert staged < lines.index("  ✓ Deployed: motor at abc1234")
         assert f"Image: {self.DIGEST}" in lines
         assert "  POST https://motor.example.azurecontainerapps.io/quote" in lines
@@ -865,13 +867,13 @@ class TestFromStaging:
         released.endpoint_url = "https://dbx.example/serving-endpoints/motor/invocations"
 
         with patch("haute.deploy.promote_staging", return_value=released) as promoted:
-            result = runner.invoke(cli, ["deploy", "--from-staging"])
+            result = runner.invoke(cli, ["deploy", "--from-staging", "checked.json"])
 
         assert result.exit_code == 0, result.output
-        (config,) = promoted.call_args.args
+        (config, _record) = promoted.call_args.args
         assert (config.target, config.endpoint_suffix) == ("databricks", None)
         lines = result.output.splitlines()
-        assert "  From: what the staging service runs" in lines
+        assert "  From: the release the run's checks passed (checked.json)" in lines
         assert "  ✓ Deployed: motor v4" in lines
         assert "  POST https://dbx.example/serving-endpoints/motor/invocations" in lines
 
@@ -884,7 +886,7 @@ class TestFromStaging:
             monkeypatch.delenv(name, raising=False)
 
         with patch("haute.deploy.promote_staging") as promoted:
-            result = runner.invoke(cli, ["deploy", "--from-staging"])
+            result = runner.invoke(cli, ["deploy", "--from-staging", "checked.json"])
 
         assert result.exit_code == 1
         assert "DATABRICKS_MLFLOW_TOKEN" in result.output
@@ -902,10 +904,10 @@ class TestFromStaging:
         monkeypatch.setenv("HAUTE_SERVING_SCALE_TO_ZERO", "false")
 
         with patch("haute.deploy.promote_staging", return_value=self._released()) as promoted:
-            result = runner.invoke(cli, ["deploy", "--from-staging"])
+            result = runner.invoke(cli, ["deploy", "--from-staging", "checked.json"])
 
         assert result.exit_code == 0, result.output
-        (config,) = promoted.call_args.args
+        (config, _record) = promoted.call_args.args
         assert config.databricks.serving_scale_to_zero is False
 
     @pytest.mark.parametrize(
@@ -930,7 +932,7 @@ class TestFromStaging:
         self._project(tmp_path, monkeypatch)
 
         with patch("haute.deploy.promote_staging") as promoted:
-            result = runner.invoke(cli, ["deploy", "--from-staging", *flags])
+            result = runner.invoke(cli, ["deploy", "--from-staging", "checked.json", *flags])
 
         assert result.exit_code == 1, result.output
         assert "--from-staging" in result.output and named in result.output
@@ -943,7 +945,7 @@ class TestFromStaging:
         _clear_ci_env(monkeypatch)
 
         with patch("haute.deploy.promote_staging") as promoted:
-            result = runner.invoke(cli, ["deploy", "--from-staging"])
+            result = runner.invoke(cli, ["deploy", "--from-staging", "checked.json"])
 
         assert result.exit_code == 1
         assert "Deploys must go through CI/CD" in result.output
@@ -956,10 +958,156 @@ class TestFromStaging:
         refusal = "staging's app records no release: deploy staging first."
 
         with patch("haute.deploy.promote_staging", side_effect=DeployError(refusal)):
-            result = runner.invoke(cli, ["deploy", "--from-staging"])
+            result = runner.invoke(cli, ["deploy", "--from-staging", "checked.json"])
 
         assert result.exit_code == 1
         assert f"Deployment failed: {refusal}" in result.output
+
+    def test_the_release_code_reaches_the_release_and_needs_its_record(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._project(tmp_path, monkeypatch)
+
+        with patch("haute.deploy.promote_staging", return_value=self._released()) as promoted:
+            given = runner.invoke(
+                cli, ["deploy", "--from-staging", "checked.json", "--release-code", "AB12CD34"]
+            )
+            alone = runner.invoke(cli, ["deploy", "--release-code", "ab12cd34"])
+
+        assert given.exit_code == 0, given.output
+        assert promoted.call_args.kwargs["release_code"] == "AB12CD34"
+        assert alone.exit_code == 2
+
+    def test_the_production_step_writes_the_receipt_of_what_it_released(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from haute.deploy._mlflow import DeployResult
+        from haute.deploy._release_record import AppImage, passed, read_record, staged, write_record
+
+        self._project(tmp_path, monkeypatch)
+        staging = AppImage(app="motor-staging", image=self.DIGEST, version="abc1234", revision="r1")
+        checked = passed(
+            passed(
+                staged(
+                    target="azure-container-apps",
+                    model="motor",
+                    commit="c" * 40,
+                    artefact=staging,
+                    environ={},
+                ),
+                "smoked",
+                environ={},
+            ),
+            "checked",
+            environ={},
+        )
+        write_record(tmp_path / "checked.json", checked)
+        production = AppImage(app="motor", image=self.DIGEST, version="abc1234", revision="r9")
+        shipped = DeployResult(
+            model_name="motor",
+            model_version="abc1234",
+            model_uri=self.DIGEST,
+            endpoint_url="https://motor.example.azurecontainerapps.io",
+            artefact=production,
+        )
+
+        with patch("haute.deploy.promote_staging", return_value=shipped):
+            result = runner.invoke(
+                cli,
+                [
+                    "deploy",
+                    "--from-staging",
+                    str(tmp_path / "checked.json"),
+                    "--record",
+                    str(tmp_path / "released.json"),
+                ],
+            )
+
+        assert result.exit_code == 0, result.output
+        receipt = read_record(tmp_path / "released.json", written_by="released")
+        assert (receipt.staging, receipt.production) == (staging, production)
+        assert receipt.release_code == checked.release_code
+
+
+class TestTheReleaseCode:
+    """``promote_staging`` given a release code: GitLab binds a release to the impact
+    report its starter read by that code (specs/deploy, One checked release per run)."""
+
+    @staticmethod
+    def _checked(tmp_path: Path) -> str:
+        from haute.deploy._release_record import AppImage, passed, staged, write_record
+
+        record = passed(
+            passed(
+                staged(
+                    target="azure-container-apps",
+                    model="motor",
+                    commit="c" * 40,
+                    artefact=AppImage(
+                        app="motor-staging",
+                        image="acr.example.io/motor@sha256:" + "a" * 64,
+                        version="abc1234",
+                        revision="r1",
+                    ),
+                    environ={},
+                ),
+                "smoked",
+                environ={},
+            ),
+            "checked",
+            environ={},
+        )
+        write_record(tmp_path / "checked.json", record)
+        assert record.release_code is not None
+        return record.release_code
+
+    @staticmethod
+    def _config() -> object:
+        from haute.deploy._config import (
+            AzureContainerAppsConfig,
+            ContainerConfig,
+            DeployConfig,
+        )
+
+        return DeployConfig(
+            pipeline_file=Path("main.py"),
+            model_name="motor",
+            target="azure-container-apps",
+            container=ContainerConfig(base_image="python:3.11.9-slim", registry="acr.example.io"),
+            azure_container_apps=AzureContainerAppsConfig(
+                resource_group="rg-pricing", container_app_name="motor"
+            ),
+            project_dir=Path(),
+        )
+
+    @pytest.mark.parametrize(
+        ("given", "says"),
+        [
+            ("", "No release code was given"),
+            ("  ", "HAUTE_RELEASE_CODE"),
+            ("0badc0de", "is not this release's"),
+        ],
+    )
+    def test_an_empty_or_another_code_is_refused_before_anything_changes(
+        self, tmp_path: Path, given: str, says: str
+    ) -> None:
+        from haute.deploy import promote_staging
+
+        self._checked(tmp_path)
+        with (
+            patch("haute.deploy._azure_container_apps.promote_to_container_app") as released,
+            pytest.raises(DeployError, match=says),
+        ):
+            promote_staging(self._config(), tmp_path / "checked.json", release_code=given)
+        released.assert_not_called()
+
+    def test_the_records_code_in_any_case_releases_it(self, tmp_path: Path) -> None:
+        from haute.deploy import promote_staging
+
+        code = self._checked(tmp_path)
+        with patch("haute.deploy._azure_container_apps.promote_to_container_app") as released:
+            promote_staging(self._config(), tmp_path / "checked.json", release_code=code.upper())
+        released.assert_called_once()
 
 
 class TestTheStagingDeployRecordsWhatItPutIntoService:

@@ -10,9 +10,9 @@ release, so the new revision is asked for ``/health`` at its own address, which 
 revision alone.
 
 The release that answers is recorded on the app as the rollout records its own (the image
-by digest, its version and its commit, as Azure tags), and production takes the image
-staging runs from that record: :func:`promote_to_container_app` builds nothing, so the
-image the smoke test and the impact analysis checked is the one released.
+by digest, its version and its commit, as Azure tags). Production takes the image the run's
+impact analysis checked from its release record: :func:`promote_to_container_app` builds
+nothing, so the image the smoke test and the impact analysis checked is the one released.
 
 Everything that can be refused is refused before the image is built, and every failure is a
 :class:`~haute.errors.DeployError`.
@@ -24,13 +24,11 @@ import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from haute._workbench_config import AppEnvironment, WorkbenchError
 from haute._workbench_rollout import (
-    CHECKED_TAG,
     CLOCK,
     DIGEST_REFERENCE,
     HEALTH_TIMEOUT_SECONDS,
@@ -39,7 +37,6 @@ from haute._workbench_rollout import (
     RECORD_TAGS,
     RECOVERY_TIMEOUT_SECONDS,
     ROLLOUT_TIMEOUT_SECONDS,
-    SMOKE_TAG,
     TAG_LIMIT,
     TAG_VALUE_LIMIT,
     AppState,
@@ -52,19 +49,11 @@ from haute._workbench_rollout import (
     RolloutError,
     azure_sign_in,
     fetch,
-    promoted_release,
     revision_suffix,
     roll_back,
     wait_serving,
 )
-from haute.deploy._promotion import (
-    REMEDIES,
-    STAGING,
-    Check,
-    commit_or_refuse,
-    smoke_not_passed,
-    unchecked,
-)
+from haute.deploy._promotion import STAGING, commit_or_refuse
 from haute.deploy._utils import checked_out_commit
 from haute.errors import DeployError
 
@@ -187,13 +176,12 @@ def _record_fits(state: AppState, app: str, length: int) -> None:
             "Azure tag holds, so the release could not be recorded on the container app: use "
             "a shorter registry path."
         )
-    # The release's tags, and the two the staging checks record their passes in.
-    needed = {*RECORD_TAGS.values(), SMOKE_TAG, CHECKED_TAG}
+    needed = set(RECORD_TAGS.values())
     if len(state.tag_names | needed) > TAG_LIMIT:
         raise DeployError(
             f"The container app {app} has {len(state.tag_names)} Azure tags, and a deploy "
-            f"records its release and its checks in {len(needed)} of the {TAG_LIMIT} Azure "
-            "allows: remove some."
+            f"records its release in {len(needed)} of the {TAG_LIMIT} Azure allows: remove "
+            "some."
         )
 
 
@@ -451,97 +439,50 @@ def _staging_app(config: DeployConfig) -> str:
     return container_app_name(config, suffix=suffix)
 
 
-def staged_image(
-    config: DeployConfig,
-    project_root: Path,
-    check: Check,
-    *,
-    staging_host: ContainerAppHost | None = None,
-) -> str:
-    """The image, by digest, the staging app runs and records for the commit checked out in
-    *project_root*: what *check* checks (``haute._promotion.staging_under_check``). For the
-    impact analysis, refused unless the smoke test passed that image (:data:`SMOKE_TAG`)."""
-    staging_app = _staging_app(config)
-    commit = commit_or_refuse(checked_out_commit(project_root))
-    if staging_host is None:
-        staging_host = open_app(config, staging_app)
-    with _deploy_errors():
-        staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
-    if check == "impact" and staged.smoke_passed != staged.image:
-        raise smoke_not_passed(f"{STAGING} ({staging_app}) runs {staged.image}")
-    return staged.image
-
-
-def record_checked(
-    config: DeployConfig,
-    project_root: Path,
-    image: str,
-    check: Check,
-    *,
-    staging_host: ContainerAppHost | None = None,
-) -> bool:
-    """Record on the staging app that *check* passed *image* (:data:`SMOKE_TAG`, or for the
-    impact analysis :data:`CHECKED_TAG`), when it still runs and records it: True; False,
-    recording nothing, when a deploy changed it while the check ran."""
-    staging_app = _staging_app(config)
-    commit = commit_or_refuse(checked_out_commit(project_root))
-    if staging_host is None:
-        staging_host = open_app(config, staging_app)
-    with _deploy_errors():
-        staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
-        if staged.image != image:
-            return False
-        passed = (
-            replace(staged, smoke_passed=image)
-            if check == "smoke"
-            else replace(staged, checked=image)
-        )
-        staging_host.record(passed)
-    return True
-
-
 def promote_to_container_app(
     config: DeployConfig,
     project_root: Path,
+    record: ReleaseRecord,
     progress: Callable[[str], None] | None = None,
     *,
-    staging_host: ContainerAppHost | None = None,
     host: ContainerAppHost | None = None,
     get: Fetch = fetch,
     clock: Clock = CLOCK,
 ) -> DeployResult:
-    """Release the image the staging app runs to the production app, building nothing: the
-    image the smoke test and the impact analysis checked is the one released.
+    """Release the image the impact analysis's *record* names to the production app,
+    building nothing and whatever staging runs now: the image the run's checks passed and its
+    approver approved is the one released.
 
-    The staging app's record is held to the commit checked out in *project_root*, as a
-    workbench promotion holds its own (``promoted_release``): production is released from
-    the commit staging runs, and only an image staging's checks passed
-    (:data:`CHECKED_TAG`). Everything is refused before production changes; the hosts
-    stand in for Azure in tests."""
+    The record's commit is held to the commit checked out in *project_root*; the production
+    app is checked, and refused when it cannot pull from the image's registry, before it
+    changes. *host* stands in for Azure in tests."""
     from haute.deploy._mlflow import DeployResult
+    from haute.deploy._release_record import AppImage
 
     say = progress or _silent
-    staging_app = _staging_app(config)
-    app = container_app_name(config, suffix="")
+    _staging_app(config)
+    _, image, _ = _recorded_image(record)
+    assert isinstance(record.staging, AppImage)
+    release = record.staging.version
     commit = commit_or_refuse(checked_out_commit(project_root))
+    if record.commit != commit:
+        raise DeployError(
+            f"The release record is of commit {record.commit[:12]}, and {commit[:12]} is "
+            "checked out: production is released from the commit its run checked."
+        )
+    app = container_app_name(config, suffix="")
     if host is None:
         host = open_app(config, app)
     state = checked_app(host, app)
-    if staging_host is None:
-        staging_host = open_app(config, staging_app)
-    with _deploy_errors():
-        staged = promoted_release(staging_host, STAGING, commit, REMEDIES)
-    if staged.checked != staged.image:
-        raise unchecked(f"{STAGING} ({staging_app}) runs {staged.image}")
-    _record_fits(state, app, len(staged.image))
-    # The registry staging's image is in, which is where production pulls it from.
-    _can_pull(state, app, _registry(staged.image), config)
-    say(f"  ✓ Staging ({staging_app}) runs {staged.image} for commit {commit[:12]}")
+    _record_fits(state, app, len(image))
+    # The registry the checked image is in, which is where production pulls it from.
+    _can_pull(state, app, _registry(image), config)
+    say(f"  \u2713 The run checked {image} for commit {commit[:12]}")
     updated = update_app(
         host,
         app,
-        staged.image,
-        release=staged.release,
+        image,
+        release=release,
         commit=commit,
         say=say,
         get=get,
@@ -549,9 +490,10 @@ def promote_to_container_app(
     )
     return DeployResult(
         model_name=config.model_name,
-        model_version=staged.release,
-        model_uri=staged.image,
+        model_version=release,
+        model_uri=image,
         endpoint_url=updated.address,
+        artefact=AppImage(app=app, image=image, version=release, revision=updated.revision),
     )
 
 

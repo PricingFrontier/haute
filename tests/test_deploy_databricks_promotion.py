@@ -25,13 +25,6 @@ PRODUCTION_MODEL = "pricing.models.motor"
 _PROJECT = Path("motor-pricing")
 #: The tracking and registry addresses of the MLflow destination, as a deploy resolves them.
 _ADDRESSES = ("databricks", "databricks-uc")
-#: A staging version's record once a deploy of COMMIT logged it and staging's checks, the
-#: smoke test then the impact analysis, passed it.
-_PASSED = {
-    promotion.COMMIT_TAG: COMMIT,
-    promotion.SMOKE_TAG: COMMIT,
-    promotion.CHECKED_TAG: COMMIT,
-}
 
 
 def _config(**overrides: object) -> DeployConfig:
@@ -138,65 +131,85 @@ class _Workspace:
 
 
 def _staged(commit: str = COMMIT) -> tuple[_Registry, _Workspace]:
-    """Staging after a deploy of *commit*: version 7 of the staging model, served."""
+    """Staging after a deploy of *commit*: version 7 of the staging model, served, and both
+    workspaces' Unity Catalog giving every version its identity."""
     registry, workspace = _Registry(), _Workspace()
-    registry.version(
-        STAGING_MODEL,
-        "7",
-        **{
-            promotion.COMMIT_TAG: commit,
-            promotion.SMOKE_TAG: commit,
-            promotion.CHECKED_TAG: commit,
-        },
-    )
+    registry.version(STAGING_MODEL, "7", **{promotion.COMMIT_TAG: commit})
     workspace.serve("motor-staging", (STAGING_MODEL, "7"))
+    workspace.model_versions = _Catalog({})  # type: ignore[attr-defined]
     return registry, workspace
 
 
+def _checked_record(commit: str = COMMIT, version: str = "7") -> Any:
+    """The impact analysis's record of *version* of the staging model, for *commit*."""
+    from haute.deploy._release_record import ModelVersion, passed, staged
+
+    first = staged(
+        target="databricks",
+        model="motor",
+        commit=commit,
+        artefact=ModelVersion(
+            endpoint="motor-staging",
+            model=STAGING_MODEL,
+            version=version,
+            version_id=_Catalog.identity(STAGING_MODEL, version)[0],
+            metastore_id="ms-1",
+        ),
+        environ={},
+    )
+    return passed(passed(first, "smoked", environ={}), "checked", environ={})
+
+
 def _promote(
-    registry: _Registry, workspace: _Workspace, *, real_waiter: bool = False, **settings: object
+    registry: _Registry,
+    workspace: _Workspace,
+    *,
+    record: Any = None,
+    held: Any = None,
+    **settings: object,
 ) -> tuple[Any, list[str], Any]:
-    """The production step on the fakes; with *real_waiter*, the endpoint is waited on by the
-    real ``wait_for_endpoint`` against the fake workspace, so what it would refuse, it does."""
+    """The production step on the fakes, releasing *record* (the run's checked record of
+    version 7 unless given); *held* is the registry's workspace, the serving one's Unity
+    Catalog unless given."""
     said: list[str] = []
 
     def point(*, config: Any, uc_model_name: str, model_version: int, progress: Any) -> str:
         workspace.serve(config.effective_endpoint_name, (uc_model_name, str(model_version)))
         return f"https://dbx.example/serving-endpoints/{config.effective_endpoint_name}/invocations"
 
-    waiter = (
-        patch.object(promotion, "wait_for_endpoint", wraps=promotion.wait_for_endpoint)
-        if real_waiter
-        else patch.object(promotion, "wait_for_endpoint")
-    )
+    in_registry = held or SimpleNamespace(model_versions=workspace.model_versions)  # type: ignore[attr-defined]
     with (
         patch.object(promotion, "checked_out_commit", return_value=COMMIT) as head,
         patch.object(promotion, "_resolve_mlflow_databricks", return_value=_ADDRESSES),
         patch.object(promotion, "_create_or_update_serving_endpoint", side_effect=point) as pointed,
-        waiter as waited,
-        patch.dict(
-            "os.environ",
-            {"DATABRICKS_RATING_HOST": "https://dbx.example", "DATABRICKS_RATING_TOKEN": "t"},
-        ),
     ):
         result = promotion.promote_to_endpoint(
-            _config(**settings), _PROJECT, said.append, client=registry, workspace=workspace
+            _config(**settings),
+            _PROJECT,
+            _checked_record() if record is None else record,
+            said.append,
+            client=registry,
+            workspace=workspace,
+            registry=in_registry,
         )
     head.assert_called_once_with(_PROJECT)
-    return result, said, SimpleNamespace(pointed=pointed, waited=waited)
+    return result, said, SimpleNamespace(pointed=pointed)
 
 
-def test_production_serves_a_copy_of_the_version_staging_serves() -> None:
+def test_production_serves_a_copy_of_the_version_the_run_checked() -> None:
     """Each deploy stage logged its own model, so production served a second log of the
-    commit, never the version the smoke test and the impact analysis called. Ralph
-    (2026-12-11), asked whether Databricks should release what staging tested: "Yes." """
+    commit, never the version the smoke test and the impact analysis called. Production now
+    serves a copy of the version the run's impact analysis recorded (second branch review
+    X4-2), named by the identity Unity Catalog gives it."""
+    from haute.deploy._release_record import ModelVersion
+
     registry, workspace = _staged()
 
     result, said, calls = _promote(registry, workspace)
 
     assert registry.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
     assert registry.tags[(PRODUCTION_MODEL, "1")] == {
-        **_PASSED,
+        promotion.COMMIT_TAG: COMMIT,
         promotion.SOURCE_TAG: f"{STAGING_MODEL}/7",
     }
     calls.pointed.assert_called_once()
@@ -206,11 +219,16 @@ def test_production_serves_a_copy_of_the_version_staging_serves() -> None:
     assert (result.model_name, result.model_version) == ("motor", "1")
     assert result.model_uri == f"models:/{PRODUCTION_MODEL}/1"
     assert result.endpoint_url.endswith("/serving-endpoints/motor/invocations")
-    assert said[0] == (
-        f"  ✓ Staging (motor-staging) serves version 7 of {STAGING_MODEL} for commit {COMMIT[:12]}"
+    assert result.artefact == ModelVersion(
+        endpoint="motor",
+        model=PRODUCTION_MODEL,
+        version="1",
+        version_id=_Catalog.identity(PRODUCTION_MODEL, "1")[0],
+        metastore_id="ms-1",
     )
-    # Staging is read and never changed.
-    assert registry.tags[(STAGING_MODEL, "7")] == _PASSED
+    assert said[0] == (f"  ✓ The run checked version 7 of {STAGING_MODEL} for commit {COMMIT[:12]}")
+    # Staging is never changed.
+    assert registry.tags[(STAGING_MODEL, "7")] == {promotion.COMMIT_TAG: COMMIT}
 
 
 def test_the_copy_runs_with_mlflow_s_own_addresses_set_to_the_destination() -> None:
@@ -230,115 +248,131 @@ def test_the_copy_runs_with_mlflow_s_own_addresses_set_to_the_destination() -> N
     assert (mlflow.get_tracking_uri(), mlflow.get_registry_uri()) == before
 
 
-def test_a_production_step_run_again_copies_nothing() -> None:
+def test_every_production_run_makes_a_new_copy_with_the_serving_settings_it_holds() -> None:
+    """Second branch review X3-3 and P14-2: a copy found by its tags could be one anyone able
+    to tag or make versions had made, and a run that reused it changed no serving setting.
+    Every run makes its own copy, and serves it with the settings it then holds; the
+    production model's versions are never searched."""
+    from haute.deploy._config import DatabricksConfig
+
     registry, workspace = _staged()
+    registry.search_model_versions = lambda _f: pytest.fail("the versions were searched")  # type: ignore[method-assign]
+
     _promote(registry, workspace)
-    registry.copies.clear()
+    keeping = DatabricksConfig(catalog="pricing", schema="models", serving_scale_to_zero=False)
+    _, _, calls = _promote(registry, workspace, databricks=keeping)
 
-    result, said, calls = _promote(registry, workspace)
-
-    assert registry.copies == []
-    calls.pointed.assert_not_called()
-    # The endpoint is still waited on: the first run may have ended while it was updating.
-    calls.waited.assert_called_once()
-    assert calls.waited.call_args.kwargs["version"] == "1"
-    assert result.model_version == "1"
-    assert "changing nothing" in said[1]
+    assert [made for _, made in registry.copies] == [PRODUCTION_MODEL, PRODUCTION_MODEL]
+    assert calls.pointed.call_args.kwargs["model_version"] == 2
+    assert calls.pointed.call_args.kwargs["config"].databricks.serving_scale_to_zero is False
 
 
-def test_a_later_staging_version_of_the_same_commit_is_released_as_a_new_copy() -> None:
-    """A staging deploy run again logs another version: production follows what staging
-    serves now, not what it served when production was last released."""
+def test_production_takes_the_recorded_version_whatever_staging_serves_now() -> None:
+    """A later run deployed staging again: the approved run's version is still the one
+    released, and staging is neither read nor changed."""
     registry, workspace = _staged()
-    _promote(registry, workspace)
-    registry.version(STAGING_MODEL, "8", **_PASSED)
+    registry.version(STAGING_MODEL, "8", **{promotion.COMMIT_TAG: COMMIT})
     workspace.serve("motor-staging", (STAGING_MODEL, "8"))
-    registry.copies.clear()
 
-    result, _, _ = _promote(registry, workspace)
+    _promote(registry, workspace)
 
-    assert registry.copies == [(f"models:/{STAGING_MODEL}/8", PRODUCTION_MODEL)]
-    assert result.model_version == "2"
+    assert registry.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
+    assert promotion._served(workspace.get("motor-staging")) == [(STAGING_MODEL, "8")]
 
 
-def _refused(registry: _Registry, workspace: _Workspace, **settings: object) -> str:
+def _refused(registry: _Registry, workspace: _Workspace, **given: Any) -> str:
+    """The production step refused, with no copy made and no endpoint changed."""
+    before = dict(workspace.endpoints)
     with pytest.raises(DeployError) as refused:
-        _promote(registry, workspace, **settings)
+        _promote(registry, workspace, **given)
     assert registry.copies == []
-    assert "motor" not in workspace.endpoints
+    assert workspace.endpoints == before
     return str(refused.value)
 
 
-def test_a_commit_staging_does_not_serve_is_refused_saying_what_to_do() -> None:
-    """Production is released from the commit staging serves: a commit that was never
-    staged is not released on the strength of another one's checks."""
-    message = _refused(*_staged(commit=OTHER))
+def test_a_record_of_another_commit_is_refused_before_any_copy() -> None:
+    message = _refused(*_staged(), record=_checked_record(commit=OTHER))
 
-    assert f"staging runs commit {OTHER[:12]}, not {COMMIT[:12]}, the commit checked out" in (
-        message
-    )
-    assert "release the commit staging runs" in message
-    assert "or deploy this one to staging first" in message
+    assert "production is released from the commit its run checked" in message
 
 
-def test_a_staging_endpoint_that_does_not_exist_is_refused() -> None:
-    registry, workspace = _Registry(), _Workspace()
+def test_a_production_endpoint_being_updated_is_refused_before_any_copy() -> None:
+    """Second branch review, design round 1: a production run cancelled while it waited
+    leaves Databricks' update going, and every run makes a copy: none is made beside it."""
+    registry, workspace = _staged()
+    workspace.serve("motor", (PRODUCTION_MODEL, "0"), updating=True)
 
     message = _refused(registry, workspace)
 
-    assert "staging's endpoint motor-staging does not exist: deploy staging first" in message
-
-
-def test_a_staging_endpoint_being_updated_is_refused() -> None:
-    registry, workspace = _staged()
-    workspace.serve("motor-staging", (STAGING_MODEL, "7"), updating=True)
-
-    assert "is being updated" in _refused(registry, workspace)
+    assert "The endpoint motor is being updated" in message
+    assert "Nothing was copied" in message
 
 
 @pytest.mark.parametrize(
-    ("entities", "said"),
+    ("served", "held", "says"),
     [
-        ((), "serves no model version"),
-        (((STAGING_MODEL, "7"), (STAGING_MODEL, "6")), "serves 2 model versions"),
-        ((("pricing.models.someone-elses", "3"),), "serves pricing.models.someone-elses"),
+        (("mv-other", "ms-1"), ("mv-other", "ms-1"), "no longer the version the run checked"),
+        (("mv-7", "ms-9"), ("mv-7", "ms-9"), "no longer the version the run checked"),
+        (("mv-9", "ms-9"), None, "to different versions"),
     ],
-    ids=["none", "two", "another model"],
+    ids=["made again", "another metastore", "workspaces differ"],
 )
-def test_a_staging_endpoint_that_does_not_serve_one_version_of_staging_is_refused(
-    entities: tuple[tuple[str, str], ...], said: str
+def test_a_version_that_is_not_the_records_is_refused_before_any_copy(
+    served: tuple[str, str], held: tuple[str, str] | None, says: str
 ) -> None:
+    """Codex design review, round 1, finding 2: a name and a version number are no identity
+    of their own; the version's id and metastore id, read through the registry's workspace
+    and the serving one, must be the record's."""
     registry, workspace = _staged()
-    registry.version("pricing.models.someone-elses", "3", **{promotion.COMMIT_TAG: COMMIT})
-    registry.version(STAGING_MODEL, "6", **{promotion.COMMIT_TAG: COMMIT})
-    workspace.serve("motor-staging", *entities)
+    serving = _Catalog({(STAGING_MODEL, "7"): served})
+    workspace.model_versions = serving  # type: ignore[attr-defined]
+    in_registry = SimpleNamespace(
+        model_versions=_Catalog(
+            {(STAGING_MODEL, "7"): held or _Catalog.identity(STAGING_MODEL, "7")}
+        )
+    )
 
-    assert said in _refused(registry, workspace)
+    assert says in _refused(registry, workspace, held=in_registry)
 
 
-def test_a_version_logged_before_commits_were_recorded_is_refused() -> None:
+def test_an_identity_that_changes_while_the_copy_runs_leaves_the_endpoint() -> None:
     registry, workspace = _staged()
-    registry.tags[(STAGING_MODEL, "7")] = {}
+    catalog = workspace.model_versions  # type: ignore[attr-defined]
+    copy = registry.copy_model_version
 
-    message = _refused(registry, workspace)
+    def renamed_meanwhile(src_model_uri: str, dst_name: str) -> Any:
+        catalog.identities[(STAGING_MODEL, "7")] = ("mv-other", "ms-1")
+        return copy(src_model_uri, dst_name)
 
-    assert "records no commit: deploy staging again" in message
+    registry.copy_model_version = renamed_meanwhile  # type: ignore[method-assign]
+
+    with pytest.raises(DeployError, match="changed while it was copied"):
+        _promote(registry, workspace)
+
+    assert "motor" not in workspace.endpoints
+
+
+def test_a_copy_the_serving_workspace_resolves_otherwise_is_not_served() -> None:
+    registry, workspace = _staged()
+    in_registry = SimpleNamespace(
+        model_versions=_Catalog({(PRODUCTION_MODEL, "1"): ("mv-copy-elsewhere", "ms-2")})
+    )
+
+    with pytest.raises(DeployError, match="to different versions"):
+        _promote(registry, workspace, held=in_registry)
+
+    assert registry.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
+    assert "motor" not in workspace.endpoints
 
 
 def test_a_project_with_no_staging_suffix_has_nothing_to_take() -> None:
-    registry, workspace = _staged()
-
-    message = _refused(registry, workspace, ci=CIConfig(staging_endpoint_suffix=""))
+    message = _refused(*_staged(), ci=CIConfig(staging_endpoint_suffix=""))
 
     assert "[ci.staging] endpoint_suffix is empty" in message
 
 
 def test_a_project_that_names_no_endpoint_has_nothing_to_release() -> None:
-    registry, workspace = _staged()
-
-    message = _refused(registry, workspace, endpoint_name=None)
-
-    assert "endpoint_name" in message
+    assert "endpoint_name" in _refused(*_staged(), endpoint_name=None)
 
 
 def test_a_checkout_naming_no_commit_is_refused() -> None:
@@ -348,43 +382,37 @@ def test_a_checkout_naming_no_commit_is_refused() -> None:
         patch.object(promotion, "checked_out_commit", return_value=None),
         pytest.raises(DeployError, match="git names none here"),
     ):
-        promotion.promote_to_endpoint(_config(), _PROJECT, client=registry, workspace=workspace)
+        promotion.promote_to_endpoint(
+            _config(), _PROJECT, _checked_record(), client=registry, workspace=workspace
+        )
 
     assert registry.copies == []
 
 
-@pytest.mark.parametrize(
-    ("endpoint", "said"),
-    [
-        ("motor-staging", "Databricks refused to read staging's endpoint motor-staging"),
-        ("motor", "Databricks refused to read the endpoint motor"),
-    ],
-    ids=["staging", "production"],
-)
-def test_an_endpoint_databricks_will_not_show_is_refused_with_its_reason(
-    endpoint: str, said: str
-) -> None:
+def test_a_production_endpoint_databricks_will_not_show_is_refused_with_its_reason() -> None:
     registry, workspace = _staged()
-    workspace.refusing.add(endpoint)
+    workspace.refusing.add("motor")
 
     message = _refused(registry, workspace)
 
-    assert said in message
-    assert f"User may not view the endpoint {endpoint}" in message
+    assert "Databricks refused to read the endpoint motor" in message
+    assert "User may not view the endpoint motor" in message
 
 
-def test_a_version_databricks_will_not_show_is_refused_with_its_reason() -> None:
-    class Unreadable(_Registry):
-        def get_model_version(self, name: str, version: str) -> Any:
-            raise RuntimeError("PERMISSION_DENIED: no EXECUTE")
+def test_a_version_unity_catalog_will_not_show_is_refused_with_its_reason() -> None:
+    from databricks.sdk.errors import PermissionDenied
 
-    registry, workspace = Unreadable(), _Workspace()
-    workspace.serve("motor-staging", (STAGING_MODEL, "7"))
+    class Unreadable:
+        def get(self, full_name: str, version: int) -> Any:
+            raise PermissionDenied("no EXECUTE")
 
-    message = _refused(registry, workspace)
+    registry, workspace = _staged()
+    workspace.model_versions = Unreadable()  # type: ignore[attr-defined]
 
-    assert f"Databricks refused to read version 7 of {STAGING_MODEL}" in message
-    assert "PERMISSION_DENIED: no EXECUTE" in message
+    message = _refused(registry, workspace, held=SimpleNamespace(model_versions=Unreadable()))
+
+    assert f"Version 7 of {STAGING_MODEL} could not be read from Unity Catalog" in message
+    assert "no EXECUTE" in message
 
 
 def test_a_copy_databricks_refuses_leaves_the_endpoint_and_names_where_to_look() -> None:
@@ -392,9 +420,9 @@ def test_a_copy_databricks_refuses_leaves_the_endpoint_and_names_where_to_look()
         def copy_model_version(self, src_model_uri: str, dst_name: str) -> Any:
             raise RuntimeError("PERMISSION_DENIED: no CREATE MODEL VERSION")
 
-    registry, workspace = Uncopyable(), _Workspace()
-    registry.version(STAGING_MODEL, "7", **_PASSED)
-    workspace.serve("motor-staging", (STAGING_MODEL, "7"))
+    _, workspace = _staged()
+    registry = Uncopyable()
+    registry.version(STAGING_MODEL, "7", **{promotion.COMMIT_TAG: COMMIT})
 
     message = _refused(registry, workspace)
 
@@ -416,9 +444,9 @@ def test_a_copy_that_cannot_be_tagged_is_not_put_into_service() -> None:
         def set_model_version_tag(self, name: str, version: str, key: str, value: str) -> None:
             raise RuntimeError("PERMISSION_DENIED: User does not have APPLY TAG")
 
-    registry, workspace = Untaggable(), _Workspace()
-    registry.version(STAGING_MODEL, "7", **_PASSED)
-    workspace.serve("motor-staging", (STAGING_MODEL, "7"))
+    _, workspace = _staged()
+    registry = Untaggable()
+    registry.version(STAGING_MODEL, "7", **{promotion.COMMIT_TAG: COMMIT})
 
     with pytest.raises(DeployError, match="APPLY TAG privilege"):
         _promote(registry, workspace)
@@ -427,220 +455,11 @@ def test_a_copy_that_cannot_be_tagged_is_not_put_into_service() -> None:
     assert "motor" not in workspace.endpoints
 
 
-def test_a_step_run_again_while_production_is_still_moving_waits_on_that_update() -> None:
-    """The first run may be cut off while the endpoint is still being pointed at the copy:
-    the copy is then what the endpoint is moving to, not yet what it serves."""
-    registry, workspace = _staged()
-    _promote(registry, workspace)
-    registry.version(PRODUCTION_MODEL, "0", **{promotion.COMMIT_TAG: OTHER})
-    workspace.serve("motor", (PRODUCTION_MODEL, "0"))
-    workspace.moving_to("motor", (PRODUCTION_MODEL, "1"))
-    registry.copies.clear()
-
-    result, _, calls = _promote(registry, workspace)
-
-    assert registry.copies == []
-    calls.pointed.assert_not_called()
-    assert calls.waited.call_args.kwargs["version"] == "1"
-    assert result.model_version == "1"
-
-
-def test_production_serving_the_copy_beside_another_version_is_pointed_at_the_copy_alone() -> None:
-    """Codex review R1-1: production serving the copy and another version beside it (a
-    second entity someone added, taking traffic) was taken as released, so the step
-    reported success while quotes were priced by the other version. Production serves the
-    copy alone after the step, and no second copy is made."""
-    registry, workspace = _staged()
-    _promote(registry, workspace)
-    registry.version(PRODUCTION_MODEL, "2", **{promotion.COMMIT_TAG: OTHER})
-    workspace.serve("motor", (PRODUCTION_MODEL, "1"), (PRODUCTION_MODEL, "2"))
-    registry.copies.clear()
-
-    result, _, calls = _promote(registry, workspace, real_waiter=True)
-
-    assert registry.copies == []
-    calls.pointed.assert_called_once()
-    assert calls.pointed.call_args.kwargs["model_version"] == 1
-    assert promotion._served(workspace.get("motor")) == [(PRODUCTION_MODEL, "1")]
-    assert result.model_version == "1"
-
-
-@pytest.mark.parametrize("pending_kept", [True, False], ids=["pending-kept", "pending-cleared"])
-def test_a_step_run_again_after_production_s_update_failed_points_it_at_the_copy_again(
-    pending_kept: bool,
-) -> None:
-    """Codex review R1-2: after the endpoint's update to the copy failed (fixed since, say a
-    quota raised), a step run again found the copy in the failed update's pending config,
-    waited on it, and the wait failed at once on the failed update: every re-run did the same.
-    The copy is found in the registry by its record, whatever the endpoint kept, and the
-    endpoint is pointed at it again."""
-    registry, workspace = _staged()
-    _promote(registry, workspace)
-    registry.version(PRODUCTION_MODEL, "0", **{promotion.COMMIT_TAG: OTHER})
-    workspace.serve("motor", (PRODUCTION_MODEL, "0"))
-    workspace.failed_moving_to("motor", (PRODUCTION_MODEL, "1"), pending_kept=pending_kept)
-    registry.copies.clear()
-
-    result, _, calls = _promote(registry, workspace, real_waiter=True)
-
-    assert registry.copies == []
-    calls.pointed.assert_called_once()
-    assert calls.pointed.call_args.kwargs["model_version"] == 1
-    assert promotion._served(workspace.get("motor")) == [(PRODUCTION_MODEL, "1")]
-    assert result.model_version == "1"
-
-
-def test_a_staging_version_its_checks_have_not_passed_is_not_released() -> None:
-    """Codex codebase audit A10-1: production took whatever staging served for the commit.
-    Version 7 passed staging's checks and was released; staging was deployed again for the
-    same commit (an alias moved), its checks failed, and the production workflow approved
-    from the earlier, passing run released the unchecked version 8. Production takes only a
-    version staging's checks recorded a pass on."""
-    registry, workspace = _staged()
-    _promote(registry, workspace)
-    registry.version(STAGING_MODEL, "8", **{promotion.COMMIT_TAG: COMMIT})
-    workspace.serve("motor-staging", (STAGING_MODEL, "8"))
-    registry.copies.clear()
-
-    with pytest.raises(DeployError) as refused:
-        _promote(registry, workspace)
-
-    message = str(refused.value)
-    assert f"version 8 of {STAGING_MODEL}" in message
-    assert "staging's checks (the smoke test, then the impact analysis) have not passed" in (
-        message
-    )
-    assert registry.copies == []
-    assert promotion._served(workspace.get("motor")) == [(PRODUCTION_MODEL, "1")]
-
-
-def _checks(registry: _Registry, workspace: _Workspace) -> Any:
-    """Staging's checks reading staging and recording their pass, on the fakes."""
-    return patch.multiple(
-        promotion,
-        checked_out_commit=lambda _root: COMMIT,
-        _resolve_mlflow_databricks=lambda _why: _ADDRESSES,
-    )
-
-
-def _check(
-    registry: _Registry, workspace: _Workspace, check: str, *, then: Any = None
-) -> tuple[str, bool]:
-    """One of staging's checks on the fakes: what it reads, *then* (a deploy landing while it
-    runs), and whether its pass was recorded."""
-    with _checks(registry, workspace):
-        checked = promotion.staged_for_checks(
-            _config(), _PROJECT, check, client=registry, workspace=workspace
-        )
-        if then is not None:
-            then()
-        recorded = promotion.record_checked(
-            _config(), _PROJECT, checked, check, client=registry, workspace=workspace
-        )
-    return checked, recorded
-
-
-def _deployed(registry: _Registry, workspace: _Workspace, version: str) -> None:
-    """A staging deploy of COMMIT: *version* logged with its commit, and served."""
-    registry.version(STAGING_MODEL, version, **{promotion.COMMIT_TAG: COMMIT})
-    workspace.serve("motor-staging", (STAGING_MODEL, version))
-
-
-def test_staging_s_checks_record_their_passes_on_the_version_they_checked() -> None:
-    registry, workspace = _staged()
-    _deployed(registry, workspace, "8")
-
-    assert _check(registry, workspace, "smoke") == ("8", True)
-    assert _check(registry, workspace, "impact") == ("8", True)
-    assert registry.tags[(STAGING_MODEL, "8")] == _PASSED
-
-
-def test_no_pass_is_recorded_when_staging_changed_while_its_check_ran() -> None:
-    registry, workspace = _staged()
-    _deployed(registry, workspace, "8")
-    _check(registry, workspace, "smoke")
-
-    _, recorded = _check(
-        registry, workspace, "impact", then=lambda: _deployed(registry, workspace, "9")
-    )
-
-    assert recorded is False
-    assert promotion.CHECKED_TAG not in registry.tags[(STAGING_MODEL, "8")]
-    assert promotion.CHECKED_TAG not in registry.tags[(STAGING_MODEL, "9")]
-
-
-def test_the_impact_analysis_checks_only_a_version_the_smoke_test_passed() -> None:
-    """Codex review D2-5 and R1-6: the impact analysis read what staging ran as it began, so a
-    deploy landing between one run's smoke test and its impact analysis (another run of the
-    pipeline, whose own smoke test failed or had not run) had its version checked and passed
-    on the strength of a smoke test of another. The impact analysis checks only a version
-    carrying the smoke test's pass."""
-    registry, workspace = _staged()
-    _deployed(registry, workspace, "8")
-    _check(registry, workspace, "smoke")
-    _deployed(registry, workspace, "9")
-
-    with _checks(registry, workspace), pytest.raises(DeployError) as refused:
-        promotion.staged_for_checks(
-            _config(), _PROJECT, "impact", client=registry, workspace=workspace
-        )
-
-    assert f"version 9 of {STAGING_MODEL}, which the smoke test has not passed" in str(
-        refused.value
-    )
-    assert registry.tags[(STAGING_MODEL, "9")] == {promotion.COMMIT_TAG: COMMIT}
-
-
-def test_a_first_release_with_no_production_model_yet_makes_the_copy() -> None:
-    """Before the first release the production model does not exist, and MLflow refuses to
-    search its versions; that is no copy yet, not a refusal. Any other refusal stops."""
-    from mlflow.exceptions import MlflowException
-    from mlflow.protos.databricks_pb2 import PERMISSION_DENIED, RESOURCE_DOES_NOT_EXIST
-
-    class _Refusing(_Registry):
-        refusal = RESOURCE_DOES_NOT_EXIST
-
-        def search_model_versions(self, filter_string: str) -> list[Any]:
-            raise MlflowException(f"refused: {filter_string}", error_code=self.refusal)
-
-    def staged(refusal: int) -> tuple[_Refusing, _Workspace]:
-        registry, workspace = _staged()
-        refusing = _Refusing()
-        refusing.tags = registry.tags
-        refusing.refusal = refusal
-        return refusing, workspace
-
-    refusing, workspace = staged(RESOURCE_DOES_NOT_EXIST)
-    result, _, _ = _promote(refusing, workspace)
-
-    assert refusing.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
-    assert result.model_version == "1"
-    assert "refused to list the versions of" in _refused(*staged(PERMISSION_DENIED))
-
-
-def test_production_serving_another_model_is_no_release_of_this_one() -> None:
-    """An endpoint someone pointed at another registered model is not this commit's
-    release, whatever that model's versions record: the copy is made and served."""
-    registry, workspace = _staged()
-    registry.version(
-        "pricing.models.someone-elses",
-        "3",
-        **{promotion.COMMIT_TAG: COMMIT, promotion.SOURCE_TAG: f"{STAGING_MODEL}/7"},
-    )
-    workspace.serve("motor", ("pricing.models.someone-elses", "3"))
-
-    result, _, calls = _promote(registry, workspace)
-
-    assert registry.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
-    calls.pointed.assert_called_once()
-    assert result.model_uri == f"models:/{PRODUCTION_MODEL}/1"
-
-
-def test_the_release_binds_mlflow_and_the_workspace_as_a_deploy_does() -> None:
-    """Every other test hands the registry and the workspace in. Left to itself the release
+def test_the_release_binds_mlflow_and_both_workspaces_as_a_deploy_does() -> None:
+    """Every other test hands the registry and the workspaces in. Left to itself the release
     resolves the MLflow destination, checks the workspace answers, binds a client to the
-    tracking and the registry address a deploy uses, and opens the workspace with the
-    serving credentials."""
+    tracking and the registry address a deploy uses, opens the serving workspace with the
+    serving credentials and the registry's with the MLflow destination's."""
     registry, workspace = _staged()
     order: list[str] = []
 
@@ -663,9 +482,14 @@ def test_the_release_binds_mlflow_and_the_workspace_as_a_deploy_does() -> None:
         patch("mlflow.tracking.MlflowClient", side_effect=bound),
         patch.object(promotion, "serving_credentials", return_value="rating credentials"),
         patch.object(promotion, "serving_workspace_client", return_value=workspace) as opened,
+        patch.object(
+            promotion,
+            "registry_workspace",
+            return_value=SimpleNamespace(model_versions=workspace.model_versions),  # type: ignore[attr-defined]
+        ) as held,
         patch.object(promotion, "_create_or_update_serving_endpoint", return_value="url"),
     ):
-        result = promotion.promote_to_endpoint(_config(), _PROJECT)
+        result = promotion.promote_to_endpoint(_config(), _PROJECT, _checked_record())
 
     assert order == [
         "resolve to release staging's model",
@@ -673,6 +497,7 @@ def test_the_release_binds_mlflow_and_the_workspace_as_a_deploy_does() -> None:
         "client databricks databricks-uc",
     ]
     opened.assert_called_once_with("rating credentials")
+    held.assert_called_once_with("databricks-uc")
     assert registry.copies == [(f"models:/{STAGING_MODEL}/7", PRODUCTION_MODEL)]
     assert result.endpoint_url == "url"
 
@@ -701,15 +526,18 @@ def test_the_tag_names_are_ones_unity_catalog_allows() -> None:
         assert not set(name) & set(".,-=/: ")
 
 
-def test_the_public_promotion_hands_a_databricks_project_to_the_endpoint() -> None:
+def test_the_public_promotion_hands_a_databricks_project_the_record(tmp_path: Path) -> None:
     from haute.deploy import promote_staging
+    from haute.deploy._release_record import write_record
 
     config = _config(project_dir=_PROJECT)
+    record = _checked_record()
+    write_record(tmp_path / "checked.json", record)
 
     with patch.object(promotion, "promote_to_endpoint") as promote:
-        promote_staging(config, progress=print)
+        promote_staging(config, tmp_path / "checked.json", progress=print)
 
-    promote.assert_called_once_with(config, _PROJECT, print)
+    promote.assert_called_once_with(config, _PROJECT, record, print)
 
 
 # ── the run's release record ──────────────────────────────────────────────────
@@ -718,13 +546,20 @@ _IDENTITY = ("mv-7", "ms-1")
 
 
 class _Catalog:
-    """Unity Catalog's model versions as one workspace reads them: each version's identity."""
+    """Unity Catalog's model versions as one workspace reads them: each version's identity,
+    the one :meth:`identity` gives unless *identities* says otherwise."""
 
     def __init__(self, identities: dict[tuple[str, str], tuple[str, str]]) -> None:
-        self.identities = identities
+        self.identities = dict(identities)
+
+    @staticmethod
+    def identity(model: str, version: str) -> tuple[str, str]:
+        kind = "mv" if model == STAGING_MODEL else "mv-copy"
+        return f"{kind}-{version}", "ms-1"
 
     def get(self, full_name: str, version: int) -> Any:
-        version_id, metastore_id = self.identities[(full_name, str(version))]
+        key = (full_name, str(version))
+        version_id, metastore_id = self.identities.get(key, self.identity(*key))
         return SimpleNamespace(id=version_id, metastore_id=metastore_id)
 
 

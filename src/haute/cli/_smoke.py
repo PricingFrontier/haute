@@ -23,11 +23,9 @@ from haute.cli._helpers import (
     HauteCommand,
     check_passed,
     endpoint_suffix_refusal,
-    record_check_pass,
     require_command_settings,
     resolve_transport,
     staged_check,
-    staging_check_begins,
 )
 
 if TYPE_CHECKING:
@@ -63,13 +61,6 @@ def handle_smoke(config: SmokeConfig) -> None:
     if config.staged is not None:
         _smoke_staged(deploy_config, config.staged, config.record)
         return
-    # Staging is the endpoint the production step releases from: Databricks' named with its
-    # staging suffix, and a container app's, whose address the transport reads from Azure.
-    scores_staging = deploy_config.target != "databricks" or (
-        config.endpoint_suffix is not None
-        and config.endpoint_suffix == deploy_config.ci.staging_endpoint_suffix
-    )
-    staged = deploy_config
     if config.endpoint_suffix:
         deploy_config = deploy_config.override(endpoint_suffix=config.endpoint_suffix)
 
@@ -92,11 +83,6 @@ def handle_smoke(config: SmokeConfig) -> None:
 
     # The smoke test calls staging alone, so production's address is not read.
     transport = resolve_transport(deploy_config, production=False)
-    # Where the production step releases what staging runs, what is smoked is read first and
-    # its pass recorded on it after, which the impact analysis requires.
-    checking = staging_check_begins(
-        staged, current_project().root, "smoke", scores_staging=scores_staging
-    )
 
     all_ok = True
 
@@ -117,8 +103,6 @@ def handle_smoke(config: SmokeConfig) -> None:
         raise SystemExit(1)
 
     click.echo("\n  \u2713 All smoke tests passed.")
-    if checking is not None:
-        record_check_pass(staged, current_project().root, checking, "smoke")
 
 
 def _test_quote_files(deploy_config: DeployConfig) -> list[Path]:

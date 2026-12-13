@@ -22,7 +22,6 @@ class StatusConfig:
     """Parsed inputs for the ``haute status`` command."""
 
     model_name: str | None
-    version_only: bool
 
 
 def handle_status(config: StatusConfig) -> None:
@@ -65,20 +64,6 @@ def handle_status(config: StatusConfig) -> None:
         )
         raise SystemExit(1)
 
-    if config.version_only:
-        # Script callers rely on the stdout being only the version number,
-        # and exit code 0 iff a version exists.  A missing or "not_found"
-        # response must NOT print a misleading ``0`` to stdout — that is
-        # indistinguishable from a genuine version ``0``.  Fail loudly
-        # instead so scripts can detect the absence.
-        if info.get("status") == "not_found" or info.get("latest_version") is None:
-            raise click.ClickException(
-                f"No version registered for model '{model_name}' — "
-                "model not found in MLflow Model Registry."
-            )
-        click.echo(info["latest_version"])
-        return
-
     if info.get("status") == "not_found":
         click.echo(f"Model '{model_name}' not found in MLflow Model Registry.")
         return
@@ -92,12 +77,6 @@ def handle_status(config: StatusConfig) -> None:
 
 @click.command(cls=HauteCommand, need="project_if_any")
 @click.argument("model_name", required=False)
-@click.option(
-    "--version-only",
-    is_flag=True,
-    help="Print only the latest version number (for scripting).",
-)
-def status(model_name: str | None, version_only: bool) -> None:
+def status(model_name: str | None) -> None:
     """Check the status of a deployed model."""
-    config = StatusConfig(model_name=model_name, version_only=version_only)
-    handle_status(config)
+    handle_status(StatusConfig(model_name=model_name))

@@ -86,8 +86,14 @@ class DeployCliConfig:
     endpoint_suffix: str | None
     dry_run: bool
     keep_build: bool = False
-    from_staging: bool = False
-    #: Where the staging deploy writes the run's release record of what it put into service.
+    #: The impact analysis's release record of the run to release to production, building
+    #: nothing; None for a deploy that builds.
+    from_staging: Path | None = None
+    #: The release code the record's impact report shows, which the record must carry
+    #: (GitLab's production job is given it); None when the step takes none.
+    release_code: str | None = None
+    #: Where the deploy writes the run's release record: a staging deploy's of what it put
+    #: into service, the production step's receipt of what it released.
     record: Path | None = None
 
 
@@ -187,7 +193,7 @@ def handle_deploy(config: DeployCliConfig) -> None:
     # Production from staging builds nothing, so there is nothing of it to rehearse or
     # keep and no pipeline file to read; it names its own two services from haute.toml, so
     # it takes no suffix and no other model's name. Each is refused, never dropped.
-    if config.from_staging:
+    if config.from_staging is not None:
         given = {
             "--dry-run": config.dry_run,
             "--endpoint-suffix": config.endpoint_suffix,
@@ -198,15 +204,15 @@ def handle_deploy(config: DeployCliConfig) -> None:
         other = next((name for name, value in given.items() if value), None)
         if other is not None:
             click.echo(
-                "Error: --from-staging releases to production what the staging service "
-                f"runs and builds nothing, so it takes no {other}.",
+                "Error: --from-staging releases to production what the run's checks passed "
+                f"and builds nothing, so it takes no {other}.",
                 err=True,
             )
             raise SystemExit(1)
 
     # The staging deploy's release record names what it put into service for the run's
     # checks to take: refused, before anything is resolved, where there is none to write.
-    if config.record is not None and not config.from_staging:
+    if config.record is not None and config.from_staging is None:
         _refuse_record(config, deploy_config)
 
     # Block local deploys - production changes must go through CI/CD.
@@ -229,15 +235,23 @@ def handle_deploy(config: DeployCliConfig) -> None:
             click.echo(f"  ✗ {exc}", err=True)
             raise SystemExit(1) from exc
 
-    if config.from_staging:
+    if config.from_staging is not None:
         from haute.deploy import promote_staging
 
+        record_path = config.from_staging
         click.echo(f"\nReleasing pipeline: {deploy_config.model_name}")
-        click.echo("  From: what the staging service runs")
-        _ship(
+        click.echo(f"  From: the release the run's checks passed ({record_path})")
+        result = _ship(
             deploy_config.target,
-            lambda: promote_staging(deploy_config, progress=_say_step),
+            lambda: promote_staging(
+                deploy_config,
+                record_path,
+                release_code=config.release_code,
+                progress=_say_step,
+            ),
         )
+        if config.record is not None:
+            _write_released(record_path, result, config.record)
         return
 
     # Apply CLI overrides on top of the loaded config, and resolve its pipeline file.
@@ -370,6 +384,19 @@ def _refuse_record(config: DeployCliConfig, deploy_config: DeployConfig) -> None
         raise SystemExit(1)
 
 
+def _write_released(checked: Path, result: DeployResult, written: Path) -> None:
+    """Write the production step's receipt: the impact analysis's record at *checked*,
+    released as what *result* put into service."""
+    from haute.deploy._release_record import read_record, released, write_record
+
+    if result.artefact is None:
+        click.echo("  \u2717 The release named nothing it put into service.", err=True)
+        raise SystemExit(1)
+    record = read_record(checked, written_by="checked")
+    write_record(written, released(record, result.artefact))
+    click.echo(f"  \u2713 Recorded the release in {written}")
+
+
 def _write_staged(deploy_config: DeployConfig, result: DeployResult, written: Path) -> None:
     """Write the staging deploy's release record of what *result* put into service."""
     from haute.deploy._promotion import commit_or_refuse, staged_artefact
@@ -466,17 +493,28 @@ def _say_step(message: str) -> None:
 )
 @click.option(
     "--from-staging",
-    is_flag=True,
+    "from_staging",
+    type=click.Path(path_type=Path, dir_okay=False),
+    default=None,
+    metavar="RECORD",
     help=(
-        "Release to production what the staging service runs, building nothing "
-        "(Azure Container Apps and Databricks)."
+        "Release to production, building nothing, the artefact the impact analysis's release "
+        "record names (Azure Container Apps and Databricks)."
     ),
+)
+@click.option(
+    "--release-code",
+    default=None,
+    help="The release code the record's impact report shows, which the record must carry.",
 )
 @click.option(
     "--record",
     type=click.Path(path_type=Path, dir_okay=False),
     default=None,
-    help="Write the run's release record of what the staging deploy put into service here.",
+    help=(
+        "Write the run's release record here: the staging deploy's of what it put into "
+        "service, or with --from-staging the receipt of what it released."
+    ),
 )
 def deploy(
     pipeline_file: str | None,
@@ -484,7 +522,8 @@ def deploy(
     endpoint_suffix: str | None,
     dry_run: bool,
     keep_build: bool,
-    from_staging: bool,
+    from_staging: Path | None,
+    release_code: str | None,
     record: Path | None,
 ) -> None:
     """Deploy a pipeline as a live scoring API.
@@ -493,6 +532,8 @@ def deploy(
     Pipeline file, model name, and target are all optional -
     defaults come from [project] and [deploy] in haute.toml.
     """
+    if release_code is not None and from_staging is None:
+        raise click.UsageError("--release-code is the code of the release --from-staging takes.")
     config = DeployCliConfig(
         pipeline_file=pipeline_file,
         model_name=model_name,
@@ -500,6 +541,7 @@ def deploy(
         dry_run=dry_run,
         keep_build=keep_build,
         from_staging=from_staging,
+        release_code=release_code,
         record=record,
     )
     handle_deploy(config)

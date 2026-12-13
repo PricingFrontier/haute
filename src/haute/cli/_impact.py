@@ -23,11 +23,9 @@ from haute.cli._helpers import (
     StagedCheck,
     check_passed,
     endpoint_suffix_refusal,
-    record_check_pass,
     require_command_settings,
     resolve_transport,
     staged_check,
-    staging_check_begins,
 )
 
 if TYPE_CHECKING:
@@ -128,21 +126,6 @@ def handle_impact(config: ImpactConfig) -> None:
         )
         raise SystemExit(1)
 
-    # Where the production step releases what staging runs, the artefact checked is read
-    # before scoring (one the smoke test passed), and the pass recorded on it only if
-    # staging still runs it after; an override of the suffix scores another endpoint, on
-    # which nothing is recorded.
-    checking = (
-        None
-        if staged is not None
-        else staging_check_begins(
-            deploy_config,
-            project_root,
-            "impact",
-            scores_staging=staging_suffix == deploy_config.ci.staging_endpoint_suffix,
-        )
-    )
-
     click.echo(f"Impact analysis: {staging_name} vs {prod_name}")
     click.echo(f"  Dataset: {dataset_label} ({len(records):,} rows)")
     # Test quotes go one per request, as smoke sends them: an endpoint a Workbench
@@ -209,8 +192,6 @@ def handle_impact(config: ImpactConfig) -> None:
         with open(github_summary, "a", encoding="utf-8") as f:
             f.write(md)
         click.echo("  \u2192 Report written to GitHub Step Summary")
-    if checking is not None:
-        record_check_pass(deploy_config, project_root, checking, "impact")
     if staged is not None:
         checked = check_passed(deploy_config, staged.record, "impact", config.record)
         code = checked.release_code

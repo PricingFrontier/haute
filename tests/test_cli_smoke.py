@@ -25,96 +25,11 @@ if TYPE_CHECKING:
 _CHECKED_OUT = "a" * 40
 
 
-@pytest.fixture(autouse=True)
-def _staging_passes(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[object]]:
-    """Staging names the artefact ``"7"`` for its checks, and each pass recorded on it is
-    kept here: what smoke records is TestSmokeRecordsItsPass's (and the targets' own tests');
-    the rest of this module is about scoring."""
-    from haute.deploy import _promotion
-
-    seen: dict[str, list[object]] = {"read": [], "recorded": []}
-
-    def under_check(_config: object, _root: object, check: str) -> str:
-        seen["read"].append(check)
-        return "7"
-
-    def record(_config: object, _root: object, checked: str, check: str) -> bool:
-        seen["recorded"].append((checked, check))
-        return True
-
-    monkeypatch.setattr(_promotion, "staging_under_check", under_check)
-    monkeypatch.setattr(_promotion, "record_staging_pass", record)
-    return seen
-
-
 def _databricks_answers(premium: float = 100.0) -> MagicMock:
     workspace = MagicMock()
     workspace.serving_endpoints.get.return_value = _ready_endpoint_mock()
     workspace.serving_endpoints.query.return_value = MagicMock(predictions=[{"premium": premium}])
     return workspace
-
-
-class TestSmokeRecordsItsPass:
-    """Codex review D2-5 and R1-6: the smoke test records its pass on what staging runs, and
-    the impact analysis checks only what carries it, so a deploy landing between the two is
-    never checked on the strength of another artefact's smoke test."""
-
-    def test_a_smoke_of_staging_that_passes_records_its_pass(
-        self,
-        runner: CliRunner,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        _staging_passes: dict[str, list[object]],
-    ) -> None:
-        _setup_smoke_project(tmp_path, monkeypatch)
-
-        with (
-            patch("databricks.sdk.WorkspaceClient", return_value=_databricks_answers()),
-            patch("time.sleep"),
-        ):
-            result = runner.invoke(cli, ["smoke", "--endpoint-suffix", "-staging"])
-
-        assert result.exit_code == 0, result.output
-        assert _staging_passes == {"read": ["smoke"], "recorded": [("7", "smoke")]}
-        assert "Recorded on staging that its smoke test passed 7" in result.output
-
-    def test_a_smoke_that_fails_records_nothing(
-        self,
-        runner: CliRunner,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        _staging_passes: dict[str, list[object]],
-    ) -> None:
-        _setup_smoke_project(tmp_path, monkeypatch)
-        failing = _databricks_answers()
-        failing.serving_endpoints.query.side_effect = RuntimeError("the endpoint refused")
-
-        with patch("databricks.sdk.WorkspaceClient", return_value=failing), patch("time.sleep"):
-            result = runner.invoke(cli, ["smoke", "--endpoint-suffix", "-staging"])
-
-        assert result.exit_code == 1
-        assert _staging_passes["recorded"] == []
-
-    def test_a_smoke_of_another_endpoint_than_staging_records_nothing(
-        self,
-        runner: CliRunner,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        _staging_passes: dict[str, list[object]],
-    ) -> None:
-        """Codex review R1-5: a smoke of production (no suffix) or of another suffix scores
-        another endpoint than the one the production step releases from."""
-        _setup_smoke_project(tmp_path, monkeypatch)
-
-        with (
-            patch("databricks.sdk.WorkspaceClient", return_value=_databricks_answers()),
-            patch("time.sleep"),
-        ):
-            for given in ([], ["--endpoint-suffix", "-candidate"]):
-                result = runner.invoke(cli, ["smoke", *given])
-                assert result.exit_code == 0, result.output
-
-        assert _staging_passes == {"read": [], "recorded": []}
 
 
 def _setup_smoke_project(
