@@ -381,7 +381,7 @@ Invariants that hold across every command:
 
   | Need | Commands | Where it runs |
   |---|---|---|
-  | none | `init`, `gpu-setup` | the shell's folder; no project is looked for |
+  | none | `init`, `gpu-setup`, `ci check-run`, `ci release-tag` | the shell's folder; no project is looked for (the two `ci` commands read the CI run and the record, or git, in the job's checkout) |
   | the pipeline file's project | `run`, `lint` | the project holding the pipeline file, found from the file's folder; the file's folder when no `haute.toml` is above it |
   | a project if there is one | `status`, `deploy`, `train` | the project holding the shell's folder, from any folder inside it; the shell's folder when no `haute.toml` is above it (`status` and `deploy` then need the model named on the command line) |
   | a project | `serve`, `smoke`, `impact`, `ci secrets`, `ci update`, `ci lock`, `ci registry-host`, `app build`, `app rollout`, `app impact`, `app serve`, `app test` | the project holding the shell's folder, from any folder inside it; refused without one |

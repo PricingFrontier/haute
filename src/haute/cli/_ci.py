@@ -9,14 +9,19 @@
   project takes up a newer haute's workflows without being initialised again.
 * ``haute ci registry-host`` prints the host of the registry a container target pushes
   to, which the login step of its generated deploy jobs logs in to.
+* ``haute ci check-run`` is the first step of a generated staging job on GitHub Actions and
+  Azure DevOps: it passes only when the provider says this run has never published its
+  checked release (:mod:`haute._ci_run`).
+* ``haute ci release-tag [RECORD]`` prints the git tag a generated production job pushes.
 
-Split into the typed inputs (:class:`CiSecretsConfig`), the handlers
-(:func:`handle_ci_secrets`, :func:`handle_ci_update`, :func:`handle_ci_registry_host`) and
-the thin click commands.
+Split into the typed inputs (:class:`CiSecretsConfig`, :class:`CiReleaseTagConfig`), the
+handlers (:func:`handle_ci_secrets`, :func:`handle_ci_update`, :func:`handle_ci_registry_host`,
+:func:`handle_ci_check_run`, :func:`handle_ci_release_tag`) and the thin click commands.
 """
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,6 +48,14 @@ class CiSecretsConfig:
 
     check_only: bool
     verify: bool
+
+
+@dataclass
+class CiReleaseTagConfig:
+    """Parsed inputs for ``haute ci release-tag``."""
+
+    #: The production step's record (``released.json``); None to tag the commit checked out.
+    record: Path | None
 
 
 def _project() -> tuple[Path, DeployConfig]:
@@ -241,6 +254,49 @@ def handle_ci_registry_host() -> None:
     click.echo(registry_host(deploy_config.container.registry))
 
 
+def handle_ci_check_run() -> None:
+    """Print that this run may deploy staging, or exit 1 (``ClickException``) in the words of
+    :func:`haute._ci_run.check_run`, which asks the provider with the step's token."""
+    from haute import _ci_run
+
+    try:
+        said = _ci_run.check_run(os.environ, _ci_run.http_get)
+    except _ci_run.CheckRunError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(said)
+
+
+def handle_ci_release_tag(config: CiReleaseTagConfig) -> None:
+    """Print the git tag a generated production job pushes, one line.
+
+    With a record, the tag of the release the production step's record names
+    (:func:`haute.deploy._release_record.release_tag`); a record of another step exits 1 in
+    the validator's words. Without one, ``deploy/`` and the short commit checked out, exiting
+    1 when git names none.
+    """
+    from haute.deploy._release_record import read_record, release_tag
+    from haute.errors import DeployError
+
+    if config.record is not None:
+        try:
+            record = read_record(config.record, written_by="released")
+        except DeployError as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(release_tag(record))
+        return
+    from haute._scaffold import RELEASE_TAG_PREFIX
+    from haute.deploy._utils import checked_out_commit
+
+    root = current_project().root
+    commit = checked_out_commit(root)
+    if commit is None:
+        raise click.ClickException(
+            f"git names no commit checked out in {root}: run this in the checkout of the "
+            "commit to tag, or give the production step's record."
+        )
+    click.echo(f"{RELEASE_TAG_PREFIX}{commit[:7]}")
+
+
 @click.group(name="ci", cls=HauteCommandGroup)
 def ci() -> None:
     """The CI files and secrets a project's deploys need."""
@@ -280,3 +336,16 @@ def lock() -> None:
 def registry_host_command() -> None:
     """Print the host of the registry a container deploy pushes to."""
     handle_ci_registry_host()
+
+
+@ci.command(name="check-run", need="none")
+def check_run_command() -> None:
+    """Pass only when this CI run has never published its checked release."""
+    handle_ci_check_run()
+
+
+@ci.command(name="release-tag", need="none")
+@click.argument("record", required=False, type=click.Path(path_type=Path, dir_okay=False))
+def release_tag_command(record: Path | None) -> None:
+    """Print the git tag a production release is tagged with."""
+    handle_ci_release_tag(CiReleaseTagConfig(record=record))

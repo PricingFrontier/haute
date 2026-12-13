@@ -501,6 +501,13 @@ def _azure_devops_trigger_paths() -> str:
 #: been released.
 RELEASE_TAG_PREFIX = "deploy/"
 
+#: The generated staging job's name and the name of its step that publishes the checked
+#: release as the artifact ``CHECKED_RELEASE_ARTIFACT``: the generated files carry these
+#: names so ``haute ci check-run`` (:mod:`haute._ci_run`) finds them in the run's history.
+STAGING_JOB_NAME = "Staging"
+PUBLISH_STEP_NAME = "Publish the checked release"
+CHECKED_RELEASE_ARTIFACT = "checked-release"
+
 
 def _release_tag_script(target: str, indent: str) -> str:
     """Shell lines, indented, that tag the production release in git.
