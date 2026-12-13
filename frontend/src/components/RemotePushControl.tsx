@@ -233,11 +233,15 @@ export default function RemotePushControl({
       if (pipeline && pipeline.created.includes("policy")) {
         addToast("success", `Pull requests are now checked on ${pipeline.repository}`)
       }
-      // The lock CI made for a project whose computers bar uv, brought in before the push.
-      if (res.package_lock?.state === "committed") {
+      // The lock CI made for a project whose computers bar uv, brought in before the push, or
+      // not, which never stopped the push.
+      const lock = res.package_lock
+      if (lock?.state === "committed") {
         addToast("success", "Brought in the package lock CI made, committed and pushed it")
-      } else if (res.package_lock?.state === "saved") {
+      } else if (lock?.state === "saved") {
         addToast("info", "Brought in the package lock CI made as a save: it goes with your next commit")
+      } else if (lock?.state === "not-taken") {
+        addToast("warning", `The package lock CI made wasn't brought in: ${lock.reason}`)
       }
     }
     // The take-in of CI's lock before the push may have stopped part-way: the readiness read

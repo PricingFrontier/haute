@@ -1304,9 +1304,11 @@ REQUIREMENTS_LOCK_EXPORT = (
 #: The lock check of a project whose computers bar uv (``[ci] requirements_lock``), run in the
 #: lint job's ruff block: ``haute ci lock`` locks the packages, exports
 #: :data:`REQUIREMENTS_LOCK_FILE`, and when the commit does not hold both as they come out,
-#: publishes them for the editor's Push to bring in and fails (``haute._package_lock``). It
-#: sets ``status`` as the ruff checks do, so their reports follow it.
-_LOCK_CHECK = ("uv run haute ci lock || status=1",)
+#: writes them for the run to keep, for the editor's Push to bring in, and fails
+#: (``haute._package_lock``). It sets ``status`` as the ruff checks do, so their reports
+#: follow it.
+_LOCK_CHECK_COMMAND = "uv run haute ci lock"
+_LOCK_CHECK = (f"{_LOCK_CHECK_COMMAND} || status=1",)
 #: The lint job's one block with the lock check in it: ``status=0`` once, before every check,
 #: so a lock-only failure is not wiped; the lock check; the ruff checks; the final test, the
 #: step's result on every provider.
@@ -1316,80 +1318,118 @@ _LOCK_AND_RUFF_CHECKS = (
     *_RUFF_LINES,
     '[ "$status" -eq 0 ]',
 )
-#: How GitLab's and Azure DevOps' jobs install, and how the checks of a project whose
-#: computers bar uv install: locked first, since ``uv sync --frozen`` fails without a lock
-#: and installs one that lags ``pyproject.toml`` as it is.
-_INSTALL = 'pip install "uv>=0.5,<1" && uv sync --frozen'
-_LOCK_THEN_INSTALL = 'pip install "uv>=0.5,<1" && uv lock && uv sync --frozen'
 _GITHUB_CHECKS = ".github/workflows/ci.yml"
+#: The Package lock workflow of a project whose computers bar uv (:func:`_with_ci_lock`),
+#: whose push runs keep the lock the editor's Push reads (``haute._ci_lock_run``).
+_GITHUB_LOCK_WORKFLOW = ".github/workflows/lock.yml"
 _GITHUB_SETUP = "      - uses: ./.github/actions/setup\n"
-_GITHUB_LINT_JOB = "  lint:\n    name: Lint & Format\n"
-_GITHUB_CALLS_CHECKS = "    uses: ./.github/workflows/ci.yml\n"
+#: The setup action as a step that locks the packages first: the checks' and Package lock's.
+_GITHUB_SETUP_LOCKING = f"{_GITHUB_SETUP}        with:\n          lock: true\n"
 #: What a job given the workflow's token to read a run with holds, and no more: GitHub's
 #: staging job of a promoting target, whose first step reads the run's history
 #: (``haute ci check-run``), and the production workflow's ``verify`` job.
 _GITHUB_READS_RUNS = "    permissions:\n      actions: read\n      contents: read\n"
-#: Publishing a lock pushes a tag, which the token of GitHub's lint job may then do. A
-#: workflow that calls the checks grants it too, since a called workflow can only narrow
-#: what its caller's job is given.
-_GITHUB_MAY_PUSH = "    permissions:\n      contents: write\n"
+
+#: The providers whose runs keep the package lock CI makes where the editor's Push can read
+#: it (specs/pipeline-config, ``[ci] requirements_lock``): GitHub alone. The sign-in Git
+#: Credential Manager holds for GitLab may not read a pipeline's artifacts, and on Azure
+#: DevOps nothing proves which pipeline's job kept an artifact, so neither has a CI lock.
+CI_LOCK_PROVIDERS = frozenset({"github"})
+
+_CI_PROVIDER_NAMES = {"github": "GitHub", "gitlab": "GitLab", "azure-devops": "Azure DevOps"}
 
 
-def _once(text: str, old: str, new: str, where: str) -> str:
-    """*text* with its one *old* made *new*; a generated file that holds it any other number
-    of times is a template that changed, refused naming *where*."""
-    if text.count(old) != 1:
-        raise RuntimeError(f"{where} does not hold {old.strip()!r} once")
-    return text.replace(old, new)
+def ci_provider_name(provider: str) -> str:
+    """*provider*, a ``[ci] provider``, as a sentence names it."""
+    return _CI_PROVIDER_NAMES.get(provider, f"the CI provider {provider!r}")
+
+
+def ci_lock_refused(provider: str) -> str | None:
+    """Why ``[ci] requirements_lock`` cannot be on with *provider*, a CI provider whose runs
+    keep no lock Push reads, in words; ``None`` for GitHub, for no CI, which has no files to
+    lock in, and for a provider Haute does not know, which is refused as such."""
+    if provider in CI_LOCK_PROVIDERS or provider not in _CI_PROVIDER_NAMES:
+        return None
+    return (
+        f"[ci] requirements_lock is for GitHub: CI cannot make the package lock on "
+        f"{_CI_PROVIDER_NAMES[provider]}, since the editor's Push cannot read a lock its runs "
+        "keep. Make uv.lock and requirements.lock.txt where uv is installed and commit them, "
+        "and take requirements_lock out of haute.toml."
+    )
 
 
 def _with_ci_lock(files: dict[str, str], ci: str) -> dict[str, str]:
-    """*files*, *ci*'s generated set, for a project whose computers bar uv, where CI makes
+    """*files*, GitHub's generated set, for a project whose computers bar uv, where CI makes
     ``uv.lock`` and :data:`REQUIREMENTS_LOCK_FILE` (specs/pipeline-config, ``[ci]
-    requirements_lock``): every check locks before it installs, the lint job's ruff block is
-    :data:`_LOCK_AND_RUFF_CHECKS`, and the lint job may push the tag a lock is published as.
-    No other job locks: a deploy installs the lock its commit holds. ``"none"`` has no files."""
+    requirements_lock``): every check locks before it installs, the lint job's ruff block
+    is :data:`_LOCK_AND_RUFF_CHECKS`, and the Package lock workflow (:func:`github_lock_yml`)
+    keeps the lock a push's run makes. No other job locks: a deploy installs the lock its
+    commit holds, and no job may push. ``"none"`` has no files; a provider whose runs keep
+    no lock Push reads (:data:`CI_LOCK_PROVIDERS`) raises ``ValueError``."""
     if not files:
         return files
+    if ci not in CI_LOCK_PROVIDERS:
+        raise ValueError(f"CI cannot make the package lock on {ci_provider_name(ci)}")
     ruff = _lint_block(ci, _RUFF_CHECKS, _RUFF_STEP_NAME)
     if sum(text.count(ruff) for text in files.values()) != 1:
         raise RuntimeError(f"{ci}'s generated files do not hold one lint job's ruff checks")
     checks = _lint_block(ci, _LOCK_AND_RUFF_CHECKS, _LOCK_AND_RUFF_STEP_NAME)
     files = {path: text.replace(ruff, checks) for path, text in files.items()}
-    if ci == "github":
-        files[f"{_GITHUB_SETUP_ACTION_DIR}/action.yml"] = github_setup_action_yml(lock=True)
-        workflow = files[_GITHUB_CHECKS].replace(
-            _GITHUB_SETUP, f"{_GITHUB_SETUP}        with:\n          lock: true\n"
-        )
-        files[_GITHUB_CHECKS] = _once(
-            workflow, _GITHUB_LINT_JOB, _GITHUB_LINT_JOB + _GITHUB_MAY_PUSH, _GITHUB_CHECKS
-        )
-        for path, text in files.items():
-            if path != _GITHUB_CHECKS and _GITHUB_CALLS_CHECKS in text:
-                files[path] = _once(
-                    text, _GITHUB_CALLS_CHECKS, _GITHUB_CALLS_CHECKS + _GITHUB_MAY_PUSH, path
-                )
-    elif ci == "azure-devops":
-        path = "azure-pipelines.yml"
-        text = files[path]
-        start = text.index("  - stage: Validate\n")
-        end = text.index("\n  - stage: ", start)
-        validate = text[start:end].replace(_INSTALL, _LOCK_THEN_INSTALL)
-        # The lint job is the stage's first: its checkout keeps the pipeline's token, which
-        # the push of the tag needs.
-        checkout = "          - checkout: self\n"
-        validate = validate.replace(
-            checkout, f"{checkout}            persistCredentials: true\n", 1
-        )
-        files[path] = text[:start] + validate + text[end:]
-    elif ci == "gitlab":
-        path = ".gitlab-ci.yml"
-        validate = "  stage: validate\n"
-        own = f"{validate}  before_script:\n    - {_LOCK_THEN_INSTALL}\n"
-        if validate not in files[path] or own in files[path]:
-            raise RuntimeError(f"{path} holds no validate job to lock in")
-        files[path] = files[path].replace(validate, own)
+    files[f"{_GITHUB_SETUP_ACTION_DIR}/action.yml"] = github_setup_action_yml(lock=True)
+    files[_GITHUB_CHECKS] = files[_GITHUB_CHECKS].replace(_GITHUB_SETUP, _GITHUB_SETUP_LOCKING)
+    files[_GITHUB_LOCK_WORKFLOW] = github_lock_yml()
     return files
+
+
+def github_lock_yml() -> str:
+    """The Package lock workflow (:data:`_GITHUB_LOCK_WORKFLOW`) of a project whose computers
+    bar uv: on each push to a branch other than :data:`CI_PUBLISH_BRANCH` that changes the
+    project's packages, ``haute ci lock`` locks them, and a lock it finds stale is kept with
+    the run as ``haute-lock-<attempt>``, named for the attempt so a run again never collides
+    with an earlier one. The workflow and the setup action it runs are among the paths, so
+    the push that brings them in starts its first run whatever else it changes. A push's run
+    executes the pushed commit's own workflow file, with no merge, so the run that made a
+    lock ran that commit's code: the editor's Push reads it from such a run alone
+    (specs/pipeline-config, ``[ci] requirements_lock``). It reads the repository and pushes
+    nothing."""
+    from haute._package_lock import CI_LOCK_FOLDER
+
+    watched = (
+        "pyproject.toml",
+        "uv.lock",
+        REQUIREMENTS_LOCK_FILE,
+        _GITHUB_LOCK_WORKFLOW,
+        f"{_GITHUB_SETUP_ACTION_DIR}/action.yml",
+    )
+    paths = "".join(f"      - {name}\n" for name in watched)
+    return f"""\
+name: Package lock
+
+on:
+  push:
+    branches-ignore: [{CI_PUBLISH_BRANCH}]
+    paths:
+{paths}
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    name: Package lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: {_CHECKOUT}
+{_GITHUB_SETUP_LOCKING}      - name: Lock file check
+        run: {_LOCK_CHECK_COMMAND}
+      - name: Keep the lock CI made
+        if: failure()
+        uses: {_UPLOAD_ARTIFACT}
+        with:
+          name: {CI_LOCK_FOLDER}-${{{{ github.run_attempt }}}}
+          path: {CI_LOCK_FOLDER}/
+          if-no-files-found: ignore
+"""
 
 
 #: The job of a merge-to-main workflow that runs ci.yml's checks. It passes the credentials a
@@ -2862,6 +2902,7 @@ def is_haute_ci_file(text: str) -> bool:
 #: (github -> gitlab, say) or of the kind of project leaves no orphaned workflow behind.
 GENERATED_CI_FILES: tuple[str, ...] = (
     ".github/workflows/ci.yml",
+    ".github/workflows/lock.yml",
     ".github/workflows/deploy-staging.yml",
     ".github/workflows/deploy-production.yml",
     ".github/workflows/release.yml",

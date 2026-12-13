@@ -14,7 +14,7 @@ from haute._scaffold_files import REQUIREMENTS_LOCK_FILE
 #: CI locks it.
 ADD_WITHOUT_UV = (
     "or, on a computer without uv, add it to dependencies in pyproject.toml: CI locks it at "
-    "the next pull request, and Push in the editor brings the lock in"
+    "the next push, and Push in the editor brings the lock in"
 )
 #: After a suggested ``uv sync``: the environment is rebuilt from the export.
 SYNC_WITHOUT_UV = f"or, without uv, reinstall from {REQUIREMENTS_LOCK_FILE}"

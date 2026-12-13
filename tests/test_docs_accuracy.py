@@ -329,19 +329,25 @@ def test_managed_windows_setup_uses_the_module_entrypoint_and_approved_python() 
 
 
 def test_setup_without_uv_has_ci_make_the_lock_and_installs_it_by_hash() -> None:
-    """Without uv, CI makes the lock and Push brings it in, so the guide gives no command
-    that makes it; its laptop setup installs that file by hash from a cleared environment
-    through Python's own modules."""
+    """Without uv, CI makes the lock on GitHub and Push brings it in, so the guide gives no
+    command that makes it there; on Azure DevOps and GitLab, which have no CI lock, someone
+    with uv makes it with the very export CI's check runs. Its laptop setup installs that
+    file by hash from a cleared environment through Python's own modules."""
     from haute._scaffold import REQUIREMENTS_LOCK_EXPORT, REQUIREMENTS_LOCK_FILE
 
     install_guide = INSTALLING_HAUTE_DOC.read_text(encoding="utf-8")
     without_uv = install_guide.split("### When uv itself is barred", 1)[1].split("\n### ", 1)[0]
+    on_github, by_hand = without_uv.split("**Making the lock without CI.**", 1)
+    by_hand = by_hand.split("\n**", 1)[0]
 
-    assert REQUIREMENTS_LOCK_EXPORT not in without_uv
-    assert "uv lock" not in without_uv.replace("`uv.lock`", "")
+    assert REQUIREMENTS_LOCK_EXPORT not in on_github
+    assert "uv lock" not in on_github.replace("`uv.lock`", "")
+    assert "Lock file and ruff checks" in on_github
+    assert "**Push**" in on_github
+    assert "Azure DevOps" in by_hand and "GitLab" in by_hand
+    assert "\nuv lock\n" in by_hand
+    assert f"\n{REQUIREMENTS_LOCK_EXPORT}\n" in by_hand
     assert "requirements_lock = true" in without_uv
-    assert "Lock file and ruff checks" in without_uv
-    assert "**Push**" in without_uv
     for line in (
         '& "C:\\Path\\To\\Approved\\python.exe" -m venv --clear .venv',
         ".\\.venv\\Scripts\\python.exe -m pip install --require-hashes --only-binary=:all: "

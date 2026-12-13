@@ -631,16 +631,17 @@ def test_retry_says_so(client: TestClient, tmp_path: Path) -> None:
 
 
 def test_push_brings_in_the_lock_ci_made_sends_it_and_raises_the_notice(
-    client: TestClient, tmp_path: Path
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A project whose computers bar uv (specs/git-integration, The package lock CI made):
-    CI published a lock for the pushed files, and the next Push brings it in, commits it on
-    its own and sends it, the pip laptop told its lock file changed."""
-    from haute import _git_package_lock as package_lock
+    CI's Package lock run of the pushed commit kept a lock, and the next Push brings it in,
+    commits it on its own and sends it, the pip laptop told its lock file changed."""
+    from haute import _ci_lock_run
+    from tests.test_package_lock import _ci_keeps, _kept_run_lock
 
+    monkeypatch.setattr(_ci_lock_run, "run_lock", _kept_run_lock)
     (tmp_path / "haute.toml").write_bytes(
-        b'[project]\nname = "pricing"\n\n[ci]\nprovider = "azure-devops"\n'
-        b"requirements_lock = true\n"
+        b'[project]\nname = "pricing"\n\n[ci]\nprovider = "github"\nrequirements_lock = true\n'
     )
     (tmp_path / "pyproject.toml").write_bytes(
         b'[project]\nname = "pricing"\nversion = "0.1.0"\ndependencies = ["haute"]\n'
@@ -654,17 +655,13 @@ def test_push_brings_in_the_lock_ci_made_sends_it_and_raises_the_notice(
     first = client.post("/api/git/push", json={"remote": "origin"})
     assert first.status_code == 200, first.text
     assert first.json()["package_lock"] is None
-    # CI, in a clone of what was pushed.
-    ci = tmp_path.parent / f"{tmp_path.name}-ci"
-    _git(tmp_path, "clone", "-q", "-b", DEV, str(origin), str(ci))
-    (ci / "uv.lock").write_bytes(b"version = 1\n")
-    (ci / LOCK).write_bytes(b"haute==0.8.6\n")
-    assert package_lock.publish_lock(ci, package_lock.lock_key(package_lock.head_blobs(ci)))
+    # CI's Package lock run of what was pushed.
+    _ci_keeps(tmp_path, origin, {"uv.lock": b"version = 1\n", LOCK: b"haute==0.8.6\n"}, branch=DEV)
 
     second = client.post("/api/git/push", json={"remote": "origin"})
 
     assert second.status_code == 200, second.text
-    assert second.json()["package_lock"] == {"state": "committed"}
+    assert second.json()["package_lock"] == {"state": "committed", "reason": None}
     assert (tmp_path / LOCK).read_bytes() == b"haute==0.8.6\n"
     assert _git(tmp_path, "show", f"origin/{DEV}:{LOCK}") == "haute==0.8.6"
     assert _notice(client) == {"state": "changed", "detail": None}
@@ -674,16 +671,18 @@ def test_push_brings_in_the_lock_ci_made_sends_it_and_raises_the_notice(
 def test_a_lock_that_is_not_taken_never_stops_the_push(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hosted: bool
 ) -> None:
-    """A hosted session takes none, its packages being its app's; a failure reading the
-    published lock is logged and the push goes ahead."""
-    from haute._git import GitError
+    """A hosted session takes none, its packages being its app's; a lock that could not be
+    read is said, logged, and the push goes ahead."""
+    from haute._ci_lock_run import CiLockNotTakenError
+
+    unread = "GitHub could not be reached, so the package lock CI made was not read."
 
     def refuses(*args: object, **kwargs: object) -> object:
         if hosted:
-            raise AssertionError("a hosted session reads no published lock")
-        raise GitError("the remote could not be read")
+            raise AssertionError("a hosted session reads no run's lock")
+        raise CiLockNotTakenError(unread)
 
-    monkeypatch.setattr("haute.routes.git.prepare_published_lock", refuses)
+    monkeypatch.setattr("haute.routes.git.prepare_ci_lock", refuses)
     monkeypatch.setattr("haute.routes.git._project_storage.state_volume_configured", lambda: hosted)
     _adopt(client)
     origin = tmp_path.parent / f"{tmp_path.name}-origin.git"
@@ -693,5 +692,6 @@ def test_a_lock_that_is_not_taken_never_stops_the_push(
     pushed = client.post("/api/git/push", json={"remote": "origin"})
 
     assert pushed.status_code == 200, pushed.text
-    assert pushed.json()["package_lock"] is None
+    expected = None if hosted else {"state": "not-taken", "reason": unread}
+    assert pushed.json()["package_lock"] == expected
     assert DEV in pushed.json()["pushed_refs"]

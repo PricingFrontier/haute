@@ -2671,7 +2671,7 @@ class TestInitWithoutUv:
         monkeypatch: pytest.MonkeyPatch,
         *,
         uv: str | None,
-        ci: str = "azure-devops",
+        ci: str = "github",
     ) -> tuple[str, dict[str, Any]]:
         use_project(tmp_path)
         monkeypatch.setattr("haute.cli._init_cmd.shutil.which", lambda name: uv)
@@ -2686,11 +2686,12 @@ class TestInitWithoutUv:
         output, settings = self._init(runner, tmp_path, monkeypatch, uv=None)
 
         assert settings["ci"]["requirements_lock"] is True
-        assert "uv run haute ci lock" in (tmp_path / "azure-pipelines.yml").read_text()
+        assert "uv run haute ci lock" in (tmp_path / ".github/workflows/ci.yml").read_text()
         steps = output.split("Next steps:")[1]
         assert "uv sync" not in steps and "uv run" not in steps
         assert "python -m haute serve" in steps
-        assert "Push in the editor brings them in" in steps
+        assert "at the first push, in its Package lock run" in " ".join(steps.split())
+        assert "Push in the editor brings them in" in " ".join(steps.split())
 
     def test_where_uv_is_the_project_locks_itself(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2698,8 +2699,39 @@ class TestInitWithoutUv:
         output, settings = self._init(runner, tmp_path, monkeypatch, uv="/usr/bin/uv")
 
         assert "requirements_lock" not in settings["ci"]
-        assert "haute ci lock" not in (tmp_path / "azure-pipelines.yml").read_text()
+        assert "haute ci lock" not in (tmp_path / ".github/workflows/ci.yml").read_text()
         assert "uv sync" in output.split("Next steps:")[1]
+
+    @pytest.mark.parametrize(
+        ("ci", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
+    )
+    def test_where_ci_cannot_make_it_the_setting_is_left_off_and_told_why(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        ci: str,
+        named: str,
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None, ci=ci)
+
+        assert "requirements_lock" not in settings["ci"]
+        said = " ".join(output.split())
+        assert f"CI cannot make the package lock on {named}" in said
+        assert "make uv.lock and requirements.lock.txt where uv is installed" in said
+        generated = [path for path in tmp_path.rglob("*.yml") if ".venv" not in path.parts]
+        assert not any("haute ci lock" in path.read_text() for path in generated)
+
+    def test_a_rerun_that_moves_a_project_to_gitlab_leaves_it_off(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._init(runner, tmp_path, monkeypatch, uv=None)
+
+        _, settings = self._init(runner, tmp_path, monkeypatch, uv="/usr/bin/uv", ci="gitlab")
+
+        assert "requirements_lock" not in settings["ci"]
+        assert "haute ci lock" not in (tmp_path / ".gitlab-ci.yml").read_text()
+        assert not (tmp_path / ".github/workflows/lock.yml").exists()
 
     def test_without_ci_nothing_could_make_it(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2728,7 +2760,7 @@ class TestInitWithoutUv:
         _, settings = self._init(runner, tmp_path, monkeypatch, uv=again)
 
         assert settings["ci"].get("requirements_lock", False) is on
-        assert ("haute ci lock" in (tmp_path / "azure-pipelines.yml").read_text()) is on
+        assert ("haute ci lock" in (tmp_path / ".github/workflows/ci.yml").read_text()) is on
 
     @staticmethod
     def _dependencies(root: Path) -> list[str]:
@@ -2753,7 +2785,7 @@ class TestInitWithoutUv:
 
         assert self._dependencies(tmp_path)[0] == "haute[databricks]>=0.9.0"
         assert re.search(r"updated\s+pyproject\.toml", output)
-        assert "uv run haute ci lock" in (tmp_path / "azure-pipelines.yml").read_text()
+        assert "uv run haute ci lock" in (tmp_path / ".github/workflows/ci.yml").read_text()
 
     def test_a_requirement_asking_for_a_newer_haute_is_refused_before_anything_is_written(
         self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -2768,7 +2800,7 @@ class TestInitWithoutUv:
         )
         (tmp_path / "pyproject.toml").write_bytes(pyproject)
 
-        result = runner.invoke(cli, ["init", "--ci", "azure-devops"])
+        result = runner.invoke(cli, ["init", "--ci", "github"])
 
         assert result.exit_code == 1
         assert (

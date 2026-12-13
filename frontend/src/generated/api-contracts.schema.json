@@ -12182,17 +12182,30 @@
     },
     "GitPackageLock": {
       "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
         "state": {
           "enum": [
             "committed",
-            "saved"
+            "saved",
+            "not-taken"
           ],
           "title": "State",
           "type": "string"
         }
       },
       "required": [
-        "state"
+        "state",
+        "reason"
       ],
       "title": "GitPackageLock",
       "type": "object"

@@ -19,5 +19,5 @@
     "created": ["pipeline"],
     "problem": "Pull requests into main are not checked on acme/Pricing Models/motor: the policy that runs motor on them could not be made: Azure DevOps answered HTTP 403."
   },
-  "package_lock": {"state": "committed"}
+  "package_lock": {"state": "committed", "reason": null}
 }

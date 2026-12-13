@@ -2004,7 +2004,8 @@ export interface GitCiSecrets {
   state: 'ready' | 'missing' | 'unknown';
 }
 export interface GitPackageLock {
-  state: 'committed' | 'saved';
+  reason: string | null;
+  state: 'committed' | 'saved' | 'not-taken';
 }
 export interface GitCiLockResponse {
   files: string[];

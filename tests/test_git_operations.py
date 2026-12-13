@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import dataclasses
 import importlib
 import json
 import re
@@ -67,11 +68,13 @@ from tests._source_files import source_files
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
+    from haute._git_package_lock import CiLock
+
 ROOT = "<root>"
 # A delete's confirmation: the branch (the call's first argument) as listed just before it.
 SEEN = "<seen>"
-# A take-in's published lock, prepared from the repository's ``origin`` when the call runs,
-# by the test and by a child process alike.
+# A take-in's lock, read through the run ``tests/test_package_lock.py`` stands in for when
+# the call runs, and carried whole to a child process.
 PUBLISHED = "<published>"
 SRC = Path(__file__).resolve().parents[1] / "src" / "haute"
 # The released Haute the editor runs where Have CI make it is arranged.
@@ -119,12 +122,19 @@ class _Call:
             return action(*map(at, self.args), **{key: at(v) for key, v in self.kwargs.items()})
 
     def spec(self, root: Path) -> dict[str, object]:
-        """What a child process needs to run the same call."""
+        """What a child process needs to run the same call: a take-in's lock read here and
+        carried whole, since the child reads no run."""
+
+        def carried(value: object) -> object:
+            if value == PUBLISHED:
+                return {"<ci-lock>": dataclasses.asdict(_published(root))}
+            return value
+
         return {
             "root": str(root),
             "fn": self.fn,
-            "args": _jsonable(self.args),
-            "kwargs": _jsonable(self.kwargs),
+            "args": _jsonable([carried(value) for value in self.args]),
+            "kwargs": _jsonable({key: carried(v) for key, v in self.kwargs.items()}),
             "module": self.module,
             "version": self.version,
         }
@@ -141,12 +151,21 @@ def _jsonable(value: object) -> object:
     return value
 
 
-def _published(root: Path) -> object:
-    """The lock ``origin`` published for the project's files, fetched as Push's prepare half
-    fetches it."""
-    from haute._git_package_lock import prepare_published_lock
+def _prepared_lock(root: Path) -> CiLock | None:
+    """What Push's prepare half reads for the project at *root*: the lock the run
+    ``tests/test_package_lock.py`` stands in for kept beside ``origin``."""
+    from haute import _ci_lock_run
+    from haute._git_package_lock import prepare_ci_lock
+    from tests.test_package_lock import _kept_run_lock
 
-    published = prepare_published_lock("origin", root)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_ci_lock_run, "run_lock", _kept_run_lock)
+        return prepare_ci_lock("origin", root)
+
+
+def _published(root: Path) -> CiLock:
+    """The lock the run of the pushed commit kept, as Push's prepare half reads it."""
+    published = _prepared_lock(root)
     assert published is not None
     return published
 
@@ -515,15 +534,13 @@ def _managed_repository(base: Path) -> Path:
 
 
 def _arrange_take_in(base: Path) -> tuple[Path, _Call]:
-    """Push bringing in the lock CI published, as ``tests/test_package_lock.py`` publishes
+    """Push bringing in the lock a CI run kept, as ``tests/test_package_lock.py`` arranges
     one: the save rewrites ``uv.lock`` and adds ``requirements.lock.txt``."""
-    from tests.test_package_lock import _ci_publishes
+    from tests.test_package_lock import _ci_keeps
 
     root = _managed_repository(base)
-    _ci_publishes(root, base)
-    return root, _Call(
-        "take_in_published_lock", (PUBLISHED, ROOT), module="haute._git_package_lock"
-    )
+    _ci_keeps(root, base / "origin.git")
+    return root, _Call("take_in_ci_lock", (PUBLISHED, ROOT), module="haute._git_package_lock")
 
 
 @dataclass(frozen=True)
@@ -859,6 +876,10 @@ def decoded(value):
     if isinstance(value, dict):
         if set(value) == {"<bytes>"}:
             return base64.b64decode(value["<bytes>"])
+        if set(value) == {"<ci-lock>"}:
+            from haute._git_package_lock import CiLock
+
+            return CiLock(**decoded(value["<ci-lock>"]))
         return {key: decoded(item) for key, item in value.items()}
     if isinstance(value, list):
         return [decoded(item) for item in value]
@@ -878,10 +899,6 @@ def at(value):
             is_current=row.is_current,
             is_checked_out=row.is_checked_out,
         )
-    if value == "<published>":
-        from haute._git_package_lock import prepare_published_lock
-
-        return prepare_published_lock("origin", root)
     return root if value == "<root>" else value
 
 
@@ -1412,7 +1429,12 @@ class TestSavesThatWriteTheProjectsOwnFiles:
 
     @staticmethod
     def _arrange(writer: str, base: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, _Call]:
+        from haute import _ci_lock_run
+        from tests.test_package_lock import _kept_run_lock
+
         root, call = _BY_ID[writer].arrange(base)
+        # A Push reads the run tests/test_package_lock.py stands in for, never GitHub.
+        monkeypatch.setattr(_ci_lock_run, "run_lock", _kept_run_lock)
         _write_bytes(root, "connections.toml", b"# The project's connections.\n")
         use_project(root)
         monkeypatch.setattr(
@@ -1449,9 +1471,9 @@ class TestSavesThatWriteTheProjectsOwnFiles:
         if writer == "ci-lock":
             assert _ci_lock_offer.offered(root) is True
             return
-        from haute._git_package_lock import take_in_published_lock
+        from haute._git_package_lock import take_in_ci_lock
 
-        taken = take_in_published_lock(_published(root), root)  # type: ignore[arg-type]
+        taken = take_in_ci_lock(_published(root), root)
         assert taken is not None and taken.state == "saved"
 
     @pytest.mark.parametrize("point", list(_KILL_POINTS))
@@ -1512,9 +1534,7 @@ class TestSavesThatWriteTheProjectsOwnFiles:
             assert _setting(root) is True
             assert _ci_lock_offer.offered(root) is False
         else:
-            from haute._git_package_lock import prepare_published_lock
-
-            assert prepare_published_lock("origin", root) is None
+            assert _prepared_lock(root) is None
 
     @staticmethod
     def _holding(monkeypatch: pytest.MonkeyPatch, *, put_back_too: bool) -> None:
@@ -1557,7 +1577,7 @@ class TestSavesThatWriteTheProjectsOwnFiles:
             else:
                 res = client.post("/api/git/push", json={"remote": "origin"})
                 assert res.status_code == 200, res.text
-                assert res.json()["package_lock"] is None
+                assert res.json()["package_lock"]["state"] == "not-taken"
 
         assert read_operation(root) is None
         self._first_save(root, tip)
@@ -1571,7 +1591,7 @@ class TestSavesThatWriteTheProjectsOwnFiles:
         # The next Push takes it in.
         again = client.post("/api/git/push", json={"remote": "origin"})
         assert again.status_code == 200, again.text
-        assert again.json()["package_lock"] == {"state": "saved"}
+        assert again.json()["package_lock"] == {"state": "saved", "reason": None}
 
     @pytest.mark.parametrize("writer", _WRITERS)
     def test_a_put_back_that_cannot_finish_keeps_the_record_until_retry(
@@ -1617,18 +1637,16 @@ class TestSavesThatWriteTheProjectsOwnFiles:
     ) -> None:
         """Retry, from the project's own root, writes ``products/motor/uv.lock``, not a
         ``uv.lock`` at the repository's root."""
-        from haute import _git_package_lock as package_lock
-        from tests.test_package_lock import _managed
+        from tests.test_package_lock import _ci_keeps, _managed
 
         top, project = self._a_project_in_a_folder(tmp_path / "work")
         _managed(project, tmp_path / "work", old_lock=b"old\n")
-        clone = tmp_path / "work" / "ci"
-        _git(top, "clone", "-q", "-b", WORKING, str(tmp_path / "work" / "origin.git"), str(clone))
-        made = clone / "products" / "motor"
-        (made / "uv.lock").write_bytes(b'version = 1\n[[package]]\nname = "tinydep"\n')
-        (made / "requirements.lock.txt").write_bytes(b"tinydep==1.0\n")
-        assert package_lock.publish_lock(made, package_lock.lock_key(package_lock.head_blobs(made)))
-        call = _Call("take_in_published_lock", (PUBLISHED, ROOT), module="haute._git_package_lock")
+        made = {
+            "uv.lock": b'version = 1\n[[package]]\nname = "tinydep"\n',
+            "requirements.lock.txt": b"tinydep==1.0\n",
+        }
+        _ci_keeps(top, tmp_path / "work" / "origin.git", made, folder="products/motor")
+        call = _Call("take_in_ci_lock", (PUBLISHED, ROOT), module="haute._git_package_lock")
 
         _kill(call, project, "take-in-lock", tmp_path, after=1)
 

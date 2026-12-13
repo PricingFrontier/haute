@@ -383,6 +383,8 @@ _MOVES_NO_REF = frozenset(
         "clone",
         "commit-tree",
         "config",
+        # Asks the credential helpers for a sign-in (Push reading the lock CI kept).
+        "credential",
         "diff",
         "for-each-ref",
         "hash-object",
@@ -559,6 +561,7 @@ def _run_git_process(
     env: dict[str, str] | None = None,
     timeout: float | None = None,
     errors: str | None = None,
+    input: bytes | None = None,
 ) -> _GitProcessResult[str]: ...
 
 
@@ -570,6 +573,7 @@ def _run_git_process(
     env: dict[str, str] | None = None,
     timeout: float | None = None,
     errors: str | None = None,
+    input: bytes | None = None,
 ) -> _GitProcessResult[bytes]: ...
 
 
@@ -580,8 +584,10 @@ def _run_git_process(
     env: dict[str, str] | None = None,
     timeout: float | None = None,
     errors: str | None = None,
+    input: bytes | None = None,
 ) -> _GitProcessResult[str] | _GitProcessResult[bytes]:
-    """Run Git with captured output, translating only an expired timeout.
+    """Run Git with captured output, translating only an expired timeout; *input*, when
+    given, is written to its stdin, which is otherwise empty.
 
     Text output is decoded as UTF-8 with *errors* (strict by default) and universal
     newlines, as a text-mode ``subprocess.run`` would. What a remote command says on stderr
@@ -592,6 +598,7 @@ def _run_git_process(
             cwd=cwd or current_project().root,
             env=env,
             timeout=timeout,
+            input=input,
         )
     except subprocess.TimeoutExpired as exc:
         raise _GitProcessTimeoutError() from exc
@@ -623,16 +630,21 @@ def _decoded(output: bytes, errors: str | None) -> str:
 
 
 def _run_process_group(
-    cmd: list[str], *, cwd: Path, env: dict[str, str] | None, timeout: float | None
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str] | None,
+    timeout: float | None,
+    input: bytes | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run git's *cmd* with no stdin, with every process it starts, killed together at
-    *timeout* (:func:`haute._process_tree.run_process_tree`).
+    """Run git's *cmd*, with no stdin unless *input*, with every process it starts, killed
+    together at *timeout* (:func:`haute._process_tree.run_process_tree`).
 
     A remote command's transport (ssh, a credential helper) is a child of git: ending git
     alone would leave it running and holding the output pipes open, and the pipes cannot
     be closed under Windows' reader threads.
     """
-    return run_process_tree(cmd, cwd=cwd, env=env, timeout=timeout)
+    return run_process_tree(cmd, cwd=cwd, env=env, timeout=timeout, input=input)
 
 
 if sys.platform == "win32":

@@ -3,33 +3,58 @@ requirements_lock`; specs/git-integration, The package lock CI made).
 
 Only uv writes ``uv.lock``, and in such a project the one place uv runs is CI. Ralph
 (2026-12-12): "There shouldn't be any files users have to make manually outside the editor,
-nor any additional terminal commands." So CI makes ``uv.lock`` and ``requirements.lock.txt``
-and publishes them as a tag named for the committed files they were made for, and the
-editor's Push brings them in.
+nor any additional terminal commands." So CI's Package lock workflow makes ``uv.lock`` and
+``requirements.lock.txt`` on a push and keeps them with the run, and the editor's Push reads
+them from a run of a commit the analyst has (second branch review P04-1) and brings them in.
 
 CI's half runs the real uv, offline, on a project with one dependency from a wheel made for
-it; the editor's half needs no uv, since CI's lock is published by hand here through the same
-function CI calls.
+it. The editor's half needs no uv and no GitHub: the run's lock is kept beside the bare
+remote (:func:`_ci_keeps`) and read there by a stand-in of ``_ci_lock_run.run_lock``
+(:func:`_kept_run_lock`), whose own reading of GitHub ``tests/test_ci_lock_run.py`` holds.
 """
 
 from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from haute import _ci_lock_run
 from haute import _git_package_lock as lock
-from haute._package_lock import PUBLISH_NEEDS, PackageLockError, check_lock
-from tests._git_engine_helpers import WORKING, _git, repo  # noqa: F401 - the fixture
+from haute._ci_lock_run import CiLockNotTakenError, RunLock
+from haute._git_core import _is_ancestor
+from haute._package_lock import CI_LOCK_FOLDER, KEY_FILE, PackageLockError, check_lock
+from tests._git_engine_helpers import LEDGER, WORKING, _git, repo  # noqa: F401 - the fixture
+from tests._github_runs import (  # noqa: F401 - the fixtures
+    GitHub,
+    SignIn,
+    github,
+    on_github,
+    sign_in,
+)
+from tests._project import use_project
+
+if TYPE_CHECKING:
+    from fastapi.testclient import TestClient
 
 _PYPROJECT = (
     '[project]\nname = "pricing"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
     'dependencies = ["tinydep"]\n\n[tool.uv]\nno-index = true\nfind-links = ["wheels"]\n'
 )
+_MADE = {
+    "uv.lock": b'version = 1\n[[package]]\nname = "tinydep"\nversion = "1.0"\n',
+    "requirements.lock.txt": b"tinydep==1.0 \\\n    --hash=sha256:00\n",
+}
+#: Beside the bare remote: the lock its stood-in Package lock run kept.
+_KEPT = "kept-run-lock.json"
+#: The reader of GitHub's runs, which every test but the tag's stands in for.
+_REAL_RUN_LOCK = _ci_lock_run.run_lock
 
 
 def _wheel(folder: Path) -> None:
@@ -78,68 +103,74 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-def _tags(checkout: Path) -> list[str]:
-    listed = _git(checkout, "ls-remote", "origin", "refs/tags/haute-lock/*")
-    return [line.split("\t")[1] for line in listed.splitlines() if line]
-
-
-def _check(checkout: Path, provider: str = "azure-devops") -> tuple[bool, str]:
+def _check(checkout: Path, provider: str = "github") -> tuple[bool, str]:
     said: list[str] = []
     passed = check_lock(checkout, said.append, provider=provider)
     return passed, "\n".join(said)
 
 
+def _kept_folder(checkout: Path) -> dict[str, bytes]:
+    folder = checkout / CI_LOCK_FOLDER
+    return {path.name: path.read_bytes() for path in sorted(folder.iterdir())}
+
+
 # ── CI's half ────────────────────────────────────────────────────────────────
 
 
-def test_a_commit_without_a_lock_has_one_made_and_published_for_it(checkout: Path) -> None:
+def test_a_commit_without_a_lock_has_one_made_and_kept_for_the_run(checkout: Path) -> None:
     key = lock.lock_key(lock.head_blobs(checkout))
+    refs = _git(checkout, "ls-remote", "origin")
 
     passed, said = _check(checkout)
 
     assert not passed
-    assert _tags(checkout) == [lock.lock_tag(key)]
-    # The tag holds the two files CI made, and nothing else.
-    tag = lock.lock_tag(key)
-    _git(checkout, "fetch", "-q", "origin", f"{tag}:{tag}")
-    assert _git(checkout, "ls-tree", "--name-only", tag).splitlines() == [
-        "requirements.lock.txt",
-        "uv.lock",
-    ]
+    # The two files as made, and the key of the committed files they were made for.
+    kept = _kept_folder(checkout)
+    assert sorted(kept) == sorted([*lock.LOCK_FILES, KEY_FILE])
     for name in lock.LOCK_FILES:
-        assert _git(checkout, "rev-parse", f"{tag}:{name}") == _git(
-            checkout, "hash-object", "--", name
-        )
-    assert "tinydep==1.0" in (checkout / "requirements.lock.txt").read_text(encoding="utf-8")
-    assert "Press Push in Haute's editor" in said
+        assert kept[name] == (checkout / name).read_bytes()
+    assert kept[KEY_FILE] == f"{key}\n".encode()
+    assert b"tinydep==1.0" in kept["requirements.lock.txt"]
+    assert "Package lock workflow makes both on each push" in said
+    assert "press Push in Haute's editor" in said
+    # Nothing pushed: no tag, no branch.
+    assert _git(checkout, "ls-remote", "origin") == refs
 
 
-def test_a_second_run_for_the_same_commit_publishes_nothing_more(checkout: Path) -> None:
+def test_a_second_run_writes_the_folder_afresh(checkout: Path) -> None:
+    _check(checkout)
+    (checkout / CI_LOCK_FOLDER / "left.txt").write_bytes(b"from an earlier run\n")
+
+    passed, _ = _check(checkout)
+
+    assert not passed
+    assert sorted(_kept_folder(checkout)) == sorted([*lock.LOCK_FILES, KEY_FILE])
+
+
+def test_a_file_at_the_folders_path_is_replaced_not_written_through(checkout: Path) -> None:
+    (checkout / CI_LOCK_FOLDER).write_bytes(b"a file of the project's\n")
+
     _check(checkout)
 
-    passed, said = _check(checkout)
-
-    assert not passed
-    assert len(_tags(checkout)) == 1
-    assert "Press Push in Haute's editor" in said
+    assert sorted(_kept_folder(checkout)) == sorted([*lock.LOCK_FILES, KEY_FILE])
 
 
-def test_a_commit_holding_the_lock_it_would_make_passes_and_publishes_nothing(
+def test_a_commit_holding_the_lock_it_would_make_passes_and_keeps_nothing(
     checkout: Path,
 ) -> None:
     _check(checkout)
     _git(checkout, "add", *lock.LOCK_FILES)
     _git(checkout, "commit", "-q", "-m", "the lock CI made")
-    before = _tags(checkout)
+    (checkout / CI_LOCK_FOLDER).rename(checkout.parent / "kept-before")
 
     passed, said = _check(checkout)
 
     assert passed
-    assert _tags(checkout) == before
+    assert not (checkout / CI_LOCK_FOLDER).exists()
     assert "match pyproject.toml" in said
 
 
-def test_an_export_that_lags_its_lock_is_published_again(checkout: Path) -> None:
+def test_an_export_that_lags_its_lock_is_kept_again(checkout: Path) -> None:
     _check(checkout)
     (checkout / "requirements.lock.txt").write_bytes(b"polars==1.0.0\n")
     _git(checkout, "add", *lock.LOCK_FILES)
@@ -149,23 +180,23 @@ def test_an_export_that_lags_its_lock_is_published_again(checkout: Path) -> None
 
     assert not passed
     key = lock.lock_key(lock.head_blobs(checkout))
-    assert lock.lock_tag(key) in _tags(checkout)
+    assert _kept_folder(checkout)[KEY_FILE] == f"{key}\n".encode()
 
 
-@pytest.mark.parametrize("provider", sorted(PUBLISH_NEEDS))
-def test_a_remote_that_refuses_the_tag_is_named_with_what_to_set(
-    checkout: Path, tmp_path: Path, provider: str
+@pytest.mark.parametrize(
+    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
+)
+def test_a_provider_with_no_ci_lock_is_refused_before_uv_runs(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch, provider: str, named: str
 ) -> None:
-    hook = tmp_path / "origin.git" / "hooks" / "pre-receive"
-    hook.write_bytes(b"#!/bin/sh\necho 'refused by the policy' >&2\nexit 1\n")
-    hook.chmod(0o755)
+    def never(*args: object) -> object:
+        raise AssertionError("uv ran")
 
-    passed, said = _check(checkout, provider)
+    monkeypatch.setattr("haute._package_lock.run_uv", never)
 
-    assert not passed
-    assert _tags(checkout) == []
-    assert "refused by the policy" in said
-    assert PUBLISH_NEEDS[provider] in said
+    with pytest.raises(PackageLockError, match=f"CI cannot make the package lock on {named}"):
+        _check(checkout, provider)
+    assert not (checkout / CI_LOCK_FOLDER).exists()
 
 
 def test_ci_without_uv_is_refused_in_words(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -185,7 +216,15 @@ def test_a_project_whose_dependencies_cannot_be_locked_is_refused_with_uvs_words
 
     with pytest.raises(PackageLockError, match="uv lock"):
         _check(checkout)
-    assert _tags(checkout) == []
+    assert not (checkout / CI_LOCK_FOLDER).exists()
+
+
+def test_a_commit_without_pyproject_has_nothing_to_lock(checkout: Path) -> None:
+    _git(checkout, "rm", "-q", "pyproject.toml")
+    _git(checkout, "commit", "-q", "-m", "no pyproject")
+
+    with pytest.raises(PackageLockError, match="no pyproject.toml"):
+        _check(checkout)
 
 
 # ── The editor's half ────────────────────────────────────────────────────────
@@ -197,6 +236,7 @@ def _managed(
     *,
     setting: bool = True,
     old_lock: bytes | None = None,
+    provider: str = "github",
 ) -> Path:
     """*repo* as the editor keeps it: a project made with pip, its working pair, pushed to a
     bare ``origin``; with *old_lock*, a ``uv.lock`` holding it committed too. Returns the
@@ -204,7 +244,7 @@ def _managed(
     from haute._git import push_working_pair, resolve_ledger
     from haute._git_state import write_working_branch
 
-    ci = '[ci]\nprovider = "azure-devops"\n' + ("requirements_lock = true\n" if setting else "")
+    ci = f'[ci]\nprovider = "{provider}"\n' + ("requirements_lock = true\n" if setting else "")
     (repo / "haute.toml").write_bytes(f'[project]\nname = "pricing"\n\n{ci}'.encode())
     (repo / "pyproject.toml").write_bytes(_PYPROJECT.encode())
     if old_lock is not None:
@@ -221,43 +261,79 @@ def _managed(
     return origin
 
 
-def _ci_publishes(repo: Path, tmp_path: Path, files: dict[str, bytes] | None = None) -> str:  # noqa: F811
-    """What CI does for the commit *repo* pushed: its own clone, the two files made, the lock
-    published for that commit. Returns the key."""
-    clone = tmp_path / "ci"
-    _git(repo, "clone", "-q", "-b", WORKING, str(tmp_path / "origin.git"), str(clone))
-    made = files or {
-        "uv.lock": b'version = 1\n[[package]]\nname = "tinydep"\nversion = "1.0"\n',
-        "requirements.lock.txt": b"tinydep==1.0 \\\n    --hash=sha256:00\n",
-    }
+def _ci_keeps(
+    repo: Path,  # noqa: F811
+    origin: Path,
+    files: dict[str, bytes] | None = None,
+    *,
+    key: str | None = None,
+    branch: str = WORKING,
+    folder: str = "",
+) -> str:
+    """What CI's Package lock run does for the commit *repo* pushed to *branch* of *origin*:
+    its own clone, the two files made in the project's *folder* of it, kept with the run
+    beside the remote for :func:`_kept_run_lock` to read. Returns the key, the committed
+    files' unless *key*."""
+    clone = origin.parent / f"{origin.name}-ci"
+    _git(repo, "clone", "-q", "-b", branch, str(origin), str(clone))
+    made = files or _MADE
     for name, content in made.items():
-        (clone / name).write_bytes(content)
-    key = lock.lock_key(lock.head_blobs(clone))
-    assert lock.publish_lock(clone, key) is True
-    return key
+        (clone / folder / name).write_bytes(content)
+    kept_key = key or lock.lock_key(lock.head_blobs(clone / folder))
+    kept = {
+        "branch": branch,
+        "commit": _git(clone, "rev-parse", "HEAD"),
+        "key": kept_key,
+        "files": {name: base64.b64encode(data).decode("ascii") for name, data in made.items()},
+    }
+    (origin / _KEPT).write_text(json.dumps(kept), encoding="utf-8")
+    return kept_key
+
+
+def _kept_run_lock(remote_url: str, working: str, project_root: Path) -> RunLock | None:
+    """``_ci_lock_run.run_lock`` as GitHub would answer it for the run :func:`_ci_keeps`
+    stood in: its lock when it ran on *working* and the branch holds its commit."""
+    kept_at = Path(remote_url) / _KEPT
+    if not kept_at.is_file():
+        return None
+    kept: dict[str, Any] = json.loads(kept_at.read_text(encoding="utf-8"))
+    if kept["branch"] != working:
+        return None
+    if not _is_ancestor(kept["commit"], f"refs/heads/{working}", cwd=project_root):
+        return None
+    files = {name: base64.b64decode(data) for name, data in kept["files"].items()}
+    return RunLock(key=kept["key"], files=files, commit=kept["commit"], run="run 7 of acme/motor")
+
+
+@pytest.fixture(autouse=True)
+def _runs_stood_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Push reads the run :func:`_ci_keeps` stood in, never GitHub."""
+    monkeypatch.setattr(_ci_lock_run, "run_lock", _kept_run_lock)
 
 
 def _tip_files(repo: Path, ref: str) -> list[str]:  # noqa: F811
     return _git(repo, "ls-tree", "--name-only", ref).splitlines()
 
 
+def _prepared(repo: Path) -> lock.CiLock:  # noqa: F811
+    prepared = lock.prepare_ci_lock("origin", repo)
+    assert prepared is not None
+    return prepared
+
+
 def test_push_brings_in_the_lock_ci_made_and_commits_it_on_its_own(
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
+    _ci_keeps(repo, _managed(repo, tmp_path))
     before = _git(repo, "rev-parse", WORKING)
 
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
-    taken = lock.take_in_published_lock(published, repo)
+    taken = lock.take_in_ci_lock(_prepared(repo), repo)
 
     assert taken is not None and taken.state == "committed"
     tip = _git(repo, "rev-parse", WORKING)
     assert _git(repo, "rev-parse", f"{tip}^1") == before
     assert _git(repo, "log", "-1", "--format=%s", WORKING) == "Lock the project's packages"
-    assert {"uv.lock", "requirements.lock.txt"} <= set(_tip_files(repo, WORKING))
     # The milestone holds the lock and nothing else that was not there.
     changed = _git(repo, "diff", "--name-only", before, WORKING).splitlines()
     assert sorted(changed) == ["requirements.lock.txt", "uv.lock"]
@@ -265,7 +341,7 @@ def test_push_brings_in_the_lock_ci_made_and_commits_it_on_its_own(
     assert (repo / "requirements.lock.txt").read_text() == "tinydep==1.0 \\\n    --hash=sha256:00\n"
     assert _git(repo, "status", "--porcelain", "--untracked-files=no") == ""
     # Nothing left to take: the files now hold it.
-    assert lock.prepare_published_lock("origin", repo) is None
+    assert lock.prepare_ci_lock("origin", repo) is None
 
 
 def test_with_other_saves_waiting_the_lock_is_a_save_for_the_next_commit(
@@ -274,44 +350,43 @@ def test_with_other_saves_waiting_the_lock_is_a_save_for_the_next_commit(
 ) -> None:
     from haute._git import commit_save
 
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
+    _ci_keeps(repo, _managed(repo, tmp_path))
     (repo / "rating.py").write_text("# pipeline, edited\n")
     commit_save(["rating.py"], WORKING, cwd=repo)
     before = _git(repo, "rev-parse", WORKING)
 
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
-    taken = lock.take_in_published_lock(published, repo)
+    taken = lock.take_in_ci_lock(_prepared(repo), repo)
 
     assert taken is not None and taken.state == "saved"
     assert _git(repo, "rev-parse", WORKING) == before
-    assert "uv.lock" in _tip_files(repo, f"{WORKING}-save")
+    assert "uv.lock" in _tip_files(repo, LEDGER)
+    # A save the next Push finds the files hold already: nothing to take, nothing said.
+    assert lock.prepare_ci_lock("origin", repo) is None
 
 
-def test_a_lock_made_for_other_files_is_not_taken(
+def test_a_lock_made_for_other_files_is_not_taken_and_says_why(
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
+    _ci_keeps(repo, _managed(repo, tmp_path))
     (repo / "pyproject.toml").write_bytes(_PYPROJECT.replace("0.1.0", "0.2.0").encode())
 
-    assert lock.prepare_published_lock("origin", repo) is None
+    with pytest.raises(CiLockNotTakenError) as raised:
+        lock.prepare_ci_lock("origin", repo)
+
+    assert str(raised.value) == lock.OTHER_FILES
 
 
 def test_files_changed_between_reading_the_lock_and_taking_it_take_nothing(
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
+    _ci_keeps(repo, _managed(repo, tmp_path))
+    prepared = _prepared(repo)
     (repo / "pyproject.toml").write_bytes(_PYPROJECT.replace("0.1.0", "0.2.0").encode())
     before = _git(repo, "rev-parse", WORKING)
 
-    assert lock.take_in_published_lock(published, repo) is None
+    assert lock.take_in_ci_lock(prepared, repo) is None
     assert not (repo / "uv.lock").exists()
     assert _git(repo, "rev-parse", WORKING) == before
 
@@ -323,18 +398,56 @@ def test_a_checkout_moved_off_the_working_branch_takes_nothing_and_writes_nothin
     """A terminal checked out another branch holding the same package files: the take-in
     leaves that branch's files alone, rather than writing them and then having the save
     refuse the checkout (codebase audit A09-9)."""
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
+    _ci_keeps(repo, _managed(repo, tmp_path))
+    prepared = _prepared(repo)
     _git(repo, "checkout", "-q", "-b", "elsewhere", WORKING)
     before = _git(repo, "rev-parse", "HEAD")
 
-    assert lock.take_in_published_lock(published, repo) is None
+    assert lock.take_in_ci_lock(prepared, repo) is None
     assert not (repo / "uv.lock").exists()
     assert not (repo / "requirements.lock.txt").exists()
     assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
     assert _git(repo, "rev-parse", "HEAD") == before
+
+
+def test_a_remote_copy_moved_while_the_run_was_read_takes_nothing(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A fetch by another tab moved the remote's copy of the branch after the prepare half
+    read the run: the lock is held to the tip it was read with."""
+    _ci_keeps(repo, _managed(repo, tmp_path))
+    prepared = _prepared(repo)
+    tree = _git(repo, "rev-parse", f"{WORKING}^{{tree}}")
+    moved = _git(repo, "commit-tree", tree, "-p", WORKING, "-m", "pushed from elsewhere")
+    _git(repo, "update-ref", f"refs/remotes/origin/{WORKING}", moved)
+    ledger = _git(repo, "rev-parse", LEDGER)
+
+    assert lock.take_in_ci_lock(prepared, repo) is None
+    assert not (repo / "uv.lock").exists()
+    assert _git(repo, "rev-parse", LEDGER) == ledger
+
+
+def test_a_run_whose_commit_the_branch_no_longer_holds_takes_nothing(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """A tab or a terminal rewrote the working branch while the run was read, so the commit
+    that run ran is no longer in its history: the lock is held to that commit."""
+    import dataclasses
+
+    _ci_keeps(repo, _managed(repo, tmp_path))
+    prepared = _prepared(repo)
+    tree = _git(repo, "rev-parse", f"{WORKING}^{{tree}}")
+    unrelated = _git(repo, "commit-tree", tree, "-m", "a commit of no branch's")
+    ledger = _git(repo, "rev-parse", LEDGER)
+
+    assert lock.take_in_ci_lock(dataclasses.replace(prepared, commit=unrelated), repo) is None
+    assert not (repo / "uv.lock").exists()
+    assert _git(repo, "rev-parse", LEDGER) == ledger
+    # The same lock, held to the commit it was read for, is taken.
+    taken = lock.take_in_ci_lock(prepared, repo)
+    assert taken is not None and taken.state == "committed"
 
 
 def test_a_lock_file_linked_to_one_outside_the_project_is_refused_and_left_alone(
@@ -346,22 +459,20 @@ def test_a_lock_file_linked_to_one_outside_the_project_is_refused_and_left_alone
     file outside the project is never written through, and nothing is recorded."""
     from haute._artifact_paths import ProjectWriteRefusedError
 
-    _managed(repo, tmp_path, old_lock=b"old\n")
-    _ci_publishes(repo, tmp_path)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
+    _ci_keeps(repo, _managed(repo, tmp_path, old_lock=b"old\n"))
+    prepared = _prepared(repo)
     outside = tmp_path / "outside.lock"
     outside.write_bytes(b"old\n")
     (repo / "uv.lock").unlink()
     os.link(outside, repo / "uv.lock")
-    ledger = _git(repo, "rev-parse", f"{WORKING}-save")
+    ledger = _git(repo, "rev-parse", LEDGER)
 
     with pytest.raises(ProjectWriteRefusedError, match="uv.lock is a hard link"):
-        lock.take_in_published_lock(published, repo)
+        lock.take_in_ci_lock(prepared, repo)
 
     assert outside.read_bytes() == b"old\n"
     assert not (repo / "requirements.lock.txt").exists()
-    assert _git(repo, "rev-parse", f"{WORKING}-save") == ledger
+    assert _git(repo, "rev-parse", LEDGER) == ledger
 
 
 def test_a_lock_made_for_the_working_branch_is_not_taken_over_pending_saves(
@@ -369,25 +480,21 @@ def test_a_lock_made_for_the_working_branch_is_not_taken_over_pending_saves(
     tmp_path: Path,
 ) -> None:
     """Codex review R2-10: from the working branch, whose save history holds pending saves
-    with another pyproject.toml, the key was held to the working branch's files and the save
-    then checked the save history out, so the lock made for the old requirements was saved
-    beside the new ones. The save history is checked out first, and the key is held to its
-    files: this lock is for other files, and is not taken."""
+    with another pyproject.toml, the key is held to the save history's files, which the save
+    is made over: this lock is for other files, and is not taken."""
     from haute._git import commit_save
 
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
+    _ci_keeps(repo, _managed(repo, tmp_path))
     (repo / "pyproject.toml").write_bytes(_PYPROJECT.replace("0.1.0", "0.2.0").encode())
     commit_save(["pyproject.toml"], WORKING, cwd=repo)
-    ledger = _git(repo, "rev-parse", f"{WORKING}-save")
+    ledger = _git(repo, "rev-parse", LEDGER)
     _git(repo, "checkout", "-q", WORKING)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
+    prepared = _prepared(repo)
 
-    assert lock.take_in_published_lock(published, repo) is None
+    assert lock.take_in_ci_lock(prepared, repo) is None
 
     assert not (repo / "uv.lock").exists()
-    assert _git(repo, "rev-parse", f"{WORKING}-save") == ledger
+    assert _git(repo, "rev-parse", LEDGER) == ledger
     assert b"0.2.0" in (repo / "pyproject.toml").read_bytes()
 
 
@@ -401,32 +508,29 @@ def test_a_save_with_the_index_locked_throughout_puts_the_files_back(
     finds the lock to take in."""
     from haute._git_core import GitError
 
-    _managed(repo, tmp_path, old_lock=b"old\n")
-    _ci_publishes(repo, tmp_path)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
+    _ci_keeps(repo, _managed(repo, tmp_path, old_lock=b"old\n"))
+    prepared = _prepared(repo)
     held = repo / ".git" / "index.lock"
     held.write_bytes(b"")
 
     with pytest.raises(GitError):
-        lock.take_in_published_lock(published, repo)
+        lock.take_in_ci_lock(prepared, repo)
 
     assert (repo / "uv.lock").read_bytes() == b"old\n"
     assert not (repo / "requirements.lock.txt").exists()
     held.unlink()
     assert _git(repo, "status", "--porcelain", "--", "uv.lock", "requirements.lock.txt") == ""
-    assert lock.prepare_published_lock("origin", repo) is not None
+    assert lock.prepare_ci_lock("origin", repo) is not None
 
 
 def _recorded_first_then_the_lock(repo: Path, before: str, first_holds: list[str]) -> None:  # noqa: F811
     """The save history: a save of its own recording *first_holds* as they were, then the
     lock's save on it holding the two lock files alone; the working branch at *before*."""
-    saves = f"{WORKING}-save"
     assert _git(repo, "rev-parse", WORKING) == before
-    lock_changed = _git(repo, "diff", "--name-only", f"{saves}^", saves).splitlines()
+    lock_changed = _git(repo, "diff", "--name-only", f"{LEDGER}^", LEDGER).splitlines()
     assert sorted(lock_changed) == ["requirements.lock.txt", "uv.lock"]
-    assert _git(repo, "log", "-1", "--format=%s", f"{saves}^") == "Updated project files"
-    first_changed = _git(repo, "diff", "--name-only", f"{saves}^^", f"{saves}^").splitlines()
+    assert _git(repo, "log", "-1", "--format=%s", f"{LEDGER}^") == "Updated project files"
+    first_changed = _git(repo, "diff", "--name-only", f"{LEDGER}^^", f"{LEDGER}^").splitlines()
     assert first_changed == first_holds
     assert _git(repo, "status", "--porcelain", "--untracked-files=no") == ""
 
@@ -439,14 +543,11 @@ def test_a_project_file_in_no_save_yet_is_recorded_first_and_the_lock_waits_as_a
     files alone. A new ``connections.toml`` is recorded first, as a save of its own, as every
     save of the project's own files records them, and the lock after it waits for the
     analyst's Commit: no milestone named for the lock holds another file."""
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
+    _ci_keeps(repo, _managed(repo, tmp_path))
     (repo / "connections.toml").write_bytes(b"[connections]\n")
     before = _git(repo, "rev-parse", WORKING)
 
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
-    taken = lock.take_in_published_lock(published, repo)
+    taken = lock.take_in_ci_lock(_prepared(repo), repo)
 
     assert taken is not None and taken.state == "saved"
     _recorded_first_then_the_lock(repo, before, ["connections.toml"])
@@ -456,25 +557,19 @@ def test_a_lock_file_changed_by_hand_is_recorded_first_and_the_lock_waits_as_a_s
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    """A ``uv.lock`` changed by hand, for which CI published a lock: the hand's change is
-    recorded first, so the rewrite loses nothing, and the lock is a save after it."""
-    _managed(repo, tmp_path, old_lock=b"old\n")
+    """A ``uv.lock`` changed by hand, for which CI kept a lock: the hand's change is recorded
+    first, so the rewrite loses nothing, and the lock is a save after it."""
+    origin = _managed(repo, tmp_path, old_lock=b"old\n")
     (repo / "uv.lock").write_bytes(b"changed by hand\n")
-    clone = tmp_path / "ci"
-    _git(repo, "clone", "-q", "-b", WORKING, str(tmp_path / "origin.git"), str(clone))
-    (clone / "uv.lock").write_bytes(b'version = 1\n[[package]]\nname = "tinydep"\n')
-    (clone / "requirements.lock.txt").write_bytes(b"tinydep==1.0\n")
     # CI's lock for the files as they are on disk now.
-    assert lock.publish_lock(clone, lock.lock_key(lock.disk_blobs(repo)))
+    _ci_keeps(repo, origin, key=lock.lock_key(lock.disk_blobs(repo)))
     before = _git(repo, "rev-parse", WORKING)
 
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
-    taken = lock.take_in_published_lock(published, repo)
+    taken = lock.take_in_ci_lock(_prepared(repo), repo)
 
     assert taken is not None and taken.state == "saved"
     _recorded_first_then_the_lock(repo, before, ["uv.lock"])
-    assert _git(repo, "show", f"{WORKING}-save^:uv.lock") == "changed by hand"
+    assert _git(repo, "show", f"{LEDGER}^:uv.lock") == "changed by hand"
 
 
 def test_a_remote_the_project_has_not_set_up_is_never_fetched_from(
@@ -484,13 +579,12 @@ def test_a_remote_the_project_has_not_set_up_is_never_fetched_from(
     """Codex review R2-6: Push's lock comes from one of the project's remotes only; a path
     or an address given as the remote's name, which git would fetch from, gives nothing,
     and nothing is fetched."""
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
+    _ci_keeps(repo, _managed(repo, tmp_path))
     # A folder git reads as a repository when given as a remote: no remote of the project's.
     _git(repo, "clone", "-q", "--bare", str(tmp_path / "origin.git"), str(repo / "incoming"))
 
-    assert lock.prepare_published_lock("incoming", repo) is None
-    assert _git(repo, "for-each-ref", "refs/remotes/haute-lock/", "refs/remotes/incoming/") == ""
+    assert lock.prepare_ci_lock("incoming", repo) is None
+    assert _git(repo, "for-each-ref", "refs/remotes/incoming/") == ""
 
 
 def test_the_committed_files_are_read_from_a_project_in_a_folder_of_its_repository(
@@ -515,61 +609,58 @@ def test_the_committed_files_are_read_from_a_project_in_a_folder_of_its_reposito
     assert lock.head_blobs(project)[0] == nested
 
 
-def test_a_project_whose_computers_have_uv_takes_nothing(
+@pytest.mark.parametrize(
+    ("setting", "provider"),
+    [(False, "github"), (True, "gitlab"), (True, "azure-devops")],
+    ids=["the setting off", "gitlab", "azure-devops"],
+)
+def test_a_project_whose_ci_keeps_no_lock_reads_no_run(
     repo: Path,  # noqa: F811
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    setting: bool,
+    provider: str,
 ) -> None:
-    _managed(repo, tmp_path, setting=False)
-    _ci_publishes(repo, tmp_path)
+    def never(*args: object) -> None:
+        raise AssertionError("a run was read")
 
-    assert lock.prepare_published_lock("origin", repo) is None
+    _ci_keeps(repo, _managed(repo, tmp_path, setting=setting, provider=provider))
+    monkeypatch.setattr(_ci_lock_run, "run_lock", never)
+
+    assert lock.prepare_ci_lock("origin", repo) is None
 
 
-def test_a_remote_with_no_lock_for_the_files_gives_nothing(
+def test_a_branch_whose_run_kept_no_lock_takes_nothing(
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
     _managed(repo, tmp_path)
 
-    assert lock.prepare_published_lock("origin", repo) is None
+    assert lock.prepare_ci_lock("origin", repo) is None
 
 
-def test_a_branch_behind_its_remote_copy_takes_nothing(
+def test_a_branch_behind_its_remote_copy_reads_no_run(
     repo: Path,  # noqa: F811
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Its push is refused anyway: Catch up first, then the next Push takes it. The clone
-    has not fetched since the colleague pushed, so the take-in sees it through Push's own
-    fetch: a milestone made first would leave Catch up refusing too."""
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
+    has not fetched since the colleague pushed, so the prepare half sees it through Push's
+    own fetch, and a milestone made first would leave Catch up refusing too."""
+    origin = _managed(repo, tmp_path)
     other = tmp_path / "colleague"
-    _git(repo, "clone", "-q", "-b", WORKING, str(tmp_path / "origin.git"), str(other))
+    _git(repo, "clone", "-q", "-b", WORKING, str(origin), str(other))
     _git(other, "config", "user.name", "Other")
     _git(other, "config", "user.email", "other@example.com")
     (other / "rating.py").write_text("# a colleague's change\n")
     _git(other, "commit", "-q", "-am", "a colleague's change")
     _git(other, "push", "-q", "origin", WORKING)
-    published = lock.prepare_published_lock("origin", repo)
-    assert published is not None
+    _ci_keeps(repo, origin)
     before = _git(repo, "rev-parse", WORKING)
 
-    assert lock.take_in_published_lock(published, repo) is None
+    assert lock.prepare_ci_lock("origin", repo) is None
     assert _git(repo, "rev-parse", WORKING) == before
     assert not (repo / "uv.lock").exists()
-
-
-def test_the_fetched_lock_is_no_teammates_branch(
-    repo: Path,  # noqa: F811
-    tmp_path: Path,
-) -> None:
-    from haute._git import remote_branches
-
-    _managed(repo, tmp_path)
-    _ci_publishes(repo, tmp_path)
-    assert lock.prepare_published_lock("origin", repo) is not None
-
-    assert remote_branches(cwd=repo) == []
 
 
 def test_the_key_names_each_file_and_an_absent_one() -> None:
@@ -577,35 +668,241 @@ def test_the_key_names_each_file_and_an_absent_one() -> None:
 
     assert lock.lock_key(blobs) != lock.lock_key(("a" * 40, "b" * 40, None))
     assert lock.lock_key(blobs) == lock.lock_key(list(blobs))
-    assert lock.lock_tag(lock.lock_key(blobs)).startswith("refs/tags/haute-lock/")
-    assert lock.lock_tag("k").rsplit("/", 1)[1] == "k"
-
-
-def test_a_commit_without_pyproject_has_nothing_to_lock(checkout: Path) -> None:
-    _git(checkout, "rm", "-q", "pyproject.toml")
-    _git(checkout, "commit", "-q", "-m", "no pyproject")
-
-    with pytest.raises(PackageLockError, match="no pyproject.toml"):
-        _check(checkout)
 
 
 def test_a_project_without_pyproject_takes_nothing(
     repo: Path,  # noqa: F811
     tmp_path: Path,
 ) -> None:
-    _managed(repo, tmp_path)
+    _ci_keeps(repo, _managed(repo, tmp_path))
     (repo / "pyproject.toml").unlink()
 
-    assert lock.prepare_published_lock("origin", repo) is None
+    assert lock.prepare_ci_lock("origin", repo) is None
 
 
-def test_a_remote_that_does_not_answer_in_time_is_a_refusal_in_words(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
+# ── Through Push ─────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def project(repo: Path, tmp_path: Path) -> Path:  # noqa: F811
+    """A GitHub project whose computers bar uv, as the editor keeps it, served."""
+    _managed(repo, tmp_path)
+    use_project(repo)
+    return repo
+
+
+def _push(client: TestClient, status: int = 200) -> Any:
+    res = client.post("/api/git/push", json={"remote": "origin"})
+    assert res.status_code == status, res.text
+    return res.json()
+
+
+def _notice(client: TestClient) -> Any:
+    return client.get("/api/git/working-branch").json()["lock_notice"]
+
+
+def _untouched(client: TestClient, root: Path, tips: tuple[str, str]) -> None:
+    assert not (root / "uv.lock").exists() and not (root / "requirements.lock.txt").exists()
+    assert (_git(root, "rev-parse", WORKING), _git(root, "rev-parse", LEDGER)) == tips
+    assert _notice(client) is None
+
+
+def _tips(root: Path) -> tuple[str, str]:
+    return _git(root, "rev-parse", WORKING), _git(root, "rev-parse", LEDGER)
+
+
+def _a_save_to_push(root: Path) -> None:
+    from haute._git import commit_save
+
+    (root / "rating.py").write_text("# pipeline, edited\n")
+    commit_save(["rating.py"], WORKING, cwd=root)
+
+
+def test_push_reports_a_lock_that_could_not_be_read_and_pushes_anyway(
+    project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def hangs(*args: object, **kwargs: object) -> object:
-        raise TimeoutError("git ls-remote ran past its deadline")
+    unread = "GitHub could not be reached, so the package lock CI made was not read."
 
-    monkeypatch.setattr(lock, "_run_git_process", hangs)
+    def unreadable(*args: object) -> None:
+        raise CiLockNotTakenError(unread)
 
-    with pytest.raises(lock.PublishRefusedError, match="did not finish reaching the remote"):
-        lock.publish_lock(checkout, "k")
+    monkeypatch.setattr(_ci_lock_run, "run_lock", unreadable)
+    _a_save_to_push(project)
+    tips = _tips(project)
+
+    answer = _push(client)
+
+    assert answer["package_lock"] == {"state": "not-taken", "reason": unread}
+    assert _git(project, "rev-parse", f"origin/{LEDGER}") == tips[1]
+    _untouched(client, project, tips)
+
+
+def test_push_reports_a_lock_made_for_other_files_and_pushes_anyway(
+    project: Path, client: TestClient
+) -> None:
+    from haute._git import commit_save
+
+    _ci_keeps(project, project.parent / "origin.git")
+    (project / "pyproject.toml").write_bytes(_PYPROJECT.replace("0.1.0", "0.2.0").encode())
+    commit_save(["pyproject.toml"], WORKING, cwd=project)
+    tips = _tips(project)
+
+    answer = _push(client)
+
+    assert answer["package_lock"] == {"state": "not-taken", "reason": lock.OTHER_FILES}
+    assert _git(project, "rev-parse", f"origin/{LEDGER}") == tips[1]
+    _untouched(client, project, tips)
+
+
+def test_push_reports_a_take_in_refused_and_pushes_anyway(
+    project: Path, client: TestClient, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.lock"
+    outside.write_bytes(b"outside\n")
+    os.link(outside, project / "uv.lock")
+    # CI's lock for the files as they are on disk now, the linked uv.lock among them.
+    _ci_keeps(project, tmp_path / "origin.git", key=lock.lock_key(lock.disk_blobs(project)))
+    _a_save_to_push(project)
+    ledger = _git(project, "rev-parse", LEDGER)
+
+    answer = _push(client)
+
+    assert answer["package_lock"]["state"] == "not-taken"
+    assert "uv.lock is a hard link" in answer["package_lock"]["reason"]
+    assert _git(project, "rev-parse", f"origin/{LEDGER}") == ledger
+    assert outside.read_bytes() == b"outside\n"
+    assert not (project / "requirements.lock.txt").exists()
+
+
+def test_a_push_that_fails_after_the_take_in_still_announces_it(
+    project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second branch review P06-2: the take-in changed the files and the history, so its
+    tabs are told and the lock notice raised, though the push then failed and its response
+    ran no background task."""
+    from haute._event_bus import default_bus
+    from haute._git_core import GitRemoteUnavailableError
+
+    _ci_keeps(project, project.parent / "origin.git")
+    published: list[tuple[str, object]] = []
+
+    def fails(*args: object) -> None:
+        raise GitRemoteUnavailableError("Could not refresh 'origin'.")
+
+    monkeypatch.setattr("haute.routes.git.push_with_ci_secrets", fails)
+    heard = [
+        default_bus.subscribe(topic, lambda data, topic=topic: published.append((topic, data)))
+        for topic in ("git.tree.changed", "git.branch.changed")
+    ]
+    try:
+        _push(client, 400)
+    finally:
+        for stop in heard:
+            stop()
+
+    assert [topic for topic, _ in published].count("git.tree.changed") == 1
+    assert ("git.branch.changed", {"lock_notice": True}) in published
+    assert _notice(client) == {"state": "changed", "detail": None}
+    assert _git(project, "log", "-1", "--format=%s", WORKING) == "Lock the project's packages"
+
+
+def test_a_milestone_refused_after_the_save_leaves_the_lock_a_save(
+    project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from haute._git_core import GitDomainError
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise GitDomainError("The milestone was refused.")
+
+    _ci_keeps(project, project.parent / "origin.git")
+    before = _git(project, "rev-parse", WORKING)
+    monkeypatch.setattr(lock, "merge_to_working", refused)
+
+    answer = _push(client)
+
+    assert answer["package_lock"] == {"state": "saved", "reason": None}
+    assert _git(project, "rev-parse", WORKING) == before
+    assert "requirements.lock.txt" in _tip_files(project, LEDGER)
+
+
+def test_a_working_branch_switched_while_the_run_was_read_takes_nothing(
+    project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tab switched the project to another branch holding the same three files while the
+    run was read: the lock was read for the branch it left, so nothing is written, saved or
+    noticed."""
+    from haute._git import set_working_branch
+
+    other = "pricing-other"
+    _git(project, "branch", other, WORKING)
+    # The other branch is on the remote at the same commit: only the branch the lock was
+    # read for tells the two apart.
+    _git(project, "push", "-q", "origin", other)
+    _ci_keeps(project, project.parent / "origin.git")
+
+    def switches_while_read(remote_url: str, working: str, project_root: Path) -> RunLock | None:
+        kept = _kept_run_lock(remote_url, working, project_root)
+        set_working_branch(other, project, cwd=project)
+        return kept
+
+    monkeypatch.setattr(_ci_lock_run, "run_lock", switches_while_read)
+    tips = {branch: _git(project, "rev-parse", branch) for branch in (WORKING, LEDGER, other)}
+
+    answer = _push(client)
+
+    assert answer["package_lock"] is None
+    assert {branch: _git(project, "rev-parse", branch) for branch in tips} == tips
+    assert not (project / "uv.lock").exists()
+    assert not (project / "requirements.lock.txt").exists()
+    assert _notice(client) is None
+
+
+def test_a_defect_reading_the_run_propagates(
+    project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure that is no reading's is Haute's own: the Push fails loudly rather than
+    reading it as nothing to take, and publishes nothing."""
+
+    def defect(*args: object) -> None:
+        raise KeyError("workflow_runs")
+
+    monkeypatch.setattr(_ci_lock_run, "run_lock", defect)
+    _a_save_to_push(project)
+    published = _git(project, "ls-remote", "origin")
+
+    _push(client, 500)
+
+    assert _git(project, "ls-remote", "origin") == published
+
+
+def test_a_correctly_named_tag_on_the_remote_is_never_taken(
+    project: Path,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    github: GitHub,  # noqa: F811
+    sign_in: SignIn,  # noqa: F811
+) -> None:
+    """Second branch review P04-1, the original attack: anyone allowed to push a tag pushed
+    ``haute-lock/<key>``, named for the project's files, holding a lock of their making. Push
+    reads a run's lock alone, through GitHub's API, which holds no run: nothing changes."""
+    origin = tmp_path / "origin.git"
+    planted = tmp_path / "planted"
+    _git(project, "clone", "-q", "-b", WORKING, str(origin), str(planted))
+    for name, content in _MADE.items():
+        (planted / name).write_bytes(content)
+    key = lock.lock_key(lock.head_blobs(planted))
+    _git(planted, "add", *_MADE)
+    _git(planted, "-c", "user.name=M", "-c", "user.email=m@example.com", "commit", "-qm", "x")
+    _git(planted, "push", "-q", "origin", f"HEAD:refs/tags/haute-lock/{key}")
+    # The real reader, against a GitHub whose Package lock workflow never ran.
+    monkeypatch.setattr(_ci_lock_run, "run_lock", _REAL_RUN_LOCK)
+    on_github(monkeypatch)
+    tips = _tips(project)
+
+    answer = _push(client)
+
+    assert answer["package_lock"] is None
+    assert [path for _host, path, _ in github.requests if path.endswith("/runs")]
+    assert sign_in.asked
+    _untouched(client, project, tips)

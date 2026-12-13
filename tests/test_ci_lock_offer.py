@@ -199,6 +199,31 @@ def test_not_offered_without_ci_or_with_the_setting_on(
     assert _offered(client) is False
 
 
+@pytest.mark.parametrize(
+    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
+)
+def test_not_offered_and_refused_where_ci_cannot_make_the_lock(
+    client: TestClient, project: Path, provider: str, named: str
+) -> None:
+    """Azure DevOps and GitLab have no CI lock (specs/pipeline-config, ``[ci]
+    requirements_lock``): the offer is not made, and Have CI make it, asked directly, is
+    refused in words with nothing written."""
+    text = (project / "haute.toml").read_text(encoding="utf-8")
+    _write(
+        project, "haute.toml", text.replace('provider = "github"', f'provider = "{provider}"', 1)
+    )
+    _git(project, "commit", "-qam", f"CI on {named}")
+    _adopt(client)
+    head = _git(project, "rev-parse", "HEAD")
+
+    assert _offered(client) is False
+    detail = " ".join(_refused(client).split())
+
+    assert f"CI cannot make the package lock on {named}" in detail
+    _nothing_written(project, head)
+    assert _setting(project) is None
+
+
 def test_not_offered_where_the_settings_cannot_be_read(client: TestClient, project: Path) -> None:
     _adopt(client)
     _write(project, "haute.toml", "[ci\n")
@@ -551,16 +576,17 @@ def test_the_files_are_worked_out_from_the_pending_saves_not_the_working_branch(
 
 
 def test_a_github_folder_linked_outside_the_project_is_left_as_it_is(
-    client: TestClient, project: Path, tmp_path_factory: pytest.TempPathFactory
+    project: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
-    """Codex review R2-1, second round: the empty GitHub folders a GitLab project no longer
-    needs are removed under the project's path rules, so a ``.github`` that is a link or
-    junction to a folder outside is never followed, and that folder's empty ``workflows``
-    survives."""
-    _write(project, "haute.toml", _settings("gitlab"))
+    """Codex review R2-1, second round: the empty GitHub folders a project's CI files no
+    longer need are removed under the project's path rules, so a ``.github`` that is a link
+    or junction to a folder outside is never followed, and that folder's empty
+    ``workflows`` survives. Have CI make it writes GitHub's files alone now (Azure DevOps
+    and GitLab have no CI lock), so the shared step is held here as ``haute ci update``
+    takes it for a GitLab project."""
+    from haute._ci_update import remove_empty_github_folders
+
     _git(project, "rm", "-rq", ".github")
-    _git(project, "add", "-A")
-    _git(project, "commit", "-qm", "on GitLab")
     outside = tmp_path_factory.mktemp("outside")
     (outside / "workflows").mkdir()
     if os.name == "nt":
@@ -569,9 +595,8 @@ def test_a_github_folder_linked_outside_the_project_is_left_as_it_is(
         _winapi.CreateJunction(str(outside), str(project / ".github"))
     else:
         (project / ".github").symlink_to(outside, target_is_directory=True)
-    _adopt(client)
 
-    _turn_on(client)
+    remove_empty_github_folders(project, keep=[".gitlab-ci.yml"])
 
     assert (outside / "workflows").is_dir()
     assert (project / ".github").exists()

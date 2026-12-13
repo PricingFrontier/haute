@@ -1169,8 +1169,8 @@ GitLab, which have no CI lock (`haute ci update` refuses the setting with either
 words: specs/cli). Their generated files hold no lock check, no lock step and no credential
 kept for one.
 
-1. **The checks lock first** (`_LOCK_THEN_INSTALL`, `uv lock` ahead of their `uv sync --frozen`,
-   which fails without a lock and installs a stale one as it is). On GitHub the setup action
+1. **The checks lock first** (`uv lock` ahead of their `uv sync --frozen`, which fails without
+   a lock and installs a stale one as it is). The setup action
    takes a `lock` input its `uv lock` step runs under, and each job of the checks' workflow
    passes it. No other job locks: a deploy job installs with `uv sync --frozen` from the lock its commit
    holds, or fails for want of one.
@@ -1180,12 +1180,12 @@ kept for one.
    never hides ruff's reports: the step (`bash -e` on GitHub) runs both and fails at the end; the step is named "Lock file and ruff
    checks".
 3. **A workflow of its own keeps the lock.** `_with_ci_lock` adds
-   `.github/workflows/lock.yml` (`_GITHUB_LOCK_WORKFLOW`), headed by `CI_FILE_MARK` as every
+   `<project>/.github/workflows/lock.yml` (`_GITHUB_LOCK_WORKFLOW`), headed by `CI_FILE_MARK` as every
    generated file is and listed in `GENERATED_CI_FILES`, so `haute ci update` removes it with
    the setting off or another provider: `name: Package lock`; `on: push` with
    `branches-ignore: [<CI_PUBLISH_BRANCH>]` and `paths:` `pyproject.toml`, `uv.lock`,
-   `requirements.lock.txt`, `.github/workflows/lock.yml` and
-   `.github/actions/setup/action.yml`, so the push that brings the workflow in (Have CI make
+   `requirements.lock.txt`, and the workflow's own file and the setup action's (as
+   `_GITHUB_LOCK_WORKFLOW` and `_GITHUB_SETUP_ACTION_DIR` name them), so the push that brings the workflow in (Have CI make
    it, `haute ci update`, `haute init`) starts its first run even where no package file
    changed, as does a push that repairs the workflow or its setup (Codex's design review,
    round 3); `permissions: contents: read`; one job, `lock`, on the runner the
@@ -1198,8 +1198,7 @@ kept for one.
    `if-no-files-found: ignore`. A push run executes the pushed commit's own workflow file, with
    no merge, so the run that made a lock ran that commit's code (Codex's design review, round
    2: a pull request's run executes its merge with `main`). The lint job keeps its check and
-   keeps nothing; no job is given permission to push (`_GITHUB_MAY_PUSH` is gone with the
-   tag).
+   keeps nothing; no job is given permission to push.
 
 `haute ci lock` is `haute._package_lock.check_lock(project_root, say, provider=...)`. It
 refuses any provider but `github` in words before it runs uv: CI cannot make the package

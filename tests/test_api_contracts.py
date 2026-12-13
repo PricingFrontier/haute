@@ -401,7 +401,7 @@ EXPECTED_API_CONTRACT_FINGERPRINT = {
     },
     "/api/git/ci-lock": {
         "POST": {
-            "request_ref": None,
+            "request_ref": "#/components/schemas/GitCiLockRequest",
             "success_schema": {"$ref": "#/components/schemas/GitCiLockResponse"},
         },
     },

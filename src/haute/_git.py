@@ -79,9 +79,9 @@ from haute._git_merge import (
     snapshot_for_bring_in,
 )
 from haute._git_package_lock import (
-    PublishedLock,
-    prepare_published_lock,
-    take_in_published_lock,
+    CiLock,
+    prepare_ci_lock,
+    take_in_ci_lock,
 )
 from haute._git_read_models import (
     ignore_rule,
@@ -246,10 +246,10 @@ __all__ = [
     "prepare_open_remote_branch",
     "prepare_remote_pair",
     "pipeline_file_states",
-    "PublishedLock",
-    "prepare_published_lock",
+    "CiLock",
+    "prepare_ci_lock",
     "push_working_pair",
-    "take_in_published_lock",
+    "take_in_ci_lock",
     "refresh_remotes",
     "remote_access",
     "remote_branches",

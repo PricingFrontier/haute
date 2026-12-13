@@ -302,13 +302,14 @@ git push
 
 ## Computers without uv
 
-A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). A project started on a computer without uv has it set already, and the editor offers to set it when it runs on such a computer. The checks then work differently:
+CI can't make the package lock here, because the sign-in Git holds for GitLab can't read a pipeline's files, so Haute couldn't bring in a lock this CI made. So a project whose computers bar uv (and ruff) needs someone with uv, IT or a maintainer, to make `uv.lock` and `requirements.lock.txt` from the project folder and commit them, each time `pyproject.toml` changes:
 
-- Every check job runs `uv lock` before it installs, so each check runs on the lock `pyproject.toml` gives.
-- The `lint` job runs `haute ci lock` with its ruff checks. When the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass. If other changes are waiting, Push records the lock as a save instead: **Commit**, then **Push** again ([what Push does with the lock](../../getting-started/installing-haute.md#when-uv-itself-is-barred)).
-- No deploy job runs `uv lock`. A deploy installs the lock its commit holds, the one the pull request merged.
+```powershell
+uv lock
+uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
+```
 
-Publishing the tag uses the job's token, as the production job's release tag does, so it needs the setting under [Step 1](#step-1-add-your-credentials-as-cicd-variables) that lets the job's token push. Without it the lint job says the files could not be published.
+Each laptop then installs from `requirements.lock.txt` ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.
 
 ## Running the jobs on your own runners
 
@@ -416,7 +417,6 @@ After upgrading Haute, or changing any of these settings in `haute.toml`, run `h
 - `[ci.staging] endpoint_suffix`
 - `[ci.production] environment`
 - `[ci] runner`
-- `[ci] requirements_lock`
 - the Python version in `.python-version`, which the file names as its jobs' image
 
 `haute ci update` overwrites changes you made to the file by hand: see [Keeping the generated files up to date](index.md#keeping-the-generated-files-up-to-date) for what it rewrites and removes.

@@ -311,6 +311,7 @@ def ci_update(
         app_env_example,
         ci_credentials,
         ci_files,
+        ci_lock_refused,
         ci_server_engine,
         connection_variables,
         env_example,
@@ -336,6 +337,10 @@ def ci_update(
     runner = deploy_config.ci.runner
     service_connection = deploy_config.ci.service_connection
     lock = deploy_config.ci.requirements_lock if requirements_lock is None else requirements_lock
+    # Refused in its own words before the generators run, which would refuse it as a provider.
+    refused = ci_lock_refused(provider) if lock else None
+    if refused is not None:
+        raise CiUpdateError(refused)
     # A workbench project's workflows deploy no endpoint, so neither key reaches them.
     endpoint_checks = (
         ()

@@ -196,13 +196,17 @@ other (second branch review P04-1; Ralph, 2026-12-13):
   branch: the run ran code from the analyst's own history. A branch never pushed has had no
   run, and one whose remote copy holds a commit the clone lacks takes nothing, since the push
   is refused anyway.
-- **The run** is one of the generated Package lock workflow (`.github/workflows/lock.yml`),
-  started by a push of that commit to the working branch within the remote's own repository.
+- **The run** is one of the generated Package lock workflow
+  (`<project>/.github/workflows/lock.yml`), started by a push of that commit to the working
+  branch within the remote's own repository.
   GitHub runs a pushed commit's own workflow file, and writes a run's artifacts from that run's
   own jobs alone, so the lock is one that commit's own workflow made. A pull request's run,
   which executes the pull request merged with `main` (whose workflow someone else may have
-  changed), and a run started any other way are never read. Of those runs, the newest that kept
-  a lock is read, and its latest attempt's lock.
+  changed), and a run started any other way are never read. Of those runs, the newest that has
+  finished decides, a run still under way being passed over: its latest attempt's lock is
+  read when it kept one, and nothing is taken when it found the lock current or failed before
+  making one. A lock an older run kept was made for files a later push replaced, and read past
+  a finished run it would warn at every Push.
 - **The sign-in** is the analyst's own: the one Git holds for `github.com` over HTTPS, which
   a remote reached over SSH may lack (Push then says to use the remote's https address and
   sign in). Git is never let ask: a sign-in it holds is used, renewed silently by Git
@@ -238,8 +242,9 @@ of the change resolves it, once its Package lock run has finished, followed by P
 take-in was refused with nothing changed, a lock file being a link or held open by another
 program. It says nothing where there is nothing to take: the setting off, a hosted session, a
 project checked out on another branch (a terminal moved it), a remote the project has not set
-up, a branch with no Package lock run of a commit it holds, or none of whose such runs kept a
-lock (the lock was current, or the run has not finished), and a lock the files hold already.
+up, a branch with no finished Package lock run of a commit it holds, or whose newest kept no
+lock (the lock was current, or the run failed before making one, as its log says), and a lock
+the files hold already.
 
 The lock notice is raised for a lock taken in, as for any change to `requirements.lock.txt`:
 the lock is CI's own, made from code the analyst has, so reinstalling from it before CI checks

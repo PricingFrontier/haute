@@ -43,6 +43,11 @@ The dev job reads four variables of its own: `DEV_AZURE_SUBSCRIPTION_ID`, `DEV_A
 
 ## Computers without uv
 
-A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). A project started on a computer without uv has it set already, and the editor offers to set it when it runs on such a computer. Every check job runs `uv lock` before it installs. The lint job's **Lock file and ruff checks** step runs `haute ci lock`: when the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass. If other changes are waiting, Push records the lock as a save instead: **Commit**, then **Push** again ([what Push does with the lock](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). No release job runs `uv lock`: a release installs the lock its commit holds.
+CI can't make the package lock here, because the sign-in Git holds for GitLab can't read a pipeline's files, so Haute couldn't bring in a lock this CI made. So a project whose computers bar uv (and ruff) needs someone with uv, IT or a maintainer, to make `uv.lock` and `requirements.lock.txt` from the project folder and commit them, each time `pyproject.toml` changes:
 
-Publishing the tag uses the job's token, which GitLab does not let push by default. As a Maintainer or Owner of the project, go to **Settings** → **CI/CD**, expand **Job token permissions**, and under **Permissions** select **Allow Git push requests to the repository**. The setting is in GitLab 18.4 and later. Without it the lint job says the files could not be published.
+```powershell
+uv lock
+uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
+```
+
+Each laptop then installs from `requirements.lock.txt` ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.

@@ -204,8 +204,8 @@ def handle_ci_update() -> None:
     if requirements_lock and not (project_dir / REQUIREMENTS_LOCK_FILE).exists():
         click.echo(
             f"[ci] requirements_lock is on and there is no {REQUIREMENTS_LOCK_FILE} yet. CI "
-            "makes it, with uv.lock, at the next pull request, and Push in the editor brings "
-            "both in."
+            "makes it, with uv.lock, at the next push, in its Package lock run, and Push in the "
+            "editor brings both in."
         )
 
 
@@ -334,7 +334,7 @@ def update() -> None:
 
 @ci.command(name="lock", need="project")
 def lock() -> None:
-    """Lock the packages, and publish the lock when the commit lacks it ([ci]
+    """Lock the packages, and keep the lock for the run when the commit lacks it ([ci]
     requirements_lock)."""
     handle_ci_lock()
 

@@ -47,7 +47,7 @@ GIT_SERIALIZED_MUTATORS = {
         "restore_version",
         "retry_interrupted",
     },
-    "haute._git_package_lock": {"take_in_published_lock"},
+    "haute._git_package_lock": {"take_in_ci_lock"},
     "haute._git_remote": {
         "bundle_create",
         "catch_up_from_snapshot",

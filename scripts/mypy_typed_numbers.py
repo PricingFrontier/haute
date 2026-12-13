@@ -96,6 +96,10 @@ NOT_TYPED: dict[str, str] = {
     "haute._execute_lazy._extract_error_line::int(match.group(1))": (
         "a line number in Python's own error text, matched by its pattern"
     ),
+    "haute._ci_lock_run._lock_artifact::int(named[1])": (
+        "the attempt in an artifact's name the generated Package lock workflow gave it, digits "
+        "matched by its pattern"
+    ),
     "haute._git_core._leg_between::int(parts[0])": "a count in git's own output",
     "haute._git_merge._merge_tree::int(fields[at])": "a count in git's own output",
     "haute._git_merge._merge_tree::int(stage)": "a stage number in git's own output",

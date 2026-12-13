@@ -842,7 +842,7 @@ def _lint_step_names(project: Path) -> list[str]:
     return list(_lint_steps(project))
 
 
-_CI_MAKES_IT = "CI makes it, with uv.lock, at the next pull request"
+_CI_MAKES_IT = "CI makes it, with uv.lock, at the next push, in its Package lock run"
 
 
 def test_update_puts_the_lock_check_in_the_ruff_step_and_says_ci_makes_the_lock(
@@ -905,6 +905,52 @@ def test_lock_exits_on_what_the_check_found_and_says_it(
 
     assert result.exit_code == code, result.output
     assert "what the check found" in result.output
+
+
+def _provider(project: Path, provider: str) -> None:
+    toml = project / "haute.toml"
+    text = toml.read_text(encoding="utf-8")
+    line = next(line for line in text.splitlines() if line.startswith("provider = "))
+    toml.write_text(text.replace(line, f'provider = "{provider}"', 1), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
+)
+def test_update_refuses_requirements_lock_where_ci_cannot_make_it(
+    runner, project: Path, provider: str, named: str
+) -> None:
+    """Azure DevOps and GitLab have no CI lock: the editor could not tell a lock their CI
+    made from a planted one (specs/pipeline-config, ``[ci] requirements_lock``)."""
+    _provider(project, provider)
+    _set_under_ci(project, "requirements_lock = true")
+    before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 1
+    said = " ".join(result.output.split())
+    assert (
+        f"[ci] requirements_lock is for GitHub: CI cannot make the package lock on {named}" in said
+    )
+    assert "Traceback" not in result.output
+    after = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
+    assert after == before
+
+
+@pytest.mark.parametrize(
+    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
+)
+def test_lock_refuses_a_project_whose_ci_cannot_make_it(
+    runner, project: Path, provider: str, named: str
+) -> None:
+    _provider(project, provider)
+
+    result = runner.invoke(cli, ["ci", "lock"])
+
+    assert result.exit_code == 1
+    assert f"CI cannot make the package lock on {named}" in " ".join(result.output.split())
+    assert not (project / "haute-lock").exists()
 
 
 def test_lock_that_cannot_run_exits_1_in_its_words(runner, project: Path) -> None:

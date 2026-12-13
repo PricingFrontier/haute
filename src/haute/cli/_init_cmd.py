@@ -913,10 +913,12 @@ def handle_init(config: InitConfig) -> None:
     )
     from haute._project_python import ProjectPythonError, project_python_version
     from haute._scaffold import (
+        CI_LOCK_PROVIDERS,
         DEFAULT_SERVICE_CONNECTION,
         SERVICE_UPDATED_TARGETS,
         app_env_example,
         ci_files,
+        ci_provider_name,
         ci_secret_names,
         connection_variables,
         connections_toml,
@@ -1010,17 +1012,18 @@ def handle_init(config: InitConfig) -> None:
     else:
         requirement = "haute[azure]" if answers.target in SERVICE_UPDATED_TARGETS else "haute"
     # A project started where uv is not on PATH has its lock made by CI (``[ci]
-    # requirements_lock``), the one place uv runs; with no CI, nothing could make it. A re-run
-    # keeps the setting the project has: whose computer runs it says nothing of the team's.
+    # requirements_lock``), the one place uv runs, where the editor can read what CI made:
+    # GitHub's alone (CI_LOCK_PROVIDERS). A re-run keeps the setting the project has, whose
+    # computer runs it saying nothing of the team's, unless it moves the project off GitHub.
     if previous is not None:
         previous_ci = previous.get("ci")
         lock_in_ci = (
-            ci != "none"
+            ci in CI_LOCK_PROVIDERS
             and isinstance(previous_ci, dict)
             and previous_ci.get("requirements_lock") is True
         )
     else:
-        lock_in_ci = ci != "none" and shutil.which("uv") is None
+        lock_in_ci = ci in CI_LOCK_PROVIDERS and shutil.which("uv") is None
     # The lint job then runs this Haute's `haute ci lock` over the Haute pyproject.toml lets CI
     # install, so its haute requirement is readied for it in the write below; a refusal comes
     # here, before anything is written. uv init's leftovers, removed in between, touch nothing
@@ -1226,8 +1229,15 @@ def handle_init(config: InitConfig) -> None:
         if lock_in_ci:
             click.echo(
                 "\nuv is not on PATH, so CI makes uv.lock and requirements.lock.txt"
-                " ([ci] requirements_lock): at the first pull request it publishes them,"
+                " ([ci] requirements_lock): at the first push, in its Package lock run,"
                 " and Push in the editor brings them in."
+            )
+        elif ci != "none" and ci not in CI_LOCK_PROVIDERS:
+            click.echo(
+                f"\nuv is not on PATH, and CI cannot make the package lock on "
+                f"{ci_provider_name(ci)}, since the editor's Push cannot read a lock its runs "
+                "keep: make uv.lock and requirements.lock.txt where uv is installed, and "
+                "commit them."
             )
     elif rerun:
         if pyproject_changed:

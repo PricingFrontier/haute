@@ -26,9 +26,11 @@ from fastapi import APIRouter, BackgroundTasks, Query, Request
 from haute import _ci_lock_offer, _lock_notice, _project_storage
 from haute._artifact_paths import ProjectWriteRefusedError, ordinary_path_problem
 from haute._ci_lock_offer import CiLockError, turn_on_ci_lock
+from haute._ci_lock_run import CiLockNotTakenError
 from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_ci_secrets
 from haute._event_bus import default_bus
 from haute._git import (
+    GitDomainError,
     GitError,
     GitInterruptedError,
     GitMilestoneForkError,
@@ -73,7 +75,7 @@ from haute._git import (
     working_milestones,
 )
 from haute._git_lock import repository_mutation
-from haute._git_package_lock import prepare_published_lock, take_in_published_lock
+from haute._git_package_lock import prepare_ci_lock, take_in_ci_lock
 from haute._git_state import read_operation
 from haute._logging import get_logger
 from haute._project_context import current_project
@@ -301,6 +303,8 @@ def _rewriting_tree(
     background: BackgroundTasks,
     settle: GitSettleUnrecorded | None = None,
     before_settle: Callable[[], None] | None = None,
+    *,
+    announce_now: bool = False,
 ) -> Iterator[None]:
     """Run a git action that may rewrite the files, with the watcher paused through
     it; once the response is sent, the server broadcasts what is on disk
@@ -319,7 +323,12 @@ def _rewriting_tree(
     before anything runs and again once the action has answered or failed: a change is kept
     as the project's lock notice (``haute._lock_notice``), and every tab is told to read its
     readiness again. Bytes on disk, not HEAD's: a restore over an unrecorded edit, a Put back
-    or a Retry change the file with HEAD the same."""
+    or a Retry change the file with HEAD the same.
+
+    *announce_now* announces the change as the block ends rather than with the response: an
+    action that goes on after the block (Push's take-in of CI's lock) may fail, and a failed
+    response runs no background task, though the files changed (second branch review
+    P06-2)."""
     root = current_project().root
     if settle is not None:
         for path in settle.files:
@@ -363,6 +372,11 @@ def _rewriting_tree(
         if noticed:
             default_bus.publish("git.branch.changed", {"lock_notice": True})
         raise
+    if announce_now:
+        default_bus.publish("git.tree.changed", {"pipelines_before": before})
+        if noticed:
+            default_bus.publish("git.branch.changed", {"lock_notice": True})
+        return
     background.add_task(default_bus.publish, "git.tree.changed", {"pipelines_before": before})
     if noticed:
         background.add_task(default_bus.publish, "git.branch.changed", {"lock_notice": True})
@@ -746,8 +760,9 @@ def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushRespon
     there; a first publication sets the missing ones before the default branch is
     created (:func:`haute._ci_secrets.push_with_ci_secrets`).
 
-    First, a package lock CI published for the project's files is brought in
-    (:func:`_bring_in_package_lock`), so the push sends it."""
+    First, the package lock a CI run of the branch kept is brought in
+    (:func:`_bring_in_package_lock`), so the push sends it; the response's ``package_lock``
+    says what became of it."""
     root = current_project().root
     package_lock = _bring_in_package_lock(body.remote, root, background)
     try:
@@ -758,38 +773,63 @@ def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushRespon
     return response.model_copy(update={"package_lock": package_lock})
 
 
+#: What Push says of a lock it could not read or write when git's own words, which may hold
+#: paths and addresses, are not shown: the log keeps them.
+_LOCK_NOT_READ = (
+    "Git could not read the project's package files, so the package lock CI made was not "
+    "brought in. Push again to try once more."
+)
+_LOCK_NOT_WRITTEN = (
+    "Git could not write the package lock CI made, so neither file was changed. Push again to "
+    "try once more."
+)
+
+
+def _lock_not_taken(remote: str, failure: Exception, reason: str) -> GitPackageLock:
+    """``not-taken`` with *reason*, *failure* logged: the push goes ahead (X4-5)."""
+    logger.warning("package_lock_not_taken", remote=remote, error=str(failure))
+    return GitPackageLock(state="not-taken", reason=reason)
+
+
 def _bring_in_package_lock(
     remote: str, root: Path, background: BackgroundTasks
 ) -> GitPackageLock | None:
-    """The package lock *remote* published for the project's files, saved and written, and
-    committed on its own when nothing else waits (``haute._git_package_lock``), with the
-    lock notice raised when ``requirements.lock.txt`` changed. A hosted session takes none,
-    its packages being its app's; a lock that cannot be read or taken (a lock file that is a
-    link, one another program holds open) is logged, leaves both files as they were, and
-    never stops the push.
+    """The package lock a CI run of a commit the working branch holds kept, saved and
+    written, and committed on its own when nothing else waits (``haute._git_package_lock``),
+    with the lock notice raised when ``requirements.lock.txt`` changed. The take-in announces
+    the tree change and the notice as its block ends, so a push that then fails still does
+    (second branch review P06-2). A hosted session takes none, its packages being its app's.
 
-    But for an operation's record there, after the take-in or before it (``read_operation``):
-    a take-in stopped part-way, or a clone already interrupted, refuses the Push here with
-    ``GitInterruptedError``, before anything is published or any secret set."""
+    A lock that could not be read or was made for other files (``CiLockNotTakenError``), and
+    a take-in refused with nothing changed (a lock file that is a link, one another program
+    holds open), answer ``not-taken`` with the reason, logged, and never stop the push
+    (second branch review X4-5); so does a git failure reading or writing the files, in
+    Haute's words, git's kept in the log. But for an operation's record there, before the
+    take-in or after it (``read_operation``): a clone already interrupted, or a take-in
+    stopped part-way, refuses the Push here with ``GitInterruptedError``, before anything is
+    published or any secret set. Any other failure is a defect and propagates."""
     record = read_operation(root)
     if record is not None:
         raise GitInterruptedError(record)
-    taken: GitPackageLock | None = None
-    failure: Exception | None = None
-    if not _project_storage.state_volume_configured():
-        try:
-            published = prepare_published_lock(remote, root)
-            if published is not None:
-                with _rewriting_tree(background):
-                    taken = take_in_published_lock(published, root)
-        except (GitError, OSError, ProjectWriteRefusedError) as exc:
-            failure = exc
-    record = read_operation(root)
-    if record is not None:
-        raise GitInterruptedError(record) from failure
-    if failure is not None:
-        logger.warning("package_lock_not_taken", remote=remote, error=str(failure))
-    return taken
+    if _project_storage.state_volume_configured():
+        return None
+    try:
+        lock = prepare_ci_lock(remote, root)
+    except (CiLockNotTakenError, GitDomainError) as exc:
+        return _lock_not_taken(remote, exc, str(exc))
+    except (GitError, OSError) as exc:
+        return _lock_not_taken(remote, exc, _LOCK_NOT_READ)
+    if lock is None:
+        return None
+    try:
+        with _rewriting_tree(background, announce_now=True):
+            return take_in_ci_lock(lock, root)
+    except (ProjectWriteRefusedError, GitError, OSError) as exc:
+        record = read_operation(root)
+        if record is not None:
+            raise GitInterruptedError(record) from exc
+        said = isinstance(exc, ProjectWriteRefusedError | GitDomainError)
+        return _lock_not_taken(remote, exc, str(exc) if said else _LOCK_NOT_WRITTEN)
 
 
 # ---------------------------------------------------------------------------

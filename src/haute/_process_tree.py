@@ -24,9 +24,15 @@ _KILLED_DRAIN_SECONDS = 5.0
 
 
 def run_process_tree(
-    cmd: list[str], *, cwd: Path, env: dict[str, str] | None, timeout: float | None
+    cmd: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str] | None,
+    timeout: float | None,
+    input: bytes | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
-    """Run *cmd* with no stdin, with every process it starts, killed together at *timeout*.
+    """Run *cmd* with every process it starts, killed together at *timeout*: no stdin, or
+    *input* written to it and then closed (``git credential fill`` reads its question there).
 
     Ending the command alone would leave a child running and holding the output pipes
     open, and the pipes cannot be closed under Windows' reader threads. On POSIX the
@@ -38,12 +44,13 @@ def run_process_tree(
     At *timeout* ``subprocess.TimeoutExpired`` is raised once the processes are killed; a
     command that cannot start, or that the job cannot hold, raises ``OSError``.
     """
+    stdin = subprocess.DEVNULL if input is None else subprocess.PIPE
     if sys.platform == "win32":
         import psutil
 
         process = subprocess.Popen(
             cmd,
-            stdin=subprocess.DEVNULL,
+            stdin=stdin,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=cwd,
@@ -62,29 +69,33 @@ def run_process_tree(
             raise
         try:
             return _communicate_until(
-                process, timeout, kill=lambda: _kernel32.TerminateJobObject(job, 1)
+                process, timeout, input, kill=lambda: _kernel32.TerminateJobObject(job, 1)
             )
         finally:
             _kernel32.CloseHandle(job)
     process = subprocess.Popen(
         cmd,
-        stdin=subprocess.DEVNULL,
+        stdin=stdin,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         cwd=cwd,
         env=env,
         start_new_session=True,
     )
-    return _communicate_until(process, timeout, kill=lambda: _kill_session(process))
+    return _communicate_until(process, timeout, input, kill=lambda: _kill_session(process))
 
 
 def _communicate_until(
-    process: subprocess.Popen[bytes], timeout: float | None, kill: Callable[[], object]
+    process: subprocess.Popen[bytes],
+    timeout: float | None,
+    input: bytes | None,
+    kill: Callable[[], object],
 ) -> subprocess.CompletedProcess[bytes]:
-    """*process*'s output and exit, or at *timeout* its processes killed and the pipes drained."""
+    """*process*'s output and exit, *input* written to it first, or at *timeout* its processes
+    killed and the pipes drained."""
     with process:
         try:
-            stdout, stderr = process.communicate(timeout=timeout)
+            stdout, stderr = process.communicate(input=input, timeout=timeout)
         except subprocess.TimeoutExpired:
             kill()
             with contextlib.suppress(subprocess.TimeoutExpired):

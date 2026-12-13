@@ -6695,11 +6695,19 @@ class GitCiPipeline(BaseModel):
 
 
 class GitPackageLock(BaseModel):
-    # The package lock CI published for the project's files, brought in by a Push in a
-    # project whose computers bar uv (specs/git-integration, The package lock CI made).
-    # `committed`: recorded and committed on its own, so the push sends it; `saved`:
-    # recorded as a save, which goes with the next Commit.
-    state: Literal["committed", "saved"]
+    # The package lock a CI run of the branch kept, which a Push in a project whose computers
+    # bar uv brings in (specs/git-integration, The package lock CI made). `committed`:
+    # recorded and committed on its own, so the push sends it; `saved`: recorded as a save,
+    # which goes with the next Commit; `not-taken`: not brought in, *reason* saying why and
+    # what to do, the push going ahead. *reason* is set with `not-taken` alone.
+    state: Literal["committed", "saved", "not-taken"]
+    reason: str | None
+
+    @model_validator(mode="after")
+    def _reason_only_when_not_taken(self) -> GitPackageLock:
+        if (self.state == "not-taken") != (self.reason is not None):
+            raise ValueError("reason is set when, and only when, the lock was not taken")
+        return self
 
 
 class GitCiLockRequest(BaseModel):
@@ -6727,7 +6735,7 @@ class GitPushResponse(BaseModel):
     ci_secrets: GitCiSecrets | None = None
     # Null for a remote no Azure DevOps pipeline applies to (not Azure Repos, say).
     ci_pipeline: GitCiPipeline | None = None
-    # Null unless this Push brought in a package lock CI published.
+    # Null unless this Push brought in the package lock a CI run kept, or could not.
     package_lock: GitPackageLock | None = None
 
 

@@ -1047,6 +1047,19 @@ describe("RemotePushControl", () => {
         expect.stringContaining("package lock"),
       )
     })
+
+    it("warns of a lock it did not take, with the reason, after the push's own toast", async () => {
+      const reason = "Git holds no sign-in for github.com to read the repository's workflow runs with: press Sign in, then Push again."
+      mockGitPush.mockResolvedValue(pushed({ package_lock: { state: "not-taken", reason } }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      const warning = `The package lock CI made wasn't brought in: ${reason}`
+      await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("warning", warning))
+      const said = mockAddToast.mock.calls.map((call) => call[1])
+      expect(said.indexOf("Pushed 2 branches to origin")).toBeLessThan(said.indexOf(warning))
+      expect(said.indexOf("Pushed 2 branches to origin")).toBeGreaterThanOrEqual(0)
+    })
   })
 
   // Catch up and Spin off a copy rewrite the project's files from the remote: like a

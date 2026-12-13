@@ -64,6 +64,11 @@ What your IT team adds, once you want a dev app ([The apps](../targets/azure-con
 
 ## Computers without uv
 
-A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its `uv.lock` and `requirements.lock.txt` made by CI, the one place uv runs ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). A project started on a computer without uv has it set already, and the editor offers to set it when it runs on such a computer. Every check job runs `uv lock` before it installs. The lint job's **Lock file and ruff checks** step runs `haute ci lock`: when the branch doesn't hold the two files as CI made them, it publishes them to the repository as a tag named `haute-lock/` followed by a long key, and fails, saying to press **Push** in the editor. Push brings them in and commits them, and the checks then pass. If other changes are waiting, Push records the lock as a save instead: **Commit**, then **Push** again ([what Push does with the lock](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). No release job runs `uv lock`: a release installs the lock its commit holds.
+CI can't make the package lock here, because on Azure DevOps anyone who can contribute to the project can attach files to any run, so Haute couldn't tell a lock this CI made from one somebody else put there. So a project whose computers bar uv (and ruff) needs someone with uv, IT or a maintainer, to make `uv.lock` and `requirements.lock.txt` from the project folder and commit them, each time `pyproject.toml` changes:
 
-Publishing the tag uses the project's build service, which can read the repository but cannot push to it until you allow it. Go to **Project settings** → **Repositories**, select your repository and open **Security**. Under **Users**, select the identity named `<project> Build Service (<organization>)`, not the group **Project Collection Build Service Accounts**, and set **Contribute** and **Create tag** to **Allow**. Without them the lint job says the files could not be published.
+```powershell
+uv lock
+uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
+```
+
+Each laptop then installs from `requirements.lock.txt` ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.
