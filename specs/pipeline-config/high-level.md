@@ -211,9 +211,12 @@ nothing else (decided 11 December 2026), as a deployment's request does (the dep
 its sources are, in deploy's sentence (`haute._node_specs.NO_REQUEST_INPUT`, "The pipeline
 has no Quote Input or Workbench Input leading to its response, so there is no request to
 price. ...") followed by where to go instead: "score() gives its frame to that input; to run
-the pipeline on what its own inputs read, call pipeline.run(source=...)." A Data Input is
-never seeded: not when it is the pipeline's only source, and not by an `api_input=True`
-keyword on its decorator, which nothing reads. A pipeline holding both a Quote Input and a
+the pipeline on what its own inputs read, call pipeline.run(source=...)." A request input
+leads to the response through the response's active edges; a Workbench Output also reads the
+Workbench Input through none, for its quote's identity, and no other response does, so a
+Workbench Input beside a Quote Response that reads no edge from it is refused as no request
+input at all. A Data Input is never seeded: not when it is the pipeline's only source, and
+not by an `api_input=True` keyword on its decorator, which nothing reads. A pipeline holding both a Quote Input and a
 Workbench Input is refused too ("score() found multiple live inputs. Only one Quote Input or
 Workbench Input node is allowed per pipeline."). Seeding is port-aware, with a complete seed-shape × port-count matrix: a **bare
 DataFrame** is accepted for zero named connected ports (a source-only pipeline, or an

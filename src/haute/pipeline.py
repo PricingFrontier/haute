@@ -73,6 +73,12 @@ def _is_workbench_input(node_type: NodeType) -> bool:
     return spec.request_input and spec.workbench
 
 
+def _is_workbench_output(node_type: NodeType) -> bool:
+    """Whether *node_type* is the response given its tables by the workbench's form."""
+    spec = node_spec(node_type)
+    return spec.response and spec.workbench
+
+
 @dataclass
 class Node:
     """A single step in a pipeline.
@@ -780,9 +786,12 @@ class Pipeline(NodeRegistry):
         the one subgraph a run runs and seeds, as the graph walker prunes a Source Switch's
         inactive inputs and then runs a target's ancestors. A branch beside the response
         (an Explore, a Model Training, an Optimisation) and a node only an *inactive* edge
-        leads from are neither run nor seeded. A Workbench Input is always read: the
-        response gives every table its quote's identity."""
-        read = {response.name} | {n.name for n in order if _is_workbench_input(n.node_type)}
+        leads from are neither run nor seeded. A Workbench Output also reads the Workbench
+        Input, through no edge: it gives every table its quote's identity. A Workbench Input
+        no other response reads is not read, so a request given to it would be ignored."""
+        read = {response.name}
+        if _is_workbench_output(response.node_type):
+            read |= {n.name for n in order if _is_workbench_input(n.node_type)}
         for node in reversed(order):
             if node.name in read:
                 read.update(

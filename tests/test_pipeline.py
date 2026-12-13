@@ -1384,6 +1384,28 @@ class TestScoreSeedsARequestInputAlone:
             p.score(pl.DataFrame({"x": [42]}))
         assert str(refused.value).startswith(_NO_REQUEST_INPUT)
 
+    def test_a_workbench_input_the_response_does_not_read_is_no_request_input(self):
+        """A Workbench Input a Quote Response does not read takes no frame either: only a
+        Workbench Output reads one beside its edges, for its quote's identity."""
+        p = Pipeline("aside")
+
+        @p.workbench_input
+        def workbench_input() -> pl.DataFrame:
+            raise AssertionError("an unconnected Workbench Input is never seeded or run")
+
+        @p.data_input
+        def policies() -> pl.DataFrame:
+            return pl.DataFrame({"x": [999]})
+
+        @p.output
+        def quote_response(policies: pl.DataFrame) -> pl.DataFrame:
+            return policies
+
+        p.connect("policies", "quote_response")
+        with pytest.raises(ExecutionError) as refused:
+            p.score(pl.DataFrame({"x": [42]}))
+        assert str(refused.value).startswith(_NO_REQUEST_INPUT)
+
     def test_a_flagged_data_input_reads_its_own_data(self):
         """`api_input=True` on a Data Input marks nothing: the Quote Input takes the frame
         and the Data Input beside it reads what it always reads."""
