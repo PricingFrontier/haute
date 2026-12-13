@@ -3,6 +3,7 @@ import {
   type InputHTMLAttributes,
   type Ref,
   type TextareaHTMLAttributes,
+  useId,
 } from "react"
 import { useCommittedDraft, type CommitResult, type CommittedDraft } from "./useCommittedDraft"
 
@@ -154,6 +155,11 @@ export function ValidatedTextField({
     validate(next) === null ? onCommit(next) : { ok: false },
   )
   const error = validate(draft.shown) ?? commitError
+  // The message under the field is its accessible description, so a screen reader says why
+  // a value is refused, as the field before the shared one did (second branch review P11-1).
+  const errorId = useId()
+  const warningId = useId()
+  const describedBy = error !== null ? errorId : warning ? warningId : undefined
   return (
     <div className={containerClassName}>
       <DraftTextField
@@ -164,12 +170,14 @@ export function ValidatedTextField({
         inputMode={inputMode}
         aria-label={ariaLabel}
         aria-invalid={error !== null ? true : undefined}
+        aria-describedby={describedBy}
         placeholder={placeholder}
         className={className}
         style={error !== null ? { ...style, border: "1px solid var(--danger-border-strong)" } : style}
       />
       {error !== null && (
         <div
+          id={errorId}
           data-testid={`${dataTestId}-error`}
           className="mt-0.5 px-1.5 py-0.5 rounded text-[10px] leading-snug"
           style={{ background: "var(--danger-soft)", color: "var(--danger-text)" }}
@@ -179,6 +187,7 @@ export function ValidatedTextField({
       )}
       {error === null && warning && (
         <div
+          id={warningId}
           data-testid={`${dataTestId}-warning`}
           className="mt-0.5 px-1.5 py-0.5 rounded text-[10px] leading-snug"
           style={{ background: "var(--warning-soft)", color: "var(--warning-strong)" }}

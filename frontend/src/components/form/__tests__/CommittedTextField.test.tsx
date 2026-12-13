@@ -171,6 +171,23 @@ describe("ValidatedTextField - refuses invalid values at the commit boundary", (
     expect(screen.queryByTestId("v-error")).toBeNull()
   })
 
+  it("describes the input by its error while it is refused, and by nothing once fixed", () => {
+    // Second branch review P11-1: the shared field marked aria-invalid but linked no message.
+    const { rerender } = render(field({ value: "a" }))
+    const input = screen.getByTestId("v") as HTMLInputElement
+    expect(input).not.toHaveAttribute("aria-describedby")
+
+    fireEvent.change(input, { target: { value: " " } })
+    expect(input).toHaveAccessibleDescription("A value is required.")
+    fireEvent.change(input, { target: { value: "b" } })
+    expect(input).not.toHaveAttribute("aria-describedby")
+
+    rerender(field({ value: "b", commitError: "That name is taken." }))
+    expect(input).toHaveAccessibleDescription("That name is taken.")
+    rerender(field({ value: "b", warning: "Conflicts with another path." }))
+    expect(input).toHaveAccessibleDescription("Conflicts with another path.")
+  })
+
   it("shows the error of an invalid committed value without any interaction", () => {
     render(field({ value: "" }))
     expect(screen.getByTestId("v-error").textContent).toBe("A value is required.")
