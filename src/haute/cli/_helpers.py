@@ -112,7 +112,13 @@ def _write_incident(incident: str, exc: BaseException, *, command: str) -> str:
 #: The target whose services are container apps a deploy updates itself.
 _AZURE_CONTAINER_APPS = "azure-container-apps"
 
-ENDPOINT_SUFFIX_HELP = 'Suffix appended to endpoint name (e.g. "-staging"). Databricks only.'
+#: The one help text of every ``--endpoint-suffix``: a deploy takes it for Databricks and
+#: Azure Container Apps alike, and only ``smoke`` and ``impact`` refuse it on every target but
+#: Databricks (second branch review P02-5).
+ENDPOINT_SUFFIX_HELP = (
+    'Suffix appended to the endpoint or container app name (e.g. "-staging"). '
+    "smoke and impact take it on Databricks only."
+)
 
 
 def endpoint_suffix_refusal(target: str) -> str:
