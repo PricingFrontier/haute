@@ -373,6 +373,12 @@ class TestPreCommitChmodWindowsSkip:
         # system has not: the hook's record in git's index has tests of its own
         # (tests/test_cli_init.py::TestTheHookReachesEveryCloneExecutable).
         monkeypatch.setattr("haute.cli._init_cmd._record_executable_files", lambda _project: None)
+        # From Python 3.12 shutil.which takes Windows' own path under that platform, which
+        # another system has not; init asks it whether uv is installed: it is.
+        monkeypatch.setattr(
+            "haute.cli._init_cmd.shutil.which",
+            lambda name, *args, **kwargs: f"/usr/local/bin/{name}" if name == "uv" else None,
+        )
         # For the same reason git's answer is given: a repository whose hook path is
         # .git/hooks, so the copy installed there is written here too (the install's own
         # tests, in tests/test_cli_init.py, ask git).

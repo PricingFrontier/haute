@@ -1729,6 +1729,9 @@ class TestSavesThatWriteTheProjectsOwnFiles:
 
         top, project = self._a_project_in_a_folder(tmp_path)
         _write_bytes(project, "run.sh", b"#!/bin/sh\necho old\n")
+        # Executable on disk as a checkout leaves it, where git reads modes from the file
+        # system: the save of the files as they are, first, then records it as it is.
+        (project / "run.sh").chmod(0o755)
         _git(top, "add", "--chmod=+x", "products/motor/run.sh")
         _git(top, "commit", "-q", "-m", "an executable script")
         set_working_branch(WORKING, project, cwd=project)
