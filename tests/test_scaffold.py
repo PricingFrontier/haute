@@ -20,6 +20,7 @@ import yaml
 from haute._git_core import LEDGER_SUFFIX
 from haute._scaffold import (
     _CONTAINER_BASED_TARGETS,
+    _GITHUB_ROLLOUT_VERIFY_SCRIPT,
     _GITHUB_VERIFY_SCRIPT,
     _LOCK_AND_RUFF_CHECKS,
     _RUFF_CHECKS,
@@ -1940,10 +1941,26 @@ class TestWorkbenchCiFiles:
         production = files[".github/workflows/release-production.yml"]
         assert set(production[True]) == {"workflow_dispatch"}
         assert production["concurrency"] == {"group": "haute-app-prod", "cancel-in-progress": False}
+        # The commit given is held to main by a job holding no secret, before production's
+        # secrets meet any of its code (confirmation round of the second branch review,
+        # X3-2's sibling): the production job checks out what verify handed it, never the input.
+        verify = production["jobs"]["verify"]
+        assert verify["if"] == "github.ref == 'refs/heads/main'"
+        assert verify["permissions"] == {"contents": "read"}
+        assert "env" not in verify
+        (check,) = verify["steps"]
+        assert check["shell"] == "python3 {0}"
+        assert check["env"] == {
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "COMMIT": "${{ inputs.commit }}",
+        }
+        assert check["run"] == _GITHUB_ROLLOUT_VERIFY_SCRIPT
+        assert verify["outputs"] == {"commit": "${{ steps.commit.outputs.commit }}"}
         job = production["jobs"]["production"]
+        assert job["needs"] == "verify"
         assert job["if"] == "github.ref == 'refs/heads/main'"
         assert job["timeout-minutes"] == 45
-        assert job["steps"][0]["with"]["ref"] == "${{ inputs.commit || github.sha }}"
+        assert job["steps"][0]["with"]["ref"] == "${{ needs.verify.outputs.commit }}"
         assert job["steps"][-1]["run"] == "uv run haute app rollout prod --from staging"
         assert set(job["env"]) == self._SECRETS
 
@@ -3245,7 +3262,8 @@ class TestGithubWorkflowsSayEachThingOnce:
             CI_WORKFLOW: set(),
         }
         # Beside resolving the pipeline, a step holds an env of its own to be given the
-        # workflow's token, which reads the run, or what `verify` handed on; none a secret.
+        # workflow's token, which reads the run, what `verify` handed on, or the commit a
+        # building target's production is started with; none a secret.
         token = {"GITHUB_TOKEN": "${{ github.token }}"}
         handed = {
             "uv run haute ci check-run": token,
@@ -3260,6 +3278,8 @@ class TestGithubWorkflowsSayEachThingOnce:
                     run = str(step.get("run", ""))
                     if name == "verify":
                         assert step["env"] == {**token, "RUN": "${{ inputs.run }}"}
+                    elif step.get("name") == "Verify commit matches staged SHA":
+                        assert step["env"] == {"STAGED_SHA": "${{ inputs.sha }}"}
                     elif run in handed:
                         assert step["env"] == handed[run], (path, name, step.get("name"))
                     else:
@@ -4493,3 +4513,149 @@ class TestGithubVerifyScript:
         assert result.returncode == 1
         assert output == ""
         assert "gave no answer to the request for the compare" in result.stderr
+
+
+def test_no_github_job_holding_a_secret_checks_out_a_commit_it_was_given() -> None:
+    """Confirmation round of the second branch review, X3-2 and its workbench sibling: a job
+    holding a secret checks out the run's own commit, or one a verify job holding no secret
+    handed it after holding it to main, never a workflow's input; and no input is written
+    into a script's text."""
+    for files in _every_github_set():
+        for path, text in files.items():
+            if not path.startswith(".github/workflows/"):
+                continue
+            for name, job in yaml.safe_load(text).get("jobs", {}).items():
+                holds_secret = "secrets." in json.dumps(job)
+                if name == "verify":
+                    assert not holds_secret, (path, name)
+                for step in job.get("steps", []):
+                    # An input reaches a script as an environment value, never as its text.
+                    assert "inputs." not in str(step.get("run", "")), (path, name, step)
+                    ref = (step.get("with") or {}).get("ref")
+                    if not str(step.get("uses", "")).startswith("actions/checkout@") or not ref:
+                        continue
+                    assert "inputs." not in str(ref), (path, name, ref)
+                    if holds_secret:
+                        assert ref == "${{ needs.verify.outputs.commit }}", (path, name, ref)
+                        assert job["needs"] == "verify", (path, name)
+
+
+#: main's head, which the workbench's production rollout takes when no commit is given.
+_HEAD = "fedcba9876543210fedcba9876543210fedcba98"
+
+
+def _rollout_verify_script() -> str:
+    """The verify step's script, taken out of the workbench's generated production workflow."""
+    text = workbench_ci_files("azure-container-apps", "github", store="sqlserver")[
+        ".github/workflows/release-production.yml"
+    ]
+    (step,) = yaml.safe_load(text)["jobs"]["verify"]["steps"]
+    assert step["shell"] == "python3 {0}"
+    return str(step["run"])
+
+
+def _run_rollout_verify(
+    api: _GithubApi, tmp_path: Path, given: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """The workbench verify script run as GitHub runs the step, against *api*, given *given*
+    as the workflow's ``commit`` input and main's head as ``GITHUB_SHA``: its result, and what
+    it wrote to ``GITHUB_OUTPUT``."""
+    (tmp_path / "verify.py").write_text(_rollout_verify_script(), encoding="utf-8", newline="\n")
+    output = tmp_path / "github_output"
+    output.write_text("", encoding="utf-8")
+    environment = {k: v for k, v in os.environ.items() if not k.upper().endswith("_PROXY")}
+    environment.update(
+        GITHUB_API_URL=api.url,
+        GITHUB_REPOSITORY=_REPOSITORY,
+        GITHUB_TOKEN=_TOKEN,
+        GITHUB_OUTPUT=str(output),
+        GITHUB_SHA=_HEAD,
+        COMMIT=given,
+        NO_PROXY="127.0.0.1",
+    )
+    result = subprocess.run(
+        [sys.executable, "verify.py"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    return result, output.read_text(encoding="utf-8")
+
+
+def _commit_answers(api: _GithubApi) -> None:
+    """GitHub's answers for the commit given by its first twelve digits, and for main's head."""
+    repository = f"/repos/{_REPOSITORY}"
+    api.answer(f"{repository}/commits/{_RUN_COMMIT[:12]}", {"sha": _RUN_COMMIT})
+    api.answer(f"{repository}/commits/{_HEAD}", {"sha": _HEAD})
+    api.answer(
+        f"{repository}/compare/{_HEAD}...main",
+        {"status": "identical", "base_commit": {"sha": _HEAD}},
+    )
+
+
+#: Each commit the workbench's verify step refuses: what changes in the stand-in, the input,
+#: and the words of the refusal.
+_ROLLOUT_REFUSALS: dict[str, tuple[Callable[[_GithubApi], None], str, str]] = {
+    "not a commit id": (lambda api: None, "feature/rates", "given as 'feature/rates'"),
+    "a commit main has not merged": (
+        lambda api: api.edit(api.compare, status="diverged"),
+        _RUN_COMMIT[:12],
+        f'the commit {_RUN_COMMIT} is not on main (GitHub compares it with main as "diverged")',
+    ),
+    "a commit main dropped": (
+        lambda api: api.edit(api.compare, status="behind"),
+        _RUN_COMMIT[:12],
+        'as "behind"',
+    ),
+    "no such commit": (lambda api: None, "abcdef1234567", "HTTP 404"),
+    "an answer naming another commit": (
+        lambda api: api.answer(f"/repos/{_REPOSITORY}/commits/{_RUN_COMMIT[:12]}", {"sha": _HEAD}),
+        _RUN_COMMIT[:12],
+        "its sha is",
+    ),
+}
+
+
+class TestGithubRolloutVerifyScript:
+    """The workbench production workflow's verify step against a stand-in of GitHub's API: the
+    commit given, or main's head, held to main before the production job, which holds the
+    secrets, checks out anything."""
+
+    @pytest.mark.parametrize(
+        ("given", "commit"),
+        [(_RUN_COMMIT[:12], _RUN_COMMIT), (f" {_RUN_COMMIT.upper()}\n", _RUN_COMMIT), ("", _HEAD)],
+        ids=["shortened", "whole, as typed", "blank"],
+    )
+    def test_a_commit_main_holds_is_handed_on_whole(
+        self, github_api: _GithubApi, tmp_path: Path, given: str, commit: str
+    ) -> None:
+        _commit_answers(github_api)
+        github_api.answer(f"/repos/{_REPOSITORY}/commits/{_RUN_COMMIT}", {"sha": _RUN_COMMIT})
+
+        result, output = _run_rollout_verify(github_api, tmp_path, given)
+
+        assert result.returncode == 0, result.stderr
+        assert output == f"commit={commit}\n"
+        asked = [path for path, _ in github_api.asked]
+        assert asked[-1] == f"/repos/{_REPOSITORY}/compare/{commit}...main"
+        for _path, headers in github_api.asked:
+            assert headers.get("authorization") == f"Bearer {_TOKEN}"
+
+    @pytest.mark.parametrize("case", sorted(_ROLLOUT_REFUSALS))
+    def test_a_commit_it_cannot_roll_out_is_refused_with_nothing_written(
+        self, github_api: _GithubApi, tmp_path: Path, case: str
+    ) -> None:
+        _commit_answers(github_api)
+        change, given, says = _ROLLOUT_REFUSALS[case]
+        change(github_api)
+
+        result, output = _run_rollout_verify(github_api, tmp_path, given)
+
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert output == ""
+        assert "Production is not rolled out: " in result.stderr
+        assert says in result.stderr, result.stderr
+        assert "Traceback" not in result.stderr

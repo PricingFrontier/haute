@@ -1888,10 +1888,13 @@ jobs:
       - uses: {_CHECKOUT}
       - name: Verify commit matches staged SHA
         if: inputs.sha != ''
+        # The input reaches the script as a value, never as its text.
+        env:
+          STAGED_SHA: ${{{{ inputs.sha }}}}
         run: |
-          if [ "$GITHUB_SHA" != "${{{{ inputs.sha }}}}" ]; then
+          if [ "$GITHUB_SHA" != "$STAGED_SHA" ]; then
             echo "::error::HEAD ($GITHUB_SHA) does not match" \\
-              "staged SHA (${{{{ inputs.sha }}}}). Merge may have occurred since staging."
+              "staged SHA ($STAGED_SHA). Merge may have occurred since staging."
             exit 1
           fi
       - uses: ./{_GITHUB_SETUP_ACTION_DIR}
@@ -1917,17 +1920,21 @@ _GITHUB_STAGING_WORKFLOW = "deploy-staging.yml"
 #: analysis's record as the step's outputs, only once every check has passed. Any other
 #: answer, an HTTP error, a timeout or an answer that is not JSON ends it with exit 1 and a
 #: message naming the check. The token goes to GitHub's API alone: the archive's redirect to
-#: its storage is followed without it. Its constants come first, the body after them.
-_GITHUB_VERIFY_BODY = r'''
+#: its storage is followed without it. Its constants come first, then
+#: :data:`_GITHUB_API_HELPERS`, then the body.
+#:
+#: The helpers a verify step reads GitHub's API with, which the workbench's production
+#: workflow's verify step shares (:data:`_GITHUB_ROLLOUT_VERIFY_SCRIPT`): ``REFUSED`` and
+#: ``BRANCH`` come from the script's constants.
+_GITHUB_API_HELPERS = r'''
 TIMEOUT = 30
 REDIRECTS = (301, 302, 303, 307, 308)
 SHA = re.compile(r"[0-9a-f]{40}")
-ADDRESS = re.compile(r"https://\S+/actions/runs/([0-9]+)(?:[/?#]\S*)?")
 
 
 def refuse(message):
-    """End the step with exit 1, saying why the run is not released."""
-    sys.exit(f"The run is not released: {message}")
+    """End the step with exit 1, saying why: REFUSED, then *message*."""
+    sys.exit(f"{REFUSED}: {message}")
 
 
 def variable(name):
@@ -2018,6 +2025,28 @@ def count(value):
     return type(value) is int and value >= 0
 
 
+def on_branch(repository, sha, subject, advice):
+    """Refuse unless BRANCH holds *sha*, which *subject* names: GitHub compares it with
+    BRANCH as identical, or BRANCH ahead of it, naming it as the compare's base."""
+    what = f"the compare of {subject} with {BRANCH}"
+    compare = read(f"{repository}/compare/{sha}...{BRANCH}", what)
+    status = compare.get("status")
+    if status not in ("identical", "ahead"):
+        refuse(
+            f"{subject} {sha} is not on {BRANCH} (GitHub compares it with {BRANCH} as "
+            f"{shown(status)}): {advice}"
+        )
+    base = compare.get("base_commit")
+    commit = base.get("sha") if isinstance(base, dict) else None
+    if commit != sha:
+        unknown(what, f"its base_commit is {shown(commit)}, not {sha}")
+
+
+'''
+_GITHUB_VERIFY_BODY = r'''
+ADDRESS = re.compile(r"https://\S+/actions/runs/([0-9]+)(?:[/?#]\S*)?")
+
+
 def run_id(given):
     """The run ID in *given*: the digits alone, or those after /actions/runs/ in an address."""
     if re.fullmatch(r"[0-9]+", given):
@@ -2050,19 +2079,10 @@ def checked_run(repository, run):
     head_sha = details.get("head_sha")
     if not isinstance(head_sha, str) or not SHA.fullmatch(head_sha):
         unknown(f"run {run}", f"its head_sha is {shown(head_sha)}")
-    what = f"the compare of run {run}'s commit with {BRANCH}"
-    compare = read(f"{repository}/compare/{head_sha}...{BRANCH}", what)
-    status = compare.get("status")
-    if status not in ("identical", "ahead"):
-        refuse(
-            f"run {run}'s commit {head_sha} is not on {BRANCH} any more (GitHub compares it "
-            f"with {BRANCH} as {shown(status)}): release a run of a commit {BRANCH} holds."
-        )
-    base = compare.get("base_commit")
-    commit = base.get("sha") if isinstance(base, dict) else None
-    if commit != head_sha:
-        unknown(what, f"its base_commit is {shown(commit)}, not the run's {head_sha}")
-    return commit
+    on_branch(
+        repository, head_sha, f"run {run}'s commit", f"release a run of a commit {BRANCH} holds."
+    )
+    return head_sha
 
 
 def staging_passed(repository, run):
@@ -2164,7 +2184,55 @@ _GITHUB_VERIFY_SCRIPT = (
     f'BRANCH = "{CI_PUBLISH_BRANCH}"\n'
     f'STAGING = "{STAGING_JOB_NAME}"\n'
     f'ARTIFACT = "{CHECKED_RELEASE_ARTIFACT}"\n'
-    f'RECORD = "{_CHECKED_RECORD}"\n' + _GITHUB_VERIFY_BODY
+    f'RECORD = "{_CHECKED_RECORD}"\n'
+    'REFUSED = "The run is not released"\n' + _GITHUB_API_HELPERS + _GITHUB_VERIFY_BODY
+)
+
+#: The body of the workbench production workflow's verify step: the commit given
+#: (``COMMIT``, by its id, whole or shortened), or main's head (``GITHUB_SHA``) when none is,
+#: resolved to its whole id through GitHub's API and held to main, then written as the step's
+#: ``commit`` output, only once it passes.
+_GITHUB_ROLLOUT_VERIFY_BODY = r'''
+GIVEN = re.compile(r"[0-9a-f]{7,40}")
+
+
+def given_commit():
+    """The commit given, or the head of BRANCH, which the workflow runs from, when none is."""
+    given = os.environ.get("COMMIT", "").strip().lower()
+    if not given:
+        return variable("GITHUB_SHA")
+    if not GIVEN.fullmatch(given):
+        refuse(
+            f"the commit is given as {given!r}: give a commit of {BRANCH} by its id, or "
+            f"leave it blank for the head of {BRANCH}."
+        )
+    return given
+
+
+def main():
+    repository = f"repos/{REPOSITORY}"
+    given = given_commit()
+    what = f"the commit {given}"
+    found = read(f"{repository}/commits/{given}", what)
+    sha = found.get("sha")
+    if not isinstance(sha, str) or not SHA.fullmatch(sha) or not sha.startswith(given):
+        unknown(what, f"its sha is {shown(sha)}")
+    on_branch(
+        repository, sha, "the commit", f"roll production out to a commit {BRANCH} holds."
+    )
+    with open(OUTPUT, "a", encoding="utf-8", newline="\n") as output:
+        output.write(f"commit={sha}\n")
+    print(f"{sha} is on {BRANCH}: production is rolled out to the release staging runs for it.")
+
+
+main()
+'''
+_GITHUB_ROLLOUT_VERIFY_SCRIPT = (
+    "# Checks main holds the commit production is rolled out to, then hands it on.\n"
+    "import http.client\nimport json\nimport os\nimport re\nimport sys\n"
+    "import urllib.error\nimport urllib.request\n\n"
+    f'BRANCH = "{CI_PUBLISH_BRANCH}"\n'
+    'REFUSED = "Production is not rolled out"\n' + _GITHUB_API_HELPERS + _GITHUB_ROLLOUT_VERIFY_BODY
 )
 
 
@@ -3143,9 +3211,15 @@ jobs:
 def github_release_production_yml(host: str) -> str:
     """A workbench project's production rollout for GitHub Actions, run by hand from the
     Actions tab: production rolled out to the release staging runs for the commit chosen,
-    main's head unless another is given, one production rollout at a time. Its job sets the
-    project up itself, since that commit may predate the shared setup action."""
+    main's head unless another is given, one production rollout at a time.
+
+    Its ``verify`` job, given no secret and the workflow token's ``contents: read`` alone,
+    holds the commit to main (:data:`_GITHUB_ROLLOUT_VERIFY_SCRIPT`) and hands its whole id
+    on, so production's secrets never meet code main does not hold: the production job
+    checks out that commit alone. It sets the project up itself, since that commit may
+    predate the shared setup action."""
     job_env = _github_secrets_env(host)
+    verify = textwrap.indent(_GITHUB_ROLLOUT_VERIFY_SCRIPT, " " * 10)
     return f"""\
 # Run by hand from the Actions tab: rolls production out to the release staging runs,
 # refusing when staging runs another commit than the one given (main's head when blank).
@@ -3166,8 +3240,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Check the commit
+    if: github.ref == 'refs/heads/{CI_PUBLISH_BRANCH}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{{{ steps.commit.outputs.commit }}}}
+    steps:
+      - name: Check main holds the commit
+        id: commit
+        shell: python3 {{0}}
+        env:
+          GITHUB_TOKEN: ${{{{ github.token }}}}
+          COMMIT: ${{{{ inputs.commit }}}}
+        run: |
+{verify}
   production:
     name: Staging → Production
+    needs: verify
     if: github.ref == 'refs/heads/{CI_PUBLISH_BRANCH}'
     runs-on: ubuntu-latest
     timeout-minutes: {_PRODUCTION_TIMEOUT_MINUTES}
@@ -3175,7 +3268,7 @@ jobs:
     steps:
       - uses: {_CHECKOUT}
         with:
-          ref: ${{{{ inputs.commit || github.sha }}}}
+          ref: ${{{{ needs.verify.outputs.commit }}}}
       # Set up here, not through the shared action: this commit may predate it.
       - uses: {_SETUP_UV}
         with:

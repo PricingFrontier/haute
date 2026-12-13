@@ -923,7 +923,8 @@ GitHub's production workflow for a target in `PROMOTING_TARGETS` (`_github_promo
 takes one `workflow_dispatch` input, `run`, required. Its `verify` job runs on
 `ubuntu-latest` with no `environment`, no secret and `permissions: {actions: read,
 contents: read}`, and one step, `shell: python3 {0}`, a script of Python's standard library
-alone (`_GITHUB_VERIFY_SCRIPT`) given `GITHUB_TOKEN: ${{ github.token }}`, `RUN:
+alone (`_GITHUB_VERIFY_SCRIPT`: the helpers it shares with the workbench's production
+verify step, `_GITHUB_API_HELPERS`, among them the hold to main, then its own body) given `GITHUB_TOKEN: ${{ github.token }}`, `RUN:
 ${{ inputs.run }}` and GitHub's own `GITHUB_API_URL`, `GITHUB_REPOSITORY` and
 `GITHUB_OUTPUT`: the input reaches it as an environment value and is never written into the
 script. It reads the run ID (the digits after `/actions/runs/` in an address, or the input
@@ -951,7 +952,9 @@ checked.json --record released.json`, uploads `released.json` as
 calls no API, so a production job run again on its own releases the record `verify`
 handed it. The workflow's own
 `permissions: contents: write` stays for the tag push. A target outside `PROMOTING_TARGETS`
-keeps `_github_deploy_prod_yml`'s `sha` input and builds.
+keeps `_github_deploy_prod_yml`'s `sha` input and builds, the input reaching its check
+as the environment value `STAGED_SHA`, never written into the script: no generated
+workflow writes an input into a script's text.
 
 GitLab's file for a target in `PROMOTING_TARGETS` has the stages `validate`, `staging` and
 `deploy-production`; its manual `deploy-production` job `needs: [{job: staging, artifacts:
@@ -1019,8 +1022,8 @@ made in one place:
 
 - **Setup.** `<project>/.github/actions/setup/action.yml` (`github_setup_action_yml`), a
   composite action, installs uv with its cache and runs `uv sync --frozen`. Every job that runs
-  the project's code checks the project out and uses it. The one exception is `release-production.yml`: its job checks out the commit staging runs, which may
-  predate the action, so it runs those two steps itself.
+  the project's code checks the project out and uses it. The one exception is `release-production.yml`: its production job checks out the commit
+  its `verify` job held to main, which may predate the action, so it runs those two steps itself.
 - **Python.** No GitHub job names a Python. uv reads the project's `.python-version`, which
   `haute init` writes when the project has none and `haute ci update` writes for a GitHub
   project that has none. So that CI sees it, it is one of the project's own files

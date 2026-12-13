@@ -184,7 +184,10 @@ Out of scope:
   reference and `haute app impact` (below), whose `impact_report.md` the job keeps as its
   artifact whether it passes or fails. Production follows only by hand, after whatever approval the provider is set to
   ask for: GitHub's `release-production.yml`, run from the Actions tab for a commit of the
-  default branch (its head unless another is given), GitLab's manual `deploy-production` job
+  default branch (its head unless another is given), which a job holding no secret holds
+  to the default branch before the job holding production's secrets checks it out, so
+  code the default branch does not hold never runs beside them (confirmation round of the
+  second branch review), GitLab's manual `deploy-production` job
   and Azure DevOps' `DeployProduction` stage, a deployment under its `production`
   environment, triggered by hand whatever approvals it has (a stage started by hand
   names no stage it depends on, which Azure DevOps refuses beside it: a condition holds
@@ -4615,7 +4618,8 @@ Out of scope:
   not the form's as the server types it. It writes nothing to disk: the workbook is made
   in memory and answered. The view shows a refusal as an error toast, and the Export can
   be pressed again.
-- A quote that breaks a column's rule is priced all the same: its cells are marked once
+- A quote that breaks a column's rule (Required, a range, the allowed values) is priced all
+  the same: its cells are marked once
   anything is typed, and nothing is refused. A pricing of the app's quote that fails shows
   "Pricing failed: …" in its bar and empties the output columns, as the sample's does, and
   a save then keeps the quote unpriced; a pricing refused because the store cannot take the

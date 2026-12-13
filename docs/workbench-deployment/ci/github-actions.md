@@ -21,7 +21,7 @@ Each rollout starts the new release beside the old one, which keeps serving unti
 
 1. Merge to main. `release.yml` rolls the staging app out and writes the impact report.
 2. Under **Actions**, open that run and read its `impact-report` artifact.
-3. Under **Actions**, choose **Release → Production** (`release-production.yml`), then **Run workflow**. Give the commit to release, or leave it blank for the latest commit on main.
+3. Under **Actions**, choose **Release → Production** (`release-production.yml`), then **Run workflow**. Give the commit to release, or leave it blank for the latest commit on main. A commit main doesn't hold is refused before production's secrets are used: the first job, **Check the commit**, says why.
 
 ## Secrets
 

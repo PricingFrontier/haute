@@ -365,7 +365,15 @@ is exported so that a failed read fails the step, and run the rollout to `publis
 last line and the impact; no stage names the `haute-credentials` group and no step an
 `env` of secrets,
 and a production job run by
-hand, GitHub's `release-production.yml`, GitLab's manual `deploy-production` job and Azure
+hand, GitHub's `release-production.yml` (`github_release_production_yml`: a `verify` job
+with `permissions: contents: read`, no secret and the `main` condition runs
+`_GITHUB_ROLLOUT_VERIFY_SCRIPT`, given `COMMIT: ${{ inputs.commit }}` and the token as
+environment values, which resolves the commit given, 7 to 40 hex digits and anything else
+refused, or `GITHUB_SHA` when none is, through `repos/{repo}/commits/{ref}`, holds
+`repos/{repo}/compare/{sha}...main` to `identical` or `ahead` with that commit as its
+`base_commit`, and only then writes the whole id as its `commit` output; the `production`
+job `needs: verify` and checks out `needs.verify.outputs.commit`, never the input),
+GitLab's manual `deploy-production` job and Azure
 DevOps' `DeployProduction` stage (`trigger: manual`, with no `dependsOn`, which Azure DevOps
 refuses to queue beside it, and the `condition` `eq(variables['Build.SourceBranch'],
 'refs/heads/main')`), rolling production with `haute app
@@ -2824,7 +2832,8 @@ no longer has; and `InputSource` in
   any typed request; the form store shows a read failure in the view (`loadError`) and a
   save failure as one error toast, telling a stale refusal by the detail's code.
 - The preview store's `priceNow` turns a failed pricing into "Pricing failed: " and the
-  reason, never a toast; a quote that breaks a rule is priced all the same.
+  reason, never a toast; a quote that breaks a rule (Required, a range, the allowed values) is priced all the same,
+  and one holding a value its column's type cannot take fails as any pricing does.
 - `priceSample` rejects with an `Error` naming the reason: no Workbench Output, no Workbench
   Input anywhere in the document (naming the Quote Input to replace when it has one), the
   preview's error, a table missing from its answer, or the server's reason for a failed preview request

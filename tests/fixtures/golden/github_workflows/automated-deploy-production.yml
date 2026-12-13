@@ -57,16 +57,16 @@ jobs:
           STAGING = "Staging"
           ARTIFACT = "checked-release"
           RECORD = "checked.json"
+          REFUSED = "The run is not released"
 
           TIMEOUT = 30
           REDIRECTS = (301, 302, 303, 307, 308)
           SHA = re.compile(r"[0-9a-f]{40}")
-          ADDRESS = re.compile(r"https://\S+/actions/runs/([0-9]+)(?:[/?#]\S*)?")
 
 
           def refuse(message):
-              """End the step with exit 1, saying why the run is not released."""
-              sys.exit(f"The run is not released: {message}")
+              """End the step with exit 1, saying why: REFUSED, then *message*."""
+              sys.exit(f"{REFUSED}: {message}")
 
 
           def variable(name):
@@ -157,6 +157,27 @@ jobs:
               return type(value) is int and value >= 0
 
 
+          def on_branch(repository, sha, subject, advice):
+              """Refuse unless BRANCH holds *sha*, which *subject* names: GitHub compares it with
+              BRANCH as identical, or BRANCH ahead of it, naming it as the compare's base."""
+              what = f"the compare of {subject} with {BRANCH}"
+              compare = read(f"{repository}/compare/{sha}...{BRANCH}", what)
+              status = compare.get("status")
+              if status not in ("identical", "ahead"):
+                  refuse(
+                      f"{subject} {sha} is not on {BRANCH} (GitHub compares it with {BRANCH} as "
+                      f"{shown(status)}): {advice}"
+                  )
+              base = compare.get("base_commit")
+              commit = base.get("sha") if isinstance(base, dict) else None
+              if commit != sha:
+                  unknown(what, f"its base_commit is {shown(commit)}, not {sha}")
+
+
+
+          ADDRESS = re.compile(r"https://\S+/actions/runs/([0-9]+)(?:[/?#]\S*)?")
+
+
           def run_id(given):
               """The run ID in *given*: the digits alone, or those after /actions/runs/ in an address."""
               if re.fullmatch(r"[0-9]+", given):
@@ -189,19 +210,10 @@ jobs:
               head_sha = details.get("head_sha")
               if not isinstance(head_sha, str) or not SHA.fullmatch(head_sha):
                   unknown(f"run {run}", f"its head_sha is {shown(head_sha)}")
-              what = f"the compare of run {run}'s commit with {BRANCH}"
-              compare = read(f"{repository}/compare/{head_sha}...{BRANCH}", what)
-              status = compare.get("status")
-              if status not in ("identical", "ahead"):
-                  refuse(
-                      f"run {run}'s commit {head_sha} is not on {BRANCH} any more (GitHub compares it "
-                      f"with {BRANCH} as {shown(status)}): release a run of a commit {BRANCH} holds."
-                  )
-              base = compare.get("base_commit")
-              commit = base.get("sha") if isinstance(base, dict) else None
-              if commit != head_sha:
-                  unknown(what, f"its base_commit is {shown(commit)}, not the run's {head_sha}")
-              return commit
+              on_branch(
+                  repository, head_sha, f"run {run}'s commit", f"release a run of a commit {BRANCH} holds."
+              )
+              return head_sha
 
 
           def staging_passed(repository, run):
