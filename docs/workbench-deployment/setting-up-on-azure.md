@@ -69,9 +69,10 @@ The examples name the staging app `motor-staging` and the production app `motor`
 | Ingress | Enabled and external, which means reachable from outside the Container Apps environment, not necessarily from the internet. The CI jobs must reach the app's address, and each release's own address beside it under the environment's domain. Its target port is the `port` in `[deploy.container]` (8080 as `haute init` writes it) |
 | Revision mode | Single |
 | Identity | A managed identity: its system-assigned one, or a user-assigned one attached to it |
-| Registry | **AcrPull** on the registry for that identity, and the registry set on the app to pull with it (`az containerapp registry set --server <registry> --identity system`). Without it a new release never starts |
+| Registry | **AcrPull** on the registry for that identity, and the registry set on the app to pull with that same identity, for each app: `az containerapp registry set --name <app> --resource-group <resource group> --server <registry>.azurecr.io --identity system` with its system-assigned identity, or with `--identity <the user-assigned identity's resource ID>` in place of `system`. Without it a new release never starts |
 | Environment variables | `HAUTE_ENVIRONMENT` (`staging` or `prod`), `HAUTE_STORE_SERVER` and `HAUTE_STORE_DATABASE`, and `HAUTE_STORE_SCHEMA` or a user-assigned identity's client ID when you use them ([Where the database is](database/quote-store.md#where-the-database-is)). A workbench with Imports also needs each Import's connection variables ([An Import's connections](database/quote-store.md#an-imports-connections)) |
 | CPU and memory | Enough for your pipeline's models. An app may scale to zero: its first request then waits while a replica starts |
+| Scale | At most **one** replica: a minimum of 0 or 1 and a maximum of 1. Single revision mode doesn't limit replicas, and Azure allows up to ten by default. The app keeps who is editing each quote in its own memory, so a second replica would let two underwriters edit the same quote at once |
 
 In `haute.toml`, name each app and its resource group in `[workbench.app.staging]` and `[workbench.app.prod]` ([The apps](targets/azure-container-apps.md#the-apps)).
 
