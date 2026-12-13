@@ -40,6 +40,12 @@ describe("CiLockOfferBanner", () => {
     expect(container.firstChild).toBeNull()
   })
 
+  it("shows nothing while the readiness names no working branch to hold the request to", () => {
+    useGitStore.setState({ status: { ...ready(true), working_branch: null } })
+    const { container } = render(<CiLockOfferBanner />)
+    expect(container.firstChild).toBeNull()
+  })
+
   it("says uv isn't on this computer and offers Have CI make it and Not now", () => {
     useGitStore.setState({ status: ready(true) })
     render(<CiLockOfferBanner />)
@@ -60,6 +66,9 @@ describe("CiLockOfferBanner", () => {
 
     await waitFor(() => expect(screen.queryByTestId("ci-lock-offer-banner")).toBeNull())
     expect(mockTurnOnCiLock).toHaveBeenCalledTimes(1)
+    // The branch this tab shows goes with it, so the server refuses once the project has
+    // moved on (second branch review P06-1).
+    expect(mockTurnOnCiLock.mock.calls[0][0]).toBe("dev")
     expect(toasts()).toEqual([
       ["success", "Saved: CI makes the package lock once your next commit is pushed."],
     ])

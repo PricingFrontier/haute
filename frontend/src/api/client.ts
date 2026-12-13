@@ -2363,12 +2363,14 @@ export function dismissLockNotice(
 
 /**
  * Have CI make the package lock: the setting, the CI files for it and, where the project
- * locks an older Haute, the haute requirement raised, recorded as one save.
+ * locks an older Haute, the haute requirement raised, recorded as one save, from a tab
+ * showing *workingBranch*: refused 409 `branch_changed` when the project has moved off it.
  */
 export function turnOnCiLock(
+  workingBranch: string,
   options?: { signal?: AbortSignal },
 ): Promise<GitCiLockResponse> {
-  return post<unknown>("/api/git/ci-lock", {}, options).then(async (data) => expectGeneratedContract("GitCiLockResponse", (await gitValidators()).validateGitCiLockResponse, data))
+  return post<unknown>("/api/git/ci-lock", { working_branch: workingBranch }, options).then(async (data) => expectGeneratedContract("GitCiLockResponse", (await gitValidators()).validateGitCiLockResponse, data))
 }
 
 /** Not now: the offer to have CI make the package lock waits for the next server start. */

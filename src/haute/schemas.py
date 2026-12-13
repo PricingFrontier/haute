@@ -6702,6 +6702,12 @@ class GitPackageLock(BaseModel):
     state: Literal["committed", "saved"]
 
 
+class GitCiLockRequest(BaseModel):
+    # Have CI make it from a tab showing this working branch, refused as a save from it is
+    # when another tab or a terminal has moved the project since (refuse_another_branch).
+    working_branch: BoundedName
+
+
 class GitCiLockResponse(BaseModel):
     # Have CI make it: each path recorded, written or removed, as one save, and the haute
     # requirement written to pyproject.toml when it was raised (haute._ci_lock_offer).

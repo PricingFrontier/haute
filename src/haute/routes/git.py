@@ -102,6 +102,7 @@ from haute.schemas import (
     GitBringInRequest,
     GitBringInResponse,
     GitCaptureRequest,
+    GitCiLockRequest,
     GitCiLockResponse,
     GitCiSecrets,
     GitCiSecretsRequest,
@@ -244,14 +245,19 @@ def git_dismiss_lock_notice(background: BackgroundTasks) -> GitWorkingBranchResp
 
 
 @router.post("/ci-lock", response_model=GitCiLockResponse)
-def git_turn_on_ci_lock(background: BackgroundTasks) -> GitCiLockResponse:
+def git_turn_on_ci_lock(body: GitCiLockRequest, background: BackgroundTasks) -> GitCiLockResponse:
     """Have CI make the package lock (``haute._ci_lock_offer.turn_on_ci_lock``): the setting,
     the CI files for it and, where the project locks an older Haute, the requirement raised,
-    recorded as one save. A refusal is 400 in its words, with nothing written. Every tab is
-    told to read its readiness again, so the offer leaves them too."""
+    recorded as one save. A refusal is 400 in its words, with nothing written; a project that
+    another tab or a terminal has moved off the working branch the asking tab shows is 409
+    ``branch_changed``, checked under the repository lock before anything is written, as a
+    save is. Every tab is told to read its readiness again, so the offer leaves them too."""
+    root = current_project().root
     try:
-        with _rewriting_tree(background):
-            turned_on = turn_on_ci_lock(current_project().root)
+        with _rewriting_tree(
+            background, None, lambda: refuse_another_branch(root, body.working_branch)
+        ):
+            turned_on = turn_on_ci_lock(root)
     except CiLockError as exc:
         raise InvalidRequestError(str(exc)) from exc
     background.add_task(default_bus.publish, "git.branch.changed", {"ci_lock_offer": True})

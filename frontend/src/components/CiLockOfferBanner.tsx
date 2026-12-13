@@ -14,13 +14,15 @@ import { answer } from "../utils/answers"
  */
 export default function CiLockOfferBanner() {
   const offered = useGitStore((s) => s.status?.ci_lock_offer === true)
+  // The branch this tab shows, which the server holds the project to before writing.
+  const workingBranch = useGitStore((s) => s.status?.working_branch ?? null)
   const loadStatus = useGitStore((s) => s.loadStatus)
   const addToast = useToastStore((s) => s.addToast)
   const [busy, setBusy] = useState(false)
-  if (!offered) return null
+  if (!offered || workingBranch === null) return null
 
   const turnOn = () =>
-    answer([gitStorePart()], turnOnCiLock(), {
+    answer([gitStorePart()], turnOnCiLock(workingBranch), {
       ok: (res, asked) => {
         const raised = res.haute_requirement === null ? "" : ` pyproject.toml now asks for ${res.haute_requirement}.`
         addToast("success", `Saved: CI makes the package lock once your next commit is pushed.${raised}`)

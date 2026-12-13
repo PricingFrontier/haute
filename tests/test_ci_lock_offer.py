@@ -112,13 +112,13 @@ def _offered(client: TestClient) -> bool:
 
 
 def _turn_on(client: TestClient) -> dict[str, object]:
-    res = client.post("/api/git/ci-lock")
+    res = client.post("/api/git/ci-lock", json={"working_branch": DEV})
     assert res.status_code == 200, res.text
     return dict(res.json())
 
 
 def _refused(client: TestClient) -> str:
-    res = client.post("/api/git/ci-lock")
+    res = client.post("/api/git/ci-lock", json={"working_branch": DEV})
     assert res.status_code == 400, res.text
     return str(res.json()["detail"])
 
@@ -221,6 +221,28 @@ def test_offered_while_the_deploy_settings_would_refuse_a_deploy(
 
     assert _offered(client) is True
     assert "base_image" in _refused(client)
+
+
+def test_have_ci_make_it_from_a_tab_the_project_has_moved_on_from_writes_nothing(
+    client: TestClient, project: Path
+) -> None:
+    """Second branch review P06-1: the request named no branch, so a tab still showing the
+    working branch another tab had switched away from recorded the CI files on the branch it
+    switched to. The tab's branch is held to the project's under the repository lock, as a
+    save's is, and the request is refused before anything is written."""
+    _adopt(client)
+    res = client.post(
+        "/api/git/working-branch", json={"branch": "pricing/test-user/other", "create": True}
+    )
+    assert res.status_code == 200, res.text
+    head = _git(project, "rev-parse", "HEAD")
+
+    res = client.post("/api/git/ci-lock", json={"working_branch": DEV})
+
+    assert res.status_code == 409, res.text
+    assert res.json()["detail"]["error_code"] == "branch_changed"
+    _nothing_written(project, head)
+    assert _setting(project) is None
 
 
 def test_not_now_hides_it_until_the_server_restarts(client: TestClient, project: Path) -> None:
@@ -509,7 +531,7 @@ def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
     _adopt(client)
     head = _git(project, "rev-parse", "HEAD")
 
-    res = client.post("/api/git/ci-lock")
+    res = client.post("/api/git/ci-lock", json={"working_branch": DEV})
 
     assert res.status_code >= 400, res.text
     _nothing_written(project, head)
