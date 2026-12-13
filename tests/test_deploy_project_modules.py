@@ -139,12 +139,16 @@ _SCORE_THROUGH_PYFUNC = textwrap.dedent(
     import sys
 
     import mlflow.pyfunc
-    import pandas as pd
+    from fastapi.testclient import TestClient
+    from mlflow.pyfunc import scoring_server
 
     model = mlflow.pyfunc.load_model(sys.argv[1])
     rows = json.loads(open(sys.argv[2], encoding="utf-8").read())
-    frame = pd.DataFrame(rows if isinstance(rows, list) else [rows])
-    print(model.predict(frame).to_json(orient="records"))
+    body = {"inputs": rows if isinstance(rows, list) else [rows]}
+    with TestClient(scoring_server.init(model)) as client:
+        response = client.post("/invocations", json=body)
+    assert response.status_code == 200, response.text
+    print(json.dumps(response.json()["predictions"]))
     """
 )
 
@@ -199,6 +203,15 @@ def test_pyfunc_model_scores_with_its_own_utility_package(
                 served_lock(resolved, ServedHaute(f"haute=={haute.__version__}")),
             ),
         )
+
+    # The signature MLflow recorded is predict's type hints, never one built from the
+    # pipeline's columns: an object of any values per quote, in and out.
+    from mlflow.models import Model
+
+    signature = Model.load(str(model_dir)).signature
+    quote = {"type": "map", "values": {"type": "any"}, "required": True}
+    assert [spec.to_dict() for spec in signature.inputs.inputs] == [quote]
+    assert [spec.to_dict() for spec in signature.outputs.inputs] == [quote]
 
     shutil.rmtree(project / "utility")
 

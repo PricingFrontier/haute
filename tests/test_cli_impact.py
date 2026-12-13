@@ -531,11 +531,11 @@ class TestImpactSendsTestQuotesAsSmokeDoes:
         )
         premiums = {"A": 100.0, "B": 200.0, "C": 300.0}
 
-        def query(*, name: str, dataframe_records: list[dict]) -> MagicMock:
+        def query(*, name: str, inputs: list[dict]) -> MagicMock:
             # As a Workbench endpoint answers: one quote, or a refusal.
-            if len(dataframe_records) != 1:
+            if len(inputs) != 1:
                 raise RuntimeError("WorkbenchInputError: one quote per request")
-            [record] = dataframe_records
+            [record] = inputs
             uplift = 1.1 if name == "test-ep-staging" else 1.0
             return MagicMock(
                 predictions=[{"pricing": {"premium": premiums[record["Area"]] * uplift}}]

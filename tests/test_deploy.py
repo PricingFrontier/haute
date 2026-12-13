@@ -225,7 +225,6 @@ class MLflowMocks:
     log_model: MagicMock
     client: MagicMock
     check_connectivity: MagicMock
-    build_signature: MagicMock
     create_or_update_endpoint: MagicMock
 
 
@@ -247,7 +246,7 @@ _AMBIENT_MLFLOW_DATABRICKS_ENV = (
 
 @contextmanager
 def mock_mlflow_deploy():
-    """Patch all 10 MLflow/deploy targets used by deploy_to_mlflow().
+    """Patch all 9 MLflow/deploy targets used by deploy_to_mlflow().
 
     Also sets the dedicated Databricks MLflow pair deploy resolves first.
     Yields an MLflowMocks dataclass so callers can assert on specific mocks.
@@ -263,7 +262,6 @@ def mock_mlflow_deploy():
         patch("mlflow.tracking.MlflowClient") as m_client,
         patch("haute.deploy._mlflow._check_databricks_connectivity") as m_conn,
         patch("haute.deploy._mlflow._check_registry_schema"),
-        patch("haute.deploy._mlflow._build_signature") as m_sig,
         patch("haute.deploy._mlflow._create_or_update_serving_endpoint") as m_ep,
         # The tests run on an editable haute, which a served model cannot install.
         patch(
@@ -293,7 +291,6 @@ def mock_mlflow_deploy():
             log_model=m_log_model,
             client=m_client,
             check_connectivity=m_conn,
-            build_signature=m_sig,
             create_or_update_endpoint=m_ep,
         )
 
@@ -2095,6 +2092,9 @@ class TestModelsFromCode:
                 f"Expected file path (str), got {type(python_model_arg)}"
             )
             assert python_model_arg.endswith("_model_code.py")
+            # The signature is the one predict's type hints give, a quote per object:
+            # a signature passed here would make MLflow frame and type the request.
+            assert "signature" not in log_call.kwargs
 
 
 class TestHauteModel:
@@ -2441,10 +2441,8 @@ class TestHauteModelEdgeCases:
 
         assert model._artifact_paths == {}
 
-    def test_predict_hands_score_graph_the_request_s_records(self):
-        """predict() hands score_graph the pandas request as its quotes' records."""
-        import pandas as pd
-
+    def test_predict_hands_score_graph_the_request_s_quotes(self):
+        """predict() hands score_graph the request's quotes as they were sent."""
         from haute.deploy._model_code import HauteModel
 
         model = HauteModel()
@@ -2456,19 +2454,18 @@ class TestHauteModelEdgeCases:
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
 
-        input_pd = pd.DataFrame({"a": [1, 2], "b": [3.0, 4.0]})
-        mock_result = pl.DataFrame({"a": [1, 2], "b": [3.0, 4.0]})
+        quotes = [{"a": 1, "b": 3.0}, {"a": 2}]
+        mock_result = pl.DataFrame({"a": [1, 2], "b": [3.0, None]})
 
         with patch("haute.deploy._scorer.score_graph", return_value=mock_result) as mock:
-            result = model.predict(MagicMock(), input_pd)
+            result = model.predict(MagicMock(), quotes)
 
-        # The request input reads the records itself: none is typed on the way.
+        # The request input reads the quotes itself: none is typed on the way.
         call_kw = mock.call_args.kwargs
-        assert call_kw["input_df"] == QuoteRequest(({"a": 1, "b": 3.0}, {"a": 2, "b": 4.0}))
+        assert call_kw["input_df"] == QuoteRequest(({"a": 1, "b": 3.0}, {"a": 2}))
 
-        # Verify output was converted back to pandas
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["a", "b"]
+        # The answer is a row per quote, an empty value left out, as a container's is.
+        assert result == [{"a": 1, "b": 3.0}, {"a": 2}]
 
 
 # ===========================================================================

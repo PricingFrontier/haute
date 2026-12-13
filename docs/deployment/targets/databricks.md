@@ -347,6 +347,8 @@ See your CI provider's setup guide for full details: [GitHub Actions](../ci/gith
 
 Once the endpoint is live, you can call it from any system that can make HTTP requests. After a merge, the endpoint is the staging one, `motor-pricing-staging`, which the examples below call. The production endpoint, `motor-pricing`, answers once the production workflow has run: drop the suffix from the name to call it.
 
+A request sends its quotes under `inputs`: a list holding each quote as it is, one or several. The answer holds a row per quote, in the order the quotes were sent, under `predictions`. What a quote may leave out, and how a request with several quotes is answered, is on the [Requests](../requests.md) page.
+
 ### Using Python (recommended)
 
 If you're more comfortable with Python than the command line, this is the easiest way to test:
@@ -364,7 +366,7 @@ headers = {
     "Content-Type": "application/json",
 }
 payload = {
-    "dataframe_records": [
+    "inputs": [
         {"IDpol": 99001, "VehPower": 7, "DrivAge": 42, "Area": "C", "VehBrand": "B12"}
     ]
 }
@@ -381,7 +383,7 @@ from databricks.sdk import WorkspaceClient
 w = WorkspaceClient()
 response = w.serving_endpoints.query(
     name="motor-pricing-staging",
-    dataframe_records=[
+    inputs=[
         {"IDpol": 99001, "VehPower": 7, "DrivAge": 42, "Area": "C", "VehBrand": "B12"}
     ],
 )
@@ -397,7 +399,7 @@ curl -X POST `
   "https://<your-workspace-url>/serving-endpoints/motor-pricing-staging/invocations" `
   -H "Authorization: Bearer <your-token-here>" `
   -H "Content-Type: application/json" `
-  -d '{\"dataframe_records\": [{\"IDpol\": 99001, \"VehPower\": 7, \"DrivAge\": 42, \"Area\": \"C\", \"VehBrand\": \"B12\"}]}'
+  -d '{\"inputs\": [{\"IDpol\": 99001, \"VehPower\": 7, \"DrivAge\": 42, \"Area\": \"C\", \"VehBrand\": \"B12\"}]}'
 ```
 
 !!! tip "Prefer the Python example above"

@@ -82,6 +82,14 @@ def response_rows(frame: pl.DataFrame, *, first_quote: int | None = 0) -> list[A
     return render_output_document(frame)
 
 
+def response_values(frame: pl.DataFrame, *, first_quote: int | None = 0) -> list[Any]:
+    """*frame*'s response rows (:func:`response_rows`) as the JSON values a response writes
+    (:func:`response_json`): a date or a time its ISO text, a decimal its exact digits. For a
+    server with a JSON writer of its own, such as MLflow's, which takes only JSON's values."""
+    rows: list[Any] = json.loads(response_json(response_rows(frame, first_quote=first_quote)))
+    return rows
+
+
 def ndjson_rows(frame: pl.DataFrame, *, first_quote: int | None = 0) -> bytes:
     """*frame*'s response rows (:func:`response_rows`), one JSON line each, in order."""
     return b"".join(

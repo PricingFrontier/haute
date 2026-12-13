@@ -674,23 +674,17 @@ class TestEditorAndPackagedScoringAgree:
         ctx.artifacts = {"deploy_manifest": str(manifest_path)}
         model.load_context(ctx)
 
-        predict_frame = pl.from_pandas(model.predict(ctx, input_df.to_pandas()))
-        predict_rows = predict_frame.to_dicts()
+        predict_rows = model.predict(ctx, input_df.to_dicts())
 
         # JSON-safe conversion
         def to_json_safe(rows: list[dict]) -> list[dict]:
             return json.loads(json.dumps(rows))
 
         editor_json = to_json_safe(editor_rows)
-        score_json = to_json_safe(score_rows)
-        predict_json = to_json_safe(predict_rows)
 
         assert len(editor_json) == 3
-        assert score_json == predict_json
+        assert len(score_rows) == 3
         # The editor previews the Quote Response's document; a deployment answers with
-        # the document rendered from its frame (null fields left out).
-        assert (
-            editor_json
-            == to_json_safe(render_output_document(score_df))
-            == to_json_safe(render_output_document(predict_frame))
-        )
+        # the document rendered from its frame (null fields left out), the packaged model
+        # as the container does.
+        assert editor_json == to_json_safe(render_output_document(score_df)) == predict_rows

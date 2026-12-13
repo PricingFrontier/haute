@@ -531,10 +531,7 @@ class TestSmokeDatabricksEdgeCases:
             result = runner.invoke(cli, ["smoke"])
 
         assert result.exit_code == 0, result.output
-        sent = [
-            call.kwargs["dataframe_records"]
-            for call in mock_ws.serving_endpoints.query.call_args_list
-        ]
+        sent = [call.kwargs["inputs"] for call in mock_ws.serving_endpoints.query.call_args_list]
         assert sent == [
             [{"VehPower": 5, "Area": "A"}],
             [{"VehPower": 5, "Area": "A"}],

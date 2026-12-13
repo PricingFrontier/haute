@@ -278,16 +278,6 @@ def test_a_reported_lookups_missing_temporal_keys_are_logged_with_all_nine_digit
     assert [miss["missing_keys"] for miss in misses] == [[{"at": "2001-09-09 01:46:40.000000200"}]]
 
 
-def test_a_numpy_date_time_in_a_hand_built_table_keeps_its_nanoseconds() -> None:
-    import numpy as np
-
-    from haute.deploy._model_code import _plain
-
-    table = {"events": [{"at": np.datetime64(_TEXTS["at"][0], "ns")}, {"at": np.datetime64("NaT")}]}
-
-    assert _plain(table) == {"events": [{"at": _TEXTS["at"][0]}, {"at": None}]}
-
-
 # ---------------------------------------------------------------------------
 # Every module that reads a frame's values into Python is driven or exempted
 # ---------------------------------------------------------------------------
@@ -330,9 +320,6 @@ _DRIVEN: dict[str, tuple[str, ...]] = {
     ),
     "src/haute/deploy/_impact.py": (
         f"{_HERE}::test_an_impact_dataset_is_sent_with_all_nine_digits",
-    ),
-    "src/haute/deploy/_model_code.py": (
-        f"{_HERE}::test_a_numpy_date_time_in_a_hand_built_table_keeps_its_nanoseconds",
     ),
     "src/haute/_trace_correlation.py": (_TRACED, _TRACED_SPANS),
     "src/haute/trace.py": (_TRACED, _TRACED_SPANS),
@@ -527,9 +514,6 @@ _READING_CALLS: dict[str, dict[str, int]] = {
     },
     "src/haute/deploy/_impact.py": {
         "_segment_breakdown:iter_rows": 1,
-    },
-    "src/haute/deploy/_model_code.py": {
-        "_plain:item": 1,
     },
     "src/haute/deploy/_request_rows.py": {
         "check_lookups:item": 1,

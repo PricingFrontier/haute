@@ -407,10 +407,10 @@ class TestScoreEndpointBatched:
     def test_batches_correctly(self) -> None:
         from unittest.mock import MagicMock
 
-        def _side_effect(*, name, dataframe_records):
+        def _side_effect(*, name, inputs):
             """Return one prediction per input record so merged result is verifiable."""
             resp = MagicMock()
-            resp.predictions = [{"price": float(r["x"])} for r in dataframe_records]
+            resp.predictions = [{"price": float(r["x"])} for r in inputs]
             return resp
 
         mock_ws = MagicMock()
@@ -432,7 +432,7 @@ class TestScoreEndpointBatched:
         """DEP-R11: a scalar is a quote's prediction, never a batch's."""
         from unittest.mock import MagicMock
 
-        def _side_effect(*, name, dataframe_records):
+        def _side_effect(*, name, inputs):
             resp = MagicMock()
             resp.predictions = 42.0  # scalar, not a list
             return resp

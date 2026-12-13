@@ -1,7 +1,7 @@
 """Build mlflow.models.ModelSignature with loud validation.
 
-Unlike ``haute.deploy._mlflow._build_signature`` this helper raises on unknown
-polars dtypes and missing metadata instead of silently coercing to string.
+This helper raises on unknown polars dtypes and missing metadata instead of silently
+coercing to string.
 """
 
 from __future__ import annotations

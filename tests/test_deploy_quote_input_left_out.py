@@ -16,7 +16,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -24,7 +23,6 @@ from haute._json_shred._shred import shred_request
 from haute._types import PipelineGraph
 from haute.deploy._container import _generate_app_source
 from haute.deploy._request_rows import request_rows
-from haute.deploy._scorer import QuoteRequest, score_graph
 from tests._project import use_project
 
 
@@ -98,18 +96,28 @@ def _node(node_id: str, node_type: str, config: dict[str, Any]) -> dict[str, Any
     return {"id": node_id, "data": {"label": node_id, "nodeType": node_type, "config": config}}
 
 
-def _graph(sample: Path) -> PipelineGraph:
-    """Each quote answered with its premium, what arrived empty, and its items under it."""
+def _graph(sample: Path, *, age: bool = False) -> PipelineGraph:
+    """Each quote answered with its premium, what arrived empty, and its items under it;
+    with *age*, the quote's whole-number ``age`` read and answered as well. The request
+    input's sample is named from the project root, where each target ships it."""
+    tables = TABLES
     mapping = [
         _entry("priced", "quote_id", "$[:].quote_id"),
         *(_entry("priced", flag, f"$[:].{flag}") for flag in FLAGS),
         _entry("items", "quote_id", "$[:].quote_id"),
         _entry("items", "value", "$[:].items[:].value"),
     ]
+    if age:
+        quote_table = {
+            **TABLES[0],
+            "columns": [*TABLES[0]["columns"], _column("age", "$[:].age", "int")],
+        }
+        tables = [quote_table, *TABLES[1:]]
+        mapping.append(_entry("priced", "age", "$[:].age"))
     return PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("request", "apiInput", {"path": str(sample), "tables": TABLES}),
+                _node("request", "apiInput", {"path": sample.name, "tables": tables}),
                 _node("priced", "polars", {"code": PRICED}),
                 _node("out", "output", {"output_mapping": mapping}),
             ],
@@ -171,17 +179,23 @@ def test_a_left_out_value_is_empty_in_the_tables_the_pipeline_receives() -> None
     ]
 
 
-def _load_app(root: Path, graph: PipelineGraph) -> Any:
-    rows = request_rows(graph, ["request"], "out", {})
-    manifest = {
+def _manifest(graph: PipelineGraph) -> dict[str, Any]:
+    """*graph*'s deploy manifest, as either target reads it."""
+    import polars as pl
+
+    return {
         "pruned_graph": graph.model_dump(mode="json"),
         "input_node_ids": ["request"],
         "output_node_id": "out",
-        "request_rows": rows.to_manifest(),
+        "request_rows": request_rows(graph, ["request"], "out", {}).to_manifest(),
         "artifacts": {},
         "output_fields": None,
+        "polars_version": pl.__version__,
     }
-    (root / "deploy_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _load_app(root: Path, graph: PipelineGraph) -> Any:
+    (root / "deploy_manifest.json").write_text(json.dumps(_manifest(graph)), encoding="utf-8")
     app_path = root / "app.py"
     app_path.write_text(_generate_app_source("home", 8080), encoding="utf-8")
     module_name = f"_haute_left_out_app_{root.name}"
@@ -234,41 +248,34 @@ def test_a_batch_prices_each_quote_with_the_sections_it_gives(client: TestClient
     assert response.json()["rows"] == [ANSWERS[quote["quote_id"]] for quote in quotes]
 
 
-def _signature(graph: PipelineGraph) -> Any:
-    from haute.deploy._mlflow import _build_signature
-    from haute.deploy._schema import infer_input_schema
-    from tests._deploy_helpers import make_resolved_deploy
+def _served_model(sample: Path, graph: PipelineGraph) -> TestClient:
+    """*graph*'s Databricks model as Model Serving runs it: saved from ``_model_code.py`` as
+    a deploy logs it, its request input's *sample* beside its manifest in the model's
+    project, loaded, and served by MLflow's own scoring server, which holds a request to the
+    signature ``predict``'s type hints give before the model reads it."""
+    import mlflow.pyfunc
+    from mlflow.pyfunc import scoring_server
 
-    return _build_signature(
-        make_resolved_deploy(
-            pruned_graph=graph,
-            input_node_ids=["request"],
-            input_schema=infer_input_schema(graph, "request"),
-            output_schema={"premium": "Float64"},
-        )
+    from haute.deploy._mlflow import _MODEL_CODE_PATH
+
+    build = sample.parent / "databricks_build"
+    build.mkdir()
+    manifest_path = build / "deploy_manifest.json"
+    manifest_path.write_text(json.dumps(_manifest(graph)), encoding="utf-8")
+    model_dir = sample.parent / "databricks_model"
+    mlflow.pyfunc.save_model(
+        path=str(model_dir),
+        python_model=_MODEL_CODE_PATH,
+        artifacts={"deploy_manifest": str(manifest_path), "request_sample": str(sample)},
+        pip_requirements=[],
     )
+    return TestClient(scoring_server.init(mlflow.pyfunc.load_model(str(model_dir))))
 
 
-def _databricks(graph: PipelineGraph, quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """*quotes* as the Databricks model prices them: one pandas frame, held to the logged
-    signature by MLflow's own enforcement, then read as ``HauteModel.predict`` reads it."""
-    from mlflow.models.utils import _enforce_schema
-
-    from haute._output_assembler import render_output_document
-    from haute.deploy._model_code import _request
-
-    enforced = _enforce_schema(pd.DataFrame(quotes), _signature(graph).inputs)
-    request = _request(enforced)
-    assert isinstance(request, QuoteRequest)
-    rows = request_rows(graph, ["request"], "out", {})
-    answer = score_graph(
-        graph=graph,
-        input_df=request,
-        input_node_ids=["request"],
-        output_node_id="out",
-        request_rows=rows,
-    )
-    return render_output_document(answer)
+@pytest.fixture
+def databricks(sample: Path) -> TestClient:
+    """The home pipeline's Databricks model, served as Model Serving serves it."""
+    return _served_model(sample, _graph(sample))
 
 
 @pytest.mark.parametrize(
@@ -277,78 +284,74 @@ def _databricks(graph: PipelineGraph, quotes: list[dict[str, Any]]) -> list[dict
     ids=["both sections", "buildings only", "contents only", "no postcode"],
 )
 def test_the_databricks_model_prices_a_quote_whatever_it_leaves_out(
-    sample: Path, quote: dict[str, Any]
+    databricks: TestClient, quote: dict[str, Any]
 ) -> None:
-    """The logged signature requires no column of a Quote Input, so MLflow passes a quote
-    that leaves one out, and it is answered as the container answers it."""
-    assert _databricks(_graph(sample), [quote]) == [ANSWERS[quote["quote_id"]]]
+    response = databricks.post("/invocations", json={"inputs": [quote]})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["predictions"] == [ANSWERS[quote["quote_id"]]]
+
+
+def test_a_databricks_batch_prices_each_quote_with_the_sections_it_gives(
+    databricks: TestClient,
+) -> None:
+    """The quotes reach the model as they were sent, never as one pandas frame typed by the
+    whole batch, which refused a batch where one quote left out a section another gave."""
+    quotes = [BOTH, BUILDINGS_ONLY, CONTENTS_ONLY, NO_POSTCODE]
+
+    response = databricks.post("/invocations", json={"inputs": quotes})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["predictions"] == [ANSWERS[quote["quote_id"]] for quote in quotes]
+
+
+def test_a_databricks_batch_reads_a_whole_number_one_quote_leaves_out_as_empty(
+    sample: Path, haute_scratch: Path
+) -> None:
+    """A whole number one quote gives and another leaves out: the first is read as the whole
+    number it is and the other's is empty, where a pandas frame made the column decimals and
+    MLflow refused the batch."""
+    aged = {**BOTH, "age": 40}
+    sample.write_text(json.dumps([aged]), encoding="utf-8")
+    model = _served_model(sample, _graph(sample, age=True))
+
+    response = model.post("/invocations", json={"inputs": [aged, BUILDINGS_ONLY]})
+
+    assert response.status_code == 200, response.text
+    first, second = response.json()["predictions"]
+    assert first == {**ANSWERS[1], "age": 40}
+    assert type(first["age"]) is int
+    # An empty value is left out of the answer, as the container leaves it out.
+    assert second == ANSWERS[2]
 
 
 @pytest.mark.parametrize("quotes", [[{}], [{}, {}]], ids=["one quote", "two quotes"])
-def test_quotes_that_give_no_field_reach_a_databricks_model_as_no_quotes(
-    sample: Path, client: TestClient, quotes: list[dict[str, Any]]
+def test_quotes_that_give_no_field_reach_the_databricks_model_as_quotes(
+    databricks: TestClient, client: TestClient, quotes: list[dict[str, Any]]
 ) -> None:
-    """The limit the Requests page states for Databricks (Codex review R1-4): a request
-    whose every quote gives no field is a frame of rows and no columns, which MLflow's own
-    enforcement of the signature turns into no rows before ``predict`` runs, so the model
-    answers no quotes; the container reads each quote, here refusing its empty
-    ``quote_id``, the key its items are nested under. The signature requires no column of a
-    Quote Input (Ralph, 2026-12-10), so nothing in the model can tell these quotes apart from
-    none."""
+    """Each quote that gives no field reaches the model as a quote, as it reaches the
+    container, and is refused as the container refuses it, by its empty ``quote_id``, the key
+    its items are nested under; a pandas frame of rows and no columns held no quotes, and the
+    model answered none. MLflow answers a refusal with its own error, the model's exception in
+    its stack trace."""
     from haute._output_assembler import OutputNestingKeyError
 
-    response = client.post("/quote", json=quotes)
-    assert response.status_code == 422, response.text
-    assert response.json()["error_code"] == OutputNestingKeyError.code
+    container = client.post("/quote", json=quotes)
+    assert container.status_code == 422, container.text
+    assert container.json()["error_code"] == OutputNestingKeyError.code
 
-    assert _databricks(_graph(sample), quotes) == []
+    response = databricks.post("/invocations", json={"inputs": quotes})
+
+    assert response.status_code == 400, response.text
+    assert f"OutputNestingKeyError: {container.json()['message']}" in response.json()["stack_trace"]
 
 
-def test_the_databricks_model_reads_a_value_one_quote_of_several_leaves_out_as_empty(
-    sample: Path,
+def test_the_databricks_model_takes_its_quotes_as_inputs_never_as_a_table(
+    databricks: TestClient,
 ) -> None:
-    """MLflow hands ``predict`` one pandas frame for the whole request, where a value one
-    quote leaves out and another gives is a missing value (``NaN``): it reaches the
-    pipeline empty, as it does in a request of that quote alone."""
-    assert _databricks(_graph(sample), [BOTH, NO_POSTCODE]) == [ANSWERS[1], ANSWERS[4]]
+    """``predict`` declares its quotes as a list, so MLflow builds no pandas frame from a
+    request: one sent as ``dataframe_records`` is refused, naming ``inputs``."""
+    response = databricks.post("/invocations", json={"dataframe_records": [BOTH]})
 
-
-@pytest.mark.parametrize(
-    ("quotes", "refusal"),
-    [
-        ([BOTH, BUILDINGS_ONLY], "Expected data to be a dict, got float"),
-        (
-            [{**BOTH, "age": 40}, BOTH],
-            "Can not safely convert float64 to int64",
-        ),
-    ],
-    ids=["a section", "a whole number"],
-)
-def test_mlflow_refuses_a_batch_where_one_quote_leaves_out_what_its_frame_cannot_hold(
-    sample: Path, quotes: list[dict[str, Any]], refusal: str
-) -> None:
-    """The limit the docs state for Databricks: in one request of several quotes, a
-    section or a whole-number column that one quote leaves out and another gives has no
-    missing value a pandas frame can hold in its type, so MLflow's enforcement refuses
-    the request before ``predict`` runs. Sent one quote per request, each is priced."""
-    from mlflow.exceptions import MlflowException
-
-    graph = _graph(sample)
-    if "age" in quotes[0]:
-        tables = [
-            {**TABLES[0], "columns": [*TABLES[0]["columns"], _column("age", "$[:].age", "int")]},
-            TABLES[1],
-        ]
-        sample.write_text(json.dumps([quotes[0]]), encoding="utf-8")
-        graph = PipelineGraph.model_validate(
-            {
-                **graph.model_dump(mode="json"),
-                "nodes": [
-                    _node("request", "apiInput", {"path": str(sample), "tables": tables}),
-                    *(n.model_dump(mode="json") for n in graph.nodes if n.id != "request"),
-                ],
-            }
-        )
-
-    with pytest.raises(MlflowException, match=refusal):
-        _databricks(graph, quotes)
+    assert response.status_code == 400, response.text
+    assert "'inputs' key" in response.json()["message"]

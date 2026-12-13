@@ -199,17 +199,10 @@ class TestHauteModelLoadContext:
 class TestHauteModelPredict:
     """Tests for HauteModel.predict()."""
 
-    def test_predict_pandas_round_trip(self, tmp_path, monkeypatch):
-        """predict() hands score_graph the request's records and answers in pandas."""
-        import pandas as pd
-
+    @staticmethod
+    def _model(**overrides: object) -> HauteModel:
         from haute.deploy._model_code import HauteModel
 
-        monkeypatch.setenv("HAUTE_DEPLOY_BATCH_MEMORY_LIMIT_MB", "256")
-        monkeypatch.setattr(
-            "haute._execution_admission.current_rss_bytes",
-            lambda: 32 * 1024 * 1024,
-        )
         model = HauteModel()
         model._graph = PipelineGraph()
         model._project = current_project()
@@ -218,20 +211,28 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
+        for name, value in overrides.items():
+            setattr(model, name, value)
+        return model
 
-        input_pd = pd.DataFrame({"x": [1.0, 2.0], "y": [3.0, 4.0]})
+    def test_predict_hands_the_quotes_over_and_answers_rows(self, monkeypatch):
+        """predict() hands score_graph the quotes as they were sent and answers a row each."""
+        monkeypatch.setenv("HAUTE_DEPLOY_BATCH_MEMORY_LIMIT_MB", "256")
+        monkeypatch.setattr(
+            "haute._execution_admission.current_rss_bytes",
+            lambda: 32 * 1024 * 1024,
+        )
+        model = self._model()
+        quotes = [{"x": 1.0, "y": 3.0}, {"x": 2.0, "y": 4.0}]
         expected_result = pl.DataFrame({"x": [1.0, 2.0], "result": [10.0, 20.0]})
 
         with patch("haute.deploy._scorer.score_graph", return_value=expected_result) as mock_score:
-            result = model.predict(MagicMock(), input_pd)
+            result = model.predict(MagicMock(), quotes)
 
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["x", "result"]
-        assert result["result"].tolist() == [10.0, 20.0]
-
-        # score_graph is handed the request's records, as the request input reads them.
+        assert result == [{"x": 1.0, "result": 10.0}, {"x": 2.0, "result": 20.0}]
+        # score_graph is handed the quotes, as the request input reads them.
         call_kwargs = mock_score.call_args.kwargs
-        assert call_kwargs["input_df"] == QuoteRequest(({"x": 1.0, "y": 3.0}, {"x": 2.0, "y": 4.0}))
+        assert call_kwargs["input_df"] == QuoteRequest(tuple(quotes))
         assert call_kwargs["input_node_ids"] == ["src"]
         assert call_kwargs["output_node_id"] == "out"
         context = call_kwargs["execution_context"]
@@ -239,22 +240,36 @@ class TestHauteModelPredict:
         assert context.admission is not None
         assert context.memory_limit_bytes == 256 * 1024 * 1024
 
-    def test_predict_admits_before_polars_conversion(self, monkeypatch):
-        """Large Pandas payloads should be admitted before Polars materialisation."""
-        import pandas as pd
+    def test_predict_answers_as_the_container_writes_json(self):
+        """The answer is the container's response rows as JSON values: an empty value left
+        out (a pandas answer sent an empty number as ``NaN``, which is not JSON), a date as
+        its ISO text and a decimal as its exact digits, which MLflow's own writer cannot
+        write from Python's values."""
+        from datetime import date
+        from decimal import Decimal
 
+        answer = pl.DataFrame(
+            {
+                "premium": [None, 1.5],
+                "start": [date(2026, 1, 2), date(2026, 1, 3)],
+                "rate": [Decimal("1.10"), Decimal("2.25")],
+            },
+            schema={"premium": pl.Float64, "start": pl.Date, "rate": pl.Decimal(10, 2)},
+        )
+
+        with patch("haute.deploy._scorer.score_graph", return_value=answer):
+            result = self._model().predict(MagicMock(), [{"x": 1.0}, {"x": 2.0}])
+
+        assert result == [
+            {"start": "2026-01-02", "rate": "1.10"},
+            {"premium": 1.5, "start": "2026-01-03", "rate": "2.25"},
+        ]
+
+    def test_predict_admits_before_scoring(self, monkeypatch):
+        """A request is admitted, by its number of quotes, before anything reads it."""
         from haute._execution_admission import ExecutionAdmissionError
         from haute._execution_context import ExecutionProfile
-        from haute.deploy._model_code import HauteModel
 
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
         admission_error = ExecutionAdmissionError(
             "deploy_pyfunc_predict",
             profile=ExecutionProfile.DEPLOY_BATCH,
@@ -270,23 +285,20 @@ class TestHauteModelPredict:
             captured["row_count"] = row_count
             raise admission_error
 
-        def fail_from_pandas(*_args, **_kwargs):
-            raise AssertionError("Polars conversion should not run before admission")
+        def fail_scoring(*_args, **_kwargs):
+            raise AssertionError("Scoring should not run before admission")
 
         monkeypatch.setattr("haute.deploy._scorer.admit_deploy_execution", reject_admission)
-        monkeypatch.setattr(pl, "from_pandas", fail_from_pandas)
+        monkeypatch.setattr("haute.deploy._scorer.score_graph", fail_scoring)
 
         with pytest.raises(ExecutionAdmissionError):
-            model.predict(MagicMock(), pd.DataFrame({"x": [1.0, 2.0]}))
+            self._model().predict(MagicMock(), [{"x": 1.0}, {"x": 2.0}])
 
         assert captured == {"operation": "deploy_pyfunc_predict", "row_count": 2}
 
-    def test_predict_releases_admission_when_polars_conversion_fails(self, monkeypatch):
-        """A pre-scoring conversion error must not leak the deploy reservation."""
-        import pandas as pd
-
+    def test_predict_releases_admission_when_scoring_fails(self, monkeypatch):
+        """A scoring error must not leak the deploy reservation."""
         from haute._execution_context import ExecutionContext, ExecutionProfile
-        from haute.deploy._model_code import HauteModel
 
         released: list[str] = []
         execution_context = ExecutionContext(
@@ -295,34 +307,23 @@ class TestHauteModelPredict:
             memory_sampler=lambda: 1,
             admission_release=lambda: released.append("released"),
         )
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
-
         monkeypatch.setattr(
             "haute.deploy._scorer.admit_deploy_execution",
             lambda **_kwargs: execution_context,
         )
         monkeypatch.setattr(
-            "haute.deploy._model_code._request",
-            lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad pandas frame")),
+            "haute.deploy._scorer.score_graph",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad request")),
         )
 
-        with pytest.raises(ValueError, match="bad pandas frame"):
-            model.predict(MagicMock(), pd.DataFrame({"x": [1.0, 2.0]}))
+        with pytest.raises(ValueError, match="bad request"):
+            self._model().predict(MagicMock(), [{"x": 1.0}, {"x": 2.0}])
 
         assert released == ["released"]
 
-    def test_predict_retains_admission_through_pandas_response_conversion(self):
-        import pandas as pd
-
+    def test_predict_retains_admission_through_the_answer_rows(self):
         from haute._execution_context import ExecutionContext, ExecutionProfile
-        from haute.deploy._model_code import HauteModel
+        from haute.deploy import _response_json
 
         timeline: list[str] = []
         execution_context = ExecutionContext(
@@ -331,20 +332,11 @@ class TestHauteModelPredict:
             memory_sampler=lambda: 1,
             admission_release=lambda: timeline.append("released"),
         )
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
+        answer_rows = _response_json.response_values
 
-        class Result(pl.DataFrame):
-            # The answer predict checks for values JSON cannot carry, then converts.
-            def to_pandas(self, *args: object, **kwargs: object) -> pd.DataFrame:
-                timeline.append("to_pandas")
-                return pd.DataFrame({"score": [0.5]})
+        def written(*args: object, **kwargs: object) -> list[object]:
+            timeline.append("answer_rows")
+            return answer_rows(*args, **kwargs)  # type: ignore[arg-type]
 
         with (
             patch(
@@ -352,68 +344,40 @@ class TestHauteModelPredict:
                 return_value=execution_context,
             ),
             patch(
-                "haute.deploy._scorer.score_graph", return_value=Result({"score": [0.5]})
+                "haute.deploy._scorer.score_graph",
+                return_value=pl.DataFrame({"score": [0.5]}),
             ) as score,
+            patch("haute.deploy._response_json.response_values", written),
         ):
-            result = model.predict(MagicMock(), pd.DataFrame({"x": [1.0]}))
+            result = self._model().predict(MagicMock(), [{"x": 1.0}])
 
-        assert result["score"].to_list() == [0.5]
+        assert result == [{"score": 0.5}]
         assert score.call_args.kwargs["retain_admission_on_success"] is True
-        assert timeline == ["to_pandas", "released"]
+        assert timeline == ["answer_rows", "released"]
 
-    def test_predict_passes_output_fields(self, tmp_path):
+    def test_predict_passes_output_fields(self):
         """predict() forwards output_fields to score_graph."""
-        import pandas as pd
+        model = self._model(_output_fields=["premium"])
 
-        from haute.deploy._model_code import HauteModel
+        with patch(
+            "haute.deploy._scorer.score_graph", return_value=pl.DataFrame({"premium": [100.0]})
+        ) as mock_score:
+            result = model.predict(MagicMock(), [{"x": 1.0}])
 
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = ["premium"]
-        model._request_rows = RequestRows("in_request_order")
-
-        input_pd = pd.DataFrame({"x": [1.0]})
-        mock_result = pl.DataFrame({"premium": [100.0]})
-
-        with patch("haute.deploy._scorer.score_graph", return_value=mock_result) as mock_score:
-            result = model.predict(MagicMock(), input_pd)
-
-        call_kwargs = mock_score.call_args.kwargs
-        assert call_kwargs["output_fields"] == ["premium"]
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["premium"]
-        assert result["premium"].tolist() == [100.0]
+        assert mock_score.call_args.kwargs["output_fields"] == ["premium"]
+        assert result == [{"premium": 100.0}]
 
     def test_predict_passes_artifact_paths(self):
         """predict() forwards artifact_paths to score_graph."""
-        import pandas as pd
+        model = self._model(_artifact_paths={"model.pkl": "/served/model.pkl"})
 
-        from haute.deploy._model_code import HauteModel
+        with patch(
+            "haute.deploy._scorer.score_graph", return_value=pl.DataFrame({"x": [1.0]})
+        ) as mock_score:
+            result = model.predict(MagicMock(), [{"x": 1.0}])
 
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {"model.pkl": "/served/model.pkl"}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
-
-        input_pd = pd.DataFrame({"x": [1.0]})
-        mock_result = pl.DataFrame({"x": [1.0]})
-
-        with patch("haute.deploy._scorer.score_graph", return_value=mock_result) as mock_score:
-            result = model.predict(MagicMock(), input_pd)
-
-        call_kwargs = mock_score.call_args.kwargs
-        assert call_kwargs["artifact_paths"] == {"model.pkl": "/served/model.pkl"}
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["x"]
-        assert result["x"].tolist() == [1.0]
+        assert mock_score.call_args.kwargs["artifact_paths"] == {"model.pkl": "/served/model.pkl"}
+        assert result == [{"x": 1.0}]
 
     @staticmethod
     def _build_fixture_model(output_fields: list[str] | None = None) -> HauteModel:
@@ -435,91 +399,52 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         return model
 
+    _FIRST_QUOTE = {
+        "IDpol": 1,
+        "VehPower": 5,
+        "Area": "A",
+        "VehAge": 1,
+        "BonusMalus": 50,
+        "Exposure": 0.5,
+    }
+
     def test_predict_end_to_end_with_real_graph(self):
         """E2E: predict with a real pruned graph — no mocks on score_graph."""
-        import pandas as pd
-
         model = self._build_fixture_model()
 
         # Area "A" → factor 1.1, premium = VehPower * area_factor * Exposure
-        input_pd = pd.DataFrame(
-            [
-                {
-                    "IDpol": 1,
-                    "VehPower": 5,
-                    "Area": "A",
-                    "VehAge": 1,
-                    "BonusMalus": 50,
-                    "Exposure": 0.5,
-                }
-            ]
-        )
+        [answer] = model.predict(MagicMock(), [self._FIRST_QUOTE])
 
-        result = model.predict(MagicMock(), input_pd)
-
-        assert isinstance(result, pd.DataFrame)
-        assert "premium" in result.columns, f"Expected 'premium', got {result.columns.tolist()}"
-        assert result["premium"].iloc[0] == pytest.approx(2.75, rel=1e-6)
+        assert "premium" in answer, f"Expected 'premium', got {sorted(answer)}"
+        assert answer["premium"] == pytest.approx(2.75, rel=1e-6)
 
     def test_predict_end_to_end_multiple_rows(self):
         """E2E with multiple rows — verifies vectorised execution."""
-        import pandas as pd
-
         model = self._build_fixture_model()
+        second = {
+            "IDpol": 2,
+            "VehPower": 10,
+            "Area": "B",
+            "VehAge": 2,
+            "BonusMalus": 60,
+            "Exposure": 1.0,
+        }
 
-        input_pd = pd.DataFrame(
-            [
-                {
-                    "IDpol": 1,
-                    "VehPower": 5,
-                    "Area": "A",
-                    "VehAge": 1,
-                    "BonusMalus": 50,
-                    "Exposure": 0.5,
-                },
-                {
-                    "IDpol": 2,
-                    "VehPower": 10,
-                    "Area": "B",
-                    "VehAge": 2,
-                    "BonusMalus": 60,
-                    "Exposure": 1.0,
-                },
-            ]
-        )
+        first_answer, second_answer = model.predict(MagicMock(), [self._FIRST_QUOTE, second])
 
-        result = model.predict(MagicMock(), input_pd)
-
-        assert isinstance(result, pd.DataFrame)
-        assert len(result) == 2
         # Row 1: 5 * 1.1 * 0.5 = 2.75  (Area "A" → factor 1.1)
         # Row 2: 10 * 1.2 * 1.0 = 12.0  (Area "B" → factor 1.2)
-        assert result["premium"].iloc[0] == pytest.approx(2.75, rel=1e-6)
-        assert result["premium"].iloc[1] == pytest.approx(12.0, rel=1e-6)
+        assert first_answer["premium"] == pytest.approx(2.75, rel=1e-6)
+        assert second_answer["premium"] == pytest.approx(12.0, rel=1e-6)
 
     def test_predict_with_output_fields_filters(self):
         """E2E: output_fields limits returned columns."""
-        import pandas as pd
-
         model = self._build_fixture_model(output_fields=["premium"])
 
-        input_pd = pd.DataFrame(
-            [
-                {
-                    "IDpol": 1,
-                    "VehPower": 5,
-                    "Area": "A",
-                    "VehAge": 1,
-                    "BonusMalus": 50,
-                    "Exposure": 0.5,
-                }
-            ]
-        )
+        [answer] = model.predict(MagicMock(), [self._FIRST_QUOTE])
 
-        result = model.predict(MagicMock(), input_pd)
-
-        assert list(result.columns) == ["premium"]
-        assert result["premium"].iloc[0] == pytest.approx(2.75, rel=1e-6)
+        assert list(answer) == ["premium"]
+        assert answer["premium"] == pytest.approx(2.75, rel=1e-6)
 
 
 # ===========================================================================

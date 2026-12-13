@@ -83,9 +83,6 @@ _NAMED_TYPES: dict[str, str] = {
     "src/haute/_trace_correlation.py::_deduplicable::isinstance": (
         "walks a nested type's inner type, which only a list or an array has"
     ),
-    "src/haute/deploy/_mlflow.py::_build_signature._to_colspecs::isinstance": (
-        "builds the MLflow form of a struct or a list, each its own MLflow type"
-    ),
     "src/haute/_trace_enrichment.py::_coerce_pair_through_dtype::comparison": (
         "the trace boundary widens every cell to Float64, so only a narrower float is "
         "rounded through its own type"

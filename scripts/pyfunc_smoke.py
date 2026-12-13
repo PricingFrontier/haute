@@ -27,12 +27,10 @@ from pathlib import Path
 _SCORE = """
 import json, sys
 import mlflow.pyfunc
-import pandas as pd
 
 model = mlflow.pyfunc.load_model(sys.argv[1])
 request = json.loads(open(sys.argv[2], encoding="utf-8").read())
-frame = pd.DataFrame(request if isinstance(request, list) else [request])
-print(json.dumps(model.predict(frame).to_dict(orient="list")))
+print(json.dumps(model.predict(request if isinstance(request, list) else [request])))
 """
 
 
@@ -93,8 +91,14 @@ def run_smoke(wheel: Path, work_dir: Path) -> int:
     answer = json.loads(
         _run([python, "-c", _SCORE, str(model_dir), str(project / "golden_request.json")])
     )
+    # The golden output holds each answered column's values; the model answers one row per
+    # quote, with a value for each of them.
     golden = json.loads((project / "golden_output.json").read_text(encoding="utf-8"))
-    expected = {key: value for key, value in golden.items() if key != "row_count"}
+    columns = {key: values for key, values in golden.items() if key != "row_count"}
+    expected = [
+        {column: values[row] for column, values in columns.items()}
+        for row in range(golden["row_count"])
+    ]
     if answer != expected:
         print(f"Scored {answer}, expected {expected}", file=sys.stderr)
         return 1

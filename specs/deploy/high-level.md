@@ -155,19 +155,24 @@ contents section). Nothing is refused for being left out, on any target:
 An exposure that one of the pipeline's models applies through a log link and that arrives
 empty is priced for a full policy term (Model Score fills a missing or null log-link offset
 with its full-term value, [modelling](../modelling/high-level.md)); an additive offset that
-arrives empty is refused by the model's scoring, since a base premium has no default. The
-Databricks signature therefore requires no column of a Quote Input's request. Databricks
-Model Serving parses a request's records into one pandas frame before `HauteModel.predict`
-runs, and pandas has no typed null: a value one quote leaves out and another quote of the
-same request gives arrives as a missing value (`NaN`, `NaT`, `NA`), which `predict` reads
-as a null, so it reaches the pipeline empty as it does in a request of that quote alone.
-MLflow's own enforcement of the signature runs first and refuses, before Haute sees it, a
-request of several quotes in which one leaves out a section or a whole-number column that
-another gives (a pandas frame holds no missing value in a `long` column, nor in a map or an
-array); sent one quote per request, each is priced. The same enforcement turns a request
-whose every quote gives no field, a frame of rows and no columns, into no rows, so the model
-answers it as a request of no quotes; with no column of the request required, nothing in
-the model can tell those quotes from none, and the Requests page says so.
+arrives empty is refused by the model's scoring, since a base premium has no default.
+
+**Databricks takes a request as its quotes, never as a table.** `HauteModel.predict`
+declares its input as a list of quotes, each an object of any values (`list[dict[str,
+Any]]`), and its answer as a list of rows, so MLflow records a signature of one object per
+quote, in and out, inferred from those type hints, and builds no pandas frame either way. A
+caller sends `{"inputs": [quote, ...]}`; MLflow refuses `dataframe_records` for such a model,
+and an `inputs` that is not a list. Each quote reaches the request input exactly as it was
+sent, however many there are, and the reader a container's `/quote` uses types it and reads
+what it leaves out as empty, whatever the request's other quotes give: a pandas frame would
+have typed every quote by the batch (a section or a whole number one quote leaves out and
+another gives refused the batch) and dropped quotes that give no field. The answer is the
+container's response rows (`response_rows`: null fields left out, nested tables nested),
+handed to MLflow as the JSON values `response_json` writes (a date or a time its ISO text, a
+decimal its exact digits), which MLflow's own JSON writer cannot write from Python's values;
+a pandas answer would have sent an empty number as `NaN`, which is not JSON. A model logged
+by an earlier Haute reads `inputs` too, as a frame, so `haute smoke` and `haute impact` send
+every Databricks endpoint `inputs`.
 
 The dry run reads each test quote as the service reads a request, its records handed to
 the request input, so it refuses a quote, or prices one that leaves out its exposure, as the
@@ -633,9 +638,9 @@ deploy's own (APPLY TAG on the staging model, the app's write access on Azure).
   promise about their eventual packaging design. `haute init` labels AWS
   ECS and GCP Cloud Run build and push only in its generated files and `--target` help,
   because their service update is not implemented. Databricks remains
-  first-class for teams already on that platform, with a documented pandas bridge
-  (`_model_code.py::HauteModel.predict`) as the one place the "Polars-native" rule is
-  deliberately broken, because MLflow's `pyfunc` protocol requires it.
+  first-class for teams already on that platform; its model
+  (`_model_code.py::HauteModel.predict`) takes and returns JSON values, a list of quotes and
+  a list of rows, so no pandas frame stands between a request and the pipeline there either.
 - **No target abstraction until three targets exist.** This was a deliberate design
   decision to avoid premature abstraction: with only two implemented targets
   (Databricks, container) plus scaffolded container-platform variants, any `Protocol`

@@ -18,12 +18,6 @@ from haute._mlflow_utils import (
     search_versions,
     set_tracking_uri_preserving_env,
 )
-from haute._polars_dtypes import (
-    holds_wide_integer,
-    parse_rendered_dtype,
-    rendered_dtype_mlflow_type_name,
-    wide_integer_message,
-)
 from haute._polars_environment import polars_process_environment, polars_spill_root
 from haute._project_python import deployed_python_version
 from haute.deploy._config import (
@@ -53,7 +47,7 @@ from haute.deploy._utils import (
     model_source_line,
     owned_build_dir,
 )
-from haute.errors import DeployError, SchemaMismatchError
+from haute.errors import DeployError
 
 logger = get_logger(component="deploy.mlflow")
 
@@ -105,7 +99,7 @@ def deploy_to_mlflow(
 
     Steps:
         1. Build deployment manifest JSON
-        2. Log HauteModel as mlflow.pyfunc with artifacts + signature
+        2. Log HauteModel as mlflow.pyfunc with its artifacts
         3. Register model version in MLflow Model Registry
         4. Create or update the serving endpoint and wait until it serves that version
         5. Return DeployResult with model URI and endpoint URL
@@ -155,7 +149,7 @@ def deploy_to_mlflow(
 
     # 2. Stage the model in a directory this deploy owns under the project.
     with owned_build_dir(resolved, keep=keep_build) as build_dir:
-        # 3. The model to log: code, artefacts, project modules, signature, environment.
+        # 3. The model to log: code, artefacts, project modules, environment.
         # Its artefacts are staged under the digests resolution recorded, so MLflow
         # copies the bytes the build checked, and its environment is the closure locked
         # for Model Serving's platform and the project's Python, recorded in the manifest.
@@ -315,13 +309,17 @@ def _pyfunc_model_arguments(
     haute: ServedHaute,
     lock: DependencyLock,
 ) -> dict[str, Any]:
-    """The pyfunc model a deploy logs: code, artefacts, project modules, signature, env.
+    """The pyfunc model a deploy logs: code, artefacts, project modules, env.
 
     *staged_artifacts* are the bundled artefacts as ``_stage_artifacts`` copied them.
     The model's code paths are the bundled ``utility`` package and, when *haute* ships
     one, the haute wheel. MLflow copies each under the model's ``code/`` directory and
     puts that directory on ``sys.path`` when the model loads, so the served preamble
     imports the validated files, and the environment installs the wheel from there.
+
+    No signature is passed: MLflow records the one ``HauteModel.predict``'s type hints
+    give, an object of any values per quote, in and out, so a request is ``inputs``, its
+    quotes as they were sent, and Haute's request input is its one typing (specs/deploy).
     """
     artifacts: dict[str, str] = {"deploy_manifest": str(manifest_path)}
     for artifact_name, artifact_path in staged_artifacts.items():
@@ -332,76 +330,14 @@ def _pyfunc_model_arguments(
         "python_model": _MODEL_CODE_PATH,
         "artifacts": artifacts,
         "code_paths": code_paths or None,
-        "signature": _build_signature(resolved),
         "conda_env": _conda_env(lock.python_version, haute.requirement, lock),
     }
 
 
-def _build_signature(resolved: ResolvedDeploy) -> object:
-    """Build an MLflow ModelSignature from resolved schemas.
-
-    A flat column is its MLflow type. A workbench pipeline's request and response hold
-    their tables as nested columns (specs/workbench): a one-row table is a struct and a
-    many-row table a list of structs. The signature says what a table is, a ``Map`` of
-    anything or an ``Array`` of them, not which columns it has: a quote may carry columns
-    the tables do not name, which the Workbench Input leaves unread, and MLflow's ``Object``
-    would refuse them before the pipeline saw the quote. The table's columns are in the
-    manifest's input schema, and the reader holds the request to them, refusing a misfit
-    naming the spot, as it does for the container's ``/quote``. A table's column is not
-    required, as a quote need not hold every table.
-
-    No column of a request is required. A value a Quote Input's quote leaves out reaches
-    the pipeline empty, as a container's ``/quote`` reads it, and what to do with it is the
-    pipeline's; a Workbench Input's columns are its tables. Every flat column of the
-    response is required.
-    """
-    import polars as pl
-    from mlflow.models import ModelSignature
-    from mlflow.types import ColSpec, DataType, Schema
-    from mlflow.types.schema import AnyType, Array, Map
-
-    def unsupported(col_name: str, dtype_str: str) -> DeployError:
-        return DeployError(
-            f"Cannot build an MLflow signature for column {col_name!r}: "
-            f"unsupported Polars dtype {dtype_str!r}.",
-            column=col_name,
-            dtype=dtype_str,
-        )
-
-    def mlflow_type(dtype: Any, *, col_name: str, dtype_str: str) -> Any:
-        if isinstance(dtype, pl.Struct):
-            return Map(AnyType())
-        if isinstance(dtype, pl.List):
-            return Array(mlflow_type(dtype.inner, col_name=col_name, dtype_str=dtype_str))
-        name = rendered_dtype_mlflow_type_name(str(dtype))
-        if name is None:
-            raise unsupported(col_name, dtype_str)
-        return DataType[name]
-
-    def _to_colspecs(schema: dict[str, str], *, request: bool) -> list[ColSpec]:
-        specs = []
-        for col_name, dtype_str in schema.items():
-            try:
-                dtype = parse_rendered_dtype(dtype_str, column=col_name)
-            except SchemaMismatchError as exc:
-                raise unsupported(col_name, dtype_str) from exc
-            if holds_wide_integer(dtype):
-                raise DeployError(
-                    wide_integer_message(col_name, dtype), column=col_name, dtype=dtype_str
-                )
-            kind = mlflow_type(dtype, col_name=col_name, dtype_str=dtype_str)
-            table = isinstance(dtype, pl.Struct | pl.List)
-            specs.append(ColSpec(type=kind, name=col_name, required=not (request or table)))
-        return specs
-
-    input_schema = Schema(_to_colspecs(resolved.input_schema, request=True))  # type: ignore[arg-type]
-    output_schema = Schema(_to_colspecs(resolved.output_schema, request=False))  # type: ignore[arg-type]
-    return ModelSignature(inputs=input_schema, outputs=output_schema)
-
-
 #: The distributions the served model imports itself, pinned to this environment's:
 #: Model Serving builds the model's container only with ``mlflow`` in it, a Polars release
-#: can change a pipeline's results and memory, and the pyfunc boundary is pandas and NumPy.
+#: can change a pipeline's results and memory, and MLflow's pyfunc runtime imports pandas
+#: and NumPy.
 _SERVED_RUNTIME = ("mlflow", "polars", "pandas", "numpy")
 
 

@@ -19,7 +19,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient
@@ -621,15 +620,26 @@ def _drivers(quote: int) -> dict[str, Any]:
     return {"drivers": EXPECTED[quote]["drivers"]}
 
 
-def test_the_databricks_model_hands_the_quote_input_its_records(sample):
-    from haute.deploy._model_code import _request
+def test_the_databricks_model_answers_nested_quotes_as_the_container_does(sample):
+    """The model hands the Quote Input its quotes as they were sent, each driver list
+    included, and answers with the rows the container's document holds."""
+    from unittest.mock import MagicMock
 
-    frame = pd.DataFrame(QUOTES)
+    from haute._project_context import current_project
+    from haute.deploy._model_code import HauteModel
+    from haute.deploy._request_rows import request_rows
 
-    request = _request(frame)
+    graph = _graph(sample)
+    model = HauteModel()
+    model._graph = graph
+    model._project = current_project()
+    model._input_node_ids = ["request"]
+    model._output_node_id = "out"
+    model._artifact_paths = {}
+    model._output_fields = None
+    model._request_rows = request_rows(graph, ["request"], "out", {})
 
-    assert isinstance(request, QuoteRequest)
-    assert [record["drivers"] for record in request.records] == [q["drivers"] for q in QUOTES]
+    assert model.predict(MagicMock(), QUOTES) == EXPECTED
 
 
 def test_a_request_given_as_a_frame_is_read_from_its_records(sample):

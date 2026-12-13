@@ -507,46 +507,6 @@ def is_contract_decimal_name(name: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Rendered-dtype MLflow view
-# ---------------------------------------------------------------------------
-#
-# A deploy manifest records each input and output column as polars' own
-# rendering, ``str(dtype)``, and a deployed model's signature describes that
-# schema exactly: widths are kept (``Int32`` is ``integer``, ``Float32`` is
-# ``float``), unlike the feature contract, which collapses them.
-
-_RENDERED_DTYPE_MLFLOW_TYPES: Mapping[str, str] = {
-    "Int8": "integer",
-    "Int16": "integer",
-    "Int32": "integer",
-    "Int64": "long",
-    "UInt8": "integer",
-    "UInt16": "integer",
-    "UInt32": "long",
-    "UInt64": "long",
-    "Float32": "float",
-    "Float64": "double",
-    "String": "string",
-    "Utf8": "string",
-    "Categorical": "string",
-    "Enum": "string",
-    "Boolean": "boolean",
-    "Date": "datetime",
-    "Datetime": "datetime",
-}
-
-
-def rendered_dtype_mlflow_type_name(rendered: str) -> str | None:
-    """The MLflow view of a rendered polars dtype (``str(dtype)``).
-
-    Returns the ``mlflow.types.DataType`` member name for the rendering's base
-    type — its parameters, such as a ``Datetime`` time unit, do not change the
-    MLflow type — or ``None`` when MLflow has no type for it.
-    """
-    return _RENDERED_DTYPE_MLFLOW_TYPES.get(rendered.split("(", 1)[0])
-
-
-# ---------------------------------------------------------------------------
 # Column kinds
 # ---------------------------------------------------------------------------
 #

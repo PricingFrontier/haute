@@ -200,10 +200,15 @@ def score_endpoint_batched(
     batch_size: int = _DEFAULT_BATCH_SIZE,
     progress: Callable[[str], None] | None = None,
 ) -> list:
-    """Score records against a serving endpoint in batches."""
+    """Score records against a serving endpoint in batches.
+
+    Each batch is sent as ``inputs``, its quotes as they are: a Databricks model takes a
+    request as its quotes, and one logged by an earlier Haute, which reads a frame, takes
+    ``inputs`` too, so staging and production are asked alike (specs/deploy).
+    """
 
     def _score(batch: list[dict]) -> object:
-        resp = ws.serving_endpoints.query(name=endpoint_name, dataframe_records=batch)
+        resp = ws.serving_endpoints.query(name=endpoint_name, inputs=batch)
         return resp.predictions
 
     return _run_batched(records, _score, batch_size, progress)

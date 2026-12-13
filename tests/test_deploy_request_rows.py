@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient
@@ -274,17 +273,17 @@ def test_the_databricks_model_answers_in_request_order_or_quote_by_quote(tmp_pat
 
     graph = _two_join_graph(remap)
     covered = load(graph, request_rows(graph, ["quotes"], "out", remap))
-    answer = covered.predict(MagicMock(), QUOTES.to_pandas())
-    _assert_expected(pl.from_pandas(answer).to_dicts())
+    answer = covered.predict(MagicMock(), QUOTES.to_dicts())
+    _assert_expected(answer)
 
     # A real sort: in one frame it answers in rate order; quote by quote, in request order.
     sorted_graph = _priced_graph(ORDERED_LEFT, remap, after="df = priced.sort('rate')")
     rows = request_rows(sorted_graph, ["quotes"], "out", remap)
     assert rows.multi_quote == "quote_by_quote"
     uncovered = load(sorted_graph, rows)
-    answers = pl.from_pandas(uncovered.predict(MagicMock(), QUOTES.to_pandas()))
-    assert answers["quote_id"].to_list() == QUOTES["quote_id"].to_list()
-    one = uncovered.predict(MagicMock(), pd.DataFrame(QUOTES.head(1).to_dicts()))
+    answers = uncovered.predict(MagicMock(), QUOTES.to_dicts())
+    assert [row["quote_id"] for row in answers] == QUOTES["quote_id"].to_list()
+    one = uncovered.predict(MagicMock(), QUOTES.head(1).to_dicts())
     assert len(one) == 1
 
 
@@ -304,7 +303,7 @@ def test_the_databricks_model_refuses_an_infinite_answer_naming_its_quote(tmp_pa
     model = _databricks_model(tmp_path, remap, graph, request_rows(graph, ["quotes"], "out", remap))
 
     with pytest.raises(NonFiniteOutputError) as caught:
-        model.predict(MagicMock(), QUOTES.to_pandas())
+        model.predict(MagicMock(), QUOTES.to_dicts())
 
     assert (caught.value.column, caught.value.quote) == ("rate", 1)
 

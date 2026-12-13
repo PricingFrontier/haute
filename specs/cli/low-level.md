@@ -342,7 +342,7 @@ override, requires a non-empty `tests/quotes/*.json` set, then dispatches on
   - `"databricks"` (`_smoke_databricks`): reaches the endpoint with the serving pair's client
     (`serving_workspace_client`, as deploy does: BUG-22's default-credential client failed in CI) and
     waits with `wait_for_endpoint` until it is ready and not updating, then queries the endpoint once
-    per test quote (`dataframe_records=[input]`; `None` predictions are a failure). A deploy returns
+    per test quote (`inputs=[input]`; `None` predictions are a failure). A deploy returns
     once its endpoint serves, so the wait is short. An update Databricks reports failed or cancelled
     stops at once with its reason and log tails; an endpoint that does not exist stops at once; every
     other lookup failure stops immediately with its cause.

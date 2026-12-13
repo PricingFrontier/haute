@@ -90,7 +90,13 @@ finds in the registry with `search_model_versions` whether or not Databricks kee
 update's pending config; a production endpoint serving the copy beside another version
 is pointed at the copy alone; and the smoke and impact jobs record `haute_smoke_passed` and
 `haute_checked` on the staging version they passed, the impact job checking only one with the
-first, and the production step requiring the second (codebase audit A10-1).
+first, and the production step requiring the second (codebase audit A10-1). The owner chose on
+13 December 2026 that the model takes a request as its quotes, `{"inputs": [quote, ...]}`, and
+answers with a list of rows, so MLflow builds no pandas frame (the second branch review's
+X4-1: a frame refused a batch whose quotes left out different sections or whole numbers,
+dropped quotes that gave no field, and answered an empty number as `NaN`). That has run only
+in MLflow's own scoring server on Windows, not behind Model Serving, and Unity Catalog has not
+yet registered a model whose signature is one object per quote.
 
 **Plan:** On the owner's workspace, set up a project from the Databricks page as a reader
 would, with tokens holding only the scopes it names, whose user does not own the registered
@@ -109,8 +115,12 @@ refused, then put right) serves the copy it made and makes no second one; the im
 records `haute_checked` on the staging version, with the page's privileges, and a production
 run for a staging version without it (a staging deploy run again whose impact job did not
 pass) is refused; a production run
-for a commit staging does not serve is refused with the production endpoint untouched; and a token whose user lacks `APPLY TAG` fails the staging
-deploy with Databricks' reason.
+for a commit staging does not serve is refused with the production endpoint untouched; a token whose user lacks `APPLY TAG` fails the staging
+deploy with Databricks' reason; Unity Catalog registers the model with its signature of one
+object per quote; and the staging endpoint, sent `inputs` from the page's own example,
+answers a batch in which one quote leaves out a section and another a whole number with a
+row per quote, as a container answers it, and answers two quotes that give no field as a
+container does.
 
 **Dependencies:** The owner's Databricks workspace. This branch's Databricks release on
 `main` (`docs-undoing-a-release`), since a package's branch is cut from `main`.

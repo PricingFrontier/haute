@@ -197,7 +197,8 @@ def _smoke_databricks(endpoint_name: str, json_files: list[Path]) -> bool:
     click.echo("  \u2713 Endpoint ready")
 
     def price(record: dict[str, Any]) -> list[Any]:
-        response = ws.serving_endpoints.query(name=endpoint_name, dataframe_records=[record])
+        # The quote as it was sent: the model takes a request as its quotes (specs/deploy).
+        response = ws.serving_endpoints.query(name=endpoint_name, inputs=[record])
         predictions = response.predictions
         if predictions is None:
             raise ValueError("Endpoint returned no predictions")

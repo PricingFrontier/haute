@@ -386,9 +386,9 @@ class TestScoreEndpointBatched:
 
         mock_ws = MagicMock()
 
-        def fake_query(name, dataframe_records):
+        def fake_query(name, inputs):
             resp = MagicMock()
-            resp.predictions = [42.0] * len(dataframe_records)
+            resp.predictions = [42.0] * len(inputs)
             return resp
 
         mock_ws.serving_endpoints.query.side_effect = fake_query

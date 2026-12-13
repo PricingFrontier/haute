@@ -17,7 +17,6 @@ from haute._polars_dtypes import (
     is_string_or_categorical,
     parse_dtype,
     parse_rendered_dtype,
-    rendered_dtype_mlflow_type_name,
     wide_integer_column,
 )
 from haute._rating import (
@@ -114,30 +113,6 @@ def test_a_contract_name_mlflow_cannot_represent_has_no_mlflow_type() -> None:
     assert is_contract_decimal_name(decimal_name)
     assert contract_mlflow_type_name("Datetime(time_unit='seconds', time_zone=None)") is None
     assert not is_contract_decimal_name("Float64")
-
-
-@pytest.mark.parametrize(
-    ("dtype", "mlflow_type"),
-    [
-        (pl.Int32, DataType.integer),
-        (pl.Int64, DataType.long),
-        (pl.Float32, DataType.float),
-        (pl.Float64, DataType.double),
-        (pl.Enum(["a"]), DataType.string),
-        (pl.Datetime("us", "UTC"), DataType.datetime),
-    ],
-    ids=str,
-)
-def test_the_rendered_dtype_mlflow_view_keeps_widths(dtype, mlflow_type: DataType) -> None:
-    rendered = rendered_dtype_mlflow_type_name(str(dtype))
-
-    assert rendered is not None
-    assert DataType[rendered] == mlflow_type
-
-
-@pytest.mark.parametrize("dtype", [pl.Decimal(10, 2), pl.List(pl.Int64), pl.Binary], ids=str)
-def test_a_rendered_dtype_without_an_mlflow_type_is_reported_as_none(dtype) -> None:
-    assert rendered_dtype_mlflow_type_name(str(dtype)) is None
 
 
 @pytest.mark.parametrize(

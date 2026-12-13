@@ -1353,8 +1353,6 @@ def test_training_start_maps_runtime_memory_failure_to_http_507(
 
 
 def test_deploy_pyfunc_predict_creates_admitted_live_context(monkeypatch) -> None:
-    import pandas as pd
-
     from haute.deploy._model_code import HauteModel
 
     monkeypatch.setenv("HAUTE_DEPLOY_LIVE_MEMORY_LIMIT_MB", "128")
@@ -1371,9 +1369,9 @@ def test_deploy_pyfunc_predict_creates_admitted_live_context(monkeypatch) -> Non
     expected_result = pl.DataFrame({"score": [0.25]})
 
     with patch("haute.deploy._scorer.score_graph", return_value=expected_result) as score:
-        result = model.predict(object(), pd.DataFrame({"feature": [1.0]}))
+        result = model.predict(object(), [{"feature": 1.0}])
 
-    assert result["score"].to_list() == [0.25]
+    assert result == [{"score": 0.25}]
     context = score.call_args.kwargs["execution_context"]
     assert context.profile == ExecutionProfile.DEPLOY_LIVE
     assert context.memory_limit_bytes == 128 * 1024 * 1024
