@@ -3391,17 +3391,41 @@ class TestCiMakesThePackageLock:
             assert result.stdout.splitlines()[-1] == "after"
 
     @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
+    @pytest.mark.parametrize(
+        ("source", "ruff_says"),
+        [("x = 1\n", "All checks passed!"), ("import os\nx = 1\n", "pricing.py:1:8: F401")],
+        ids=["clean", "unclean"],
+    )
     def test_a_lock_check_that_fails_fails_the_block_after_ruff_has_reported(
-        self, tmp_path: Path, provider: str
+        self, tmp_path: Path, provider: str, source: str, ruff_says: str
     ) -> None:
-        (tmp_path / "pricing.py").write_text("import os\nx = 1\n", encoding="utf-8", newline="\n")
+        """A failed lock check fails the block on code ruff passes, so the block cannot be
+        failing on ruff's account alone (second branch review P05-5: on code ruff also
+        failed, ``haute ci lock || true`` passed this test), and ruff reports either way."""
+        (tmp_path / "pricing.py").write_text(source, encoding="utf-8", newline="\n")
 
         result = self._block(tmp_path, provider, 1)
 
         assert result.returncode != 0
         assert "haute ci lock" in result.stdout
-        assert "pricing.py:1:8: F401" in result.stdout
+        assert ruff_says in result.stdout
         assert "after" not in result.stdout.splitlines()
+
+    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
+    def test_a_lock_check_whose_failure_is_ignored_is_caught(
+        self, tmp_path: Path, provider: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The clean case above is what tells a block that drops the check's status from one
+        that keeps it: with the status ignored, the block passes clean code."""
+        (tmp_path / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+        ignoring = tuple(
+            "uv run haute ci lock || true" if "haute ci lock" in line else line
+            for line in _LOCK_AND_RUFF_CHECKS
+        )
+        assert ignoring != _LOCK_AND_RUFF_CHECKS
+        monkeypatch.setattr(sys.modules[__name__], "_LOCK_AND_RUFF_CHECKS", ignoring)
+
+        assert self._block(tmp_path, provider, 1).returncode == 0
 
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
     def test_off_the_files_are_as_they_were(self, ci: str) -> None:
