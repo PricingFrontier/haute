@@ -3306,8 +3306,8 @@ present a structural or schema result as execution evidence.
   after a capture storing nothing, an input changed after the re-check keying the entry
   by the inputs executed, a post-capture plan naming an unread generation storing
   nothing, a partial hit under captures executing as a miss (as every partial hit does,
-  reporting the generations of the plan it ran under), an undeclared-dtype CSV API
-  Input seeding and capturing nothing, a killed worker's capture staging removed, the
+  reporting the generations of the plan it ran under), a killed worker's capture staging
+  removed, the
   preview-inputs endpoint listing only what the seeded execution reads and never an
   unused unbuildable input, the key of a preview seeding nothing equalling one without a
   plan, a cached entry listing a cleared generation not being current, an Edge Join that
