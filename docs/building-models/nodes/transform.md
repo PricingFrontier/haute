@@ -155,7 +155,7 @@ A formula is typed as text, e.g. `(premium + commission) * tax / 12`.
 
 Three of the functions a formula can use:
 
-- `divide(premium, limit)` divides like `/`, except where the divisor is zero or missing: `divide` gives a missing value there, and `/` gives infinity (or NaN for 0 / 0).
+- `divide(premium, limit)` divides like `/`, except where the divisor is zero: `divide` gives a missing value there, and `/` gives infinity (or NaN for 0 / 0). Where the divisor is missing, both give a missing value.
 - `sum_horizontal(load_a, load_b, load_c)` adds up two or more values and skips missing ones, so a row with every value missing gives 0. With `+`, one missing value makes the total missing. **Computed as** **Sum across** builds the same sum from a list of parts.
 - `coalesce(premium, quoted_premium, 0)` does what a **Coalesce** step does: each row gets the first value that isn't missing.
 

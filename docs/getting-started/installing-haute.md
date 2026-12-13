@@ -83,7 +83,7 @@ uv add "haute[databricks]"
 
 It adds SQL access to Databricks tables and the Databricks SDK, at versions Haute supports. Haute needs them to browse the workspace and read or write its tables, and to check a deploy to Databricks.
 
-The other extras belong to a workbench project, and `haute init` adds them to the project for you.
+The other extras are for a workbench project (its quote store's driver, and `azure`) and for a project that deploys to Azure Container Apps (`azure`). `haute init` adds the ones the project needs.
 
 ### XGBoost GPU training
 

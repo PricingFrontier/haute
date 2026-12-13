@@ -71,7 +71,7 @@ error naming the terms.
 
 ## Terms (EBM)
 
-The **Terms** view shows each term's additive scores on the model's link scale (log for Poisson, Gamma and Tweedie; log-odds for Logloss). The prediction is the intercept plus every term's score. The scores are the model itself, not SHAP values.
+The **Terms** view shows each term's additive scores on the model's link scale (log for Poisson, Gamma and Tweedie; log-odds for Logloss). On that scale, the intercept plus every term's score is the model's score for the row; the prediction is that score through the inverse link (`exp` under a log link, the sigmoid under log-odds). The scores are the model itself, not SHAP values.
 
 Each term shows as a table, with **Chart** to draw it:
 

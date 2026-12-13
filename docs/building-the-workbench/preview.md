@@ -4,7 +4,7 @@
 
 - The sections that show are stacked one under the next.
 - Each component is where it sits in its section.
-- There are no section bars and nothing to move.
+- Nothing can be moved. Only a section the underwriter can close shows a bar, to close and open it.
 - The palette's components and the toolbar's building controls are greyed out.
 
 In Preview you type the **sample**, a quote you key in as an underwriter would.
@@ -52,7 +52,7 @@ The sample is priced live. There is no **Price** to press.
 - A sample with nothing typed isn't priced, and its outputs show dashes.
 - A table's outputs with nothing connected, or an output the pipeline doesn't fill, are priced all the same and show dashes ([Workbench Output](../building-models/nodes/workbench-output.md#filling-the-tables)).
 
-The sample is priced whatever its cells hold. Once anything is typed, a cell that breaks its column's rules is outlined, and names the problem when you hover. It is priced all the same. A cell breaks its rules when it is:
+Once anything is typed, a cell that breaks its column's rules is outlined, and names the problem when you hover. The sample is priced all the same. A cell breaks its rules when it is:
 
 - a required cell left empty
 - a number that isn't one
@@ -67,11 +67,11 @@ When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a
 
 ## Validation
 
-A quote can be saved whatever its cells hold. It can be marked final only once it passes every check the schema sets:
+A quote can be saved while it fails its checks. It can be marked final only once it passes every check the schema sets:
 
 - each column marked **Required**, input or output, holds a value;
-- each number with a **Range** is within it;
-- each column with allowed values holds one of them;
+- each number with a **Range** is within it, and an empty cell passes: **Required** is what asks for a value;
+- each column with allowed values holds one of them, or nothing;
 - each validation is true.
 
 A validation is a True/false output column that the pipeline fills: true where the quote passes, false where it doesn't. Use one for any check of your own, such as a premium at or above its minimum, or a schedule's total within the line:
@@ -82,7 +82,7 @@ A validation is a True/false output column that the pipeline fills: true where t
 
 A validation the pipeline leaves empty fails, so a column nothing fills stops every quote. In a table with many rows every row must pass, and a table with no rows passes.
 
-Required, ranges and allowed values aren't checked on a cell the sheets hide for the quote, as nobody could fill it in. A validation is always checked, whether or not a sheet shows it.
+Required, ranges and allowed values aren't checked on an input cell the sheets hide for the quote, as nobody could fill it in. Outputs and validations are always checked, whether or not a sheet shows them.
 
 **Validation** in the toolbar is outlined:
 

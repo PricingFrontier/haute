@@ -117,7 +117,7 @@ Drag a node from the **NODES** palette on the left onto the canvas, then drag a 
 A connection carries the data of the node it comes from (the upstream node). The node it goes to refers to that data by the upstream node's name, with two exceptions:
 
 - Data from a Quote Input or Workbench Input table goes by the table's label.
-- Data from a submodel output goes by the output's port name.
+- Data from a submodel goes by the submodel's name where it is used, or `<submodel>_<port>` when it has more than one output. Inside the submodel itself, an output goes by its port's name.
 
 ### The node panel
 
@@ -134,7 +134,7 @@ Model Training, Optimisation and Explore nodes split their settings into panes i
 Under the canvas, the preview shows the selected node's output.
 
 - **Calculation**, in [Pipeline settings](../pipeline-settings.md) (the **Pipeline** button in the toolbar, under the source dropdown), sets when a preview is calculated. Set to **Automatic**, clicking a node calculates its preview. Set to **Manual**, a node shows its last result until you click **Refresh** (Ctrl+Enter).
-- **Preview rows**, also in Pipeline settings, sets how many rows a preview shows (0 means no limit).
+- **Preview rows**, also in Pipeline settings, sets how many rows a preview shows, from 1 to 10,000.
 - **Search columns...** narrows the columns shown.
 - Click a cell to trace how its value was calculated (see [Price tracing](../price-tracing.md)).
 

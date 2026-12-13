@@ -107,7 +107,7 @@ How the offset is used:
 - **Under a log link** (a log-link GLM, or a `Poisson`, `Gamma` or `Tweedie` loss) it is a strictly positive exposure multiplier: 2× exposure gives 2× the expected count. A constant column of 1 is the unit basis: every row counts as one unit of exposure, so the offset changes no prediction.
     - When training: null, zero, or negative values are refused.
     - When the model scores: a missing exposure column or an empty value is an exposure of one (a full policy term). Zero or negative values are refused.
-- **Under any other link** it is added to the prediction. When the model scores, the column must be present, with no empty values.
+- **Under any other link** it is added to the model's score on the link scale, before the inverse link: to the prediction itself under an identity link, and to the log-odds under a logit link. When the model scores, the column must be present, with no empty values.
 - **With the Logloss loss**, XGBoost, LightGBM, t-boost and EBM take no offset: training stops as soon as it starts and asks you to remove the offset column.
 
 Each family takes the offset in its own way:
@@ -262,8 +262,10 @@ For CatBoost, GPU training is set in the **TRAIN** pane rather than here.
 
     - There is one table per main effect and per interaction. Each couples at most
       `max_interaction_order` features (3 to start).
-    - The prediction is a base value plus one value from each table, with no approximation,
-      so the tables you read in the result are the model that scores.
+    - On the model's link scale, the prediction is a base value plus one value from each
+      table, with no approximation, and the prediction is that sum through the inverse link
+      (under a log link, a base times one factor from each table). So the tables you read in
+      the result are the model that scores.
 
     **How a fit stops.** `n_trees` is required: it is the ceiling every fit stops early within.
 

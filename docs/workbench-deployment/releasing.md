@@ -58,7 +58,7 @@ A rollout starts the new release beside the one the app runs, so the app is neve
 | Its quotes are closed because the environment's tables don't fit your schema yet, or because the app's identity lacks a permission on them | Leaves the new release running. The run names each difference |
 | Its quotes are closed for any other reason, such as a database the app can't reach | Puts the release before it back |
 
-A release that is put back has taken the app's requests while it was checked, for five minutes at most.
+A release that is put back takes the app's requests while it is checked, for five minutes at most, and then until the release before it is running again, which the rollout waits up to ten minutes for.
 
 **When its quotes are closed and the release stays**, underwriters are told the database doesn't match the form, and can open no quote. To open them again:
 
