@@ -184,7 +184,7 @@ Out of scope, owned elsewhere:
   frontend has priority. Wheel installs and source checkouts without frontend dependencies use
   production mode with the pre-built static bundle. It binds to `localhost` by default so the
   browser session works with a bare `haute serve`.
-- `haute deploy [pipeline_file] [--model-name] [--dry-run] [--keep-build] [--endpoint-suffix] [--from-staging]`
+- `haute deploy [pipeline_file] [--model-name] [--dry-run] [--keep-build] [--endpoint-suffix] [--record FILE] [--from-staging RECORD [--release-code CODE]]`
   validates a pipeline, scores its test quotes, and deploys it to the configured target. While
   the target works, the command prints each step as it happens (the image built and pushed, the
   model logged, the endpoint's state, the revision started and taking requests), so a CI log,
@@ -194,11 +194,17 @@ Out of scope, owned elsewhere:
   once it has shipped or failed; `--keep-build` keeps it and names it. Non-dry-run deploys are blocked
   outside a recognised CI environment, and one whose target's credentials are not all set stops
   before any other work, naming every missing one. A Databricks deploy returns once its endpoint
-  serves the new version, or fails with Databricks' reason when it cannot. With
-  `--from-staging` the command releases to production what the staging service runs: on Azure
-  Container Apps its image, on Databricks the model version its endpoint serves (see
-  [deploy](../deploy/high-level.md)). It builds or logs nothing, resolves no
-  pipeline and scores no quote, is refused for any other target, and takes neither
+  serves the new version, or fails with Databricks' reason when it cannot. For a target whose
+  production releases what staging's checks passed, `--record FILE` writes the run's release
+  record of what the deploy put into service, which the smoke test takes next. With
+  `--from-staging RECORD` the command releases to production the artefact the impact
+  analysis's record names: on Azure Container Apps its image, on Databricks a new copy of its
+  model version (see [deploy](../deploy/high-level.md), Production releases what the approved
+  run checked); `--record` then writes the release it made. `--release-code` holds the
+  release to the code its impact report shows: an empty code is refused saying how to give
+  one, a code that is not the record's is refused, and the option is refused without
+  `--from-staging`. It builds or logs nothing,
+  resolves no pipeline and scores no quote, is refused for any other target, and takes neither
   `--dry-run` nor `--endpoint-suffix`. A workbench project
   hosts no scoring API, so in one `haute deploy` refuses before anything else, a dry run
   included, naming `haute app build`, which validates and builds what it releases.
@@ -255,7 +261,23 @@ Out of scope, owned elsewhere:
   state they were made for, and fails saying to press Push in the editor, which takes them
   in ([pipeline-config](../pipeline-config/high-level.md)). It installs nothing and reads no
   published lock.
-- `haute smoke [--endpoint-suffix]` sends each test quote in `tests/quotes/` to a live
+- `haute ci check-run` is the first step of a generated staging job on GitHub Actions and
+  Azure DevOps: it passes when the provider's own record shows this run has never published
+  a `checked-release` artifact (on GitHub, no earlier attempt of the run started the staging
+  job's publishing step and the run holds no such artifact; on Azure DevOps, whose pipeline
+  artifacts cannot be deleted on their own, the build has none), and refuses when it has,
+  saying to start a new run, or when the provider gives any other answer (a token refused, an
+  error, none at all). It reads the
+  run from the provider's own variables and the token the step is given (`GITHUB_TOKEN`, or
+  `SYSTEM_ACCESSTOKEN`), and refuses anywhere else, naming the two providers: GitLab binds a
+  release by its release code instead ([deploy](../deploy/high-level.md), One checked release
+  per run).
+- `haute ci release-tag [RECORD]` prints the git tag a generated production job pushes: from
+  the production step's record, `deploy/v<version>` for a Databricks model version and
+  `deploy/<short commit>` for a container image; without one, for a target whose production
+  job builds, `deploy/<short commit>` of the commit checked out. A record of another step is
+  refused, as the steps refuse it.
+- `haute smoke [--endpoint-suffix] [--staged RECORD] [--record FILE]` sends each test quote in `tests/quotes/` to a live
   serving endpoint as a request of its own, as a pipeline reading one quote per request takes it, and
   holds each quote with an `expected` output to it as the deploy check does, walked into a
   Workbench Output's tables: one answer row, an object of output columns, each expected
@@ -270,6 +292,11 @@ Out of scope, owned elsewhere:
   to configure the complete staging endpoint URL instead, but an `azure-container-apps`
   project, whose staging app is named with `[ci.staging] endpoint_suffix` and whose address
   is read from Azure (`endpoint_suffix_refusal`).
+  With `--staged RECORD` (the staging deploy's record of the run) it prices staging's
+  recorded artefact: refused unless staging serves exactly it, before and after the quotes
+  are priced, and on Azure Container Apps priced at the recorded revision's own address;
+  `--record FILE` then writes the smoke test's record, which the impact analysis takes. A
+  smoke test that fails writes none.
 - `haute app build [OUTPUT] [--image TAG | --push]` builds the workbench project's release for
   the underwriter app into `OUTPUT` (`.haute/app/release` by default, which git
   ignores): the pipeline resolved,
@@ -332,14 +359,18 @@ Out of scope, owned elsewhere:
   they fit the release's form. No command changes any environment's
   tables: the people who own its database change them in SQL, starting from the SQL the
   Workbench view's schema pane writes ([workbench](../workbench/high-level.md)).
-- `haute status [model_name] [--version-only]` looks up a model's latest version/stage in the MLflow
-  Model Registry.
-- `haute impact [--sample] [--batch-size] [--endpoint-suffix]` scores a configured safety dataset,
+- `haute status [model_name]` looks up a model's latest version/stage in the MLflow
+  Model Registry. (Its `--version-only`, which the Databricks release tag read the newest
+  version with, went when the tag took the version the production step recorded.)
+- `haute impact [--sample] [--batch-size] [--endpoint-suffix] [--staged RECORD] [--record FILE]` scores a configured safety dataset,
   or the test quotes when none is configured,
   through both the staging and production endpoints and reports the pricing differences, writing a
-  markdown report and, on GitHub Actions, appending to the job step summary. `smoke` and `impact`
-  reach Databricks endpoints with the serving pair `deploy` uses, the credentials the generated
-  workflows give them.
+  markdown report and, on GitHub Actions, appending to the job step summary. With
+  `--staged RECORD` (the smoke test's record of the run, and no other) it scores staging's
+  recorded artefact with the smoke test's reads around it, refuses a dataset of no rows, and
+  `--record FILE` writes the impact analysis's record, which the production step takes.
+  `smoke` and `impact` reach Databricks endpoints with the serving pair `deploy` uses, the
+  credentials the generated workflows give them.
 
 Invariants that hold across every command:
 - Every command states what it needs of the project, and the command line finds it from
@@ -378,9 +409,7 @@ Invariants that hold across every command:
   a mark it cannot hold as `?`. None of it raises.
 - Command handlers use exit code 1 for their handled operational failures; Click uses exit
   code 2 for argument/choice/range parsing errors. One informational outcome intentionally
-  succeeds: ordinary `status` reports a missing registered model and exits 0.
-  `status --version-only` makes the same missing-model case an exit-1 `ClickException` for
-  scripts.
+  succeeds: `status` reports a missing registered model and exits 0.
 - Every command that reads the project's deploy settings refuses a `[deploy] target` no
   deploy can go to (one Haute does not know, a typo say, or one planned and not yet
   implemented) in the same words, naming the key as it is written (`HAUTE_TARGET` when the
@@ -491,8 +520,8 @@ Invariants that hold across every command:
 ## Failure model
 
 Expected operational failures explicitly caught by a handler normally raise `SystemExit(1)`
-after explanatory stderr; Click's own invocation errors exit 2, and `status --version-only`
-uses `ClickException` (exit 1). Every other failure ends at the `haute` group in one line and
+after explanatory stderr; Click's own invocation errors exit 2. Every other failure ends at
+the `haute` group in one line and
 exit 1, as below.
 A missing `haute.toml` where the command requires one (`smoke`/`impact`), an unresolvable
 required model name, a missing frontend build, a missing training `job` variable, a failed

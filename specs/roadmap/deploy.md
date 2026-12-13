@@ -35,12 +35,12 @@ owner's decision of 11 December 2026 covers them, Azure first.
 (`src/haute/deploy/_azure_container_apps.py`): on ECS, a
 task-definition revision with the new image and a service update that waits for the
 service to settle; on Cloud Run, a new revision of the service. Each then leaves
-`BUILD_AND_PUSH_ONLY_TARGETS` and its generated CI gains the smoke-test and
-impact-analysis jobs.
+`BUILD_AND_PUSH_ONLY_TARGETS` and its generated staging job gains the smoke-test and
+impact-analysis steps.
 
 **Acceptance:** For each target, a merge to `main` ends with the staging service running
-the merged commit's image, a smoke-test job and an impact-analysis job that ran against
-it, and a production job that updates the production service; a service that never serves
+the merged commit's image, a smoke test and an impact analysis that ran against it in the
+staging job, and a production job that updates the production service; a service that never serves
 the new image is put back and fails the job; with one run against the platform itself.
 
 **Dependencies:** None. Deferred until there is an AWS or a Google Cloud account to run
@@ -84,13 +84,17 @@ project naming no endpoint is refused; `--from-staging` refuses
 `--model-name`, `--keep-build` and a pipeline file; a commit staging does not run is refused
 in the Azure release's words; and a staging deploy now records the commit on the version,
 so a token whose user does not own the model needs `APPLY TAG`. The branch's review
-(12 December 2026) added two behaviours the stand-ins alone have shown: a production step run
-again after its endpoint update failed points the endpoint at the copy it made, which it
-finds in the registry with `search_model_versions` whether or not Databricks keeps the failed
-update's pending config; a production endpoint serving the copy beside another version
-is pointed at the copy alone; and the smoke and impact jobs record `haute_smoke_passed` and
-`haute_checked` on the staging version they passed, the impact job checking only one with the
-first, and the production step requiring the second (codebase audit A10-1). The owner chose on
+(12 December 2026) added pass tags the smoke and impact jobs wrote on the staging version,
+which the production step required (codebase audit A10-1). The owner chose on 13 December
+2026, after the second review (X4-2, X3-3), that one run of the pipeline hands a release record
+from step to step and production releases exactly the version the run's impact analysis
+checked, from that record, making a new copy on every run: a copy's tags, `source` and
+`run_id` are written by whoever makes the version, so none can show a re-run its own copy, and
+the pass tags are gone. The record names the staging version by the `id` and
+`metastore_id` Unity Catalog gives it, read through the MLflow destination's workspace, and
+the production step refuses to copy a version that no longer carries them; GitLab binds the
+approval by the release code the impact report shows (the design review of 13 December
+2026). The owner chose on
 13 December 2026 that the model takes a request as its quotes, `{"inputs": [quote, ...]}`, and
 answers with a list of rows, so MLflow builds no pandas frame (the second branch review's
 X4-1: a frame refused a batch whose quotes left out different sections or whole numbers,
@@ -109,18 +113,21 @@ where Databricks behaves otherwise.
 a staging deploy registers a version tagged `haute_commit` and the staging endpoint serves
 it; the production job copies that version into the production model with both MLflow
 addresses set, tags the copy `haute_commit` and `haute_source`, and the production endpoint
-serves it with nothing registered from a build; a second run of the production job changes
-nothing; a production job run again after its endpoint update failed (a served entity
-refused, then put right) serves the copy it made and makes no second one; the impact job
-records `haute_checked` on the staging version, with the page's privileges, and a production
-run for a staging version without it (a staging deploy run again whose impact job did not
-pass) is refused; a production run
-for a commit staging does not serve is refused with the production endpoint untouched; a token whose user lacks `APPLY TAG` fails the staging
+serves it with nothing registered from a build; a second run of the production job makes a
+second copy and serves it with the serving settings the job then holds; the production job
+releases the version its run's impact analysis recorded, after another run has deployed
+staging again; the production workflow refuses a run whose staging job did not pass and a run
+of another workflow or branch; the staging record's version `id` and `metastore_id`, read with
+the MLflow destination's token, are the ones the serving workspace reads for the version its
+endpoint serves, with the privileges the page names; a production run after the staging model
+was renamed and a model made again under its name is refused before any copy; a token whose
+user lacks `APPLY TAG` fails the staging
 deploy with Databricks' reason; Unity Catalog registers the model with its signature of one
 object per quote; and the staging endpoint, sent `inputs` from the page's own example,
 answers a batch in which one quote leaves out a section and another a whole number with a
 row per quote, as a container answers it, and answers two quotes that give no field as a
-container does.
+container does. Read what Unity Catalog keeps in a copy's `user_id`, `source` and `run_id`, and
+whether any is written by Databricks alone, so a re-run could reuse its own copy.
 
 **Dependencies:** The owner's Databricks workspace. This branch's Databricks release on
 `main` (`docs-undoing-a-release`), since a package's branch is cut from `main`.

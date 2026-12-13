@@ -398,9 +398,10 @@ five `--target` deploy targets (`databricks`, `container`, `azure-container-apps
 does not update their service yet). Whichever
 provider is chosen, the generated workflow
 encodes the same fixed release flow: a validate job (lint, type check, test, pipeline lint,
-`haute deploy --dry-run`), an automatic deploy-to-staging job, a smoke test against staging
-(scores `tests/quotes/*.json`), an impact-analysis job comparing staging against production,
-and a production-deploy job gated behind a provider-specific approval mechanism.
+`haute deploy --dry-run`), an automatic staging job that deploys to staging, smoke-tests it
+(scores `tests/quotes/*.json`) and runs the impact analysis comparing staging against
+production, each a step of that one job, and a production-deploy job gated behind a
+provider-specific approval mechanism.
 
 A node's model or optimiser result chosen by run or by registered model is fetched whenever
 the pipeline is resolved: by `haute deploy`, a dry run included, and by `haute app build`.
@@ -431,35 +432,54 @@ pipeline folder (`rating/`, its code, config and the versioned files under `file
 test quotes, `haute.toml`, and the dependency
 files `pyproject.toml` and `uv.lock`; a workbench's form folder is in the pipeline folder, so
 a change to the form starts the deploy with them. GitHub and Azure DevOps filter the push on those paths;
-GitLab's pipeline runs on every default-branch commit and filters none. A
-build-and-push-only target's workflow has no smoke-test or impact-analysis job (its production
-job follows staging directly): nothing runs the pushed image until someone updates the service
-by hand, so those checks would test the old service. An `azure-container-apps` project's has
-both, since its deploy updates the container app and returns once the new revision serves:
+GitLab's pipeline runs on every default-branch commit and filters none. The staging job is
+one job so that running it again deploys and checks again from the start (a check never runs
+on its own against what another attempt deployed) and, on Azure DevOps, so that one
+environment lock covers all three steps. A build-and-push-only target's staging job has no
+smoke-test or impact-analysis step (its production job follows staging directly): nothing
+runs the pushed image until someone updates the service by hand, so those checks would test
+the old service. An `azure-container-apps` project's has both, since its deploy updates the
+container app and returns once the new revision serves:
 its jobs sign in to Azure to do that and to read each app's address, on GitHub and GitLab as
 the service principal the four `AZURE_` secrets name, on Azure DevOps through the service
 connection, each of its deploy, smoke and impact steps an `AzureCLI@2` task that exports the
 subscription the connection signs in to. `haute init` gives such a project `haute[azure]`,
 the packages the update is made with. Its production job builds nothing: it runs
-`haute deploy --from-staging`, which releases the image staging runs for the commit checked
-out, so it logs in to no registry and is given no MLflow credentials; on GitHub, where
-production is a workflow of its own, the job checks out the commit it is given (the head of
-the branch when none is) in place of holding the branch's head to it, since the head may be
-a commit that was never staged. A Databricks project's production job runs the same
-command, which serves the model version staging serves, and its GitHub workflow checks the
-commit out the same way; it keeps its Databricks secrets, which the copy and the endpoint
-need. The other targets' production jobs still run
-`haute deploy`, which builds. The production job tags the release in git:
-Databricks as `deploy/v<registered model version>`; a container-based target, which has no
-registered version, as `deploy/<short commit>` (the commit its image tag carries). Either
-leaves an existing tag in place: a production step run again releases the same version or
-the same commit. Those tags are the record
+`haute deploy --from-staging checked.json`, which releases the image the run's impact
+analysis checked ([deploy](../deploy/high-level.md), Production releases what the approved
+run checked), so it logs in to no registry and is given no MLflow credentials. Its staging
+job's three steps hand the run's release record on as files (`--record`, `--staged`), and the
+job publishes the impact analysis's record with its report as the run's `checked-release`
+artifact once it passes; on GitHub and Azure DevOps its first step, `haute ci check-run`,
+refuses a run that has published one already, given the workflow's token with
+`actions: read` on GitHub and `System.AccessToken` on Azure DevOps. On GitHub, where
+production is a workflow of its own, it is started with the Deploy run to release; a first
+job, given no secret, checks that run, downloads its record and hands it and the commit on,
+and the production job checks that commit out. On GitLab the production job needs the
+`staging` job alone and passes the release code from `HAUTE_RELEASE_CODE`, which whoever
+runs it sets on the job's page. A Databricks project's production job runs the same command,
+which copies the checked model version to production, and its GitHub workflow is started the
+same way; it keeps its Databricks secrets, which the copy and the endpoint need. The other
+targets' staging jobs write no record, and their production jobs still run `haute deploy`,
+which builds. The production job publishes `released.json`, then tags the release in git
+with the tag `haute ci release-tag released.json` prints: Databricks as
+`deploy/v<the production model version the step recorded>`; a container-based target, which
+has no registered version, as `deploy/<short commit>` (the commit its image tag carries; a
+target that builds in production prints it from the commit checked out). An existing tag is
+left in place when it names the commit being released, and fails the step when it names
+another ([deploy](../deploy/high-level.md), The release tag). Those tags are the record
 `haute impact` reads, for a container target, of whether production has been released, so the
-impact job's checkout keeps credentials for origin as the production job's does. GitHub uses
+staging job's checkout keeps credentials for origin as the production job's does. GitHub uses
 a separate `workflow_dispatch`-triggered workflow; GitLab uses `when: manual` on the production
 job; Azure DevOps runs the production job as a `deployment` under an environment, `production`
 unless `haute.toml` names another, whose actual approval check is configured on that
-environment in the Azure DevOps portal rather than in the generated YAML. As generated, a
+environment in the Azure DevOps portal rather than in the generated YAML. Azure DevOps runs
+the staging job as the one `deployment` job of a `Staging` stage under the `staging`
+environment, as a workbench project's publish job is, and the pipeline sets `lockBehavior:
+sequential`: with the Exclusive lock check IT sets on each of the two environments, as on a
+workbench project's, one run at a time changes or checks each, since a failed rollout's
+recovery reads the app and then writes it, and a check reads staging before and after it
+scores. As generated, a
 GitHub or GitLab production deploy runs for whoever may start that workflow or play that job,
 which works on every plan, a free GitHub plan included. A team that wants a reviewer to approve
 production names an environment in `[ci.production] environment`; `haute ci update` then puts

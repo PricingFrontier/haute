@@ -829,8 +829,8 @@ smoke stops with "No staging endpoint URL configured". A target in
 `haute.deploy._config.SERVICE_UPDATED_TARGETS` holds, a test keeping them equal) writes
 neither: its deploy updates the service, and the two commands read each service's address
 from the platform. Such a target is not in `BUILD_AND_PUSH_ONLY_TARGETS` (`aws-ecs`,
-`gcp-run`), so its files carry no build-and-push-only notice and hold the smoke-test and
-impact-analysis jobs; its deploy jobs may run `_deploy_timeout_minutes` of 45, the update's
+`gcp-run`), so its files carry no build-and-push-only notice and its staging job holds the
+smoke-test and impact-analysis steps; its deploy jobs may run `_deploy_timeout_minutes` of 45, the update's
 wait and its recovery within them. On Azure DevOps, where it signs in through the service
 connection, its deploy, smoke and impact steps are each an `AzureCLI@2` task
 (`_azure_cli_step`) whose script exports the subscription the connection signs in to
@@ -867,17 +867,97 @@ through `[ci] service_connection`, so its stages name no `haute-credentials` gro
 steps no `env` of secrets, and `haute init`'s next steps the connection in the secrets'
 place, and `env_example_placeholders` the stand-in values `.env.example` gives (a token
 placeholder, the example workspace; never a usable default such as an AWS region), which
-`haute ci secrets` refuses to upload. A Databricks production workflow's
-**Tag release** step gets the secrets too, as the deploy step does (BUG-25): it tags
-`deploy/v<version>` with the version `haute status --version-only` reads from the registry
-(`_release_tag_script`), and a read that fails, or prints anything but a version number, fails
-the step rather than tagging `deploy/vunknown`; Azure DevOps' production checkout sets
-`persistCredentials: true` so the tag push authenticates, and its impact job's checkout does too,
+`haute ci secrets` refuses to upload. Every production job's **Tag release** step
+(`_release_tag_script`) takes the tag from `haute ci release-tag`, given `released.json`
+where the target is in `PROMOTING_TARGETS` and nothing otherwise, a failure of it failing the
+step; reads the commit the tag names on origin (`git ls-remote --tags origin`, the peeled
+`^{}` line before the tag's own); tags and pushes when there is none, says the tag already
+names the commit when it names `HEAD`, and fails naming both commits when it names another.
+It reads no registry, so a Databricks production job's step is given no secret (BUG-25's
+`haute status --version-only` read is gone). Azure DevOps' production checkout sets
+`persistCredentials: true` so the tag push authenticates, and its staging job's checkout does too,
 so `haute impact` can read origin's `deploy/` tags (`RELEASE_TAG_PREFIX`, the prefix both share). A Databricks deploy job may run 60
 minutes and any other 15 (`_deploy_timeout_minutes`), longer than a Databricks deploy's wait
 for its endpoint. GitLab's file keeps `.cache/uv` between runs and sets `UV_CACHE_DIR` to
 `$CI_PROJECT_DIR/.cache/uv` in its top-level `variables:`, one path (`_GITLAB_UV_CACHE`), so
 uv writes its package cache where the cache is kept rather than in `~/.cache/uv`.
+
+**The staging job and the release record.** Each provider's API file has one staging job
+(specs/deploy, One checked release per run): GitHub's `staging` job of `deploy-staging.yml`,
+named `Staging` (`STAGING_JOB_NAME`), `needs: validate`; GitLab's `staging` job in a `staging` stage, holding
+`resource_group: deploy`; Azure DevOps' `Staging` stage (`dependsOn: Validate`, on main
+alone) with one `deployment` job, `staging`, under `environment: "staging"`, whose steps
+open with `- download: none`, and `lockBehavior: sequential` at the head of the file
+(`_azure_devops_head(sequential=True)`). The job's timeout is `_deploy_timeout_minutes` plus
+`_CHECK_MINUTES` (the two checks' 10 minutes each). For a target in `PROMOTING_TARGETS` its
+steps are, in order: `uv run haute ci check-run` on GitHub (the job given
+`permissions: {actions: read, contents: read}` and the step `GITHUB_TOKEN:
+${{ github.token }}`) and Azure DevOps (the step given `SYSTEM_ACCESSTOKEN:
+$(System.AccessToken)`), before anything else that reaches staging; the registry login where
+the target has one; `haute deploy --endpoint-suffix "-staging" --record staged.json`;
+`haute smoke --staged staged.json --record smoked.json`; `haute impact --staged smoked.json
+--record checked.json`; then, on success, `checked.json` and `impact_report.md` published
+together as `checked-release` by a step named `PUBLISH_STEP_NAME` ("Publish the checked
+release", which `check-run` looks for in earlier attempts; GitHub's upload with
+`overwrite: false`; Azure DevOps a
+`publish` of a folder holding the two), and on failure `impact_report.md` as
+`impact-report-<attempt>` (`${{ github.run_attempt }}` under `if: failure()`;
+`$(System.JobAttempt)` under `condition: failed()`); GitLab keeps `checked.json` and
+`impact_report.md` as the job's artifacts, `when: always`. A target outside
+`PROMOTING_TARGETS` has the same job without `check-run`, `--record` or `--staged`, keeping
+its report as `impact-report-<attempt>` whether it passes or fails; a build-and-push-only
+target's holds the deploy alone. Where Azure DevOps signs in through the service connection,
+the deploy, smoke and impact steps are `AzureCLI@2` tasks (`_azure_cli_step`). One job
+holds the deploy's and the checks' time together: a Databricks staging job's 80 minutes and
+an Azure Container Apps one's 65 pass the 60 minutes after which Azure DevOps stops a job on
+its free Microsoft-hosted agents in a private project, whatever `timeoutInMinutes` says, so a
+deploy that waits out its whole budget there is stopped during its checks (nothing published,
+the run then run again); a paid parallel job or a self-hosted agent (`[ci] runner`) gives
+the job its whole timeout, which the CI pages say.
+
+GitHub's production workflow for a target in `PROMOTING_TARGETS` (`_github_promote_prod_yml`)
+takes one `workflow_dispatch` input, `run`, required. Its `verify` job runs on
+`ubuntu-latest` with no `environment`, no secret and `permissions: {actions: read,
+contents: read}`, and one step, `shell: python3 {0}`, a script of Python's standard library
+alone (`_GITHUB_VERIFY_SCRIPT`) given `GITHUB_TOKEN: ${{ github.token }}`, `RUN:
+${{ inputs.run }}` and GitHub's own `GITHUB_API_URL`, `GITHUB_REPOSITORY` and
+`GITHUB_OUTPUT`: the input reaches it as an environment value and is never written into the
+script. It reads the run ID (the digits after `/actions/runs/` in an address, or the input
+when it is digits alone, anything else refused); holds the run's `workflow_id` to the `id`
+of `repos/{repo}/actions/workflows/deploy-staging.yml`, its `head_branch` to `main`
+(`CI_PUBLISH_BRANCH`) and its `head_repository.full_name` to `GITHUB_REPOSITORY`; holds
+`repos/{repo}/compare/{head_sha}...main`'s `status` to `identical` or `ahead`, taking the
+commit from its `base_commit.sha`; holds the job named `STAGING_JOB_NAME` in
+`repos/{repo}/actions/runs/{id}/jobs` (the latest attempt's, the API's default, every page)
+to the conclusion `success`; lists `repos/{repo}/actions/runs/{id}/artifacts?name=checked-release`,
+refusing none, more than one, or one `expired`; downloads that one by its
+`archive_download_url` with the token, following GitHub's redirect to the storage address
+without the token; and reads `checked.json` out of the archive, refusing an archive without
+it. Every answer but the one each check needs, an HTTP error, a timeout or an answer that is
+not JSON exits 1 naming the check. Only when every check has passed does it write its outputs,
+`commit` and `record` (the record's text, one line), to `GITHUB_OUTPUT`, so a refusal leaves
+none; the job's `outputs` are those two.
+The `deploy-production` job `needs: verify`, keeps its environment line and secrets, checks
+out `needs.verify.outputs.commit`, sets the project up, writes the record from an `env:`
+value (`printf '%s' "$RECORD" > checked.json`), runs `haute deploy --from-staging
+checked.json --record released.json`, uploads `released.json` as
+`production-release-${{ github.run_attempt }}`, then tags; it holds no download step and
+calls no API, so a production job run again on its own releases the record `verify`
+handed it. The workflow's own
+`permissions: contents: write` stays for the tag push. A target outside `PROMOTING_TARGETS`
+keeps `_github_deploy_prod_yml`'s `sha` input and builds.
+
+GitLab's file for a target in `PROMOTING_TARGETS` has the stages `validate`, `staging` and
+`deploy-production`; its manual `deploy-production` job `needs: [{job: staging, artifacts:
+true}]`, so it is given that job's artifacts and no other's, runs `haute deploy
+--from-staging checked.json --release-code "$HAUTE_RELEASE_CODE" --record released.json`,
+then tags, and keeps `released.json` as its artifact, `when: always` (uploaded after the
+script, so kept when the tag push fails but not after a timeout or a cancel). Azure DevOps'
+`DeployProduction` stage `dependsOn: Staging`; its `deployment` job's steps open with
+`- download: current` and `artifact: checked-release`, the one artifact it takes, and run
+`haute deploy --from-staging $(Pipeline.Workspace)/checked-release/checked.json --record
+released.json`, then `publish: released.json` as `production-release-$(System.JobAttempt)`,
+then the tag.
 `haute deploy` pushes a container image with a plain `docker push` and logs in to
 nothing, so a container-based target's deploy jobs that build, staging's and, except for a
 target in `SERVICE_UPDATED_TARGETS`, production's, log in
@@ -1767,7 +1847,32 @@ API and real JSON round-trips rather than mocks:
   untagged; a name the YAML cannot hold refused; Azure DevOps' `azure-container-apps` pipeline logging in to the
   registry through an `AzureCLI@2` step under the service connection, naming no
   `haute-credentials` group and no secret of Azure's, an empty connection refused, and every other
-  target's pipeline as it was; every CI provider × deploy target combination, complete
+  target's pipeline as it was; for every provider, a target in `PROMOTING_TARGETS` has one
+  staging job whose steps run in the order the staging job's contract gives (`check-run`
+  first on GitHub and Azure DevOps and absent on GitLab, `--record` and `--staged` chaining
+  `staged.json`, `smoked.json` and `checked.json`), publishing `checked-release` on success
+  alone and `impact-report-<attempt>` on failure, by the step `check-run` looks for, and
+  every other target one staging job with no record; GitHub's `staging` job and `verify` job
+  holding exactly `actions: read` and `contents: read`, `verify` holding no secret and no
+  environment, the `run` input reaching the script only as an environment value, and the
+  production job checking out `verify`'s commit, holding no download step and no API call,
+  and uploading `production-release-<attempt>` before its Tag release step; the verify
+  script, taken out of the generated workflow and run with this interpreter against a
+  stand-in of GitHub's API on a local port, refusing with no output written: an input that
+  is neither an ID nor a run's address, a run of another workflow, of another branch, from
+  another repository, a commit main no longer holds (`behind`, `diverged`), a latest attempt
+  whose `Staging` job failed after an earlier one passed, a `Staging` job missing, no
+  `checked-release`, two, an expired one, an archive without `checked.json`, and each of a
+  401, a 404, a 500, a timeout and an answer that is not JSON; and for a run that passes,
+  writing exactly the compare's commit and the downloaded record, the storage address asked
+  for without the token; GitLab's production
+  job needing the `staging` job alone and passing `HAUTE_RELEASE_CODE`; Azure DevOps'
+  `Staging` stage one `deployment` under `staging` with `download: none`, the file's
+  `lockBehavior: sequential`, and `DeployProduction` downloading `checked-release` alone
+  and releasing it from `$(Pipeline.Workspace)/checked-release/checked.json`; the Tag release
+  script, run in a scratch repository with a stand-in `uv`, tagging a new tag, leaving one
+  on `HEAD` and failing on one naming another commit, an annotated one read by its peeled
+  commit; every CI provider × deploy target combination, complete
   YAML/TOML structural validation (including release conditions and exact secret
   placement, the deploy triggers naming only the pipeline
   folder and the test quotes' folder among folders), blank starter pipeline/test content, root-`main.py` removal, and absence of

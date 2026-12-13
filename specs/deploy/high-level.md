@@ -474,7 +474,8 @@ was done. A deploy whose image the app's latest revision already runs changes no
 checks that revision. The result names the app's address. `haute smoke` and `haute impact`
 read each app's address from Azure the same way, staging's and production's, and from
 nowhere else: `[ci.staging] endpoint_url` and `[ci.production] endpoint_url` are refused
-for this target, naming the setting.
+for this target, naming the setting. Given a staged run's record, they score staging at the
+recorded revision's own address instead (below).
 
 Once the revision answers, the deploy records the release on the app as Azure tags
 (`RECORD_TAGS`: the image by digest, its version and the commit it was built from), while
@@ -482,18 +483,16 @@ that revision is still the app's latest, as a workbench rollout records its own;
 that changes nothing records it too. A record Azure refuses fails the deploy saying the app
 runs the image unrecorded, and nothing is undone: a re-run records it.
 
-**Production takes the image staging runs.** Each deploy stage used to build its own image,
-so the one the smoke test and the impact analysis checked was never the one released.
-`haute deploy --from-staging` builds nothing and resolves no pipeline: it reads the staging
-app's record (`promoted_release`, the checks a workbench promotion makes) and updates the
-production app to that image, by digest, with the same wait, health check, roll-back and
-record. It refuses, changing nothing, when the staging app records no release, records an
-image other than by digest, does not run the image it records, or records another commit
-than the one checked out: production is released from the commit staging runs, so a later
-commit that was never staged is not released on the strength of an earlier one's checks.
-The generated production step runs it. Run against a fake of the host, and on Azure itself
-through the rehearsal rig's Azure DevOps pipeline (2026-12-11); the checks' pass it now
-requires (below) has met only the fake.
+**Production takes the image staging's checks passed.** Each deploy stage used to build its
+own image, so the one the smoke test and the impact analysis checked was never the one
+released. `haute deploy --from-staging RECORD` builds nothing and resolves no pipeline: it
+takes the image, by digest, from the impact analysis's record of the run being released
+(**Production releases what the approved run checked**, below) and updates the production app
+to it with the same wait, health check, roll-back and record. It refuses, changing nothing,
+a record whose commit is not the one checked out. The generated production step runs it.
+Run against a fake of the host, and on Azure itself through the rehearsal rig's Azure DevOps
+pipeline (2026-12-11) before it took the image from the run's record; the record has met
+only the fake until the rig rehearses it (Ralph's yes, 13 December 2026).
 
 **Production serves the model version staging serves (Databricks).** A Databricks deploy
 logged a model for each stage, so production served a second log of the commit, never the
@@ -502,29 +501,45 @@ registers with the commit it was logged from (`haute_commit`; Unity Catalog allo
 name no hyphen), before the endpoint is pointed at it; a tag Databricks refuses fails the
 deploy naming the privilege, and the endpoint is left as it was.
 
-`haute deploy --from-staging` logs no model and resolves no pipeline. It reads the staging
-endpoint (the endpoint and the registered model named with `[ci.staging] endpoint_suffix`),
-takes the one version it serves, holds that version's `haute_commit` to the commit checked
-out, copies it into the production registered model with MLflow's `copy_model_version`
-(Databricks' own way to promote a version between environments: a new version of the
-production model holding the same model files and dependency lock, the model made when it
-is not there yet; MLflow makes the copy by downloading the version's files to the runner
-and uploading them, and finds the registry for that download through its process-global
-address, so the copy runs inside `mlflow_fluent_operation` with the destination's
-addresses set, as a deploy's one logging call does), tags the copy with the commit and
-with the version it came from
-(`haute_source`), and points the production endpoint at it as a deploy does, waiting until
-it serves. Model Serving still builds that version's environment, from the same lock. It
-refuses, changing nothing, when the staging endpoint does not exist, is being updated,
-serves no version or more than one, serves another registered model than this project's
-staging model, serves a version with no commit recorded, or one of another commit. The
-copy is found by the record it carries, in the registry, so a production step run again
-copies nothing: when the production endpoint serves that copy and nothing beside it, or an
-update to that alone is under way, it is waited on and nothing changes; otherwise (an update
-to it that failed, or a version someone added beside it) the endpoint is pointed at the copy
-alone again. The targets whose production step releases what staging runs are
-`PROMOTING_TARGETS`: `databricks` and the `SERVICE_UPDATED_TARGETS`. Run against fakes of
-the registry and the workspace only: no Databricks workspace has met it.
+`haute deploy --from-staging RECORD` logs no model and resolves no pipeline. It takes the
+staging model's version from the impact analysis's record of the run being released, holds
+the record's commit to the commit checked out, and refuses, before it copies anything, a
+production endpoint Databricks is still updating (a production run cancelled while it waited
+leaves Databricks' update going: wait for it, then run the step again) and a version that is
+not the one the record names: the version's `id` and `metastore_id` must be the record's,
+read both through the registry's own workspace (the MLflow destination's credentials, the
+workspace the copy reads from) and through the serving workspace (the serving pair's, where
+the endpoints resolve a model's name), so a model renamed or a version made again under the
+recorded name, or two workspaces that resolve the name to different models, is refused
+rather than copied. It reads them again once the copy is made and fails, the endpoint
+untouched, when they changed while it copied, and reads the copy's own identity through both
+workspaces before the production endpoint is pointed at it, refusing, the endpoint
+untouched, a copy the serving workspace resolves to another version. It copies that version
+into the production
+registered model with MLflow's `copy_model_version` (Databricks' own way to promote a
+version between environments: a new version of the production model holding the same model
+files and dependency lock, the model made when it is not there yet; MLflow makes the copy
+by downloading the version's files to the runner and uploading them, and finds the registry
+for that download through its process-global address, so the copy runs inside
+`mlflow_fluent_operation` with the destination's addresses set, as a deploy's one logging
+call does), tags the copy with the commit and with the version it came from
+(`haute_source`, for people reading the registry: nothing reads either tag back), and points
+the production endpoint at it as a deploy does, with the serving settings (workload size,
+scale to zero) of this run's configuration, waiting until it serves. Model Serving still
+builds that version's environment, from the same lock.
+
+Every production run makes a new copy and points the endpoint at it: a copy found in the
+registry is never reused. A version's tags, its `source` and its `run_id` are all written by
+whoever makes the version (MLflow's own copy writes `source` and `run_id` itself), so none
+of them shows that a version holds the staging version's files, and a production step that
+reused a version by them would serve one that anyone able to make versions in, or tag, the
+production model had made. Run again, the step makes a second copy, serves it and applies
+the serving settings again, so a change to the serving settings on the production job takes
+effect on a re-run. Whether Unity Catalog keeps something only Databricks writes that would
+let a re-run reuse its own copy is checked against a workspace (DPL-18). The targets whose
+production step releases what staging's checks passed are `PROMOTING_TARGETS`: `databricks`
+and the `SERVICE_UPDATED_TARGETS`. Run against fakes of the registry and the workspace only:
+no Databricks workspace has met it.
 
 **Impact analysis.** `haute impact` (via `src/haute/deploy/_impact.py`) scores a shared dataset through
 both a staging and a production endpoint (Databricks serving or a container's `/quote`
@@ -537,27 +552,176 @@ count fails the analysis rather than comparing the wrong quotes. Production is l
 on an authoritative record that it has never been released (see [cli](../cli/high-level.md)),
 never because it could not be reached.
 
-**Production takes only what staging's checks passed.** The production step of a target
-that releases what staging runs (`PROMOTING_TARGETS`) took whatever staging ran for the
-commit, so a staging deploy run again for the same commit (an alias moved, a model
-re-registered) whose checks failed left an artefact that a production run approved from an
-earlier, passing run released. Each of staging's checks reads what staging runs before it
-scores (`haute.deploy._promotion.staging_under_check`: the image by digest on Azure Container
-Apps, the model version on Databricks, held to the commit checked out) and, once it has
-passed, records its pass on that artefact while staging still runs it
-(`record_staging_pass`): the smoke test's (`haute_smoke_passed` on the staging model version,
-`haute-smoke-passed` on the staging app), then the impact analysis's (`haute_checked`,
-`haute-checked`), each naming the commit or the image. The impact analysis checks only an
-artefact carrying the smoke test's pass, so a deploy landing between one run's smoke test and
-its impact analysis (another run of the pipeline) is never checked on the strength of
-another artefact's smoke test; it fails saying so. Every record of a new release on the app
-removes both tags, and a new model version carries neither. When staging changed while a
-check ran, nothing is recorded and the check fails. A check of another endpoint than the
-staging the production step reads (`--endpoint-suffix` naming another, or a smoke test of
-production) records nothing. The production step refuses, changing nothing, an artefact
-without the impact analysis's pass, saying to run staging's checks again or deploy staging
-again. The smoke and impact jobs already have the credentials the records need: the staging
-deploy's own (APPLY TAG on the staging model, the app's write access on Azure).
+**Production releases what the approved run checked.** For a target whose production step
+releases what staging's checks passed (`PROMOTING_TARGETS`), production used to take
+whatever staging ran for the commit, gated by pass tags the checks wrote on it. Two passing
+runs of one commit (an alias moved between them) left the second's artefact on staging, so
+approving the first run's report released the second's; and the tags could be written by
+anyone holding the staging model's APPLY TAG or the app's write access. Now a run's staging
+job hands a release record from step to step (`haute.deploy._release_record`), a JSON file
+each step writes and the next is given, and the production step releases exactly the
+artefact the impact analysis's record names:
+
+1. The staging deploy, `haute deploy --endpoint-suffix <suffix> --record staged.json`,
+   records what it put into service: the target, the project's model name, the commit, the
+   CI job that made the record (the provider's run, attempt or job, read from its own
+   variables; none outside CI), and the artefact by an identity nothing can point
+   elsewhere. On Databricks that is the staging endpoint, the staging registered model, the
+   version this deploy registered, and the version's `id` and `metastore_id` as Unity Catalog
+   gives them. The deploy reads them through the registry's own workspace and through the
+   serving workspace before it points the staging endpoint at the version, and fails, the
+   endpoint as it was, when the two differ: the endpoints and the registry then resolve the
+   model's name in different places, so what staging serves would not be what production
+   copies. On Azure Container Apps the staging
+   app, the image by digest, its version and the revision that runs it.
+2. The smoke test, `haute smoke --staged staged.json --record smoked.json`, refuses unless
+   staging serves exactly that artefact. On Databricks the staging endpoint must serve that
+   version alone and not be updating, and the version must still carry the recorded `id` and
+   `metastore_id`, read through both workspaces.
+   On Azure the app's latest revision must be the recorded one, active, provisioned and on
+   the recorded image. It scores the test quotes against it: on Azure at the revision's own
+   address, read from the revision itself and never from the app or a label, which reaches
+   that revision alone, so an answer from the revision before it, which the app's address
+   can still route to while traffic moves, is never taken for the new one's. It reads
+   staging again once scoring ends and fails unless staging still serves the same artefact.
+   Only then does it write its record: the deploy's, marked as the smoke test's.
+3. The impact analysis, `haute impact --staged smoked.json --record checked.json`, takes only
+   the smoke test's record, makes the same reads before and after it scores, and writes the
+   record marked as its own, with its release code: the first eight hexadecimal digits of
+   the SHA-256 of the record's canonical JSON, which names the artefact, the commit and the
+   CI job that checked it. Two checks share a code only by a one-in-four-billion chance (32
+   bits), which is the confirmation the code is for: that the person starting production read
+   the report of the record being released, not a secret. The code heads the impact
+   report and ends the step's log. An impact dataset of no rows is refused, since a
+   comparison of no quotes passes nothing.
+4. The production step, `haute deploy --from-staging checked.json --record released.json`,
+   takes only the impact analysis's record and releases the artefact it names, whatever
+   staging serves now: approval is of that run's checked artefact and its report, so a later
+   deploy to staging neither changes what is released nor stops it. It holds the record's
+   commit to the commit checked out. Given `--release-code CODE` (GitLab's production job
+   passes the code the person starting it typed), it refuses, changing nothing, an empty
+   code, saying how to give one, and a code that is not the record's. It records the release
+   it made (the production model's version and its `id`, or the image and the revision on the
+   production app), with the release code, as `released.json`.
+
+Each step refuses, changing nothing, a missing file, one that is not a release record (an
+unknown format, a field missing or of the wrong kind), a record of another target or another
+project's model, or a record of any step but the one before it ("this is the staging
+deploy's record: the production step takes the impact analysis's"); none ever falls back to
+reading what staging runs. A record says which step wrote it, not that the step ran: it is
+checked so a mis-ordered or hand-edited pipeline fails in words, and what vouches for it is
+the CI run that made it and the provider's artifact store that carried it (below). No pass is
+recorded on staging any more: a new model version carries only `haute_commit`, and the app's
+record only the release a deploy writes. `haute smoke` and `haute impact` run without
+`--staged` score as before and write no record.
+
+**One checked release per run.** On every provider the staging deploy, the smoke test and the
+impact analysis run as one job, the records passing as files in its working directory: GitHub's
+`staging` job of `deploy-staging.yml`, GitLab's `staging` job, and Azure DevOps' `Staging`
+stage, one `deployment` job under the `staging` environment (below). Only the impact
+analysis's record leaves the job, published once the job has passed together with the report
+it was written beside, as the artifact `checked-release` (`checked.json` and
+`impact_report.md`). A failed job publishes its report under a name of its attempt
+(`impact-report-<attempt>`), so running it again never collides with what it published.
+Running the job again deploys and checks again from the start: a check is never run again on
+its own against an artefact another attempt deployed.
+
+A run is bound to one checked release, so the report someone approved is of the artefact
+production releases:
+- On GitHub and Azure DevOps, before the staging deploy touches staging, `haute ci check-run`
+  asks the provider whether this run has ever published `checked-release`, and refuses when
+  it has: "This run has already checked a release for approval: start a new run to deploy
+  staging again." What it asks is evidence the provider keeps for as long as the run, since
+  an artifact that is merely absent now may have been published and deleted:
+  - On GitHub, where a run's artifact can be deleted on its own and the run then run again,
+    it reads every earlier attempt of the run (the jobs of each attempt, with their steps)
+    and refuses when the `Staging` job's step publishing `checked-release` started in any of
+    them, whatever it then concluded; it also refuses when the run holds the artifact now.
+  - On Azure DevOps a pipeline artifact can be neither deleted nor overwritten while its run
+    is kept (deleting the run deletes its artifacts), so the build's artifact lookup is that
+    evidence: only its answer that the build has no such artifact passes.
+
+  It passes only on those answers; a token refused, any other error or no answer refuses,
+  since a check that passed on a failure would let a second release into the run. A staging
+  job run again after it published is therefore refused before it deploys, and one run again
+  after it failed before publishing, which published nothing to approve, deploys and checks
+  again.
+- On GitLab a staging job run again is not refused: the job token lists a pipeline's jobs
+  only where a project grants it that fine-grained permission, which is not GitLab's default,
+  and `CI_JOB_RETRY_COUNT`, from GitLab 19.3, says a job is a retry but not whether the
+  attempt before it published. The release code binds the approval instead, on every GitLab
+  version and with the default permissions: whoever starts production gives the code of the
+  report they read, the production job takes the staging job's latest record and nothing
+  else, and a staging job run again since the report was read has made another code, which
+  is refused.
+
+**Starting production.** GitHub's production workflow, `deploy-production.yml`, is started
+with the Deploy run to release: its address, or its run ID (the number after `/runs/` in it),
+not a commit. Its first job, `verify`, holds no environment and no secret, is given the
+workflow token's `actions: read` and `contents: read` alone, and checks, before anything of
+the repository is checked out or installed:
+- the run is of this repository's `deploy-staging.yml` (its workflow id is the one GitHub
+  gives that file), ran on the main branch and from this repository;
+- its commit is still on main: the repository's compare of that commit with main answers
+  `identical` or `ahead`, and the commit checked out later is the one the compare names;
+- the run's `Staging` job succeeded in the run's latest attempt;
+- the run holds exactly one `checked-release` artifact, not expired.
+
+It then downloads that artifact through the same API, by its id, and hands the record and
+the commit to the production job as its outputs, written only once every check has passed,
+so a refusal leaves the production job nothing to release. These checks and the download are
+one step of Python's standard library alone, given the token, the repository and the input,
+which reads GitHub's API itself: no action, no `gh`, no `jq`, and nothing of the repository.
+The production job checks that
+commit out, installs it and releases the record it was handed, so code never merged is
+never installed beside production's secrets. A production job run again on its own uses
+what `verify` handed it, checking nothing again; the whole workflow run again checks again.
+GitLab's production job is played by hand and needs the `staging` job alone, so it is given
+that job's artifacts and no other's; it is run from the job's page with the variable
+`HAUTE_RELEASE_CODE` set, and its Run button, which gives no variable, is refused naming
+that. Azure DevOps' `DeployProduction` stage depends on `Staging`, its `deployment` job under
+the production environment downloads `checked-release` alone, and the environment's checks
+are the approval. What the providers' documentation leaves open is rehearsed on the Azure
+DevOps rig with Azure Container Apps before it is released (Ralph's yes, 13 December 2026):
+`check-run`'s answers under `System.AccessToken`, a download step taking the one artifact in
+place of a deployment job's automatic download, a failed staging stage run again and a passed
+one run again, whether running a stage again runs `DeployProduction` again, a production
+stage run again, and what the Exclusive lock with `lockBehavior: sequential` does when one
+run's production stage waits for approval while a later run reaches it. GitHub's and GitLab's
+files meet their providers only once a rig of theirs exists.
+
+**Receipts and retention.** The production step's `released.json` is published before the
+release tag is pushed, under a name of its attempt (`production-release-<attempt>`; on GitLab
+the job's own artifact), so a tag push that fails leaves the receipt of what was released.
+GitLab is the exception: it uploads a job's artifacts once its script has ended, so the
+receipt of a job whose tag push fails is kept (`when: always`) but that of a job that times
+out or is cancelled before the upload is not; the release itself stands, and the production
+model's versions or the app's record show what it was. A
+run can be released while its provider keeps its artifacts, for as long as the provider's
+retention for them, which the generated files leave to the provider's settings. Once they
+are gone the production step fails (GitHub's `verify` finds no `checked-release`; Azure
+DevOps and GitLab fail the download), and a new run is made: nothing is ever rebuilt from
+what staging serves or from a newer attempt. The release also needs what the record names to
+be there still: Haute deletes no staging model version, and an image a registry's retention
+has deleted fails Azure's update of the production app.
+
+**The release tag.** `haute ci release-tag released.json` prints the tag the production job
+pushes: on Databricks `deploy/v<the production model version the step recorded>`; on Azure
+Container Apps `deploy/<short commit>`, which marks the commit released, not the image (two
+runs of one commit build two images and share the tag); the receipt names the image. A tag
+already there is left in place when it names the commit being released and fails the job
+when it names another.
+
+**Who these checks hold off.** They keep a trusted pipeline from releasing an artefact other
+than the one approved. They do not hold off someone who can change the pipeline: whoever can
+edit the production workflow on a branch and start it there, or change the pipeline file on
+main, can remove a check or write a record by hand. Those who can change workflows are
+trusted, as the workbench pages already say
+(`docs/workbench-deployment/targets/azure-container-apps.md`).
+Where they are not, the control is one the YAML cannot change: production's credentials held
+where only the main branch reaches them (a GitHub environment with a deployment branch rule,
+a GitLab protected environment with protected variables, an Azure DevOps service connection
+and environment with a branch control check).
 
 ## Design rationale
 
