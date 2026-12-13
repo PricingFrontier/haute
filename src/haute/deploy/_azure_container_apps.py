@@ -26,7 +26,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from haute._workbench_config import AppEnvironment, WorkbenchError
 from haute._workbench_rollout import (
@@ -71,6 +71,7 @@ from haute.errors import DeployError
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig, ResolvedDeploy
     from haute.deploy._mlflow import DeployResult
+    from haute.deploy._release_record import ReleaseRecord
 
 __all__ = [
     "TARGET",
@@ -80,6 +81,8 @@ __all__ = [
     "deploy_to_container_app",
     "open_app",
     "promote_to_container_app",
+    "revision_address",
+    "runs_record",
     "update_app",
 ]
 
@@ -252,6 +255,13 @@ def _record(
     say(f"  ✓ Recorded release {recorded.release} on {app}")
 
 
+class Updated(NamedTuple):
+    """An app updated and checked: its address, and the revision that serves the image."""
+
+    address: str
+    revision: str
+
+
 def update_app(
     host: ContainerAppHost,
     app: str,
@@ -262,12 +272,13 @@ def update_app(
     say: Callable[[str], None],
     get: Fetch = fetch,
     clock: Clock = CLOCK,
-) -> str:
+) -> Updated:
     """Update *app* to *image*, named by digest, record the release on it (*image*, its
-    version *release* and *commit*) and answer the app's address, once its new revision
-    takes the app's requests and answers ``/health``. A revision that does not is replaced
-    by the image the app served before, nothing is recorded, and the failure says what was
-    done. An app whose latest revision already runs *image* is checked and not changed."""
+    version *release* and *commit*) and answer the app's address and the revision that
+    serves it, once its new revision takes the app's requests and answers ``/health``. A
+    revision that does not is replaced by the image the app served before, nothing is
+    recorded, and the failure says what was done. An app whose latest revision already runs
+    *image* is checked and not changed."""
     if not DIGEST_REFERENCE.fullmatch(image):
         raise DeployError(
             f"{image!r} names no image by digest (<repository>@sha256:...): a tag can be "
@@ -299,7 +310,7 @@ def update_app(
             finally:
                 host.limit(None)
             _record(host, app, latest.name, recorded, say)
-            return f"https://{state.address}"
+            return Updated(f"https://{state.address}", latest.name)
 
         # The image the app served, which a failure puts back: its serving revision's.
         serving_name = (
@@ -325,7 +336,7 @@ def update_app(
         host.limit(None)
     say(f"  ✓ The revision {made} answers /health")
     _record(host, app, made, recorded, say)
-    return f"https://{state.address}"
+    return Updated(f"https://{state.address}", made)
 
 
 def _healthy(get: Fetch, revision: RevisionState, clock: Clock) -> None:
@@ -392,6 +403,7 @@ def deploy_to_container_app(
     *host* stands in for Azure in tests."""
     from haute.deploy._container import _docker_repo_digest, build_and_push_image
     from haute.deploy._mlflow import DeployResult
+    from haute.deploy._release_record import AppImage
 
     config = resolved.config
     say = progress or _silent
@@ -405,10 +417,11 @@ def deploy_to_container_app(
     _record_fits(state, app, len(repository) + len("@sha256:") + 64)
     _can_pull(state, app, _registry(repository), config)
     built = build_and_push_image(resolved, progress, keep_build=keep_build)
-    address = update_app(
+    image = _docker_repo_digest(built.image_tag)
+    updated = update_app(
         host,
         app,
-        _docker_repo_digest(built.image_tag),
+        image,
         release=built.model_version,
         commit=commit,
         say=say,
@@ -419,8 +432,11 @@ def deploy_to_container_app(
         model_name=built.model_name,
         model_version=built.model_version,
         model_uri=built.image_tag,
-        endpoint_url=address,
+        endpoint_url=updated.address,
         build_dir=built.build_dir,
+        artefact=AppImage(
+            app=app, image=image, version=built.model_version, revision=updated.revision
+        ),
     )
 
 
@@ -521,7 +537,7 @@ def promote_to_container_app(
     # The registry staging's image is in, which is where production pulls it from.
     _can_pull(state, app, _registry(staged.image), config)
     say(f"  ✓ Staging ({staging_app}) runs {staged.image} for commit {commit[:12]}")
-    address = update_app(
+    updated = update_app(
         host,
         app,
         staged.image,
@@ -535,8 +551,59 @@ def promote_to_container_app(
         model_name=config.model_name,
         model_version=staged.release,
         model_uri=staged.image,
-        endpoint_url=address,
+        endpoint_url=updated.address,
     )
+
+
+def _recorded_image(record: ReleaseRecord) -> tuple[str, str, str]:
+    """The record's staging app, image and revision; refused for a record of another
+    target's artefact."""
+    from haute.deploy._release_record import AppImage
+
+    staged = record.staging
+    if not isinstance(staged, AppImage):
+        raise DeployError(
+            f"The release record names a model version, not an image on a container app: it "
+            f"is a record of a {record.target} release."
+        )
+    return staged.app, staged.image, staged.revision
+
+
+def runs_record(record: ReleaseRecord, *, host: ContainerAppHost) -> None:
+    """Refuse unless the record's app runs exactly what the record names: its latest
+    revision the recorded one, active, provisioned and on the recorded image. *host* is the
+    record's app's."""
+    app, image, revision = _recorded_image(record)
+    state = checked_app(host, app)
+    if state.latest_revision != revision:
+        raise DeployError(
+            f"{STAGING} ({app}) no longer runs the revision {revision} this run deployed: "
+            f"{state.latest_revision or 'no revision'} is its latest now, so another deploy "
+            "changed it. Start a new run to deploy and check staging again."
+        )
+    with _deploy_errors():
+        latest = host.revision(revision)
+    if not (latest.active and latest.provisioning == PROVISIONED and latest.image == image):
+        raise DeployError(
+            f"The revision {revision} of {STAGING} ({app}) is not serving the image this run "
+            f"deployed (active: {latest.active}, provisioning: {latest.provisioning or 'none'}, "
+            f"image: {latest.image}): start a new run to deploy and check staging again."
+        )
+
+
+def revision_address(record: ReleaseRecord, *, host: ContainerAppHost) -> str:
+    """The recorded revision's own address, read from that revision, which reaches it
+    alone: never the app's, which can still route to the revision before while traffic
+    moves. Refused when Azure gives the revision none."""
+    app, _, revision = _recorded_image(record)
+    with _deploy_errors():
+        address = host.revision(revision).address
+    if address is None:
+        raise DeployError(
+            f"Azure gives the revision {revision} of {app} no address of its own, so a check "
+            "cannot reach it alone."
+        )
+    return f"https://{address}"
 
 
 def _silent(_message: str) -> None:

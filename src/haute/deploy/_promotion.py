@@ -26,14 +26,19 @@ from haute.errors import DeployError
 
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
+    from haute.deploy._mlflow import DeployResult
+    from haute.deploy._release_record import AppImage, ModelVersion, ReleaseRecord
 
 __all__ = [
     "REMEDIES",
     "STAGING",
     "Check",
+    "check_address",
     "commit_or_refuse",
+    "hold_staging",
     "record_staging_pass",
     "smoke_not_passed",
+    "staged_artefact",
     "staging_under_check",
     "unchecked",
 ]
@@ -119,3 +124,56 @@ def commit_or_refuse(commit: str | None) -> str:
             "it in a clone of the project with git installed and a commit checked out."
         )
     return commit
+
+
+def staged_artefact(config: DeployConfig, result: DeployResult) -> ModelVersion | AppImage:
+    """What a staging deploy put into service, as its *result* names it, for the staging
+    deploy's release record; refused for a target whose production step builds its own,
+    which writes no record."""
+    from haute.deploy._config import PROMOTING_TARGETS
+
+    if config.target not in PROMOTING_TARGETS or result.artefact is None:
+        promoting = ", ".join(sorted(PROMOTING_TARGETS))
+        raise DeployError(
+            f"A {config.target} deploy writes no release record: only a target whose "
+            f"production step releases what staging's checks passed ({promoting}) hands "
+            "one on."
+        )
+    return result.artefact
+
+
+def hold_staging(config: DeployConfig, record: ReleaseRecord) -> None:
+    """Refuse unless staging serves exactly the artefact *record* names: what a check calls
+    before it scores and again once scoring ends, so an answer from anything else is never
+    taken for the recorded artefact's."""
+    from haute.deploy._release_record import AppImage
+
+    if isinstance(record.staging, AppImage):
+        from haute.deploy._azure_container_apps import (
+            _staging_app,
+            open_app,
+            runs_record,
+        )
+
+        app = _staging_app(config)
+        if record.staging.app != app:
+            raise DeployError(
+                f"The release record is of the container app {record.staging.app}, and this "
+                f"project's staging app is {app}."
+            )
+        runs_record(record, host=open_app(config, app))
+        return
+    raise DeployError("A Databricks release record cannot be checked by this version of Haute.")
+
+
+def check_address(config: DeployConfig, record: ReleaseRecord) -> str:
+    """Where a check scores the artefact *record* names: the recorded revision's own
+    address on Azure, never the app's; the staging endpoint the record names on
+    Databricks."""
+    from haute.deploy._release_record import AppImage
+
+    if isinstance(record.staging, AppImage):
+        from haute.deploy._azure_container_apps import open_app, revision_address
+
+        return revision_address(record, host=open_app(config, record.staging.app))
+    return record.staging.endpoint

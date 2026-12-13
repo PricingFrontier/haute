@@ -20,10 +20,13 @@ from haute._without_uv import ADD_WITHOUT_UV
 from haute.cli._helpers import (
     ENDPOINT_SUFFIX_HELP,
     HauteCommand,
+    StagedCheck,
+    check_passed,
     endpoint_suffix_refusal,
     record_check_pass,
     require_command_settings,
     resolve_transport,
+    staged_check,
     staging_check_begins,
 )
 
@@ -40,6 +43,11 @@ class ImpactConfig:
     endpoint_suffix: str | None
     sample: int
     batch_size: int
+    #: The smoke test's release record of the run, whose artefact is compared with
+    #: production; None to compare the endpoints the settings name.
+    staged: Path | None = None
+    #: Where the impact analysis's own record is written once it has passed (with ``staged``).
+    record: Path | None = None
 
 
 def handle_impact(config: ImpactConfig) -> None:
@@ -71,6 +79,12 @@ def handle_impact(config: ImpactConfig) -> None:
         click.echo(endpoint_suffix_refusal(deploy_config.target), err=True)
         raise SystemExit(1)
     transport = resolve_transport(deploy_config)
+    # With the smoke test's record, the artefact it names is compared, scored where the
+    # record says (an Azure revision's own address, a Databricks endpoint), never what the
+    # settings name.
+    staged: StagedCheck | None = None
+    if config.staged is not None:
+        staged = staged_check(deploy_config, config.staged, "impact")
 
     # Resolve staging suffix: CLI flag wins when given, otherwise the
     # TOML-loaded ``deploy_config.ci.staging_endpoint_suffix`` is
@@ -95,21 +109,38 @@ def handle_impact(config: ImpactConfig) -> None:
     base_name = deploy_config.endpoint_name or deploy_config.model_name
     staging_name = base_name + (staging_suffix or "")
     prod_name = base_name
+    staging_url = transport.staging_url
+    if staged is not None:
+        if transport.kind == "databricks":
+            staging_name = staged.address
+        else:
+            staging_url = staging_name = staged.address
 
     # The quotes to compare: the [safety] portfolio sample, or the test quotes without one.
     records, input_df, total_rows, dataset_label = _impact_records(
         deploy_config, project_root, sample=config.sample
     )
+    if staged is not None and not records:
+        click.echo(
+            f"Error: {dataset_label} holds no rows: a comparison of no quotes passes nothing, "
+            "so no record is written for production to release.",
+            err=True,
+        )
+        raise SystemExit(1)
 
     # Where the production step releases what staging runs, the artefact checked is read
     # before scoring (one the smoke test passed), and the pass recorded on it only if
     # staging still runs it after; an override of the suffix scores another endpoint, on
     # which nothing is recorded.
-    checking = staging_check_begins(
-        deploy_config,
-        project_root,
-        "impact",
-        scores_staging=staging_suffix == deploy_config.ci.staging_endpoint_suffix,
+    checking = (
+        None
+        if staged is not None
+        else staging_check_begins(
+            deploy_config,
+            project_root,
+            "impact",
+            scores_staging=staging_suffix == deploy_config.ci.staging_endpoint_suffix,
+        )
     )
 
     click.echo(f"Impact analysis: {staging_name} vs {prod_name}")
@@ -130,7 +161,7 @@ def handle_impact(config: ImpactConfig) -> None:
             )
         else:
             staging_preds, prod_preds, first_deploy = _impact_http(
-                transport.staging_url,
+                staging_url,
                 transport.prod_url,
                 records,
                 batch_size,
@@ -180,6 +211,16 @@ def handle_impact(config: ImpactConfig) -> None:
         click.echo("  \u2192 Report written to GitHub Step Summary")
     if checking is not None:
         record_check_pass(deploy_config, project_root, checking, "impact")
+    if staged is not None:
+        checked = check_passed(deploy_config, staged.record, "impact", config.record)
+        code = checked.release_code
+        # The report the approver reads names the release it is of: GitLab's production job
+        # is given this code, and every receipt carries it.
+        report_path.write_text(f"**Release code:** `{code}`\n\n{md}", encoding="utf-8")
+        if github_summary:
+            with open(github_summary, "a", encoding="utf-8") as f:
+                f.write(f"\n**Release code:** `{code}`\n")
+        click.echo(f"Release code: {code}")
 
 
 def _impact_records(
@@ -288,7 +329,25 @@ def _impact_records(
     default=None,
     help=ENDPOINT_SUFFIX_HELP,
 )
-def impact(endpoint_suffix: str | None, sample: int, batch_size: int) -> None:
+@click.option(
+    "--staged",
+    type=click.Path(path_type=Path, dir_okay=False),
+    default=None,
+    help="The smoke test's release record of this run: compare the artefact it names.",
+)
+@click.option(
+    "--record",
+    type=click.Path(path_type=Path, dir_okay=False),
+    default=None,
+    help="Write the impact analysis's release record here once it has passed (with --staged).",
+)
+def impact(
+    endpoint_suffix: str | None,
+    sample: int,
+    batch_size: int,
+    staged: Path | None,
+    record: Path | None,
+) -> None:
     """Compare staging vs production endpoint predictions.
 
     Scores the safety impact dataset through both the staging and production
@@ -297,10 +356,20 @@ def impact(endpoint_suffix: str | None, sample: int, batch_size: int) -> None:
     running in GitHub Actions so reviewers can inspect before approving
     the production deployment.
     """
+    if record is not None and staged is None:
+        raise click.UsageError(
+            "--record writes the impact analysis's record of --staged's artefact."
+        )
+    if staged is not None and endpoint_suffix is not None:
+        raise click.UsageError(
+            "--staged compares the endpoint its record names: drop --endpoint-suffix."
+        )
     config = ImpactConfig(
         endpoint_suffix=endpoint_suffix,
         sample=sample,
         batch_size=batch_size,
+        staged=staged,
+        record=record,
     )
     handle_impact(config)
 

@@ -897,3 +897,162 @@ class TestSmokeReachesTheEndpointWithTheServingPair:
         assert result.exit_code == 1
         assert "Endpoint 'test-ep' does not exist" in result.output
         assert mock_ws.serving_endpoints.get.call_count == 1
+
+
+# ── With the run's release record ────────────────────────────────────────────
+
+_REVISION_ADDRESS = "https://test-model-staging--r1.example.azurecontainerapps.io"
+
+
+def _staged_record(path: Path, step: str = "staged") -> None:
+    """The run's record of an image on the staging app, at *step*."""
+    from haute.deploy._release_record import AppImage, passed, staged, write_record
+
+    record = staged(
+        target="azure-container-apps",
+        model="test-model",
+        commit=_CHECKED_OUT,
+        artefact=AppImage(
+            app="test-model-staging",
+            image="registry.example/test-model@sha256:" + "b" * 64,
+            version="aaaaaaa",
+            revision="test-model-staging--r1",
+        ),
+        environ={},
+    )
+    if step in ("smoked", "checked"):
+        record = passed(record, "smoked", environ={})
+    if step == "checked":
+        record = passed(record, "checked", environ={})
+    write_record(path, record)
+
+
+class TestSmokeTakesTheRunsRecord:
+    """specs/deploy, Production releases what the approved run checked: with the staging
+    deploy's record the smoke test prices the artefact it names, where it alone answers, and
+    writes its own record only once every quote passed and staging still serves it."""
+
+    @staticmethod
+    def _smoke(
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        record_step: str = "staged",
+        staging_changes_at: int | None = None,
+        answer: object = None,
+    ) -> tuple[object, dict[str, list[object]]]:
+        from haute.deploy import _promotion
+        from haute.errors import DeployError
+
+        _setup_smoke_project(tmp_path, monkeypatch, target="azure-container-apps")
+        _staged_record(tmp_path / "staged.json", record_step)
+        seen: dict[str, list[object]] = {"held": [], "sent": []}
+
+        def hold(_config: object, record: object) -> None:
+            seen["held"].append(record)
+            if len(seen["held"]) == staging_changes_at:
+                raise DeployError("staging (test-model-staging) no longer runs the revision")
+
+        monkeypatch.setattr(_promotion, "hold_staging", hold)
+        monkeypatch.setattr(_promotion, "check_address", lambda _c, _r: _REVISION_ADDRESS)
+        health = MagicMock()
+        health.__enter__.return_value.read.return_value = json.dumps(
+            {"status": "ok", "commit": _CHECKED_OUT}
+        ).encode()
+
+        def score(url: str, records: list[dict[str, object]], batch_size: int) -> list[object]:
+            seen["sent"].append(url)
+            if isinstance(answer, Exception):
+                raise answer
+            return [{"premium": 9.0}]
+
+        with (
+            patch("urllib.request.urlopen", return_value=health) as opened,
+            patch("haute.deploy._utils.checked_out_commit", return_value=_CHECKED_OUT),
+            patch("haute.deploy._impact.score_http_endpoint_batched", side_effect=score),
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "smoke",
+                    "--staged",
+                    str(tmp_path / "staged.json"),
+                    "--record",
+                    str(tmp_path / "smoked.json"),
+                ],
+            )
+            seen["health"] = [call.args[0].full_url for call in opened.call_args_list]
+        return result, seen
+
+    def test_it_prices_the_recorded_revision_and_writes_its_own_record(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from haute.deploy._release_record import read_record
+
+        result, seen = self._smoke(runner, tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        # The revision's own address, never the app's, which may still route to the last one.
+        assert seen["health"] == [f"{_REVISION_ADDRESS}/health"]
+        assert set(seen["sent"]) == {_REVISION_ADDRESS}
+        # Staging held to the record before the quotes and again after them.
+        assert len(seen["held"]) == 2
+        smoked = read_record(tmp_path / "smoked.json", written_by="smoked")
+        assert smoked.staging.revision == "test-model-staging--r1"  # type: ignore[union-attr]
+
+    def test_a_record_of_another_step_is_refused_and_nothing_sent(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result, seen = self._smoke(runner, tmp_path, monkeypatch, record_step="smoked")
+
+        assert result.exit_code == 1
+        assert "is the smoke test's record: the smoke test takes the staging deploy's" in (
+            result.output
+        )
+        assert seen == {"held": [], "sent": [], "health": []}
+        assert not (tmp_path / "smoked.json").exists()
+
+    def test_staging_changed_before_the_quotes_sends_none(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result, seen = self._smoke(runner, tmp_path, monkeypatch, staging_changes_at=1)
+
+        assert result.exit_code == 1
+        assert "no longer runs the revision" in result.output
+        assert seen["sent"] == [] and seen["health"] == []
+        assert not (tmp_path / "smoked.json").exists()
+
+    def test_staging_changed_while_the_quotes_were_priced_writes_no_record(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result, seen = self._smoke(runner, tmp_path, monkeypatch, staging_changes_at=2)
+
+        assert result.exit_code == 1
+        assert "staging changed while the smoke test ran" in result.output
+        assert seen["sent"]
+        assert not (tmp_path / "smoked.json").exists()
+
+    def test_a_failing_quote_writes_no_record(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result, seen = self._smoke(
+            runner, tmp_path, monkeypatch, answer=RuntimeError("the revision refused")
+        )
+
+        assert result.exit_code == 1
+        assert len(seen["held"]) == 1
+        assert not (tmp_path / "smoked.json").exists()
+
+    @pytest.mark.parametrize(
+        "given",
+        [["--record", "smoked.json"], ["--staged", "staged.json", "--endpoint-suffix", "-staging"]],
+    )
+    def test_a_record_without_its_staged_or_beside_a_suffix_is_a_usage_error(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: list[str]
+    ) -> None:
+        _setup_smoke_project(tmp_path, monkeypatch, target="azure-container-apps")
+
+        result = runner.invoke(cli, ["smoke", *given])
+
+        assert result.exit_code == 2, result.output

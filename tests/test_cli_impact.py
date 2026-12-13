@@ -896,3 +896,138 @@ class TestProductionReleased:
         error = capsys.readouterr().err
         assert "Git does not trust this project's folder" in error
         assert f"git config --global --add safe.directory {project.as_posix()}" in error
+
+
+# ── With the run's release record ────────────────────────────────────────────
+
+_COMMIT = "c" * 40
+_REVISION_ADDRESS = "https://test-model-staging--r1.example.azurecontainerapps.io"
+
+
+def _record_at(path: Path, step: str) -> None:
+    """The run's record of an image on the staging app, at *step*."""
+    from haute.deploy._release_record import AppImage, passed, staged, write_record
+
+    record = staged(
+        target="azure-container-apps",
+        model="test-model",
+        commit=_COMMIT,
+        artefact=AppImage(
+            app="test-model-staging",
+            image="registry.example/test-model@sha256:" + "b" * 64,
+            version="ccccccc",
+            revision="test-model-staging--r1",
+        ),
+        environ={},
+    )
+    if step == "smoked":
+        record = passed(record, "smoked", environ={})
+    write_record(path, record)
+
+
+class TestImpactTakesTheSmokeTestsRecord:
+    """specs/deploy, Production releases what the approved run checked: with the smoke
+    test's record the impact analysis compares the artefact it names with production and
+    writes its own record, with the release code the report and the output end name."""
+
+    @staticmethod
+    def _impact(
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        record_step: str = "smoked",
+        staging_changes_at: int | None = None,
+        rows: int = 3,
+    ) -> tuple[Any, dict[str, list[object]]]:
+        from haute.cli._helpers import TransportInfo
+        from haute.deploy import _promotion
+        from haute.errors import DeployError
+
+        _setup_impact_project(tmp_path, monkeypatch, target="azure-container-apps")
+        if rows == 0:
+            pl.DataFrame(
+                {"VehPower": [], "Area": []}, schema={"VehPower": pl.Int64, "Area": pl.String}
+            ).write_parquet(tmp_path / "data" / "impact.parquet")
+        _record_at(tmp_path / "smoked.json", record_step)
+        seen: dict[str, list[object]] = {"held": [], "scored": []}
+
+        def hold(_config: object, record: object) -> None:
+            seen["held"].append(record)
+            if len(seen["held"]) == staging_changes_at:
+                raise DeployError("staging (test-model-staging) no longer runs the revision")
+
+        def scored(staging: str, prod: str, records: list[object], *_: object) -> object:
+            seen["scored"].append((staging, prod))
+            return [{"premium": 110.0}] * len(records), [{"premium": 100.0}] * len(records), None
+
+        monkeypatch.setattr(_promotion, "hold_staging", hold)
+        monkeypatch.setattr(_promotion, "check_address", lambda _c, _r: _REVISION_ADDRESS)
+        apps = TransportInfo(
+            kind="http", staging_url="https://the-staging-app", prod_url="https://the-prod-app"
+        )
+        with (
+            patch("haute.cli._impact.resolve_transport", return_value=apps),
+            patch("haute.cli._impact._impact_http", side_effect=scored),
+            patch("haute.deploy._utils.checked_out_commit", return_value=_COMMIT),
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "impact",
+                    "--staged",
+                    str(tmp_path / "smoked.json"),
+                    "--record",
+                    str(tmp_path / "checked.json"),
+                ],
+            )
+        return result, seen
+
+    def test_it_compares_the_recorded_revision_and_writes_its_record_with_the_code(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from haute.deploy._release_record import read_record
+
+        result, seen = self._impact(runner, tmp_path, monkeypatch)
+
+        assert result.exit_code == 0, result.output
+        # The recorded revision's own address against production's app.
+        assert seen["scored"] == [(_REVISION_ADDRESS, "https://the-prod-app")]
+        assert len(seen["held"]) == 2
+        checked = read_record(tmp_path / "checked.json", written_by="checked")
+        code = checked.release_code
+        assert code is not None
+        assert result.output.rstrip().splitlines()[-1] == f"Release code: {code}"
+        report = (tmp_path / "impact_report.md").read_text(encoding="utf-8")
+        assert report.startswith(f"**Release code:** `{code}`")
+
+    def test_the_staging_deploys_record_is_refused(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result, seen = self._impact(runner, tmp_path, monkeypatch, record_step="staged")
+
+        assert result.exit_code == 1
+        assert "is the staging deploy's record: the impact analysis takes the smoke test's" in (
+            result.output
+        )
+        assert seen == {"held": [], "scored": []}
+
+    def test_a_dataset_of_no_rows_is_refused_before_any_quote_is_scored(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result, seen = self._impact(runner, tmp_path, monkeypatch, rows=0)
+
+        assert result.exit_code == 1
+        assert "holds no rows: a comparison of no quotes passes nothing" in result.output
+        assert seen["scored"] == []
+        assert not (tmp_path / "checked.json").exists()
+
+    def test_staging_changed_while_scoring_writes_no_record(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result, seen = self._impact(runner, tmp_path, monkeypatch, staging_changes_at=2)
+
+        assert result.exit_code == 1
+        assert "staging changed while the impact analysis ran" in result.output
+        assert seen["scored"]
+        assert not (tmp_path / "checked.json").exists()

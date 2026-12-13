@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import webbrowser
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
@@ -24,6 +25,7 @@ from haute._temp_folder import TemporaryFolderError, haute_temp_root
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
     from haute.deploy._promotion import Check
+    from haute.deploy._release_record import ReleaseRecord
 
 from haute._logging import get_logger
 from haute.errors import HauteError
@@ -495,3 +497,85 @@ def record_check_pass(
         raise SystemExit(1)
     what = "smoke test" if check == "smoke" else "checks"
     click.echo(f"  ✓ Recorded on staging that its {what} passed {checking}")
+
+
+@dataclass(frozen=True)
+class StagedCheck:
+    """What ``--staged`` gives a check: the record it takes, and the address it scores the
+    recorded artefact at (an Azure revision's own, or a Databricks endpoint's name)."""
+
+    record: ReleaseRecord
+    address: str
+
+
+def _check_failed(exc: Exception) -> NoReturn:
+    click.echo(f"Error: {exc}", err=True)
+    raise SystemExit(1) from exc
+
+
+def staged_check(deploy_config: DeployConfig, staged: Path, check: Check) -> StagedCheck:
+    """The record *check* takes at *staged* (the staging deploy's for the smoke test, the
+    smoke test's for the impact analysis), held to the commit checked out, with staging held
+    to it (``haute.deploy._promotion.hold_staging``) and the address to score it at. Exits 1
+    in its words for a target that writes no record, a record it does not take, another
+    commit, or staging serving anything else."""
+    from haute.deploy._config import PROMOTING_TARGETS
+    from haute.deploy._promotion import check_address, hold_staging
+    from haute.deploy._release_record import TAKES, read_record
+    from haute.deploy._utils import checked_out_commit
+    from haute.errors import DeployError
+
+    if deploy_config.target not in PROMOTING_TARGETS:
+        click.echo(
+            f"Error: --staged takes a release record, which a {deploy_config.target} "
+            "deploy does not write: only a target whose production step releases what "
+            f"staging's checks passed ({', '.join(sorted(PROMOTING_TARGETS))}) hands one on.",
+            err=True,
+        )
+        raise SystemExit(1)
+    try:
+        record = read_record(
+            staged,
+            written_by=TAKES["smoked" if check == "smoke" else "checked"],
+            target=deploy_config.target,
+            model=deploy_config.model_name,
+        )
+        commit = checked_out_commit(current_project().root)
+        if record.commit != commit:
+            raise DeployError(
+                f"{staged} is a record of commit {record.commit[:12]}, and "
+                f"{(commit or 'no commit')[:12]} is checked out: a check runs in the job that "
+                "deployed what it checks."
+            )
+        hold_staging(deploy_config, record)
+        address = check_address(deploy_config, record)
+    except DeployError as exc:
+        _check_failed(exc)
+    return StagedCheck(record, address)
+
+
+def check_passed(
+    deploy_config: DeployConfig, record: ReleaseRecord, check: Check, written: Path | None
+) -> ReleaseRecord:
+    """Once *check* has passed on *record*'s artefact: staging held to it again, then the
+    check's own record, which it answers, written to *written* when given. Exits 1, writing
+    nothing, when staging changed while the check ran."""
+    from haute.deploy._promotion import hold_staging
+    from haute.deploy._release_record import passed, write_record
+    from haute.errors import DeployError
+
+    try:
+        hold_staging(deploy_config, record)
+    except DeployError as exc:
+        what = "smoke test" if check == "smoke" else "impact analysis"
+        click.echo(
+            f"Error: staging changed while the {what} ran, so what it scored may not be the "
+            f"artefact this run deployed; no record is written. {exc}",
+            err=True,
+        )
+        raise SystemExit(1) from exc
+    mine = passed(record, "smoked" if check == "smoke" else "checked")
+    if written is not None:
+        write_record(written, mine)
+        click.echo(f"  ✓ Staging still serves what was checked: wrote {written}")
+    return mine

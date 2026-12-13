@@ -960,3 +960,104 @@ class TestFromStaging:
 
         assert result.exit_code == 1
         assert f"Deployment failed: {refusal}" in result.output
+
+
+class TestTheStagingDeployRecordsWhatItPutIntoService:
+    """specs/deploy, Production releases what the approved run checked: ``--record`` writes
+    the run's release record of what the staging deploy put into service, and is refused,
+    before anything is resolved, where there is no such record to write."""
+
+    _COMMIT = "d" * 40
+
+    @staticmethod
+    def _azure_toml(tmp_path: Path, target: str = "azure-container-apps") -> None:
+        (tmp_path / "haute.toml").write_text(
+            '[project]\nname = "t"\npipeline = "main.py"\n'
+            f'[deploy]\nmodel_name = "test-model"\ntarget = "{target}"\n'
+            '[deploy.container]\nbase_image = "python:3.11.9-slim"\n'
+            '[test_quotes]\ndir = "tests/quotes"\n'
+            '[ci.staging]\nendpoint_suffix = "-staging"\n',
+        )
+        (tmp_path / "main.py").write_text(
+            'import haute\n\npipeline = haute.Pipeline("test")\n', encoding="utf-8"
+        )
+
+    def test_a_staging_deploy_writes_the_record_of_its_image(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from haute.deploy._mlflow import DeployResult
+        from haute.deploy._release_record import AppImage, read_record
+
+        use_project(tmp_path)
+        self._azure_toml(tmp_path)
+        monkeypatch.setenv("CI", "true")
+        resolved = _mock_resolved()
+        resolved.config.target = "azure-container-apps"
+        image = AppImage(
+            app="test-model-staging",
+            image="registry.example/test-model@sha256:" + "e" * 64,
+            version="ddddddd",
+            revision="test-model-staging--r7",
+        )
+        shipped = DeployResult(
+            model_name="test-model",
+            model_version="ddddddd",
+            model_uri="registry.example/test-model:ddddddd",
+            endpoint_url="https://test-model-staging.example.azurecontainerapps.io",
+            artefact=image,
+        )
+
+        with (
+            patch("haute.deploy._config.resolve_config", return_value=resolved),
+            patch("haute.deploy._validators.validate_deploy", return_value=[]),
+            patch("haute.deploy.deploy_resolved", return_value=shipped),
+            patch("haute.deploy._utils.checked_out_commit", return_value=self._COMMIT),
+        ):
+            result = runner.invoke(
+                cli,
+                [
+                    "deploy",
+                    "--endpoint-suffix",
+                    "-staging",
+                    "--record",
+                    str(tmp_path / "staged.json"),
+                ],
+            )
+
+        assert result.exit_code == 0, result.output
+        record = read_record(
+            tmp_path / "staged.json",
+            written_by="staged",
+            target="azure-container-apps",
+            model="test-model",
+        )
+        assert (record.staging, record.commit) == (image, self._COMMIT)
+
+    @pytest.mark.parametrize(
+        ("target", "given", "says"),
+        [
+            ("azure-container-apps", ["--dry-run", "--endpoint-suffix", "-staging"], "a dry run"),
+            ("container", ["--endpoint-suffix", "-staging"], "a container production step"),
+            ("azure-container-apps", [], "this deploy is not to staging"),
+            ("azure-container-apps", ["--endpoint-suffix", "-other"], "is not to staging"),
+        ],
+    )
+    def test_a_record_no_staging_deploy_writes_is_refused_before_anything_is_resolved(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        target: str,
+        given: list[str],
+        says: str,
+    ) -> None:
+        use_project(tmp_path)
+        self._azure_toml(tmp_path, target)
+        monkeypatch.setenv("CI", "true")
+
+        with patch("haute.deploy._config.resolve_config") as resolve:
+            result = runner.invoke(cli, ["deploy", *given, "--record", "staged.json"])
+
+        assert result.exit_code == 1
+        assert says in result.output, result.output
+        resolve.assert_not_called()

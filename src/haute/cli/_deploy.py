@@ -87,6 +87,8 @@ class DeployCliConfig:
     dry_run: bool
     keep_build: bool = False
     from_staging: bool = False
+    #: Where the staging deploy writes the run's release record of what it put into service.
+    record: Path | None = None
 
 
 def _loaded_config(config: DeployCliConfig, settings: ProjectSettings | None) -> DeployConfig:
@@ -201,6 +203,11 @@ def handle_deploy(config: DeployCliConfig) -> None:
                 err=True,
             )
             raise SystemExit(1)
+
+    # The staging deploy's release record names what it put into service for the run's
+    # checks to take: refused, before anything is resolved, where there is none to write.
+    if config.record is not None and not config.from_staging:
+        _refuse_record(config, deploy_config)
 
     # Block local deploys - production changes must go through CI/CD.
     is_ci = _detect_ci_env(os.environ)
@@ -328,12 +335,64 @@ def handle_deploy(config: DeployCliConfig) -> None:
         return deploy_resolved(resolved_deploy, progress=_say_step, keep_build=config.keep_build)
 
     try:
-        _ship(resolved_deploy.config.target, ship)
+        result = _ship(resolved_deploy.config.target, ship)
     finally:
         resolved_deploy.close()
+    if config.record is not None:
+        _write_staged(deploy_config, result, config.record)
 
 
-def _ship(target: str, ship: Callable[[], DeployResult]) -> None:
+def _refuse_record(config: DeployCliConfig, deploy_config: DeployConfig) -> None:
+    """Exit 1 for a ``--record`` no staging deploy writes: a dry run's, a target's whose
+    production step builds its own, or a deploy to anything but the staging endpoint."""
+    from haute.deploy._config import PROMOTING_TARGETS
+
+    staging = deploy_config.ci.staging_endpoint_suffix
+    why = None
+    if config.dry_run:
+        why = "a dry run puts nothing into service"
+    elif deploy_config.target not in PROMOTING_TARGETS:
+        promoting = ", ".join(sorted(PROMOTING_TARGETS))
+        why = (
+            f"a {deploy_config.target} production step builds its own release, so only a "
+            f"target whose production releases what staging's checks passed ({promoting}) "
+            "hands a record on"
+        )
+    elif not staging or config.endpoint_suffix != staging:
+        why = (
+            f"the record is staging's, and this deploy is not to staging (--endpoint-suffix "
+            f"{staging!r}, [ci.staging] endpoint_suffix)"
+        )
+    if why is not None:
+        click.echo(
+            f"Error: --record writes the staging deploy's release record, and {why}.", err=True
+        )
+        raise SystemExit(1)
+
+
+def _write_staged(deploy_config: DeployConfig, result: DeployResult, written: Path) -> None:
+    """Write the staging deploy's release record of what *result* put into service."""
+    from haute.deploy._promotion import commit_or_refuse, staged_artefact
+    from haute.deploy._release_record import staged, write_record
+    from haute.deploy._utils import checked_out_commit
+
+    try:
+        artefact = staged_artefact(deploy_config, result)
+        commit = commit_or_refuse(checked_out_commit(current_project().root))
+    except DeployError as exc:
+        click.echo(f"  \u2717 {exc}", err=True)
+        raise SystemExit(1) from exc
+    record = staged(
+        target=deploy_config.target,
+        model=deploy_config.model_name,
+        commit=commit,
+        artefact=artefact,
+    )
+    write_record(written, record)
+    click.echo(f"  \u2713 Recorded what this run deployed to staging in {written}")
+
+
+def _ship(target: str, ship: Callable[[], DeployResult]) -> DeployResult:
     """Run *ship*, which puts a release on *target*, and word its outcome once: the release
     and where it serves, or the one line a failure is. The steps *ship* takes on the way are
     printed as it takes them (:func:`_say_step`)."""
@@ -365,6 +424,7 @@ def _ship(target: str, ship: Callable[[], DeployResult]) -> None:
                 click.echo(f'  mlflow models serve -m "{result.model_uri}" -p 5001')
         if result.build_dir is not None:
             click.echo(f"\nBuild kept in {result.build_dir}")
+        return result
     except ImportError as e:
         click.echo(f"\n  \u2717 Missing dependency: {e}", err=True)
         click.echo(
@@ -412,6 +472,12 @@ def _say_step(message: str) -> None:
         "(Azure Container Apps and Databricks)."
     ),
 )
+@click.option(
+    "--record",
+    type=click.Path(path_type=Path, dir_okay=False),
+    default=None,
+    help="Write the run's release record of what the staging deploy put into service here.",
+)
 def deploy(
     pipeline_file: str | None,
     model_name: str | None,
@@ -419,6 +485,7 @@ def deploy(
     dry_run: bool,
     keep_build: bool,
     from_staging: bool,
+    record: Path | None,
 ) -> None:
     """Deploy a pipeline as a live scoring API.
 
@@ -433,5 +500,6 @@ def deploy(
         dry_run=dry_run,
         keep_build=keep_build,
         from_staging=from_staging,
+        record=record,
     )
     handle_deploy(config)

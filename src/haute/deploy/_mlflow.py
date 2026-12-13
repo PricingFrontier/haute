@@ -56,6 +56,7 @@ _MODEL_CODE_PATH = str(importlib.resources.files("haute.deploy") / "_model_code.
 
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
+    from haute.deploy._release_record import AppImage, ModelVersion
 
 
 @dataclass
@@ -69,6 +70,11 @@ class DeployResult:
     endpoint_url: str | None
     build_dir: Path | None = None
     """The build's directory when it was kept, else ``None``: removed once it shipped."""
+    artefact: ModelVersion | AppImage | None = None
+    """What the deploy put into service, by an identity nothing can point elsewhere, for a
+    target whose production step releases what staging's checks passed: the record a staging
+    deploy writes (``--record``) and the receipt a production step writes; ``None`` for a
+    target that records none."""
 
 
 def build_uc_model_name(config: DeployConfig) -> str:

@@ -70,9 +70,9 @@ class _Api:
         return self.answers.pop(0) if self.answers else self.then
 
 
-def _update(host: FakeHost, api: _Api, image: str = NEW) -> tuple[str, list[str]]:
+def _update(host: FakeHost, api: _Api, image: str = NEW) -> tuple[azure.Updated, list[str]]:
     said: list[str] = []
-    address = azure.update_app(
+    updated = azure.update_app(
         host,
         "motor-staging",
         image,
@@ -82,7 +82,7 @@ def _update(host: FakeHost, api: _Api, image: str = NEW) -> tuple[str, list[str]
         get=api,
         clock=FakeClock().clock(),
     )
-    return address, said
+    return updated, said
 
 
 # ── which app ─────────────────────────────────────────────────────────────────
@@ -146,12 +146,13 @@ def test_nothing_is_built_for_an_app_a_deploy_could_not_update() -> None:
 def test_the_app_is_updated_and_its_new_revision_asked_at_its_own_address() -> None:
     host, api = FakeHost(), _Api()
 
-    address, said = _update(host, api)
+    updated, said = _update(host, api)
 
     (made,) = [call for call in host.calls if call[0] == "set_image"]
     revision = f"motor--{made[2]}"
     assert made[1] == NEW
-    assert address == f"https://{ADDRESS}"
+    # The app's address, and the revision that serves the image, which a release record names.
+    assert updated == azure.Updated(f"https://{ADDRESS}", revision)
     # The revision's own address reaches that revision alone, whichever one the app's
     # address is answered by: the app's own is never asked.
     assert api.asked == [f"https://{revision}.{ADDRESS}/health"]
@@ -260,9 +261,9 @@ def test_a_revision_azure_never_serves_is_replaced_too() -> None:
 def test_an_app_that_already_runs_the_image_is_checked_and_not_changed() -> None:
     host, api = FakeHost(NEW), _Api()
 
-    address, said = _update(host, api)
+    updated, said = _update(host, api)
 
-    assert address == f"https://{ADDRESS}"
+    assert updated == azure.Updated(f"https://{ADDRESS}", "motor--old")
     assert host.changes() == []
     assert api.asked == [f"https://motor--old.{ADDRESS}/health"]
     assert "changing nothing" in said[0]
@@ -797,3 +798,90 @@ def test_the_smoke_test_and_the_impact_analysis_read_an_address_whatever_registr
     state = azure.checked_app(FakeHost(registries=()), "motor-staging")
 
     assert state.address == ADDRESS
+
+
+# ── the run's release record ──────────────────────────────────────────────────
+
+
+def _record_of(revision: str = "motor--old", image: str = NEW) -> object:
+    """The staging deploy's record of *image* on *revision* of the staging app."""
+    from haute.deploy._release_record import AppImage, staged
+
+    return staged(
+        target="azure-container-apps",
+        model="motor",
+        commit=COMMIT,
+        artefact=AppImage(app="motor-staging", image=image, version=RELEASE, revision=revision),
+        environ={},
+    )
+
+
+def test_a_staging_deploys_result_names_the_image_and_the_revision_that_runs_it() -> None:
+    """specs/deploy, Production releases what the approved run checked: the record a staging
+    deploy writes names the app, the image by digest, its version and the revision."""
+    from haute.deploy._release_record import AppImage
+
+    resolved = make_resolved_deploy(config=_config())
+    built = ContainerBuildResult(
+        image_tag=TAG, model_name="motor", model_version="abc1234", build_dir=None
+    )
+    for host in (FakeHost(), FakeHost(NEW)):
+        with (
+            patch("haute.deploy._container.build_and_push_image", return_value=built),
+            patch("haute.deploy._container._docker_repo_digest", return_value=NEW),
+            patch.object(azure, "checked_out_commit", return_value=COMMIT),
+        ):
+            result = azure.deploy_to_container_app(
+                resolved, host=host, get=_Api(), clock=FakeClock().clock()
+            )
+        made = [call[2] for call in host.calls if call[0] == "set_image"]
+        # A deploy that changed nothing names the revision already running the image.
+        revision = f"motor--{made[0]}" if made else "motor--old"
+        assert result.artefact == AppImage(
+            app="motor-staging", image=NEW, version="abc1234", revision=revision
+        )
+
+
+def test_staging_that_runs_the_recorded_revision_is_held() -> None:
+    azure.runs_record(_record_of(), host=FakeHost(NEW))  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("host", "record", "says"),
+    [
+        (FakeHost(NEW), _record_of(revision="motor--earlier"), "no longer runs the revision"),
+        (FakeHost(OLD), _record_of(), "is not serving the image this run deployed"),
+    ],
+)
+def test_staging_that_runs_anything_else_is_refused(
+    host: FakeHost, record: object, says: str
+) -> None:
+    with pytest.raises(DeployError, match=says):
+        azure.runs_record(record, host=host)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("active", "provisioning"), [(False, "Provisioned"), (True, "Failed")])
+def test_a_recorded_revision_inactive_or_unprovisioned_is_refused(
+    active: bool, provisioning: str
+) -> None:
+    from dataclasses import replace
+
+    host = FakeHost(NEW)
+    host.revisions["motor--old"] = replace(
+        host.revisions["motor--old"], active=active, provisioning=provisioning
+    )
+    with pytest.raises(DeployError, match="is not serving the image this run deployed"):
+        azure.runs_record(_record_of(), host=host)  # type: ignore[arg-type]
+
+
+def test_a_check_scores_the_recorded_revision_at_its_own_address_never_the_apps() -> None:
+    from dataclasses import replace
+
+    host = FakeHost(NEW)
+    address = azure.revision_address(_record_of(), host=host)  # type: ignore[arg-type]
+    assert address == f"https://motor--old.{ADDRESS}"
+    assert address != f"https://{ADDRESS}"
+
+    host.revisions["motor--old"] = replace(host.revisions["motor--old"], address=None)
+    with pytest.raises(DeployError, match="no address of its own"):
+        azure.revision_address(_record_of(), host=host)  # type: ignore[arg-type]
