@@ -205,6 +205,24 @@ def test_not_offered_where_the_settings_cannot_be_read(client: TestClient, proje
     assert _offered(client) is False
 
 
+def test_offered_while_the_deploy_settings_would_refuse_a_deploy(
+    client: TestClient, project: Path
+) -> None:
+    """Second branch review X1-2: the offer read the whole deploy configuration for two
+    ``[ci]`` settings, so a container target whose base image is not pinned, which that
+    configuration refuses, failed every Git readiness request. The offer reads ``[ci]``
+    alone; Have CI make it, which writes the CI files the deploy settings shape, is then
+    refused in that setting's own words."""
+    text = (project / "haute.toml").read_text(encoding="utf-8")
+    assert 'target = "databricks"' in text
+    container = text.replace('target = "databricks"', 'target = "container"', 1)
+    _write(project, "haute.toml", container + '\n[deploy.container]\nbase_image = "python:3.11"\n')
+    _adopt(client)
+
+    assert _offered(client) is True
+    assert "base_image" in _refused(client)
+
+
 def test_not_now_hides_it_until_the_server_restarts(client: TestClient, project: Path) -> None:
     _adopt(client)
     res = client.post("/api/git/ci-lock/dismiss")

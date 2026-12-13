@@ -34,7 +34,7 @@ from haute._project_settings import (
     settings_text_with,
 )
 from haute._scaffold_files import lf_bytes
-from haute.errors import ConfigError
+from haute.errors import ConfigError, DeployError
 
 #: The save that records the files Have CI make it writes.
 SAVE_MESSAGE = "Have CI make the package lock"
@@ -81,7 +81,7 @@ def offered(project_root: Path) -> bool:
     the setting off, and no Not now since the server started. Never raises."""
     from haute import _project_storage
     from haute._git_state import read_working_branch
-    from haute.deploy._config import DeployConfig
+    from haute.deploy._config import CIConfig
 
     # A hosted session's packages are its app's, and where uv is installed it locks.
     if _project_storage.state_volume_configured() or shutil.which("uv") is not None:
@@ -93,7 +93,8 @@ def offered(project_root: Path) -> bool:
         settings = read_project_settings(project_root)
         if settings is None:
             return False
-        ci = DeployConfig.from_settings(settings).ci
+        # [ci] alone: the deploy settings, which may refuse a deploy, are not this question.
+        ci = CIConfig.from_settings(settings)
         if ci.provider == "none" or ci.requirements_lock:
             return False
         return read_working_branch(project_root) is not None
@@ -234,7 +235,8 @@ def _plan(project_root: Path) -> _Plan:
         if settings is None:
             raise CiLockError("The project has no haute.toml.")
         deploy_config = DeployConfig.from_settings(settings)
-    except (OSError, ProjectSettingsError, ValueError) as exc:
+    except (OSError, ProjectSettingsError, ValueError, DeployError) as exc:
+        # The CI files are written from the deploy settings, so one they refuse stops it.
         raise CiLockError(str(exc)) from exc
     if deploy_config.ci.provider == "none":
         raise CiLockError('[ci] provider in haute.toml is "none": there is no CI to make the lock.')

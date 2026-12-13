@@ -213,6 +213,35 @@ class CIConfig:
     # (``haute._package_lock``, ``haute._git_package_lock``).
     requirements_lock: bool = False
 
+    @classmethod
+    def from_settings(cls, settings: ProjectSettings) -> CIConfig:
+        """``[ci]`` of the parsed ``haute.toml`` alone, each value read as the type its key
+        takes, a value of another type a ``ValueError`` naming the key. It reads nothing else
+        of the project, loads no ``.env`` and checks no deploy setting, so a reader that needs
+        only these (the editor's offer to have CI make the lock) is never refused for a
+        deploy setting :meth:`DeployConfig.from_settings` refuses."""
+        return cls.from_table(_TomlTable(settings.document(), "").table("ci"))
+
+    @classmethod
+    def from_table(cls, ci_raw: _TomlTable) -> CIConfig:
+        """The settings of the ``[ci]`` table *ci_raw*."""
+        ci_staging = ci_raw.table("staging")
+        ci_production = ci_raw.table("production")
+        ci_dev = ci_raw.table("dev")
+        return cls(
+            provider=ci_raw.get("provider", str, "github"),
+            staging_endpoint_suffix=ci_staging.get(
+                "endpoint_suffix", str, DEFAULT_STAGING_ENDPOINT_SUFFIX
+            ),
+            staging_endpoint_url=ci_staging.get("endpoint_url", str, ""),
+            production_endpoint_url=ci_production.get("endpoint_url", str, ""),
+            production_environment=ci_production.get("environment", str, ""),
+            runner=ci_raw.get("runner", str, ""),
+            service_connection=ci_raw.get("service_connection", str, ""),
+            dev_service_connection=ci_dev.get("service_connection", str, ""),
+            requirements_lock=ci_raw.get("requirements_lock", bool, False),
+        )
+
 
 _T = TypeVar("_T", str, int, bool)
 
@@ -348,10 +377,6 @@ class DeployConfig:
         ecs_raw = deploy.table("aws-ecs")
         gcr_raw = deploy.table("gcp-run")
         safety_raw = root.table("safety")
-        ci_raw = root.table("ci")
-        ci_staging = ci_raw.table("staging")
-        ci_production = ci_raw.table("production")
-        ci_dev = ci_raw.table("dev")
 
         pipeline_file = Path(settings.path_setting("project", "pipeline") or "main.py")
         model_name = deploy.get("model_name", str, project.get("name", str, pipeline_file.stem))
@@ -403,19 +428,7 @@ class DeployConfig:
             min_approvers=safety_raw.table("approval").get("min_approvers", int, 2),
         )
 
-        ci_config = CIConfig(
-            provider=ci_raw.get("provider", str, "github"),
-            staging_endpoint_suffix=ci_staging.get(
-                "endpoint_suffix", str, DEFAULT_STAGING_ENDPOINT_SUFFIX
-            ),
-            staging_endpoint_url=ci_staging.get("endpoint_url", str, ""),
-            production_endpoint_url=ci_production.get("endpoint_url", str, ""),
-            production_environment=ci_production.get("environment", str, ""),
-            runner=ci_raw.get("runner", str, ""),
-            service_connection=ci_raw.get("service_connection", str, ""),
-            dev_service_connection=ci_dev.get("service_connection", str, ""),
-            requirements_lock=ci_raw.get("requirements_lock", bool, False),
-        )
+        ci_config = CIConfig.from_table(root.table("ci"))
 
         config = cls(
             pipeline_file=pipeline_file,
