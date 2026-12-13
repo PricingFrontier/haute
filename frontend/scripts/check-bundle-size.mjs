@@ -333,8 +333,11 @@ const indexHtmlPath = path.join(staticDir, "index.html")
 // 2.6 KiB headroom. The workbench's sections, Tables and Collections that collapse, the
 // properties panel's folds and their summaries, the shared ColourButton and the transposed
 // Table's look bring it to 1,860.9 KiB (initial 309.8 KiB, unchanged); 1,863 KiB
-// (7 December 2026, PR #504) restores about 2.1 KiB headroom.
-const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1863
+// (7 December 2026, PR #504) restores about 2.1 KiB headroom. The offer to have CI make the
+// package lock (the lazy CiLockOfferBanner and its calls) and what Push says of the lock CI
+// made bring it to 1,863.3 KiB (initial 310.2 KiB); 1,866 KiB (13 December 2026, PR #508)
+// restores about 2.7 KiB headroom.
+const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1866
 const DEFAULT_MAX_SINGLE_JS_GZIP_KIB = 650
 const DEFAULT_MAX_CHART_VENDOR_JS_GZIP_KIB = 205
 // Initial JS is ~240 KiB gzip after the version-control feature merged in. All

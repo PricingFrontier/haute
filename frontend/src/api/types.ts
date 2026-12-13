@@ -169,8 +169,6 @@ export type {
   IoCapabilityGroup,
   IoFieldCapability,
   IoFormatCapability,
-  IoInputCapability,
-  IoOutputCapability,
 } from "../generated/api-contracts.generated"
 
 // ---------------------------------------------------------------------------
