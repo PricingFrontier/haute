@@ -52,16 +52,21 @@ The sample is priced live. There is no **Price** to press.
 - A sample with nothing typed isn't priced, and its outputs show dashes.
 - A table's outputs with nothing connected, or an output the pipeline doesn't fill, are priced all the same and show dashes ([Workbench Output](../building-models/nodes/workbench-output.md#filling-the-tables)).
 
-Once anything is typed, a cell that breaks its column's rules is outlined, and names the problem when you hover. The sample is priced all the same. A cell breaks its rules when it is:
+Once anything is typed, a cell that breaks its column's rules is outlined, and names the problem when you hover.
+
+The sample is priced all the same when a cell is:
 
 - a required cell left empty
-- a number that isn't one
-- a whole number that isn't whole
-- a date that isn't one
 - a number outside its range
 - a value that isn't one of the allowed ones
 
-A typed index is outlined too when it is left blank on a row holding anything, is repeated, or is beyond either Text index length limit ([The index](schema.md#the-index)). Unlike the cells above, it stops the pricing until it is put right.
+Pricing fails when a cell holds a value its column's type can't take, and the toolbar says the value doesn't fit its column. A cell holds one when it is:
+
+- a number that isn't one
+- a whole number that isn't whole
+- a date that isn't one
+
+A typed index is outlined too when it is left blank on a row holding anything, is repeated, or is beyond either Text index length limit ([The index](schema.md#the-index)). It stops the pricing until it is put right.
 
 When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a value that doesn't fit its column, or output rows that don't fit their table's rows (an index value missing, repeated or on no row).
 

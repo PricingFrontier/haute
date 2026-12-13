@@ -50,7 +50,7 @@ If the node's settings or connections cannot work, a red box at the top, **EDGE 
 | **JOINING INPUT** | The input on the join handle, by name, or "Not connected". Its bin removes that connection. |
 | **Swap** | Swaps the two inputs' roles. It is available once each role has exactly one input. |
 
-Each input is shown by the name its data goes by. This is usually the upstream node's name. For a Quote Input table it is the table's label (for example, `quote_info`), and for a submodel's output it is the submodel's name where it is used (for example, `motor_factors`), or `<submodel>_<port>` when the submodel has more than one output (for example, `motor_factors_factored`). A Quote Input table never shows as the Quote Input's own name, `quote_input`.
+Each input is shown by the name its data goes by. This is usually the upstream node's name. For a Quote Input table it is the table's label (for example, `quote_info`). For a submodel's output ([Ports](submodel.md#ports)), it is the output's port name when the output comes from the submodel's owner (for example, `factored`). From an instance it is the instance's name (for example, `motor_factors_2`), or `<instance>_<port>` when the submodel has more than one output (for example, `motor_factors_2_factored`). A Quote Input table never shows as the Quote Input's own name, `quote_input`.
 
 ### Join settings
 

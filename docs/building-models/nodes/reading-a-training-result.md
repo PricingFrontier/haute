@@ -82,7 +82,11 @@ Each term shows as a table, with **Chart** to draw it:
 
 The **Tables** view lists the model's rating tables, most important first, with the model's **base** value.
 
-**How the tables make the prediction.** The prediction is the base plus one value from every table, so the tables are the model itself. For Poisson, Gamma and Tweedie, that is the base times one relativity from every table, times the exposure when the model has an offset.
+**How the tables make the prediction.** On the model's link scale, the base plus one value from every table is the model's score for the row, so the tables are the model itself. The prediction is that score, with the offset when the model has one, through the inverse link:
+
+- For RMSE the prediction is the score, plus the offset when the model has one.
+- For Logloss the score is in log-odds, and the prediction is its sigmoid: the probability of the positive class. A Logloss model takes no offset.
+- For Poisson, Gamma and Tweedie the prediction is the base times one relativity from every table (`exp` of the score), times the exposure when the model has an offset.
 
 **What the values are.**
 

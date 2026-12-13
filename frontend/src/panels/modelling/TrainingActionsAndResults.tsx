@@ -234,7 +234,7 @@ export function TrainingActionsAndResults({
         >
           <p className="font-medium" style={{ color: "var(--text-primary)" }}>Row count not proven</p>
           <p className="break-words" style={{ color: "var(--text-secondary)" }}>
-            {`Up to ${ramEstimate.total_rows!.toLocaleString()} rows: ${joinNames(unboundedJoins, nodeLabel)} ${unboundedJoins.length === 1 ? "does not validate its join keys" : "do not validate their join keys"}. Validating ${unboundedJoins.length === 1 ? "them" : "each join's keys"} as m:1 bounds the rows by its base input.`}
+            {`Up to ${ramEstimate.total_rows!.toLocaleString()} rows: ${joinNames(unboundedJoins, nodeLabel)} ${unboundedJoins.length === 1 ? "does not validate its join keys" : "do not validate their join keys"}. Validating ${unboundedJoins.length === 1 ? "them" : "each join's keys"} as m:1 proves the row count.`}
           </p>
           <div className="flex flex-wrap gap-1.5">
             {unboundedJoins.map((key) => {

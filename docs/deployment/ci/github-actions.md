@@ -427,7 +427,6 @@ Each runner with that label needs:
           #   haute impact --staged smoked.json --record checked.json
           #   Publish the checked release: checked.json and impact_report.md as checked-release
           #   On failure: impact_report.md as impact-report-<attempt>
-          # Databricks also passes --endpoint-suffix "-staging" to smoke and impact.
           # The other targets: haute deploy, haute smoke and haute impact, without records,
           # keeping impact_report.md as impact-report-<attempt>.
     ```

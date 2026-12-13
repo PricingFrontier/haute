@@ -50,7 +50,7 @@ describe("TrainingActionsAndResults", () => {
 
     const box = screen.getByRole("status")
     expect(box).toHaveTextContent("Row count not proven")
-    expect(box).toHaveTextContent('Up to 10,000,000,000 rows: "competitor_join" does not validate its join keys. Validating them as m:1 bounds the rows by its base input.')
+    expect(box).toHaveTextContent('Up to 10,000,000,000 rows: "competitor_join" does not validate its join keys. Validating them as m:1 proves the row count.')
     expect(box).toHaveTextContent("Training row limit149,958,852")
     expect(screen.queryByText("Will downsample")).toBeNull()
     expect(screen.queryByText("Dataset fits in memory")).toBeNull()

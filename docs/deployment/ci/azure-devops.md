@@ -515,7 +515,6 @@ In a pipeline of your own, `haute app rollout` and `haute app impact` sign in to
         #   haute impact --staged smoked.json --record checked.json
         #   Publish the checked release: checked.json and impact_report.md as checked-release
         #   On failure: impact_report.md as impact-report-$(System.JobAttempt)
-        # Databricks also passes --endpoint-suffix "-staging" to smoke and impact.
       - stage: DeployProduction # depends on Staging, uses 'production' environment
         # Downloads checked-release, the one artifact it takes
         #   haute deploy --from-staging $(Pipeline.Workspace)/checked-release/checked.json --record released.json

@@ -119,8 +119,8 @@ While the underwriter holds a mouse button down on the sheet nothing moves, so a
 
 Values typed into hidden cells are left out of what is priced, as if they had never been typed. This holds for the sample priced in Preview, for what the Workbench Input's previews run on, and for a quote in the underwriter app.
 
-- A hidden required cell is never marked.
-- A hidden cell's rules don't stop a quote being marked final.
+- A hidden input's **Required**, range and allowed values aren't checked, so they don't stop a quote being marked final.
+- An output's checks count whether or not it is shown: a hidden **Required** output the pipeline leaves empty, or a hidden validation that fails, stops a quote being marked final ([Validation](preview.md#validation)).
 - The values are kept, so ticking the cover again brings them back.
 - A Chart takes nothing typed. So a column that only a Chart plots is never left out of what is priced, and a condition that tests that column never holds. A value that only a hidden component or field takes is left out, even when a Chart that shows plots it.
 - A Heading takes nothing either; it just hides and shows.

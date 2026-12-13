@@ -117,7 +117,7 @@ Drag a node from the **NODES** palette on the left onto the canvas, then drag a 
 A connection carries the data of the node it comes from (the upstream node). The node it goes to refers to that data by the upstream node's name, with two exceptions:
 
 - Data from a Quote Input or Workbench Input table goes by the table's label.
-- Data from a submodel goes by the submodel's name where it is used, or `<submodel>_<port>` when it has more than one output. Inside the submodel itself, an output goes by its port's name.
+- Data from a submodel's owner goes by the output's port name. Data from an instance goes by the instance's name, or `<instance>_<port>` when the submodel has more than one output (see [Ports](submodel.md#ports)).
 
 ### The node panel
 

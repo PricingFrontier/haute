@@ -7,7 +7,7 @@ This is the general-purpose node for shaping your data. Joining two datasets, ca
     - Creating derived columns (age from date of birth, vehicle age from year of manufacture).
     - Filtering or reshaping data in ways the specialised nodes don't cover.
 
-A Transform node takes any number of inputs and has one output. Each connection brings in the upstream node's data under the upstream node's name (a [Quote Input](quote-input.md) table arrives under its label, and a [submodel](submodel.md) output under its port's name). The panel has two tabs: **TRANSFORM**, where you build the node, and **COLUMNS**.
+A Transform node takes any number of inputs and has one output. Each connection brings in the upstream node's data under the upstream node's name. A [Quote Input](quote-input.md) table arrives under its label instead. A [submodel](submodel.md)'s output arrives under its port's name from the owner, and from an instance under the instance's name, or `<instance>_<port>` when the submodel has more than one output ([Ports](submodel.md#ports)). The panel has two tabs: **TRANSFORM**, where you build the node, and **COLUMNS**.
 
 ## Building the node from steps
 
