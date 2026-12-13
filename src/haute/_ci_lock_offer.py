@@ -276,6 +276,7 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
     way, which puts every file back."""
     from haute._artifact_paths import ProjectWriteRefusedError, project_write_targets
     from haute._ci_update import remove_empty_github_folders
+    from haute._git_core import _rev_parse, ledger_name
     from haute._git_state import read_working_branch
     from haute._git_transactions import save_project_files
 
@@ -309,6 +310,9 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
         cwd=project_root,
         message=_BEFORE_MESSAGE,
     )
+    # The save history's tip before the save: whether its commit landed is read from it.
+    saves = ledger_name(working)
+    tip = _rev_parse(saves, cwd=project_root)
     try:
         # Written, removed and saved all or none, put back with what the save staged if it
         # fails before its commit lands: the setting is never left on without the save, which
@@ -323,6 +327,13 @@ def turn_on_ci_lock(project_root: Path) -> CiLockTurnedOn:
     except ProjectWriteRefusedError as exc:
         raise CiLockError(str(exc)) from exc
     except OSError as exc:
+        if _rev_parse(saves, cwd=project_root) != tip:
+            # The save's commit landed, so its files stay recorded: the error came after it
+            # (second branch review X5-1: it was reported as nothing changed).
+            raise CiLockError(
+                f"The change was saved, and CI now makes the package lock, but something "
+                f"failed after the save: {exc}"
+            ) from exc
         raise CiLockError(f"The files could not be written, so none was changed: {exc}") from exc
     # Git records no folder, so an empty one left behind changes nothing recorded.
     try:

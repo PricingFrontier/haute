@@ -16,7 +16,7 @@ import os
 import shutil
 import tomllib
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -509,6 +509,31 @@ def test_a_write_that_fails_part_way_changes_nothing(
     _nothing_written(project, head)
     assert _setting(project) is None
     assert _offered(client) is True
+
+
+def test_a_save_that_fails_after_its_commit_landed_says_the_change_was_saved(
+    client: TestClient, project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second branch review X5-1: a save whose commit landed keeps its files, so an error
+    after it was reported as nothing changed though the setting was on and recorded."""
+    from haute import _git_transactions
+
+    commit = _git_transactions.commit_save
+
+    def fails_after_landing(*args: Any, **kwargs: Any) -> Any:
+        made = commit(*args, **kwargs)
+        if kwargs.get("message") == _ci_lock_offer.SAVE_MESSAGE:
+            raise OSError("the post-commit hook could not be run")
+        return made
+
+    monkeypatch.setattr(_git_transactions, "commit_save", fails_after_landing)
+    _adopt(client)
+
+    refused = _refused(client)
+
+    assert "The change was saved, and CI now makes the package lock" in refused
+    assert "the post-commit hook could not be run" in refused
+    assert _setting(project) is True
 
 
 def test_a_save_that_fails_before_its_commit_puts_back_the_files_and_the_index(
