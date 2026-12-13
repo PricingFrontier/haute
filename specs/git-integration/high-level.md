@@ -190,12 +190,16 @@ tag named for the committed files they were made for
 so a lock reaches the branch without a file made by hand or a terminal command: when the
 remote holds one made for the project's `pyproject.toml`, `uv.lock` and
 `requirements.lock.txt` as they are on disk now, and it differs from them, the two files are
-written, both or neither, and recorded as a save, and with nothing else waiting to be
-committed and nothing in the save but the two files the save is committed on its own as
-"Lock the project's packages", which the push then sends and CI checks. With other saves
-waiting, or a new project file the save took with it (a save takes every one), it stays a
-save, and the Push says it goes with the next Commit; a branch behind its remote copy takes
-nothing, since the push is refused anyway. A lock made for other files (the analyst changed
+recorded as a save and written from it, both or neither, as one recorded operation
+(Operations recorded before they start, below), and with nothing else waiting to be
+committed the save is committed on its own as "Lock the project's packages", which the push
+then sends and CI checks. A project file in no save yet, or a lock file changed by hand, is
+recorded first as a save of its own, as every save of the project's own files does (Having
+CI make the lock, below); with that save or others waiting, the lock stays a save, and the
+Push says it goes with the next Commit; a branch behind its remote copy takes
+nothing, since the push is refused anyway. A take-in that stops part-way (the server stops,
+or a file can be neither written nor put back) leaves the clone interrupted, and the Push is
+refused, naming it, until Retry finishes it or puts it back. A lock made for other files (the analyst changed
 `pyproject.toml` again, or the pull request's merge with the default branch holds another
 lock) is not taken: CI makes the one for the files it is given next. The files are those of
 the project's folder, which may sit in a folder of its repository. Nothing is taken where the
@@ -225,21 +229,26 @@ maintainer would do with uv's help and a terminal, and nothing else
   requirement that cannot be raised so, as `haute ci update` and `haute init` do through the
   same step ([pipeline-config](../pipeline-config/high-level.md)).
 
-A change to any of those files that is not yet in version history is recorded first, as a
-save of its own, so the rewrite loses nothing. The files are then written and removed all or
-none, under the project's path rules, and recorded as one save, "Have CI make the package
-lock", which the next Commit takes and Push sends; CI makes the lock at the pull request, and
-Push brings it in; the empty GitHub folders a project on another provider no longer needs are
-then removed, but for one reached through a link. Nothing is written, and the editor says
-why, where `haute ci update` would refuse; where a path it would write holds a CI file Haute did not write, which is the team's
+A change to any of those files that is not yet in version history, and every project file in
+no save yet, is recorded first, as a save of its own, so the rewrite loses nothing. The save
+"Have CI make the package lock" is then made from version history's copy of the project with
+the new files in it, every path held to the project's path rules first; the save history
+moves to it, and the files are written and removed from it, all or none, as one recorded
+operation (Operations recorded before they start, below). The next Commit takes it and Push sends it; CI makes the
+lock at the pull request, and Push brings it in; the empty GitHub folders a project on another
+provider no longer needs are then removed, but for one reached through a link. Nothing is
+written, and the editor says why, where `haute ci update` would refuse; where a path it would write holds a CI file Haute did not write, which is the team's
 own; where a file it would write or remove is a link, or leads out of the project; where a
-file cannot be written (another program holds it open), or the save cannot record them,
-which puts back any already written; where `uv.lock` locks a newer Haute than the editor's, or the editor is a
+file cannot be written (another program holds it open), which puts the save and every file
+back as they were; where `uv.lock` locks a newer Haute than the editor's, or the editor is a
 development build, whose version no index serves; where `pyproject.toml` lists no haute
 requirement, or takes Haute from a path or a link (a URL, or a `[tool.uv.sources]` entry
 with a `path`, `url`, `git` or `workspace`; one that only names the package index it comes
 from is a released package), which pip checking hashes refuses; and where no git identity is
-set. Nothing is offered where uv is
+set. Have CI make it stopping part-way (the server stops, or a file can be neither written nor
+put back) says so, naming the files, and leaves the clone interrupted: the banner is not shown
+until Retry finishes the save, which leaves the setting on, or puts it back, which offers it
+again. Nothing is offered where uv is
 installed, in a hosted session, or where the provider is `none`, since there is no CI to make
 the lock.
 
@@ -785,12 +794,13 @@ has, and a confirmed delete discards them.
 label or a deleted branch's pin is an operation of known steps: catching up, restoring a
 version, choosing a branch, creating one in any of its ways, spinning off a copy, archiving,
 deleting, bringing back, un-archiving and repairing a branch, a milestone and its hooks' run,
-the first version, and opening a stored project. Before its first step the operation writes
+the first version, opening a stored project, and the editor's saves that write the project's
+own files (Have CI make it, and Push bringing in the lock CI made). Before its first step the operation writes
 what it is about to do to `.haute/operation.json`: each ref it touches and the commit it is
 at after every step, where HEAD is, the working branch the clone records, the trash entries
 it adds or removes, and the files it writes. It removes the record after its last step. A
-save's one commit to the ledger is the only ref move outside an operation, and the git
-commands that move a ref refuse to run outside one.
+save's one commit to the ledger, of files already on disk, is the only ref move outside an
+operation, and the git commands that move a ref refuse to run outside one.
 
 The record names the operation's commit point, the step after which it goes forward and not
 back: a restore's ledger advance; a delete's transaction that pins and removes the pair, or
@@ -847,6 +857,18 @@ complete old or new document, never torn JSON.
   before the first step names the commits every ref should be at after each step, so the
   next start finds the stop, and both the caught failure and Retry read the refs as they are
   and act on commits, never on flags set after a step returned. One routine does both.
+- **A save that writes its own files is an operation, made before any file changes.** Writing
+  the files first and committing them after, with a put-back held in memory for a failure,
+  leaves nothing behind when the server stops between the two: files half written, perhaps
+  the setting on without the CI files that use it, and nothing for Retry (second branch
+  review P04-2). The save is made first from version history's copy and the new files' content, so
+  the commits hold both versions of every file; then the save history moves and the files are
+  written from the save under a record, and recovery is Retry's, from those commits alone.
+  Every path is named once, as git spells it, so a put-back cannot miss a file a folder's
+  letter case hides. Its commit point is its last step, not the ledger's move as a restore's
+  is: both writers promise that a file another program holds leaves every file as it was, so
+  a failure writing the files is put back, while a stop after the save history moved is
+  finished by Retry, since the refs say how far it got.
 - **Never force, never auto-merge remotely.** The product's trust model is that a user's
   local work is never silently discarded or rewritten. Push refuses on divergence rather
   than forcing; fast-forward refuses on anything but a clean fast-forward; a remote rewrite

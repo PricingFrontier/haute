@@ -82,7 +82,8 @@ the cause and what to do in its tooltip, and never offers `git init`; startup op
 for it, Save still writes to disk (its capture warning gives the same cause), and Commit
 toasts the cause. Every git
 action that can rewrite the files (restore, switch, branch creation, archive, delete, catch
-up, spin off, and the undo of a branch operation) reads the readiness again when it fails,
+up, spin off, the undo of a branch operation, Have CI make it, and a Push, whose take-in of
+CI's lock writes the lock files) reads the readiness again when it fails,
 so an interruption shows at once. After a git action succeeds, the readiness is read with a request issued after it (`loadStatus({ refresh: true })`), never by joining a read already under way, which may describe the project before the action. Startup opens no chooser for an interrupted clone, and neither do Save and Commit: each refuses with a toast naming what stopped, from readiness's line, and asking for Retry in the toolbar first ("<line> Choose Retry in the toolbar before saving."), since a save then would record the files as the operation left them. A ready state shows the working branch name
 alone; clicking it opens the panel on the current branch. The indicator carries no save
 SHA — the commit code belongs to the history panel, which shows it in context.
