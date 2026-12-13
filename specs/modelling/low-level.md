@@ -2218,7 +2218,9 @@ names fewer design columns or more memory as the remedies.
   verdict, or a memory figure. When the estimate names joins without a key contract, Train
   shows "Row count not proven" in the neutral style instead of a verdict: "Up to N rows:
   <join label> does not validate its join keys. Validating them as m:1 bounds the rows by
-  its base input.", in the words of an Edge Join's Validate control and its `m:1` option
+  its base input." (for a left or an inner join: a right or a full join keeps the other
+  input's unmatched rows as well, so m:1 bounds those joins by both inputs together), in the
+  words of an Edge Join's Validate control and its `m:1` option
   (a Join step's "Check key cardinality" stores the same value), an Open button per named join the canvas shows as
   itself (placed by its address; one inside another submodel has none) that opens
   its settings, the upper bound, the RAM that bound

@@ -41,7 +41,8 @@ In scope:
   every deploy target.
 - Packaging and shipping to two implemented backends: Databricks (MLflow pyfunc + Model
   Serving) and generic Docker containers (FastAPI app); build plus optional registry push for
-  three container-platform variants (Azure Container Apps, AWS ECS, GCP Cloud Run).
+  two container-platform variants (AWS ECS, GCP Cloud Run); Azure Container Apps, whose
+  deploy builds, pushes and updates the container app itself.
 - Pre-deploy validation, including golden test-quote scoring with tolerance-based
   expected-output checks.
 - Post-deploy impact analysis: comparing staging vs production predictions over a sample
@@ -954,10 +955,11 @@ most: a silent wrong answer here mis-prices real policies.
   separately blocks every non-dry-run target outside a recognised CI environment;
   `smoke` and `impact` do not apply that CI guard and can be run wherever their endpoint
   credentials and configured datasets are available.
-- **Platform-container service update** (Azure Container Apps / AWS ECS / GCP Cloud Run)
-  is manual: the deploy refuses to start without `container.registry` (a local-only image
-  could never reach the service), and after a successful push it succeeds and names the
-  image tag so the operator can update the service. A failed build or push fails the deploy.
+- **Platform-container service update** (AWS ECS / GCP Cloud Run) is manual: the deploy
+  refuses to start without `container.registry` (a local-only image could never reach the
+  service), and after a successful push it succeeds and names the image tag so the operator
+  can update the service. A failed build or push fails the deploy. Azure Container Apps'
+  deploy updates the container app itself (above), with the same registry refusal.
 - **Known unsupported deploy inputs** fail rather than being made self-contained: plain
   JSON static sources are not batch-deployable; a project-local import other than the
   `utility` package is refused when the deploy is resolved; bundled local `modelScore` serving supports

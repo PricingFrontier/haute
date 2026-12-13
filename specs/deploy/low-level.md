@@ -1484,9 +1484,10 @@ Databricks endpoint — the seam between "manifest + artefacts are correct" and 
 generated container actually serves them correctly" is not exercised end-to-end in this
 suite.
 
-**Known gaps**: the platform-container targets (`azure-container-apps`, `aws-ecs`,
-`gcp-run`) have no service-update path to test; their tests cover the registry
-requirement, the push and the manual-update report. Generated `app.py` is
+**Known gaps**: the build-and-push platform targets (`aws-ecs`, `gcp-run`) have no
+service-update path to test; their tests cover the registry requirement, the push and the
+manual-update report. `azure-container-apps`' update is tested against a stand-in of the
+host (`test_deploy_azure_container_apps.py`) and was rehearsed on Azure through the rig. Generated `app.py` is
 imported and exercised in-process through `TestClient`; the weekly container-smoke lane
 builds the real image (its runtime check included), builds it again from the same bundle and
 compares the installed runtime, serves it, and installs the Databricks model's locked
