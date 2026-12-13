@@ -20,12 +20,12 @@ What a deploy does depends on your target:
     - **What is CI/CD?** **CI** (Continuous Integration) means your code is automatically tested every time you propose a change. **CD** (Continuous Deployment) means the workflow can run a deployment step after those tests pass. A live endpoint is created or updated only when the selected target and hosting process support it. See [full explanation](../before-you-start.md#what-is-cicd).
 
 !!! warning "Read this before enabling the starter workflows"
-    The files are examples. They call `haute deploy`, `haute smoke` and `haute impact` in order. Haute does not create staging infrastructure, require an approval, or guarantee an impact report. A failed deploy prevents the smoke and impact jobs that depend on it.
+    The files are examples. Their staging job calls `haute deploy`, `haute smoke` and `haute impact` in order. Haute does not create staging infrastructure, require an approval, or guarantee an impact report. A failed deploy stops the job before the smoke test and the impact analysis.
 
     - **On Databricks**, `haute deploy` returns once the endpoint serves the new version, and fails with Databricks' reason when it cannot.
     - **On Azure Container Apps**, `haute deploy` updates the container app to the image it pushed and returns once the new revision serves. A revision that never does is replaced by the image before it, and the deploy fails.
-    - **On AWS ECS and GCP Cloud Run**, the deploy job succeeds once the image is pushed, and prints the image's tag for your manual platform update. Their generated workflow has no smoke or impact job, because nothing runs the new image until you update the service.
-    - **On every container target**, generic or platform, the deploy jobs log in to the `registry` in `haute.toml` before they push. An Azure Container Apps project's production job pushes nothing, so it logs in to none.
+    - **On AWS ECS and GCP Cloud Run**, the staging job succeeds once the image is pushed, and prints the image's tag for your manual platform update. Their staging job has no smoke test or impact analysis, because nothing runs the new image until you update the service.
+    - **On every container target**, generic or platform, the jobs that build an image log in to the `registry` in `haute.toml` before they push. An Azure Container Apps project's production job pushes nothing, so it logs in to none.
     - **On the generic container target**, the smoke and impact steps need [the service addresses](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints) in `haute.toml`.
 
     The impact step compares a [portfolio sample in the repository](../targets/databricks.md#what-each-setting-means) when you name one, and your test quotes until you do.
@@ -39,13 +39,13 @@ When you run `haute init --ci github`, Haute creates three workflow files in `.g
 | File | When it runs | What it does |
 |---|---|---|
 | `ci.yml` | On every pull request | Lints, type-checks, runs tests, validates your pipeline |
-| `deploy-staging.yml` | On a push to main, or when you run it by hand | Runs validation, then the deploy, smoke and impact commands, each only after the one before it succeeds |
-| `deploy-production.yml` | When you click "Run workflow" manually | Releases to production ([who can start it](index.md#who-can-start-production)). On Databricks and Azure Container Apps it releases what staging runs and builds nothing |
+| `deploy-staging.yml` | On a push to main, or when you run it by hand | Runs validation, then one job, **Staging**, that deploys to staging, smoke tests it and runs the impact analysis, each step only after the one before it succeeds |
+| `deploy-production.yml` | When you click "Run workflow" manually | Releases to production ([who can start it](index.md#who-can-start-production)). On Databricks and Azure Container Apps it releases what one Deploy run checked, and builds nothing |
 
 This gives you a complete release pipeline:
 
 ```
-Pull request → CI checks → Merge → Staging deploy → Smoke test → Impact analysis → [your GitHub approval process] → Production deploy
+Pull request → CI checks → Merge → Staging job (deploy → smoke test → impact analysis) → [your GitHub approval process] → Production deploy
 ```
 
 The staging deploy depends on your target. The smoke test and impact analysis run only if the deploy succeeds. You start the production deploy by hand.
@@ -80,20 +80,34 @@ Once CI passes and your teammate has reviewed the PR, you [merge](../before-you-
 
 ### 4. Staging deployment (automatic)
 
-The deploy workflow:
+The deploy workflow **validates** again, by running the same checks as `ci.yml`. It then runs one job, **Staging**, whose steps run in order, each only after the one before it succeeds:
 
-1. **Validates** again, by running the same checks as `ci.yml`.
+1. **Checks the run** (Databricks and Azure Container Apps). `haute ci check-run` stops the job, before it touches staging, when this run has already checked a release for approval ([Running the staging job again](#running-the-staging-job-again)).
 2. **Deploys to staging.** It runs `haute deploy --endpoint-suffix "-staging"`. What that does depends on your target:
     - **Databricks**: it waits until the staging endpoint serves the new version, and fails with Databricks' build log if the model cannot be served.
     - **The generic container target**: it does not host an endpoint.
     - **Azure Container Apps**: it pushes the image, updates the staging container app to it and waits until the new revision serves and answers its health check. A revision that does not is replaced by the image before it, and the deploy fails.
-    - **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you, so their workflow ends there.
-3. **Smoke tests staging**, only after a successful deploy. On Databricks it runs `haute smoke --endpoint-suffix "-staging"`. On the generic container target and Azure Container Apps it runs `haute smoke`: the generic target calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints), and Azure Container Apps calls the staging container app, whose address it reads from Azure.
-4. **Runs impact analysis**, only after smoke succeeds. On Databricks it runs `haute impact --endpoint-suffix "-staging"`. On the other targets it runs `haute impact`, at the addresses in `haute.toml`, or on Azure Container Apps at the container apps' addresses read from Azure.
+    - **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you, so their job ends there.
+3. **Smoke tests staging.** On Databricks and Azure Container Apps it runs `haute smoke --staged staged.json --record smoked.json`, which scores what the deploy recorded: the staging endpoint on Databricks, the new revision at its own address on Azure Container Apps. On the generic container target it runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints).
+4. **Runs impact analysis.** On Databricks and Azure Container Apps it runs `haute impact --staged smoked.json --record checked.json`, which compares what the smoke test checked with production. On the generic container target it runs `haute impact`, at the addresses in `haute.toml`.
+5. **Publishes the checked release** (Databricks and Azure Container Apps), once the job has passed: the run's record and the impact report, as the artifact `checked-release`.
+
+**On Databricks and Azure Container Apps, the steps hand on a record of what this run put on staging.** The deploy records the model version or the image it put there. The smoke test and the impact analysis each check that staging still serves exactly that, before they score and again after, and stop when it does not. The record the impact analysis writes is what the production workflow releases. The other targets run the same job without these records.
+
+#### Running the staging job again
+
+Running the staging job again deploys and checks again from the start. A check never runs on its own against what another attempt deployed.
+
+On Databricks and Azure Container Apps, each run checks one release. A staging job that has published its `checked-release` refuses to run again, with "This run has already checked a release for approval: start a new run to deploy staging again." To deploy staging again, start a new run: in the **Actions** tab, select the **Deploy** workflow, then **Run workflow** on `main`. A staging job that failed before it published has nothing to approve, so running it again deploys and checks again.
 
 ### 5. You review the impact report
 
-When the impact command runs, its report is added to the run's summary page. It is also uploaded as the `impact-report` artifact, a file attached to the run that you can download. There is no report when an earlier stage fails.
+When the impact step runs, its report is added to the run's summary page. It is also uploaded as an artifact, a file attached to the run that you can download:
+
+- **Databricks and Azure Container Apps**: when the staging job passes, the report is in `checked-release`, beside the run's record. When the job fails, the report is uploaded on its own as `impact-report-<attempt>`, where `<attempt>` is the run's attempt number.
+- **The other targets**: `impact-report-<attempt>`, whether the job passes or fails.
+
+There is no report when an earlier step fails.
 
 The report shows you exactly what changed, for each output column:
 
@@ -117,20 +131,33 @@ The report is advisory: it never fails the job. Reading it is where you decide: 
 
 ### 6. You promote to production (manual)
 
-If you're happy with the impact report, go to the **Actions** tab in GitHub, find the `Deploy → Production` workflow, and click **Run workflow**.
+If you're happy with the impact report, go to the **Actions** tab in GitHub, find the `Deploy → Production` workflow, and click **Run workflow**. The workflow releases to production and then tags the release. What its box takes, and what the release does, depend on your target.
 
-The workflow has one box, for the commit ID of the staging deploy (its "SHA", a string of letters and digits that identifies the commit). After the impact analysis, the staging run's summary page shows it on the line "Staged commit:". The workflow releases to production and then tags the release. What the release does depends on your target.
+**On Databricks and Azure Container Apps, you release a Deploy run, and the workflow builds nothing.** The box takes the Deploy run whose report you read: paste the run's address from your browser, or its run ID, the number after `/runs/` in that address. It does not take a commit. The workflow releases exactly the model version or image that run's smoke test and impact analysis checked, even if staging has been deployed again since:
 
-**On Databricks and Azure Container Apps, the production workflow builds nothing.** It releases what staging runs, so what the smoke test and the impact report checked is what goes live, and only once they have passed: the smoke and impact jobs each record their pass on what staging runs, and the production workflow refuses anything without the impact job's. On Databricks it copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy. On Azure Container Apps it updates the production container app to the image the staging app runs. The box is labelled "The commit staging runs, which production is released to":
+- **On Databricks** it copies that model version into the production model and points the production endpoint at the copy.
+- **On Azure Container Apps** it updates the production container app to that image.
 
-- **Left blank**, it releases the head of `main`.
-- **With a commit pasted in** (the one on the staging run's "Staged commit:" line), it releases that commit.
+The workflow has two jobs:
 
-Either way the workflow stops, changing nothing, when staging runs another commit than that one. That happens when a commit that changed no release file, a README for example, was merged after the staged one: `main` has moved on and staging has not. Paste the staged commit into the box and run the workflow again.
+1. **verify** checks the run you gave, before anything of your project is checked out and without any of your secrets. It stops the workflow unless:
+    - the run is of this repository's **Deploy** workflow, on `main`
+    - the run's commit is still on `main`
+    - the run's **Staging** job succeeded in the run's latest attempt
+    - the run holds one `checked-release` artifact, not expired
 
-**On the other targets, the production workflow runs `haute deploy`, which builds.** The generic container target packages an image, and AWS ECS and GCP Cloud Run build and push one for a manual service update. The box's label starts "Git SHA that was staged & impact-analysed". With a commit pasted in, the workflow stops if anything has been merged since, so you deploy the commit that was tested.
+    It then hands the run's record and its commit to the next job.
+2. **deploy-production** checks out that commit, releases what the record names, and uploads its receipt, `released.json`, as the artifact `production-release-<attempt>`. It then tags the release in Git.
+
+Running only the **deploy-production** job again releases what **verify** handed it, without checking again. Running the whole workflow again checks again.
+
+A run can be released for as long as GitHub keeps its artifacts, which your repository's retention settings decide. Once its `checked-release` has expired, start a new Deploy run and release that one.
+
+**On the other targets, the production workflow runs `haute deploy`, which builds.** The generic container target packages an image, and AWS ECS and GCP Cloud Run build and push one for a manual service update. The box takes a commit, and its label starts "Git SHA that was staged & impact-analysed": paste the commit the Deploy run deployed, which the run's page shows. With a commit pasted in, the workflow stops if anything has been merged since, so you deploy the commit that was tested.
 
 Anyone with write access to the repository can run it, whatever the branch protection. To make a reviewer approve each run, name an environment in `[ci.production] environment` and give it required reviewers ([Who can start production](index.md#who-can-start-production)).
+
+**Who these checks hold off.** They stop the workflows from releasing anything but the run you name. They do not hold off someone who can change the workflows: whoever can edit the production workflow on a branch and run it there, or change it on `main`, can remove a check. Haute treats those people as trusted. Where they are not, keep production's credentials where only `main` reaches them: in a GitHub environment with a deployment branch rule that allows `main` alone.
 
 ---
 
@@ -247,7 +274,7 @@ ECR passwords last 12 hours, so the deploy jobs fetch a fresh one with these key
 | `AZURE_CLIENT_ID` | Your service principal app ID |
 | `AZURE_CLIENT_SECRET` | Your service principal password |
 
-The staging deploy job logs in to ACR as the service principal, and both deploy jobs sign in to Azure as it to update the container apps (see [Azure Container Apps](../targets/azure.md#step-2-add-credentials-to-ci)). The production job pushes nothing, so it logs in to no registry.
+The staging job logs in to ACR as the service principal, and the staging and production jobs sign in to Azure as it to update the container apps (see [Azure Container Apps](../targets/azure.md#step-2-add-credentials-to-ci)). The production job pushes nothing, so it logs in to no registry.
 
 **For any target but Databricks, when a model or an optimiser result is chosen from MLflow on Databricks:**
 
@@ -386,9 +413,23 @@ Each runner with that label needs:
 
     jobs:
       validate:     # runs the checks in ci.yml
-      deploy-staging:  # haute deploy --endpoint-suffix "-staging"
-      smoke-test:      # haute smoke --endpoint-suffix "-staging" (other targets: haute smoke)
-      impact-analysis: # haute impact --endpoint-suffix "-staging" (other targets: haute impact)
+      staging:
+        name: Staging
+        needs: validate
+        permissions:      # Databricks and Azure Container Apps
+          actions: read
+          contents: read
+        steps:
+          # Databricks and Azure Container Apps:
+          #   haute ci check-run
+          #   haute deploy --endpoint-suffix "-staging" --record staged.json
+          #   haute smoke --staged staged.json --record smoked.json
+          #   haute impact --staged smoked.json --record checked.json
+          #   Publish the checked release: checked.json and impact_report.md as checked-release
+          #   On failure: impact_report.md as impact-report-<attempt>
+          # Databricks also passes --endpoint-suffix "-staging" to smoke and impact.
+          # The other targets: haute deploy, haute smoke and haute impact, without records,
+          # keeping impact_report.md as impact-report-<attempt>.
     ```
 
     A push to main triggers it only when relevant files change:
@@ -397,7 +438,7 @@ Each runner with that label needs:
     - config, data, models and test quotes
     - the dependency files `pyproject.toml` and `uv.lock`
 
-    You can also run it by hand from the **Actions** tab. Jobs run in sequence: if staging fails, the smoke test doesn't run.
+    You can also run it by hand from the **Actions** tab. The staging job's steps run in sequence: if the deploy fails, the smoke test doesn't run. On Databricks and Azure Container Apps, `haute ci check-run` reads the run's history with the workflow's token, which is why the job may read the repository's runs (`actions: read`).
 
 ??? info "`deploy-production.yml` - Manual production deploy"
 
@@ -407,21 +448,27 @@ Each runner with that label needs:
     on:
       workflow_dispatch:
         inputs:
-          sha:
-            description: The commit staging runs, which production is released to
-            required: false
+          run:              # the Deploy run to release: its address, or its run ID
+            required: true
 
     jobs:
+      verify:
+        # No environment and no secrets; may read the repository's runs (actions: read)
+        # Checks the run: this repository's Deploy workflow, on main, its commit still on
+        # main, its Staging job passed in the latest attempt, one checked-release not expired
+        # Hands the run's record and commit on, once every check has passed
       deploy-production:
+        needs: verify
         # Runs under [ci.production] environment, when haute.toml names one
-        # Checks out the commit given (the head of main when blank)
-        # Runs haute deploy --from-staging, which releases what staging runs
-        # Tags the release in Git
+        # Checks out the commit verify handed on
+        # haute deploy --from-staging checked.json --record released.json
+        # Uploads released.json as production-release-<attempt>
+        # Tags the release in Git, with the tag haute ci release-tag released.json prints
     ```
 
-    This is triggered manually from the GitHub Actions UI. The command stops when staging runs another commit than the one checked out.
+    This is triggered manually from the GitHub Actions UI. The production job holds no download step and calls no GitHub API: it releases the record **verify** handed it.
 
-    This is a Databricks or Azure Container Apps project's file. On the other targets the file differs: the box's label starts "Git SHA that was staged & impact-analysed", a step verifies that the head of `main` is the commit given, and the job runs `haute deploy`, which builds.
+    This is a Databricks or Azure Container Apps project's file. On the other targets the file differs: the box takes a commit, its label starts "Git SHA that was staged & impact-analysed", a step verifies that the head of `main` is the commit given, and the job runs `haute deploy`, which builds.
 
 ---
 
@@ -430,7 +477,7 @@ Each runner with that label needs:
 If you're the only person on the team, the process is the same:
 
 - `min_approvers` in `haute.toml` is not enforced by Haute. To make a reviewer approve production, see [Who can start production](index.md#who-can-start-production).
-- The generated workflow attempts each stage in turn: CI, staging, smoke test, impact analysis, then the manual production deploy. Later jobs require a ready endpoint and do not run after a failed deploy.
+- The generated workflow attempts each stage in turn: CI, then the staging job's deploy, smoke test and impact analysis, then the manual production deploy. The smoke test and the impact analysis need a ready endpoint and do not run after a failed deploy.
 - An impact report is generated only when the impact command runs successfully.
 
 ---
@@ -470,17 +517,51 @@ The impact analysis compares staging with production.
 - **Before production's first release**, it reports a first deployment instead. That is:
     - on Databricks, when the production endpoint does not exist
     - on the generic container target, when the repository has no `deploy/...` release tag (the production workflow pushes that tag)
-- **After that**, the job fails when the production endpoint cannot be reached, or when the **staging** endpoint is missing or not ready. Make sure staging is ready before the impact job runs.
+- **After that**, the impact step fails when the production endpoint cannot be reached, or when the **staging** endpoint is missing or not ready. Make sure staging is ready before the impact step runs.
 
-### "staging runs commit ..., not ..., the commit checked out"
+### "This run has already checked a release for approval"
 
-A Databricks or Azure Container Apps project's production workflow releases what staging runs, and staging runs another commit than the one the workflow was started on. Open the last staging run's summary page, copy the commit on its "Staged commit:" line, paste it into the production workflow's box and run it again. If that is not the commit you meant to release, the one you meant never reached staging: run the staging deploy for it first.
+The full message is "This run has already checked a release for approval: start a new run to deploy staging again." On Databricks and Azure Container Apps, the staging job's first step stops it because an earlier attempt of this run's staging job has published its `checked-release`, or started to. A run checks one release, so the report someone approved is always of what production releases. Nothing was deployed.
 
-### "... which staging's checks (the smoke test, then the impact analysis) have not passed"
+Start a new run instead: in the **Actions** tab, select the **Deploy** workflow, then **Run workflow** on `main`.
 
-A Databricks or Azure Container Apps project's production workflow releases only what staging's checks passed, and staging runs something they have not: a staging deploy ran again and its smoke test or impact analysis failed, or did not run. Open the **Actions** tab, re-run the last `Deploy` workflow, and once its impact job has passed, run the production workflow again.
+Running a passed run again also leaves its latest attempt with a failed **Staging** job, so the production workflow no longer releases that run: release the new run.
 
-The impact job fails the same way, with "which the smoke test has not passed", when staging runs something its smoke test has not passed: a deploy from another run reached staging after this run's smoke test. Re-run the last `Deploy` workflow.
+### "staging changed while the smoke test ran"
+
+Or "staging changed while the impact analysis ran". On Databricks and Azure Container Apps, the smoke test and the impact analysis check that staging still serves what this run deployed, before they score and again after. Here a deploy from another run, or a change by hand, reached staging while the check ran, so what it scored may not be what this run deployed, and it writes no record. The check stops the same way, before it scores, when staging has changed since this run's deploy.
+
+Run the staging job again, or start a new run: either deploys and checks again from the start. The message goes on to say what changed, for example:
+
+- **On Databricks**, `serves ..., not version ... alone, which this run deployed`, when another version was put on the staging endpoint, or `is no longer the version this run deployed`, when the staging model was renamed or the version made again under the same number.
+- **On Azure Container Apps**, `staging (...) no longer runs the revision ... this run deployed`, when a newer revision of the staging app has started.
+
+The target pages list them all: [Databricks](../targets/databricks.md#the-smoke-test-or-the-impact-analysis-stops), [Azure Container Apps](../targets/azure.md#the-smoke-test-or-the-impact-analysis-stops).
+
+### The verify job stops the production workflow
+
+On Databricks and Azure Container Apps, the production workflow's **verify** job checks the run you gave it before anything is released, and fails naming the check that failed. Nothing was released.
+
+| What it found | What to do |
+|---|---|
+| The box holds neither a run's address nor a run ID | Paste the run's address from your browser, or the number after `/runs/` in it |
+| The run is not of this repository's **Deploy** workflow | Give a run of the **Deploy** workflow, not of CI or of the production workflow |
+| The run did not run on `main`, or from this repository | Release a run of the **Deploy** workflow on `main` |
+| The run's commit is no longer on `main` | `main` was rewritten since the run. Start a new Deploy run and release that |
+| The run's **Staging** job did not succeed in the run's latest attempt | A staging job that failed before it published its record can be run again. One that ran again after it had passed was refused, and its run can no longer be released: start a new Deploy run. Release the run once its **Staging** job has passed |
+| The run holds no `checked-release` artifact, more than one, or one that has expired | GitHub keeps a run's artifacts only for your repository's retention period. Start a new Deploy run and release that |
+
+### The production step refuses to release
+
+On Databricks and Azure Container Apps, the production step stops when it cannot release what the run's record names, and leaves the production endpoint or app as it was:
+
+| The message says | What it means | What to do |
+|---|---|---|
+| `The endpoint ... is being updated ... Nothing was copied.` | Databricks: the production endpoint is still being updated, by an earlier production run (one cancelled while it waited, for example) or in the workspace | Wait until the production endpoint is **Ready** on Databricks' **Serving** page, then run the production workflow again |
+| `is no longer the version the run checked` | Databricks: since the run, the staging model was renamed, or the version made again under the same number. Nothing was copied | Start a new Deploy run and release that one |
+| `resolve version ... to different versions` and `the two must share a metastore` | Databricks: the MLflow workspace and the serving workspace resolve the model's name in different metastores. The staging deploy and its checks stop the same way | Point both pairs of Databricks secrets at workspaces that share a metastore, or at the same one. Start a new Deploy run and release that one |
+
+Your target's page lists the rest: [Databricks](../targets/databricks.md#the-production-step-stops), [Azure Container Apps](../targets/azure.md#the-production-step-refuses-to-release).
 
 ### "HEAD (...) does not match staged SHA (...)"
 
@@ -488,9 +569,12 @@ This error in the production workflow of the generic container target, AWS ECS o
 
 ### The tag step fails
 
-On Databricks, the production workflow's **Tag release** step names the tag after the latest registered model version, which it reads with `haute status`, using the same secrets as the deploy step. If the version cannot be read, the step fails with the reason instead of tagging a made-up version. When the tag is already there, because the workflow was run again for a commit it had released, the step leaves it and passes.
+The production workflow's **Tag release** step tags the release in Git. On Databricks and Azure Container Apps it runs after the receipt `released.json` has been uploaded. The tag is:
 
-A workflow generated by an older Haute gave this step no credentials, so it tagged `deploy/vunknown` and the next production run failed on that existing tag. Run `haute ci update` to regenerate the workflows, and delete the `deploy/vunknown` tag.
+- **On Databricks**, `deploy/v` followed by the production model version this release made, which the step reads from the receipt.
+- **On a container target**, `deploy/` followed by the short commit. It marks the commit released, not the image: two runs of one commit build two images and share the tag. On Azure Container Apps the receipt names the image.
+
+When the tag is already there and names the commit being released, the step leaves it and passes. When it names another commit, the step fails, naming both commits. The release itself has been made, and on Databricks and Azure Container Apps its receipt uploaded: only the tag is missing.
 
 ---
 

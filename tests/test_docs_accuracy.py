@@ -2352,10 +2352,15 @@ def test_the_azure_devops_page_shows_the_service_connection_as_haute_toml_reads_
 
 @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
 def test_ci_pages_give_the_deploy_jobs_their_time_limits(provider: str) -> None:
+    """The stage table gives each job the minutes the generated file gives it: the staging
+    job its deploy's and its checks' (``_staging_timeout_minutes``), the production job its
+    deploy's alone."""
     from haute._scaffold import (
         _CONTAINER_BASED_TARGETS,
+        BUILD_AND_PUSH_ONLY_TARGETS,
         SERVICE_UPDATED_TARGETS,
         _deploy_timeout_minutes,
+        _staging_timeout_minutes,
     )
 
     # A deploy that updates its service waits for the new revision; the other container
@@ -2367,20 +2372,28 @@ def test_ci_pages_give_the_deploy_jobs_their_time_limits(provider: str) -> None:
         for t in _CONTAINER_BASED_TARGETS
         if t not in SERVICE_UPDATED_TARGETS
     }
-    limits = (
+    production = (
         f"{_deploy_timeout_minutes('databricks')} min on Databricks",
         f"{updated_limit} min on Azure Container Apps",
         f"{container_limit} min on the other container targets",
     )
-    rows = [
-        row
+    (pushed_only,) = {_staging_timeout_minutes(t) for t in BUILD_AND_PUSH_ONLY_TARGETS}
+    staging = (
+        f"{_staging_timeout_minutes('databricks')} min on Databricks",
+        f"{_staging_timeout_minutes('azure-container-apps')} min on Azure Container Apps",
+        f"{_staging_timeout_minutes('container')} min on the generic container target",
+        f"{pushed_only} min on AWS ECS and GCP Cloud Run",
+    )
+    rows = {
+        match.group(1): row
         for row in CI_PAGES[provider].read_text(encoding="utf-8").splitlines()
-        if re.match(
-            r"\s*\| (?:deploy-staging|deploy-production|Deploy(?:Staging|Production)) \|", row
+        if (
+            match := re.match(r"\s*\| (staging|Staging|deploy-production|DeployProduction) \|", row)
         )
-    ]
-    assert len(rows) == 2
-    for row in rows:
+    }
+    assert len(rows) == 2, rows
+    for name, row in rows.items():
+        limits = staging if name.lower() == "staging" else production
         assert all(limit in row for limit in limits), row
 
 

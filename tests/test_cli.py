@@ -507,7 +507,7 @@ class TestInit:
         content = pipeline_file.read_text()
         assert "trigger:" in content
         assert "Validate" in content
-        assert "DeployStaging" in content
+        assert "- stage: Staging" in content
         assert "DeployProduction" in content
         assert "haute deploy" in content
         assert "haute-credentials" in content

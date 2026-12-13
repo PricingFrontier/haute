@@ -10,7 +10,7 @@ What a deploy does depends on your target:
 - **AWS ECS and GCP Cloud Run**: Haute builds and pushes the image, and leaves the service update to you.
 
 !!! warning "Without an approval check, every merge deploys production"
-    The production stage runs under an Azure DevOps environment. Haute does not create an approval check on it, and `min_approvers` in `haute.toml` does not create or enforce one. Until someone adds the check ([Step 2](#step-2-create-the-production-environment)), every merge to main that passes the earlier stages deploys production.
+    The production stage runs under an Azure DevOps environment. Haute does not create an approval check on it, and `min_approvers` in `haute.toml` does not create or enforce one. Until someone adds the check ([Step 2](#step-2-create-the-staging-and-production-environments)), every merge to main that passes the earlier stages deploys production.
 
 !!! tip "New to Git, pull requests, or CI/CD?"
     This page assumes you understand basic Git concepts like branches, commits, and pull requests. If these are unfamiliar, read [Before You Start](../before-you-start.md) first - it explains everything in plain English.
@@ -27,22 +27,20 @@ What a deploy does depends on your target:
 
 ## What Haute generates
 
-When you run `haute init --ci azure-devops`, Haute creates an `azure-pipelines.yml` file in the root of your repository. It defines five **stages**, each of which waits for the one before it:
+When you run `haute init --ci azure-devops`, Haute creates an `azure-pipelines.yml` file in the root of your repository. It defines three **stages**, each of which waits for the one before it:
 
 | Stage | When it runs | What it does |
 |---|---|---|
 | `Validate` | On PRs and pushes to main | Lints, type-checks, tests, validates pipeline, dry-run deploy |
-| `DeployStaging` | On push to main only | Runs the target-dependent staging deploy command |
-| `SmokeTest` | After a successful staging deploy | Scores test quotes against an existing live staging endpoint |
-| `ImpactAnalysis` | After smoke succeeds | Compares existing staging and production endpoints |
-| `DeployProduction` | After `ImpactAnalysis` (after `DeployStaging` for AWS ECS and GCP Cloud Run) | Runs production deployment. It runs **automatically** unless the `production` environment has an approval check ([Step 2](#step-2-create-the-production-environment)) |
+| `Staging` | On push to main only | One deployment job under the `staging` environment: the target-dependent staging deploy, then a smoke test of the staging endpoint, then an impact analysis comparing staging with production |
+| `DeployProduction` | After `Staging` | Runs production deployment. It runs **automatically** unless the `production` environment has an approval check ([Step 2](#step-2-create-the-staging-and-production-environments)) |
 
-For AWS ECS and GCP Cloud Run there are three stages: `DeployProduction` follows `DeployStaging` directly.
+For AWS ECS and GCP Cloud Run the `Staging` stage holds the deploy alone: those targets have no smoke test or impact analysis.
 
 This gives you the same command sequence as GitHub Actions and GitLab:
 
 ```
-Pull request → Validation → Merge → Staging → Smoke test → Impact analysis → [Approval] → Production
+Pull request → Validation → Merge → Staging job (deploy → smoke test → impact analysis) → [Approval] → Production
 ```
 
 Whether a stage can create or update a live endpoint, and so whether a release goes live, depends on the selected target and hosting process.
@@ -77,20 +75,33 @@ Once validation passes and your teammate has reviewed the PR, you [merge](../bef
 
 ### 4. Staging deployment (automatic)
 
-The `DeployStaging` stage runs `haute deploy --endpoint-suffix "-staging"`. What that does depends on your target:
+The `Staging` stage runs one deployment job under the `staging` environment. On Databricks and Azure Container Apps its first step, `haute ci check-run`, stops the job before it touches staging when this run has already checked a release for approval ([Running the staging stage again](#running-the-staging-stage-again)). The job then runs `haute deploy --endpoint-suffix "-staging"`. What that does depends on your target:
 
 - **Databricks**: it waits until the staging endpoint serves the new version, and fails with Databricks' build log if the model cannot be served.
 - **The generic container target**: it does not host an endpoint.
 - **Azure Container Apps**: it pushes the image, updates the staging container app to it and waits until the new revision serves and answers its health check. A revision that does not is replaced by the image before it, and the deploy fails.
-- **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you. Their pipeline has no smoke or impact stage, and `DeployProduction` follows `DeployStaging` directly.
+- **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you. Their `Staging` stage ends there, and `DeployProduction` follows it.
+
+On Databricks and Azure Container Apps the deploy records what it put on staging: the model version, or the image. The job's next two steps check exactly that, and the production stage releases it.
 
 ### 5. Smoke test (automatic)
 
-If deploy succeeds, the `SmokeTest` stage scores configured test quotes against an existing live staging endpoint. On Databricks the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target it calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints). On Azure Container Apps it calls the staging container app, whose address it reads from Azure.
+If the deploy succeeds, the same job's next step scores configured test quotes against the live staging endpoint. On Databricks the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target it calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints). On Azure Container Apps it calls the new revision at its own address, which it reads from Azure.
+
+On Databricks and Azure Container Apps the smoke test checks that staging still serves what the deploy recorded, before it scores and again after, and stops when it does not.
 
 ### 6. Impact analysis (automatic)
 
-If smoke succeeds, the `ImpactAnalysis` stage compares existing staging and production endpoints on the [portfolio sample in the repository](../targets/databricks.md#what-each-setting-means), or on your test quotes when no sample is named. The report is uploaded as a **pipeline artifact**, a file attached to the run that you can download. It is uploaded only when this command runs.
+If smoke succeeds, the job's last step compares the staging and production endpoints on the [portfolio sample in the repository](../targets/databricks.md#what-each-setting-means), or on your test quotes when no sample is named. The report is published as a **pipeline artifact**, a file attached to the run that you can download. It is published only when this command runs:
+
+- **Databricks and Azure Container Apps**: the impact analysis makes the same checks of staging as the smoke test, and writes the record the production stage releases. When the job passes, it publishes the record and the report together as the artifact `checked-release`. When the job fails, it publishes the report on its own as `impact-report-<attempt>`, where `<attempt>` is the job's attempt number.
+- **The other targets**: `impact-report-<attempt>`, whether the job passes or fails.
+
+#### Running the staging stage again
+
+Running the `Staging` stage again deploys and checks again from the start. A check never runs on its own against what another attempt deployed.
+
+On Databricks and Azure Container Apps, each run checks one release. A staging job that has published its `checked-release` refuses to run again, with "This run has already checked a release for approval: start a new run to deploy staging again." To deploy staging again, start a new run: open the pipeline and select **Run pipeline** on `main`. A staging job that failed before it published has nothing to approve, so running it again deploys and checks again.
 
 ### 7. You review and approve
 
@@ -99,12 +110,12 @@ The `DeployProduction` stage targets an **Environment** called `production`.
 - **With an approval check on that environment**, the pipeline pauses when it reaches the stage and sends a notification to the approvers. They review the impact report, then approve or reject, directly from their email or the Azure DevOps UI.
 - **Without an approval check**, production deploys straight after the impact analysis, on every merge to main.
 
-Azure DevOps environments can enforce approval checks when you configure them ([Step 2](#step-2-create-the-production-environment)). Haute's `min_approvers` configuration does not create or enforce those checks.
+Azure DevOps environments can enforce approval checks when you configure them ([Step 2](#step-2-create-the-staging-and-production-environments)). Haute's `min_approvers` configuration does not create or enforce those checks.
 
 To open the impact report:
 
 1. Go to the pipeline run → click the **Summary** tab
-2. Under **Published artifacts**, look for `impact-report`
+2. Under **Published artifacts**, look for `checked-release` (Databricks and Azure Container Apps, when the staging job passed) or `impact-report-<attempt>`
 3. Click to download `impact_report.md`
 
 The report shows exactly what changed, for each output column:
@@ -127,16 +138,21 @@ Segment tables follow, one for each text column of the portfolio sample with 2 t
 
 ### 8. Production deploy
 
-Once approved, the pipeline releases to production and then tags the release in Git. What the release does depends on your target:
+Once approved, the production stage releases to production and then tags the release in Git. What the release does depends on your target.
 
-- **Databricks** logs no new model. It copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy.
-- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs.
+**On Databricks and Azure Container Apps, the production stage releases what this run's `Staging` stage checked, and builds nothing.** It downloads this run's `checked-release` and releases exactly the model version or image that record names, even if staging has been deployed again since, by a later run for example. Approving a run's production stage releases what that run's report was of:
+
+- **Databricks** logs no new model. It copies the model version the run checked into the production model and points the production endpoint at the copy.
+- **Azure Container Apps** updates the production container app to the image the run checked.
+
+The stage publishes its receipt, `released.json`, as the artifact `production-release-<attempt>`, before it tags the release. A run can be released for as long as Azure DevOps keeps its artifacts, which your project's retention settings decide. Once they have gone, the stage fails to download `checked-release`: start a new run and release that one.
+
+**On the other targets, the production stage runs `haute deploy`, which builds:**
+
 - **The generic container target** only packages an image.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
-On Databricks and Azure Container Apps, the production job releases only what staging's checks passed: the smoke test and then the impact analysis each record their pass on what staging runs when they finish, the impact analysis checking only what the smoke test passed, and the production job refuses anything without the impact analysis's. If it refuses, run the staging stages again, then the production job.
-
-On Databricks and Azure Container Apps, what the smoke test and the impact report checked is therefore what goes live. The step stops, changing nothing, when staging runs another commit than this run's, which happens when a newer run has deployed staging before this one was approved: approve that run's production stage instead.
+**Who these checks hold off.** They stop the pipeline from releasing anything but the release that was approved. They do not hold off someone who can change the pipeline: whoever can change `azure-pipelines.yml`, on `main` or on a branch whose run then reaches production, can remove a check. Haute treats those people as trusted. Where they are not, keep production's credentials where only `main` reaches them: in a service connection and an environment, each with a branch control check that allows `main` alone.
 
 ---
 
@@ -150,7 +166,7 @@ Which parts you need:
 - **A registry, or anything else the pipeline reaches, that can only be reached from inside your network**: also [Where the jobs run](#where-the-jobs-run), before Step 4.
 
 !!! note "Who does what?"
-    - **Your IT team or tech lead** usually does **Steps 1-3** (creating the variable group, environment, and pipeline). They have the credentials and know the Azure DevOps UI. Ask them: *"Can you set up CI/CD for our Haute project?"*, and give them the credential names `haute init` printed. The tables in Step 1 list them by target.
+    - **Your IT team or tech lead** usually does **Steps 1-3** (creating the variable group, the environments, and the pipeline). They have the credentials and know the Azure DevOps UI. Ask them: *"Can you set up CI/CD for our Haute project?"*, and give them the credential names `haute init` printed. The tables in Step 1 list them by target.
     - **You, the pricing analyst**, only need to do **Step 4** (test it).
 
     If you're setting this up yourself, the steps walk you through it.
@@ -179,7 +195,7 @@ A project you made yourself, with `uv init` and `haute init` as in [Installing H
     git branch -m master main
     ```
 
-4. **Set up what the pipeline signs in with.** Do [Step 1](#step-1-create-a-variable-group-for-credentials) and [Step 2](#step-2-create-the-production-environment), below, or ask your IT team to. Haute stores no credentials in Azure DevOps. For Azure Container Apps, [Signing in to Azure](#signing-in-to-azure) takes Step 1's place.
+4. **Set up what the pipeline signs in with.** Do [Step 1](#step-1-create-a-variable-group-for-credentials) and [Step 2](#step-2-create-the-staging-and-production-environments), below, or ask your IT team to. Haute stores no credentials in Azure DevOps. For Azure Container Apps, [Signing in to Azure](#signing-in-to-azure) takes Step 1's place.
 
 5. **Sign in to the Azure CLI**, once, with `az login`, as an account of your Azure DevOps organization. The editor's Push can then create the pipeline for you ([Step 3](#step-3-create-the-pipeline)).
 
@@ -246,19 +262,32 @@ The pipeline gives both to every step that resolves your pipeline: each deploy, 
 
 The deploy jobs log in to Artifact Registry with the service account's key.
 
-### Step 2: Create the `production` Environment
+### Step 2: Create the `staging` and `production` Environments
 
-The production deploy stage runs under an Azure DevOps **Environment**. It is called `production`, unless `[ci.production] environment` in `haute.toml` names another (run `haute ci update` after changing it).
+The staging and production stages each run under an Azure DevOps **Environment**:
 
-Haute does not configure or enforce approval checks: add them in Azure DevOps, as below, if you need them. Without one, every merge to main that passes the earlier stages deploys production.
+- **`staging`**, for the `Staging` stage
+- **`production`**, for the production stage, unless `[ci.production] environment` in `haute.toml` names another (run `haute ci update` after changing it)
+
+Create both before the first run on main: a run that a push starts can't create them. For each:
 
 1. Go to **Pipelines** → **Environments**
 2. Click **New environment**
-3. Name it `production`
+3. Name it `staging` (then, the second time, `production`)
 4. Resource: **None**
 5. Click **Create**
 
-Now add an approval check:
+Then give each environment an **Exclusive lock**, as for a workbench project, so one run at a time changes or checks it:
+
+1. Click the environment
+2. Click the **⋮** menu (top right) → **Approvals and checks**
+3. Click **+ Add check** → **Exclusive lock**, then **Create**
+
+The pipeline sets `lockBehavior: sequential`, so runs waiting for an environment take it in turn. Let the pipeline use both environments: the first run asks for each, or allow it under each environment's **Security** settings.
+
+Haute does not configure or enforce approval checks: add them in Azure DevOps, as below, if you need them. Without one, every merge to main that passes the earlier stages deploys production.
+
+Now add an approval check to `production`:
 
 1. Click the `production` environment you just created
 2. Click the **⋮** menu (top right) → **Approvals and checks**
@@ -387,8 +416,15 @@ You need your own pool when the registry, the hosted apps or anything else the p
     - your own registry
     - Azure
     - in a workbench project, each hosted app's address, and the other names under its Container Apps environment's domain. A rollout checks the new release at the release's own address, which Azure gives each release under that domain, beside the app's. For an environment inside your network, those are the names the wildcard record of its private DNS zone covers
+    - in a project that deploys to Azure Container Apps, the same: the smoke test and the impact analysis check the new revision at its own address, under the Container Apps environment's domain
 
 Haute has no settings for an internal package mirror or a proxy.
+
+### How long a job may run
+
+On Microsoft's free hosted agents in a private project, Azure DevOps stops any job after 60 minutes, whatever the pipeline file allows. The `Staging` job holds the deploy and both checks, and may run 65 minutes on Azure Container Apps and 80 on Databricks. So a very slow deploy can be stopped during its checks. Nothing is published then, and you can run the stage again.
+
+A paid parallel job, or an agent pool of your own (above), gives the job its whole time.
 
 ### Python in the agent's tool cache
 
@@ -418,8 +454,8 @@ A Microsoft-hosted agent starts every job on a fresh machine. An agent of your o
 1. Create a branch, make a small change to your pipeline, and open a pull request. A merge that changes other files only, such as a markdown file, does not start the pipeline
 2. The validation stage should run automatically on the PR
 3. If it passes, merge the PR
-4. Watch the rest of the pipeline run. Which stages it has depends on your target. Smoke and impact need a ready staging endpoint and do not run after a failed deploy
-5. If the impact job ran, check its report artifact before approving production
+4. Watch the rest of the pipeline run. Which steps the `Staging` stage has depends on your target. Its smoke test and impact analysis need a ready staging endpoint and do not run after a failed deploy
+5. If the impact analysis ran, check its report artifact before approving production
 
 ---
 
@@ -450,6 +486,8 @@ In a pipeline of your own, `haute app rollout` and `haute app impact` sign in to
 ??? info "`azure-pipelines.yml` structure"
 
     ```yaml
+    lockBehavior: sequential
+
     trigger:
       branches:
         include: [main]
@@ -466,12 +504,25 @@ In a pipeline of your own, `haute app rollout` and `haute app impact` sign in to
         include: [main]
 
     stages:
-      - stage: Validate        # 4 parallel jobs
-      - stage: DeployStaging    # depends on Validate, main branch only
-      - stage: SmokeTest        # depends on DeployStaging
-      - stage: ImpactAnalysis   # depends on SmokeTest
-      - stage: DeployProduction # depends on ImpactAnalysis, uses 'production' environment
+      - stage: Validate         # 4 parallel jobs
+      - stage: Staging          # depends on Validate, main branch only
+        # One deployment job, under the 'staging' environment. On Databricks and
+        # Azure Container Apps its steps are:
+        #   haute ci check-run (given $(System.AccessToken))
+        #   haute deploy --endpoint-suffix "-staging" --record staged.json
+        #   haute smoke --staged staged.json --record smoked.json
+        #   haute impact --staged smoked.json --record checked.json
+        #   Publish the checked release: checked.json and impact_report.md as checked-release
+        #   On failure: impact_report.md as impact-report-$(System.JobAttempt)
+        # Databricks also passes --endpoint-suffix "-staging" to smoke and impact.
+      - stage: DeployProduction # depends on Staging, uses 'production' environment
+        # Downloads checked-release, the one artifact it takes
+        #   haute deploy --from-staging $(Pipeline.Workspace)/checked-release/checked.json --record released.json
+        #   Publishes released.json as production-release-$(System.JobAttempt)
+        #   Tags the release in Git
     ```
+
+    This is a Databricks or Azure Container Apps project's file. On the other targets the `Staging` stage runs the same commands without `check-run` and the records, and `DeployProduction` runs `haute deploy`, which builds.
 
 ??? info "Key features"
 
@@ -482,21 +533,21 @@ In a pipeline of your own, `haute app rollout` and `haute app impact` sign in to
     - **PR validation** - the `Validate` stage runs on pull requests too (through a branch policy on Azure Repos), giving you feedback before merge
     - **Variable group** - credentials come from the `haute-credentials` variable group, not hardcoded. A pipeline that signs in to Azure reads none: it uses a service connection
     - **Environment approvals** - configure approval checks on the `production` environment if you need manual approval before production deploy
-    - **Deployment job** - the production stage uses a `deployment` job type, which gives you deployment history and tracking in Azure DevOps
-    - **Artifacts** - the impact report is published as a pipeline artifact you can download from the build summary
-    - **Git tagging** - after production deploy, the pipeline tags the release:
-        - On Databricks, `deploy/v<version>` (the registered model version). The tag step reads the version with `haute status`, with the same variables as the deploy step, and fails rather than tagging a version it could not read
-        - On container targets, `deploy/<commit>`. Their image tag carries the same commit
-        - The production checkout keeps its credentials (`persistCredentials: true`) so the tag can be pushed. The pipeline's build service needs permission to create tags in the repository
+    - **Deployment jobs** - the staging and production stages each use a `deployment` job type, under the `staging` and `production` environments, which gives you deployment history and tracking in Azure DevOps. With an Exclusive lock on each environment and `lockBehavior: sequential` in the file, one run at a time changes or checks each
+    - **The run's history** - on Databricks and Azure Container Apps, the staging job's first step is given the pipeline's access token (`System.AccessToken`), which `haute ci check-run` reads the run's earlier attempts with
+    - **Artifacts** - the impact report is published as a pipeline artifact you can download from the build summary: on Databricks and Azure Container Apps in `checked-release` with the run's record when the staging job passes, and otherwise as `impact-report-<attempt>`. On Databricks and Azure Container Apps the production stage publishes its receipt as `production-release-<attempt>`
+    - **Git tagging** - after production deploy, the pipeline tags the release, with the tag `haute ci release-tag` prints:
+        - On Databricks, `deploy/v` followed by the production model version this release made, which it reads from the receipt `released.json`. The tag step reads no registry and is given no secret
+        - On container targets, `deploy/` followed by the short commit. It marks the commit, not the image: their image tag carries the same commit. On Azure Container Apps the receipt names the image
+        - A tag already there is left in place when it names the commit being released, and fails the step when it names another
+        - The production checkout keeps its credentials (`persistCredentials: true`) so the tag can be pushed, and so does the staging checkout, so the impact analysis can read the release tags. The pipeline's build service needs permission to create tags in the repository
 
 ??? info "Stage details"
 
     | Stage | Jobs | Timeout |
     |---|---|---|
     | Validate | Lint, Type Check, Test, Pipeline Validation (parallel) | 10 min each |
-    | DeployStaging | Deploy to staging | 60 min on Databricks, which waits for its endpoint; 45 min on Azure Container Apps, which waits for its new revision; 15 min on the other container targets |
-    | SmokeTest | Score test quotes against staging | 10 min |
-    | ImpactAnalysis | Compare staging vs production | 10 min |
+    | Staging | One deployment job: deploy to staging, smoke test, impact analysis | The deploy's time and 10 min for each check: 80 min on Databricks, which waits for its endpoint; 65 min on Azure Container Apps, which waits for its new revision; 35 min on the generic container target; 15 min on AWS ECS and GCP Cloud Run, whose job holds the deploy alone ([How long a job may run](#how-long-a-job-may-run)) |
     | DeployProduction | Deploy to production + tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
 
 ---
@@ -507,7 +558,7 @@ In a pipeline of your own, `haute app rollout` and `haute app impact` sign in to
 |---|---|---|---|
 | Config file | `.github/workflows/*.yml` | `.gitlab-ci.yml` | `azure-pipelines.yml` |
 | Credentials | Repository Secrets | CI/CD Variables | Variable Groups |
-| Manual approval | Separate workflow + button | `when: manual` + ▶ button | Environment approval checks |
+| Manual approval | Separate workflow + button | `when: manual`, started from the job's page | Environment approval checks |
 | Artifacts | Upload/download actions | `artifacts:` keyword | `publish:` keyword |
 | PR checks | Workflow on `pull_request` | Job with `merge_request_event` rule | `pr:` trigger, or a build validation branch policy on Azure Repos |
 
@@ -525,7 +576,7 @@ If you're the only person on the team, decide how production is approved. In the
 Two things stay the same:
 
 - `min_approvers` in `haute.toml` is metadata, not an enforced Azure DevOps approval setting.
-- The generated stages still attempt each stage in turn: validation, staging, smoke test, impact analysis. Later stages do not run after a failed deployment.
+- The generated pipeline still attempts each step in turn: validation, then the `Staging` stage's deploy, smoke test and impact analysis. The smoke test and the impact analysis do not run after a failed deployment.
 
 ---
 
@@ -558,11 +609,52 @@ This only happens once per variable group per pipeline.
 
 ### "Environment not found"
 
-Make sure you created the environment the production stage runs under in **Pipelines** → **Environments**: `production`, or the name `[ci.production] environment` gives. The name must match exactly.
+Make sure you created both environments in **Pipelines** → **Environments** ([Step 2](#step-2-create-the-staging-and-production-environments)): `staging`, which the `Staging` stage runs under, and the one the production stage runs under, `production` or the name `[ci.production] environment` gives. The names must match exactly.
 
 ### Impact report not appearing
 
 The impact report is published as a pipeline artifact only when the impact command runs. To find it, see [step 7](#7-you-review-and-approve).
+
+### "This run has already checked a release for approval"
+
+The full message is "This run has already checked a release for approval: start a new run to deploy staging again." On Databricks and Azure Container Apps, the staging job's first step stops it because an earlier attempt of this run's staging job has published its `checked-release`, or started to. A run checks one release, so the report someone approved is always of what production releases. Nothing was deployed.
+
+Start a new run instead: open the pipeline and select **Run pipeline** on `main`.
+
+### "staging changed while the smoke test ran"
+
+Or "staging changed while the impact analysis ran". On Databricks and Azure Container Apps, the smoke test and the impact analysis check that staging still serves what this run deployed, before they score and again after. Here a deploy from another run, or a change by hand, reached staging while the check ran, so what it scored may not be what this run deployed, and it writes no record. The check stops the same way, before it scores, when staging has changed since this run's deploy.
+
+Run the `Staging` stage again, or start a new run: either deploys and checks again from the start. The message goes on to say what changed, for example:
+
+- **On Databricks**, `serves ..., not version ... alone, which this run deployed`, when another version was put on the staging endpoint, or `is no longer the version this run deployed`, when the staging model was renamed or the version made again under the same number.
+- **On Azure Container Apps**, `staging (...) no longer runs the revision ... this run deployed`, when a newer revision of the staging app has started.
+
+The target pages list them all: [Databricks](../targets/databricks.md#the-smoke-test-or-the-impact-analysis-stops), [Azure Container Apps](../targets/azure.md#the-smoke-test-or-the-impact-analysis-stops).
+
+### The staging stage stops after 60 minutes
+
+On Microsoft's free hosted agents in a private project, Azure DevOps stops a job after 60 minutes, and the `Staging` job may need longer when the deploy is slow ([How long a job may run](#how-long-a-job-may-run)). Nothing was published, so you can run the stage again. A paid parallel job or an agent pool of your own gives the job its whole time.
+
+### The production stage fails to download `checked-release`
+
+On Databricks and Azure Container Apps, the production stage releases the record the run's `Staging` stage published. Once your project's retention has deleted the run's artifacts, there is nothing to download, and the stage fails. Nothing is rebuilt from what staging serves: start a new run and release that one.
+
+### The production step refuses to release
+
+On Databricks and Azure Container Apps, the production step stops when it cannot release what the run's record names, and leaves the production endpoint or app as it was:
+
+| The message says | What it means | What to do |
+|---|---|---|
+| `The endpoint ... is being updated ... Nothing was copied.` | Databricks: the production endpoint is still being updated, by an earlier production run (one cancelled while it waited, for example) or in the workspace | Wait until the production endpoint is **Ready** on Databricks' **Serving** page, then run the production stage again |
+| `is no longer the version the run checked` | Databricks: since the run, the staging model was renamed, or the version made again under the same number. Nothing was copied | Start a new run and release that one |
+| `resolve version ... to different versions` and `the two must share a metastore` | Databricks: the MLflow workspace and the serving workspace resolve the model's name in different metastores. The staging deploy and its checks stop the same way | Point both pairs of Databricks secrets at workspaces that share a metastore, or at the same one. Start a new run and release that one |
+
+Your target's page lists the rest: [Databricks](../targets/databricks.md#the-production-step-stops), [Azure Container Apps](../targets/azure.md#the-production-step-refuses-to-release).
+
+### The tag step fails
+
+When the tag the production stage would push is already there and names another commit, the step fails, naming both commits. The release itself has been made, and on Databricks and Azure Container Apps its receipt published as `production-release-<attempt>`: only the tag is missing. When the push itself is refused, the build service may not push: [Step 3](#step-3-create-the-pipeline), part 4, says how to allow it.
 
 ### Approval notification not received
 

@@ -25,9 +25,9 @@ As a pricing analyst, your day-to-day workflow is:
 1. **Edit your pipeline** - change your Python file, update a model, adjust a transform
 2. **Preview it** - run `haute serve` to open the visual editor and check everything looks right
 3. **Push and open a pull request** - CI (an automated checker - see [Before You Start](before-you-start.md#what-is-cicd)) automatically validates your pipeline
-4. **Merge to main** - the generated workflow deploys to staging, then runs a smoke test and an impact analysis, in that order ([what these are](ci/index.md#validation-and-release-controls)). On AWS ECS and GCP Cloud Run it stops once the image is pushed
+4. **Merge to main** - the generated workflow's staging job deploys to staging, then runs a smoke test and an impact analysis, in that order ([what these are](ci/index.md#validation-and-release-controls)). On AWS ECS and GCP Cloud Run it stops once the image is pushed
 5. **Review the result** - check the logs and the impact report, if there is one
-6. **Start the production deploy** - run the production workflow, or the deployment process your team has configured
+6. **Start the production deploy** - run the production workflow, or the deployment process your team has configured. On Databricks and Azure Container Apps it releases exactly what the run whose report you read checked
 
 Who has to approve a production deploy is set once, in your CI provider: see [Who can start production](ci/index.md#who-can-start-production).
 

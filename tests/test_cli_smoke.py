@@ -293,7 +293,7 @@ class TestSmokeHttp:
             runner.invoke(cli, ["init", "--target", "container", "--ci", "github"]).exit_code == 0
         )
         workflow = tmp_path / ".github" / "workflows" / "deploy-staging.yml"
-        steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["smoke-test"]["steps"]
+        steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["staging"]["steps"]
         (command,) = [step["run"] for step in steps if "haute smoke" in step.get("run", "")]
         arguments = shlex.split(command)[3:]  # past "uv run haute"
 

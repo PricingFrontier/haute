@@ -10,7 +10,7 @@ This guide covers preparing a Haute pipeline for **AWS Elastic Container Service
 
     - Updating the ECS service is a manual step. The CI deploy job succeeds once the image is pushed and prints the image tag. That tag is the handoff to your IT team, who point the service at it ([Step 3](#step-3-deploy-by-merging-to-main)).
     - A registry is required. Without one, `haute deploy` stops before building.
-    - The generated CI has no smoke-test or impact-analysis job for this target, because nothing runs the new image until the service is updated.
+    - The generated CI's staging job has no smoke test or impact analysis for this target, because nothing runs the new image until the service is updated.
 
 !!! note "This target needs your IT team first"
     AWS ECS involves cloud infrastructure (an ECR repository, an ECS cluster, IAM policies and credentials) that an IT or platform team sets up. If that hasn't been done yet, send them [Infrastructure setup](#infrastructure-setup-one-time-done-by-it) at the bottom of this page, which is written for them. Once they've done it, they'll give you the values you need for the steps below.

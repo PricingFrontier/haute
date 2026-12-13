@@ -98,12 +98,14 @@ A token's scopes are the parts of Databricks it may use. Your team can give each
 
 | Token | What Haute does with it | Scopes Databricks lists for it |
 |---|---|---|
-| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. At the end of the smoke test and of the impact analysis, records on the staging version that each passed it. For production, copies the version staging serves into the production model. Reads the registered version for the release tag | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
-| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the smoke test, the impact analysis and production, reads which version the staging endpoint serves | `model-serving` |
+| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. Reads the version's identity in Unity Catalog, so each later step can check it is the version the run deployed. For production, copies the version the run checked into the production model | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
+| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the smoke test and the impact analysis, reads which version the staging endpoint serves. For the staging deploy, the two checks and production, reads the version's identity in Unity Catalog as the serving workspace resolves it | `model-serving` |
 
 The scope names are read from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. The list is where to start, not a tested minimum. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
 
 Scopes say which parts of Databricks a token may call. What it may do there is still decided by its user's permissions, listed under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy).
+
+**The two workspaces must share a metastore.** Haute reads each model version's identity in Unity Catalog through the MLflow workspace (`DATABRICKS_MLFLOW_HOST`) and through the serving workspace (`DATABRICKS_RATING_HOST`), and stops when the two resolve the model's name to different versions: the endpoints would then serve something other than what the registry holds. When both pairs name the same workspace, this always holds.
 
 !!! note "Why separate MLflow and `RATING` credentials?"
     A Databricks token's scopes (what it is allowed to do) can be narrow, so Haute reads three separate pairs of variables, and `.env.example` holds all three. One token can serve all three when its scopes cover them.
@@ -114,7 +116,7 @@ Scopes say which parts of Databricks a token may call. What it may do there is s
     | `DATABRICKS_RATING_HOST`, `DATABRICKS_RATING_TOKEN` | The serving endpoints: the deploy, which then creates or updates the serving endpoint with this pair, and `haute smoke` and `haute impact` |
     | `DATABRICKS_HOST`, `DATABRICKS_TOKEN` (data access) | The editor, to browse the workspace and read and write its tables. No CI step reads it, and MLflow and the deploy never use it |
 
-The deploy, smoke, impact and release-tag steps all read the four secrets. The dry run that checks each pull request reads the MLflow pair too, and no other secret: it fetches a model or an optimiser result your pipeline takes from MLflow, as a deploy does. `haute deploy` names every one that is missing before it does anything else, so before it contacts Databricks.
+The staging job's deploy, smoke and impact steps all read the four secrets, and so does the production step. The step that tags the release reads none: it takes the version from the production step's receipt. The dry run that checks each pull request reads the MLflow pair, and no other secret: it fetches a model or an optimiser result your pipeline takes from MLflow, as a deploy does. `haute deploy` names every one that is missing before it does anything else, so before it contacts Databricks.
 
 ### On GitHub: let Haute set them
 
@@ -214,7 +216,7 @@ experiment_name = "/Shared/haute/motor-pricing"
 3. Set the name to `/Shared/haute/motor-pricing-staging`: the path in `haute.toml` followed by the staging suffix
 4. Click **Create**
 
-Every deploy CI runs is a staging deploy, which logs to the path in `haute.toml` followed by the staging suffix. The production step logs no run, because it releases the version staging serves, so nothing is logged to the path without the suffix.
+Every deploy CI runs is a staging deploy, which logs to the path in `haute.toml` followed by the staging suffix. The production step logs no run, because it releases the version a staging run registered and checked, so nothing is logged to the path without the suffix.
 
 !!! tip "Naming convention"
     We recommend `/Shared/haute/<your-model-name>` so all team members can access it:
@@ -319,21 +321,23 @@ Once your configuration is set up and the CI secrets are in place, you deploy th
 
 1. **Push your changes** to a branch and open a [pull request](../before-you-start.md#4-ask-for-a-review-pull-request)
 2. **CI validates automatically** - it lints your code, runs tests, and does a dry-run deploy to check your pipeline parses and your test quotes pass
-3. **Merge the PR** - the generated staging workflow deploys to `motor-pricing-staging`. If the deploy succeeds, it runs the smoke test and then the impact comparison
-4. **Review the impact report** - download it from CI if the impact job ran, and check the premium changes make sense
-5. **Start the production deploy** - run the separate production workflow, under whatever approval rule your team has set in the CI provider
+3. **Merge the PR** - the generated staging job deploys to `motor-pricing-staging`. If the deploy succeeds, it runs the smoke test and then the impact comparison
+4. **Review the impact report** - download it from CI if the impact step ran, and check the premium changes make sense
+5. **Start the production deploy** - release the run whose report you read, under whatever approval rule your team has set in the CI provider
 
-**The production step logs no new model.** It copies the model version the staging endpoint serves into the production model, `main.pricing.motor-pricing`, and points the `motor-pricing` endpoint at the copy, so what the smoke test and the impact report checked is what goes live. Databricks still builds the endpoint's environment for the copy, from the same model files and the same locked packages. When it cannot do this, the step stops and leaves the production endpoint as it was ([The production step stops](#the-production-step-stops)).
+**The production step logs no new model.** It copies the model version that run's smoke test and impact analysis checked into the production model, `main.pricing.motor-pricing`, and points the `motor-pricing` endpoint at the copy. It takes the version from the run's record, not from what staging serves now, so a later deploy to staging changes nothing it releases. Databricks still builds the endpoint's environment for the copy, from the same model files and the same locked packages. When it cannot do this, the step stops and leaves the production endpoint as it was ([The production step stops](#the-production-step-stops)).
+
+**Every production run makes a new copy.** Running the production step again makes another version of the production model, and Databricks builds its environment again. A copy is never reused, and that is deliberate: a version's tags and other details can be written by anyone who can make versions in the production model, so nothing on a version shows for certain that it holds the checked files. A run again also applies the production job's serving settings again, so a change to them takes effect.
 
 `haute deploy` waits until the endpoint serves the new version before it finishes, so smoke and impact run against a ready endpoint.
 
-- **How long it takes.** A first deploy builds the model's environment and starts its container, which can take **10–20 minutes**. Later deploys are usually quicker. The generated deploy job allows an hour.
+- **How long it takes.** A first deploy builds the model's environment and starts its container, which can take **10–20 minutes**. Later deploys are usually quicker. The generated staging job allows 80 minutes for the deploy and both checks, and the production job an hour.
 - **If it fails.** If Databricks cannot build or start the model, the deploy fails with its reason and the end of the build log, and the endpoint keeps serving the previous version.
 
 !!! success "What does success look like?"
     After Databricks reports the endpoint **Ready** and the corresponding smoke and impact commands have run, you should see:
 
-    1. **In your CI provider** - green validation and deploy jobs. The smoke and impact jobs can only go green once the endpoint is ready and the endpoint's configuration is valid
+    1. **In your CI provider** - green validation and staging jobs. The staging job's smoke and impact steps pass only once the endpoint is ready and the endpoint's configuration is valid
     2. **In Databricks** - click **Serving** in the left sidebar and you'll see your endpoint with status **Ready** and a green indicator: `motor-pricing-staging` after a merge, and `motor-pricing` once the production workflow has run
     3. **In MLflow** - click **Experiments** in the left sidebar, navigate to your experiment, `/Shared/haute/motor-pricing-staging`, and you'll see a new run logged with the deployment details. The staging model is registered as `main.pricing.motor-pricing-staging`. Once the production workflow has run, `main.pricing.motor-pricing` holds a copy of that version, whose tags name the commit (`haute_commit`) and the staging version it was copied from (`haute_source`)
 
@@ -425,31 +429,58 @@ Your token needs these permissions:
 - **USE CATALOG** and **USE SCHEMA** on Unity Catalog, and **CREATE MODEL** on the schema to register the model
 - **Can Manage** on serving endpoints (or ask an admin to create the endpoint first)
 
-A deploy records the commit on each model version it registers, and the production step copies the staging version into the production model. The user whose token registered a model owns it, and an owner can do both. When someone else owns a registered model, the token's user also needs:
+A deploy records the commit on each model version it registers, and the production step copies the checked staging version into the production model. The user whose token registered a model owns it, and an owner can do both. When someone else owns a registered model, the MLflow token's user also needs:
 
 - **APPLY TAG** on the staging model and on the production model
 - **EXECUTE** on the staging model
 - **CREATE MODEL VERSION** on the production model
 
-These three are read from Databricks' documentation. They are where to start, not a tested minimum: if Databricks refuses the copy or the record, the step stops with Databricks' reason.
+The serving token's user (`DATABRICKS_RATING_TOKEN`) reads the model versions too, to check that each is the version the run deployed. It needs:
+
+- **EXECUTE** on the staging registered model and on the production registered model
+- **USE CATALOG** on their catalog and **USE SCHEMA** on their schema
+
+These are read from Databricks' documentation. They are where to start, not a tested minimum: if Databricks refuses the copy, the record or the read, the step stops with Databricks' reason.
 
 Ask your Databricks admin to grant these if you see permission errors. This is usually someone in your IT or data engineering team - the person who set up the Databricks workspace.
 
-### The production step stops
+### The smoke test or the impact analysis stops
 
-The production step releases the model version staging serves, for the commit it was started on, once staging's checks have passed it: the smoke test and then the impact analysis each record their pass on the version when they finish. When it cannot, it stops and leaves the production endpoint as it was:
+The smoke test and the impact analysis check that the staging endpoint serves exactly the model version this run's deploy registered, before they score and again after. When it does not, the check stops and writes no record, so the run has nothing to release:
 
 | The message says | What it means | What to do |
 |---|---|---|
-| `staging's endpoint ... does not exist` | Staging has never been deployed | Merge to `main`, which deploys staging, then run the production step |
-| `is being updated` | A staging deploy is still running | Wait until the staging endpoint is **Ready**, then run the production step again |
-| `staging runs commit ..., not ...` | Staging serves another commit than the one this step was started on: a newer merge has reached staging, or this commit never did | Release the commit staging runs. On GitHub, paste it into the production workflow's box. On GitLab and Azure DevOps, run the production step of the pipeline that deployed it |
-| `records no commit` | The version staging serves was deployed by an older Haute, which recorded none | Deploy staging again: merge a change to `main`, or run the staging workflow by hand |
-| `which staging's checks (the smoke test, then the impact analysis) have not passed` | Staging serves a version its checks have not passed: a staging deploy ran again and its smoke test or impact analysis failed or did not run | Run the staging pipeline again. Once its checks pass, run the production step again |
-| `serves no model version`, `serves 2 model versions` or `serves ..., not ...` | The staging endpoint was changed by hand in Databricks, so it no longer serves the one version a deploy put there | Deploy staging again |
-| `Databricks refused to copy version ...` or `refused to record ...` | Databricks would not copy the staging version, or would not tag the copy. The message carries Databricks' reason. A copy that could not be tagged stays in the production model as a version no endpoint serves | When the reason is a permission, grant those under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy), then run the step again |
+| `staging (...) does not exist` | The staging endpoint was deleted after this run's deploy | Run the staging job again, or start a new run |
+| `staging (...) is being updated` | Another deploy, or a change in the workspace, is updating the staging endpoint | Wait until the staging endpoint is **Ready**, then run the staging job again, or start a new run |
+| `serves ..., not version ... alone, which this run deployed` | Another deploy, or a change by hand, has put another version on staging | Run the staging job again, or start a new run |
+| `is no longer the version this run deployed` | The staging model was renamed, or the version made again under the same number | Run the staging job again, or start a new run |
+| `staging changed while the smoke test ran` or `staging changed while the impact analysis ran` | One of the changes above happened while the check scored. The rest of the message says which | Run the staging job again, or start a new run |
 
-Running the production step again for a commit it has already released copies nothing: it checks that the endpoint serves the copy and finishes.
+Running the staging job again deploys and checks again from the start.
+
+### The production step stops
+
+The production step releases the model version the run's record names: the one that run's smoke test and impact analysis checked, whatever staging serves now. When it cannot, it stops and leaves the production endpoint as it was:
+
+| The message says | What it means | What to do |
+|---|---|---|
+| `The endpoint ... is being updated ... Nothing was copied.` | The production endpoint is still being updated: by an earlier production run, such as one cancelled while it waited, or in the workspace | Wait until the production endpoint is **Ready** on the **Serving** page, then run the production step again |
+| `is no longer the version the run checked` | Since the run, the staging model was renamed, or the version made again under the same number. Nothing was copied | Release a new run |
+| `changed while it was copied` | The staging version changed while the copy was made. The copy stays in the production model as a version no endpoint serves, and the endpoint was not changed | Release a new run |
+| `Databricks refused to copy version ...` or `refused to record ...` | Databricks would not copy the checked version, or would not tag the copy. The message carries Databricks' reason. A copy that could not be tagged stays in the production model as a version no endpoint serves | When the reason is a permission, grant those under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy), then run the step again |
+| `could not be read from Unity Catalog` | A token's user may not read the model version. The message carries Databricks' reason | Grant those under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy), then run the step again |
+
+Each production run makes a new copy, so running the step again after it has released makes another version of the production model and points the endpoint at it ([Step 8](#step-8-deploy-by-merging-to-main)).
+
+### "resolve version ... to different versions"
+
+The full message starts "The MLflow workspace and the serving workspace resolve version ... of ... to different versions" and goes on "the two must share a metastore". The staging deploy, the checks and the production step each stop this way, before they change the endpoint.
+
+The MLflow pair of secrets and the `RATING` pair name workspaces that resolve the model's name in different Unity Catalog metastores, so the endpoints would serve something other than what the registry holds. Point both pairs at workspaces that share a metastore, or at the same workspace ([The two workspaces must share a metastore](#what-each-token-must-be-able-to-do)), then start a new run.
+
+### "git names none here"
+
+The full message is "A deploy records the commit it puts into service, and git names none here: run it in a clone of the project with git installed and a commit checked out." A staging deploy records the commit it deploys, so it stops, before it logs anything, where git names no commit checked out.
 
 ### "Endpoint not found" when calling the API
 

@@ -24,22 +24,20 @@ What a deploy does depends on your target:
 
 ## What Haute generates
 
-When you run `haute init --ci gitlab`, Haute creates a single `.gitlab-ci.yml` file in the root of your repository. It defines five **stages**, each of which waits for the one before it:
+When you run `haute init --ci gitlab`, Haute creates a single `.gitlab-ci.yml` file in the root of your repository. It defines three **stages**, each of which waits for the one before it:
 
 | Stage | When it runs | What it does |
 |---|---|---|
 | `validate` | On merge requests and pushes to main | Lints, type-checks, tests, validates pipeline, dry-run deploy |
-| `deploy-staging` | On push to main only | Runs the target-dependent staging deployment command |
-| `smoke-test` | After staging deploy | Scores test quotes against the live staging endpoint |
-| `impact-analysis` | After smoke test | Compares new staging premiums vs current production |
-| `deploy-production` | **Manual click** | Runs the target-dependent production deployment command after review |
+| `staging` | On push to main only | One job, `staging`: the target-dependent staging deploy, then a smoke test of the staging endpoint, then an impact analysis comparing staging with production |
+| `deploy-production` | **Started by hand** | Runs the target-dependent production deployment command after review |
 
-For AWS ECS and GCP Cloud Run there are three stages: those targets have no `smoke-test` or `impact-analysis` stage.
+For AWS ECS and GCP Cloud Run the `staging` job holds the deploy alone: those targets have no smoke test or impact analysis.
 
 This gives you the same command sequence as GitHub Actions:
 
 ```
-Merge request → Validation → Merge → Staging → Smoke test → Impact analysis → [You review] → Production
+Merge request → Validation → Merge → Staging job (deploy → smoke test → impact analysis) → [You review] → Production
 ```
 
 Whether a stage can create or update a live endpoint, and so whether a release goes live, depends on the selected target, endpoint readiness, and hosting process.
@@ -74,30 +72,37 @@ Once validation passes and your teammate has reviewed the MR, you [merge](../bef
 
 ### 4. Staging deployment (automatic)
 
-The `deploy-staging` stage runs `haute deploy --endpoint-suffix "-staging"`. What that does depends on your target:
+The `staging` job's first step runs `haute deploy --endpoint-suffix "-staging"`. What that does depends on your target:
 
 - **Databricks**: it waits until the staging endpoint serves the new version, and fails with Databricks' build log if the model cannot be served.
 - **The generic container target**: it does not host an endpoint.
 - **Azure Container Apps**: it pushes the image, updates the staging container app to it and waits until the new revision serves and answers its health check. A revision that does not is replaced by the image before it, and the deploy fails.
-- **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you. Their pipeline has no smoke or impact stage, and goes straight to the manual `deploy-production` job.
+- **AWS ECS and GCP Cloud Run**: it pushes the image and leaves the service update to you. Their `staging` job ends there, and the pipeline goes straight to the manual `deploy-production` job.
+
+On Databricks and Azure Container Apps the deploy records what it put on staging: the model version, or the image. The job's next two steps check exactly that, and the production job releases it.
 
 ### 5. Smoke test (automatic)
 
-If deploy succeeds, the `smoke-test` stage scores your test quotes against an existing live staging endpoint. On Databricks it runs `haute smoke --endpoint-suffix "-staging"`, and the endpoint is already serving when it starts, since the deploy waited for it. On the generic container target and Azure Container Apps it runs `haute smoke`: the generic target calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints), and Azure Container Apps calls the staging container app, whose address it reads from Azure.
+If the deploy succeeds, the same job's next step scores your test quotes against the live staging endpoint. On Databricks and Azure Container Apps it runs `haute smoke --staged staged.json --record smoked.json`, which scores what the deploy recorded: the staging endpoint on Databricks, already serving since the deploy waited for it, or the new revision at its own address on Azure Container Apps. On the generic container target it runs `haute smoke`, which calls [the staging address in `haute.toml`](../targets/docker.md#step-4-give-smoke-and-impact-their-endpoints).
+
+On Databricks and Azure Container Apps the smoke test checks that staging still serves what the deploy recorded, before it scores and again after, and stops when it does not.
 
 ### 6. Impact analysis (automatic)
 
-If smoke succeeds, the `impact-analysis` stage compares existing staging and production endpoints.
+If smoke succeeds, the job's last step compares the staging and production endpoints.
 
-- On Databricks it runs `haute impact --endpoint-suffix "-staging"`. On the other targets it runs `haute impact`, at the addresses in `haute.toml`, or on Azure Container Apps at the container apps' addresses read from Azure.
+- On Databricks and Azure Container Apps it runs `haute impact --staged smoked.json --record checked.json`, which compares what the smoke test checked with production. On the generic container target it runs `haute impact`, at the addresses in `haute.toml`.
 - It compares them on the [portfolio sample in the repository](../targets/databricks.md#what-each-setting-means), or on your test quotes when no sample is named.
-- The report is saved as a **pipeline artifact**, a file attached to the pipeline that you can download. It is saved only when this command runs.
+- The report is saved as one of the job's **artifacts**, files attached to the job that you can download. It is saved only when this command runs.
+- On Databricks and Azure Container Apps it makes the same checks of staging as the smoke test, and writes the record the production job releases, `checked.json`, which the job keeps beside the report. The report's first line is **Release code:** followed by the release's code, eight letters and digits such as `3f9a1c07`. The step's log ends with the same code, on the line `Release code:`. You give that code when you start production.
+
+**Running the `staging` job again** deploys and checks again from the start: a check never runs on its own against what another attempt deployed. On Databricks and Azure Container Apps, a run again also makes a new release code, and production then refuses the old one.
 
 ### 7. You review the impact report
 
 To open the report:
 
-1. Go to the pipeline and click the `impact-analysis` job
+1. Go to the pipeline and click the `staging` job
 2. On the right side, click **Browse** under **Job artifacts**
 3. Download `impact_report.md`
 
@@ -121,20 +126,35 @@ Segment tables follow, one for each text column of the portfolio sample with 2 t
 
 ### 8. You promote to production (manual)
 
-If you're happy with the impact report, go to the pipeline in GitLab and click the **play button** ▶ on the `deploy-production` job. This is a **manual action**: it won't run until you explicitly click it.
+If you're happy with the impact report, start the `deploy-production` job in the same pipeline. This is a **manual action**: it won't run until you start it. How you start it depends on your target.
 
-Anyone allowed to merge to `main` can click it. To make a reviewer approve each run, name an environment in `[ci.production] environment` and protect it with required approvals, which needs GitLab Premium ([Who can start production](index.md#who-can-start-production)). Haute does not enforce `min_approvers`.
+**On Databricks and Azure Container Apps, start it with the release code:**
 
-The production job releases to production and tags the release in Git. What the release does depends on your target:
+1. In the pipeline, select the name of the `deploy-production` job, not its ▶ button. GitLab opens the job's page.
+2. Under the variables, set the key `HAUTE_RELEASE_CODE` and give it the release code from the top of the impact report you read.
+3. Select **Run job**.
 
-- **Databricks** logs no new model. It copies the model version the staging endpoint serves into the production model and points the production endpoint at the copy.
-- **Azure Container Apps** builds nothing. It updates the production container app to the image the staging app runs.
+The ▶ button gives the job no variable, so its release step refuses, with "No release code was given...". Nothing is released.
+
+The production job releases exactly the model version or image this pipeline's `staging` job checked, even if staging has been deployed again since. It builds nothing, and it refuses a code that is not that job's latest: one from another pipeline's report, or one from before the `staging` job was run again. What it does:
+
+- **Databricks** logs no new model. It copies the model version the run checked into the production model and points the production endpoint at the copy.
+- **Azure Container Apps** updates the production container app to the image the run checked.
+
+The job then tags the release in Git, and keeps its receipt, `released.json`, as its artifact. It keeps the receipt even when the tag push fails, but not when the job times out or is cancelled: the release itself still stands, and the production model's versions or the container app's record show what it was. A pipeline can be released for as long as GitLab keeps the `staging` job's artifacts, which your project's settings decide. Once they have expired the production job fails to get them: run a new pipeline and release that one.
+
+Why a code: GitLab's job token cannot list a pipeline's jobs without a permission GitLab does not give by default, so the pipeline cannot tell whether its `staging` job has checked a release before. The code you give ties production to the report you read.
+
+**On the other targets, click the ▶ button on the `deploy-production` job.** The job runs `haute deploy`, which builds:
+
 - **The generic container target** only packages an image.
 - **AWS ECS and GCP Cloud Run** build and push the image for a manual service update.
 
-On Databricks and Azure Container Apps, the production job releases only what staging's checks passed: the smoke test and then the impact analysis each record their pass on what staging runs when they finish, the impact analysis checking only what the smoke test passed, and the production job refuses anything without the impact analysis's. If it refuses, run the staging stages again, then the production job.
+Then it tags the release in Git.
 
-On Databricks and Azure Container Apps, what the smoke test and the impact report checked is therefore what goes live. The job stops, changing nothing, when staging runs another commit than this pipeline's, which happens when a newer pipeline has deployed staging since: run that pipeline's `deploy-production` instead.
+**Who can start it.** Anyone allowed to merge to `main` can start the job. To make a reviewer approve each run, name an environment in `[ci.production] environment` and protect it with required approvals, which needs GitLab Premium ([Who can start production](index.md#who-can-start-production)). Haute does not enforce `min_approvers`.
+
+**Who these checks hold off.** They stop the pipeline from releasing anything but the release you approved. They do not hold off someone who can change the pipeline: whoever can change `.gitlab-ci.yml`, on `main` or on a branch whose pipeline then runs, can remove a check. Haute treats those people as trusted. Where they are not, keep production's credentials where only `main` reaches them: in a protected environment, with protected variables.
 
 GitLab does not let the job's token push the tag by default: [Step 1](#step-1-add-your-credentials-as-cicd-variables) says how to allow it.
 
@@ -254,7 +274,7 @@ The setting is in GitLab 18.4 and later. On an older GitLab, give the job a toke
     - **GitLab.com's instance runners** are set up that way.
     - **A self-managed runner** needs `privileged = true` and `volumes = ["/certs/client", "/cache"]` in its `config.toml`.
 
-    Why: the jobs run in a `python` image, which has no Docker. For a container target, the `deploy-staging` and `deploy-production` jobs extend a hidden `.docker` job (an Azure Container Apps project's `deploy-production` builds nothing, so it does not). A Docker-in-Docker service builds and pushes the image, and the job installs the matching Docker CLI before logging in to the `registry` in `haute.toml`.
+    Why: the jobs run in a `python` image, which has no Docker. For a container target, the `staging` and `deploy-production` jobs extend a hidden `.docker` job (an Azure Container Apps project's `deploy-production` builds nothing, so it does not). A Docker-in-Docker service builds and pushes the image, and the job installs the matching Docker CLI before logging in to the `registry` in `haute.toml`.
 
 ### Step 2: Commit the pipeline file
 
@@ -275,8 +295,8 @@ git push
 1. Create a branch, make a small change, and open a merge request
 2. Go to **Build** → **Pipelines** - the validation stage should start automatically
 3. If it passes, merge the MR
-4. Watch the rest of the pipeline run. Which stages it has depends on your target. Smoke and impact require a ready staging endpoint and do not run after a failed deploy
-5. When you are ready, and have read the impact report if there is one, click the ▶ play button on `deploy-production`
+4. Watch the rest of the pipeline run. Which steps the `staging` job has depends on your target. Its smoke test and impact analysis need a ready staging endpoint and do not run after a failed deploy
+5. When you are ready, and have read the impact report if there is one, start `deploy-production`. On Databricks and Azure Container Apps, start it from the job's page with the release code ([step 8](#8-you-promote-to-production-manual))
 
 ---
 
@@ -329,9 +349,7 @@ Each runner with that tag needs:
     ```yaml
     stages:
       - validate
-      - deploy-staging
-      - smoke-test
-      - impact-analysis
+      - staging
       - deploy-production
 
     variables:
@@ -350,20 +368,19 @@ Each runner with that tag needs:
 ??? info "Key features"
 
     - **Caching** - `UV_CACHE_DIR` puts uv's package cache in `.cache/uv`, which the file keeps between runs, so installs are faster after the first run
-    - **`resource_group: deploy`** - staging, smoke, impact, and production jobs use the same resource group, which prevents two deploys from running at the same time
-    - **`when: manual`** - the production job requires a manual click, so you always review before going live
+    - **`resource_group: deploy`** - the `staging` and production jobs use the same resource group, so two pipelines never deploy at the same time, and staging is never deployed while another pipeline's `staging` job checks it
+    - **`when: manual`** - the production job has to be started by hand, so you always review before going live
     - **`allow_failure: false`** - the manual production job blocks the pipeline from showing as “passed” until you run it (so you don’t forget)
-    - **Artifacts** - the impact report is uploaded as a pipeline artifact you can download from the GitLab UI
+    - **Artifacts** - the `staging` job keeps the impact report, and on Databricks and Azure Container Apps the run's record `checked.json` beside it, whether it passes or fails. There, the production job is given that job's artifacts alone, and keeps its receipt `released.json`
+    - **The release code** - on Databricks and Azure Container Apps the production job runs `haute deploy --from-staging checked.json --release-code "$HAUTE_RELEASE_CODE" --record released.json`, so it releases only with the code of the report you read
 
 ??? info "Stage details"
 
     | Stage | Command | Timeout |
     |---|---|---|
     | validate (the `lint` job) | `ruff check` and `ruff format --diff`, `mypy .`, `pytest -v`, `haute lint`, `haute deploy --dry-run` | 10 min |
-    | deploy-staging | `haute deploy --endpoint-suffix "-staging"` | 60 min on Databricks, which waits for its endpoint; 45 min on Azure Container Apps, which waits for its new revision; 15 min on the other container targets |
-    | smoke-test | `haute smoke --endpoint-suffix "-staging"` (other targets: `haute smoke`) | 10 min |
-    | impact-analysis | `haute impact --endpoint-suffix "-staging"` (other targets: `haute impact`) | 10 min |
-    | deploy-production | `haute deploy --from-staging` on Databricks and Azure Container Apps, `haute deploy` on the other targets, then the git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
+    | staging | `haute deploy --endpoint-suffix "-staging"`, then `haute smoke` and `haute impact`: on Databricks and Azure Container Apps the steps hand on their records (`--record`, `--staged`) | The deploy's time and 10 min for each check: 80 min on Databricks, which waits for its endpoint; 65 min on Azure Container Apps, which waits for its new revision; 35 min on the generic container target; 15 min on AWS ECS and GCP Cloud Run, whose job holds the deploy alone |
+    | deploy-production | `haute deploy --from-staging checked.json --release-code "$HAUTE_RELEASE_CODE"` on Databricks and Azure Container Apps, `haute deploy` on the other targets, then the git tag | 60 min on Databricks; 45 min on Azure Container Apps; 15 min on the other container targets |
 
 ---
 
@@ -376,7 +393,7 @@ If you're used to the GitHub Actions setup, here's how GitLab differs:
 | Config file | `.github/workflows/*.yml` (multiple files) | `.gitlab-ci.yml` (single file) |
 | Credentials | Repository Secrets | CI/CD Variables |
 | Pull request | Pull request | Merge request |
-| Manual approval | Separate workflow + "Run workflow" button | `when: manual` on a job + ▶ play button |
+| Manual approval | Separate workflow + "Run workflow" button | `when: manual` on a job, started from the job's page with the release code (▶ button on targets without one) |
 | Artifacts | Upload/download actions | Built-in `artifacts:` keyword |
 | Parallel jobs | Separate `jobs:` in a workflow | Separate jobs in the same `stage:` |
 
@@ -384,10 +401,10 @@ If you're used to the GitHub Actions setup, here's how GitLab differs:
 
 ## Working solo?
 
-If you're the only person on the team, click the ▶ play button yourself after reviewing an impact report, if the impact command ran. Two things stay the same:
+If you're the only person on the team, start the production job yourself after reviewing an impact report, if the impact command ran ([step 8](#8-you-promote-to-production-manual)). Two things stay the same:
 
 - `min_approvers` in `haute.toml` is metadata, not an enforced GitLab approval setting.
-- The generated pipeline attempts each stage in turn: validation, staging, smoke test, impact analysis. Later stages need a ready endpoint and do not run after a failed deploy.
+- The generated pipeline attempts each step in turn: validation, then the `staging` job's deploy, smoke test and impact analysis. The smoke test and the impact analysis need a ready endpoint and do not run after a failed deploy.
 
 ---
 
@@ -424,7 +441,7 @@ Your CI/CD variables are missing or misnamed:
 
 ### Deploy job can't access credentials
 
-If validation passes but deploy-staging fails with auth errors, your variables might be **protected**. Protected variables are only available on protected branches (like `main`). Since the deploy stages only run on `main`, this should work - but double-check your branch is protected in **Settings** → **Repository** → **Protected branches**.
+If validation passes but the `staging` job fails with auth errors, your variables might be **protected**. Protected variables are only available on protected branches (like `main`). Since the deploy stages only run on `main`, this should work - but double-check your branch is protected in **Settings** → **Repository** → **Protected branches**.
 
 ### "No runners available"
 
@@ -432,4 +449,55 @@ Your GitLab instance needs **runners** - machines that execute the pipeline. A p
 
 ### Impact report not appearing
 
-The impact report is saved as a pipeline artifact only when the impact command runs: when an earlier stage fails, there is none. To download it, see [step 7](#7-you-review-the-impact-report).
+The impact report is saved as an artifact of the `staging` job only when the impact command runs: when an earlier step fails, there is none. To download it, see [step 7](#7-you-review-the-impact-report).
+
+### "No release code was given..."
+
+On Databricks and Azure Container Apps, the production job was started without `HAUTE_RELEASE_CODE`, usually with its ▶ button, which gives a job no variable. Nothing was released. Start it again from the job's page, with the variable set to the code at the top of the impact report ([step 8](#8-you-promote-to-production-manual)).
+
+### "The release code ... is not this release's (...)"
+
+The code you gave is not the code of the release this pipeline's `staging` job last checked, which the message names in brackets. Nothing was released. Either:
+
+- the `staging` job was run again after you read the report, and made a new release, with a new code and a new report; or
+- the code is from another pipeline's report.
+
+Read the impact report of this pipeline's `staging` job, as it stands now, and start the production job again with its code.
+
+### "staging changed while the smoke test ran"
+
+Or "staging changed while the impact analysis ran". On Databricks and Azure Container Apps, the smoke test and the impact analysis check that staging still serves what this job deployed, before they score and again after. Here a deploy from another pipeline, or a change by hand, reached staging while the check ran, so what it scored may not be what this job deployed, and it writes no record. The check stops the same way, before it scores, when staging has changed since this job's deploy.
+
+Run the `staging` job again, or run a new pipeline: either deploys and checks again from the start. The message goes on to say what changed, for example:
+
+- **On Databricks**, `serves ..., not version ... alone, which this run deployed`, when another version was put on the staging endpoint, or `is no longer the version this run deployed`, when the staging model was renamed or the version made again under the same number.
+- **On Azure Container Apps**, `staging (...) no longer runs the revision ... this run deployed`, when a newer revision of the staging app has started.
+
+The target pages list them all: [Databricks](../targets/databricks.md#the-smoke-test-or-the-impact-analysis-stops), [Azure Container Apps](../targets/azure.md#the-smoke-test-or-the-impact-analysis-stops).
+
+### The production job fails to get the staging job's artifacts
+
+On Databricks and Azure Container Apps, the production job releases the record the `staging` job kept, `checked.json`. Once GitLab has deleted the job's artifacts, the job cannot be given them and fails. Nothing is rebuilt from what staging serves: run a new pipeline and release that one.
+
+### The production step refuses to release
+
+On Databricks and Azure Container Apps, the production step stops when it cannot release what the run's record names, and leaves the production endpoint or app as it was:
+
+| The message says | What it means | What to do |
+|---|---|---|
+| `The endpoint ... is being updated ... Nothing was copied.` | Databricks: the production endpoint is still being updated, by an earlier production run (one cancelled while it waited, for example) or in the workspace | Wait until the production endpoint is **Ready** on Databricks' **Serving** page, then start the production job again, with the same release code |
+| `is no longer the version the run checked` | Databricks: since the run, the staging model was renamed, or the version made again under the same number. Nothing was copied | Run a new pipeline and release that one |
+| `resolve version ... to different versions` and `the two must share a metastore` | Databricks: the MLflow workspace and the serving workspace resolve the model's name in different metastores. The staging deploy and its checks stop the same way | Point both pairs of Databricks secrets at workspaces that share a metastore, or at the same one. Run a new pipeline and release that one |
+
+Your target's page lists the rest: [Databricks](../targets/databricks.md#the-production-step-stops), [Azure Container Apps](../targets/azure.md#the-production-step-refuses-to-release).
+
+### The tag step fails
+
+The production job's last step tags the release in Git. On Databricks and Azure Container Apps it runs after the job's receipt `released.json` is written. The tag is:
+
+- **On Databricks**, `deploy/v` followed by the production model version this release made, which the step reads from the receipt.
+- **On a container target**, `deploy/` followed by the short commit. It marks the commit released, not the image: two pipelines of one commit build two images and share the tag. On Azure Container Apps the receipt names the image.
+
+When the tag is already there and names the commit being released, the step leaves it and passes. When it names another commit, the step fails, naming both commits. The release itself has been made, and on Databricks and Azure Container Apps the job keeps its receipt: only the tag is missing.
+
+When the push itself is refused, the job's token may not push: [Step 1](#step-1-add-your-credentials-as-cicd-variables) says how to allow it.

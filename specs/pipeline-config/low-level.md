@@ -836,8 +836,10 @@ connection, its deploy, smoke and impact steps are each an `AzureCLI@2` task
 (`_azure_cli_step`) whose script exports the subscription the connection signs in to
 (`_AZURE_CLI_SUBSCRIPTION`) before the command, and its stages name no variable group.
 `haute init` writes `haute[azure]` as such a project's requirement. Both commands refuse
-`--endpoint-suffix` for every target but Databricks, so only a Databricks project's generated
-smoke and impact steps pass it (`_verification_suffix_option`); every staging deploy step does;
+`--endpoint-suffix` for every target but Databricks, and refuse it beside `--staged`, so no
+generated smoke or impact step passes it (a promoting target's take the run's record, which
+names staging; the generic container target's call its configured addresses); every staging
+deploy step does;
 `starter_form(name)` renders the blank form `haute init --workbench` writes as the form
 folder's files, path to text, under the pipeline folder's `workbench/`
 ([workbench](../workbench/low-level.md)). `[server].host`, the optional

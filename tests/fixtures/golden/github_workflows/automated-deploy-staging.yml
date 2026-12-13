@@ -24,11 +24,14 @@ jobs:
       DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
       DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
 
-  deploy-staging:
-    name: Deploy → Staging
+  staging:
+    name: Staging
     needs: validate
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
+    permissions:
+      actions: read
+      contents: read
     env:
       DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
       DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
@@ -37,46 +40,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
+      - name: Check this run has not checked a release
+        run: uv run haute ci check-run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Deploy to staging
-        run: uv run haute deploy --endpoint-suffix "-staging"
-
-  smoke-test:
-    name: Smoke Test Staging
-    needs: deploy-staging
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
-      DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
-      DATABRICKS_RATING_HOST: ${{ secrets.DATABRICKS_RATING_HOST }}
-      DATABRICKS_RATING_TOKEN: ${{ secrets.DATABRICKS_RATING_TOKEN }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
+        run: uv run haute deploy --endpoint-suffix "-staging" --record staged.json
       - name: Score test quotes against staging endpoint
-        run: uv run haute smoke --endpoint-suffix "-staging"
-
-  impact-analysis:
-    name: Impact Analysis
-    needs: smoke-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
-      DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
-      DATABRICKS_RATING_HOST: ${{ secrets.DATABRICKS_RATING_HOST }}
-      DATABRICKS_RATING_TOKEN: ${{ secrets.DATABRICKS_RATING_TOKEN }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/setup
+        run: uv run haute smoke --staged staged.json --record smoked.json
       - name: Compare staging vs production predictions
-        run: uv run haute impact --endpoint-suffix "-staging"
-      - name: Upload impact report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: impact-report
-          path: impact_report.md
+        run: uv run haute impact --staged smoked.json --record checked.json
       - name: Record deployed SHA
         run: >-
           echo "Staged commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the checked release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-release
+          path: |
+            checked.json
+            impact_report.md
+          overwrite: false
+          if-no-files-found: error
+      - name: Upload impact report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: impact-report-${{ github.run_attempt }}
+          path: impact_report.md

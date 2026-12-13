@@ -25,9 +25,9 @@ This guide covers packaging a Haute pipeline as a **Docker container** - a self-
 
 The generated CI workflow logs in to the registry with the credentials from [Step 2](#step-2-add-registry-credentials-to-ci), then builds the image and pushes it. IT handles the infrastructure.
 
-CI also has a smoke step and an impact step, which call the running services ([what these are](../ci/index.md#validation-and-release-controls)). They can only run once IT has given you the services' addresses ([Step 4](#step-4-give-smoke-and-impact-their-endpoints)).
+CI's staging job also has a smoke step and an impact step, which call the running services ([what these are](../ci/index.md#validation-and-release-controls)). They can only run once IT has given you the services' addresses ([Step 4](#step-4-give-smoke-and-impact-their-endpoints)).
 
-Nothing in CI starts the new image, so right after a merge the staging service still runs the release before. The smoke step checks for that: each image says which commit it was built from, and the step stops, sending no quote, until the staging service runs the image this merge built. Once IT (or your platform) has started that image, run the smoke job again.
+Nothing in CI starts the new image, so right after a merge the staging service still runs the release before. The smoke step checks for that: each image says which commit it was built from, and the step stops, sending no quote, until the staging service runs an image of this merge's commit. Once IT (or your platform) has started that image, run the staging job again. It builds and pushes the image again, then runs the smoke and impact steps.
 
 ---
 
@@ -159,13 +159,13 @@ You don't run any deploy command. When you merge to main, CI automatically:
 Once the image is in the registry, your IT team (or a separate platform workflow) can pull and run it.
 
 !!! success "What does success look like?"
-    After the `haute deploy` job succeeds, you should see:
+    After the `haute deploy` step succeeds, you should see:
 
     1. **In the CI logs** - `✓ Deployed: motor-pricing at a1b2c3d`, followed by `Image:` and the image tag, such as `ghcr.io/yourorg/motor-pricing:a1b2c3d`
     2. **From your IT team** - confirmation that the image is running and the endpoint URL to test
-    3. **In the CI workflow** - smoke and impact jobs can pass only after your IT team runs this merge's image as the staging service and you have set its address ([Step 4](#step-4-give-smoke-and-impact-their-endpoints)); the impact report compares against production once its address is set too
+    3. **In the CI workflow** - the staging job's smoke and impact steps can pass only after your IT team runs this merge's image as the staging service and you have set its address ([Step 4](#step-4-give-smoke-and-impact-their-endpoints)); the impact report compares against production once its address is set too
 
-    A green deploy job confirms only that validation passed and the image was packaged and pushed. It is not evidence that a live endpoint exists, and it does not turn the later smoke and impact jobs green by itself. The pipeline is live only after your IT team has started the image and its health checks pass.
+    A passed deploy step confirms only that validation passed and the image was packaged and pushed. It is not evidence that a live endpoint exists, and it does not make the smoke and impact steps pass by itself. The pipeline is live only after your IT team has started the image and its health checks pass.
 
 ---
 
@@ -187,7 +187,7 @@ endpoint_url = "https://motor-pricing.example.com"
 | Situation | What happens |
 |---|---|
 | The staging address is not set | The smoke step stops with "No staging endpoint URL configured" |
-| The staging service still runs an earlier image | The smoke step stops, naming the commit the service runs and the commit it expected. Run the job again once the new image is started |
+| The staging service still runs an earlier image | The smoke step stops, naming the commit the service runs and the commit it expected. Run the staging job again once the new image is started |
 | Production has not been released yet | The impact step reports a first deployment instead of a comparison. It knows from your repository, where the production job tags each release `deploy/...` |
 | After the first release | Production must answer at its address. An unset address, an error status (404 included) or no answer fails the impact step |
 

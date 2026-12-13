@@ -23,7 +23,20 @@ Before a deploy that is not a dry run hands the package to the target, Haute val
 
 **What fails the run.** The report is advisory: the changes it shows never fail the run. An endpoint that cannot be reached does fail it, and so does one that answers with a different number of rows than the quotes it was sent.
 
-**What production may take.** On Databricks and Azure Container Apps, production is released from what staging runs, and only once staging's checks have passed it. Each check records its pass on what staging runs (the model version, or the container app's image) when it finishes: first the smoke test, then the impact analysis, which checks only what the smoke test passed. If a deploy changed staging while a check ran, that check records nothing and fails, and the impact analysis fails on anything the smoke test has not passed, such as a deploy from another run that reached staging in between. The production step refuses anything without the impact analysis's record, so a staging deploy run again whose checks failed is never released on the strength of an earlier run's.
+**One staging job.** The staging deploy, the smoke test and the impact analysis run as one staging job, on every provider. Running the job again deploys and checks again from the start: a check never runs on its own against what another attempt deployed. On AWS ECS and GCP Cloud Run the job holds the deploy alone.
+
+**What production may take.** On Databricks and Azure Container Apps, production releases what one run's staging job checked: the exact model version or image its smoke test and impact analysis passed, even if staging has been deployed again since.
+
+- The staging deploy records what it put on staging: the model version, or the container app's image.
+- The smoke test, then the impact analysis, each check that staging serves exactly that, before they score and again after. If a deploy changed staging while a check ran, that check records nothing and fails.
+- Once the job has passed, it publishes the impact analysis's record with the report, as the run's `checked-release` artifact.
+- The production step releases what that record names, and nothing else: it builds nothing, and never falls back to what staging serves.
+
+The other targets run the same staging job without these records, and their production step builds.
+
+**How a run is tied to the report you approve**, on Databricks and Azure Container Apps. On GitHub and Azure DevOps a run checks one release: a staging job that has published its record refuses to run again, and you start a new run instead. On GitHub you start production with the Deploy run to release. On GitLab, whoever starts production gives the release code at the top of the report they read, and a staging job run again since then has made another code, which is refused.
+
+**How long a run can be released**, on Databricks and Azure Container Apps. For as long as your provider keeps the run's artifacts, which its retention settings decide. Once `checked-release` has gone, make a new run: nothing is rebuilt from what staging serves.
 
 The workflow files `haute init` generates are ordinary files that your team owns. They run Haute commands in sequence. They do **not** themselves provision infrastructure or create a staging environment. Whether they run, whether production requires approval, and how a failed stage is handled are set in your CI provider and your repository's policies. Review the generated workflows, and decide [who can start production](#who-can-start-production), before relying on them for a release process. The CI setup guides ([GitHub Actions](github-actions.md), [GitLab](gitlab.md), [Azure DevOps](azure-devops.md)) cover the generated jobs' behaviour and the platform configuration they need.
 
@@ -41,7 +54,7 @@ An **environment** is a named deployment stage in your CI provider, which can be
 **On GitLab**
 
 - The production deploy runs under no environment.
-- Anyone allowed to merge to `main` can click the ▶ play button: who may merge to `main` is who may start the job.
+- Anyone allowed to merge to `main` can start the production job: who may merge to `main` is who may start it. On Databricks and Azure Container Apps they start it from the job's page, with the release code ([GitLab CI/CD](gitlab.md#8-you-promote-to-production-manual)).
 - Nobody else is asked to approve the deploy. This works on every plan, a free one included.
 
 **On Azure DevOps**
@@ -69,6 +82,14 @@ Then:
     | Azure DevOps | An **Approvals** check | |
 
 The production job then waits for one of the reviewers. On a plan without these features, leave `environment` unset, since an environment without reviewers gates nothing.
+
+**Who these checks hold off.** The release checks in [Validation and release controls](#validation-and-release-controls) stop the generated workflows from releasing anything but the release that was approved. They do not hold off someone who can change the workflows: whoever can edit the production workflow on a branch and start it there, or change the pipeline file on `main`, can remove a check or write a record by hand. Haute treats those people as trusted. Where they are not, keep production's credentials where only `main` reaches them, which the workflow files cannot change:
+
+| Provider | Where production's credentials go |
+|---|---|
+| GitHub | A GitHub environment with a deployment branch rule |
+| GitLab | A protected environment, with protected variables |
+| Azure DevOps | A service connection and an environment with a branch control check |
 
 ### Where the jobs run
 

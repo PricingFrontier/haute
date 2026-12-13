@@ -722,7 +722,9 @@ def test_update_passes_the_recorded_staging_suffix(runner, project: Path) -> Non
 
     assert result.exit_code == 0, result.output
     staging = (project / ".github" / "workflows" / "deploy-staging.yml").read_text(encoding="utf-8")
-    assert staging.count('--endpoint-suffix "-stg"') == 3
+    # The staging deploy's: the smoke test and the impact analysis take its record, which
+    # names the endpoint.
+    assert staging.count('--endpoint-suffix "-stg"') == 1
     assert '--endpoint-suffix "-staging"' not in staging
 
 

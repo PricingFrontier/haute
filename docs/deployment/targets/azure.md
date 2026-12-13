@@ -137,17 +137,20 @@ You don't run any deploy command. When you merge to main, CI automatically:
 2. Generates a FastAPI app and Dockerfile
 3. Builds the Docker image and pushes it to your ACR
 4. Updates the staging container app to that image, waits until the new revision takes the app's requests and answers its health check, then records the release on the app
-5. Smoke-tests the staging app with your test quotes
+5. Smoke-tests the new revision with your test quotes, at the revision's own address
 6. Compares staging with production in an impact report ([what these are](../ci/index.md#validation-and-release-controls))
+7. Publishes the run's record of the image those checks passed, with the report, for production to release
+
+Steps 2 to 7 are one staging job. The deploy records the image and the revision it put on staging, and the smoke test and the impact analysis each check that the staging app still runs exactly that revision, before they score and again after.
 
 **What the image holds.** Haute's scoring runtime (Polars and NumPy among it), the packages your model files need, and every package your own code imports: the pipeline's imports (**Imports** in the Utility panel), its utility files and its nodes' code. Each is installed at the version your project has, so a package you add with `uv add` and import is in the image without a setting. A package your project has and the pipeline never imports is left out.
 
 **If the new revision does not serve.** The deploy gives the new revision ten minutes to take the app's requests, and Azure keeps sending them to the release the app had until it does. The revision then has five minutes to answer its health check. When it fails either, CI puts back the image the app ran before and the deploy job fails.
 
-**Releasing to production** is your CI provider's production step ([GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md) or [Azure DevOps](../ci/azure-devops.md)). It builds nothing. It takes the image the staging app runs, the one the smoke test and the impact report checked, and updates the production container app to it the same way, so what you tested is what goes live. It stops, changing nothing, when staging runs another commit than the one you are releasing ([what to do](#the-production-step-refuses-to-release)).
+**Releasing to production** is your CI provider's production step ([GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md) or [Azure DevOps](../ci/azure-devops.md)). It builds nothing. It takes the image the run's smoke test and impact report checked, from the run's record, and updates the production container app to it the same way, so what you tested is what goes live. It releases that image even if staging has been deployed again since ([when it stops](#the-production-step-refuses-to-release)).
 
 !!! success "What does success look like?"
-    The deploy job's log shows the revision it started, then that the revision takes the app's requests and answers `/health`, and ends with `Deployed: motor-pricing at a1b2c3d`, the image, and the address the app serves at. The smoke and impact jobs then run against that address. A production release's log starts with the image it took from staging, where a staging deploy's shows a build.
+    The staging deploy's log shows the revision it started, then that the revision takes the app's requests and answers `/health`, and ends with `Deployed: motor-pricing at a1b2c3d`, the image, and the address the app serves at. The smoke and impact steps then check that revision at its own address. A production release's log starts with the image the run checked (`The run checked ... for commit ...`), where a staging deploy's shows a build.
 
 ---
 
@@ -195,16 +198,23 @@ A deploy checks, before it builds, that your registry is set on the container ap
 
 On an app's first deploy the job takes about ten minutes to fail this way, and the message goes on to say that putting the previous release back failed too. The previous release there is the placeholder image IT created the app with, which never served, so nothing was lost.
 
-### The production step refuses to release
+### The smoke test or the impact analysis stops
 
-The production step releases the image staging runs, for the commit it was started on, once staging's checks have passed it: the smoke test and then the impact analysis each record their pass on the staging app when they finish, and the next staging deploy clears both. It stops before it changes anything when it cannot:
+The smoke test and the impact analysis check that the staging app runs exactly the revision this run's deploy started, on the image it pushed, before they score and again after. When it does not, the check stops and writes no record, so the run has nothing to release:
 
 | The message says | What it means | What to do |
 |---|---|---|
-| `staging's app records no release` | No deploy has reached the staging app yet | Merge to main, or run the staging deploy again, then release |
-| `staging runs commit ..., not ...` | Staging runs another commit than the one this step was started on: a newer merge has reached staging, or this commit never did | Release the commit staging runs. On GitHub, paste it into the production workflow's box. On GitLab and Azure DevOps, run the production step of that commit's pipeline |
-| `does not run the release it records` | The staging app's image was changed outside CI | Run the staging deploy again, then release |
-| `which staging's checks (the smoke test, then the impact analysis) have not passed` | Staging runs an image its checks have not passed: a staging deploy ran again and its smoke test or impact analysis failed or did not run | Run the staging pipeline again. Once its checks pass, release |
+| `staging (...) no longer runs the revision ... this run deployed` | Another deploy, or a change by hand, started a newer revision of the staging app | Run the staging job again, or start a new run |
+| `is not serving the image this run deployed` | The revision this run started is no longer active and provisioned on the image it pushed | Run the staging job again, or start a new run |
+| `staging changed while the smoke test ran` or `staging changed while the impact analysis ran` | One of the changes above happened while the check scored. The rest of the message says which | Run the staging job again, or start a new run |
+
+Running the staging job again deploys and checks again from the start.
+
+### The production step refuses to release
+
+The production step releases the image the run's record names: the one that run's smoke test and impact analysis checked, whatever the staging app runs now. It reads nothing from the staging app. It checks the production app first, as a staging deploy checks the staging app, and stops before it changes anything when the app cannot take the image ([The deploy stops before it builds anything](#the-deploy-stops-before-it-builds-anything)). For example, the production app may not have your registry set on it.
+
+The release also needs the image to be in the registry still. When your registry's retention has deleted it, the production step fails at Azure's update of the production app: start a new run and release that one.
 
 ### The new revision did not serve
 
@@ -310,7 +320,7 @@ As an analyst, **you can skip this section entirely** - send this page to whoeve
 
     Add your own sizing to `az containerapp create` (`--cpu`, `--memory`, `--min-replicas`, `--max-replicas`). A deploy changes none of it.
 
-    A deploy records each release on its app as three Azure tags (`haute-image`, `haute-release` and `haute-commit`). Leave them: the production step reads the staging app's to know which image to release.
+    A deploy records each release on its app as three Azure tags (`haute-image`, `haute-release` and `haute-commit`). Leave them: they show which release each app runs.
 
 ??? note "4. Create a Service Principal for deployments (click to expand)"
 
