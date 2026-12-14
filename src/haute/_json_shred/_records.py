@@ -28,6 +28,7 @@ from haute._execution_context import (
     current_execution_context,
 )
 from haute._input_files import (
+    MSGSPEC_DECODE_FAULTS,
     NO_QUOTES,
     UTF8_BOM,
     bom_length,
@@ -716,8 +717,10 @@ def _iter_root_array_values(f: BinaryIO, pos: int, limit: int) -> Iterator[Any]:
             if guess is not None and guess.start(2) - guess.start(1) <= limit:
                 try:
                     value = msgspec.json.decode(view[guess.start(1) : guess.end(1)])
-                except (msgspec.DecodeError, UnicodeDecodeError):
-                    pass  # misled by a string, or malformed: found exactly below
+                except MSGSPEC_DECODE_FAULTS:
+                    # Misled by a string, malformed, or nested deeper than its brackets
+                    # showed (brackets inside strings hide nesting): found exactly below.
+                    pass
                 else:
                     yield value
                     at = guess.end()

@@ -130,14 +130,19 @@ def test_runtime_owner_record_rejects_unknown_format_version(tmp_path: Path) -> 
     [
         b'{"format_version":1,"pid":1,"created_at":1' + b"0" * 400 + b"}",
         b'{"format_version":1,"pid":1' + b"0" * 30 + b',"created_at":1.0}',
+        b'{"format_version":1,"pid":1,"created_at":1.0,"x":'
+        + b"[" * 100_000
+        + b"]" * 100_000
+        + b"}",
     ],
-    ids=["created-at-past-a-float", "pid-past-any-process"],
+    ids=["created-at-past-a-float", "pid-past-any-process", "nested-past-the-recursion-limit"],
 )
 def test_runtime_owner_record_holds_an_integer_past_its_range_malformed(
     tmp_path: Path, payload: bytes
 ) -> None:
     """The metadata's integers are read exactly: one past a float's range, or past any
-    process id, makes the record malformed (``None``) rather than failing recovery."""
+    process id, makes the record malformed (``None``) rather than failing recovery, as
+    does nesting past the interpreter's recursion limit."""
     owner = tmp_path / "owner"
     owner.mkdir()
     (owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME).write_bytes(payload)

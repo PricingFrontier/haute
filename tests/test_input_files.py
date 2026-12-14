@@ -52,6 +52,12 @@ def test_parse_json_reads_integers_exactly_and_a_repeated_key_by_its_last_value(
         (b'{"id":"\\ud800"}', "Unpaired surrogate in \\uXXXX escape", 7),
         (b'["\\udc00"]', "Unpaired surrogate in \\uXXXX escape", 2),
         (b'["\\ud800\\n\\udc00"]', "Unpaired surrogate in \\uXXXX escape", 2),
+        (b'"\\ud800"', "Unpaired surrogate in \\uXXXX escape", 1),
+        # A fault inside the string, before the surrogate's escape, comes first.
+        (b'{"s":"\\q\\ud800"}', "Invalid \\escape", 6),
+        (b'{"s":"a\x01\\ud800"}', "Invalid control character at", 7),
+        (b'[1 "\\ud800"]', "Expecting ',' delimiter", 3),
+        (b'1 "\\ud800"', "Extra data", 2),
         # The earliest fault comes first, whichever reader would find it.
         (b'{"n":NaN,"x":}', "Expecting value", 5),
         (b'{"x" 1, "n": NaN}', "Expecting ':' delimiter", 5),

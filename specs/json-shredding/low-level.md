@@ -99,7 +99,9 @@ Submodel graph expansion and boundary rewiring are owned by
   is held; its own decode errors (`unexpected end of data`, `trailing comma in array`,
   `unexpected '}'`, `unexpected trailing data`) are raised at the fault's byte offset in
   the file (a trailing comma at the comma), and an element msgspec refuses is placed by
-  `_loads_at`. A guess msgspec refuses is only a miss: the exact scan finds the element. On a
+  `_loads_at`. A guess msgspec refuses is only a miss, nesting past the recursion limit
+  included (brackets inside strings can hide nesting from the count): the exact scan finds
+  the element. On a
   42–53 MB, 167,103-record nested array it reads in about 2.5 times the JSONL time,
   against 41 times for the byte-at-a-time reader it replaced.
 - `_jsonl_record(raw_line, stats, *, offset)` — the one JSONL line decode (strip, skip a

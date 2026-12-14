@@ -17,6 +17,8 @@ from typing import Annotated, Any
 
 import msgspec
 
+from haute._input_files import MSGSPEC_DECODE_FAULTS
+
 _INITIAL_SAMPLE_RECORDS = 10_000
 _RELEARN_RECORDS = 100
 _MAX_COMPILATIONS = 8
@@ -214,7 +216,7 @@ class InferenceFilter:
             return False
         try:
             self._decoder.decode(raw)
-        except (msgspec.DecodeError, UnicodeDecodeError):
+        except MSGSPEC_DECODE_FAULTS:
             # The typed decode may reject an earlier duplicate value that the
             # ordinary parser overwrites, and places no fault. Reparse the
             # original bytes to retain the ordinary input/error contract.

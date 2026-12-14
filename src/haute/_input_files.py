@@ -263,10 +263,10 @@ _EXTRA_DATA = "Extra data"
 # What Python's reader says where text cut before a value, or before a key, runs out.
 _EXPECTING_THE_TOKEN = (_NOT_A_VALUE, "Expecting property name enclosed in double quotes")
 
-# What msgspec refuses with: malformed JSON (a number out of range is its ValidationError,
-# a DecodeError), bytes inside a string that are not UTF-8, and nesting past the
-# interpreter's recursion limit.
-_DECODE_FAULTS = (msgspec.DecodeError, UnicodeDecodeError, RecursionError)
+#: What msgspec refuses JSON with: malformed JSON (a number out of range is its
+#: ValidationError, a DecodeError), bytes inside a string that are not UTF-8, and nesting
+#: past the interpreter's recursion limit. Every direct msgspec decode catches all three.
+MSGSPEC_DECODE_FAULTS = (msgspec.DecodeError, UnicodeDecodeError, RecursionError)
 
 # The tokens Python's JSON reader takes and msgspec refuses are among these: a string
 # (whose escapes may hold half of a surrogate pair), a constant JSON does not have, and a
@@ -293,7 +293,7 @@ def parse_json(raw: bytes | bytearray | memoryview) -> Any:
     """
     try:
         return msgspec.json.decode(raw)
-    except _DECODE_FAULTS as exc:
+    except MSGSPEC_DECODE_FAULTS as exc:
         offset, words = json_fault(raw, exc)
         raise json.JSONDecodeError(words, "", offset) from exc
 
@@ -307,10 +307,10 @@ def json_fault(raw: bytes | bytearray | memoryview, exc: BaseException) -> tuple
     (:data:`NOT_UTF8`); else the earlier of where Python's JSON reader faults, in its
     words, as Load File words them, and the first token Python's reader takes and msgspec
     does not (a constant JSON does not have, a number out of range, half of a surrogate
-    pair). Python's reader reads only the text before that token, so it builds no more
-    than msgspec built before refusing. Nesting past the interpreter's recursion limit is
-    placed at the value's first byte. Only a refusal is placed: nothing here accepts what
-    msgspec refused.
+    pair). Python's reader reads only the text before that token (a string's up to the
+    escape, closed there), so it builds no more than msgspec built before refusing.
+    Nesting past the interpreter's recursion limit is placed at the value's first byte.
+    Only a refusal is placed: nothing here accepts what msgspec refused.
     """
     try:
         text = str(raw, "utf-8")
@@ -320,13 +320,27 @@ def json_fault(raw: bytes | bytearray | memoryview, exc: BaseException) -> tuple
     if isinstance(exc, RecursionError):
         return first, _TOO_DEEP
     token = _first_token_msgspec_refuses(text)
-    end = len(text) if token is None else token.start
+    in_string = token is not None and token.at > token.start
+    if token is None:
+        end, read = len(text), text
+    elif in_string:
+        # The string's text before the escape is read too, the string closed there, so a
+        # fault inside it before the escape (an escape or a character JSON does not have)
+        # comes first.
+        end, read = token.at, text[: token.at] + '"'
+    else:
+        end, read = token.start, text[: token.start]
     try:
-        json.loads(text[:end])
+        json.loads(read)
     except json.JSONDecodeError as fault:
-        # Cut at the token, Python's reader runs out where it expects a value or a key:
-        # that is the token's fault. Anything else it finds is its own, and earlier.
-        if token is None or fault.pos < end or fault.msg not in _EXPECTING_THE_TOKEN:
+        # Read up to the token, Python's reader runs out where it expects a value or a key,
+        # or meets the quote that closed the string: that is the token's fault. Anything
+        # else it finds is its own, and earlier.
+        if (
+            token is None
+            or fault.pos < end
+            or (not in_string and fault.msg not in _EXPECTING_THE_TOKEN)
+        ):
             return _bytes_before(text, fault.pos), fault.msg
     except RecursionError:
         if token is None:
@@ -334,7 +348,7 @@ def json_fault(raw: bytes | bytearray | memoryview, exc: BaseException) -> tuple
     except ValueError:
         pass  # an integer past Python's digit limit: msgspec refuses it too, as a token
     else:
-        if token is not None:
+        if token is not None and not in_string:
             # A whole value precedes the token: the token is content after it.
             return _bytes_before(text, token.start), _EXTRA_DATA
     if token is None:

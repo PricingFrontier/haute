@@ -612,3 +612,21 @@ def test_record_iterator_rejects_incomplete_or_trailing_array_syntax(
         1,
         column,
     )
+
+
+def test_an_element_whose_strings_hide_its_nesting_is_refused_in_words(tmp_path) -> None:
+    """Brackets inside strings make a 2,001-deep element look two deep to the bracket
+    guess, whose own decode then recurses past the interpreter's limit: the element is
+    found exactly and refused as the file's fault, never as a RecursionError."""
+    depth = 2_000
+    element = b'{"root":' + b'{"a":"}","b":' * depth + b"0" + b',"c":"{"}' * depth + b"}"
+    assert len(element) < _records._STRUCTURED_INPUT_PARSE_CHUNK_BYTES
+    path = tmp_path / "deep.json"
+    path.write_bytes(b"[" + element + b"]")
+
+    with pytest.raises(InputFileError) as raised:
+        list(_records._iter_records(path))
+
+    assert raised.value.message == (
+        "deep.json is not valid JSON: Arrays and objects nested too deeply at line 1, column 2."
+    )

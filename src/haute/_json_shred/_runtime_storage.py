@@ -23,6 +23,7 @@ import msgspec
 from haute import _file_lock
 from haute._env import int_env
 from haute._file_lock import UnsafeCachePathError
+from haute._input_files import MSGSPEC_DECODE_FAULTS
 from haute._logging import get_logger
 from haute._process_memory import process_is_alive
 from haute._project_context import current_project
@@ -143,7 +144,7 @@ def _remove_empty_runtime_owner_dir(owner_dir: Path) -> None:
 def _runtime_owner_record(owner_dir: Path) -> tuple[int, float] | None:  # pragma: no mutate
     try:
         payload = msgspec.json.decode((owner_dir / _RUNTIME_OWNER_META_FILENAME).read_bytes())
-    except (OSError, ValueError):
+    except (OSError, *MSGSPEC_DECODE_FAULTS):
         return None
     if (
         not isinstance(payload, dict)
