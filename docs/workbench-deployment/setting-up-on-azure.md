@@ -36,7 +36,7 @@ Most companies keep the registry, the database and the apps off the internet, on
 | What | With no public access | Step |
 |---|---|---|
 | The registry | Premium, with **Public network access** disabled and a private endpoint | 2 |
-| The databases | A Managed Instance reached at its VNet-local endpoint, or a private endpoint | 3 |
+| The databases | A Managed Instance reached at its VNet-local endpoint, or a private endpoint. On an Azure SQL logical server, also **Public network access** set to **Disabled**: adding a private endpoint leaves it on | 3 |
 | The Container Apps environment | On a subnet of your virtual network, with **Internal** accessibility | 4 |
 | The pipeline's agents | Self-hosted agents, in an agent pool of your own, on a network that reaches the registry and the apps | 6 |
 
@@ -44,14 +44,15 @@ The traffic to allow inside your network, all of it TCP:
 
 | From | To | Port | For |
 |---|---|---|---|
-| The Container Apps environment's subnet | A Managed Instance's whole subnet, at its VNet-local endpoint; or a Managed Instance's private endpoint | 1433 | The apps' quotes |
+| The Container Apps environment's subnet | A Managed Instance: its whole subnet, at its VNet-local endpoint, or its private endpoint | 1433 | The apps' quotes |
+| The Container Apps environment's subnet | An Azure SQL Database's private endpoint | 1433 to 65535, with the Redirect connection policy | The apps' quotes |
 | The Container Apps environment's subnet | The registry's private endpoint | 443 | Pulling each release's image |
 | The agents | The registry's private endpoint | 443 | Pushing each release's image |
 | The agents | The Container Apps environment's static IP address | 443 | Checking each rollout, and comparing staging with production |
-| Your team's machines | The databases | 1433, or 3342 for a Managed Instance's public endpoint | **Schema**, the tables' SQL, and `haute app serve` |
+| Your team's machines | The databases, as the apps reach them, or a Managed Instance's public endpoint | As for the apps; 3342 for the public endpoint | **Schema**, the tables' SQL, and `haute app serve` |
 | Underwriters' and your team's machines | The Container Apps environment's static IP address | 443 | Opening the apps |
 
-An Azure SQL Database is reached through a private endpoint instead. With the Redirect connection policy, which Microsoft recommends there, that is TCP ports 1433 to 65535 to the endpoint's network ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)).
+Microsoft recommends the Redirect connection policy for an Azure SQL Database reached through a private endpoint, and gives the port range it needs ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)).
 
 Private names resolve only where their private DNS zone is linked or forwarded. Link `privatelink.azurecr.io` (step 2) and the environment's own zone (step 4) to the virtual networks the agents and the environment are on. Underwriters' machines must resolve the environment's zone too, usually through your company's DNS.
 
@@ -90,7 +91,7 @@ Outbound traffic to the internet is in step 4 for the apps and step 6 for the ag
 - **Network access from the apps' Container Apps environment.** Decide how now, since step 4 fixes the environment's network when it makes it. Make the rule once the environment exists ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)):
     - **A Managed Instance at its VNet-local endpoint**, `<instance>.<dns-zone>.database.windows.net`: an inbound rule on the network security group of the instance's subnet, from the environment's subnet, on TCP port 1433, to the instance's whole subnet. That is all either connection type needs, Redirect as well as Proxy ([Microsoft's connection types](https://learn.microsoft.com/azure/azure-sql/managed-instance/connection-types-overview)).
     - **A Managed Instance through a private endpoint**: TCP port 1433 to the endpoint's address ([Microsoft's private endpoints](https://learn.microsoft.com/azure/azure-sql/managed-instance/private-endpoint-overview)).
-    - **An Azure SQL Database**: a private endpoint, on the ports [Before you start](#before-you-start-the-network) gives, or a server firewall rule for the environment's outbound address.
+    - **An Azure SQL Database**: a private endpoint, on the ports [Before you start](#before-you-start-the-network) gives, or a server firewall rule for the environment's outbound address. With a private endpoint and no public access, also set the server's **Public network access** to **Disabled**: adding the endpoint leaves it on ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview#disable-public-access-to-your-logical-server)).
 
 ## 4. The Container Apps environment and the two apps
 
@@ -164,7 +165,7 @@ Those two environments are Azure DevOps' own, which the pipeline's stages deploy
 | The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com` on HTTP 80, and `esm.ubuntu.com` and `packages.microsoft.com` on HTTPS 443 | Each source's own |
 | Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` | HTTPS 443 |
 
-The Debian and Ubuntu package sources are plain HTTP: `apt` checks each package's signature instead.
+The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it.
 
 A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache.
 

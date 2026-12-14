@@ -421,7 +421,7 @@ You need your own pool when the registry, the hosted apps or anything else the p
     - in a workbench project, each hosted app's address, and the other names under its Container Apps environment's domain. A rollout checks the new release at the release's own address, which Azure gives each release under that domain, beside the app's. For an environment inside your network, those are the names the wildcard record of its private DNS zone covers
     - in a project that deploys to Azure Container Apps, the same: the smoke test and the impact analysis check the new revision at its own address, under the Container Apps environment's domain
 
-The Debian and Ubuntu package sources are plain HTTP: `apt` checks each package's signature instead.
+The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it.
 
 A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache.
 

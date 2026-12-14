@@ -33,7 +33,7 @@ Once, for each hosted environment's database:
 | What | Why |
 |---|---|
 | A database user for the app's sign-in, with the permissions below | The app checks each permission as it starts. Until it has them all, it refuses whatever needs a missing one, and names each one it lacks |
-| A way through from the app to the server: on Azure SQL Database, a private endpoint the Container Apps environment's network reaches, or a firewall rule for the environment's outbound address; on a Managed Instance, a route to its subnet ([Azure SQL Managed Instance](#azure-sql-managed-instance)). With the Redirect connection policy, a private endpoint to Azure SQL Database needs TCP ports 1433 to 65535 to the endpoint's network ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)) | The server refuses an address it has not been told of |
+| A way through from the app to the server: on Azure SQL Database, a private endpoint the Container Apps environment's network reaches, or a firewall rule for the environment's outbound address; on a Managed Instance, a route to its subnet ([Azure SQL Managed Instance](#azure-sql-managed-instance)). With the Redirect connection policy, a private endpoint to Azure SQL Database needs TCP ports 1433 to 65535 to the endpoint's network. With a private endpoint and no public access, the server's **Public network access** is also set to **Disabled**, since adding the endpoint leaves it on ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)) | The server refuses an address it has not been told of |
 
 The app's user needs:
 
