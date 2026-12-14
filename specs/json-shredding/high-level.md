@@ -90,12 +90,12 @@ through the same parsed table specs, type checks, skip accounting and conservati
 guards, into private spill-backed lazy frames.
 Schema inference can sniff a v2 config from a data file
 directly, sampling optionally, widening column types across every record seen and
-naming collision-free bare leaf keys as their own column names. An integer an `int`
-column (a signed 64-bit integer) cannot hold is inferred `float`, as an `int` column
-holding a fraction is, so inference never proposes a column its own build refuses. A
-`float` column takes such an integer as the nearest float and refuses one past a float's
-range as a value that does not match the column's type; a `str` column keeps every
-digit. Complete inference
+naming collision-free bare leaf keys as their own column names. An integer is inferred
+`int` within 64 bits (from −2⁶³ to 2⁶⁴−1) and `float` beyond them, as Haute has always
+typed JSON integers; an `int` column (a signed 64-bit integer) refuses one past 2⁶³−1 when
+it builds, naming the column. A `float` column takes an integer as the nearest float and
+refuses one past a float's range as a value that does not match the column's type; a `str`
+column keeps every digit. Complete inference
 learns a structural filter from an initial 10,000 records and checks the remaining
 records in native code; differences still extend the schema or produce the same
 errors as the full inference walk. This optimization never omits the rest of the
@@ -135,12 +135,15 @@ quotes, so a failed export never looks like a day with none. An empty JSON Lines
 which has no `[]`, holds no quotes. A file that is not JSON, or whose bytes are not UTF-8,
 is refused as `InputFileError`, naming the file from the project root and the line and
 column of the fault, in every build, preview and run. A request file's JSON is read
-strictly, as RFC 8259 writes it, by msgspec (`haute._input_files.json_value`): `NaN`,
+strictly, as RFC 8259 writes it, by msgspec (`haute._input_files.parse_json`): `NaN`,
 `Infinity`, a number past a float's range, an integer longer than 4,300 digits and a `\u`
 escape holding half of a UTF-16 surrogate pair are faults like a missing comma. msgspec
-alone decides what is accepted. A fault Python's JSON reader also finds is placed and worded
-as Python's reader places and words it, as Load File's are; the faults Python's reader
-accepts are placed at their own token. An integer is read exactly, whatever its size.
+alone decides what is accepted. The earliest fault is the one named: a byte that is not
+UTF-8 first, wherever it is; otherwise a fault Python's JSON reader finds is placed and
+worded as Python's reader places and words it, as Load File's are, and one it accepts is
+placed at its own token, whichever comes first. Python's reader reads only the text before
+that token, so placing a fault builds no more than msgspec built before refusing. An
+integer is read exactly, whatever its size.
 
 The configured structured-input record limit is a hard bound, not merely a flush
 hint. A JSON root object, JSONL line, JSON array element, repeated XML child, or XML

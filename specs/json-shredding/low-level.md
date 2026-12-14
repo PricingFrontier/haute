@@ -109,10 +109,10 @@ Submodel graph expansion and boundary rewiring are owned by
   offset (to the file's end when `end` is `None`), reading through the file's leading
   byte-order mark in the range that starts at 0; the serial JSONL arm of `_iter_records`
   is `_iter_range_records(path, 0, None, stats)`.
-- `_loads_at(raw, start)` — every record parse: `haute._input_files.json_value(raw)`
+- `_loads_at(raw, start)` — every record parse: `haute._input_files.parse_json(raw)`
   (msgspec, strict; a repeated key keeps its last value; an integer exact), a fault
   re-raised as `json.JSONDecodeError(words, "", offset)` at its byte offset in the file
-  (`json_value`'s offset in the slice, plus *start*). `_records` looks `json_value` up
+  (`parse_json`'s offset in the slice, plus *start*). `_records` looks `parse_json` up
   when it parses, so a test can count the records that reach the ordinary parser. Every
   reader in the module raises its faults so, and
   `_iter_records`, the sampled reader, the parallel inference prefix and
@@ -324,7 +324,7 @@ v2 config and returns the source file (resolved) with its emitting tables in
 schema order. Each table's store identity (`haute._source_cache.SourceCacheIdentity`,
 provider `api_input`) has the descriptor
 `{path: <resolved source file>, table: {path: <table path>, columns: [[name,
-column path, type], ...selected columns in config order]}, shred_version: 4}`, a
+column path, type], ...selected columns in config order]}, shred_version: 5}`, a
 date column that sets a `format` appending it to its entry, so a changed format is
 a new table.
 Sibling tables and the port label are not part of it: editing one table moves only
@@ -341,6 +341,9 @@ unless set) rather than by Polars' format guess. Version 4 reads a request file 
 leading byte-order mark, refuses a `.json` file holding nothing (which version 3 published
 as a table of no rows) and two XML children of one name in different namespaces (which it
 merged into one list), so a table published from such a file is built again and refused.
+Version 5 reads a request file with msgspec, integers exact: a `str` column holds every
+digit of an integer beyond 64 bits, which version 4 (orjson) read as a float and wrote as
+that float's text.
 
 **Freshness** — `api_input_source_signature(path)` is the table generations'
 `source_signature`: `xxh64:<digest>:<size>` from the shared
@@ -636,8 +639,9 @@ planning, so an admitted execution sizes the generation it will read.
    `(key, is_array)` segment tuple; a nested scalar list widens a
    `scalar_levels[level]` type; a bare scalar widens
    `levels[level][obj_prefix + (k,)]`. A scalar's own type is `_infer_type(value)`:
-   `bool`, `int` for an integer from −2⁶³ to 2⁶³−1 (an `int` column is a Polars `Int64`),
-   `float` for a float or an integer beyond that range, else `str`.
+   `bool`, `int` for an integer from −2⁶³ to 2⁶⁴−1, `float` for a float or an integer
+   beyond 64 bits, else `str`. (An `int` column is a Polars `Int64`, so its build refuses
+   an integer above 2⁶³−1 aloud.)
    `_reject_unexpressible_key` fails loud on
    a `$value`-colliding or dot-containing source key before it can be silently
    mis-addressed later. Each distinct key is validated once per accumulator;
@@ -654,14 +658,14 @@ planning, so an admitted execution sizes the generation it will read.
    every object depth. Parallel JSONL ranges also use a strict typed
    `msgspec.json.Decoder` to combine parsing and known-structure checking without
    first building a separate dictionary tree. Successful checks discard the
-   decoded value; only records decoded by the ordinary parser (`json_value`)
+   decoded value; only records decoded by the ordinary parser (`parse_json`)
    supply new inference evidence. Decoder shape/syntax failures and invalid UTF-8
    return the original bytes to the ordinary parser/walker, preserving its
    accepted input, duplicate-key behavior, scalar types and structured errors.
    Native integer fields are limited to signed 64-bit values, in the JSON fast
    path and in `msgspec.convert` of parsed records alike: the ordinary parser
    reads an integer exactly, and one beyond that range must reach the ordinary
-   walk, which infers it `float` (`_infer_type`). A parser mismatch never becomes
+   walk, which types it (`_infer_type`). A parser mismatch never becomes
    a user-facing error or silently discards an input record. It recompiles
    after each 100 records requiring the ordinary walker, at most eight times
    per stream; after that, mismatches still receive complete inference without
