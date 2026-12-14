@@ -77,7 +77,7 @@ def reject_duplicate_keys_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
     Shared by every funnel that materialises a disk-resident config JSON
     into an in-memory dict, so they agree on the same file: keeping the
-    last duplicate silently (stdlib/orjson default) hides a corrupted or
+    last duplicate silently (the stdlib and msgspec default) hides a corrupted or
     hand-edited config behind a plausible-looking value. The JSON cache
     read path (``routes/json_cache.py::_read_v2_config``) reuses this hook
     so it rejects duplicates identically to :func:`_load_json_object`.

@@ -1100,6 +1100,20 @@ def _tags_v2() -> dict[str, Any]:
     }
 
 
+def test_a_scalar_array_float_column_refuses_an_integer_past_a_float_in_its_words() -> None:
+    """An integer past a float's range in a scalar array's float column raised an uncaught
+    OverflowError; like an ordinary column, the column now refuses it, naming itself and
+    its type."""
+    v2 = _tags_v2()
+    v2["tables"][0]["columns"][0]["type"] = "float"
+
+    with pytest.raises(ApiInputSchemaError) as refused:
+        shred_request([{"tags": [1.5, 10**400]}], v2)
+
+    assert refused.value.context == {"column": "value", "declared_type": "float"}
+    assert shred_request([{"tags": [1.5, 2]}], v2)["tags"]["value"].to_list() == [1.5, 2.0]
+
+
 @pytest.mark.parametrize(
     ("v2", "drivers_emit", "quote", "where", "expected", "table"),
     [

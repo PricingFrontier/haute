@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
-import orjson
+import msgspec
 import polars as pl
 
 from haute._api_input_schema import (
@@ -186,11 +186,11 @@ class _BoundedParquetRowGroupWriter:
             "HAUTE_JSON_DIRECT_SPILL_MAX_BYTES", _DIRECT_SPILL_MAX_BYTES_DEFAULT
         )
         self.buffers: dict[str, list[_Row]] = {spec.label: [] for spec in table_specs}
-        # A row's size estimate is its JSON-object encoding. orjson encodes the
+        # A row's size estimate is its JSON-object encoding. msgspec encodes the
         # row's values as ``[v1,v2]`` and the object as ``{"n1":v1,"n2":v2}``;
         # the difference is each encoded name plus its colon, fixed per table.
         self.name_bytes: dict[str, int] = {
-            spec.label: sum(len(orjson.dumps(name)) + 1 for name, *_spec in spec.columns)
+            spec.label: sum(len(msgspec.json.encode(name)) + 1 for name, *_spec in spec.columns)
             for spec in table_specs
         }
         self.buffered_rows = 0
@@ -234,7 +234,7 @@ class _BoundedParquetRowGroupWriter:
         self.row_counts[label] += 1
         self.buffered_rows += 1
         # This is an accounting estimate, not serialisation retained in memory.
-        self.buffered_bytes += len(orjson.dumps(row)) + self.name_bytes[label]
+        self.buffered_bytes += len(msgspec.json.encode(row)) + self.name_bytes[label]
         if self.buffered_rows >= self.max_rows or self.buffered_bytes >= self.max_bytes:
             self.flush()
 

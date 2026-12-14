@@ -62,7 +62,6 @@ _SCORING_RUNTIME_DEPENDENCIES: tuple[tuple[str, str], ...] = (
     ("structlog", "structlog"),
     ("xxhash", "xxhash"),
     ("psutil", "psutil"),
-    ("orjson", "orjson"),
     ("msgspec", "msgspec"),
     ("joblib", "joblib"),
     # The price-contour compatibility guard checks the installed version with it.

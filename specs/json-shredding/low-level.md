@@ -89,7 +89,7 @@ Submodel graph expansion and boundary rewiring are owned by
   (`_STRUCTURED_INPUT_PARSE_CHUNK_BYTES`) and yields each element parsed. An element is
   first guessed by one native match that counts brackets, paired by kind with up to
   eight levels inside, ignoring strings (`_bracketed_element`); the guess is kept only
-  when it fits the record limit and orjson parses it, because a guess that ends early is
+  when it fits the record limit and msgspec parses it, because a guess that ends early is
   a strict prefix of a JSON value and one that ends late holds the delimiter after it,
   and neither parses. Otherwise the element is found exactly: compiled patterns skip
   every byte that cannot end or nest it, whole strings included, while the string,
@@ -98,8 +98,10 @@ Submodel graph expansion and boundary rewiring are owned by
   element's bytes up to its delimiter and is checked before more than one chunk past it
   is held; its own decode errors (`unexpected end of data`, `trailing comma in array`,
   `unexpected '}'`, `unexpected trailing data`) are raised at the fault's byte offset in
-  the file (a trailing comma at the comma, as orjson places one), and an element orjson
-  refuses is placed by `_loads_at`. On a
+  the file (a trailing comma at the comma), and an element msgspec refuses is placed by
+  `_loads_at`. A guess msgspec refuses is only a miss, nesting past the recursion limit
+  included (brackets inside strings can hide nesting from the count): the exact scan finds
+  the element. On a
   42–53 MB, 167,103-record nested array it reads in about 2.5 times the JSONL time,
   against 41 times for the byte-at-a-time reader it replaced.
 - `_jsonl_record(raw_line, stats, *, offset)` — the one JSONL line decode (strip, skip a
@@ -109,11 +111,12 @@ Submodel graph expansion and boundary rewiring are owned by
   offset (to the file's end when `end` is `None`), reading through the file's leading
   byte-order mark in the range that starts at 0; the serial JSONL arm of `_iter_records`
   is `_iter_range_records(path, 0, None, stats)`.
-- `_loads_at(raw, start)` — every record parse: orjson (a repeated key keeps its last
-  value), a fault re-raised as
-  `orjson.JSONDecodeError(msg, "", offset)` at its byte offset in the file
-  (`decode_error_offset`: orjson's character position in the slice, or the first byte
-  that is not UTF-8). Every reader in the module raises its faults so, and
+- `_loads_at(raw, start)` — every record parse: `haute._input_files.parse_json(raw)`
+  (msgspec, strict; a repeated key keeps its last value; an integer exact), a fault
+  re-raised as `json.JSONDecodeError(words, "", offset)` at its byte offset in the file
+  (`parse_json`'s offset in the slice, plus *start*). `_records` looks `parse_json` up
+  when it parses, so a test can count the records that reach the ordinary parser. Every
+  reader in the module raises its faults so, and
   `_iter_records`, the sampled reader, the parallel inference prefix and
   `_raise_worker_failure(failure, data_path)` turn one into the file's
   `InputFileError` (`file_json_error`), naming the file from the project root and the
@@ -323,7 +326,7 @@ v2 config and returns the source file (resolved) with its emitting tables in
 schema order. Each table's store identity (`haute._source_cache.SourceCacheIdentity`,
 provider `api_input`) has the descriptor
 `{path: <resolved source file>, table: {path: <table path>, columns: [[name,
-column path, type], ...selected columns in config order]}, shred_version: 4}`, a
+column path, type], ...selected columns in config order]}, shred_version: 5}`, a
 date column that sets a `format` appending it to its entry, so a changed format is
 a new table.
 Sibling tables and the port label are not part of it: editing one table moves only
@@ -340,6 +343,9 @@ unless set) rather than by Polars' format guess. Version 4 reads a request file 
 leading byte-order mark, refuses a `.json` file holding nothing (which version 3 published
 as a table of no rows) and two XML children of one name in different namespaces (which it
 merged into one list), so a table published from such a file is built again and refused.
+Version 5 reads a request file with msgspec, integers exact: a `str` column holds every
+digit of an integer beyond 64 bits, which version 4 (orjson) read as a float and wrote as
+that float's text.
 
 **Freshness** — `api_input_source_signature(path)` is the table generations'
 `source_signature`: `xxh64:<digest>:<size>` from the shared
@@ -442,7 +448,7 @@ the skip/conservation accounting.
 - `_raise_chunk_error` rebuilds the worker's failure in the parent rather than
   pickling arbitrary exception objects. The envelope carries an
   `ApiInputSchemaError`'s raw `message` plus complete `context`, an
-  `orjson.JSONDecodeError`'s `msg`/`doc`/`pos` (its `pos` the fault's byte offset in the
+  `json.JSONDecodeError`'s `msg`/`doc`/`pos` (its `pos` the fault's byte offset in the
   file, which the parent turns into the file's `InputFileError`), and the constructor
   evidence for
   documented builtin failures (`OSError` subclasses, `RuntimeError`,
@@ -520,7 +526,9 @@ object on a column's path is fetched once per row however many columns sit below
 Its values equal applying `_resolve_leaf` to each column in turn: a non-object source
 or intermediate value gives `None`, an empty list mid-path gives `None`, `$value`
 gives a non-container element itself, and the declared-string and `$value`
-coercions of `_coerce_scalar` follow. A non-empty list mid-path does not choose an
+coercions of `_coerce_scalar` follow. A declared `float` column takes an integer as
+the nearest float; one past a float's range is left as it is, and the strict frame build
+refuses it as a value that does not match the column's type, naming the column. A non-empty list mid-path does not choose an
 error itself: the row is resolved again column by column with `_resolve_leaf`, so
 the error names the first crossing column in declared order, exactly as a
 per-column walk reports it. The reader is built from closures over the parsed
@@ -632,7 +640,11 @@ planning, so an admitted execution sizes the generation it will read.
    list of objects descends to a new `level` keyed by the full
    `(key, is_array)` segment tuple; a nested scalar list widens a
    `scalar_levels[level]` type; a bare scalar widens
-   `levels[level][obj_prefix + (k,)]`. `_reject_unexpressible_key` fails loud on
+   `levels[level][obj_prefix + (k,)]`. A scalar's own type is `_infer_type(value)`:
+   `bool`, `int` for an integer from −2⁶³ to 2⁶⁴−1, `float` for a float or an integer
+   beyond 64 bits, else `str`. (An `int` column is a Polars `Int64`, so its build refuses
+   an integer above 2⁶³−1 aloud.)
+   `_reject_unexpressible_key` fails loud on
    a `$value`-colliding or dot-containing source key before it can be silently
    mis-addressed later. Each distinct key is validated once per accumulator;
    repeated records do not rerun the same identifier checks.
@@ -648,13 +660,14 @@ planning, so an admitted execution sizes the generation it will read.
    every object depth. Parallel JSONL ranges also use a strict typed
    `msgspec.json.Decoder` to combine parsing and known-structure checking without
    first building a separate dictionary tree. Successful checks discard the
-   decoded value; only records decoded by the existing `orjson` parser supply
-   new inference evidence. Decoder shape/syntax failures and invalid UTF-8
+   decoded value; only records decoded by the ordinary parser (`parse_json`)
+   supply new inference evidence. Decoder shape/syntax failures and invalid UTF-8
    return the original bytes to the ordinary parser/walker, preserving its
    accepted input, duplicate-key behavior, scalar types and structured errors.
-   Native integer fields in this JSON fast path are limited to signed 64-bit
-   values: larger JSON integers must use `orjson`, which can parse them as
-   unsigned integers or floating-point values. A parser mismatch never becomes
+   Native integer fields are limited to signed 64-bit values, in the JSON fast
+   path and in `msgspec.convert` of parsed records alike: the ordinary parser
+   reads an integer exactly, and one beyond that range must reach the ordinary
+   walk, which types it (`_infer_type`). A parser mismatch never becomes
    a user-facing error or silently discards an input record. It recompiles
    after each 100 records requiring the ordinary walker, at most eight times
    per stream; after that, mismatches still receive complete inference without

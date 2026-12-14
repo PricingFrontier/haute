@@ -128,7 +128,7 @@ def test_each_emitting_table_is_one_identity_named_by_its_own_spec(tmp_path: Pat
             "path": "$[:].drivers[:]",
             "columns": [["id", "$[:].id", "int"], ["age", "$[:].drivers[:].age", "int"]],
         },
-        "shred_version": 4,
+        "shred_version": 5,
     }
     with pytest.raises(KeyError, match="unused"):
         source.table("unused")
@@ -947,7 +947,7 @@ class _EnvelopeSpawn:
         (
             '{"id": 1, "premium": 1.5, "drivers": []}\n{"id": 2, "premium": ',
             "Preparing this API Input's tables failed: quotes.jsonl is not valid JSON: "
-            "unexpected end of data at line 2, column 21.",
+            "Expecting value at line 2, column 21.",
         ),
     ],
     ids=["value-of-another-type", "truncated"],

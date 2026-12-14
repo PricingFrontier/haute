@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import io
+import json
 from types import SimpleNamespace
 from typing import Any
 
-import orjson
+import msgspec
 import pytest
 
 from haute._api_input_schema import ApiInputSchemaError
@@ -431,7 +432,7 @@ def test_record_iterator_root_document_reads_one_byte_past_the_odd_record_limit(
 def test_trailing_json_error_reports_the_exact_absolute_byte_offset() -> None:
     source = io.BytesIO(b" \tx")
 
-    with pytest.raises(orjson.JSONDecodeError) as raised:
+    with pytest.raises(json.JSONDecodeError) as raised:
         _records._validate_json_trailing_whitespace(source, 6)
 
     assert raised.value.pos == 8
@@ -451,7 +452,7 @@ def test_root_array_element_may_fill_the_limit_but_not_pass_it(element: bytes) -
     # Whitespace before the delimiter counts towards the element, as it is held.
     body = element + b",0]"
 
-    assert _elements(body, limit=len(element)) == [orjson.loads(element), 0]
+    assert _elements(body, limit=len(element)) == [msgspec.json.decode(element), 0]
     with pytest.raises(ApiInputSchemaError, match="JSON array element exceeds"):
         _elements(body, limit=len(element) - 1)
 
@@ -462,7 +463,7 @@ def test_root_array_element_cut_by_the_end_of_the_file_is_refused_first_by_the_l
 ) -> None:
     with pytest.raises(ApiInputSchemaError, match="JSON array element exceeds"):
         _elements(b"1" + opening + b"x", limit=2)
-    with pytest.raises(orjson.JSONDecodeError, match="unexpected end of data") as raised:
+    with pytest.raises(json.JSONDecodeError, match="unexpected end of data") as raised:
         _elements(b"1" + opening + b"x", limit=3)
     assert raised.value.pos == 4
 
@@ -483,7 +484,7 @@ def test_root_array_elements_split_across_chunks_decode_identically(
     path = tmp_path / "split.json"
     path.write_bytes(_SPLIT_DOCUMENT)
     monkeypatch.setattr(_records, "_STRUCTURED_INPUT_PARSE_CHUNK_BYTES", chunk_bytes)
-    elements = orjson.loads(_SPLIT_DOCUMENT)
+    elements = msgspec.json.decode(_SPLIT_DOCUMENT)
     stats = _records.ShredSkipStats()
 
     assert list(_records._iter_records(path, stats=stats)) == [
@@ -497,24 +498,24 @@ def test_root_array_elements_split_across_chunks_decode_identically(
     [b'{"s":"[x"}', b'{"s":"}"}', b'["]"]', b'{"s":"{"}', b'[{"a":"]["}]', b'{"q":"\\"}"}'],
 )
 def test_a_bracket_inside_a_string_never_moves_an_element_boundary(element: bytes) -> None:
-    assert _elements(element + b"," + element + b"]") == [orjson.loads(element)] * 2
+    assert _elements(element + b"," + element + b"]") == [msgspec.json.decode(element)] * 2
 
 
 def test_a_guess_that_runs_past_its_element_is_found_exactly() -> None:
     # Counting the brackets inside the strings makes one balanced match cover both
-    # elements; orjson refuses that guess, and the exact scan finds the two.
+    # elements; msgspec refuses that guess, and the exact scan finds the two.
     assert _elements(b'{"a":"{"},{"b":"}"}]') == [{"a": "{"}, {"b": "}"}]
 
 
 def test_a_malformed_element_with_balanced_brackets_raises_its_parse_error() -> None:
-    with pytest.raises(orjson.JSONDecodeError):
+    with pytest.raises(json.JSONDecodeError):
         _elements(b"{a:1},2]")
 
 
 def test_an_element_nested_deeper_than_one_match_follows_is_found_exactly() -> None:
     deep = b"[" * 12 + b'{"a":"]"}' + b"]" * 12
 
-    assert _elements(deep + b"," + deep + b"]") == [orjson.loads(deep)] * 2
+    assert _elements(deep + b"," + deep + b"]") == [msgspec.json.decode(deep)] * 2
 
 
 def test_root_array_yields_its_first_record_after_reading_one_chunk(
@@ -588,7 +589,7 @@ def test_normal_string_column_token_uses_value_equality() -> None:
 @pytest.mark.parametrize(
     ("payload", "words", "column"),
     [
-        # The end of the file, the comma (where orjson places a trailing comma), the `x`.
+        # The end of the file, the comma (the scanner places a trailing comma at it), the `x`.
         (b"[{}", "unexpected end of data", 4),
         (b"[{},]", "trailing comma in array", 4),
         (b"[{}]x", "unexpected trailing data", 5),
@@ -610,4 +611,36 @@ def test_record_iterator_rejects_incomplete_or_trailing_array_syntax(
         "invalid.json",
         1,
         column,
+    )
+
+
+def test_an_element_whose_strings_hide_its_nesting_is_refused_in_words(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Brackets inside strings make a 2,001-deep element look two deep to the bracket
+    guess, whose own decode then recurses past the interpreter's limit: the element is
+    found exactly and refused as the file's fault, never as a RecursionError.
+
+    Where that limit lies differs by version (Python 3.12 counts C recursion apart, with a
+    higher limit, and 3.14 measures the stack), so msgspec recurses out on this element
+    whatever the version, as it does at its real limit."""
+    depth = 2_000
+    element = b'{"root":' + b'{"a":"}","b":' * depth + b"0" + b',"c":"{"}' * depth + b"}"
+    assert len(element) < _records._STRUCTURED_INPUT_PARSE_CHUNK_BYTES
+    path = tmp_path / "deep.json"
+    path.write_bytes(b"[" + element + b"]")
+    decode = msgspec.json.decode
+
+    def recursing(raw: Any, *args: Any, **kwargs: Any) -> Any:
+        if bytes(raw).startswith(b'{"root":'):
+            raise RecursionError("maximum recursion depth exceeded while deserializing an object")
+        return decode(raw, *args, **kwargs)
+
+    monkeypatch.setattr(msgspec.json, "decode", recursing)
+
+    with pytest.raises(InputFileError) as raised:
+        list(_records._iter_records(path))
+
+    assert raised.value.message == (
+        "deep.json is not valid JSON: Arrays and objects nested too deeply at line 1, column 2."
     )

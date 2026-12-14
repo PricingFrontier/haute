@@ -64,7 +64,7 @@ def test_suffix_dispatch_jsonl_vs_json_semantics(tmp_path: Path) -> None:
 
     The suffix ``.jsonx`` is lexically GREATER than ``.jsonl`` but not equal:
       * Real `== ".jsonl"`  -> False -> whole-file JSON branch -> 2 records.
-      * Mutant `>= ".jsonl"` -> True  -> JSONL branch -> orjson raises on `[`.
+      * Mutant `>= ".jsonl"` -> True  -> JSONL branch -> the parse raises on `[`.
     """
     assert ".jsonx" > ".jsonl"  # guard: the mutant really would misroute here
 
@@ -169,7 +169,7 @@ def test_inference_suffix_dispatch_uses_sampled_array_reader(tmp_path: Path) -> 
       * Real `== ".jsonl"` False (suffix is .jsonx) -> sampled array reader ->
         yields the 1 object and returns before reaching the garbage.
       * Mutant `>= ".jsonl"` True -> islice(_iter_records, 1) -> _iter_records
-        does a whole-file orjson parse -> raises on the garbage.
+        does a whole-file parse -> raises on the garbage.
     """
     assert ".jsonx" > ".jsonl"  # guard
 

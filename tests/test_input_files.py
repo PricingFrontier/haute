@@ -2,18 +2,121 @@
 
 from __future__ import annotations
 
+import json
 import math
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from haute import _input_files
 from haute._input_files import (
+    NOT_UTF8,
     UTF8_BOM,
     file_position,
     load_json_file,
+    parse_json,
     text_encoding_refusal,
 )
 from haute.errors import InputFileError
+
+# --------------------------------------------------------------------------- parse_json
+
+# Python's reader words a fault, and Python 3.13 began naming a trailing comma itself, at
+# the comma, where earlier versions expect a value after it.
+_TRAILING_COMMA_IN_ARRAY = (
+    ("Illegal trailing comma before end of array", 2)
+    if sys.version_info >= (3, 13)
+    else ("Expecting value", 3)
+)
+
+
+def test_parse_json_reads_integers_exactly_and_a_repeated_key_by_its_last_value() -> None:
+    assert parse_json(b'{"n": 18446744073709551617, "n": 2, "s": "\\ud83d\\ude00"}') == {
+        "n": 2,
+        "s": "\U0001f600",
+    }
+    assert parse_json(b"[18446744073709551617, -9223372036854775809]") == [
+        18446744073709551617,
+        -9223372036854775809,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "words", "offset"),
+    [
+        # Python's reader places a syntax fault, in its words.
+        (b'{"x" 1}', "Expecting ':' delimiter", 5),
+        (b'{"id":1', "Expecting ',' delimiter", 7),
+        (b'{"id":1} trailing', "Extra data", 9),
+        # Python 3.13 names a trailing comma itself, at the comma.
+        (b"[1,]", *_TRAILING_COMMA_IN_ARRAY),
+        # What Python's reader takes and msgspec refuses is placed at its own token.
+        (b'{"id":NaN}', "Expecting value", 6),
+        (b"[-Infinity]", "Expecting value", 1),
+        (b"[1, 1e400]", "Number out of range", 4),
+        pytest.param(
+            b"[" + b"1" * 5000 + b"]", "Number out of range", 1, id="integer-of-5000-digits"
+        ),
+        (b'{"id":"\\ud800"}', "Unpaired surrogate in \\uXXXX escape", 7),
+        (b'["\\udc00"]', "Unpaired surrogate in \\uXXXX escape", 2),
+        (b'["\\ud800\\n\\udc00"]', "Unpaired surrogate in \\uXXXX escape", 2),
+        (b'"\\ud800"', "Unpaired surrogate in \\uXXXX escape", 1),
+        # A fault inside the string, before the surrogate's escape, comes first.
+        (b'{"s":"\\q\\ud800"}', "Invalid \\escape", 6),
+        (b'{"s":"a\x01\\ud800"}', "Invalid control character at", 7),
+        (b'[1 "\\ud800"]', "Expecting ',' delimiter", 3),
+        (b'1 "\\ud800"', "Extra data", 2),
+        # The earliest fault comes first, whichever reader would find it.
+        (b'{"n":NaN,"x":}', "Expecting value", 5),
+        (b'{"x" 1, "n": NaN}', "Expecting ':' delimiter", 5),
+        (b"[1 NaN]", "Expecting ',' delimiter", 3),
+        (b"1 NaN", "Extra data", 2),
+        # Text inside a string is no token: an escaped backslash, then "ud800".
+        (b'{"s":"NaN 1e400 \\\\ud800","x":}', "Expecting value", 29),
+        # Offsets count bytes: two characters of two bytes each precede the NaN.
+        ('{"é":"ü","n":NaN}'.encode(), "Expecting value", 15),
+        # A byte that is not UTF-8 is the fault, before an earlier syntax fault.
+        (b'{"a" 1, "b": "\xff"}', NOT_UTF8, 14),
+        pytest.param(
+            b"  " + b"[" * 100_000 + b"]" * 100_000,
+            "Arrays and objects nested too deeply",
+            2,
+            id="nested-100000-deep",
+        ),
+    ],
+)
+def test_parse_json_places_a_refusal_where_it_is_in_bytes(
+    raw: bytes, words: str, offset: int
+) -> None:
+    with pytest.raises(json.JSONDecodeError) as refused:
+        parse_json(raw)
+
+    assert (refused.value.msg, refused.value.pos, refused.value.doc) == (words, offset, "")
+
+
+def test_parse_json_reads_no_further_than_the_token_it_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Python's reader is given only the text before the token msgspec refused, so a long
+    tail after it is never built into objects."""
+    read: list[int] = []
+    loads = json.loads
+
+    def measured(text: str, *args: Any, **kwargs: Any) -> Any:
+        read.append(len(text))
+        return loads(text, *args, **kwargs)
+
+    monkeypatch.setattr(_input_files.json, "loads", measured)
+    raw = b'{"bad":NaN,"padding":[' + b"{}," * 200_000 + b"{}]}"
+
+    with pytest.raises(json.JSONDecodeError) as refused:
+        parse_json(raw)
+
+    assert (refused.value.msg, refused.value.pos) == ("Expecting value", 7)
+    assert read == [7]
+
 
 # --------------------------------------------------------------------------- positions
 
@@ -157,7 +260,7 @@ def test_haute_reads_a_repeated_key_by_one_rule_and_a_data_input_by_polars(
     tmp_path: Path,
 ) -> None:
     """IOL-02: the Quote Input's shredder, its served request, the dry run's test quotes and
-    Load File keep a repeated key's last value, as orjson, Python and JavaScript read it,
+    Load File keep a repeated key's last value, as Python and JavaScript read it,
     and none refuses it; a Data Input reads by Polars' rules, which the specification
     states (the first value of a top-level key repeated with one type)."""
     import asyncio

@@ -17,19 +17,22 @@ from typing import Annotated, Any
 
 import msgspec
 
+from haute._input_files import MSGSPEC_DECODE_FAULTS
+
 _INITIAL_SAMPLE_RECORDS = 10_000
 _RELEARN_RECORDS = 100
 _MAX_COMPILATIONS = 8
 _MAX_SHAPE_DEPTH = 64
-# orjson converts integers beyond its 64-bit range to float. msgspec accepts
-# larger Python ints, so its JSON fast path must not hide that type widening.
-# msgspec's bounds themselves are signed int64: positive uint64 values also
-# conservatively use the original parser.
-_JSON_NATIVE_INT = Annotated[int, msgspec.Meta(ge=-(2**63), le=2**63 - 1)]
+#: The integers an ``int`` column (a Polars ``Int64``) holds. Records are parsed with
+#: their integers exact, and inference types one beyond 64 bits ``float``
+#: (``_infer_type``), so a native check, in either mode, admits only these: any other
+#: integer reaches the ordinary walk.
+INT64_MIN, INT64_MAX = -(2**63), 2**63 - 1
+_NATIVE_INT = Annotated[int, msgspec.Meta(ge=INT64_MIN, le=INT64_MAX)]
 
 
-def _native_scalar(kind: type, json_mode: bool) -> Any:
-    return _JSON_NATIVE_INT if json_mode and kind is int else kind
+def _native_scalar(kind: type) -> Any:
+    return _NATIVE_INT if kind is int else kind
 
 
 @dataclass(slots=True)
@@ -62,16 +65,16 @@ class _ObservedValue:
         else:
             self.unsupported = True
 
-    def native_type(self, *, json_mode: bool = False) -> Any:
+    def native_type(self) -> Any:
         if self.unsupported:
             return None
-        choices: list[Any] = [_native_scalar(kind, json_mode) for kind in self.scalar_types]
+        choices: list[Any] = [_native_scalar(kind) for kind in self.scalar_types]
         if self.object_fields is not None:
             # Source keys need not be safe Python attribute names (e.g. class
             # or __dict__). Generated attributes have explicit wire aliases.
             fields = []
             for index, (key, child) in enumerate(self.object_fields.items()):
-                child_type = child.native_type(json_mode=json_mode)
+                child_type = child.native_type()
                 if child_type is None:
                     return None
                 fields.append(
@@ -83,7 +86,7 @@ class _ObservedValue:
                 )
             choices.append(msgspec.defstruct("InferenceObject", fields, forbid_unknown_fields=True))
         if self.array is not None:
-            array_type = self.array.native_type(json_mode=json_mode)
+            array_type = self.array.native_type()
             if array_type is None:
                 return None
             choices.append(array_type)
@@ -114,16 +117,16 @@ class _ObservedArray:
             if all(value is None for value in values):
                 self.null_only_seen = True
 
-    def native_type(self, *, json_mode: bool = False) -> Any:
+    def native_type(self) -> Any:
         if self.objects is not None:
             # Keep mixed/scalar/null array forms on the ordinary walker once
             # object items have been observed. In particular, accepting an
             # arbitrary union of item types could hide an invalid nested array.
-            item_type = self.objects.native_type(json_mode=json_mode)
+            item_type = self.objects.native_type()
             if item_type is None:
                 return None
         else:
-            choices: list[Any] = [_native_scalar(kind, json_mode) for kind in self.scalar_types]
+            choices: list[Any] = [_native_scalar(kind) for kind in self.scalar_types]
             if self.null_only_seen:
                 choices.append(type(None))
             # The walker takes no type from a null item. Until null-only
@@ -170,7 +173,7 @@ class InferenceFilter:
             self._compile(observed)
 
     def _compile(self, observed: _ObservedValue) -> None:
-        self._native_type = observed.native_type(json_mode=self._json_mode)
+        self._native_type = observed.native_type()
         self._decoder = (
             msgspec.json.Decoder(self._native_type, strict=True)
             if self._json_mode and self._native_type is not None
@@ -213,9 +216,9 @@ class InferenceFilter:
             return False
         try:
             self._decoder.decode(raw)
-        except (msgspec.DecodeError, UnicodeDecodeError):
-            # msgspec may reject an earlier duplicate value that orjson would
-            # overwrite, or report malformed input differently. Reparse the
-            # original bytes to retain the existing input/error contract.
+        except MSGSPEC_DECODE_FAULTS:
+            # The typed decode may reject an earlier duplicate value that the
+            # ordinary parser overwrites, and places no fault. Reparse the
+            # original bytes to retain the ordinary input/error contract.
             return False
         return True

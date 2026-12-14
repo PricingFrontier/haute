@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-import orjson
+import msgspec
 import polars as pl
 import pytest
 
@@ -516,7 +516,7 @@ def _write_cached_api_fixture(path: Path) -> dict[str, Any]:
                     }
                 ],
             }
-            stream.write(orjson.dumps(record))
+            stream.write(msgspec.json.encode(record))
             stream.write(b"\n")
     return {
         "tables": [
@@ -541,7 +541,7 @@ def _write_direct_jsonl_fixture(path: Path) -> dict[str, Any]:
                     for index in range(_DIRECT_JSONL_UNUSED_COLUMNS)
                 },
             }
-            stream.write(orjson.dumps(record))
+            stream.write(msgspec.json.encode(record))
             stream.write(b"\n")
     return {"tables": [_table("$[:]", "rows", columns)]}
 
@@ -622,7 +622,7 @@ def test_fresh_process_restart_reads_published_tables_and_safe_telemetry(
         {"id": 2, "amount": 20, "ignored": 200},
         {"id": 3, "amount": 30, "ignored": 300},
     ]
-    source_path.write_bytes(b"".join(orjson.dumps(row) + b"\n" for row in records))
+    source_path.write_bytes(b"".join(msgspec.json.encode(row) + b"\n" for row in records))
     config = {
         "tables": [
             _table(
@@ -637,7 +637,7 @@ def test_fresh_process_restart_reads_published_tables_and_safe_telemetry(
         ]
     }
     config_path = tmp_path / "restart-config.json"
-    config_path.write_bytes(orjson.dumps(config))
+    config_path.write_bytes(msgspec.json.encode(config))
     from tests.conftest import build_test_api_input_snapshots
 
     use_project(tmp_path)
@@ -683,7 +683,7 @@ def test_fresh_process_restart_reads_published_tables_and_safe_telemetry(
                     "cache_direct_fallbacks": first["cache_direct_fallbacks"],
                     "cache_artifact_bytes": cache_artifact_bytes,
                 },
-                "payload_bytes": len(orjson.dumps(first["rows"])),
+                "payload_bytes": len(msgspec.json.encode(first["rows"])),
                 "execution_profile": first["profile"],
             },
         )
@@ -779,7 +779,7 @@ def test_cached_json_target_preview_uses_one_authoritative_source_proof(
         {"amount": 20, "premium": 5},
         {"amount": 20, "premium": 11},
     ]
-    source_path.write_bytes(orjson.dumps(records))
+    source_path.write_bytes(msgspec.json.encode(records))
     config = {
         "tables": [
             _table(
@@ -951,7 +951,7 @@ def test_cached_json_target_preview_uses_one_authoritative_source_proof(
                     "temp_disk_peak_bytes": 0,
                 },
                 "admission": {"state": "direct_context", "detail": None},
-                "payload_bytes": len(orjson.dumps(result["aggregate"].preview)),
+                "payload_bytes": len(msgspec.json.encode(result["aggregate"].preview)),
             },
         )
     )
@@ -968,7 +968,7 @@ def test_preview_cache_hit_reuses_strategy_without_planning_or_execution(
 
     use_project(tmp_path)
     source_path = tmp_path / "preview-hit.json"
-    source_path.write_bytes(orjson.dumps([{"amount": 10}, {"amount": 20}]))
+    source_path.write_bytes(msgspec.json.encode([{"amount": 10}, {"amount": 20}]))
     config = {
         "tables": [
             _table(
@@ -1083,7 +1083,7 @@ def test_preview_cache_hit_reuses_strategy_without_planning_or_execution(
                     ),
                 },
                 "admission": {"state": "direct_context", "detail": None},
-                "payload_bytes": len(orjson.dumps(warm_result["api"].preview)),
+                "payload_bytes": len(msgspec.json.encode(warm_result["api"].preview)),
             },
         )
     )
@@ -1216,7 +1216,7 @@ def test_cached_api_port_projection_is_physical_and_snapshot_bounded(
                     "temp_disk_peak_bytes": sum(path.stat().st_size for path in generation_parts),
                 },
                 "admission": {"state": "direct_context", "detail": None},
-                "payload_bytes": len(orjson.dumps(result.head(1).to_dicts())),
+                "payload_bytes": len(msgspec.json.encode(result.head(1).to_dicts())),
             },
         )
     )
@@ -1275,7 +1275,7 @@ def test_direct_jsonl_projection_has_bounded_checkpoint_distance(
                     "temp_disk_peak_bytes": 0,
                 },
                 "admission": {"state": "direct_context", "detail": None},
-                "payload_bytes": len(orjson.dumps(result.head(1).to_dicts())),
+                "payload_bytes": len(msgspec.json.encode(result.head(1).to_dicts())),
             },
         )
     )
@@ -1294,7 +1294,7 @@ def _write_streaming_cache_fixture(
             for row in range(rows):
                 if row:
                     stream.write(b",")
-                stream.write(orjson.dumps({"id": str(row), "payload": payload}))
+                stream.write(msgspec.json.encode({"id": str(row), "payload": payload}))
             stream.write(b"]")
             return
         if source_format != "xml":

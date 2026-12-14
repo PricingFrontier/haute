@@ -70,8 +70,8 @@ def test_pos_tracking_inside_value_reader(tmp_path: Path) -> None:
 
 def test_pos_tracking_trailing_comma_and_data(tmp_path: Path) -> None:
     """The trailing-data and trailing-comma errors name the line and column of the
-    faulting byte: the `X` (byte 9) and the comma (byte 8, where orjson places a
-    trailing comma too)."""
+    faulting byte: the `X` (byte 9) and the comma (byte 8, where the scanner places a
+    trailing comma)."""
     with pytest.raises(InputFileError) as ei:
         _sample(tmp_path, b'[{"a":1}]X', 5)
     _assert_not_json(ei.value, "unexpected trailing data", 1, 10)

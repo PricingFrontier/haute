@@ -322,7 +322,7 @@ data and as a loaded object, and a file a feed writes is not refused for its for
   mark rather than in Polars' words.
 - A JSON object that repeats a key keeps its last value in every reader Haute parses with
   (the request shredder, a served request, deploy's and the Workbench's test quotes, Load
-  File), as orjson, Python and JavaScript read it, and nothing is refused for it. A Data
+  File), as Python and JavaScript read it, and nothing is refused for it. A Data
   Input's JSON is read by Polars, by its own rules: a top-level key repeated with one type
   keeps its first value and one repeated with two types becomes text, a key repeated inside
   a nested object is refused (`DuplicateError`), and in JSON Lines a nested object repeated

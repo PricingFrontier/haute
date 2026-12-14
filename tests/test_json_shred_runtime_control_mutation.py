@@ -11,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import orjson
+import msgspec
 import pytest
 
 from haute._json_shred import _records, _runtime_storage, _shred, _writer
@@ -181,7 +181,7 @@ def test_new_direct_spill_dir_resets_inherited_ownership_for_any_pid_change(
 def _bare_writer(*, max_rows: int, max_bytes: int) -> Any:
     writer = object.__new__(_writer._BoundedParquetRowGroupWriter)
     writer.buffers = {"table": []}
-    writer.name_bytes = {"table": len(orjson.dumps("value")) + 1}
+    writer.name_bytes = {"table": len(msgspec.json.encode("value")) + 1}
     writer.row_counts = {"table": 0}
     writer.buffered_rows = 0
     writer.buffered_bytes = 0
@@ -195,7 +195,7 @@ def test_bounded_writer_emit_flushes_at_exact_row_and_byte_boundaries(
 ) -> None:
     row = ("x",)
     # The estimate is the row's JSON-object size, as a dict row would encode.
-    row_bytes = len(orjson.dumps({"value": "x"}))
+    row_bytes = len(msgspec.json.encode({"value": "x"}))
 
     writer = _bare_writer(max_rows=2, max_bytes=10_000)
     flushed: list[tuple[int, int]] = []

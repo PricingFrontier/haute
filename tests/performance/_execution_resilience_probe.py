@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import orjson
+import msgspec
 import polars as pl
 
 from haute._execution_context import ExecutionProfile
@@ -164,7 +164,9 @@ def _run_phase_child(phase: str, source: Path, root: Path) -> int:
 
 def _write_jsonl_source(source: Path) -> None:
     """Write the bounded probe fixture beneath the caller-owned scratch root."""
-    source.write_bytes(b"".join(orjson.dumps({"a": row, "b": row}) + b"\n" for row in range(8)))
+    source.write_bytes(
+        b"".join(msgspec.json.encode({"a": row, "b": row}) + b"\n" for row in range(8))
+    )
 
 
 # Each phase names the generation that must be current after the crash.
