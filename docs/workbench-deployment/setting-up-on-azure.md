@@ -45,13 +45,15 @@ The examples name the staging app `motor-staging` and the production app `motor`
 ## 2. The registry
 
 - Make an Azure Container Registry, where each release's image is pushed. In `haute.toml`, name it in `[deploy.container]` as `registry` ([The image](targets/azure-container-apps.md#the-image)).
+- **With no public access**, the registry is Premium, with a private endpoint in a network that both the agents (step 6) and the Container Apps environment (step 4) reach. Link its private DNS zone, `privatelink.azurecr.io`, to that network, and check the zone holds the endpoint's two records: one for the registry and one for its data endpoint (`<registry>.<region>.data`). Without them, neither the agents nor the apps reach the registry.
 
 ## 3. The databases
 
 - **A server**: an Azure SQL logical server with a Microsoft Entra ID administrator, or a Managed Instance ([Azure SQL Managed Instance](database/access.md#azure-sql-managed-instance)). **Microsoft Entra-only authentication** can be on ([Signing in on Azure](database/access.md#signing-in-on-azure)).
+- **On a Managed Instance, an identity for the instance, holding the Directory Readers role** in Microsoft Entra ID, before step 7 makes its users. An instance made from the Azure CLI or a template has no identity unless one is asked for (`az sql mi update --assign-identity` gives it one). Without an identity, step 7's `CREATE USER ... FROM EXTERNAL PROVIDER` fails with "Server identity is not configured"; with one but without the role, with "Server identity does not have Azure Active Directory Readers permission".
 - **A database for each environment**: `dev`, `staging` and `prod`. Environments can instead share a database, each in a SQL schema of its own (`HAUTE_STORE_SCHEMA`).
 - **A way in from your team's machines** to `dev`, and to each database they run the schema's SQL on or compare in **Schema** ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
-- **A way in from the apps' Container Apps environment.** Decide how now: the environment's network is chosen when step 4 makes it, and it must be one that reaches the database. Make the way in once that environment exists ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
+- **A way in from the apps' Container Apps environment.** Decide how now: the environment's network is chosen when step 4 makes it, and it must be one that reaches the database. Make the way in once that environment exists ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)). On a Managed Instance it is port 1433, from the environment's subnet to the instance's whole subnet, whichever connection type the instance uses ([Microsoft's connection types](https://learn.microsoft.com/azure/azure-sql/managed-instance/connection-types-overview)).
 
 ## 4. The Container Apps environment and the two apps
 
@@ -59,6 +61,7 @@ The examples name the staging app `motor-staging` and the production app `motor`
 
 - **Its network.** When the database or the registry can only be reached inside your network, make the environment on your network: its network is chosen when it is made.
 - **No public address.** If its apps must have no public address, make the environment internal. Give it a private DNS zone for its domain, holding a wildcard record and a record for the domain itself, both pointing to the environment's static address.
+- **Outbound through a firewall.** If the environment's outbound traffic goes through a firewall, allow what Microsoft's [Use Azure Firewall with Azure Container Apps](https://learn.microsoft.com/azure/container-apps/use-azure-firewall) lists for every environment and for managed identity, for Azure Container Registry when the registry has no private endpoint, and for Azure Monitor when the logs go to Log Analytics. The apps reach nothing else outside your network, apart from an Import's connections.
 - **Its logs.** Keep them. When the app gives an underwriter an incident id, the details of that incident are only in the app's log.
 
 **Two Container Apps**, one for staging and one for production, each with:
@@ -99,6 +102,19 @@ On each app, turn on built-in authentication with Microsoft as its identity prov
 ## 6. Azure DevOps
 
 Your IT team creates the service connection `haute-azure`, two environments (`staging` and `production`), the pipeline, and an agent pool of your own when the registry or the apps can only be reached inside your network. They also give the connection's identity its roles, assign it to step 5's sign-in registration where that registration requires assignment, and give the pipeline permission to use each of these. [Setting up](ci/azure-devops.md#setting-up) on the Azure DevOps Pipelines page is the full list, with each item's settings.
+
+**When the agents' outbound traffic goes through a firewall**, allow what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url), and for Haute's jobs:
+
+| For | Hosts |
+|---|---|
+| Python packages | `pypi.org`, `files.pythonhosted.org` |
+| The image's base image | Its registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io` and the hosts Docker serves image layers from. Docker's own list names `production.cloudfront.docker.com` and Microsoft's names `production.cloudflare.docker.com`: allow both |
+| Packages the image installs | `deb.debian.org` |
+| The packaged app test's SQL Server | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` |
+| The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com`, `esm.ubuntu.com` and `packages.microsoft.com` |
+| Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` |
+
+The registry and the apps are reached inside your network when they are private: each app's address and the names under its Container Apps environment's domain. A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache. Haute has no setting for a proxy or a package mirror: the jobs reach these hosts directly.
 
 Check two things there before starting: the production stage needs Azure DevOps Services, and both environments must exist before the first run on `main`.
 
