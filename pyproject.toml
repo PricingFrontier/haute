@@ -67,7 +67,6 @@ dependencies = [
     "joblib>=1.5,<2",
     "numpy>=2.0,<3",
     "structlog>=25.5.0,<26",
-    "orjson>=3.11.7,<4",
     # Native structural filter for exact, complete structured-input inference.
     "msgspec>=0.21.1,<0.22",
     "price-contour>=0.11.0,<0.12",

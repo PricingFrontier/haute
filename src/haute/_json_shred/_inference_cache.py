@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-import orjson
+import msgspec
 
 from haute._api_input_schema import ApiInputSchemaError
 from haute._json_shred import _source_proof
@@ -35,7 +35,7 @@ def _changed_source(path: Path) -> ApiInputSchemaError:
 
 def _decode(payload: bytes) -> dict[str, Any]:
     # Only successful inference mappings are serialized into this private cache.
-    return cast(dict[str, Any], orjson.loads(payload))
+    return cast(dict[str, Any], msgspec.json.decode(payload))
 
 
 class InferenceCache:
@@ -112,7 +112,7 @@ class InferenceCache:
             result = loader(path)
             if _source_proof.observe_freshness(path).token != revision:
                 raise _changed_source(path)
-            payload = orjson.dumps(result)
+            payload = msgspec.json.encode(result)
             self._entries.put(key, _CachedSchema(revision, payload))
         except BaseException as exc:
             # Release waiters even when the owner is interrupted; the exception

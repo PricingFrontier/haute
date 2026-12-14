@@ -3,13 +3,12 @@ deterministic column naming."""
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
-
-import orjson
 
 from haute._api_input_schema import (
     _RESERVED_LEAF as _SCALAR_VALUE_LEAF,
@@ -25,7 +24,7 @@ from haute._cpu_performance import configure_process_high_qos
 from haute._input_files import file_json_error
 from haute._json_shred import _inference_filter, _records
 from haute._json_shred._inference_cache import _INFERENCE_CACHE
-from haute._json_shred._inference_filter import InferenceFilter, InferenceSeed
+from haute._json_shred._inference_filter import INT64_MIN, InferenceFilter, InferenceSeed
 from haute._json_shred._records import _ChunkFailure
 from haute._json_shred._shred import _SCALAR_VALUE_COLUMN
 from haute._jsonpath import is_identifier_name
@@ -33,13 +32,20 @@ from haute._logging import get_logger
 
 logger = get_logger(component="json_shred")
 
+_UINT64_MAX = 2**64 - 1
+
 
 def _infer_type(value: Any) -> str:
-    """Infer a v2 column type token from a single JSON scalar."""
+    """Infer a v2 column type token from a single JSON scalar.
+
+    An integer within 64 bits (signed below zero, unsigned above) is ``int``, and one
+    beyond is ``float``, as JSON integers have always been typed; an ``int`` column
+    refuses one past ``Int64`` when it builds, naming the column.
+    """
     if isinstance(value, bool):
         return "bool"
     if isinstance(value, int):
-        return "int"
+        return "int" if INT64_MIN <= value <= _UINT64_MAX else "float"
     if isinstance(value, float):
         return "float"
     return "str"
@@ -340,7 +346,7 @@ def _infer_jsonl_in_parallel(data_path: Path, ranges: list[tuple[int, int]]) -> 
     # covered by this seed, and column order follows first file observation.
     try:
         merged, seed, prefix_end = _learn_jsonl_prefix(data_path, ranges[-1][1])
-    except orjson.JSONDecodeError as exc:
+    except json.JSONDecodeError as exc:
         raise file_json_error(data_path, exc.pos, exc.msg) from exc
     # The ranges resume where the prefix stopped (a line boundary).
     remaining = [(max(start, prefix_end), end) for start, end in ranges if end > prefix_end]

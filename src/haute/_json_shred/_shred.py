@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn, cast
 
-import orjson
+import msgspec
 import polars as pl
 
 from haute._api_input_schema import (
@@ -83,7 +83,12 @@ def _coerce_scalar(value: Any, type_token: str) -> Any:
             # column rather than letting Polars silently coerce it to 0.0/1.0.
             return value
         if isinstance(value, int):
-            return float(value)
+            try:
+                return float(value)
+            except OverflowError:
+                # Past a float's range: the strict frame build refuses it in the
+                # column's words.
+                return value
     return value
 
 
@@ -905,4 +910,4 @@ def _per_frame_metadata(label: str, col_specs: list[_LeafSpec]) -> dict[bytes, b
             for col_name, leaf, col_type in col_specs
         ],
     }
-    return {b"haute_per_frame_schema": orjson.dumps(payload)}
+    return {b"haute_per_frame_schema": msgspec.json.encode(payload)}

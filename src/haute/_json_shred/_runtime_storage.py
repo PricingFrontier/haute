@@ -18,7 +18,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-import orjson
+import msgspec
 
 from haute import _file_lock
 from haute._env import int_env
@@ -55,6 +55,9 @@ _RUNTIME_OWNER_META_FILENAME = ".owner.json"
 
 
 _RUNTIME_OWNER_FORMAT_VERSION = 1
+# The largest process id an owner record may name: one past it is no process the
+# operating system's calls can be asked about, so the record is malformed.
+_PID_MAX = 2**31 - 1
 
 
 _RUNTIME_STORAGE_BUDGET_DEFAULT_BYTES = 4 * 1024 * 1024 * 1024
@@ -118,7 +121,7 @@ def _ensure_runtime_owner_metadata(owner_dir: Path) -> None:
         return
     temp_path = owner_dir / f".{_RUNTIME_OWNER_META_FILENAME}.{uuid.uuid4().hex}.tmp"
     try:
-        temp_path.write_bytes(orjson.dumps(_runtime_owner_payload()))
+        temp_path.write_bytes(msgspec.json.encode(_runtime_owner_payload()))
         os.replace(temp_path, meta_path)
     except BaseException:
         temp_path.unlink(missing_ok=True)
@@ -139,7 +142,7 @@ def _remove_empty_runtime_owner_dir(owner_dir: Path) -> None:
 
 def _runtime_owner_record(owner_dir: Path) -> tuple[int, float] | None:  # pragma: no mutate
     try:
-        payload = orjson.loads((owner_dir / _RUNTIME_OWNER_META_FILENAME).read_bytes())
+        payload = msgspec.json.decode((owner_dir / _RUNTIME_OWNER_META_FILENAME).read_bytes())
     except (OSError, ValueError):
         return None
     if (
@@ -153,13 +156,22 @@ def _runtime_owner_record(owner_dir: Path) -> tuple[int, float] | None:  # pragm
     if (
         isinstance(pid, bool)
         or not isinstance(pid, int)
-        or pid <= 0
+        or not 0 < pid <= _PID_MAX
         or isinstance(created_at, bool)
         or not isinstance(created_at, (int, float))
-        or not math.isfinite(created_at)
+        or not _finite(created_at)
     ):
         return None
     return pid, float(created_at)
+
+
+def _finite(number: int | float) -> bool:
+    """Whether *number* is finite as a float: an integer past a float's range, which the
+    metadata's JSON is read with exactly, is not."""
+    try:
+        return math.isfinite(number)
+    except OverflowError:
+        return False
 
 
 def _recover_runtime_storage_parent(

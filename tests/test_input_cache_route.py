@@ -1653,7 +1653,7 @@ def test_an_api_input_file_that_is_not_json_is_named_with_its_line_and_column(
     assert terminal["status"] == "contract_error"
     assert terminal["error_code"] == "input_file_unreadable"
     assert terminal["message"] == (
-        "quotes.jsonl is not valid JSON: unexpected character at line 2, column 23."
+        "quotes.jsonl is not valid JSON: Expecting value at line 2, column 23."
     )
 
 

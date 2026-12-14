@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-import orjson
+import msgspec
 import pytest
 
 from haute._api_input_schema import ApiInputSchemaError
@@ -398,7 +398,7 @@ def test_lru_eviction(
         cache.get(path_b, record_limit=10, loader=loader)
         assert calls == ["a.json", "b.json", "c.json", "b.json"]
     else:
-        payload_bytes = len(orjson.dumps(payload))
+        payload_bytes = len(msgspec.json.encode(payload))
         cache = InferenceCache(max_entries=10, max_bytes=2 * payload_bytes)
         cache.get(path_a, record_limit=10, loader=loader)
         cache.get(path_b, record_limit=10, loader=loader)
@@ -416,7 +416,7 @@ def test_oversized_payload_not_cached(
     tmp_path: Path,
     payload: dict[str, Any],
 ) -> None:
-    payload_bytes = len(orjson.dumps(payload))
+    payload_bytes = len(msgspec.json.encode(payload))
     cache = InferenceCache(max_bytes=payload_bytes - 1)
     calls = 0
 

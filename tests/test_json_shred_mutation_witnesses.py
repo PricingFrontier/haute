@@ -53,7 +53,7 @@ def test_json_shred_resource_defaults_are_explicit_contracts() -> None:
     assert _runtime_storage._RUNTIME_STORAGE_BUDGET_DEFAULT_BYTES == 4 * 1024 * 1024 * 1024
     assert _runtime_storage._RUNTIME_STORAGE_ORPHAN_GRACE_DEFAULT_SECONDS == 60 * 60
     assert _snapshots.API_INPUT_PROVIDER == "api_input"
-    assert _snapshots.SHRED_SEMANTICS_VERSION == 4
+    assert _snapshots.SHRED_SEMANTICS_VERSION == 5
     assert _snapshots._SCRATCH_DIRNAME == ".shred"
     assert _cache._STANDALONE_SPILL_ROOT == ".haute_cache"
     inference_cache = _inference_cache.InferenceCache()
@@ -167,7 +167,7 @@ def test_coerce_scalar_str_branch_discriminates_exact_token() -> None:
     # enter the str branch (a '>=' mutant would, stringifying the int).
     assert _coerce_scalar(7, "zzz") == 7
     assert not isinstance(_coerce_scalar(7, "zzz"), str)
-    # Kills '==' -> 'is': at the real call site the token is an orjson-loaded
+    # Kills '==' -> 'is': at the real call site the token is a JSON-loaded
     # (non-interned) string, so an identity check would wrongly miss it. A
     # runtime-built "str" is a distinct object from the source literal.
     non_interned = "".join(list("str"))

@@ -5,6 +5,7 @@ with its parallelism policy lives beside the readers it partitions."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -16,7 +17,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Literal, NoReturn, cast
 from xml.parsers import expat
 
-import orjson
+import msgspec
 
 from haute._api_input_schema import (
     ApiInputSchemaError,
@@ -30,9 +31,9 @@ from haute._input_files import (
     NO_QUOTES,
     UTF8_BOM,
     bom_length,
-    decode_error_offset,
     empty_json_error,
     file_json_error,
+    parse_json,
 )
 from haute._logging import get_logger
 from haute._native_memory_limit import current_native_memory_backend
@@ -220,7 +221,7 @@ def _scan_xml_declaration_chunk(carry: bytes, chunk: bytes) -> bytes:
 
 
 def _validate_xml_record_value_size(value: dict[str, Any], limit: int) -> None:
-    if len(orjson.dumps(value)) > limit:
+    if len(msgspec.json.encode(value)) > limit:
         raise _record_limit_error("XML record", limit)
 
 
@@ -469,9 +470,9 @@ def _iter_records(
     when provided, counts each one so the build can surface the loss
     (W2 item 2.7). Blank JSONL lines are formatting, not records, and are
     never counted. The file is read as every input's file is
-    (:mod:`haute._input_files`): through a leading byte-order mark, a repeated
-    key keeping its last value, as orjson reads it. A JSON file holding nothing,
-    and one that is not JSON, are refused as :class:`~haute.errors.InputFileError`
+    (:mod:`haute._input_files`): through a leading byte-order mark, strictly, a repeated
+    key keeping its last value (:func:`~haute._input_files.parse_json`). A JSON file
+    holding nothing, and one that is not JSON, are refused as :class:`~haute.errors.InputFileError`
     naming the file and the fault's line and column.
     """
     if record_format(data_path) == "xml":
@@ -479,7 +480,7 @@ def _iter_records(
         return
     try:
         yield from _iter_json_records(data_path, stats)
-    except orjson.JSONDecodeError as exc:
+    except json.JSONDecodeError as exc:
         raise file_json_error(data_path, exc.pos, exc.msg) from exc
 
 
@@ -502,8 +503,8 @@ def json_file_refusal(data_path: Path) -> InputFileError | None:
 
 
 def _iter_json_records(data_path: Path, stats: ShredSkipStats | None) -> Iterator[dict[str, Any]]:
-    """:func:`_iter_records` of a JSON or JSONL file, a fault raised as orjson's
-    ``JSONDecodeError`` positioned at its byte offset in the file."""
+    """:func:`_iter_records` of a JSON or JSONL file, a fault raised as a
+    ``json.JSONDecodeError`` positioned at its byte offset in the file."""
     record_limit = _structured_input_record_limit()
     suffix = data_path.suffix.lower()
     if suffix in (".jsonl", ".ndjson"):
@@ -537,12 +538,12 @@ def _iter_json_records(data_path: Path, stats: ShredSkipStats | None) -> Iterato
 
 def _loads_at(raw: bytes | bytearray | memoryview, start: int) -> Any:
     """The JSON value *raw*, found at byte *start* of its file; a fault is raised
-    positioned at its byte offset in the file."""
+    positioned at its byte offset in the file. ``parse_json`` is looked up here when a
+    record is parsed, so a test can count the records that reach the ordinary parser."""
     try:
-        return orjson.loads(raw)
-    except orjson.JSONDecodeError as exc:
-        offset, words = decode_error_offset(raw, exc)
-        raise _json_decode_error(words, start + offset) from exc
+        return parse_json(raw)
+    except json.JSONDecodeError as exc:
+        raise _json_decode_error(exc.msg, start + exc.pos) from exc
 
 
 def _jsonl_record(
@@ -574,10 +575,10 @@ def _read_first_non_whitespace(f: BinaryIO) -> bytes:
     return b""
 
 
-def _json_decode_error(message: str, pos: int) -> orjson.JSONDecodeError:
+def _json_decode_error(message: str, pos: int) -> json.JSONDecodeError:
     """A fault at byte *pos* of the file being read: every reader here raises its faults
     so, for :func:`_iter_records` to name the file's line and column."""
-    return orjson.JSONDecodeError(message, "", pos)
+    return json.JSONDecodeError(message, "", pos)
 
 
 def _validate_json_trailing_whitespace(source: Any, pos: int) -> int:
@@ -612,7 +613,7 @@ def _iter_sampled_json_array_records(
         )
         try:
             yield from islice(records, sample_size)
-        except orjson.JSONDecodeError as exc:
+        except json.JSONDecodeError as exc:
             raise file_json_error(data_path, exc.pos, exc.msg) from exc
 
 
@@ -645,7 +646,7 @@ def _bracketed_element() -> re.Pattern[bytes]:
     then ``,`` or ``]``.
 
     A bracket inside a string can mislead the count, so a guess is an element only
-    when orjson parses it: a guess that ends early is a strict prefix of a JSON
+    when msgspec parses it: a guess that ends early is a strict prefix of a JSON
     value, one that ends late holds the delimiter after it, and neither parses.
     Compiled on first use, since the pattern is long.
     """
@@ -662,15 +663,14 @@ def _iter_root_array_values(f: BinaryIO, pos: int, limit: int) -> Iterator[Any]:
 
     *pos* is the number of bytes already read. The file is read in fixed chunks.
     An element is first guessed by counting its brackets in one native match and
-    kept when orjson parses the guess (:func:`_bracketed_element`). Otherwise it is
+    kept when msgspec parses the guess (:func:`_bracketed_element`). Otherwise it is
     found exactly: each chunk is searched with compiled patterns for the bytes that
     open or close a string, an object or an array or end an element, carrying the
     string, escape and depth state across chunks, and the element is sliced out of
     the chunks it spans, its trailing whitespace stripped, and parsed. An element
     longer than *limit* bytes is refused before more than one chunk past the limit
     is held. The closing bracket and everything after it are read and checked too;
-    a fault is raised at its byte offset in the file, a trailing comma at the comma,
-    as orjson places one.
+    a fault is raised at its byte offset in the file, a trailing comma at the comma.
     """
     chunk_size = _STRUCTURED_INPUT_PARSE_CHUNK_BYTES
     bracketed_element = _bracketed_element()
@@ -715,8 +715,8 @@ def _iter_root_array_values(f: BinaryIO, pos: int, limit: int) -> Iterator[Any]:
             guess = bracketed_element.match(chunk, at)
             if guess is not None and guess.start(2) - guess.start(1) <= limit:
                 try:
-                    value = orjson.loads(view[guess.start(1) : guess.end(1)])
-                except orjson.JSONDecodeError:
+                    value = msgspec.json.decode(view[guess.start(1) : guess.end(1)])
+                except (msgspec.DecodeError, UnicodeDecodeError):
                     pass  # misled by a string, or malformed: found exactly below
                 else:
                     yield value
@@ -907,7 +907,7 @@ def _iter_range_records(
 
     Blank lines are formatting and never counted, and a non-object line is
     recorded through optional *stats*; bytes are read so a range can be seeked to
-    directly. ``orjson`` validates UTF-8 itself, so decoding stays inside the JSON parse.
+    directly. msgspec validates UTF-8 itself, so decoding stays inside the JSON parse.
     """
     for offset, raw_line in _iter_range_lines(data_path, start, end):
         record = _jsonl_record(raw_line, stats, offset=offset)
@@ -941,7 +941,7 @@ def _failure_from_exception(exc: Exception) -> _ChunkFailure:
             message=exc.message,
             context=dict(exc.context),
         )
-    if isinstance(exc, orjson.JSONDecodeError):
+    if isinstance(exc, json.JSONDecodeError):
         return _ChunkFailure(
             type_name=type(exc).__name__,
             module=type(exc).__module__,

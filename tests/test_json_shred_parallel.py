@@ -20,11 +20,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import orjson
+import msgspec
 import polars as pl
 import pytest
 
 from haute._api_input_schema import ApiInputSchemaError
+from haute._input_files import parse_json
 from haute._json_shred import _inference, _records, _shred, _writer
 from haute._json_shred._inference import (
     _assemble_inference_schema,
@@ -170,7 +171,7 @@ def test_byte_ranges_of_small_or_empty_file(tmp_path: Path) -> None:
 
 def test_byte_ranges_pin_chunk_progression_and_exact_size_boundary(tmp_path: Path) -> None:
     p = tmp_path / "uniform.jsonl"
-    p.write_bytes(b"".join(orjson.dumps({"n": i}) + b"\n" for i in range(8)))
+    p.write_bytes(b"".join(msgspec.json.encode({"n": i}) + b"\n" for i in range(8)))
     assert p.stat().st_size == 64
     assert _jsonl_byte_ranges(p, 17) == [(0, 24), (24, 48), (48, 64)]
     assert _jsonl_byte_ranges(p, p.stat().st_size) == [(0, p.stat().st_size)]
@@ -185,7 +186,7 @@ def test_byte_ranges_reject_non_positive_chunk_sizes(tmp_path: Path, chunk_bytes
 
 def test_range_reader_stops_at_exact_and_partial_end_boundaries(tmp_path: Path) -> None:
     p = tmp_path / "range.jsonl"
-    p.write_bytes(b"".join(orjson.dumps({"n": i}) + b"\n" for i in range(4)))
+    p.write_bytes(b"".join(msgspec.json.encode({"n": i}) + b"\n" for i in range(4)))
     assert list(_iter_range_records(p, 0, 16)) == [{"n": 0}, {"n": 1}]
     assert list(_iter_range_records(p, 0, 9)) == [{"n": 0}, {"n": 1}]
 
@@ -583,7 +584,7 @@ def test_fused_lines_skip_blanks_without_discarding_later_evidence() -> None:
     assert _assemble_inference_schema(state) == _full_walk_schema([{"id": 1}, {"late": "present"}])
 
 
-def test_fused_range_skips_orjson_for_shared_prefix_shapes(
+def test_fused_range_skips_the_ordinary_parser_for_shared_prefix_shapes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Known JSONL rows are admitted by the seed before the fallback parser."""
@@ -591,15 +592,15 @@ def test_fused_range_skips_orjson_for_shared_prefix_shapes(
     src = _write_jsonl(tmp_path / "fused-known.jsonl", records)
     prefix, seed, _prefix_end = _inference._learn_jsonl_prefix(src, src.stat().st_size)
     expected = _full_walk_schema(records)
-    original_loads = orjson.loads
+    original_value = _records.parse_json
     parsed = 0
 
-    def counting_loads(raw: bytes, *args: Any, **kwargs: Any) -> Any:
+    def counting_value(raw: bytes) -> Any:
         nonlocal parsed
         parsed += 1
-        return original_loads(raw, *args, **kwargs)
+        return original_value(raw)
 
-    monkeypatch.setattr(orjson, "loads", counting_loads)
+    monkeypatch.setattr(_records, "parse_json", counting_value)
     delta = _inference._infer_jsonl_range(src, 0, src.stat().st_size, seed=seed)
     prefix.merge(delta)
 
@@ -778,7 +779,8 @@ def test_parallel_inference_preserves_post_prefix_error_evidence(
             infer_v2_schema_from_data(src)
         # The `b` of `{bad`, on the line after the 10,000 records.
         assert actual.value.message == (
-            "malformed-json.jsonl is not valid JSON: unexpected character at line 10001, column 2."
+            "malformed-json.jsonl is not valid JSON: Expecting property name enclosed in double "
+            "quotes at line 10001, column 2."
         )
         assert (actual.value.file, actual.value.line, actual.value.column) == (
             "malformed-json.jsonl",
@@ -1102,7 +1104,8 @@ def test_parallel_json_decode_error_matches_serial_exactly(
 
     # The `b` of `{bad`, on the line after the 200 records.
     assert serial_exc.value.message == (
-        "bad-json.jsonl is not valid JSON: unexpected character at line 201, column 2."
+        "bad-json.jsonl is not valid JSON: Expecting property name enclosed in double quotes "
+        "at line 201, column 2."
     )
     assert (serial_exc.value.file, serial_exc.value.line, serial_exc.value.column) == (
         "bad-json.jsonl",
@@ -1127,7 +1130,7 @@ def test_worker_json_error_reconstruction_preserves_zero_position(tmp_path: Path
     def reconstructed(pos: int) -> InputFileError:
         failure = _ChunkFailure(
             type_name="JSONDecodeError",
-            module="orjson",
+            module="json.decoder",
             message="bad json",
             doc="",
             pos=pos,
@@ -1559,8 +1562,8 @@ def test_failure_transport_preserves_schema_and_decode_evidence() -> None:
     assert schema_failure.context == {"table": "root"}
 
     try:
-        orjson.loads("{bad")
-    except orjson.JSONDecodeError as exc:
+        parse_json(b"{bad")
+    except json.JSONDecodeError as exc:
         decode_failure = _records._failure_from_exception(exc)
     assert decode_failure.type_name == "JSONDecodeError"
     assert decode_failure.message

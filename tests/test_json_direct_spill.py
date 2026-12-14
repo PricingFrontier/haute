@@ -11,7 +11,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any
 
-import orjson
+import msgspec
 import polars as pl
 import pyarrow.parquet as pq
 import pytest
@@ -103,7 +103,7 @@ def test_root_array_value_counts_quote_and_nested_delimiters_at_the_exact_limit(
     same scanner in the record-limit tests above.
     """
     assert _root_array_elements(encoded + b",1]", limit=len(encoded)) == [
-        orjson.loads(encoded),
+        msgspec.json.decode(encoded),
         1,
     ]
 
@@ -225,10 +225,10 @@ def test_root_array_streaming_preserves_nested_values_and_escaped_delimiters(
     ("contents", "words", "column"),
     [
         ("[] trailing", "unexpected trailing data", 4),
-        # The comma, where orjson places a trailing comma too.
+        # The comma: the scanner places a trailing comma at it.
         ('[{"id": 1},]', "trailing comma in array", 11),
-        # The second object, after the first: orjson's words for the element.
-        ('[{"id": 1} {"id": 2}]', "unexpected content after document", 12),
+        # The second object, after the first: Python's reader's words for the element.
+        ('[{"id": 1} {"id": 2}]', "Extra data", 12),
         ('[{"id": 1}', "unexpected end of data", 11),
         ('[{"id": 1}] unexpected', "unexpected trailing data", 13),
     ],

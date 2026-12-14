@@ -21,12 +21,12 @@ import pickle
 from pathlib import Path
 from typing import Any
 
-import orjson
+import msgspec
 import pytest
 
 from haute._api_input_schema import ApiInputSchemaError
 from haute._input_files import UTF8_BOM
-from haute._json_shred import _inference, _inference_filter
+from haute._json_shred import _inference, _inference_filter, _records
 from haute._json_shred._cache import load_v2_api_source
 from haute._json_shred._inference import infer_v2_schema_from_data
 from haute._json_shred._inference_filter import InferenceFilter
@@ -186,7 +186,7 @@ def test_infer_sampled_root_json_array_handles_nested_delimiters(tmp_path: Path)
 @pytest.mark.parametrize(
     ("payload", "words", "column"),
     [
-        # The comma, where orjson places a trailing comma too.
+        # The comma: the scanner places a trailing comma at it.
         ('[{"policy_id": 1},]', "trailing comma in array", 18),
         ('[{"policy_id": 1}] trailing', "unexpected trailing data", 20),
         # A vertical tab is not JSON whitespace.
@@ -457,9 +457,9 @@ def test_native_filter_respects_shape_depth_boundary(
     assert filter_.matches(record) is expected
     assert (filter_.snapshot() is not None) is expected
     if json_mode:
-        assert filter_.matches_json(orjson.dumps(record)) is expected
+        assert filter_.matches_json(msgspec.json.encode(record)) is expected
     else:
-        assert filter_.matches_json(orjson.dumps(record)) is False
+        assert filter_.matches_json(msgspec.json.encode(record)) is False
 
 
 @pytest.mark.parametrize("json_mode", [False, True], ids=["python", "json"])
@@ -491,12 +491,12 @@ def test_native_filter_reuses_learned_array_forms(
         record = {"items": array}
         assert filter_.matches(record) is True
         if json_mode:
-            assert filter_.matches_json(orjson.dumps(record)) is True
+            assert filter_.matches_json(msgspec.json.encode(record)) is True
     for array in rejected_arrays:
         record = {"items": array}
         assert filter_.matches(record) is False
         if json_mode:
-            assert filter_.matches_json(orjson.dumps(record)) is False
+            assert filter_.matches_json(msgspec.json.encode(record)) is False
 
 
 def test_seeded_native_filter_retains_eight_compilation_budget(
@@ -559,8 +559,7 @@ def test_inference_filter_snapshot_round_trips_and_is_independent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(_inference_filter, "_INITIAL_SAMPLE_RECORDS", 100)
-    # Parsed Python integers retain the full unsigned range accepted by orjson.
-    original = {"id": 2**63}
+    original = {"id": 2**63 - 1}
     new_field = {"id": 1, "late": "new"}
     learned = InferenceFilter()
     for _ in range(100):
@@ -579,7 +578,41 @@ def test_inference_filter_snapshot_round_trips_and_is_independent(
 
 
 @pytest.mark.parametrize(
-    ("tail_lines", "expected_type", "expected_orjson_loads"),
+    ("value", "inferred"),
+    [
+        (-(2**63) - 1, "float"),
+        (2**63, "int"),
+        (2**64 - 1, "int"),
+        (2**64, "float"),
+        (10**400, "float"),
+    ],
+)
+def test_native_shape_filter_leaves_integers_past_int64_to_the_walk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: int, inferred: str
+) -> None:
+    """Records are parsed with their integers exact, so an integer an ``int`` column
+    cannot hold reaches the ordinary walk in both of the filter's modes, which types it
+    as JSON integers have always been typed: ``int`` within 64 bits (an ``int`` column
+    then refuses it aloud), ``float`` beyond."""
+    monkeypatch.setattr(_inference_filter, "_INITIAL_SAMPLE_RECORDS", 100)
+    _assert_inferred_schema_matches_full_walk([{"amount": 1}] * 100 + [{"amount": value}])
+    for json_mode in (False, True):
+        learned = InferenceFilter(json_mode=json_mode)
+        for _ in range(100):
+            learned.observe({"amount": 1})
+        assert learned.matches({"amount": 2**63 - 1}) is True
+        assert learned.matches({"amount": value}) is False
+        if json_mode:
+            assert learned.matches_json(msgspec.json.encode({"amount": value})) is False
+    source = tmp_path / "amounts.jsonl"
+    source.write_bytes(b'{"amount":1}\n' + msgspec.json.encode({"amount": value}) + b"\n")
+    root = _table(infer_v2_schema_from_data(source), "$[:]")
+    assert root is not None
+    assert {column["name"]: column["type"] for column in root["columns"]} == {"amount": inferred}
+
+
+@pytest.mark.parametrize(
+    ("tail_lines", "expected_type", "expected_ordinary_parses"),
     [
         ([b'{"amount":-9223372036854775809}'], "float", 1),
         ([b'{"amount":-9223372036854775808}'], "int", 0),
@@ -605,14 +638,15 @@ def test_inference_filter_snapshot_round_trips_and_is_independent(
         "boolean-retains-boolean-evidence",
     ],
 )
-def test_fused_json_range_matches_orjson_for_integer_bounds_and_numbers(
+def test_fused_json_range_matches_the_ordinary_walk_for_integer_bounds_and_numbers(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     tail_lines: list[bytes],
     expected_type: str,
-    expected_orjson_loads: int,
+    expected_ordinary_parses: int,
 ) -> None:
-    """Integer overflow must fall back to the original parser and evidence."""
+    """An integer past Int64 must fall back to the ordinary parser and walk: within 64
+    bits it is int evidence (an int column refuses it aloud), beyond them float."""
     monkeypatch.setattr(_inference_filter, "_INITIAL_SAMPLE_RECORDS", 100)
     prefix_records = [{"amount": 1} for _ in range(100)]
     prefix = _inference._InferenceState()
@@ -623,19 +657,19 @@ def test_fused_json_range_matches_orjson_for_integer_bounds_and_numbers(
     source = tmp_path / "numeric-tail.jsonl"
     source.write_bytes(b"\n".join(tail_lines) + b"\n")
 
-    original_loads = orjson.loads
+    original_value = _records.parse_json
     parsed = 0
 
-    def counting_loads(value: Any, *args: Any, **kwargs: Any) -> Any:
+    def counting_value(raw: bytes) -> Any:
         nonlocal parsed
         parsed += 1
-        return original_loads(value, *args, **kwargs)
+        return original_value(raw)
 
-    monkeypatch.setattr(orjson, "loads", counting_loads)
+    monkeypatch.setattr(_records, "parse_json", counting_value)
     delta = _inference._infer_jsonl_range(source, 0, source.stat().st_size, seed=filter_.snapshot())
-    assert parsed == expected_orjson_loads
+    assert parsed == expected_ordinary_parses
     prefix.merge(delta)
-    expected_records = [*prefix_records, *(orjson.loads(raw) for raw in tail_lines)]
+    expected_records = [*prefix_records, *(json.loads(raw) for raw in tail_lines)]
     expected = _full_walk_schema(expected_records)
 
     assert _inference._assemble_inference_schema(prefix) == expected
@@ -648,15 +682,17 @@ def test_fused_json_range_matches_orjson_for_integer_bounds_and_numbers(
 @pytest.mark.parametrize(
     ("raw", "seed_record", "words", "at"),
     [
-        # orjson gives bytes that are not UTF-8 no position: the fault is the first bad byte.
-        (b'{"id":"\xff"}', {"id": "seed"}, "str is not valid UTF-8", 7),
-        (b'{"\xff":1}', {"id": 1}, "str is not valid UTF-8", 2),
-        (b'{"id":"\\ud800"}', {"id": "seed"}, "no low surrogate in string", 13),
-        (b'{"id":1e400}', {"id": 1}, "number is infinity when parsed as double", 6),
-        (b'{"id":NaN}', {"id": 1}, "unexpected character", 6),
-        (b'{"id":1', {"id": 1}, "unexpected end of data", 7),
-        (b'{"id":1,}', {"id": 1}, "trailing comma is not allowed", 7),
-        (b'{"id":1} trailing', {"id": 1}, "unexpected content after document", 9),
+        # A byte that is not UTF-8 is the fault, at itself, whatever else the line holds.
+        (b'{"id":"\xff"}', {"id": "seed"}, "not valid UTF-8", 7),
+        (b'{"\xff":1}', {"id": 1}, "not valid UTF-8", 2),
+        # Python's reader takes these three; they are placed at their own token.
+        (b'{"id":"\\ud800"}', {"id": "seed"}, "Unpaired surrogate in \\uXXXX escape", 7),
+        (b'{"id":1e400}', {"id": 1}, "Number out of range", 6),
+        (b'{"id":NaN}', {"id": 1}, "Expecting value", 6),
+        # The rest are placed and worded as Python's reader places and words them.
+        (b'{"id":1', {"id": 1}, "Expecting ',' delimiter", 7),
+        (b'{"id":1,}', {"id": 1}, "Expecting property name enclosed in double quotes", 8),
+        (b'{"id":1} trailing', {"id": 1}, "Extra data", 9),
     ],
     ids=[
         "invalid-utf8-value",
@@ -669,7 +705,7 @@ def test_fused_json_range_matches_orjson_for_integer_bounds_and_numbers(
         "trailing-junk",
     ],
 )
-def test_fused_json_range_preserves_orjson_error_evidence_for_known_shapes(
+def test_fused_json_range_preserves_the_ordinary_error_evidence_for_known_shapes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     raw: bytes,
@@ -677,17 +713,18 @@ def test_fused_json_range_preserves_orjson_error_evidence_for_known_shapes(
     words: str,
     at: int,
 ) -> None:
-    """A line of a known shape that is not JSON raises orjson's words at the fault's byte
+    """A line of a known shape that is not JSON raises the ordinary parser's words at the
+    fault's byte
     offset in the file, *at* bytes into the line after a known line the filter admits."""
     monkeypatch.setattr(_inference_filter, "_INITIAL_SAMPLE_RECORDS", 100)
     learned = InferenceFilter(json_mode=True)
     for _ in range(100):
         learned.observe(seed_record)
-    known_line = orjson.dumps(seed_record) + b"\n"
+    known_line = msgspec.json.encode(seed_record) + b"\n"
     source = tmp_path / "bad-known.jsonl"
     source.write_bytes(known_line + raw + b"\n")
 
-    with pytest.raises(orjson.JSONDecodeError) as actual:
+    with pytest.raises(json.JSONDecodeError) as actual:
         _inference._infer_jsonl_range(source, 0, source.stat().st_size, seed=learned.snapshot())
 
     assert actual.value.msg == words
@@ -727,7 +764,7 @@ def test_fused_json_range_reads_through_a_leading_byte_order_mark(
     ],
     ids=["wrong-type-overwritten", "nested-unknown-overwritten", "escaped-duplicate-key"],
 )
-def test_fused_json_range_accepts_valid_duplicate_keys_like_orjson(
+def test_fused_json_range_accepts_valid_duplicate_keys_like_the_ordinary_parser(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     raw: bytes,
@@ -752,7 +789,7 @@ def test_fused_json_range_accepts_valid_duplicate_keys_like_orjson(
 
 
 @pytest.mark.parametrize(
-    ("raw", "expected_orjson_parses"),
+    ("raw", "expected_ordinary_parses"),
     [(b' \t{"id":1}\r ', 0), (b'\v{"id":1}\f', 1)],
     ids=["json-whitespace", "strip-only-whitespace"],
 )
@@ -760,7 +797,7 @@ def test_fused_json_range_keeps_strip_framing_for_known_shapes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     raw: bytes,
-    expected_orjson_parses: int,
+    expected_ordinary_parses: int,
 ) -> None:
     """Raw decoder misses must retain the historical ``raw.strip()`` parse."""
     monkeypatch.setattr(_inference_filter, "_INITIAL_SAMPLE_RECORDS", 100)
@@ -771,19 +808,19 @@ def test_fused_json_range_keeps_strip_framing_for_known_shapes(
         prefix.walk({"id": 1})
     source = tmp_path / "framing.jsonl"
     source.write_bytes(raw + b"\n")
-    original_loads = orjson.loads
+    original_value = _records.parse_json
     parsed = 0
 
-    def counting_loads(value: bytes, *args: Any, **kwargs: Any) -> Any:
+    def counting_value(raw: bytes) -> Any:
         nonlocal parsed
         parsed += 1
-        return original_loads(value, *args, **kwargs)
+        return original_value(raw)
 
-    monkeypatch.setattr(orjson, "loads", counting_loads)
+    monkeypatch.setattr(_records, "parse_json", counting_value)
     state = _inference._infer_jsonl_range(source, 0, source.stat().st_size, seed=learned.snapshot())
     prefix.merge(state)
 
-    assert parsed == expected_orjson_parses
+    assert parsed == expected_ordinary_parses
     assert _inference._assemble_inference_schema(prefix) == _full_walk_schema([{"id": 1}])
 
 

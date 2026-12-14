@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-import orjson
+import msgspec
 import pytest
 
 from haute import _file_lock
@@ -28,7 +28,7 @@ def _owner(parent: Path, name: str, *, pid: int, created_at: float) -> Path:
     owner = parent / name
     owner.mkdir(parents=True)
     (owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME).write_bytes(
-        orjson.dumps(
+        msgspec.json.encode(
             {
                 "format_version": _runtime_storage._RUNTIME_OWNER_FORMAT_VERSION,
                 "pid": pid,
@@ -119,8 +119,28 @@ def test_runtime_owner_record_rejects_unknown_format_version(tmp_path: Path) -> 
     owner = tmp_path / "owner"
     owner.mkdir()
     (owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME).write_bytes(
-        orjson.dumps({"format_version": 999, "pid": 1, "created_at": 1.0})
+        msgspec.json.encode({"format_version": 999, "pid": 1, "created_at": 1.0})
     )
+
+    assert _runtime_storage._runtime_owner_record(owner) is None
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b'{"format_version":1,"pid":1,"created_at":1' + b"0" * 400 + b"}",
+        b'{"format_version":1,"pid":1' + b"0" * 30 + b',"created_at":1.0}',
+    ],
+    ids=["created-at-past-a-float", "pid-past-any-process"],
+)
+def test_runtime_owner_record_holds_an_integer_past_its_range_malformed(
+    tmp_path: Path, payload: bytes
+) -> None:
+    """The metadata's integers are read exactly: one past a float's range, or past any
+    process id, makes the record malformed (``None``) rather than failing recovery."""
+    owner = tmp_path / "owner"
+    owner.mkdir()
+    (owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME).write_bytes(payload)
 
     assert _runtime_storage._runtime_owner_record(owner) is None
 
@@ -300,7 +320,7 @@ def test_runtime_recovery_fails_closed_for_unreadable_parent_and_bad_owner_metad
     owner = _owner(parent, "bad", pid=1, created_at=1.0)
     _write_bytes(
         owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME,
-        orjson.dumps({"format_version": 1, "pid": True, "created_at": 1.0}),
+        msgspec.json.encode({"format_version": 1, "pid": True, "created_at": 1.0}),
     )
     report = _runtime_storage.recover_json_runtime_storage(root, now=100.0)
     assert report["preserved"] == 1 and owner.exists()

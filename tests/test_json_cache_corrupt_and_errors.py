@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-import orjson
+import msgspec
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient
@@ -174,7 +174,8 @@ class TestInferExceptions:
         assert resp.status_code == 422
         # Named from the project root, with the fault's place, as a build names it.
         assert resp.json()["detail"] == (
-            "data/broken.json is not valid JSON: unexpected character at line 1, column 3."
+            "data/broken.json is not valid JSON: Expecting property name enclosed in double quotes "
+            "at line 1, column 3."
         )
 
     def test_infer_an_empty_json_file_returns_422_naming_it(
@@ -192,7 +193,7 @@ class TestInferExceptions:
         """Unexpected internal error during inference → 500 with opaque detail."""
         data_dir = project / "data"
         data_dir.mkdir()
-        (data_dir / "ok.json").write_bytes(orjson.dumps([{"x": 1}]))
+        (data_dir / "ok.json").write_bytes(msgspec.json.encode([{"x": 1}]))
         with patch(
             "haute._json_shred._inference.infer_v2_schema_from_data",
             side_effect=RuntimeError("infer boom"),

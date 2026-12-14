@@ -19,7 +19,7 @@ from itertools import repeat
 from pathlib import Path
 from typing import Any
 
-import orjson
+import msgspec
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -59,7 +59,7 @@ def _jsonl_lines(records: list[dict[str, Any]]) -> list[tuple[int, bytes]]:
     lines: list[tuple[int, bytes]] = []
     offset = 0
     for record in records:
-        line = orjson.dumps(record) + b"\n"
+        line = msgspec.json.encode(record) + b"\n"
         lines.append((offset, line))
         offset += len(line)
     return lines

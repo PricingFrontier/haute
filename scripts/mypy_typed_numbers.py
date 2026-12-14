@@ -62,6 +62,10 @@ NOT_TYPED: dict[str, str] = {
     "haute._chunked_writes.is_part_name::int(stem)": (
         "a part file's number in its own name, which Haute wrote"
     ),
+    "haute._input_files._unpaired_surrogate::int(escape.group(1), 16)": (
+        "the four hex digits of a JSON \\u escape, which a pattern matched, read only to place "
+        "a fault msgspec found, not text anyone types into a field"
+    ),
     "haute._env.float_env::float(raw)": (
         "an environment variable, set by whoever runs Haute, not typed into a field"
     ),

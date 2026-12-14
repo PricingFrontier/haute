@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
-import orjson
+import msgspec
 import pytest
 
 from haute import _file_lock
@@ -35,7 +35,7 @@ def test_runtime_owner_record_rejects_one_invalid_field_at_a_time(
 ) -> None:
     owner = tmp_path / "owner"
     owner.mkdir()
-    (owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME).write_bytes(orjson.dumps(payload))
+    (owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME).write_bytes(msgspec.json.encode(payload))
     assert _runtime_storage._runtime_owner_record(owner) is None
 
 
@@ -45,7 +45,7 @@ def test_runtime_owner_record_accepts_exact_boundary_values_and_empty_removal_is
     owner = tmp_path / "owner"
     owner.mkdir()
     meta = owner / _runtime_storage._RUNTIME_OWNER_META_FILENAME
-    meta.write_bytes(orjson.dumps({"format_version": 1, "pid": 1, "created_at": 0.0}))
+    meta.write_bytes(msgspec.json.encode({"format_version": 1, "pid": 1, "created_at": 0.0}))
     assert _runtime_storage._runtime_owner_record(owner) == (1, 0.0)
     _runtime_storage._remove_empty_runtime_owner_dir(owner)
     assert not owner.exists()
