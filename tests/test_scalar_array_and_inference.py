@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import pickle
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -689,9 +690,18 @@ def test_fused_json_range_matches_the_ordinary_walk_for_integer_bounds_and_numbe
         (b'{"id":"\\ud800"}', {"id": "seed"}, "Unpaired surrogate in \\uXXXX escape", 7),
         (b'{"id":1e400}', {"id": 1}, "Number out of range", 6),
         (b'{"id":NaN}', {"id": 1}, "Expecting value", 6),
-        # The rest are placed and worded as Python's reader places and words them.
+        # The rest are placed and worded as Python's reader places and words them; Python
+        # 3.13 began naming a trailing comma itself, at the comma.
         (b'{"id":1', {"id": 1}, "Expecting ',' delimiter", 7),
-        (b'{"id":1,}', {"id": 1}, "Expecting property name enclosed in double quotes", 8),
+        (
+            b'{"id":1,}',
+            {"id": 1},
+            *(
+                ("Illegal trailing comma before end of object", 7)
+                if sys.version_info >= (3, 13)
+                else ("Expecting property name enclosed in double quotes", 8)
+            ),
+        ),
         (b'{"id":1} trailing', {"id": 1}, "Extra data", 9),
     ],
     ids=[

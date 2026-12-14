@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,14 @@ from haute._input_files import (
 from haute.errors import InputFileError
 
 # --------------------------------------------------------------------------- parse_json
+
+# Python's reader words a fault, and Python 3.13 began naming a trailing comma itself, at
+# the comma, where earlier versions expect a value after it.
+_TRAILING_COMMA_IN_ARRAY = (
+    ("Illegal trailing comma before end of array", 2)
+    if sys.version_info >= (3, 13)
+    else ("Expecting value", 3)
+)
 
 
 def test_parse_json_reads_integers_exactly_and_a_repeated_key_by_its_last_value() -> None:
@@ -41,7 +50,8 @@ def test_parse_json_reads_integers_exactly_and_a_repeated_key_by_its_last_value(
         (b'{"x" 1}', "Expecting ':' delimiter", 5),
         (b'{"id":1', "Expecting ',' delimiter", 7),
         (b'{"id":1} trailing', "Extra data", 9),
-        (b"[1,]", "Expecting value", 3),
+        # Python 3.13 names a trailing comma itself, at the comma.
+        (b"[1,]", *_TRAILING_COMMA_IN_ARRAY),
         # What Python's reader takes and msgspec refuses is placed at its own token.
         (b'{"id":NaN}', "Expecting value", 6),
         (b"[-Infinity]", "Expecting value", 1),

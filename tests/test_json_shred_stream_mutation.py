@@ -614,15 +614,29 @@ def test_record_iterator_rejects_incomplete_or_trailing_array_syntax(
     )
 
 
-def test_an_element_whose_strings_hide_its_nesting_is_refused_in_words(tmp_path) -> None:
+def test_an_element_whose_strings_hide_its_nesting_is_refused_in_words(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Brackets inside strings make a 2,001-deep element look two deep to the bracket
     guess, whose own decode then recurses past the interpreter's limit: the element is
-    found exactly and refused as the file's fault, never as a RecursionError."""
+    found exactly and refused as the file's fault, never as a RecursionError.
+
+    Where that limit lies differs by version (Python 3.12 counts C recursion apart, with a
+    higher limit, and 3.14 measures the stack), so msgspec recurses out on this element
+    whatever the version, as it does at its real limit."""
     depth = 2_000
     element = b'{"root":' + b'{"a":"}","b":' * depth + b"0" + b',"c":"{"}' * depth + b"}"
     assert len(element) < _records._STRUCTURED_INPUT_PARSE_CHUNK_BYTES
     path = tmp_path / "deep.json"
     path.write_bytes(b"[" + element + b"]")
+    decode = msgspec.json.decode
+
+    def recursing(raw: Any, *args: Any, **kwargs: Any) -> Any:
+        if bytes(raw).startswith(b'{"root":'):
+            raise RecursionError("maximum recursion depth exceeded while deserializing an object")
+        return decode(raw, *args, **kwargs)
+
+    monkeypatch.setattr(msgspec.json, "decode", recursing)
 
     with pytest.raises(InputFileError) as raised:
         list(_records._iter_records(path))
