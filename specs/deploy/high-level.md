@@ -1052,7 +1052,7 @@ most: a silent wrong answer here mis-prices real policies.
 MLflow stacks. A container image installs only what scoring imports (decided
 24 September 2026). Its Dockerfile installs a pinned scoring runtime — `polars`,
 `pyarrow`, `numpy`, `pydantic`, `fastapi`, `uvicorn[standard]`, `structlog`, `xxhash`,
-`psutil`, `orjson`, `msgspec`, `joblib`, `packaging` (the price-contour guard's version check)
+`psutil`, `msgspec`, `joblib`, `packaging` (the price-contour guard's version check)
 and `price-contour` — then `haute` itself with
 `--no-deps`. To that it adds each bundled artefact's model runtime by file suffix. A Model
 Scoring node or an Optimiser Apply chosen by run or registered model is resolved when the

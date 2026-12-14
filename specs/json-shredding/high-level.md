@@ -90,7 +90,12 @@ through the same parsed table specs, type checks, skip accounting and conservati
 guards, into private spill-backed lazy frames.
 Schema inference can sniff a v2 config from a data file
 directly, sampling optionally, widening column types across every record seen and
-naming collision-free bare leaf keys as their own column names. Complete inference
+naming collision-free bare leaf keys as their own column names. An integer an `int`
+column (a signed 64-bit integer) cannot hold is inferred `float`, as an `int` column
+holding a fraction is, so inference never proposes a column its own build refuses. A
+`float` column takes such an integer as the nearest float and refuses one past a float's
+range as a value that does not match the column's type; a `str` column keeps every
+digit. Complete inference
 learns a structural filter from an initial 10,000 records and checks the remaining
 records in native code; differences still extend the schema or produce the same
 errors as the full inference walk. This optimization never omits the rest of the
@@ -123,13 +128,19 @@ A request file is read by the rules every input's file is read by
 ([IO layer](../io-layer/high-level.md), "Reading an input's bytes"), so no file a feed
 writes is refused for its form alone. A leading UTF-8 byte-order mark, which Windows
 PowerShell 5.1 and some exports write, is read through: the file gives the tables the file
-without it gives. A JSON object that repeats a key keeps its last value, as orjson, Python
-and JavaScript read it, in the editor and when served alike; nothing is refused for it. A `.json` file that holds nothing, or only whitespace, is not JSON and
+without it gives. A JSON object that repeats a key keeps its last value, as Python and
+JavaScript read it, in the editor and when served alike; nothing is refused for it. A `.json` file that holds nothing, or only whitespace, is not JSON and
 is refused naming the file, as a truncated one is: `[]` is how a JSON file holds no
 quotes, so a failed export never looks like a day with none. An empty JSON Lines file,
 which has no `[]`, holds no quotes. A file that is not JSON, or whose bytes are not UTF-8,
 is refused as `InputFileError`, naming the file from the project root and the line and
-column of the fault, in every build, preview and run.
+column of the fault, in every build, preview and run. A request file's JSON is read
+strictly, as RFC 8259 writes it, by msgspec (`haute._input_files.json_value`): `NaN`,
+`Infinity`, a number past a float's range, an integer longer than 4,300 digits and a `\u`
+escape holding half of a UTF-16 surrogate pair are faults like a missing comma. msgspec
+alone decides what is accepted. A fault Python's JSON reader also finds is placed and worded
+as Python's reader places and words it, as Load File's are; the faults Python's reader
+accepts are placed at their own token. An integer is read exactly, whatever its size.
 
 The configured structured-input record limit is a hard bound, not merely a flush
 hint. A JSON root object, JSONL line, JSON array element, repeated XML child, or XML
