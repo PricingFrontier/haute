@@ -410,16 +410,18 @@ You need your own pool when the registry, the hosted apps or anything else the p
 - Your project's Python version in the agent's tool cache, where the `UsePythonVersion` task looks for it. Without it every job stops at that task ("Version spec ... did not match any version in Agent.ToolsDirectory"): see [Python in the agent's tool cache](#python-in-the-agents-tool-cache)
 - The Azure CLI, when the pipeline [signs in to Azure](#signing-in-to-azure)
 - Outbound access to:
-    - the Python package index (PyPI)
-    - your base image's registry
-    - Microsoft's container registry (the test database's image)
-    - the Debian package mirrors
+    - Azure DevOps itself: what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url)
+    - the Python package index: `pypi.org` and `files.pythonhosted.org`
+    - your base image's registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io` and the hosts Docker serves image layers from. Docker's own list names `production.cloudfront.docker.com` and Microsoft's names `production.cloudflare.docker.com`: allow both
+    - Microsoft's container registry (the test database's image): `mcr.microsoft.com` and `*.data.mcr.microsoft.com`
+    - the Debian package mirrors, which the image build installs from: `deb.debian.org`
+    - the agent's own package sources: every source its `apt-get` reads, since a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com`, `esm.ubuntu.com` and `packages.microsoft.com`
     - your own registry
-    - Azure
+    - Azure: `login.microsoftonline.com` and `management.azure.com`
     - in a workbench project, each hosted app's address, and the other names under its Container Apps environment's domain. A rollout checks the new release at the release's own address, which Azure gives each release under that domain, beside the app's. For an environment inside your network, those are the names the wildcard record of its private DNS zone covers
     - in a project that deploys to Azure Container Apps, the same: the smoke test and the impact analysis check the new revision at its own address, under the Container Apps environment's domain
 
-Haute has no settings for an internal package mirror or a proxy.
+A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache. Haute has no settings for an internal package mirror or a proxy.
 
 ### How long a job may run
 
