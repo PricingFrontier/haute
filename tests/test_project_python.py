@@ -113,7 +113,7 @@ def test_a_container_image_runs_the_projects_python() -> None:
         "3.11": "python:3.11.18-slim",
         "3.12": "python:3.12.16-slim",
         "3.13": "python:3.13.18-slim",
-        "3.14": "python:3.14.10-slim",
+        "3.14": "python:3.14.11-slim",
     }
     assert container_base_image("3.13.11") == "python:3.13.11-slim"
     assert base_image_python_version("docker.io/library/python:3.12.8-slim") == "3.12.8"
