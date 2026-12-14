@@ -35,6 +35,7 @@ from haute.deploy._served_haute import packaged_haute_wheel
 from haute.deploy._utils import (
     artifact_file_name,
     build_manifest,
+    checked_out_commit,
     model_source_line,
     owned_build_dir,
 )
@@ -198,6 +199,7 @@ def prepare_build_directory(
     extra_files: Sequence[str] = (),
     extra_dependencies: Sequence[str] = (),
     sqlserver_odbc: bool = False,
+    commit: str | None = None,
 ) -> Path:
     """Prepare the container build directory with manifest, artifacts, app.py, and Dockerfile.
 
@@ -225,13 +227,22 @@ def prepare_build_directory(
             app's quote store.
         sqlserver_odbc: Install the system libraries the ODBC Driver 18 inside mssql-python's
             wheels loads, which the quote store's ``sqlserver`` provider connects through.
+        commit: The commit a deploy's image is built from, in full, which its manifest
+            records and ``/health`` names; a workbench release, which records its own
+            release, gives none, and the manifest then holds no ``commit``.
 
     Returns:
         Path to the written ``deploy_manifest.json``.
     """
     if haute_requirement is not None:
         return _staged_build(
-            resolved, build_dir, haute_requirement, extra_files, extra_dependencies, sqlserver_odbc
+            resolved,
+            build_dir,
+            haute_requirement,
+            extra_files,
+            extra_dependencies,
+            sqlserver_odbc,
+            commit,
         )
     with tempfile.TemporaryDirectory(prefix="haute_wheel_") as scratch:
         wheel = packaged_haute_wheel(Path(scratch))
@@ -242,6 +253,7 @@ def prepare_build_directory(
             extra_files,
             extra_dependencies,
             sqlserver_odbc,
+            commit,
         )
 
 
@@ -252,6 +264,7 @@ def _staged_build(
     extra_files: Sequence[str],
     extra_dependencies: Sequence[str],
     sqlserver_odbc: bool,
+    commit: str | None,
 ) -> Path:
     """:func:`prepare_build_directory` once the haute the image installs is settled:
     *haute_requirement*, a wheel's path or a requirement, or the index release of the
@@ -298,6 +311,7 @@ def _staged_build(
                 *(f"{name}=={version}" for name, version in sorted(lock.pins.items())),
             ],
             "dependency_lock": lock.provenance(),
+            **({} if commit is None else {"commit": commit}),
         },
     )
     if wheel_path is not None:
@@ -370,7 +384,11 @@ def build_and_push_image(
 
     with owned_build_dir(resolved, keep=keep_build) as build_dir:
         _log("Building deployment manifest...")
-        manifest_path = prepare_build_directory(resolved, build_dir)
+        # The image says which commit it is, so a smoke test can tell this build from the
+        # release a service still runs.
+        manifest_path = prepare_build_directory(
+            resolved, build_dir, commit=checked_out_commit(resolved.project_root)
+        )
         _log(f"  Manifest: {manifest_path}")
         for node_id, source in resolved.model_sources.items():
             _log(f"  {model_source_line(node_id, source)}")
@@ -396,8 +414,6 @@ def build_and_push_image(
         else:
             _log("  No registry configured - image is local only.")
 
-    if keep_build:
-        _log(f"  Build kept in {build_dir}")
     return ContainerBuildResult(
         image_tag=image_tag,
         model_name=model_name,
@@ -434,25 +450,26 @@ def deploy_to_platform_container(
     *,
     keep_build: bool = False,
 ) -> DeployResult:
-    """Platform container target (azure-container-apps, aws-ecs, gcp-run): build and push.
+    """Platform container target (azure-container-apps, aws-ecs, gcp-run): build and
+    push, and for Azure Container Apps the container app updated to the image
+    (``haute.deploy._azure_container_apps``).
 
-    These targets are build and push only: no platform SDK adapter updates the
-    running service yet. The image must reach a registry for anyone to deploy it,
-    so a missing ``container.registry`` fails before the build; after the push the
-    deploy succeeds and reports which image to point the service at.
+    AWS ECS and GCP Cloud Run are build and push only: nothing updates the running
+    service yet. The image must reach a registry for anyone to deploy it, so a missing
+    ``container.registry`` fails before the build; after the push the deploy succeeds,
+    and its result names the image to point the service at and no address.
     """
-    from haute.deploy._config import push_registry_problem
+    from haute.deploy._config import SERVICE_UPDATED_TARGETS, push_registry_problem
 
     target = resolved.config.target
     problem = push_registry_problem(resolved.config, workbench=False)
     if problem is not None:
         raise DeployError(problem)
+    if target in SERVICE_UPDATED_TARGETS:
+        from haute.deploy._azure_container_apps import deploy_to_container_app
+
+        return deploy_to_container_app(resolved, progress, keep_build=keep_build)
     result = build_and_push_image(resolved, progress, keep_build=keep_build)
-    if progress:
-        progress(
-            f"Service not updated: updating {target} is not implemented yet. "
-            f"Point the service at {result.image_tag}."
-        )
     return DeployResult(
         model_name=result.model_name,
         model_version=result.model_version,
@@ -519,13 +536,11 @@ from haute.deploy._batch_scoring import (
     score_batch_worker,
 )
 from haute.deploy._memory_answers import memory_answer
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RequestRows
 from haute.deploy._response_json import ndjson_rows, response_json, response_rows
 from haute.deploy._scorer import (
     QuoteRequest,
     admit_deploy_execution,
-    reads_records,
     score_graph,
     score_graph_lazy,
 )
@@ -540,9 +555,6 @@ _manifest = json.loads(_MANIFEST_PATH.read_text())
 
 _pruned_graph = PipelineGraph.model_validate(_manifest["pruned_graph"])
 _input_node_ids = _manifest["input_node_ids"]
-# How the request input reads a request's quotes: as their records, or a frame typed by
-# the schema its sample recorded, leaving out only its exposures (priced for a full term).
-_reader = RequestReader.of(_pruned_graph, _input_node_ids, _manifest)
 _output_node_id = _manifest["output_node_id"]
 # Whether a request of several quotes is answered in request order, or refused.
 _request_rows = RequestRows.from_manifest(_manifest["request_rows"])
@@ -663,6 +675,8 @@ def health() -> dict:
         "status": "ok",
         "model": _manifest.get("pipeline_name", "{model_name}"),
         "version": _manifest.get("haute_version", "unknown"),
+        # The commit this image was built from, which haute smoke holds to its checkout's.
+        "commit": _manifest.get("commit"),
         "nodes_deployed": _manifest.get("nodes_deployed", 0),
         "input_schema": _manifest.get("input_schema", {{}}),
         "output_schema": _manifest.get("output_schema", {{}}),
@@ -829,9 +843,7 @@ async def _quote_batch(request: Request, rows: list):
             output_node_id=_output_node_id,
             artifact_paths=_artifact_paths,
             output_fields=_output_fields,
-            input_schema=None if _reader.records else _reader.schema,
             request_rows=_request_rows,
-            omittable_inputs=_reader.omittable,
         )
         outcome = await run_isolated_worker_async(
             score_batch_worker,
@@ -978,14 +990,8 @@ async def quote(request: Request) -> JSONResponse:
     if len(rows) > 1:
         return await _quote_batch(request, rows)
 
-    # The body is size-capped, so a single quote is framed before anything is admitted:
-    # a value its column does not hold is refused without holding a context.
-    try:
-        input_df = _reader.read(rows)
-    except HauteError as exc:
-        if is_public_contract_error(exc):
-            return JSONResponse(status_code=422, content=exc.to_payload())
-        raise
+    # The quote as its record, which the request input reads and types itself.
+    input_df = QuoteRequest(tuple(rows))
 
     try:
         row_count = len(rows)
@@ -1222,10 +1228,11 @@ def runtime_versions(resolved: ResolvedDeploy) -> list[str]:
 
 
 def _pinned_extra_dockerfile_deps(resolved: ResolvedDeploy) -> list[str]:
-    """Pin the model-runtime packages the artifacts need (sorted by package)."""
+    """Pin what a deployment installs beside its runtime (:func:`_extra_deps`), sorted by
+    package: the engines the artifacts need and the packages the served code imports."""
     return [
-        _pinned_dockerfile_dependency(dependency, dependency, required_by=artifact_names)
-        for dependency, artifact_names in _extra_deps_by_artifact(resolved).items()
+        _pinned_dockerfile_dependency(dependency, dependency, required_by=needed_by)
+        for dependency, needed_by in _extra_deps(resolved).items()
     ]
 
 
@@ -1316,6 +1323,31 @@ def _extra_deps_by_artifact(resolved: ResolvedDeploy) -> dict[str, list[str]]:
         for dependency in dependencies:
             needed.setdefault(dependency, []).append(artifact_name)
     return dict(sorted(needed.items()))
+
+
+def _extra_deps(resolved: ResolvedDeploy) -> dict[str, list[str]]:
+    """Each package a deployment installs beside the scoring runtime, with what needs it:
+    the engine each bundled artefact loads under (:func:`_extra_deps_by_artifact`) and the
+    distributions the served code imports from (``ProjectModules.distributions``), which a
+    deployment holds at the version the project has; resolution leaves out those the
+    target's scoring runtime pins itself (``haute.deploy._config.runtime_pins``). Sorted, so
+    what is generated from it is byte-stable."""
+    from packaging.utils import canonicalize_name
+
+    needed = {name: list(by) for name, by in _extra_deps_by_artifact(resolved).items()}
+    named: dict[str, str] = {canonicalize_name(name): name for name in needed}
+    for name, importers in resolved.project_modules.distributions:
+        needed.setdefault(named.get(name, name), []).extend(importers)
+    return dict(sorted(needed.items()))
+
+
+def runtime_distribution_names() -> frozenset[str]:
+    """The canonical names of the distributions every deployment's scoring runtime pins
+    itself, whatever the pipeline imports: an import of one adds no package, and the rule
+    for imported packages does not judge it."""
+    from packaging.utils import canonicalize_name
+
+    return frozenset(canonicalize_name(name) for name, _ in _SCORING_RUNTIME_DEPENDENCIES)
 
 
 # ── Docker build / push ─────────────────────────────────────────────

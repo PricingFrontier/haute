@@ -11,6 +11,7 @@ Split into:
 from __future__ import annotations
 
 import re
+import shutil
 import sys
 import tomllib
 from collections.abc import Collection, Mapping, MutableMapping, Sequence
@@ -22,6 +23,7 @@ import click
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from haute._ci_update import remove_stale_ci_files
 from haute._gitignore_guard import ensure_gitignore_guards
 from haute._io import read_user_text
 from haute._project_context import current_project
@@ -102,16 +104,47 @@ def _with_extras(dependency: str, extras: Collection[str]) -> str:
     return str(requirement)
 
 
-def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str = "haute") -> bool:
+def _ensure_haute_dependency(
+    pyproject_path: Path, name: str, requirement: str = "haute", *, ci_lock: bool = False
+) -> bool:
     """Make pyproject.toml's dependencies list *requirement*, ``haute`` or ``haute`` with
-    extras; return whether the file changed.
+    extras (:func:`_haute_dependency_text`), with every haute requirement readied for CI's
+    lock check when *ci_lock* (:func:`_readied_for_ci_lock`), in one write; return whether the
+    file changed. What is written must read back as TOML."""
+    text = _haute_dependency_text(pyproject_path, name, requirement)
+    if ci_lock:
+        text = _readied_for_ci_lock(pyproject_path.parent, text)
+    if pyproject_path.exists() and read_user_text(pyproject_path) == text:
+        return False
+    tomllib.loads(text)
+    write_lf(pyproject_path, text)
+    return True
+
+
+def _readied_for_ci_lock(project_dir: Path, text: str) -> str:
+    """*text*, pyproject.toml as ``haute init`` writes it, with every haute requirement readied
+    for CI's lock check as ``haute ci update`` readies it
+    (:func:`haute._ci_update.raised_haute_requirement`); each refusal a Click error said of
+    this Haute and ``haute init``."""
+    from haute._ci_update import HauteRequirementError, raised_haute_requirement
+
+    try:
+        raised = raised_haute_requirement(project_dir, text)
+    except HauteRequirementError as exc:
+        raise click.ClickException(exc.said(haute="this Haute", then="run haute init")) from exc
+    return text if raised is None else raised.text
+
+
+def _haute_dependency_text(pyproject_path: Path, name: str, requirement: str) -> str:
+    """What pyproject.toml is to hold with *requirement* among its dependencies; nothing is
+    written.
 
     An existing file is edited through :mod:`tomlkit`, which keeps its formatting and
     comments: *requirement* goes first in ``[project].dependencies`` (created where there
     is none) when no ``haute`` requirement is listed, and one that is gains each of
     *requirement*'s extras it lacks, keeping its version specifier, marker and other
     extras and losing none. A one-line array is laid out one entry a line once
-    *requirement* joins it. Without a file a minimal pyproject.toml is written.
+    *requirement* joins it. Without a file it is a minimal pyproject.toml.
 
     A ``[dependency-groups]`` dev group of ruff, mypy and pytest and a ``[tool.mypy]``
     table are added when the file has none, so the generated CI workflows work.
@@ -128,8 +161,7 @@ def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str =
         new_project["dependencies"] = tomlkit.array().multiline(True)
         new_project["dependencies"].append(requirement)
         document["project"] = new_project
-        write_lf(pyproject_path, tomlkit.dumps(document) + _DEV_DEPS_BLOCK + _MYPY_BLOCK)
-        return True
+        return tomlkit.dumps(document) + _DEV_DEPS_BLOCK + _MYPY_BLOCK
 
     original = read_user_text(pyproject_path)
     document = tomlkit.parse(original)
@@ -166,46 +198,7 @@ def _ensure_haute_dependency(pyproject_path: Path, name: str, requirement: str =
     tool = document.get("tool")
     if not (isinstance(tool, Mapping) and "mypy" in tool):
         text += _MYPY_BLOCK
-    if text == original:
-        return False
-    tomllib.loads(text)  # what is written must read back as TOML
-    write_lf(pyproject_path, text)
-    return True
-
-
-def _prune_stale_ci_files(project_dir: Path, keep: Collection[str]) -> list[str]:
-    """Remove each of :data:`GENERATED_CI_FILES` that *keep*, the set about to be written,
-    does not hold, and Haute wrote; return those removed.
-
-    A file is Haute's when it holds the record every generated CI file is headed by
-    (``haute._scaffold.is_haute_ci_file``); one at a listed path without it is the team's own
-    (a GitHub project's ``release.yml``, a ``.gitlab-ci.yml`` kept for a mirror) and is left.
-    When no GitHub file is kept, the now-empty directories under ``.github``, and
-    ``.github`` itself, are cleaned up (but only if empty, so a user's other GitHub config is
-    left untouched).
-    """
-    from haute._scaffold import GENERATED_CI_FILES, is_haute_ci_file
-
-    removed: list[str] = []
-    for rel in GENERATED_CI_FILES:
-        if rel in keep:
-            continue
-        path = project_dir / rel
-        if path.is_file() and is_haute_ci_file(read_user_text(path)):
-            path.unlink()
-            removed.append(rel)
-
-    if not any(rel.startswith(".github/") for rel in keep):
-        for folder in (
-            ".github/workflows",
-            ".github/actions/setup",
-            ".github/actions",
-            ".github",
-        ):
-            path = project_dir / folder
-            if path.is_dir() and not any(path.iterdir()):
-                path.rmdir()
-    return removed
+    return text
 
 
 def write_generated_files(project_dir: Path, files: Mapping[str, str]) -> list[str]:
@@ -518,7 +511,7 @@ _CI_LABELS = {
 _TARGET_LABELS = {
     "databricks": "Databricks",
     "container": "A Docker container",
-    "azure-container-apps": "Azure Container Apps (build and push only)",
+    "azure-container-apps": "Azure Container Apps",
     "aws-ecs": "AWS ECS (build and push only)",
     "gcp-run": "GCP Cloud Run (build and push only)",
 }
@@ -920,9 +913,12 @@ def handle_init(config: InitConfig) -> None:
     )
     from haute._project_python import ProjectPythonError, project_python_version
     from haute._scaffold import (
+        CI_LOCK_PROVIDERS,
         DEFAULT_SERVICE_CONNECTION,
+        SERVICE_UPDATED_TARGETS,
         app_env_example,
         ci_files,
+        ci_provider_name,
         ci_secret_names,
         connection_variables,
         connections_toml,
@@ -1009,7 +1005,31 @@ def handle_init(config: InitConfig) -> None:
     # -- pyproject.toml - ensure haute is a dependency -------------------------
     # A workbench project's release installs its quote store's driver, and its CI rolls the
     # hosted app out through the Azure management packages, so haute comes with both extras.
-    requirement = f"haute[{answers.store},azure]" if workbench else "haute"
+    # An automated project whose deploy updates a container app on Azure does it through
+    # those packages too.
+    if workbench:
+        requirement = f"haute[{answers.store},azure]"
+    else:
+        requirement = "haute[azure]" if answers.target in SERVICE_UPDATED_TARGETS else "haute"
+    # A project started where uv is not on PATH has its lock made by CI (``[ci]
+    # requirements_lock``), the one place uv runs, where the editor can read what CI made:
+    # GitHub's alone (CI_LOCK_PROVIDERS). A re-run keeps the setting the project has, whose
+    # computer runs it saying nothing of the team's, unless it moves the project off GitHub.
+    if previous is not None:
+        previous_ci = previous.get("ci")
+        lock_in_ci = (
+            ci in CI_LOCK_PROVIDERS
+            and isinstance(previous_ci, dict)
+            and previous_ci.get("requirements_lock") is True
+        )
+    else:
+        lock_in_ci = ci in CI_LOCK_PROVIDERS and shutil.which("uv") is None
+    # The lint job then runs this Haute's `haute ci lock` over the Haute pyproject.toml lets CI
+    # install, so its haute requirement is readied for it in the write below; a refusal comes
+    # here, before anything is written. uv init's leftovers, removed in between, touch nothing
+    # the raise reads, so the write readies the file as this checked it.
+    if lock_in_ci:
+        _readied_for_ci_lock(project_dir, _haute_dependency_text(pyproject_path, name, requirement))
     # A first init removes uv init's leftovers that are still as uv wrote them; a re-run
     # never removes a file (READ-41).
     leftovers = [] if rerun else remove_uv_init_leftovers(project_dir, pyproject_path)
@@ -1019,7 +1039,9 @@ def handle_init(config: InitConfig) -> None:
     # and records those Git does not track yet: one list for both.
     report = FileReport()
     pyproject_existed = pyproject_path.exists()
-    pyproject_changed = _ensure_haute_dependency(pyproject_path, name, requirement)
+    pyproject_changed = _ensure_haute_dependency(
+        pyproject_path, name, requirement, ci_lock=lock_in_ci
+    )
     report.add("pyproject.toml", file_state(existed=pyproject_existed, changed=pyproject_changed))
 
     # -- .python-version - one Python for local, CI and the deployed model -----
@@ -1066,15 +1088,23 @@ def handle_init(config: InitConfig) -> None:
             (project_dir / "rating" / FILES_FOLDER / sub).mkdir(parents=True, exist_ok=True)
 
     # -- haute.toml - project, deploy or app image, safety, CI and workbench config --
-    # Written afresh from the answers; a re-run's previous file is left to git.
+    # Written afresh from the answers, with the lock setting decided above; a re-run's
+    # previous file is left to git.
     if workbench:
         assert answers.host is not None and answers.store is not None
         toml_text = workbench_haute_toml(
-            name, ci, host=answers.host, store=answers.store, python_version=python_version
+            name,
+            ci,
+            host=answers.host,
+            store=answers.store,
+            python_version=python_version,
+            requirements_lock=lock_in_ci,
         )
     else:
         assert answers.target is not None
-        toml_text = haute_toml(name, answers.target, ci, python_version=python_version)
+        toml_text = haute_toml(
+            name, answers.target, ci, python_version=python_version, requirements_lock=lock_in_ci
+        )
     write_settings_text(project_dir, toml_text)
     report.add("haute.toml", "written")
 
@@ -1103,14 +1133,20 @@ def handle_init(config: InitConfig) -> None:
         else env_example(credentials, variables, ci=ci)
     )
     generated_ci = (
-        workbench_ci_files(credentials, ci, store=answers.store, python_version=python_version)
+        workbench_ci_files(
+            credentials,
+            ci,
+            store=answers.store,
+            python_version=python_version,
+            requirements_lock=lock_in_ci,
+        )
         if workbench
-        else ci_files(credentials, ci, python_version=python_version)
+        else ci_files(credentials, ci, python_version=python_version, requirements_lock=lock_in_ci)
     )
     # A re-run's provider, or kind of project, may have changed since the last run: every
     # generated file the new set does not hold is removed first, so no stale workflow lingers.
     # A new project's folder may hold the team's own workflows, which are not Haute's to remove.
-    removed = _prune_stale_ci_files(project_dir, keep=generated_ci.keys()) if rerun else []
+    removed = remove_stale_ci_files(project_dir, keep=generated_ci.keys()) if rerun else []
     generated = {
         ".env.example": env_text,
         ".githooks/pre-commit": pre_commit_hook(),
@@ -1185,7 +1221,25 @@ def handle_init(config: InitConfig) -> None:
     if hook_note:
         click.echo(f"\n{hook_note}")
     click.echo("\nNext steps:")
-    if rerun:
+    if shutil.which("uv") is None:
+        # Haute is installed in this environment already; the lock comes from CI.
+        if not rerun:
+            click.echo("  cp .env.example .env   # fill in credentials")
+        click.echo("  python -m haute serve  # with this environment's Python")
+        if lock_in_ci:
+            click.echo(
+                "\nuv is not on PATH, so CI makes uv.lock and requirements.lock.txt"
+                " ([ci] requirements_lock): at the first push, in its Package lock run,"
+                " and Push in the editor brings them in."
+            )
+        elif ci != "none" and ci not in CI_LOCK_PROVIDERS:
+            click.echo(
+                f"\nuv is not on PATH, and CI cannot make the package lock on "
+                f"{ci_provider_name(ci)}, since the editor's Push cannot read a lock its runs "
+                "keep: make uv.lock and requirements.lock.txt where uv is installed, and "
+                "commit them."
+            )
+    elif rerun:
         if pyproject_changed:
             click.echo("  uv sync                # install what pyproject.toml now lists")
         click.echo("  git status; git diff   # review the changes, then commit them")
@@ -1231,9 +1285,9 @@ def handle_init(config: InitConfig) -> None:
     type=click.Choice(TARGET_CHOICES),
     default=None,
     help=(
-        "An automated project's deploy target (default: databricks). azure-container-apps, "
-        "aws-ecs and gcp-run are build and push only: deploy builds the image and pushes it "
-        "when a registry is configured, but does not update the service yet."
+        "An automated project's deploy target (default: databricks). aws-ecs and gcp-run "
+        "are build and push only: deploy builds the image and pushes it to the registry, but "
+        "does not update the service yet."
     ),
 )
 @click.option(

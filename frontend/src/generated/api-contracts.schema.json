@@ -31,7 +31,7 @@
           "type": "object"
         },
         "path": {
-          "description": "The sample request file, relative to the project root (a JSON, JSONL, NDJSON, XML or flat\nfile).",
+          "description": "The sample request file, relative to the project root (a JSON, JSONL, NDJSON or XML\nfile).",
           "title": "Path",
           "type": "string"
         },
@@ -43,7 +43,7 @@
           "type": "array"
         },
         "tables": {
-          "description": "For a structured request file, the tables read from it: each a path into the document, a\nlabel, and its columns. A CSV sample's table types its columns, which it reads by name.",
+          "description": "The tables read from the request file: each a path into the document, a label, and its\ncolumns.",
           "items": {
             "$ref": "#/$defs/TableV2"
           },
@@ -3612,7 +3612,7 @@
           "type": "object"
         },
         "connection": {
-          "description": "The named connection in `connections.toml`; exactly one of `connection` and `uri`.",
+          "description": "The name of the environment variable that holds the database URI; exactly one of\n`connection` and `uri`.",
           "title": "Connection",
           "type": "string"
         },
@@ -4097,7 +4097,7 @@
           "type": "object"
         },
         "connection": {
-          "description": "The named connection in `connections.toml`; exactly one of `connection` and `uri`.",
+          "description": "The name of the environment variable that holds the database URI; exactly one of\n`connection` and `uri`.",
           "title": "Connection",
           "type": "string"
         },
@@ -4340,11 +4340,8 @@
           "title": "Contract"
         },
         "format": {
-          "description": "The table format: `delta` or `iceberg`.",
-          "enum": [
-            "delta",
-            "iceberg"
-          ],
+          "const": "delta",
+          "description": "The table format: `delta`.",
           "title": "Format",
           "type": "string"
         },
@@ -7170,7 +7167,6 @@
             "admitted_eager",
             "boundary",
             "warned",
-            "rejected",
             "not_planned"
           ],
           "title": "Status",
@@ -7184,7 +7180,6 @@
             "unprojected-streaming-boundary",
             "materialisation-boundary",
             "full-width-conservative",
-            "unsupported",
             "not-planned"
           ],
           "title": "Strategy",
@@ -7395,7 +7390,6 @@
             "admitted_eager",
             "boundary",
             "warned",
-            "rejected",
             "not_planned"
           ],
           "title": "Status",
@@ -7409,7 +7403,6 @@
             "unprojected-streaming-boundary",
             "materialisation-boundary",
             "full-width-conservative",
-            "unsupported",
             "not-planned"
           ],
           "title": "Strategy",
@@ -10984,6 +10977,34 @@
       "title": "GitBrokenPair",
       "type": "object"
     },
+    "GitCiLockResponse": {
+      "properties": {
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Files",
+          "type": "array"
+        },
+        "haute_requirement": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Haute Requirement"
+        }
+      },
+      "required": [
+        "files",
+        "haute_requirement"
+      ],
+      "title": "GitCiLockResponse",
+      "type": "object"
+    },
     "GitCiPipeline": {
       "properties": {
         "created": {
@@ -12159,6 +12180,36 @@
       "title": "GitMilestonesResponse",
       "type": "object"
     },
+    "GitPackageLock": {
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "state": {
+          "enum": [
+            "committed",
+            "saved",
+            "not-taken"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "reason"
+      ],
+      "title": "GitPackageLock",
+      "type": "object"
+    },
     "GitPrefs": {
       "properties": {
         "skip_switch_confirm": {
@@ -12257,6 +12308,17 @@
           "title": "Ledger Branch",
           "type": "string"
         },
+        "package_lock": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GitPackageLock"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "pushed_refs": {
           "items": {
             "type": "string"
@@ -12281,7 +12343,8 @@
         "bootstrapped_default",
         "pushed_refs",
         "ci_secrets",
-        "ci_pipeline"
+        "ci_pipeline",
+        "package_lock"
       ],
       "title": "GitPushResponse",
       "type": "object"
@@ -12993,6 +13056,11 @@
           "title": "Broken Pairs",
           "type": "array"
         },
+        "ci_lock_offer": {
+          "default": false,
+          "title": "Ci Lock Offer",
+          "type": "boolean"
+        },
         "current_branch": {
           "default": "",
           "title": "Current Branch",
@@ -13178,7 +13246,8 @@
         "user_name",
         "user_email",
         "broken_pairs",
-        "lock_notice"
+        "lock_notice",
+        "ci_lock_offer"
       ],
       "title": "GitWorkingBranchResponse",
       "type": "object"
@@ -24396,11 +24465,6 @@
           "title": "Min Value",
           "type": "number"
         },
-        "quote_id": {
-          "description": "The column identifying each quote.",
-          "title": "Quote Id",
-          "type": "string"
-        },
         "selected_columns": {
           "items": {
             "type": "string"
@@ -30689,30 +30753,6 @@
       "title": "WorkbenchStoreChange",
       "type": "object"
     },
-    "WorkbenchStoreColumn": {
-      "description": "A column the quote store keeps in a table that the form does not, which the schema\neditor shows locked: its name and what it holds.",
-      "properties": {
-        "kind": {
-          "enum": [
-            "int",
-            "str",
-            "datetime"
-          ],
-          "title": "Kind",
-          "type": "string"
-        },
-        "name": {
-          "title": "Name",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "kind"
-      ],
-      "title": "WorkbenchStoreColumn",
-      "type": "object"
-    },
     "WorkbenchStoreCompareResponse": {
       "description": "The form compared with an environment's tables: each difference, each extra, the\npairings taken, whether the database matches the form, and the SQL that brings its tables\nto the form, from what they hold.",
       "properties": {
@@ -31113,16 +31153,6 @@
           "title": "Sample",
           "type": "object"
         },
-        "store_columns": {
-          "additionalProperties": {
-            "items": {
-              "$ref": "#/$defs/WorkbenchStoreColumn"
-            },
-            "type": "array"
-          },
-          "title": "Store Columns",
-          "type": "object"
-        },
         "tables": {
           "items": {
             "$ref": "#/$defs/WorkbenchTable"
@@ -31134,8 +31164,7 @@
       "required": [
         "tables",
         "sample",
-        "response_tables",
-        "store_columns"
+        "response_tables"
       ],
       "title": "WorkbenchTablesResponse",
       "type": "object"
@@ -31734,6 +31763,9 @@
     "GitBringInResponse": {
       "$ref": "#/$defs/GitBringInResponse"
     },
+    "GitCiLockResponse": {
+      "$ref": "#/$defs/GitCiLockResponse"
+    },
     "GitCiSecrets": {
       "$ref": "#/$defs/GitCiSecrets"
     },
@@ -32239,6 +32271,7 @@
     "GitRemotesResponse",
     "GitRemoteAccess",
     "GitPushResponse",
+    "GitCiLockResponse",
     "GitCiSecrets",
     "GitFastForwardResponse",
     "GitBranchAwayResponse",
@@ -32521,6 +32554,7 @@
       "GitRemotesResponse",
       "GitRemoteAccess",
       "GitPushResponse",
+      "GitCiLockResponse",
       "GitCiSecrets",
       "GitFastForwardResponse",
       "GitBranchAwayResponse",

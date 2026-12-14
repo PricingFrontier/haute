@@ -29,7 +29,15 @@ MKDOCS_CONFIG = ROOT / "mkdocs.yml"
 # A submodel port is created with its submodel and documented on that page.
 NOT_AUTHORED_DIRECTLY = frozenset({NodeType.SUBMODEL_PORT})
 # Reference pages that document a feature rather than a node type.
-FEATURE_PAGES = frozenset({"index.md", "instances.md"})
+FEATURE_PAGES = frozenset(
+    {
+        "index.md",
+        "instances.md",
+        # Model Training's GLM panes and its result tabs have pages of their own.
+        "training-a-glm.md",
+        "reading-a-training-result.md",
+    }
+)
 # Node types and config values the canonical-only code has removed.
 RETIRED_VOCABULARY = ("Data Source", "Data Sink", "dataSource", "dataSink", "flat_file")
 

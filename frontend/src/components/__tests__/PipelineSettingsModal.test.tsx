@@ -667,7 +667,9 @@ describe("PipelineSettingsModal settings fields", () => {
     expect(useSettingsStore.getState().rowLimit).toBe(1500)
   })
 
-  it.each([["-50"], ["abc"], ["1,5"]])("row limit refuses %j in words and keeps the store value", (draft) => {
+  // The preview route takes 1 to 10,000 rows (`PreviewNodeRequest.row_limit`): 0 and 10,001
+  // would fail every preview (Codex review D1-1).
+  it.each([["-50"], ["abc"], ["1,5"], ["0"], ["10,001"]])("row limit refuses %j in words and keeps the store value", (draft) => {
     useSettingsStore.setState({ rowLimit: 2000 })
     render(<PipelineSettingsModal onClose={vi.fn()} />)
     commit(getRowLimitInput(), draft)

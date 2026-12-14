@@ -21,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Literal, TypeVar
+from typing import Final, Literal, TypeVar
 
 from haute._node_type import NodeType
 
@@ -33,6 +33,7 @@ __all__ = [
     "NODE_SPECS",
     "NODE_TYPE_TO_DECORATOR",
     "NODE_TYPE_TO_FOLDER",
+    "NO_REQUEST_INPUT",
     "PASS_THROUGH_NODE_TYPES",
     "REQUEST_INPUT_KINDS",
     "REQUEST_INPUT_NODE_TYPES",
@@ -561,6 +562,15 @@ REQUEST_INPUT_NODE_TYPES: frozenset[NodeType] = _types_where(lambda s: s.request
 
 #: The request inputs' node types as plain values.
 REQUEST_INPUT_KINDS: frozenset[str] = frozenset(t.value for t in REQUEST_INPUT_NODE_TYPES)
+
+#: What a pipeline is told when no request input leads to its response: a request, or the
+#: frame ``Pipeline.score`` is given, goes to a request input and to nothing else. A deploy
+#: and ``Pipeline.score`` refuse in this one sentence.
+NO_REQUEST_INPUT: Final = (
+    "The pipeline has no Quote Input or Workbench Input leading to its response, so there "
+    "is no request to price. Add a Quote Input (@pipeline.api_input(...)) or a Workbench "
+    "Input (@pipeline.workbench_input(...)) and connect it through to the response."
+)
 
 #: The response nodes: the node types whose result is the pipeline's response.
 #: The editor's ``RESPONSE_TYPES`` is the twin.

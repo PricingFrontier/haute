@@ -2,9 +2,9 @@
 
 :data:`DEPLOY_ARTIFACTS` names, for every node type, what a node of it reads from
 disk that a deployment must carry for it: the bundler collects it, the scorer
-serves the node from the bundled copy, and the request-input readers know a
-Data Input by it. It lists every node type, so a new type fails at import until
-deploy says what it carries.
+serves the node from the bundled copy, and validation checks a carried dataset
+by it. It lists every node type, so a new type fails at import until deploy says
+what it carries.
 """
 
 from __future__ import annotations

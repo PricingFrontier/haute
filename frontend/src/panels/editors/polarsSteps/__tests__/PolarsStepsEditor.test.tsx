@@ -946,7 +946,7 @@ describe("GeneratedCodePanel", () => {
 
   it("fades the code only when a render is still pending after 400 ms", () => {
     vi.useFakeTimers()
-    const props = { start: "input" as const, code: "df = quotes", error: null, switchEnabled: false, onSwitchToCode: vi.fn() }
+    const props = { start: "input" as const, code: "df = quotes", error: null }
     const { rerender } = render(<GeneratedCodePanel {...props} pending />)
     const pre = () => screen.getByTestId("polars-generated-code")
     expect(pre().style.opacity).toBe("1")

@@ -1,0 +1,8 @@
+[
+  {"quote_id": "q1", "driver_age": 22, "vehicle_year": 2019, "region": "north", "sum_insured": 18000},
+  {"quote_id": "q2", "driver_age": 35, "vehicle_year": 2015, "region": "south", "sum_insured": 12000},
+  {"quote_id": "q3", "driver_age": 47, "vehicle_year": 2021, "region": "east", "sum_insured": 26000},
+  {"quote_id": "q4", "driver_age": 68, "vehicle_year": 2012, "region": "west", "sum_insured": 8000},
+  {"quote_id": "q5", "driver_age": 29, "vehicle_year": 2018, "region": "north", "sum_insured": 15000},
+  {"quote_id": "q6", "driver_age": 53, "vehicle_year": 2020, "region": "south", "sum_insured": 22000}
+]

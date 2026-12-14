@@ -104,12 +104,13 @@ nav:
     - Installing Haute: getting-started/installing-haute.md
     - Setting Up the Assistant: getting-started/assistant.md
     - Polars: getting-started/polars.md
-  - Building Models:
+  - Building the Pipeline:
     - building-models/index.md
+    - Price Tracing: building-models/price-tracing.md
     - Execution Strategy: building-models/execution-strategy.md
+    - Pipeline Settings: building-models/pipeline-settings.md
     - Project Files: building-models/project-files.md
     - Versions: building-models/versions.md
-    - Workbench: building-models/workbench.md
     - Recovering a Pipeline: building-models/recovering-a-pipeline.md
     - Node Types:
       - building-models/nodes/index.md
@@ -127,6 +128,8 @@ nav:
         - Source Switch: building-models/nodes/source-switch.md
       - Models:
         - Model Training: building-models/nodes/model-training.md
+        - Training a GLM: building-models/nodes/training-a-glm.md
+        - Reading a Training Result: building-models/nodes/reading-a-training-result.md
         - Model Scoring: building-models/nodes/model-score.md
         - Load File: building-models/nodes/external-file.md
       - Optimisation:
@@ -142,24 +145,41 @@ nav:
         - Submodel: building-models/nodes/submodel.md
         - Reusing a node: building-models/nodes/instances.md
     - Filesystem Portability: building-models/filesystem-portability.md
+  - Building the Workbench:
+    - building-the-workbench/index.md
+    - Schema: building-the-workbench/schema.md
+    - Sheets: building-the-workbench/sheets.md
+    - Components: building-the-workbench/components.md
+    - Preview: building-the-workbench/preview.md
+    - Show When: building-the-workbench/show-when.md
+    - Imports and Exports: building-the-workbench/imports-and-exports.md
+    - The Underwriter App: building-the-workbench/underwriter-app.md
+    - Workbench Files: building-the-workbench/files.md
   - API Deployment:
     - Overview: deployment/index.md
     - Before You Start: deployment/before-you-start.md
+    - Requests: deployment/requests.md
     - Targets:
       - Databricks: deployment/targets/databricks.md
       - Docker: deployment/targets/docker.md
       - AWS ECS: deployment/targets/aws.md
       - Azure Container Apps: deployment/targets/azure.md
     - CI/CD:
+      - deployment/ci/index.md
       - GitHub Actions: deployment/ci/github-actions.md
       - GitLab CI/CD: deployment/ci/gitlab.md
       - Azure DevOps: deployment/ci/azure-devops.md
   - Workbench Deployment:
     - Overview: workbench-deployment/index.md
     - Setting Up on Azure: workbench-deployment/setting-up-on-azure.md
-    - Hosting: workbench-deployment/hosting.md
-    - Quote Store: workbench-deployment/quote-store.md
     - Releasing: workbench-deployment/releasing.md
+    - Targets:
+      - Azure Container Apps: workbench-deployment/targets/azure-container-apps.md
+    - Database:
+      - Quote Store: workbench-deployment/database/quote-store.md
+      - Database Access: workbench-deployment/database/access.md
+      - Reading Quotes with SQL: workbench-deployment/database/reading-quotes.md
+      - Database Changes: workbench-deployment/database/changes.md
     - CI/CD:
       - GitHub Actions: workbench-deployment/ci/github-actions.md
       - GitLab CI/CD: workbench-deployment/ci/gitlab.md

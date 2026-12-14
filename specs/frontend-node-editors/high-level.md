@@ -79,7 +79,15 @@ backend API modules own validation and persistence.
   dropdown selects that row first, since a change of type clears the rules on screen, and
   only the selected row's dropdown is in the tab order. Banding's rename refuses, inline and without applying it, a
   name another active factor writes while the factor being edited is active (it has its input
-  column and rules); a draft factor may share a name, since it writes nothing. What is wrong
+  column and rules); a draft factor may share a name, since it writes nothing. Rating Step's
+  rename refuses the same way a name another table or a combined output writes, and its
+  Combined Output Column field refuses, without applying it, a column a table or another
+  combined output writes, or a cleared one, keeping its last column. A clash a loaded file
+  already holds marks each row with the rows it shares the name with ("Table 2 also writes
+  age_factor"). One finder (`shared/sharedNames.ts`) gives every editor of named rows that
+  execution refuses to share a name (a Constant's values, Banding's factors, a Rating Step's
+  tables and combined outputs) both its marks and its refusals, so an editor cannot mark what
+  it lets through. What is wrong
   with the selected factor's name (none, or a collision) is said above its settings, and a
   Rating table's problems, its name's among them, above its factors.
 - Banding exposes categorical/numeric rule editing, preview-derived suggestions and histogram
@@ -97,8 +105,9 @@ backend API modules own validation and persistence.
   them, and both show the grip and keep the remove control's place even with a single row, so
   a node with one item looks like a node with several. A row's output column can be renamed
   in the row (a click in the selected row's name box, a double-click or F2; the name shows in
-  a box like the one it opens into): Banding refuses a name another active factor writes,
-  Rating takes it and marks both. Banding's list order is the order
+  a box like the one it opens into): each refuses a name another row writes, saying why
+  under the box (Banding among its active factors, Rating among its tables and combined
+  outputs). Banding's list order is the order
   execution applies the factors in, so a factor that bands another's output must stay after it;
   Rating Step's is the order its tables' output columns come out in. A Rating Step's node panel
   calls its config tab Tables (the input, levels line and tables) and adds a Combined tab after
@@ -623,8 +632,7 @@ card (a line of the start step focuses the start selector). The code fades, with
 "rendering…" note, only when a render is still pending after 400 ms, so typing does not
 flicker it. Until a node's first render has answered, the code is a blank line, never "No
 code yet.", which is said only when there is no code to show and none is pending. A step being built is not an error yet: while no run has failed on the node, a
-render problem is shown as a neutral note, never in the error colour, and the switch to
-code stays disabled. While the latest render fails, the panel keeps the last good code
+render problem is shown as a neutral note, never in the error colour. While the latest render fails, the panel keeps the last good code
 dimmed and labelled out of date; a failure that names a step reads "Step 3 isn't finished:
 <message>" and that card shows the same need as a muted "Needs: <message>" line, said in
 plain words for the common half-built states (a new column's name or formula, a condition's
@@ -650,9 +658,7 @@ of a frame-mode surface still arrive without a line. Renders are tagged with
 the steps revision they were requested for, a response for an older revision never
 replaces a newer one, and a response after the editor unmounts never writes code
 back to the graph. Column and variable suggestions are computed only for the
-open card. The switch is enabled only while the step list is empty or the
-latest render succeeded for the current revision; on confirmation it writes that rendered
-code (or empty code for an empty list) into `code` and removes `steps`. After each
+open card. After each
 successful render the node's `code` is brought up to date so read-only views stay
 current: the rendered code once the steps differ from the saved baseline's, and the code
 the baseline saved for them while they are its steps, so opening a panel on steps nobody
@@ -784,7 +790,8 @@ says), none for the others. A new node of each of these types starts in step mod
 an empty list, and changing a Data Input's provider or format keeps its steps as it
 keeps its code. Renaming an upstream node rewrites the input references inside a stepped
 External File's steps, as it does for a Transform. A node loaded without a `steps` list
-stays in code mode; the switch is one way.
+(its code does not rebuild as steps) shows the code box, and nothing in the editor turns
+one mode into the other.
 
 **Code columns.** Every pane's code box completes column names inside a string literal
 from its code columns: the node's input columns, then the node's own columns as its last

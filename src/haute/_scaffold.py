@@ -123,10 +123,12 @@ AZURE_CLIENT_SECRET=
 registry = ""
 base_image = "python:3.11.9-slim"
 
+# A deploy updates the container app this table names to the image it pushed, then
+# waits until the new revision serves. Staging's app is this name followed by
+# [ci.staging] endpoint_suffix.
 [deploy.azure-container-apps]
 resource_group = ""
 container_app_name = "{name}"
-environment_name = ""
 """
         ),
     },
@@ -197,14 +199,93 @@ service = "{name}"
 
 
 # Container platforms whose service update is not implemented: ``haute deploy``
-# builds and pushes the image and finishes without updating the service. The same
-# set as ``haute.deploy._CONTAINER_PLATFORM_TARGETS`` (a test keeps them equal).
-BUILD_AND_PUSH_ONLY_TARGETS = ("azure-container-apps", "aws-ecs", "gcp-run")
+# builds and pushes the image and finishes without updating the service. With the
+# platforms a deploy updates itself, below, they are
+# ``haute.deploy._CONTAINER_PLATFORM_TARGETS`` (a test keeps them so).
+BUILD_AND_PUSH_ONLY_TARGETS = ("aws-ecs", "gcp-run")
+
+# Container platforms whose service a deploy updates to the image it pushed, so their
+# generated CI smoke-tests and compares what the deploy put into service: the same set as
+# ``haute.deploy._config.SERVICE_UPDATED_TARGETS``. Each service's address is read from the
+# platform, never from ``haute.toml``.
+SERVICE_UPDATED_TARGETS = ("azure-container-apps",)
 
 
-# Targets whose deploy builds a container image. ``haute status`` reads the
-# MLflow registry, so these have no registered version to tag a release with.
-_CONTAINER_BASED_TARGETS = ("container", *BUILD_AND_PUSH_ONLY_TARGETS)
+#: The targets whose production step releases what staging runs in place of building it
+#: again, so what the smoke test and the impact analysis checked is what is released: a
+#: Databricks endpoint's model version, and a container app's image. The same set as
+#: ``haute.deploy._config.PROMOTING_TARGETS`` (a test keeps them so).
+PROMOTING_TARGETS = ("databricks", *SERVICE_UPDATED_TARGETS)
+
+#: The files a promoting target's jobs hand on (specs/deploy, Production releases what the
+#: approved run checked): the staging deploy's release record, the smoke test's, the impact
+#: analysis's with the report it writes beside it, and the production step's.
+_STAGED_RECORD = "staged.json"
+_SMOKED_RECORD = "smoked.json"
+_CHECKED_RECORD = "checked.json"
+_IMPACT_REPORT = "impact_report.md"
+_RELEASED_RECORD = "released.json"
+
+#: The staging deploy, on the default staging suffix ``_pin_staging_suffix`` moves.
+_DEPLOY_STAGING = 'uv run haute deploy --endpoint-suffix "-staging"'
+
+#: The production step's command: a release of the impact analysis's record for a promoting
+#: target, a deploy, which builds, for every other.
+_DEPLOY_PRODUCTION = "uv run haute deploy"
+_PROMOTE_PRODUCTION = "uv run haute deploy --from-staging"
+
+#: The first step of a promoting target's staging job on GitHub and Azure DevOps: it refuses a
+#: run that has published its checked release already (:mod:`haute._ci_run`).
+_CHECK_RUN = "uv run haute ci check-run"
+_CHECK_RUN_STEP_NAME = "Check this run has not checked a release"
+
+#: How GitLab's production job gives the release code of the report its starter read: the
+#: variable they set on the job's page.
+_GITLAB_RELEASE_CODE = '--release-code "$HAUTE_RELEASE_CODE"'
+
+
+def _staging_deploy_command(target: str) -> str:
+    """The staging job's deploy: recording what it put into service for a promoting target."""
+    if target in PROMOTING_TARGETS:
+        return f"{_DEPLOY_STAGING} --record {_STAGED_RECORD}"
+    return _DEPLOY_STAGING
+
+
+def _check_commands(target: str) -> tuple[str, str] | None:
+    """The staging job's smoke test and impact analysis, after its deploy; none for a
+    build-and-push-only target, whose deploy updates no service to check.
+
+    A promoting target's take the record the step before wrote and write their own, the
+    impact analysis's being the one production releases; another target's call staging's and
+    production's addresses and record nothing.
+    """
+    if target in BUILD_AND_PUSH_ONLY_TARGETS:
+        return None
+    if target in PROMOTING_TARGETS:
+        return (
+            f"uv run haute smoke --staged {_STAGED_RECORD} --record {_SMOKED_RECORD}",
+            f"uv run haute impact --staged {_SMOKED_RECORD} --record {_CHECKED_RECORD}",
+        )
+    # The generic container target's call the addresses in [ci.staging] and [ci.production]
+    # endpoint_url, and take no suffix.
+    return "uv run haute smoke", "uv run haute impact"
+
+
+def _production_command(
+    target: str, checked: str = _CHECKED_RECORD, *, release_code: bool = False
+) -> str:
+    """The production step's command. A promoting target's releases the impact analysis's
+    record at *checked* and records the release; with *release_code* (GitLab's) it is held to
+    the code the job was started with. Every other target's deploys, which builds."""
+    if target not in PROMOTING_TARGETS:
+        return _DEPLOY_PRODUCTION
+    code = f" {_GITLAB_RELEASE_CODE}" if release_code else ""
+    return f"{_PROMOTE_PRODUCTION} {checked}{code} --record {_RELEASED_RECORD}"
+
+
+# Targets whose deploy builds a container image, pushed to a registry the deploy jobs log in
+# to; their smoke test and impact analysis call addresses, never a staging suffix.
+_CONTAINER_BASED_TARGETS = ("container", *SERVICE_UPDATED_TARGETS, *BUILD_AND_PUSH_ONLY_TARGETS)
 
 
 #: The branch the GitHub and Azure DevOps files Haute writes publish from, the one name
@@ -260,18 +341,6 @@ _STAGING_SUFFIX_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
 # How the templates' staging deploy steps, and a Databricks project's smoke and impact
 # steps, name the staging suffix; ``_pin_staging_suffix`` swaps in the project's.
 _STAGING_SUFFIX_FLAG = '--endpoint-suffix "{}"'
-
-
-def _verification_suffix_option(target: str) -> str:
-    """The staging suffix option a smoke or impact step passes, with its leading space.
-
-    Databricks names its staging endpoint by the suffix. A container-based target's
-    ``haute smoke`` and ``haute impact`` refuse the option and call the addresses in
-    ``[ci.staging]`` and ``[ci.production]`` ``endpoint_url`` instead.
-    """
-    if target in _CONTAINER_BASED_TARGETS:
-        return ""
-    return " " + _STAGING_SUFFIX_FLAG.format(DEFAULT_STAGING_ENDPOINT_SUFFIX)
 
 
 def staging_suffix_problem(suffix: object) -> str | None:
@@ -434,26 +503,27 @@ def _service_connection(name: str) -> str:
     return name
 
 
-def _ci_table(target: str, ci: str) -> str:
-    """``haute.toml``'s ``[ci]`` table as ``haute init`` writes it: the provider, and the
-    service connection of one that signs in to Azure through one for *target*."""
+def _ci_table(target: str, ci: str, *, requirements_lock: bool = False) -> str:
+    """``haute.toml``'s ``[ci]`` table as ``haute init`` writes it: the provider, the service
+    connection of one that signs in to Azure through one for *target*, and
+    ``requirements_lock`` for a project started on a computer with no uv, whose lock CI makes
+    (:func:`_with_ci_lock`)."""
     connection = (
         f'service_connection = "{DEFAULT_SERVICE_CONNECTION}"\n'
         if uses_service_connection(target, ci)
         else ""
     )
-    return f'[ci]\nprovider = "{ci}"\n{connection}'
+    lock = "requirements_lock = true\n" if requirements_lock else ""
+    return f'[ci]\nprovider = "{ci}"\n{connection}{lock}'
 
 
-def _workbench_ci_table(host: str, ci: str) -> str:
+def _workbench_ci_table(host: str, ci: str, *, requirements_lock: bool = False) -> str:
     """A workbench project's ``[ci]`` table: :func:`_ci_table`, and where the pipeline signs in
     to Azure through a service connection, ``[ci.dev]`` naming the dev stage's own."""
+    table = _ci_table(host, ci, requirements_lock=requirements_lock)
     if not uses_service_connection(host, ci):
-        return _ci_table(host, ci)
-    return (
-        f"{_ci_table(host, ci)}\n"
-        f'[ci.dev]\nservice_connection = "{DEFAULT_DEV_SERVICE_CONNECTION}"\n'
-    )
+        return table
+    return f'{table}\n[ci.dev]\nservice_connection = "{DEFAULT_DEV_SERVICE_CONNECTION}"\n'
 
 
 def _github_trigger_paths() -> str:
@@ -475,39 +545,44 @@ def _azure_devops_trigger_paths() -> str:
 #: been released.
 RELEASE_TAG_PREFIX = "deploy/"
 
+#: The generated staging job's name and the name of its step that publishes the checked
+#: release as the artifact ``CHECKED_RELEASE_ARTIFACT``: the generated files carry these
+#: names so ``haute ci check-run`` (:mod:`haute._ci_run`) finds them in the run's history.
+STAGING_JOB_NAME = "Staging"
+PUBLISH_STEP_NAME = "Publish the checked release"
+CHECKED_RELEASE_ARTIFACT = "checked-release"
+
 
 def _release_tag_script(target: str, indent: str) -> str:
     """Shell lines, indented, that tag the production release in git.
 
-    Databricks tags the registered MLflow model version, which ``haute status`` reads
-    from the registry with the MLflow credentials the step is given; a read that fails,
-    or prints anything but a version number, fails the step rather than tagging a
-    made-up version. A container-based target tags the deployed commit, the identity
-    its image tag carries; a redeploy of a commit that is already tagged leaves the tag
-    as it is.
+    ``haute ci release-tag`` prints the tag as its last line: from the production step's
+    record for a target in :data:`PROMOTING_TARGETS`, from the commit checked out for one that
+    builds in production; a failure of it fails the step under ``pipefail``. The commit the tag
+    names on origin is read first, the peeled ``^{}`` line before the tag's own, so an annotated
+    tag is read by its commit, and a read that fails fails the step rather than reading as no
+    tag. A tag origin lacks is tagged and pushed; one naming the commit checked out is left, as
+    a production step run again finds it; one naming another commit fails the step, naming both.
+    The script reads no registry, so the step is given no secret.
     """
-    if target in _CONTAINER_BASED_TARGETS:
-        lines = [
-            f'TAG="{RELEASE_TAG_PREFIX}$(git rev-parse --short HEAD)"',
-            'if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then',
-            '  echo "Release tag $TAG already exists."',
-            "else",
-            '  git tag "$TAG"',
-            '  git push origin "$TAG"',
-            "fi",
-        ]
-    else:
-        lines = [
-            'VERSION="$(uv run haute status --version-only)"',
-            'case "$VERSION" in',
-            "  ''|*[!0-9]*)",
-            '    echo "haute status printed no model version: $VERSION" >&2',
-            "    exit 1",
-            "    ;;",
-            "esac",
-            f'git tag "{RELEASE_TAG_PREFIX}v$VERSION"',
-            f'git push origin "{RELEASE_TAG_PREFIX}v$VERSION"',
-        ]
+    record = f" {_RELEASED_RECORD}" if target in PROMOTING_TARGETS else ""
+    lines = [
+        f'TAG="$(uv run haute ci release-tag{record} | tail -n 1)"',
+        'REMOTE="$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"',
+        'TAGGED="$(printf \'%s\\n\' "$REMOTE" | awk -v ref="refs/tags/$TAG" '
+        '\'$2 == (ref "^{}") { peeled = $1 } $2 == ref { named = $1 } '
+        'END { print (peeled != "" ? peeled : named) }\')"',
+        'COMMIT="$(git rev-parse HEAD)"',
+        'if [ -z "$TAGGED" ]; then',
+        '  git tag "$TAG"',
+        '  git push origin "$TAG"',
+        'elif [ "$TAGGED" = "$COMMIT" ]; then',
+        '  echo "Release tag $TAG already names $COMMIT, the commit released."',
+        "else",
+        '  echo "Release tag $TAG names $TAGGED, not $COMMIT, the commit released." >&2',
+        "  exit 1",
+        "fi",
+    ]
     return "\n".join(indent + line for line in lines)
 
 
@@ -554,9 +629,31 @@ def _deploy_timeout_minutes(target: str) -> int:
     A Databricks deploy waits until its endpoint serves the new version
     (``haute.deploy._databricks_serving.SERVING_READY_TIMEOUT_SECONDS``, 45 minutes), and
     a first deploy's build can take most of that; a container deploy builds and pushes
-    an image.
+    an image, and one that updates its service waits until the new revision serves.
     """
-    return 60 if target == "databricks" else 15
+    if target == "databricks":
+        return 60
+    # An update waits on Azure's new revision, checks it, and puts the one before back.
+    return 45 if target in SERVICE_UPDATED_TARGETS else 15
+
+
+#: The minutes a staging job with checks may run beyond its deploy's
+#: (:func:`_deploy_timeout_minutes`): the smoke test's 10 and the impact analysis's 10.
+_CHECK_MINUTES = 20
+#: The Azure DevOps job variable a staging job sets once the impact analysis wrote its report.
+_REPORT_WRITTEN = "hauteImpactReport"
+#: The script that sets it: the report is there, else nothing.
+_LOOK_FOR_REPORT = (
+    f"if [ -f {_IMPACT_REPORT} ]; then "
+    f'echo "##vso[task.setvariable variable={_REPORT_WRITTEN}]yes"; fi'
+)
+
+
+def _staging_timeout_minutes(target: str) -> int:
+    """Minutes a generated staging job may run: its deploy's, and its checks' where it has
+    them (:func:`_check_commands`)."""
+    checks = 0 if _check_commands(target) is None else _CHECK_MINUTES
+    return _deploy_timeout_minutes(target) + checks
 
 
 def _get_target(target: str) -> _TargetConfig:
@@ -594,10 +691,13 @@ def haute_toml(
     target: str,
     ci: str,
     python_version: str = DEFAULT_PYTHON,
+    *,
+    requirements_lock: bool = False,
 ) -> str:
     """Generate an automated project's ``haute.toml`` with only the relevant target section.
 
-    A container target's base image runs *python_version*, the project's Python. A workbench
+    A container target's base image runs *python_version*, the project's Python. With
+    *requirements_lock*, CI makes the project's lock (:func:`_ci_table`). A workbench
     project's is :func:`workbench_haute_toml`.
     """
     min_approvers = 2
@@ -626,7 +726,7 @@ endpoint_name = "{name}"
 [safety.approval]
 min_approvers = {min_approvers}
 
-{_ci_table(target, ci)}
+{_ci_table(target, ci, requirements_lock=requirements_lock)}
 [ci.staging]
 endpoint_suffix = "{DEFAULT_STAGING_ENDPOINT_SUFFIX}"
 {_service_addresses(name, target)}""",
@@ -641,6 +741,7 @@ def workbench_haute_toml(
     host: str,
     store: str,
     python_version: str = DEFAULT_PYTHON,
+    requirements_lock: bool = False,
 ) -> str:
     """A workbench project's ``haute.toml``: it hosts no scoring API, so ``[deploy]`` holds the
     underwriter app's image alone, ``[deploy.container]`` with its base image on
@@ -657,7 +758,7 @@ pipeline = "{PIPELINE_FILE}"
 registry = ""
 base_image = "{container_base_image(python_version)}"
 
-{_workbench_ci_table(host, ci)}
+{_workbench_ci_table(host, ci, requirements_lock=requirements_lock)}
 {workbench_table(host, store)}"""
 
 
@@ -766,9 +867,10 @@ def _service_addresses(name: str, target: str) -> str:
     Its ``haute smoke`` and ``haute impact`` call the running services at ``[ci.staging]``
     and ``[ci.production]`` ``endpoint_url``, which only IT can supply; until they are
     uncommented both commands stop naming the missing address. Databricks reaches its
-    endpoints by name and has none.
+    endpoints by name and has none, and a target whose service the deploy updates reads each
+    address from its platform.
     """
-    if target not in _CONTAINER_BASED_TARGETS:
+    if target not in _CONTAINER_BASED_TARGETS or target in SERVICE_UPDATED_TARGETS:
         return ""
     return f"""\
 # The services the smoke test and impact analysis call: uncomment both addresses
@@ -930,7 +1032,8 @@ def project_ci_secrets(project_root: Path, target: str, ci: str) -> tuple[str, l
     """The :data:`TARGETS` key whose credentials *project_root*'s generated CI reads on *ci*
     (:func:`ci_credentials`, *target* its ``[deploy] target``) and the secrets its jobs read
     (:func:`ci_secret_names`), the dev stage's among them while a workbench project has a dev
-    app (``haute._workbench_config.dev_app``).
+    app (``haute._workbench_config.dev_app``), and after them the credentials its pipeline is
+    resolved with while a node reads MLflow on Databricks (:func:`pipeline_read_secrets`).
 
     Raises :class:`~haute._workbench_config.WorkbenchConfigError` as :func:`ci_credentials`
     does, and for a ``[workbench.app.dev]`` filled in by half.
@@ -940,7 +1043,36 @@ def project_ci_secrets(project_root: Path, target: str, ci: str) -> tuple[str, l
     credentials = ci_credentials(project_root, target)
     config = read_workbench_config(project_root)
     dev = config.enabled and dev_app(config) is not None
-    return credentials, ci_secret_names(credentials, ci, dev=dev)
+    names = ci_secret_names(credentials, ci, dev=dev)
+    read = [name for name in pipeline_read_secrets(project_root) if name not in names]
+    return credentials, [*names, *read]
+
+
+def pipeline_read_secrets(project_root: Path) -> list[str]:
+    """:data:`PIPELINE_READ_SECRETS` when a node of *project_root*'s pipeline reads a model
+    or an optimiser result from MLflow on Databricks, which resolving it then takes: the
+    generated steps are given them either way, and this says whether the project has to set
+    them. None when no node does, and none for a pipeline that cannot be found or read, which
+    a deploy refuses in its own words. The pipeline is the one a deploy run in the project's
+    folder resolves (:func:`~haute._project.resolve_pipeline_file`): ``[project] pipeline``,
+    else ``main.py``, else the folder's one pipeline file."""
+    from haute._project import resolve_pipeline_file
+    from haute._project_context import ProjectContext, project_scope
+    from haute.errors import HauteError
+    from haute.parser import parse_pipeline_file
+
+    try:
+        pipeline = resolve_pipeline_file(project_root)
+        with project_scope(ProjectContext.at(project_root)):
+            graph = parse_pipeline_file(pipeline, flatten=True)
+    except (OSError, SyntaxError, ValueError, HauteError):
+        return []
+    reads = any(
+        node.data.config.get("mlflow_destination") == "databricks"
+        and node.data.config.get("source_type") in _MLFLOW_SOURCE_TYPES
+        for node in graph.nodes
+    )
+    return list(PIPELINE_READ_SECRETS) if reads else []
 
 
 def _format_secrets(target: str, indent: str, fmt: str, *, dev: bool = False) -> str:
@@ -1022,21 +1154,67 @@ def _target_secrets(target: str) -> list[str]:
     return list(secrets)
 
 
-def _azure_devops_secrets_env(target: str, indent: str = "              ") -> str:
+def _azure_devops_secrets_env(target: str, indent: str) -> str:
     """Return the env: block for Azure DevOps pipeline secrets, indented for YAML.
 
-    The block nests under ``env:`` at more than one depth. Job-level steps place
-    ``env:`` at 12 spaces (keys must sit at 14), while the ``DeployProduction``
-    deployment strategy nests ``env:`` at 18 spaces (keys must sit at 20). The
-    caller supplies the matching *indent* so the emitted keys are always MORE
-    indented than their parent ``env:`` — sharing one indent across both depths
-    produces YAML whose production secrets are under-indented and unparseable.
+    The caller supplies the *indent* of the keys, deeper than their parent ``env:``: a
+    deployment job's steps nest ``env:`` at 18 spaces, so its keys sit at 20. Keys indented
+    no deeper than ``env:`` leave YAML whose secrets are unparseable.
     """
     return _format_secrets(
         target,
         indent=indent,
         fmt="{key}: $({secret})",
     )
+
+
+#: The credentials a pipeline is resolved with when one of its nodes reads a model or an
+#: optimiser result from MLflow on Databricks (``haute._mlflow_utils``). Every generated step
+#: that resolves the pipeline, ``haute deploy`` (a dry run included) and ``haute app build``,
+#: is given them beside its job's own secrets (specs/pipeline-config, CI/CD generation), the
+#: validation job's among them. A project that reads no MLflow there sets neither and the
+#: step runs without them: GitHub gives a secret the repository lacks as empty, and Azure
+#: DevOps leaves the macro of a variable it lacks as written, which haute reads as unset
+#: (``haute._ci_environment``). GitLab gives a project's variables to every job, so its file
+#: names none.
+PIPELINE_READ_SECRETS: tuple[str, ...] = ("DATABRICKS_MLFLOW_HOST", "DATABRICKS_MLFLOW_TOKEN")
+#: The sources a node's ``source_type`` names that are read from MLflow.
+_MLFLOW_SOURCE_TYPES = ("run", "registered")
+
+
+def _read_secrets(held: Sequence[str]) -> list[str]:
+    """:data:`PIPELINE_READ_SECRETS` but those a step is given already, *held*."""
+    return [name for name in PIPELINE_READ_SECRETS if name not in held]
+
+
+def _github_read_env(held: Sequence[str], indent: str = " " * 8) -> str:
+    """The ``env:`` of a GitHub step that resolves the pipeline, *indent* deep: each of
+    :func:`_read_secrets` its job's own ``env:`` (*held*) lacks, from the repository's secret
+    of its name. Empty when the job holds them all."""
+    names = _read_secrets(held)
+    if not names:
+        return ""
+    entries = "".join(f"{indent}  {name}: ${{{{ secrets.{name} }}}}\n" for name in names)
+    return f"{indent}env:\n{entries}"
+
+
+#: What ``ci.yml`` may be called with, and what a workflow that calls it passes: a called
+#: workflow holds no secret its caller does not give it.
+_GITHUB_CALLED_SECRETS = "    secrets:\n" + "".join(
+    f"      {name}:\n        required: false\n" for name in PIPELINE_READ_SECRETS
+)
+_GITHUB_PASSED_SECRETS = "    secrets:\n" + "\n".join(
+    f"      {name}: ${{{{ secrets.{name} }}}}" for name in PIPELINE_READ_SECRETS
+)
+
+
+def _azure_devops_env(names: Sequence[str], indent: str) -> str:
+    """The ``env:`` of an Azure DevOps step, *indent* deep, giving it each of *names* from the
+    pipeline's variable of that name; empty for none."""
+    if not names:
+        return ""
+    entries = "".join(f"{indent}  {name}: $({name})\n" for name in names)
+    return f"{indent}env:\n{entries}"
 
 
 def _github_login_step(target: str) -> str:
@@ -1123,54 +1301,149 @@ REQUIREMENTS_LOCK_EXPORT = (
     "uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt "
     f"-o {REQUIREMENTS_LOCK_FILE}"
 )
-#: The lock check, run in the lint job's ruff block when ``[ci] requirements_lock`` is on:
-#: after setup's ``uv sync --frozen``, which never writes ``uv.lock``, and before any ``uv
-#: run``, which may re-lock. The export must be tracked (``git diff`` passes an untracked
-#: file), ``uv.lock`` must match ``pyproject.toml``, and a fresh export must be the committed
-#: one. The export's standard output goes to ``/dev/null``: ``uv export -o`` also prints
-#: every line it writes, thousands for a real project, while its refusals go to stderr. A
-#: failure names the command and the uv CI ran, whose version an export's format follows, and
-#: sets ``status`` as the ruff checks do, so their reports follow it.
-_REQUIREMENTS_LOCK_CHECK = (
-    f"if ! git ls-files --error-unmatch {REQUIREMENTS_LOCK_FILE} >/dev/null 2>&1 ||",
-    f"    ! {REQUIREMENTS_LOCK_EXPORT} >/dev/null ||",
-    f"    ! git diff --exit-code -- {REQUIREMENTS_LOCK_FILE}",
-    "then",
-    f'    echo "{REQUIREMENTS_LOCK_FILE} is not committed, or does not match uv.lock. Where'
-    f" uv is installed, run {REQUIREMENTS_LOCK_EXPORT}, then commit {REQUIREMENTS_LOCK_FILE}"
-    ' (CI ran $(uv --version))." >&2',
-    "    status=1",
-    "fi",
-)
+#: The lock check of a project whose computers bar uv (``[ci] requirements_lock``), run in the
+#: lint job's ruff block: ``haute ci lock`` locks the packages, exports
+#: :data:`REQUIREMENTS_LOCK_FILE`, and when the commit does not hold both as they come out,
+#: writes them for the run to keep, for the editor's Push to bring in, and fails
+#: (``haute._package_lock``). It sets ``status`` as the ruff checks do, so their reports
+#: follow it.
+_LOCK_CHECK_COMMAND = "uv run haute ci lock"
+_LOCK_CHECK = (f"{_LOCK_CHECK_COMMAND} || status=1",)
 #: The lint job's one block with the lock check in it: ``status=0`` once, before every check,
-#: so a lock-only failure is not wiped; the lock check, ahead of any ``uv run``; the ruff
-#: checks; the final test, the step's result on every provider.
+#: so a lock-only failure is not wiped; the lock check; the ruff checks; the final test, the
+#: step's result on every provider.
 _LOCK_AND_RUFF_CHECKS = (
     "status=0",
-    *_REQUIREMENTS_LOCK_CHECK,
+    *_LOCK_CHECK,
     *_RUFF_LINES,
     '[ "$status" -eq 0 ]',
 )
+_GITHUB_CHECKS = ".github/workflows/ci.yml"
+#: The Package lock workflow of a project whose computers bar uv (:func:`_with_ci_lock`),
+#: whose push runs keep the lock the editor's Push reads (``haute._ci_lock_run``).
+_GITHUB_LOCK_WORKFLOW = ".github/workflows/lock.yml"
+#: The editor's save branches (``_git_core.LEDGER_SUFFIX``), whose pushes the Package lock
+#: workflow skips: Push reads the working branch's runs alone, and Haute refuses a working
+#: branch whose name ends so.
+_GITHUB_SAVE_BRANCHES = "**-save"
+_GITHUB_SETUP = "      - uses: ./.github/actions/setup\n"
+#: The setup action as a step that locks the packages first: the checks' and Package lock's.
+_GITHUB_SETUP_LOCKING = f"{_GITHUB_SETUP}        with:\n          lock: true\n"
+#: What a job given the workflow's token to read a run with holds, and no more: GitHub's
+#: staging job of a promoting target, whose first step reads the run's history
+#: (``haute ci check-run``), and the production workflow's ``verify`` job.
+_GITHUB_READS_RUNS = "    permissions:\n      actions: read\n      contents: read\n"
+
+#: The providers whose runs keep the package lock CI makes where the editor's Push can read
+#: it (specs/pipeline-config, ``[ci] requirements_lock``): GitHub alone. The sign-in Git
+#: Credential Manager holds for GitLab may not read a pipeline's artifacts, and on Azure
+#: DevOps nothing proves which pipeline's job kept an artifact, so neither has a CI lock.
+CI_LOCK_PROVIDERS = frozenset({"github"})
+
+_CI_PROVIDER_NAMES = {"github": "GitHub", "gitlab": "GitLab", "azure-devops": "Azure DevOps"}
 
 
-def _with_lock_check(files: dict[str, str], ci: str) -> dict[str, str]:
-    """*files*, *ci*'s generated set, with the lint job's ruff block made
-    :data:`_LOCK_AND_RUFF_CHECKS`, one block, so a failed lock check never hides ruff's
-    reports; ``"none"`` has no files to check in."""
+def ci_provider_name(provider: str) -> str:
+    """*provider*, a ``[ci] provider``, as a sentence names it."""
+    return _CI_PROVIDER_NAMES.get(provider, f"the CI provider {provider!r}")
+
+
+def ci_lock_refused(provider: str) -> str | None:
+    """Why ``[ci] requirements_lock`` cannot be on with *provider*, a CI provider whose runs
+    keep no lock Push reads, in words; ``None`` for GitHub, for no CI, which has no files to
+    lock in, and for a provider Haute does not know, which is refused as such."""
+    if provider in CI_LOCK_PROVIDERS or provider not in _CI_PROVIDER_NAMES:
+        return None
+    return (
+        f"[ci] requirements_lock is for GitHub: CI cannot make the package lock on "
+        f"{_CI_PROVIDER_NAMES[provider]}, since the editor's Push cannot read a lock its runs "
+        "keep. Make uv.lock and requirements.lock.txt where uv is installed and commit them, "
+        "and take requirements_lock out of haute.toml."
+    )
+
+
+def _with_ci_lock(files: dict[str, str], ci: str) -> dict[str, str]:
+    """*files*, GitHub's generated set, for a project whose computers bar uv, where CI makes
+    ``uv.lock`` and :data:`REQUIREMENTS_LOCK_FILE` (specs/pipeline-config, ``[ci]
+    requirements_lock``): every check locks before it installs, the lint job's ruff block
+    is :data:`_LOCK_AND_RUFF_CHECKS`, and the Package lock workflow (:func:`github_lock_yml`)
+    keeps the lock a push's run makes. No other job locks: a deploy installs the lock its
+    commit holds, and no job may push. ``"none"`` has no files; a provider whose runs keep
+    no lock Push reads (:data:`CI_LOCK_PROVIDERS`) raises ``ValueError``."""
     if not files:
         return files
+    if ci not in CI_LOCK_PROVIDERS:
+        raise ValueError(f"CI cannot make the package lock on {ci_provider_name(ci)}")
     ruff = _lint_block(ci, _RUFF_CHECKS, _RUFF_STEP_NAME)
     if sum(text.count(ruff) for text in files.values()) != 1:
         raise RuntimeError(f"{ci}'s generated files do not hold one lint job's ruff checks")
     checks = _lint_block(ci, _LOCK_AND_RUFF_CHECKS, _LOCK_AND_RUFF_STEP_NAME)
-    return {path: text.replace(ruff, checks) for path, text in files.items()}
+    files = {path: text.replace(ruff, checks) for path, text in files.items()}
+    files[f"{_GITHUB_SETUP_ACTION_DIR}/action.yml"] = github_setup_action_yml(lock=True)
+    files[_GITHUB_CHECKS] = files[_GITHUB_CHECKS].replace(_GITHUB_SETUP, _GITHUB_SETUP_LOCKING)
+    files[_GITHUB_LOCK_WORKFLOW] = github_lock_yml()
+    return files
 
 
-#: The job of a merge-to-main workflow that runs ci.yml's checks. It passes no secrets.
-_GITHUB_VALIDATE_JOB = """\
+def github_lock_yml() -> str:
+    """The Package lock workflow (:data:`_GITHUB_LOCK_WORKFLOW`) of a project whose computers
+    bar uv: on each push to a branch other than :data:`CI_PUBLISH_BRANCH` and the editor's
+    save branches (:data:`_GITHUB_SAVE_BRANCHES`) that changes the project's packages,
+    ``haute ci lock`` locks them, and a lock it finds stale is kept with the run as
+    ``haute-lock-<attempt>``, named for the attempt so a run again never collides with an
+    earlier one. The workflow and the setup action it runs are among the paths, so
+    the push that brings them in starts its first run whatever else it changes. A push's run
+    executes the pushed commit's own workflow file, with no merge, so the run that made a
+    lock ran that commit's code: the editor's Push reads it from such a run alone
+    (specs/pipeline-config, ``[ci] requirements_lock``). It reads the repository and pushes
+    nothing."""
+    from haute._package_lock import CI_LOCK_FOLDER
+
+    watched = (
+        "pyproject.toml",
+        "uv.lock",
+        REQUIREMENTS_LOCK_FILE,
+        _GITHUB_LOCK_WORKFLOW,
+        f"{_GITHUB_SETUP_ACTION_DIR}/action.yml",
+    )
+    paths = "".join(f"      - {name}\n" for name in watched)
+    return f"""\
+name: Package lock
+
+on:
+  push:
+    branches-ignore: [{CI_PUBLISH_BRANCH}, "{_GITHUB_SAVE_BRANCHES}"]
+    paths:
+{paths}
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    name: Package lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: {_CHECKOUT}
+{_GITHUB_SETUP_LOCKING}      - name: Lock file check
+        run: {_LOCK_CHECK_COMMAND}
+      - name: Keep the lock CI made
+        if: failure()
+        uses: {_UPLOAD_ARTIFACT}
+        with:
+          name: {CI_LOCK_FOLDER}-${{{{ github.run_attempt }}}}
+          path: {CI_LOCK_FOLDER}/
+          if-no-files-found: ignore
+"""
+
+
+#: The job of a merge-to-main workflow that runs ci.yml's checks. It passes the credentials a
+#: pipeline is resolved with (:data:`PIPELINE_READ_SECRETS`) and no other secret.
+_GITHUB_VALIDATE_JOB = f"""\
   validate:
     name: Validate
-    uses: ./.github/workflows/ci.yml"""
+    uses: ./.github/workflows/ci.yml
+{_GITHUB_PASSED_SECRETS}"""
 _DRY_RUN_CHECK = ("Dry-run deploy (score test quotes)", "uv run haute deploy --dry-run")
 _APP_BUILD_CHECK = ("Build the app's release (score test quotes)", "uv run haute app build")
 #: What tests the release built on a SQLite store made for the run (Control flow 39).
@@ -1286,10 +1559,13 @@ _PRODUCTION_GROUP = "haute-app-prod"
 _DEV_GROUP = "haute-app-dev"
 
 
-def github_setup_action_yml() -> str:
+def github_setup_action_yml(*, lock: bool = False) -> str:
     """The composite action that sets a project up on GitHub: uv with its cache, on the Python
-    ``.python-version`` names, then the locked environment."""
-    return f"""\
+    ``.python-version`` names, then the locked environment. With *lock*, for a project whose
+    computers bar uv (:func:`_with_ci_lock`), it takes a ``lock`` input under which it locks
+    the packages first, which the checks pass and no deploy does."""
+    if not lock:
+        return f"""\
 name: Set up the project
 description: Install uv and the locked dependencies, on the Python .python-version names.
 runs:
@@ -1298,6 +1574,26 @@ runs:
     - uses: {_SETUP_UV}
       with:
         enable-cache: true
+    - run: uv sync --frozen
+      shell: bash
+"""
+    return f"""\
+name: Set up the project
+description: Install uv and the locked dependencies, on the Python .python-version names.
+inputs:
+  lock:
+    description: Lock the packages first, as the checks do where CI makes the lock.
+    required: false
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: {_SETUP_UV}
+      with:
+        enable-cache: true
+    - if: inputs.lock == 'true'
+      run: uv lock
+      shell: bash
     - run: uv sync --frozen
       shell: bash
 """
@@ -1345,7 +1641,7 @@ def github_app_ci_yml(store: str | None) -> str:
 {_GITHUB_SETUP_STEPS}
 {install}      - name: Build the app's release
         run: uv run haute app build
-      - name: Test the packaged app on {engine.title}
+{_github_read_env(())}      - name: Test the packaged app on {engine.title}
         env:
 {_app_test_env(engine, "localhost", " " * 10)}        run: {_APP_TEST}
 """
@@ -1356,7 +1652,8 @@ def _github_ci_yml(check: tuple[str, str], *, report: bool = False, after: str =
     """The checks for GitHub Actions, run on a pull request and called by the merge-to-main
     workflow, the pipeline validation ending in *check* and the steps *after* it, and with
     *report* keeping the test quotes' report whether it passes or fails. A called workflow
-    holds no more than its caller gives it, so this asks for read access alone."""
+    holds no more than its caller gives it, so this asks for read access alone and names
+    the secrets it may be given, which its one step that resolves the pipeline reads."""
     check_name, check_run = check
     upload = _GITHUB_TEST_QUOTES_UPLOAD if report else ""
     return f"""\
@@ -1366,7 +1663,7 @@ on:
   pull_request:
     branches: [{CI_PUBLISH_BRANCH}]
   workflow_call:
-
+{_GITHUB_CALLED_SECRETS}
 permissions:
   contents: read
 
@@ -1404,7 +1701,7 @@ jobs:
         run: uv run haute lint
       - name: {check_name}
         run: {check_run}
-{after}{upload}"""
+{_github_read_env(())}{after}{upload}"""
 
 
 def github_deploy_yml(
@@ -1419,53 +1716,82 @@ def github_deploy_yml(
 def _github_deploy_yml(target: str) -> str:
     """Merge-to-main deploy workflow for GitHub Actions.
 
-    Runs automatically: validate (``ci.yml``'s checks) → staging → smoke test → impact
-    analysis. Production is a separate manual workflow (``deploy-production.yml``)
-    so it works on GitHub Free without environment protection rules.
+    Runs automatically: validate (``ci.yml``'s checks), then one ``staging`` job, named
+    :data:`STAGING_JOB_NAME`, that deploys staging, smoke-tests it and compares it with
+    production (specs/deploy, One checked release per run). Production is a separate manual
+    workflow (``deploy-production.yml``) so it works on GitHub Free without environment
+    protection rules.
 
-    The impact-analysis job outputs the deployed git SHA so the
-    production workflow can verify it is deploying exactly what was tested.
-    A build-and-push-only target stops after staging's image push: there is
-    no updated service to smoke-test or compare.
+    For a target in :data:`PROMOTING_TARGETS` the job first refuses a run that has published
+    its checked release already (``haute ci check-run``, given the workflow's token with
+    ``actions: read``), hands the release record from step to step, and once it has passed
+    publishes the impact analysis's record with its report as :data:`CHECKED_RELEASE_ARTIFACT`
+    in the step :data:`PUBLISH_STEP_NAME`, which the production workflow takes; a failed job
+    keeps its report under the attempt's name. Another target's job keeps its report whether
+    it passes or fails, and a build-and-push-only target's stops after staging's image push:
+    there is no updated service to smoke-test or compare.
     """
-    job_env = _github_secrets_env(target)
-    verify_suffix = _verification_suffix_option(target)
-    verification_jobs = (
-        ""
-        if target in BUILD_AND_PUSH_ONLY_TARGETS
-        else f"""
-  smoke-test:
-    name: Smoke Test Staging
-    needs: deploy-staging
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-{job_env}
-    steps:
-{_GITHUB_SETUP_STEPS}
+    promoting = target in PROMOTING_TARGETS
+    checks = _check_commands(target)
+    permissions = _GITHUB_READS_RUNS if promoting else ""
+    check_run = (
+        f"""\
+      - name: {_CHECK_RUN_STEP_NAME}
+        run: {_CHECK_RUN}
+        env:
+          GITHUB_TOKEN: ${{{{ github.token }}}}
+"""
+        if promoting
+        else ""
+    )
+    verification = ""
+    if checks is not None:
+        smoke, impact = checks
+        # What the production workflow is started with: a promoting target's takes this run,
+        # another target's the commit it deployed.
+        summary = (
+            "      - name: Say which run production takes\n"
+            "        run: >-\n"
+            '          echo "To release what this run checked, start Deploy → Production with run '
+            '$GITHUB_RUN_ID." >> "$GITHUB_STEP_SUMMARY"\n'
+            if promoting
+            else "      - name: Record deployed SHA\n"
+            "        run: >-\n"
+            '          echo "Staged commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"\n'
+        )
+        verification = f"""\
       - name: Score test quotes against staging endpoint
-        run: uv run haute smoke{verify_suffix}
-
-  impact-analysis:
-    name: Impact Analysis
-    needs: smoke-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-{job_env}
-    steps:
-{_GITHUB_SETUP_STEPS}
+        run: {smoke}
       - name: Compare staging vs production predictions
-        run: uv run haute impact{verify_suffix}
+        run: {impact}
+{summary}"""
+        if promoting:
+            verification += f"""\
+      - name: {PUBLISH_STEP_NAME}
+        uses: {_UPLOAD_ARTIFACT}
+        with:
+          name: {CHECKED_RELEASE_ARTIFACT}
+          path: |
+            {_CHECKED_RECORD}
+            {_IMPACT_REPORT}
+          overwrite: false
+          if-no-files-found: error
+      - name: Upload impact report
+        if: failure()
+        uses: {_UPLOAD_ARTIFACT}
+        with:
+          name: impact-report-${{{{ github.run_attempt }}}}
+          path: {_IMPACT_REPORT}
+"""
+        else:
+            verification += f"""\
       - name: Upload impact report
         if: always()
         uses: {_UPLOAD_ARTIFACT}
         with:
-          name: impact-report
-          path: impact_report.md
-      - name: Record deployed SHA
-        run: >-
-          echo "Staged commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          name: impact-report-${{{{ github.run_attempt }}}}
+          path: {_IMPACT_REPORT}
 """
-    )
 
     return (
         _build_only_notice(target)
@@ -1486,18 +1812,17 @@ concurrency:
 jobs:
 {_GITHUB_VALIDATE_JOB}
 
-  deploy-staging:
-    name: Deploy → Staging
+  staging:
+    name: {STAGING_JOB_NAME}
     needs: validate
     runs-on: ubuntu-latest
-    timeout-minutes: {_deploy_timeout_minutes(target)}
-{job_env}
+    timeout-minutes: {_staging_timeout_minutes(target)}
+{permissions}{_github_secrets_env(target)}
     steps:
 {_GITHUB_SETUP_STEPS}
-{_github_login_step(target)}      - name: Deploy to staging
-        run: uv run haute deploy --endpoint-suffix "-staging"
-"""
-        + verification_jobs
+{check_run}{_github_login_step(target)}      - name: Deploy to staging
+        run: {_staging_deploy_command(target)}
+{_github_read_env(_target_secrets(target))}{verification}"""
     )
 
 
@@ -1522,8 +1847,11 @@ def _github_deploy_prod_yml(target: str, environment: str) -> str:
     Accepts a ``sha`` input so the deployer can pin the exact commit
     that was staged and impact-analysed.  The workflow verifies that the
     checked-out HEAD matches, preventing accidental deployment of
-    untested code.
+    untested code. A target in :data:`PROMOTING_TARGETS` has
+    :func:`_github_promote_prod_yml` instead, which builds nothing.
     """
+    if target in PROMOTING_TARGETS:
+        return _github_promote_prod_yml(target, environment)
     job_env = _github_secrets_env(target)
     release_tag = _release_tag_script(target, " " * 10)
     environment_line = f'    environment: "{environment}"\n' if environment else ""
@@ -1560,21 +1888,445 @@ jobs:
       - uses: {_CHECKOUT}
       - name: Verify commit matches staged SHA
         if: inputs.sha != ''
+        # The input reaches the script as a value, never as its text.
+        env:
+          STAGED_SHA: ${{{{ inputs.sha }}}}
         run: |
-          if [ "$GITHUB_SHA" != "${{{{ inputs.sha }}}}" ]; then
+          if [ "$GITHUB_SHA" != "$STAGED_SHA" ]; then
             echo "::error::HEAD ($GITHUB_SHA) does not match" \\
-              "staged SHA (${{{{ inputs.sha }}}}). Merge may have occurred since staging."
+              "staged SHA ($STAGED_SHA). Merge may have occurred since staging."
             exit 1
           fi
       - uses: ./{_GITHUB_SETUP_ACTION_DIR}
 {_github_login_step(target)}      - name: Deploy to production
-        run: uv run haute deploy
-      - name: Tag release
+        run: {_DEPLOY_PRODUCTION}
+{_github_read_env(_target_secrets(target))}      - name: Tag release
         run: |
           set -euo pipefail
 {release_tag}
 """
     )
+
+
+#: The file, under ``.github/workflows/``, of the workflow whose run production releases
+#: (``github_deploy_yml``), which the production workflow's ``verify`` holds the run to.
+_GITHUB_STAGING_WORKFLOW = "deploy-staging.yml"
+
+#: The script of the production workflow's ``verify`` step (specs/pipeline-config, GitHub's
+#: production workflow): Python's standard library alone, run as ``shell: python3 {0}`` and
+#: given the workflow's token, the repository and the run to release (``RUN``) as environment
+#: values, so the input is never written into the script. It checks the run through GitHub's
+#: API and downloads its checked release, then writes the run's commit and the impact
+#: analysis's record as the step's outputs, only once every check has passed. Any other
+#: answer, an HTTP error, a timeout or an answer that is not JSON ends it with exit 1 and a
+#: message naming the check. The token goes to GitHub's API alone: the archive's redirect to
+#: its storage is followed without it. Its constants come first, then
+#: :data:`_GITHUB_API_HELPERS`, then the body.
+#:
+#: The helpers a verify step reads GitHub's API with, which the workbench's production
+#: workflow's verify step shares (:data:`_GITHUB_ROLLOUT_VERIFY_SCRIPT`): ``REFUSED`` and
+#: ``BRANCH`` come from the script's constants.
+_GITHUB_API_HELPERS = r'''
+TIMEOUT = 30
+REDIRECTS = (301, 302, 303, 307, 308)
+SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def refuse(message):
+    """End the step with exit 1, saying why: REFUSED, then *message*."""
+    sys.exit(f"{REFUSED}: {message}")
+
+
+def variable(name):
+    value = os.environ.get(name, "")
+    if not value:
+        refuse(f"{name} is not set: the workflow gives it to this step.")
+    return value
+
+
+API = variable("GITHUB_API_URL").rstrip("/")
+REPOSITORY = variable("GITHUB_REPOSITORY")
+TOKEN = variable("GITHUB_TOKEN")
+OUTPUT = variable("GITHUB_OUTPUT")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is an answer to read, never followed with the token."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def shown(value):
+    """A value of GitHub's answer as a message shows it."""
+    return json.dumps(value)[:80]
+
+
+def get(url, what, token):
+    """The status, headers and body of one GET of *url*, with the token when *token*."""
+    headers = {}
+    if token:
+        headers = {
+            "Authorization": f"Bearer {TOKEN}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        }
+    try:
+        request = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with OPENER.open(request, timeout=TIMEOUT) as response:
+                return response.status, response.headers, response.read()
+        except urllib.error.HTTPError as error:
+            try:
+                return error.code, error.headers, error.read()
+            finally:
+                error.close()
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        reason = str(error) or type(error).__name__
+        refuse(f"GitHub gave no answer to the request for {what}: {reason}")
+
+
+def refused(status, body, what):
+    """Refuse an answer of HTTP *status*, in GitHub's own message where it gave one."""
+    try:
+        message = json.loads(body.decode("utf-8")).get("message")
+    except (ValueError, AttributeError):
+        message = None
+    said = f": {message.strip()[:300]}" if isinstance(message, str) and message.strip() else "."
+    refuse(f"GitHub answered HTTP {status} to the request for {what}{said}")
+
+
+def unknown(what, detail):
+    refuse(f"GitHub's answer to the request for {what} is not one this check knows: {detail}.")
+
+
+def read(path, what):
+    """The JSON object GitHub's API answers the GET of *path* with."""
+    status, _, body = get(f"{API}/{path}", what, token=True)
+    if status != 200:
+        refused(status, body, what)
+    try:
+        document = json.loads(body.decode("utf-8"))
+    except ValueError:
+        refuse(f"GitHub's answer to the request for {what} is not JSON.")
+    if not isinstance(document, dict):
+        refuse(f"GitHub's answer to the request for {what} is not a JSON object.")
+    return document
+
+
+def objects(value):
+    return isinstance(value, list) and all(isinstance(entry, dict) for entry in value)
+
+
+def count(value):
+    return type(value) is int and value >= 0
+
+
+def on_branch(repository, sha, subject, advice):
+    """Refuse unless BRANCH holds *sha*, which *subject* names: GitHub compares it with
+    BRANCH as identical, or BRANCH ahead of it, naming it as the compare's base."""
+    what = f"the compare of {subject} with {BRANCH}"
+    compare = read(f"{repository}/compare/{sha}...{BRANCH}", what)
+    status = compare.get("status")
+    if status not in ("identical", "ahead"):
+        refuse(
+            f"{subject} {sha} is not on {BRANCH} (GitHub compares it with {BRANCH} as "
+            f"{shown(status)}): {advice}"
+        )
+    base = compare.get("base_commit")
+    commit = base.get("sha") if isinstance(base, dict) else None
+    if commit != sha:
+        unknown(what, f"its base_commit is {shown(commit)}, not {sha}")
+
+
+'''
+_GITHUB_VERIFY_BODY = r'''
+ADDRESS = re.compile(r"https://\S+/actions/runs/([0-9]+)(?:[/?#]\S*)?")
+
+
+def run_id(given):
+    """The run ID in *given*: the digits alone, or those after /actions/runs/ in an address."""
+    if re.fullmatch(r"[0-9]+", given):
+        return given
+    address = ADDRESS.fullmatch(given)
+    if address is None:
+        refuse(
+            f"it is given as {given!r}: give the {WORKFLOW} run to release as its address, or "
+            "its run ID (the number after /runs/ in the address)."
+        )
+    return address.group(1)
+
+
+def checked_run(repository, run):
+    """The commit of *run* once it is a run of this repository's staging workflow, on the
+    main branch, from this repository, whose commit main still holds."""
+    what = f"the workflow {WORKFLOW}"
+    workflow = read(f"{repository}/actions/workflows/{WORKFLOW}", what)
+    if not count(workflow.get("id")):
+        unknown(what, f"its id is {shown(workflow.get('id'))}")
+    details = read(f"{repository}/actions/runs/{run}", f"run {run}")
+    if details.get("workflow_id") != workflow["id"]:
+        refuse(f"run {run} is not a run of {WORKFLOW}: give a run of the {WORKFLOW} workflow.")
+    if details.get("head_branch") != BRANCH:
+        refuse(f"run {run} ran on {shown(details.get('head_branch'))}, not {BRANCH}.")
+    head_repository = details.get("head_repository")
+    origin = head_repository.get("full_name") if isinstance(head_repository, dict) else None
+    if origin != REPOSITORY:
+        refuse(f"run {run} ran from {shown(origin)}, not from {REPOSITORY}.")
+    head_sha = details.get("head_sha")
+    if not isinstance(head_sha, str) or not SHA.fullmatch(head_sha):
+        unknown(f"run {run}", f"its head_sha is {shown(head_sha)}")
+    on_branch(
+        repository, head_sha, f"run {run}'s commit", f"release a run of a commit {BRANCH} holds."
+    )
+    return head_sha
+
+
+def staging_passed(repository, run):
+    """Refuse unless the staging job of *run*'s latest attempt succeeded, every page of the
+    attempt's jobs read."""
+    what = f"the jobs of run {run}'s latest attempt"
+    jobs = []
+    page = 1
+    while True:
+        answer = read(f"{repository}/actions/runs/{run}/jobs?per_page=100&page={page}", what)
+        total, listed = answer.get("total_count"), answer.get("jobs")
+        if not count(total) or not objects(listed):
+            unknown(what, "total_count is not a count or jobs is not a list of objects")
+        jobs.extend(listed)
+        if len(jobs) >= total:
+            break
+        if not listed:
+            refuse(f"GitHub's listing of {what} ended at {len(jobs)} of the {total} it counts.")
+        page += 1
+    staging = [job for job in jobs if job.get("name") == STAGING]
+    if len(staging) != 1:
+        refuse(f"the latest attempt of run {run} holds {len(staging)} {STAGING} jobs, not one.")
+    conclusion = staging[0].get("conclusion")
+    if conclusion != "success":
+        refuse(
+            f"the {STAGING} job of run {run}'s latest attempt concluded {shown(conclusion)}, "
+            "not success: release a run whose staging job passed."
+        )
+
+
+def checked_release(repository, run):
+    """The impact analysis's record in *run*'s one checked release, read from its archive."""
+    what = f"run {run}'s {ARTIFACT} artifacts"
+    listing = read(f"{repository}/actions/runs/{run}/artifacts?name={ARTIFACT}", what)
+    total, artifacts = listing.get("total_count"), listing.get("artifacts")
+    if not count(total) or not objects(artifacts):
+        unknown(what, "total_count is not a count or artifacts is not a list of objects")
+    named = [artifact for artifact in artifacts if artifact.get("name") == ARTIFACT]
+    if total == 0 or not named:
+        refuse(f"run {run} holds no {ARTIFACT} artifact: its {STAGING} job published none.")
+    if total != 1 or len(named) != 1:
+        refuse(f"run {run} holds {total} {ARTIFACT} artifacts, not one.")
+    expired = named[0].get("expired")
+    if expired is True:
+        refuse(f"run {run}'s {ARTIFACT} artifact has expired: start a new run.")
+    if expired is not False:
+        unknown(what, f"expired is {shown(expired)}")
+    url = named[0].get("archive_download_url")
+    if not isinstance(url, str) or not url.startswith(f"{API}/"):
+        unknown(what, f"the archive is at {shown(url)}, not on GitHub's API")
+    what = f"the archive of run {run}'s {ARTIFACT} artifact"
+    status, headers, body = get(url, what, token=True)
+    location = headers.get("Location") if status in REDIRECTS else None
+    if not location:
+        if status >= 400:
+            refused(status, body, what)
+        unknown(what, f"HTTP {status} is not a redirect to the archive's storage")
+    status, _, archive = get(urllib.parse.urljoin(url, location), what, token=False)
+    if status != 200:
+        refused(status, archive, what)
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as opened:
+            if RECORD not in opened.namelist():
+                refuse(f"run {run}'s {ARTIFACT} artifact holds no {RECORD}.")
+            text = opened.read(RECORD).decode("utf-8")
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as error:
+        refuse(f"{what} is not a zip archive holding {RECORD}: {error}")
+    record = text.removesuffix("\n")
+    if "\n" in record or "\r" in record:
+        refuse(f"run {run}'s {RECORD} is not one line.")
+    try:
+        document = json.loads(record)
+    except ValueError:
+        refuse(f"run {run}'s {RECORD} is not JSON.")
+    if not isinstance(document, dict):
+        refuse(f"run {run}'s {RECORD} is not a JSON object.")
+    return record
+
+
+def main():
+    run = run_id(os.environ.get("RUN", "").strip())
+    repository = f"repos/{REPOSITORY}"
+    commit = checked_run(repository, run)
+    staging_passed(repository, run)
+    record = checked_release(repository, run)
+    with open(OUTPUT, "a", encoding="utf-8", newline="\n") as output:
+        output.write(f"commit={commit}\nrecord={record}\n")
+    print(f"Run {run} of {commit} passed its checks: production releases its {ARTIFACT}.")
+
+
+main()
+'''
+_GITHUB_VERIFY_SCRIPT = (
+    "# Checks the Deploy run production is started with, then hands on its commit and record.\n"
+    "import http.client\nimport io\nimport json\nimport os\nimport re\nimport sys\n"
+    "import urllib.error\nimport urllib.parse\nimport urllib.request\nimport zipfile\n"
+    "import zlib\n\n"
+    f'WORKFLOW = "{_GITHUB_STAGING_WORKFLOW}"\n'
+    f'BRANCH = "{CI_PUBLISH_BRANCH}"\n'
+    f'STAGING = "{STAGING_JOB_NAME}"\n'
+    f'ARTIFACT = "{CHECKED_RELEASE_ARTIFACT}"\n'
+    f'RECORD = "{_CHECKED_RECORD}"\n'
+    'REFUSED = "The run is not released"\n' + _GITHUB_API_HELPERS + _GITHUB_VERIFY_BODY
+)
+
+#: The body of the workbench production workflow's verify step: the commit given
+#: (``COMMIT``, by its id, whole or shortened), or main's head (``GITHUB_SHA``) when none is,
+#: resolved to its whole id through GitHub's API and held to main, then written as the step's
+#: ``commit`` output, only once it passes.
+_GITHUB_ROLLOUT_VERIFY_BODY = r'''
+GIVEN = re.compile(r"[0-9a-f]{7,40}")
+
+
+def given_commit():
+    """The commit given, or the head of BRANCH, which the workflow runs from, when none is."""
+    given = os.environ.get("COMMIT", "").strip().lower()
+    if not given:
+        return variable("GITHUB_SHA")
+    if not GIVEN.fullmatch(given):
+        refuse(
+            f"the commit is given as {given!r}: give a commit of {BRANCH} by its id, or "
+            f"leave it blank for the head of {BRANCH}."
+        )
+    return given
+
+
+def main():
+    repository = f"repos/{REPOSITORY}"
+    given = given_commit()
+    what = f"the commit {given}"
+    found = read(f"{repository}/commits/{given}", what)
+    sha = found.get("sha")
+    if not isinstance(sha, str) or not SHA.fullmatch(sha) or not sha.startswith(given):
+        unknown(what, f"its sha is {shown(sha)}")
+    on_branch(
+        repository, sha, "the commit", f"roll production out to a commit {BRANCH} holds."
+    )
+    with open(OUTPUT, "a", encoding="utf-8", newline="\n") as output:
+        output.write(f"commit={sha}\n")
+    print(f"{sha} is on {BRANCH}: production is rolled out to the release staging runs for it.")
+
+
+main()
+'''
+_GITHUB_ROLLOUT_VERIFY_SCRIPT = (
+    "# Checks main holds the commit production is rolled out to, then hands it on.\n"
+    "import http.client\nimport json\nimport os\nimport re\nimport sys\n"
+    "import urllib.error\nimport urllib.request\n\n"
+    f'BRANCH = "{CI_PUBLISH_BRANCH}"\n'
+    'REFUSED = "Production is not rolled out"\n' + _GITHUB_API_HELPERS + _GITHUB_ROLLOUT_VERIFY_BODY
+)
+
+
+def _github_promote_prod_yml(target: str, environment: str) -> str:
+    """The production workflow of a target in :data:`PROMOTING_TARGETS`: production released
+    to what a Deploy run's staging job checked, the run given by its address or ID
+    (specs/deploy, Starting production).
+
+    Its ``verify`` job, given no environment, no secret and the workflow token's
+    ``actions: read`` and ``contents: read`` alone, checks the run and takes its checked
+    release (:data:`_GITHUB_VERIFY_SCRIPT`), handing the commit and the record on as its
+    outputs. The production job checks that commit out, sets the project up itself (the commit
+    may predate the shared setup action), releases the record and uploads its own before the
+    release tag is pushed. Nothing is built, so it logs in to no registry; it holds its
+    target's own secrets and none to read a pipeline with, downloads nothing and calls no API,
+    so run again on its own it releases what ``verify`` handed it.
+    """
+    job_env = _github_secrets_env(target)
+    release_tag = _release_tag_script(target, " " * 10)
+    environment_line = f'    environment: "{environment}"\n' if environment else ""
+    verify = textwrap.indent(_GITHUB_VERIFY_SCRIPT, " " * 10)
+    return f"""\
+# Run by hand from the Actions tab with the Deploy run to release: production releases what
+# that run's staging job checked, once the run is checked here.
+name: Deploy → Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: >
+          The Deploy run to release: its address, or its run ID
+          (the number after /runs/ in the address).
+        required: true
+        type: string
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    name: Check the run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+{_GITHUB_READS_RUNS}    outputs:
+      commit: ${{{{ steps.run.outputs.commit }}}}
+      record: ${{{{ steps.run.outputs.record }}}}
+    steps:
+      - name: Check the run and take its checked release
+        id: run
+        shell: python3 {{0}}
+        env:
+          GITHUB_TOKEN: ${{{{ github.token }}}}
+          RUN: ${{{{ inputs.run }}}}
+        run: |
+{verify}
+  deploy-production:
+    name: Staging → Production
+    needs: verify
+    runs-on: ubuntu-latest
+{environment_line}    timeout-minutes: {_deploy_timeout_minutes(target)}
+{job_env}
+    steps:
+      - uses: {_CHECKOUT}
+        with:
+          ref: ${{{{ needs.verify.outputs.commit }}}}
+          # The whole history: the release is held to the commit production runs.
+          fetch-depth: 0
+      # Set up here, not through the shared action: this commit may predate it.
+      - uses: {_SETUP_UV}
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - name: Write the checked release
+        env:
+          RECORD: ${{{{ needs.verify.outputs.record }}}}
+        run: printf '%s' "$RECORD" > {_CHECKED_RECORD}
+      - name: Release to production what the run checked
+        run: {_production_command(target)}
+      - name: Upload release record
+        uses: {_UPLOAD_ARTIFACT}
+        with:
+          name: production-release-${{{{ github.run_attempt }}}}
+          path: {_RELEASED_RECORD}
+          if-no-files-found: error
+      - name: Tag release
+        run: |
+          set -euo pipefail
+{release_tag}
+"""
 
 
 # ── GitLab CI ────────────────────────────────────────────────────────
@@ -1693,81 +2445,76 @@ def _gitlab_ci_yml(target: str, environment: str) -> str:
     deploy; with an *environment* the job runs under it, so a protected
     environment's approvers gate it.
 
-    Credentials are only available in deploy/smoke/impact/production
-    jobs (protected-branch jobs), not in the MR validation job.
+    Credentials are only available in the staging and production jobs (protected-branch
+    jobs), not in the MR validation job.
+
+    One ``staging`` job deploys staging, smoke-tests it and compares it with production
+    (specs/deploy, One checked release per run). For a target in :data:`PROMOTING_TARGETS`
+    its steps hand the release record on and it keeps the impact analysis's with its report;
+    the production job needs that job alone, so it is given that job's artifacts and no
+    other's, releases the record held to the release code the job is run with
+    (``HAUTE_RELEASE_CODE``), and keeps its own record. A build-and-push-only target's staging
+    job holds the deploy alone.
     """
     secrets_env = _gitlab_secrets_env(target)
-    release_tag = _release_tag_script(target, " " * 6)
+    # A failed `haute ci release-tag` fails the entry only under pipefail, which the entry sets
+    # itself, as the registry login does; no -u, since the job's entries share one shell.
+    release_tag = f"      set -eo pipefail\n{_release_tag_script(target, ' ' * 6)}"
     environment_line = f'  environment: "{environment}"\n' if environment else ""
-    verify = target not in BUILD_AND_PUSH_ONLY_TARGETS
-    verify_suffix = _verification_suffix_option(target)
-    verification_stages = ["smoke-test", "impact-analysis"] if verify else []
-    stages = ["validate", "deploy-staging", *verification_stages, "deploy-production"]
+    promoting = target in PROMOTING_TARGETS
+    checks = _check_commands(target)
     logs_in = target in _CONTAINER_BASED_TARGETS
     extends_docker = "  extends: .docker\n" if logs_in else ""
     login_entry = f"    - |\n{_registry_login_script(target, ' ' * 6)}\n" if logs_in else ""
-    verification_jobs = (
-        f"""\
-# ── Smoke test ────────────────────────────────────────────────
-smoke-test:
-  stage: smoke-test
-  timeout: 10 minutes
-  resource_group: deploy
-  variables:
-{secrets_env}
-  script:
-    - uv run haute smoke{verify_suffix}
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-# ── Impact analysis ──────────────────────────────────────────
-impact-analysis:
-  stage: impact-analysis
-  timeout: 10 minutes
-  resource_group: deploy
-  variables:
-{secrets_env}
-  script:
-    - uv run haute impact{verify_suffix}
-  artifacts:
-    paths:
-      - impact_report.md
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-
-"""
-        if verify
+    # A production job that releases staging's image builds nothing: no Docker, no login.
+    builds = target not in SERVICE_UPDATED_TARGETS
+    production_docker = extends_docker if builds else ""
+    production_login = login_entry if builds else ""
+    check_entries = "" if checks is None else "".join(f"    - {line}\n" for line in checks)
+    kept = [_CHECKED_RECORD, _IMPACT_REPORT] if promoting else [_IMPACT_REPORT]
+    staging_artifacts = (
+        ""
+        if checks is None
+        else "  artifacts:\n    when: always\n    paths:\n"
+        + "".join(f"      - {path}\n" for path in kept)
+    )
+    production_needs = "  needs:\n    - job: staging\n      artifacts: true\n" if promoting else ""
+    # The whole history: the release is held to the commit production runs.
+    production_history = '    GIT_DEPTH: "0"\n' if promoting else ""
+    production_artifacts = (
+        f"  artifacts:\n    when: always\n    paths:\n      - {_RELEASED_RECORD}\n"
+        if promoting
         else ""
     )
 
     return (
         _build_only_notice(target)
-        + _gitlab_head(stages, _DRY_RUN_CHECK[1])
+        + _gitlab_head(["validate", "staging", "deploy-production"], _DRY_RUN_CHECK[1])
         + f"""\
 {_gitlab_docker_job(target)}# ── Staging ───────────────────────────────────────────────────
-deploy-staging:
-{extends_docker}  stage: deploy-staging
-  timeout: {_deploy_timeout_minutes(target)} minutes
+staging:
+{extends_docker}  stage: staging
+  timeout: {_staging_timeout_minutes(target)} minutes
   resource_group: deploy
   variables:
 {secrets_env}
   script:
-{login_entry}    - uv run haute deploy --endpoint-suffix "-staging"
-  rules:
+{login_entry}    - {_staging_deploy_command(target)}
+{check_entries}{staging_artifacts}  rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 
-{verification_jobs}# ── Production (manual approval) ─────────────────────────────
+# ── Production (manual approval) ─────────────────────────────
 deploy-production:
-{extends_docker}  stage: deploy-production
+{production_docker}  stage: deploy-production
 {environment_line}  timeout: {_deploy_timeout_minutes(target)} minutes
   resource_group: deploy
-  variables:
-{secrets_env}
+{production_needs}  variables:
+{production_history}{secrets_env}
   script:
-{login_entry}    - uv run haute deploy
+{production_login}    - {_production_command(target, release_code=True)}
     - |
 {release_tag}
-  when: manual
+{production_artifacts}  when: manual
   allow_failure: false
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
@@ -1790,14 +2537,20 @@ def _azure_devops_head(
     report: bool = False,
     store: str | None = None,
     app: bool = False,
+    group: bool = False,
 ) -> str:
     """The head every Azure DevOps pipeline Haute generates opens with: its triggers and the
     Validate stage, run on a pull request and on a push to main, its pipeline validation
     ending in *check*, with *report* keeping the test quotes' report whether it passes or
     fails; *sequential* runs one deployment of an environment at a time, under the exclusive
     lock IT sets on it; with *app*, a workbench project's, the packaged app tested on SQLite
-    after the check, and with *store* again on that server engine in a service container."""
+    after the check, and with *store* again on that server engine in a service container.
+    Each step that resolves the pipeline is given :data:`PIPELINE_READ_SECRETS`, which the
+    stage reads from the ``haute-credentials`` variable group with *group*, where the
+    project has one, and from the pipeline's own variables without."""
     check_script, check_name = check
+    read_env = _azure_devops_env(PIPELINE_READ_SECRETS, " " * 12)
+    variables = "    variables:\n      - group: haute-credentials\n" if group else ""
     publish = (
         f"          - publish: {_TEST_QUOTES_REPORT}\n"
         "            artifact: test-quotes-report\n"
@@ -1854,7 +2607,7 @@ resources:
             displayName: Install dependencies
 {install}          - script: uv run haute app build
             displayName: Build the app's release
-          - script: {_APP_TEST}
+{read_env}          - script: {_APP_TEST}
             displayName: Test the packaged app on {engine.title}
             env:
 {_app_test_env(engine, "localhost", " " * 14)}"""
@@ -1876,7 +2629,7 @@ variables:
 stages:
   # ── Validate (runs on PR and push to main) ───────────────────
   - stage: Validate
-    jobs:
+{variables}    jobs:
       - job: lint
         displayName: Lint & Format
         timeoutInMinutes: 10
@@ -1936,16 +2689,24 @@ stages:
             displayName: Lint pipeline
           - script: {check_script}
             displayName: {check_name}
-{tested}{publish}{server_job}"""
+{read_env}{tested}{publish}{server_job}"""
 
 
-def _azure_cli_step(display_name: str, connection: str, lines: Sequence[str], indent: str) -> str:
+def _azure_cli_step(
+    display_name: str,
+    connection: str,
+    lines: Sequence[str],
+    indent: str,
+    *,
+    env: Sequence[str] = (),
+) -> str:
     """An ``AzureCLI@2`` step of an Azure DevOps job, its dash *indent* deep: *lines* run by
     bash, signed in to Azure through the service connection *connection* as the step starts.
 
     The sign-in is the connection's, whichever way it was made. One made with workload
     identity federation can ask for a token it does not hold yet only in its first minutes,
     so a step runs one command that reaches Azure, which asks for its tokens as it starts.
+    *env* names the pipeline variables the step is given (:func:`_azure_devops_env`).
     """
     script = "\n".join(f"{indent}      {line}" for line in lines)
     return f"""\
@@ -1957,7 +2718,7 @@ def _azure_cli_step(display_name: str, connection: str, lines: Sequence[str], in
 {indent}    scriptLocation: inlineScript
 {indent}    inlineScript: |
 {script}
-"""
+{_azure_devops_env(env, indent + "  ")}"""
 
 
 #: The lines of an ``AzureCLI@2`` step that give ``haute app rollout`` and ``haute app impact``
@@ -1995,141 +2756,178 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
     Credentials are read from an Azure DevOps variable group named
     ``haute-credentials`` - the env var names are identical to other
     CI providers. A target that signs in to Azure (:func:`uses_service_connection`) reads
-    none: its registry logins are ``AzureCLI@2`` steps under *connection*, and its stages
-    name no group and its steps no secret.
+    none: its registry logins, its deploys, which update the container app, and its smoke
+    test and impact analysis, which read each app's address from Azure, are ``AzureCLI@2``
+    steps under *connection*, and its stages name no group and its steps no secret of
+    Azure's.
+
+    The ``Staging`` stage is one deployment job, :data:`STAGING_JOB_NAME`, under the
+    ``staging`` environment, deploying staging, smoke-testing it and comparing it with
+    production (specs/deploy, One checked release per run); with ``lockBehavior:
+    sequential`` and the exclusive lock IT sets on each environment, one run at a time
+    changes or checks each. For a target in :data:`PROMOTING_TARGETS` the job first refuses a
+    run that has published its checked release already (``haute ci check-run``, given the
+    pipeline's token), hands the release record from step to step, and once it has passed
+    publishes the impact analysis's record with its report as
+    :data:`CHECKED_RELEASE_ARTIFACT`, in the step :data:`PUBLISH_STEP_NAME`; the production
+    job downloads that artifact alone, releases its record and publishes its own before the
+    release tag is pushed.
     """
     connected = uses_service_connection(target, "azure-devops")
     group = "" if connected else "    variables:\n      - group: haute-credentials\n"
-    secrets_env = _azure_devops_secrets_env(target)
-    # The DeployProduction deployment strategy nests ``env:`` at 18 spaces, so
-    # its secret keys must sit at 20 — deeper than the 14-space job-level block.
-    secrets_env_production = _azure_devops_secrets_env(target, indent=" " * 20)
+    promoting = target in PROMOTING_TARGETS
+    checks = _check_commands(target)
+    # Both stages run a deployment job, whose steps nest under ``strategy: runOnce: deploy:``:
+    # a step's dash 16 spaces in, its ``env:`` at 18 and that block's keys at 20.
+    step = " " * 16
+    secrets_env = _azure_devops_secrets_env(target, indent=" " * 20)
     release_tag = _release_tag_script(target, " " * 20)
-    # A Databricks release tag reads the registered version from MLflow.
-    tag_env = (
-        ""
-        if target in _CONTAINER_BASED_TARGETS
-        else f"                  env:\n{secrets_env_production}\n"
+    # The deploy resolves the pipeline, so it is given the credentials that takes beside
+    # the target's own, which a target signed in through a service connection has none of.
+    own_secrets = [] if connected else _target_secrets(target)
+    deploy_secrets = [*own_secrets, *_read_secrets(own_secrets)]
+    checked = f"$(Pipeline.Workspace)/{CHECKED_RELEASE_ARTIFACT}/{_CHECKED_RECORD}"
+    production_command = _production_command(target, checked)
+    # A production job that releases staging's artefact builds nothing and resolves no
+    # pipeline: no registry login, and no credentials to read a pipeline with where it signs
+    # in through the connection.
+    builds = target not in PROMOTING_TARGETS
+
+    def script(display_name: str, command: str, env: str = "") -> str:
+        return f"{step}- script: {command}\n{step}  displayName: {display_name}\n{env}"
+
+    secrets = f"{step}  env:\n{secrets_env}\n"
+    deploy_staging = script(
+        "Deploy staging",
+        _staging_deploy_command(target),
+        _azure_devops_env(deploy_secrets, step + "  "),
     )
-    verify = target not in BUILD_AND_PUSH_ONLY_TARGETS
-    verify_suffix = _verification_suffix_option(target)
-    production_depends_on = "ImpactAnalysis" if verify else "DeployStaging"
-    deploy_env = "" if connected else f"            env:\n{secrets_env}\n"
-    deploy_env_production = (
-        "" if connected else f"                  env:\n{secrets_env_production}\n"
+    deploy_production = script(
+        "Deploy production", production_command, _azure_devops_env(deploy_secrets, step + "  ")
     )
-    # A container-based target logs in to its registry before each deploy step.
+    smoke_step = impact_step = ""
+    if checks is not None:
+        smoke_step = script("Smoke test", checks[0], secrets)
+        impact_step = script("Impact analysis", checks[1], secrets)
     if connected:
-        login = _registry_login_lines(target, "azure-devops")
         name = _service_connection(connection)
-        login_staging = _azure_cli_step("Log in to the registry", name, login, " " * 10)
-        login_production = _azure_cli_step("Log in to the registry", name, login, " " * 16)
+        login_lines = _registry_login_lines(target, "azure-devops")
+        login = _azure_cli_step("Log in to the registry", name, login_lines, step)
+
+        # The deploy updates the container app, and the smoke test and the impact analysis
+        # read each app's address from Azure: each is a task signed in through the
+        # connection, given the subscription it signs in to.
+        def reaching(display_name: str, command: str, env: Sequence[str] = ()) -> str:
+            lines = ["set -eo pipefail", *_AZURE_CLI_SUBSCRIPTION, command]
+            return _azure_cli_step(display_name, name, lines, step, env=env)
+
+        deploy_staging = reaching("Deploy staging", _staging_deploy_command(target), deploy_secrets)
+        deploy_production = reaching(
+            "Deploy production", production_command, deploy_secrets if builds else ()
+        )
+        if checks is not None:
+            smoke_step = reaching("Smoke test", checks[0])
+            impact_step = reaching("Impact analysis", checks[1])
     elif target in _CONTAINER_BASED_TARGETS:
-        login_staging = f"""\
-          - script: |
-{_registry_login_script(target, " " * 14)}
-            displayName: Log in to the registry
-            env:
-{secrets_env}
-"""
-        login_production = f"""\
-                - script: |
+        login = f"""\
+{step}- script: |
 {_registry_login_script(target, " " * 20)}
-                  displayName: Log in to the registry
-                  env:
-{secrets_env_production}
-"""
+{step}  displayName: Log in to the registry
+{secrets}"""
     else:
-        login_staging = login_production = ""
-    verification_stages = (
+        login = ""
+    login_production = login if builds else ""
+    check_run = (
         f"""\
-  # ── Smoke test staging ───────────────────────────────────────
-  - stage: SmokeTest
-    displayName: Smoke Test Staging
-    dependsOn: DeployStaging
-    variables:
-      - group: haute-credentials
-    jobs:
-      - job: smoke_test
-        displayName: Score test quotes against staging
-        timeoutInMinutes: 10
-        pool:
-          vmImage: ubuntu-latest
-        steps:
-          - checkout: self
-          - task: UsePythonVersion@0
-            inputs:
-              versionSpec: "3.11"
-          - script: pip install "uv>=0.5,<1" && uv sync --frozen
-            displayName: Install dependencies
-          - script: uv run haute smoke{verify_suffix}
-            displayName: Smoke test
-            env:
-{secrets_env}
-
-  # ── Impact analysis ──────────────────────────────────────────
-  - stage: ImpactAnalysis
-    displayName: Impact Analysis
-    dependsOn: SmokeTest
-    variables:
-      - group: haute-credentials
-    jobs:
-      - job: impact
-        displayName: Compare staging vs production
-        timeoutInMinutes: 10
-        pool:
-          vmImage: ubuntu-latest
-        steps:
-          # Impact reads origin's release tags, which needs the pipeline's token.
-          - checkout: self
-            persistCredentials: true
-          - task: UsePythonVersion@0
-            inputs:
-              versionSpec: "3.11"
-          - script: pip install "uv>=0.5,<1" && uv sync --frozen
-            displayName: Install dependencies
-          - script: uv run haute impact{verify_suffix}
-            displayName: Impact analysis
-            env:
-{secrets_env}
-          - publish: impact_report.md
-            artifact: impact-report
-            condition: succeededOrFailed()
-
+{step}- script: {_CHECK_RUN}
+{step}  displayName: {_CHECK_RUN_STEP_NAME}
+{step}  env:
+{step}    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 """
-        if verify
+        if promoting
         else ""
     )
+    staging_checkout = (
+        f"{step}# Impact reads origin's release tags, which needs the pipeline's token.\n"
+        f"{step}- checkout: self\n{step}  persistCredentials: true\n"
+    )
+    published = ""
+    if promoting:
+        # The artifact is a folder holding the impact analysis's record and its report.
+        folder = CHECKED_RELEASE_ARTIFACT
+        gather = f"mkdir -p {folder} && cp {_CHECKED_RECORD} {_IMPACT_REPORT} {folder}/"
+        published = f"""\
+{step}- script: {gather}
+{step}  displayName: Gather the checked release
+{step}- publish: {CHECKED_RELEASE_ARTIFACT}
+{step}  artifact: {CHECKED_RELEASE_ARTIFACT}
+{step}  displayName: {PUBLISH_STEP_NAME}
+{step}  condition: succeeded()
+"""
+    if checks is not None:
+        kept = "failed()" if promoting else "succeededOrFailed()"
+        # A job stopped before the impact analysis wrote no report, and a publish of a missing
+        # file fails, so the report is published only once a step has seen it there (on the
+        # rehearsal rig, 13 December 2026, a staging stage check-run refused failed here too).
+        published += f"""\
+{step}- script: {_LOOK_FOR_REPORT}
+{step}  displayName: Look for the impact report
+{step}  condition: {kept}
+{step}- publish: {_IMPACT_REPORT}
+{step}  artifact: impact-report-$(System.JobAttempt)
+{step}  displayName: Publish the impact report
+{step}  condition: and({kept}, eq(variables.{_REPORT_WRITTEN}, 'yes'))
+"""
+    download = (
+        f"{step}- download: current\n{step}  artifact: {CHECKED_RELEASE_ARTIFACT}\n"
+        if promoting
+        else ""
+    )
+    # The whole history: the release is held to the commit production runs.
+    production_history = f"{step}  fetchDepth: 0\n" if promoting else ""
+    receipt = (
+        f"""\
+{step}- publish: {_RELEASED_RECORD}
+{step}  artifact: production-release-$(System.JobAttempt)
+{step}  displayName: Publish the release record
+"""
+        if promoting
+        else ""
+    )
+    install = f"""\
+{step}- task: UsePythonVersion@0
+{step}  inputs:
+{step}    versionSpec: "3.11"
+{step}- script: pip install "uv>=0.5,<1" && uv sync --frozen
+{step}  displayName: Install dependencies
+"""
 
     return (
         _build_only_notice(target)
-        + _azure_devops_head(_AZURE_DRY_RUN_CHECK)
+        + _azure_devops_head(_AZURE_DRY_RUN_CHECK, sequential=True, group=not connected)
         + f"""\
-  # ── Deploy to staging (only on push to main) ─────────────────
-  - stage: DeployStaging
+  # ── Staging: deploy and check (only on push to main) ─────────
+  - stage: Staging
     displayName: Deploy → Staging
     dependsOn: Validate
     condition: and(succeeded(), {_AZURE_ON_PUBLISH_BRANCH})
 {group}    jobs:
-      - job: deploy_staging
-        displayName: Deploy to staging
-        timeoutInMinutes: {_deploy_timeout_minutes(target)}
+      - deployment: staging
+        displayName: {STAGING_JOB_NAME}
+        timeoutInMinutes: {_staging_timeout_minutes(target)}
         pool:
           vmImage: ubuntu-latest
-        steps:
-          - checkout: self
-          - task: UsePythonVersion@0
-            inputs:
-              versionSpec: "3.11"
-          - script: pip install "uv>=0.5,<1" && uv sync --frozen
-            displayName: Install dependencies
-{login_staging}          - script: uv run haute deploy --endpoint-suffix "-staging"
-            displayName: Deploy staging
-{deploy_env}
-{verification_stages}  # ── Deploy to production (manual approval) ───────────────────
+        environment: "staging"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+{step}- download: none
+{staging_checkout}{install}{check_run}{login}{deploy_staging}{smoke_step}{impact_step}{published}
+  # ── Deploy to production (manual approval) ───────────────────
   - stage: DeployProduction
     displayName: Deploy → Production
-    dependsOn: {production_depends_on}
+    dependsOn: Staging
 {group}    jobs:
       - deployment: deploy_production
         displayName: Deploy to production
@@ -2141,21 +2939,14 @@ def _azure_devops_yml(target: str, *, environment: str, connection: str) -> str:
           runOnce:
             deploy:
               steps:
-                # The release tag is pushed with the pipeline's token.
-                - checkout: self
-                  persistCredentials: true
-                - task: UsePythonVersion@0
-                  inputs:
-                    versionSpec: "3.11"
-                - script: pip install "uv>=0.5,<1" && uv sync --frozen
-                  displayName: Install dependencies
-{login_production}                - script: uv run haute deploy
-                  displayName: Deploy production
-{deploy_env_production}                - script: |
-                    set -euo pipefail
+{download}                # The release tag is pushed with the pipeline's token.
+{step}- checkout: self
+{step}  persistCredentials: true
+{production_history}{install}{login_production}{deploy_production}{receipt}{step}- script: |
+{step}    set -euo pipefail
 {release_tag}
-                  displayName: Tag release
-{tag_env}"""
+{step}  displayName: Tag release
+"""
     )
 
 
@@ -2184,6 +2975,7 @@ def is_haute_ci_file(text: str) -> bool:
 #: (github -> gitlab, say) or of the kind of project leaves no orphaned workflow behind.
 GENERATED_CI_FILES: tuple[str, ...] = (
     ".github/workflows/ci.yml",
+    ".github/workflows/lock.yml",
     ".github/workflows/deploy-staging.yml",
     ".github/workflows/deploy-production.yml",
     ".github/workflows/release.yml",
@@ -2237,15 +3029,13 @@ def ci_files(
     Paths are relative to the project root, in the order they are reported; ``"none"``
     has no files. GitLab's and Azure DevOps' jobs run *python_version*, the project's
     Python, and GitHub's the one its ``.python-version`` names; the staging deploy steps
-    pass *staging_suffix*, its ``[ci.staging] endpoint_suffix``, as a
-    Databricks project's smoke and impact steps do; and the production job runs under
+    pass *staging_suffix*, its ``[ci.staging] endpoint_suffix``; and the production job runs under
     *production_environment*, its ``[ci.production] environment``, when it names one. Every
     job runs on *runner*, its ``[ci] runner``, when it names one (:func:`_pin_ci_runner`),
     and an Azure DevOps pipeline that signs in to Azure does so through
     *service_connection*, its ``[ci] service_connection``, which ``haute init`` writes as
-    the default here. With *requirements_lock*, its ``[ci] requirements_lock``, the lint job
-    checks :data:`REQUIREMENTS_LOCK_FILE` (:func:`_with_lock_check`). Each file is headed by
-    :data:`CI_FILE_MARK`.
+    the default here. With *requirements_lock*, its ``[ci] requirements_lock``, CI makes the
+    project's lock (:func:`_with_ci_lock`). Each file is headed by :data:`CI_FILE_MARK`.
     """
     files = _automated_ci_files(
         target,
@@ -2256,7 +3046,7 @@ def ci_files(
         service_connection=service_connection,
     )
     if requirements_lock:
-        files = _with_lock_check(files, ci)
+        files = _with_ci_lock(files, ci)
     return _marked(_on_runner(files, ci, runner))
 
 
@@ -2277,7 +3067,7 @@ def _automated_ci_files(
     if ci == "github":
         return {
             ".github/workflows/ci.yml": github_ci_yml(),
-            ".github/workflows/deploy-staging.yml": github_deploy_yml(
+            f".github/workflows/{_GITHUB_STAGING_WORKFLOW}": github_deploy_yml(
                 target,
                 staging_suffix=staging_suffix,
             ),
@@ -2369,6 +3159,7 @@ def github_release_yml(host: str) -> str:
     then publish the underwriter app's image once and roll staging out to it, logged in with
     *host*'s credentials, one staging rollout at a time."""
     job_env = _github_secrets_env(host)
+    publish_env = _github_read_env(_target_secrets(host))
     return (
         _app_publish_notice(host)
         + f"""\
@@ -2405,7 +3196,7 @@ jobs:
 {_github_login_step(host)}      - name: Publish the app's image and roll staging out
         run: |
 {_publish_and_stage_script(" " * 10)}
-      - name: Compare staging with production on saved quotes
+{publish_env}      - name: Compare staging with production on saved quotes
         run: {_APP_IMPACT}
       - name: Upload impact report
         if: always()
@@ -2420,9 +3211,15 @@ jobs:
 def github_release_production_yml(host: str) -> str:
     """A workbench project's production rollout for GitHub Actions, run by hand from the
     Actions tab: production rolled out to the release staging runs for the commit chosen,
-    main's head unless another is given, one production rollout at a time. Its job sets the
-    project up itself, since that commit may predate the shared setup action."""
+    main's head unless another is given, one production rollout at a time.
+
+    Its ``verify`` job, given no secret and the workflow token's ``contents: read`` alone,
+    holds the commit to main (:data:`_GITHUB_ROLLOUT_VERIFY_SCRIPT`) and hands its whole id
+    on, so production's secrets never meet code main does not hold: the production job
+    checks out that commit alone. It sets the project up itself, since that commit may
+    predate the shared setup action."""
     job_env = _github_secrets_env(host)
+    verify = textwrap.indent(_GITHUB_ROLLOUT_VERIFY_SCRIPT, " " * 10)
     return f"""\
 # Run by hand from the Actions tab: rolls production out to the release staging runs,
 # refusing when staging runs another commit than the one given (main's head when blank).
@@ -2443,8 +3240,27 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Check the commit
+    if: github.ref == 'refs/heads/{CI_PUBLISH_BRANCH}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{{{ steps.commit.outputs.commit }}}}
+    steps:
+      - name: Check main holds the commit
+        id: commit
+        shell: python3 {{0}}
+        env:
+          GITHUB_TOKEN: ${{{{ github.token }}}}
+          COMMIT: ${{{{ inputs.commit }}}}
+        run: |
+{verify}
   production:
     name: Staging → Production
+    needs: verify
     if: github.ref == 'refs/heads/{CI_PUBLISH_BRANCH}'
     runs-on: ubuntu-latest
     timeout-minutes: {_PRODUCTION_TIMEOUT_MINUTES}
@@ -2452,7 +3268,7 @@ jobs:
     steps:
       - uses: {_CHECKOUT}
         with:
-          ref: ${{{{ inputs.commit || github.sha }}}}
+          ref: ${{{{ needs.verify.outputs.commit }}}}
       # Set up here, not through the shared action: this commit may predate it.
       - uses: {_SETUP_UV}
         with:
@@ -2501,7 +3317,7 @@ jobs:
       - name: Publish the app's image and roll dev out
         run: |
 {_publish_and_dev_script(" " * 10)}
-"""
+{_github_read_env(_target_secrets(host))}"""
 
 
 def gitlab_app_ci_yml(
@@ -2680,6 +3496,7 @@ def _azure_devops_dev_stage(host: str, connection: str) -> str:
         connection,
         [*_registry_login_lines(host, "azure-devops"), _PUBLISH_LINE],
         step,
+        env=PIPELINE_READ_SECRETS,
     )
     roll = _azure_cli_step(
         "Roll dev out",
@@ -2749,6 +3566,7 @@ def _azure_devops_app_yml(
         connection,
         [*_registry_login_lines(host, "azure-devops"), _PUBLISH_LINE],
         step,
+        env=PIPELINE_READ_SECRETS,
     )
     stage = _azure_cli_step(
         "Roll staging out",
@@ -2872,9 +3690,9 @@ def workbench_ci_files(
     the one its ``.python-version`` names. Every job runs on *runner*, the project's ``[ci]
     runner``, when it names one (:func:`_pin_ci_runner`), and Azure DevOps' signs in to Azure
     through *service_connection*, its ``[ci] service_connection``, which ``haute init``
-    writes as the default here. With *requirements_lock*, its ``[ci] requirements_lock``, the
-    lint job checks :data:`REQUIREMENTS_LOCK_FILE` (:func:`_with_lock_check`). Each file is
-    headed by :data:`CI_FILE_MARK`."""
+    writes as the default here. With *requirements_lock*, its ``[ci] requirements_lock``, CI
+    makes the project's lock (:func:`_with_ci_lock`). Each file is headed by
+    :data:`CI_FILE_MARK`."""
     from haute._workbench_config import APP_HOSTS
 
     if host not in APP_HOSTS:
@@ -2888,7 +3706,7 @@ def workbench_ci_files(
         dev_service_connection=dev_service_connection,
     )
     if requirements_lock:
-        files = _with_lock_check(files, ci)
+        files = _with_ci_lock(files, ci)
     return _marked(_on_runner(files, ci, runner))
 
 

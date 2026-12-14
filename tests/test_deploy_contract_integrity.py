@@ -35,6 +35,7 @@ from haute.modelling._feature_contract import (
 )
 from haute.modelling._training_job import model_contract_filename
 from tests._deploy_helpers import artifact_digests, resolved_paths
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._project import use_project
 from tests.conftest import make_output_config
 
@@ -182,7 +183,7 @@ class TestStaticDataSourceSchemaDrift:
         pruned, _kept, _removed = prune_for_deploy(graph, "output")
 
         with pytest.raises(DeployError) as exc_info:
-            collect_artifacts(pruned, [], tmp_path)
+            collect_artifacts(pruned, tmp_path)
 
         msg = str(exc_info.value)
         assert "static_ds" in msg or "area_factors" in msg or "column" in msg.lower()
@@ -223,7 +224,7 @@ class TestStaticDataSourceSchemaDrift:
         )
 
         with pytest.raises(DeployError, match="static_ds"):
-            collect_artifacts(graph, [], tmp_path)
+            collect_artifacts(graph, tmp_path)
 
     def test_static_json_source_without_snapshot_rejected_at_bundling(
         self,
@@ -259,7 +260,7 @@ class TestStaticDataSourceSchemaDrift:
         )
 
         with ExitStack() as stack, pytest.raises(DeployError) as exc_info:
-            collect_artifacts(graph, [], tmp_path, resources=stack)
+            collect_artifacts(graph, tmp_path, resources=stack)
 
         message = str(exc_info.value).lower()
         assert "static_ds" in message
@@ -294,10 +295,10 @@ class TestStaticDataSourceSchemaDrift:
             patch("haute._source_cache.SourceCacheStore.lease", side_effect=lock_held),
             pytest.raises(TimeoutError, match="lock is held"),
         ):
-            collect_artifacts(graph(config), [], tmp_path, resources=stack)
+            collect_artifacts(graph(config), tmp_path, resources=stack)
 
         with pytest.raises(DeployError, match="invalid Data Input configuration: .*input_type"):
-            collect_artifacts(graph({**config, "input_type": "carrier-pigeon"}), [], tmp_path)
+            collect_artifacts(graph({**config, "input_type": "carrier-pigeon"}), tmp_path)
 
 
 # ===========================================================================
@@ -469,14 +470,14 @@ class TestFeatureContractBundled:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         # The contract is bundled under the key the deploy scorer looks up.
         loaded = load_contract(artifacts[f"ms_contract__{CONTRACT_FILENAME}"])
         assert_contracts_match(training_contract, loaded)
 
     def test_scorer_raises_when_runtime_contract_mismatches(self, tmp_path: Path) -> None:
-        """At load time the deploy scorer rebuilds the runtime contract from
-        the live input data; if it disagrees with the bundled contract
+        """At load time the deploy scorer holds the schema the Quote Input reads the
+        request into against the bundled contract; if they disagree
         the scorer must raise ``FeatureMismatchError``.
         """
         from haute.deploy._scorer import score_graph
@@ -492,7 +493,7 @@ class TestFeatureContractBundled:
         contract_path = tmp_path / CONTRACT_FILENAME
         save_contract(training_contract, contract_path)
 
-        # Runtime data: region typed as Int64 instead of String → drift.
+        # The Quote Input declares region a whole number instead of text → drift.
         live_df = pl.DataFrame(
             {
                 "age": [25, 30],
@@ -508,7 +509,7 @@ class TestFeatureContractBundled:
                         "data": {
                             "label": "api_in",
                             "nodeType": "apiInput",
-                            "config": {},
+                            "config": quote_input_config(live_df, label="api_in"),
                         },
                     },
                     {
@@ -549,7 +550,7 @@ class TestFeatureContractBundled:
         with pytest.raises(FeatureMismatchError):
             score_graph(
                 graph=graph,
-                input_df=live_df,
+                input_df=quote_request(live_df),
                 input_node_ids=["api_in"],
                 output_node_id="output",
                 artifact_paths={
@@ -566,26 +567,26 @@ class TestFeatureContractBundled:
         from haute.deploy._scorer import score_graph
 
         run_id = self._log_xgboost_run(tmp_path, monkeypatch)
-        graph = _api_score_graph(
-            {"source_type": "run", "run_id": run_id, "artifact_path": "xgb.ubj"}
-        )
+        model = {"source_type": "run", "run_id": run_id, "artifact_path": "xgb.ubj"}
+        graph = _api_score_graph(model)
 
-        artifacts = collect_artifacts(graph, ["api_in"], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         assert f"ms__{CONTRACT_FILENAME}" in artifacts
         paths = {key: str(path) for key, path in artifacts.items()}
 
         def serve(age: pl.Series) -> pl.DataFrame:
+            """The request read by a Quote Input that declares ``age`` as *age* is typed."""
             frame = pl.DataFrame({"region": ["north", "east"], "age": age})
             return score_graph(
-                graph=graph,
-                input_df=frame,
+                graph=_api_score_graph(model, quotes=frame),
+                input_df=quote_request(frame),
                 input_node_ids=["api_in"],
                 output_node_id="output",
                 artifact_paths=paths,
             )
 
         assert serve(pl.Series([30.0, 41.0])).height == 2
-        # Trained as Float64; a request framed from JSON integers is Int64.
+        # Trained as Float64; a Quote Input declaring age a whole number reads Int64.
         with pytest.raises(FeatureMismatchError, match="contract mismatch: feature_types"):
             serve(pl.Series([30, 41]))
 
@@ -611,14 +612,16 @@ class TestFeatureContractBundled:
             return download(artifact_uri, **kwargs)
 
         monkeypatch.setattr(mlflow.artifacts, "download_artifacts", counting)
-        artifacts = collect_artifacts(graph, ["api_in"], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         # The run's listing names no contract, so only the model is fetched.
         assert downloads == [f"runs:/{run_id}/xgb.ubj"]
 
         assert f"ms__{CONTRACT_FILENAME}" not in artifacts
         served = score_graph(
             graph=graph,
-            input_df=pl.DataFrame({"region": ["north", "east"], "age": [30.0, 41.0]}),
+            input_df=quote_request(
+                [{"region": "north", "age": 30.0}, {"region": "east", "age": 41.0}]
+            ),
             input_node_ids=["api_in"],
             output_node_id="output",
             artifact_paths={key: str(path) for key, path in artifacts.items()},
@@ -721,14 +724,21 @@ class TestFeatureContractBundled:
         assert contract.target_name == "ClaimCount"
 
 
-def _api_score_graph(config: dict) -> PipelineGraph:
-    """An API input scored by one Model Scoring node ``ms`` into the output."""
+def _api_score_graph(config: dict, *, quotes: pl.DataFrame | None = None) -> PipelineGraph:
+    """A Quote Input scored by one Model Scoring node ``ms`` into the output. The input
+    reads *quotes*' columns as they are typed: a text ``region`` and a float ``age``
+    when none is given."""
+    columns: Any = quotes if quotes is not None else {"region": "str", "age": "float"}
     return PipelineGraph.model_validate(
         {
             "nodes": [
                 {
                     "id": "api_in",
-                    "data": {"label": "api_in", "nodeType": "apiInput", "config": {}},
+                    "data": {
+                        "label": "api_in",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config(columns, label="api_in"),
+                    },
                 },
                 {
                     "id": "ms",
@@ -795,7 +805,7 @@ def test_a_model_downloads_from_a_local_store_a_new_process_has_not_opened(
     _backend, run_id = _local_run_with_contract(haute_scratch, monkeypatch)
     graph = _api_score_graph({"source_type": "run", "run_id": run_id, "artifact_path": "model.cbm"})
 
-    artifacts = collect_artifacts(graph, ["api_in"], haute_scratch)
+    artifacts = collect_artifacts(graph, haute_scratch)
 
     assert artifacts["ms__model.cbm"].read_bytes() == b"model"
     assert artifacts[f"ms__{CONTRACT_FILENAME}"].read_text(encoding="utf-8") == '{"logged": true}'

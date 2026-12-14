@@ -1,9 +1,11 @@
-"""Contained project-relative artifact paths shared by recovery and locking."""
+"""Contained project-relative paths shared by recovery, locking and the editor's saves of a
+project's own files (:func:`project_write_targets`)."""
 
 from __future__ import annotations
 
 import os
 import stat
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Literal
 
@@ -101,6 +103,29 @@ def safe_path(root: Path, relative: str, *, private: bool = False) -> Path:
     if problem is not None:
         raise conflict(_RECOVERY_REFUSALS[problem])
     return path
+
+
+class ProjectWriteRefusedError(Exception):
+    """A project file a write names is no ordinary file of the project's: said with its
+    path, before anything is written."""
+
+
+def project_write_targets(root: Path, paths: Iterable[str]) -> dict[str, Path]:
+    """Each of *paths*, a file's path from *root* that the editor's save of the project's own
+    files writes or removes (Push's take-in of CI's lock, Have CI make it), resolved under
+    the project's path rules (:func:`ordinary_path_problem`), before anything is recorded; a
+    folder where the file would be is refused too. Raises :class:`ProjectWriteRefusedError`
+    for the first one that breaks a rule. The files themselves are written by git, from the
+    save that records them (``_git_transactions.save_project_files``)."""
+    targets: dict[str, Path] = {}
+    for relative in paths:
+        path, problem = ordinary_path_problem(root, relative)
+        if problem is not None:
+            raise ProjectWriteRefusedError(f"{relative} {PATH_PROBLEMS[problem]}.")
+        if path.is_dir():
+            raise ProjectWriteRefusedError(f"{relative} is a folder, not a file.")
+        targets[relative] = path
+    return targets
 
 
 def read_artifact(root: Path, relative: str) -> bytes | None:

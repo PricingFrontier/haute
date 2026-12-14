@@ -8,7 +8,6 @@ columns, including a Data Input read through the project's snapshot store.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -17,8 +16,8 @@ import pytest
 
 from haute._project_context import current_project
 from haute._types import PipelineGraph
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RequestRows
+from haute.deploy._scorer import QuoteRequest
 from tests._deploy_internals_helpers import (
     PIPELINE_FILE,
     _single_frame_api_input_config,
@@ -38,8 +37,8 @@ pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 # ---------------------------------------------------------------------------
 
 
-def _passthrough_input_graph(parquet_path):
-    """apiInput ``src`` (reads ``parquet_path``) → output ``out`` (passthrough)."""
+def _passthrough_input_graph(sample_path):
+    """apiInput ``src`` (reads the JSON sample ``sample_path``) → output ``out`` (passthrough)."""
     return _g(
         {
             "nodes": [
@@ -49,7 +48,7 @@ def _passthrough_input_graph(parquet_path):
                         "label": "src",
                         "nodeType": "apiInput",
                         "config": _single_frame_api_input_config(
-                            "x", "float", label="src", path=str(parquet_path)
+                            "x", "float", label="src", path=str(sample_path)
                         ),
                     },
                 },
@@ -93,7 +92,6 @@ class TestHauteModelLoadContext:
             "input_node_ids": ["api_src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -134,7 +132,6 @@ class TestHauteModelLoadContext:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -163,7 +160,6 @@ class TestHauteModelLoadContext:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -203,17 +199,10 @@ class TestHauteModelLoadContext:
 class TestHauteModelPredict:
     """Tests for HauteModel.predict()."""
 
-    def test_predict_pandas_round_trip(self, tmp_path, monkeypatch):
-        """predict() converts pandas->polars->pandas and calls score_graph."""
-        import pandas as pd
-
+    @staticmethod
+    def _model(**overrides: object) -> HauteModel:
         from haute.deploy._model_code import HauteModel
 
-        monkeypatch.setenv("HAUTE_DEPLOY_BATCH_MEMORY_LIMIT_MB", "256")
-        monkeypatch.setattr(
-            "haute._execution_admission.current_rss_bytes",
-            lambda: 32 * 1024 * 1024,
-        )
         model = HauteModel()
         model._graph = PipelineGraph()
         model._project = current_project()
@@ -222,21 +211,28 @@ class TestHauteModelPredict:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64(), "y": pl.Float64()})
+        for name, value in overrides.items():
+            setattr(model, name, value)
+        return model
 
-        input_pd = pd.DataFrame({"x": [1.0, 2.0], "y": [3.0, 4.0]})
+    def test_predict_hands_the_quotes_over_and_answers_rows(self, monkeypatch):
+        """predict() hands score_graph the quotes as they were sent and answers a row each."""
+        monkeypatch.setenv("HAUTE_DEPLOY_BATCH_MEMORY_LIMIT_MB", "256")
+        monkeypatch.setattr(
+            "haute._execution_admission.current_rss_bytes",
+            lambda: 32 * 1024 * 1024,
+        )
+        model = self._model()
+        quotes = [{"x": 1.0, "y": 3.0}, {"x": 2.0, "y": 4.0}]
         expected_result = pl.DataFrame({"x": [1.0, 2.0], "result": [10.0, 20.0]})
 
         with patch("haute.deploy._scorer.score_graph", return_value=expected_result) as mock_score:
-            result = model.predict(MagicMock(), input_pd)
+            result = model.predict(MagicMock(), quotes)
 
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["x", "result"]
-        assert result["result"].tolist() == [10.0, 20.0]
-
-        # Verify score_graph was called with polars DataFrame
+        assert result == [{"x": 1.0, "result": 10.0}, {"x": 2.0, "result": 20.0}]
+        # score_graph is handed the quotes, as the request input reads them.
         call_kwargs = mock_score.call_args.kwargs
-        assert isinstance(call_kwargs["input_df"], pl.DataFrame)
+        assert call_kwargs["input_df"] == QuoteRequest(tuple(quotes))
         assert call_kwargs["input_node_ids"] == ["src"]
         assert call_kwargs["output_node_id"] == "out"
         context = call_kwargs["execution_context"]
@@ -244,23 +240,46 @@ class TestHauteModelPredict:
         assert context.admission is not None
         assert context.memory_limit_bytes == 256 * 1024 * 1024
 
-    def test_predict_admits_before_polars_conversion(self, monkeypatch):
-        """Large Pandas payloads should be admitted before Polars materialisation."""
-        import pandas as pd
+    def test_predict_answers_as_the_container_writes_json(self):
+        """The answer is the container's response rows as JSON values: an empty value left
+        out (a pandas answer sent an empty number as ``NaN``, which is not JSON), a date as
+        its ISO text, a decimal as its exact digits, which MLflow's own writer cannot write
+        from Python's values, and a 128-bit integer whole."""
+        from datetime import date
+        from decimal import Decimal
 
+        from haute.deploy._response_json import response_json, response_rows
+
+        answer = pl.DataFrame(
+            {
+                "premium": [None, 1.5],
+                "start": [date(2026, 1, 2), date(2026, 1, 3)],
+                "rate": [Decimal("1.10"), Decimal("2.25")],
+                "key": [2**100, 7],
+            },
+            schema={
+                "premium": pl.Float64,
+                "start": pl.Date,
+                "rate": pl.Decimal(10, 2),
+                "key": pl.Int128,
+            },
+        )
+
+        with patch("haute.deploy._scorer.score_graph", return_value=answer):
+            result = self._model().predict(MagicMock(), [{"x": 1.0}, {"x": 2.0}])
+
+        assert result == [
+            {"start": "2026-01-02", "rate": "1.10", "key": 2**100},
+            {"premium": 1.5, "start": "2026-01-03", "rate": "2.25", "key": 7},
+        ]
+        # Exactly the rows a container's response writes.
+        assert result == json.loads(response_json(response_rows(answer)))
+
+    def test_predict_admits_before_scoring(self, monkeypatch):
+        """A request is admitted, by its number of quotes, before anything reads it."""
         from haute._execution_admission import ExecutionAdmissionError
         from haute._execution_context import ExecutionProfile
-        from haute.deploy._model_code import HauteModel
 
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
         admission_error = ExecutionAdmissionError(
             "deploy_pyfunc_predict",
             profile=ExecutionProfile.DEPLOY_BATCH,
@@ -276,23 +295,20 @@ class TestHauteModelPredict:
             captured["row_count"] = row_count
             raise admission_error
 
-        def fail_from_pandas(*_args, **_kwargs):
-            raise AssertionError("Polars conversion should not run before admission")
+        def fail_scoring(*_args, **_kwargs):
+            raise AssertionError("Scoring should not run before admission")
 
         monkeypatch.setattr("haute.deploy._scorer.admit_deploy_execution", reject_admission)
-        monkeypatch.setattr(pl, "from_pandas", fail_from_pandas)
+        monkeypatch.setattr("haute.deploy._scorer.score_graph", fail_scoring)
 
         with pytest.raises(ExecutionAdmissionError):
-            model.predict(MagicMock(), pd.DataFrame({"x": [1.0, 2.0]}))
+            self._model().predict(MagicMock(), [{"x": 1.0}, {"x": 2.0}])
 
         assert captured == {"operation": "deploy_pyfunc_predict", "row_count": 2}
 
-    def test_predict_releases_admission_when_polars_conversion_fails(self, monkeypatch):
-        """A pre-scoring conversion error must not leak the deploy reservation."""
-        import pandas as pd
-
+    def test_predict_releases_admission_when_scoring_fails(self, monkeypatch):
+        """A scoring error must not leak the deploy reservation."""
         from haute._execution_context import ExecutionContext, ExecutionProfile
-        from haute.deploy._model_code import HauteModel
 
         released: list[str] = []
         execution_context = ExecutionContext(
@@ -301,35 +317,23 @@ class TestHauteModelPredict:
             memory_sampler=lambda: 1,
             admission_release=lambda: released.append("released"),
         )
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
-
         monkeypatch.setattr(
             "haute.deploy._scorer.admit_deploy_execution",
             lambda **_kwargs: execution_context,
         )
         monkeypatch.setattr(
-            "haute.deploy._request_frame.frame_rows",
-            lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad pandas frame")),
+            "haute.deploy._scorer.score_graph",
+            lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("bad request")),
         )
 
-        with pytest.raises(ValueError, match="bad pandas frame"):
-            model.predict(MagicMock(), pd.DataFrame({"x": [1.0, 2.0]}))
+        with pytest.raises(ValueError, match="bad request"):
+            self._model().predict(MagicMock(), [{"x": 1.0}, {"x": 2.0}])
 
         assert released == ["released"]
 
-    def test_predict_retains_admission_through_pandas_response_conversion(self):
-        import pandas as pd
-
+    def test_predict_retains_admission_through_the_answer_rows(self):
         from haute._execution_context import ExecutionContext, ExecutionProfile
-        from haute.deploy._model_code import HauteModel
+        from haute.deploy import _response_json
 
         timeline: list[str] = []
         execution_context = ExecutionContext(
@@ -338,21 +342,11 @@ class TestHauteModelPredict:
             memory_sampler=lambda: 1,
             admission_release=lambda: timeline.append("released"),
         )
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
+        answer_rows = _response_json.response_values
 
-        class Result(pl.DataFrame):
-            # The answer predict checks for values JSON cannot carry, then converts.
-            def to_pandas(self, *args: object, **kwargs: object) -> pd.DataFrame:
-                timeline.append("to_pandas")
-                return pd.DataFrame({"score": [0.5]})
+        def written(*args: object, **kwargs: object) -> list[object]:
+            timeline.append("answer_rows")
+            return answer_rows(*args, **kwargs)  # type: ignore[arg-type]
 
         with (
             patch(
@@ -360,70 +354,40 @@ class TestHauteModelPredict:
                 return_value=execution_context,
             ),
             patch(
-                "haute.deploy._scorer.score_graph", return_value=Result({"score": [0.5]})
+                "haute.deploy._scorer.score_graph",
+                return_value=pl.DataFrame({"score": [0.5]}),
             ) as score,
+            patch("haute.deploy._response_json.response_values", written),
         ):
-            result = model.predict(MagicMock(), pd.DataFrame({"x": [1.0]}))
+            result = self._model().predict(MagicMock(), [{"x": 1.0}])
 
-        assert result["score"].to_list() == [0.5]
+        assert result == [{"score": 0.5}]
         assert score.call_args.kwargs["retain_admission_on_success"] is True
-        assert timeline == ["to_pandas", "released"]
+        assert timeline == ["answer_rows", "released"]
 
-    def test_predict_passes_output_fields(self, tmp_path):
+    def test_predict_passes_output_fields(self):
         """predict() forwards output_fields to score_graph."""
-        import pandas as pd
+        model = self._model(_output_fields=["premium"])
 
-        from haute.deploy._model_code import HauteModel
+        with patch(
+            "haute.deploy._scorer.score_graph", return_value=pl.DataFrame({"premium": [100.0]})
+        ) as mock_score:
+            result = model.predict(MagicMock(), [{"x": 1.0}])
 
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {}
-        model._output_fields = ["premium"]
-        model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
-
-        input_pd = pd.DataFrame({"x": [1.0]})
-        mock_result = pl.DataFrame({"premium": [100.0]})
-
-        with patch("haute.deploy._scorer.score_graph", return_value=mock_result) as mock_score:
-            result = model.predict(MagicMock(), input_pd)
-
-        call_kwargs = mock_score.call_args.kwargs
-        assert call_kwargs["output_fields"] == ["premium"]
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["premium"]
-        assert result["premium"].tolist() == [100.0]
+        assert mock_score.call_args.kwargs["output_fields"] == ["premium"]
+        assert result == [{"premium": 100.0}]
 
     def test_predict_passes_artifact_paths(self):
         """predict() forwards artifact_paths to score_graph."""
-        import pandas as pd
+        model = self._model(_artifact_paths={"model.pkl": "/served/model.pkl"})
 
-        from haute.deploy._model_code import HauteModel
+        with patch(
+            "haute.deploy._scorer.score_graph", return_value=pl.DataFrame({"x": [1.0]})
+        ) as mock_score:
+            result = model.predict(MagicMock(), [{"x": 1.0}])
 
-        model = HauteModel()
-        model._graph = PipelineGraph()
-        model._project = current_project()
-        model._input_node_ids = ["src"]
-        model._output_node_id = "out"
-        model._artifact_paths = {"model.pkl": "/served/model.pkl"}
-        model._output_fields = None
-        model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"x": pl.Float64()})
-
-        input_pd = pd.DataFrame({"x": [1.0]})
-        mock_result = pl.DataFrame({"x": [1.0]})
-
-        with patch("haute.deploy._scorer.score_graph", return_value=mock_result) as mock_score:
-            result = model.predict(MagicMock(), input_pd)
-
-        call_kwargs = mock_score.call_args.kwargs
-        assert call_kwargs["artifact_paths"] == {"model.pkl": "/served/model.pkl"}
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["x"]
-        assert result["x"].tolist() == [1.0]
+        assert mock_score.call_args.kwargs["artifact_paths"] == {"model.pkl": "/served/model.pkl"}
+        assert result == [{"x": 1.0}]
 
     @staticmethod
     def _build_fixture_model(output_fields: list[str] | None = None) -> HauteModel:
@@ -442,105 +406,55 @@ class TestHauteModelPredict:
         model._output_node_id = "quote_response"
         model._output_fields = output_fields
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(
-            records=False,
-            schema={
-                "IDpol": pl.Int64(),
-                "VehPower": pl.Int64(),
-                "Area": pl.String(),
-                "VehAge": pl.Int64(),
-                "BonusMalus": pl.Int64(),
-                "Exposure": pl.Float64(),
-            },
-        )
         model._artifact_paths = {}
         return model
 
+    _FIRST_QUOTE = {
+        "IDpol": 1,
+        "VehPower": 5,
+        "Area": "A",
+        "VehAge": 1,
+        "BonusMalus": 50,
+        "Exposure": 0.5,
+    }
+
     def test_predict_end_to_end_with_real_graph(self):
         """E2E: predict with a real pruned graph — no mocks on score_graph."""
-        import pandas as pd
-
         model = self._build_fixture_model()
 
         # Area "A" → factor 1.1, premium = VehPower * area_factor * Exposure
-        input_pd = pd.DataFrame(
-            [
-                {
-                    "IDpol": 1,
-                    "VehPower": 5,
-                    "Area": "A",
-                    "VehAge": 1,
-                    "BonusMalus": 50,
-                    "Exposure": 0.5,
-                }
-            ]
-        )
+        [answer] = model.predict(MagicMock(), [self._FIRST_QUOTE])
 
-        result = model.predict(MagicMock(), input_pd)
-
-        assert isinstance(result, pd.DataFrame)
-        assert "premium" in result.columns, f"Expected 'premium', got {result.columns.tolist()}"
-        assert result["premium"].iloc[0] == pytest.approx(2.75, rel=1e-6)
+        assert "premium" in answer, f"Expected 'premium', got {sorted(answer)}"
+        assert answer["premium"] == pytest.approx(2.75, rel=1e-6)
 
     def test_predict_end_to_end_multiple_rows(self):
         """E2E with multiple rows — verifies vectorised execution."""
-        import pandas as pd
-
         model = self._build_fixture_model()
+        second = {
+            "IDpol": 2,
+            "VehPower": 10,
+            "Area": "B",
+            "VehAge": 2,
+            "BonusMalus": 60,
+            "Exposure": 1.0,
+        }
 
-        input_pd = pd.DataFrame(
-            [
-                {
-                    "IDpol": 1,
-                    "VehPower": 5,
-                    "Area": "A",
-                    "VehAge": 1,
-                    "BonusMalus": 50,
-                    "Exposure": 0.5,
-                },
-                {
-                    "IDpol": 2,
-                    "VehPower": 10,
-                    "Area": "B",
-                    "VehAge": 2,
-                    "BonusMalus": 60,
-                    "Exposure": 1.0,
-                },
-            ]
-        )
+        first_answer, second_answer = model.predict(MagicMock(), [self._FIRST_QUOTE, second])
 
-        result = model.predict(MagicMock(), input_pd)
-
-        assert isinstance(result, pd.DataFrame)
-        assert len(result) == 2
         # Row 1: 5 * 1.1 * 0.5 = 2.75  (Area "A" → factor 1.1)
         # Row 2: 10 * 1.2 * 1.0 = 12.0  (Area "B" → factor 1.2)
-        assert result["premium"].iloc[0] == pytest.approx(2.75, rel=1e-6)
-        assert result["premium"].iloc[1] == pytest.approx(12.0, rel=1e-6)
+        assert first_answer["premium"] == pytest.approx(2.75, rel=1e-6)
+        assert second_answer["premium"] == pytest.approx(12.0, rel=1e-6)
 
     def test_predict_with_output_fields_filters(self):
         """E2E: output_fields limits returned columns."""
-        import pandas as pd
-
         model = self._build_fixture_model(output_fields=["premium"])
 
-        input_pd = pd.DataFrame(
-            [
-                {
-                    "IDpol": 1,
-                    "VehPower": 5,
-                    "Area": "A",
-                    "VehAge": 1,
-                    "BonusMalus": 50,
-                    "Exposure": 0.5,
-                }
-            ]
-        )
+        [answer] = model.predict(MagicMock(), [self._FIRST_QUOTE])
 
-        result = model.predict(MagicMock(), input_pd)
-
-        assert list(result.columns) == ["premium"]
-        assert result["premium"].iloc[0] == pytest.approx(2.75, rel=1e-6)
+        assert list(answer) == ["premium"]
+        assert answer["premium"] == pytest.approx(2.75, rel=1e-6)
 
 
 # ===========================================================================
@@ -554,6 +468,7 @@ class TestInferInputSchema:
     def test_ndjson_api_input_uses_json_shape_reader(self):
         """The .ndjson alias follows the same deploy schema path as .jsonl."""
         from haute.deploy import _schema
+        from haute.deploy._schema import infer_input_schema
 
         graph = _g(
             {
@@ -571,15 +486,44 @@ class TestInferInputSchema:
         )
         expected = pl.LazyFrame({"value": [1]})
 
-        with (
-            patch.object(_schema, "read_source", return_value=expected) as read_source,
-            patch.object(_schema, "read_data_source") as read_data_source,
-        ):
-            result = _schema._read_input_source(graph, graph.nodes[0], "data.ndjson")
+        with patch.object(_schema, "read_source", return_value=expected) as read_source:
+            result = infer_input_schema(graph, "src")
 
-        assert result is expected
+        assert result == {"value": "Int64"}
         read_source.assert_called_once_with("data.ndjson")
-        read_data_source.assert_not_called()
+
+    @pytest.mark.parametrize("name", ["input.parquet", "input.csv"])
+    def test_a_flat_file_is_never_read_as_a_quote_input_s_schema(self, tmp_path, name):
+        """A graph no config model checked is held to the Quote Input's file rule here:
+        the refusal names the path, and the file is not read."""
+        from haute.deploy import _schema
+
+        path = tmp_path / name
+        frame = pl.DataFrame({"age": [25]})
+        frame.write_csv(path) if name.endswith(".csv") else frame.write_parquet(path)
+        graph = _g(
+            {
+                "nodes": [
+                    {
+                        "id": "src",
+                        "data": {
+                            "label": "src",
+                            "nodeType": "apiInput",
+                            "config": {"path": str(path)},
+                        },
+                    },
+                ],
+            }
+        )
+
+        with (
+            patch.object(_schema, "read_source") as read_source,
+            pytest.raises(ValueError, match="A Quote Input reads a JSON or XML file") as raised,
+        ):
+            _schema.infer_input_schema(graph, "src")
+
+        assert name in str(raised.value)
+        read_source.assert_not_called()
 
     def test_node_with_no_path_raises(self):
         """Input node with empty path must raise ValueError."""
@@ -636,13 +580,12 @@ class TestInferInputSchema:
             infer_input_schema(graph, "nonexistent")
         assert exc_info.value.context["node_id"] == "nonexistent"
 
-    def test_valid_parquet_schema(self, tmp_path):
-        """Valid parquet file returns correct schema dict."""
+    def test_valid_json_sample_schema(self, tmp_path):
+        """A JSON sample returns the schema of its top-level columns."""
         from haute.deploy._schema import infer_input_schema
 
-        # Write a sample parquet
-        pq_path = tmp_path / "input.parquet"
-        pl.DataFrame({"age": [25], "premium": [100.5]}).write_parquet(pq_path)
+        pq_path = tmp_path / "input.json"
+        pq_path.write_text('[{"age": 25, "premium": 100.5}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -676,7 +619,7 @@ class TestInferInputSchema:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": "/nonexistent/path/data.parquet"},
+                            "config": {"path": "/nonexistent/path/data.json"},
                         },
                     },
                 ],
@@ -705,7 +648,7 @@ class TestInferOutputSchema:
                             "label": "src",
                             "nodeType": "apiInput",
                             "config": _single_frame_api_input_config(
-                                "x", "float", label="src", path="d.parquet"
+                                "x", "float", label="src", path="d.json"
                             ),
                         },
                     },
@@ -739,9 +682,9 @@ class TestInferOutputSchema:
             artifact_paths=None,
         )
 
-        # Pre-write the cache
+        # Pre-write the cache (the folder may hold the Quote Input's table snapshots).
         cache_dir = tmp_path / ".haute_cache"
-        cache_dir.mkdir()
+        cache_dir.mkdir(exist_ok=True)
         cache_file = cache_dir / "output_schema.json"
         cached = {"entries": {fp: {"premium": "Float64", "factor": "Int64"}}}
         cache_file.write_text(json.dumps(cached))
@@ -760,8 +703,8 @@ class TestInferOutputSchema:
         use_project(tmp_path)
 
         # Write a sample data file for the input node
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -823,8 +766,8 @@ class TestInferOutputSchema:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -889,8 +832,8 @@ class TestInferOutputSchema:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -944,8 +887,8 @@ class TestInferOutputSchema:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -1005,18 +948,20 @@ class TestInferOutputSchema:
         from haute.deploy._schema import infer_output_schema
 
         use_project(tmp_path)
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_input_graph(pq_path)
 
-        # Make the cache directory path a FILE so mkdir(exist_ok=True) raises
-        # FileExistsError (an OSError) — a realistic write failure.
-        (tmp_path / ".haute_cache").write_text("not a directory")
-
+        # The cache write is the write left once scoring is mocked: it fails as a full
+        # disk fails it, with an OSError.
         mock_result = pl.DataFrame({"premium": [100.0]})
         with (
             patch("haute.deploy._schema.logger") as mock_logger,
             patch("haute.deploy._scorer.score_graph", return_value=mock_result),
+            patch(
+                "haute.deploy._schema.atomic_write_text",
+                side_effect=OSError(28, "No space left on device"),
+            ),
         ):
             result = infer_output_schema(graph, "out", ["src"], project_root=tmp_path)
 
@@ -1049,8 +994,8 @@ class TestInferOutputSchema:
         from haute.deploy._schema import infer_output_schema
 
         use_project(tmp_path)
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_input_graph(pq_path)
 
         mock_result = pl.DataFrame({"premium": [100.0]})
@@ -1069,39 +1014,3 @@ class TestInferOutputSchema:
         # so its having been called exactly once proves fingerprinting finished
         # and the RuntimeError originated at the cache write — not earlier.
         mock_score.assert_called_once()
-
-
-# ---------------------------------------------------------------------------
-# Bug regression: pruner
-# ---------------------------------------------------------------------------
-
-
-def test_a_data_input_s_deploy_schema_reads_through_the_project_s_snapshot_store(
-    tmp_path: Path,
-) -> None:
-    """A deployment whose request input is a Data Input reads its schema as execution does,
-    through the installed project's snapshot store, its relative path anchored there."""
-    from haute.deploy._schema import infer_input_schema
-    from tests.conftest import make_ready_file_input_config
-
-    (tmp_path / "data").mkdir()
-    pl.DataFrame({"area": ["A"], "exposure": [1.0]}).write_parquet(
-        tmp_path / "data" / "policies.parquet"
-    )
-    graph = _g(
-        {
-            "nodes": [
-                {
-                    "id": "policies",
-                    "data": {
-                        "label": "policies",
-                        "nodeType": "dataInput",
-                        "config": make_ready_file_input_config("data/policies.parquet"),
-                    },
-                }
-            ],
-            "edges": [],
-        }
-    ).model_copy(update={"source_file": str(tmp_path / "main.py")})
-
-    assert infer_input_schema(graph, "policies") == {"area": "String", "exposure": "Float64"}

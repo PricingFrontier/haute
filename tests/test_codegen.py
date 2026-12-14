@@ -2118,30 +2118,11 @@ class TestApiInputCodegen:
         assert "input.jsonl" not in code
         _compile_node_code(code)
 
-    def test_csv_api_input(self):
-        code = _node_to_code(self._make_api_node("input.csv", "CsvIn"))
-        self._assert_declaration(code)
-        assert "input.csv" not in code
-        _compile_node_code(code)
-
     def test_uppercase_json_api_input(self):
         """Runtime sidecar resolution owns case-insensitive format dispatch."""
         code = _node_to_code(self._make_api_node("input.JSON", "UpperIn"))
         self._assert_declaration(code)
         assert "input.JSON" not in code
-        _compile_node_code(code)
-
-    def test_uppercase_csv_api_input(self):
-        """The generated body never bakes the current extension decision."""
-        code = _node_to_code(self._make_api_node("input.CSV", "UpperCsv"))
-        self._assert_declaration(code)
-        assert "input.CSV" not in code
-        _compile_node_code(code)
-
-    def test_parquet_api_input(self):
-        code = _node_to_code(self._make_api_node("input.parquet", "PqIn"))
-        self._assert_declaration(code)
-        assert "input.parquet" not in code
         _compile_node_code(code)
 
     def test_retained_api_input_code_has_no_escaped_path_artifact(self):
@@ -2437,7 +2418,7 @@ class TestPassthroughAndBehaviouralCodegen:
             pytest.param(
                 "scenarioExpander",
                 "scenario_expander",
-                {"quote_id": "qid", "column_name": "col1"},
+                {"column_name": "col1"},
                 "expander",
                 id="scenario_expander",
             ),
@@ -3993,7 +3974,9 @@ class TestFormatContractKwargFailLoud:
         """
         from haute.modelling._mlflow_settings import MlflowDestinationUnconfigured
 
-        unconfigured = MlflowDestinationUnconfigured("MLflow server is not configured")
+        unconfigured = MlflowDestinationUnconfigured(
+            "MLflow server is not configured", destination="server"
+        )
         assert self._rescued(monkeypatch, unconfigured) is None
 
     def test_other_mlflow_config_error_propagates(self, monkeypatch):

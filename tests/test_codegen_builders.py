@@ -151,33 +151,6 @@ class TestBuildExtraKwargs:
 class TestGenApiInput:
     """Tests for API input code generation."""
 
-    def test_parquet_api_input(self) -> None:
-        node = _make_codegen_node(
-            "apiInput",
-            {"path": "data/api_input.parquet"},
-            label="PolicyData",
-        )
-        code = _node_to_code(node)
-        assert code == (
-            '@pipeline.api_input(config="config/quote_input/PolicyData.json")\n'
-            "def PolicyData(): ...\n"
-        )
-        assert "data/api_input.parquet" not in code
-        _compile_node_code(code)
-
-    def test_csv_api_input(self) -> None:
-        node = _make_codegen_node(
-            "apiInput",
-            {"path": "data/input.csv"},
-            label="CSVInput",
-        )
-        code = _node_to_code(node)
-        assert code == (
-            '@pipeline.api_input(config="config/quote_input/CSVInput.json")\ndef CSVInput(): ...\n'
-        )
-        assert "data/input.csv" not in code
-        _compile_node_code(code)
-
     def test_json_api_input(self) -> None:
         node = _make_codegen_node(
             "apiInput",
@@ -210,7 +183,7 @@ class TestGenApiInput:
         """row_id_column lives in the sidecar; the decorator carries only its path."""
         node = _make_codegen_node(
             "apiInput",
-            {"path": "data/api.parquet", "row_id_column": "policy_id"},
+            {"path": "data/api.json", "row_id_column": "policy_id"},
             label="WithRowID",
         )
         code = _node_to_code(node)
@@ -222,7 +195,7 @@ class TestGenApiInput:
     def test_api_input_no_row_id(self) -> None:
         node = _make_codegen_node(
             "apiInput",
-            {"path": "data/api.parquet"},
+            {"path": "data/api.json"},
             label="NoRowID",
         )
         code = _node_to_code(node)
@@ -388,7 +361,6 @@ class TestGenScenarioExpander:
         node = _make_codegen_node(
             "scenarioExpander",
             {
-                "quote_id": "quote_id",
                 "column_name": "scenario_value",
                 "min_value": 0.8,
                 "max_value": 1.2,
@@ -410,7 +382,6 @@ class TestGenScenarioExpander:
         node = _make_codegen_node(
             "scenarioExpander",
             {
-                "quote_id": "policy_id",
                 "column_name": "sv",
                 "min_value": 0.5,
                 "max_value": 1.5,
@@ -447,7 +418,6 @@ class TestGenScenarioExpander:
         node = _make_codegen_node(
             "scenarioExpander",
             {
-                "quote_id": "",
                 "column_name": None,
                 "step_count": 21,
             },
@@ -1279,18 +1249,28 @@ class TestCodegenExecValidation:
         assert collected["quote_id"].to_list() == ["001"]
         assert collected.schema["quote_id"] == pl.String
 
-    def test_api_input_exec_produces_lazyframe(self, haute_scratch: Path) -> None:
-        """An apiInput declaration loads through its retained sidecar.
+    def test_api_input_exec_produces_its_tables(self, haute_scratch: Path) -> None:
+        """An apiInput declaration loads its tables through its retained sidecar.
 
         The sidecar, not the codegen-time config, decides what is read:
         standalone direct-vs-cached execution is covered by
         ``test_codegen_execution_equivalence.py``.
         """
-        pl.DataFrame({"quote_id": [7, 11]}).write_parquet(haute_scratch / "quotes.parquet")
+        (haute_scratch / "quotes.json").write_text(
+            '[{"quote_id": 7}, {"quote_id": 11}]', encoding="utf-8"
+        )
         config_dir = haute_scratch / "config" / "quote_input"
         config_dir.mkdir(parents=True)
+        tables = [
+            {
+                "path": "$[:]",
+                "label": "quote",
+                "emit": True,
+                "columns": [{"name": "quote_id", "path": "$[:].quote_id", "type": "int"}],
+            }
+        ]
         (config_dir / "quote_input.json").write_text(
-            json.dumps({"path": "quotes.parquet"}), encoding="utf-8"
+            json.dumps({"path": "quotes.json", "tables": tables}), encoding="utf-8"
         )
         node = _make_codegen_node(
             "apiInput",
@@ -1306,8 +1286,8 @@ class TestCodegenExecValidation:
 
         result = _run_generated(code, directory=haute_scratch)
 
-        assert isinstance(result, pl.LazyFrame)
-        assert result.collect()["quote_id"].to_list() == [7, 11]
+        assert list(result) == ["quote"]
+        assert result["quote"].collect()["quote_id"].to_list() == [7, 11]
 
     def test_json_api_input_exec_fails_loudly_without_v2_schema(
         self,

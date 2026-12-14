@@ -138,7 +138,6 @@ def test_scenario_expander_streaming_output_is_quote_contiguous_for_optimiser(
                 "label": "expander",
                 "nodeType": "scenarioExpander",
                 "config": {
-                    "quote_id": "quote_id",
                     "column_name": "scenario_value",
                     "min_value": 0.8,
                     "max_value": 1.1,

@@ -1526,65 +1526,6 @@ def test_partial_hit_under_captures_executes_as_a_miss(
     assert "stale" not in stored["eager_outputs"]
 
 
-def test_an_undeclared_csv_api_input_is_refused_and_captures_nothing(
-    project: Path, store: NodeSnapshotStore
-) -> None:
-    from haute._api_input_schema import ApiInputSchemaError
-    from haute._execution_admission import create_admitted_execution_context
-    from haute._native_memory_limit import native_memory_backend_scope
-    from haute.executor import execute_graph
-
-    pl.DataFrame({"id": list(range(_ROWS)), "a": list(range(_ROWS))}).write_csv(
-        project / "policies.csv"
-    )
-    graph = _join_graph(project)
-    graph = graph.model_copy(
-        update={
-            "nodes": [
-                _node("policies", NodeType.API_INPUT, {"path": str(project / "policies.csv")})
-                if node.id == "policies"
-                else node
-                for node in graph.nodes
-            ],
-            # An API Input's edge names its frame.
-            "edges": [
-                edge.model_copy(update={"sourceHandle": "policies"})
-                if edge.source == "policies"
-                else edge
-                for edge in graph.edges
-            ],
-        }
-    )
-    context = create_admitted_execution_context(
-        operation="preview_seeding_test", profile=ExecutionProfile.PREVIEW_EAGER
-    )
-    # IOL-03: a CSV sample's columns are typed by the node's table on every profile, so
-    # one its table does not type is refused, named, rather than inferred here and
-    # refused by a bounded run.
-    try:
-        with (
-            native_memory_backend_scope("rlimit"),
-            pytest.raises(
-                ApiInputSchemaError,
-                match="^Columns 'id', 'a' of policies.csv have no type in this Quote Input's",
-            ),
-        ):
-            execute_graph(
-                graph,
-                target_node_id="banding",
-                row_limit=200,
-                target_preview_only=True,
-                execution_context=context,
-                shared_snapshots=True,
-            )
-    finally:
-        context.release_admission()
-
-    assert context.preview_seed_plan == ()
-    assert context.metrics_payload(status="completed")["shared_snapshot_captures"] == []
-    assert store.latest_generation(_identity(store, graph, "join")) is None
-
-
 def test_killed_preview_worker_leaves_no_staging(
     project: Path, api: Any, store: NodeSnapshotStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

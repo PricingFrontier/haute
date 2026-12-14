@@ -34,13 +34,15 @@ In scope:
   node's model and an Optimiser Apply's result chosen from an MLflow run or registered model
   are resolved and bundled when the bundle is built, so a deployed pipeline never reads
   MLflow.
-- Inferring the input schema from the configured source (a Workbench Input's from its
-  tables) and the output schema by an at-most-one-row dry-run through the pruned graph.
-- Runtime scoring of the pruned graph against live-injected data, shared identically by
+- Inferring the input schema from the request input (a Quote Input's from its sample, a
+  Workbench Input's from its tables) and the output schema by a one-quote dry-run through
+  the pruned graph.
+- Runtime scoring of the pruned graph against a request's quotes, shared identically by
   every deploy target.
 - Packaging and shipping to two implemented backends: Databricks (MLflow pyfunc + Model
   Serving) and generic Docker containers (FastAPI app); build plus optional registry push for
-  three container-platform variants (Azure Container Apps, AWS ECS, GCP Cloud Run).
+  two container-platform variants (AWS ECS, GCP Cloud Run); Azure Container Apps, whose
+  deploy builds, pushes and updates the container app itself.
 - Pre-deploy validation, including golden test-quote scoring with tolerance-based
   expected-output checks.
 - Post-deploy impact analysis: comparing staging vs production predictions over a sample
@@ -76,7 +78,7 @@ the canonical project resolver and rejects a configured-project pipeline that re
 outside that project (including through a symlink). It then parses the pipeline into the graph that runs, each
 submodel occurrence expanded into its own nodes as `haute run` and the editor expand it,
 finds the single node marked as output, prunes the graph to that node's ancestors (keeping only the live
-branch of any `liveSwitch` it reaches; a switch it does not reach is never inspected), identifies the API input node(s), collects supported artefacts
+branch of any `liveSwitch` it reaches; a switch it does not reach is never inspected), identifies the request input (refusing a pipeline with none), collects supported artefacts
 the pruned path references, and dry-runs the graph once to infer input and output
 schemas. The result is a `ResolvedDeploy` — the single handoff object every backend
 target consumes. Snapshot-backed Data Inputs hold a cache-generation lease from
@@ -102,8 +104,15 @@ parent-traversal-shaped identifiers are rejected before download. A configured
 `feature_contract_path` is bundled under the canonical model-sidecar name and takes
 precedence over an adjacent downloaded sidecar.
 
-A request input, a Quote Input (`apiInput`) or a Workbench Input (`workbenchInput`), is the
-preferred live request source, and a pipeline with more than one, counting those inside its
+A deployment's request goes to a request input, a Quote Input (`apiInput`) or a Workbench
+Input (`workbenchInput`), and to nothing else (decided 10 December 2026). A pipeline whose
+response no request input leads to is refused in one message, whatever its sources are (a
+Data Input, several of them, a Constant, or none): "The pipeline has no Quote Input or
+Workbench Input leading to its response, so there is no request to price. Add a Quote Input
+(@pipeline.api_input(...)) or a Workbench Input (@pipeline.workbench_input(...)) and connect
+it through to the response." A Data Input never takes a request: it is the flat file or
+database input, whose data a deployment carries as a lookup or reference table (below). A
+pipeline with more than one request input, counting those inside its
 submodels, is refused before anything is pruned. A Workbench Input reads no sample file: its
 request schema comes from its tables, the dry run reads one quote with nothing filled in, one
 row of nulls per table, and a served request is read into its tables from the records as they
@@ -111,8 +120,16 @@ were sent, one quote per request, each consumer sized by the memory estimate fro
 that feeds it; its test quotes are read as its requests are, and their expected outputs
 are compared into the response's tables; a Databricks deployment's signature holds each
 table as a map of any values or an array of them, the reader holding the request to the
-tables' columns ([workbench](../workbench/high-level.md)). A Quote Input whose sample is
-JSON, JSONL or XML reads a served request as the editor reads its sample: the quotes, as they
+tables' columns ([workbench](../workbench/high-level.md)). A Quote Input reads a JSON or XML
+file (`.json`, `.jsonl`, `.ndjson` or `.xml`) and no other: a `path` that is not one is
+refused by name wherever its settings are validated
+([io-layer](../io-layer/high-level.md)), so no deployment has one. An XML sample is read
+while a pipeline is built and is not deployed yet (the owner left XML deployment for later
+on 10 December 2026): resolution reads the sample's top-level shape with a reader that has
+no XML, so it refuses the pipeline, saying "A Quote Input that reads an XML sample cannot
+be deployed yet: 'quotes.xml'. To deploy this pipeline, choose a JSON sample (.json, .jsonl
+or .ndjson) in the node's PREVIEW DATA." A Quote Input reads a served request
+as the editor reads its sample: the quotes, as they
 were sent, are shredded in memory through its tables by the shared shredder, each port
 receiving its own table's rows in its declared types, and its dry run reads its sample's
 first quote the same way (an XML sample's single elements at the tables' arrays read as
@@ -124,45 +141,44 @@ value that does not fit its column's type would otherwise be answered without it
 ([JSON shredding](../json-shredding/high-level.md)). A null or an empty string inside a
 quote (how a feed, or XML's empty element, says "none") holds nothing and is never
 refused, and a date column reads dates in the format it declares.
-Any other Quote Input reads the request as one frame typed by the input schema the manifest
-records (the sample file's columns and types), never by inference from the JSON values, so a
-request types its columns as the dry run and the test quotes do: the dry run reads each test
-quote through the reader the service reads a request with, so it refuses a quote, or prices
-one that leaves out its exposure, as the service does. A key the schema does not
-name is ignored. A quote must give every column the schema names: one that leaves out a rating
-factor is refused, naming the quote and the column, on every target, rather than priced as if
-the factor were missing. The exception is an exposure that one of the pipeline's models applies
-through a log link (the manifest's `omittable_inputs`): a quote may leave it out and is priced
-for a full policy term. Databricks Model Serving parses a request's records into one pandas
-frame before `HauteModel.predict` runs, so a key's absence survives only as a whole column:
-the signature refuses a column every quote leaves out, and a quote that leaves out a column
-another quote in the same request gives reads as an explicit null. A value sent as null is a null of the declared type; no column is made
-non-nullable from the sample. A value is accepted only when the
-declared type holds it exactly:
 
-| Declared type | Accepts |
-|---|---|
-| An integer (`Int8` to `Int64`, `UInt8` to `UInt64`) | A JSON integer within the type's range; never a boolean, a numeric string or a number with a fraction, which is refused rather than truncated (`30.9` for `Int64`). A whole number written with a fraction (`30.0`) is refused too. |
-| `Float32`, `Float64` | A finite JSON number; an integer only when the float type holds its exact value (`2^53 + 1` is refused for `Float64`). Never a boolean or a string. |
-| `String`, `Categorical`, `Enum` | A JSON string (for an `Enum`, one of its categories). |
-| `Boolean` | `true` or `false`. |
-| `Date` | An ISO date string (`2024-05-01`). |
-| `Datetime` | An ISO date-time string: with an offset when the type has a time zone, without one when it has none. |
-| `Null` | Only null. |
+**What a quote may leave out (a Quote Input).** A value a quote leaves out reaches the
+pipeline empty, and what to do with an empty value is the analyst's choice, made in the
+pipeline: not every caller sends every field (a home quote for buildings alone has no
+contents section). Nothing is refused for being left out, on any target:
 
-Any other declared type (`Decimal`, `Time`, `Duration`, `Binary`, `List`, `Array`, `Struct`,
-`Object`) refuses the deploy, naming the column, before anything is built. A value that does
-not fit is refused naming the column, the quote and the value. A container answers HTTP 422
-`quote_input_invalid`: a single quote is framed before anything is admitted, and a batch inside
-its worker; a body that is not UTF-8 is the 422 `invalid_json` envelope. The Databricks model
-applies the same check to the frame MLflow hands it, after MLflow has enforced the model's
-logged signature, which accepts a stricter subset first (a `Float64` column's signature is
-`double`, so MLflow refuses an integer before Haute sees it); a pandas missing value (`NaN`,
-`NaT`, `NA`) there is a null. For a graph with no request input,
-exactly one source may be promoted only when it is a `dataInput`, whose configured data
-provides schema/sample information before live requests replace it. A `constant` or any
-other source type is never promoted accidentally; deployment fails with a correction that
-names the node and asks for a Quote Input or a Workbench Input.
+- a column the quote leaves out is a null in its table, as a value sent as null is;
+- a one-to-one section the quote leaves out (an object whose fields are columns of the
+  table above it) gives each of its columns a null;
+- a many-row section the quote leaves out (an array a table reads) gives that table no
+  rows for the quote, as an empty array does.
+
+An exposure that one of the pipeline's models applies through a log link and that arrives
+empty is priced for a full policy term (Model Score fills a missing or null log-link offset
+with its full-term value, [modelling](../modelling/high-level.md)); an additive offset that
+arrives empty is refused by the model's scoring, since a base premium has no default.
+
+**Databricks takes a request as its quotes, never as a table.** `HauteModel.predict`
+declares its input as a list of quotes, each an object of any values (`list[dict[str,
+Any]]`), and its answer as a list of rows, so MLflow records a signature of one object per
+quote, in and out, inferred from those type hints, and builds no pandas frame either way. A
+caller sends `{"inputs": [quote, ...]}`; MLflow refuses `dataframe_records` for such a model,
+and an `inputs` that is not a list. Each quote reaches the request input exactly as it was
+sent, however many there are, and the reader a container's `/quote` uses types it and reads
+what it leaves out as empty, whatever the request's other quotes give: a pandas frame would
+have typed every quote by the batch (a section or a whole number one quote leaves out and
+another gives refused the batch) and dropped quotes that give no field. The answer is the
+container's response rows (`response_rows`: null fields left out, nested tables nested),
+handed to MLflow as the JSON values `response_json` writes (a date or a time its ISO text, a
+decimal its exact digits), which MLflow's own JSON writer cannot write from Python's values;
+a pandas answer would have sent an empty number as `NaN`, which is not JSON. A model logged
+by an earlier Haute reads `inputs` too, as a frame, so `haute smoke` and `haute impact` send
+every Databricks endpoint `inputs`.
+
+The dry run reads each test quote as the service reads a request, its records handed to
+the request input, so it refuses a quote, or prices one that leaves out its exposure, as the
+service does. A container's request body that is not UTF-8 is the 422 `invalid_json`
+envelope.
 
 The response node, a Quote Response (`output`) or a Workbench Output (`workbenchOutput`), is
 the declared output node: deploy prunes to it, dry-runs its schema and serves its response
@@ -195,8 +211,7 @@ tolerance fails the deploy. An expected value is compared with the output as the
 serves it: a date, a date-time or a time by its ISO 8601 text, the only form a JSON file
 holds one in, and a number, a decimal included, as a number within the tolerance; a
 mismatch names both values as the response writes them. Comparing a priced response with
-an accepted one follows the same rule. Each file is read once, and every row that leaves out a column
-the request requires is named in the report, not only the first. A `test_quotes.dir` that is not a string, or is an empty one,
+an accepted one follows the same rule. Each file is read once. A `test_quotes.dir` that is not a string, or is an empty one,
 is refused when `haute.toml` loads, never read as the default folder. The starter JSON quote `haute init` writes takes the row shape,
 so a new project's test quotes parse before the analyst replaces them. A workbench
 project, which `haute deploy` refuses, checks its test quotes in `haute app build`:
@@ -207,7 +222,9 @@ form and test-quote — are collected and raised together as one `DeployError` s
 operator sees the whole picture in one pass, not a fix-rerun-fix cycle.
 
 **Scoring.** The runtime scorer (`score_graph` / `score_graph_lazy`) executes the pruned
-graph with a live-injected input `DataFrame` in place of the API input node's file read.
+graph with the request's quotes, read into the request input's tables, in place of the
+request input's read of its sample. An input node that is not a Workbench Input or a Quote
+Input with its file chosen takes no request, and the scorer refuses it by name.
 Every external, static, optimiser and model artefact and every explicit feature contract is
 read from its bundled local copy. A Model Scoring or Optimiser Apply node chosen from an
 MLflow run or registered model was resolved when the bundle was built and is served from
@@ -241,10 +258,8 @@ the dry run and the deployment compute every node from the data and models deplo
 A snapshot preparation could only reuse, its file gone or no
 memory cap to rebuild it in, is refused rather than shipped. A lakehouse table's changes
 cannot be detected (the Data Input's Import picks them up), so its snapshot ships as last
-imported. A request input that is a Data Input is not shipped, but its first rows are the
-sample the schemas are inferred from, so resolution prepares its snapshot too, a missing one
-built and a stale one refreshed; a dry run on a clean checkout, as a CI job runs it, needs
-no `haute run` before it. Load File nodes and model files are outside this rule.
+imported. A dry run on a clean checkout, as a CI job runs it, needs no `haute run` before
+it. Load File nodes and model files are outside this rule.
 `dataOutput` is a scoring pass-through
 and its writer is never invoked; persistence-only branches outside the served
 output's ancestry are pruned.
@@ -266,16 +281,14 @@ resolution decides from the pruned graph without running it:
   a row each (an editor's document merges top-level objects whose fields are all equal,
   [json-shredding](../json-shredding/high-level.md)).
 - *Quote by quote*, otherwise: each quote is scored alone, one after another within the
-  request, as if it had been sent in its own request (a flat request's one-row slice
-  keeps the column types the whole request gave it), and each must be answered with one
+  request, as if it had been sent in its own request, and each must be answered with one
   row. A quote answered with no row or several fails the request naming its
   place in the batch; sent alone, it is answered with every row it gives. A batch is
   never refused for its shape and never answered wrongly; one the proof does not cover
   costs time instead.
 
-A Quote Input's root table (`$[:]`), one row per quote, starts the proof, and a promoted
-Data Input's post-load code is its first step; a Quote Input's other tables hold a quote's
-array rows (its drivers, say) and are derived from the request. Row-local expressions (the
+A Quote Input's root table (`$[:]`), one row per quote, starts the proof; a Quote Input's
+other tables hold a quote's array rows (its drivers, say) and are derived from the request. Row-local expressions (the
 operation registry's row-local class), renames, drops and casts keep the rows, and so do
 Banding, Rating Step lookups (deduplicated and ordered by construction), Model Score, a
 ratebook Optimiser Apply read from the bundle, a Data Output, a collapsed Live Switch and
@@ -341,8 +354,8 @@ MLflow code path, so the served preamble imports the files that were validated. 
 other static absolute import, in the preamble or in a bundled `utility` file, that
 resolves from the pipeline directory or the working directory is project code the bundle
 does not carry, and Haute does not import it in the editor either. Resolving the deploy refuses it,
-naming the module and the file that imports it. Imports that resolve from installed packages are for the serving environment to
-provide. The served preamble's names reach every code box, as in the editor: a bundled
+naming the module and the file that imports it. An import that resolves from an installed package is installed in the deployment, at the
+version installed where the deploy runs (see **Scoring runtime**). The served preamble's names reach every code box, as in the editor: a bundled
 External File's code sees them beside `obj`, and a Model Score's code beside `model`.
 A pipeline's submodel modules are never bundled, and need not be: deploy serves the
 expanded graph, which carries each occurrence's nodes itself, and runs only its preamble,
@@ -362,7 +375,10 @@ definition file's own preamble, would be refused like any other unbundled projec
   keep.
 - **Container**: generates a FastAPI app (`POST /quote`, `GET /health`) and a Dockerfile
   installing the dependency lock the bundle carries (see **Dependency locks**), builds the
-  image for `linux/amd64`, and pushes it to a registry if one is configured. The image
+  image for `linux/amd64`, and pushes it to a registry if one is configured. A deploy's
+  image records the commit it was built from in its manifest (`commit`, in full; left out
+  when git names none), and `/health` names it, so `haute smoke` can tell whether the
+  service that answers is this commit's build. The image
   installs `haute` without its dependencies plus the locked scoring runtime (see **Scoring
   runtime**), so
   it carries no assistant, tuning or editor package. `/quote` accepts a single JSON
@@ -414,21 +430,367 @@ empty directory, so it ships its own build's files and nothing else, and consecu
 concurrent builds from one checkout never share or remove each other's files.
 
 Three further container-platform targets (Azure Container Apps, AWS ECS, GCP Cloud Run)
-share the container build step and are build and push only: they require
-`container.registry`, push the image there, and finish successfully, reporting that the
-service was not updated and naming the image to point it at. Their service-update SDK
-adapters are not built.
+share the container build step and require `container.registry`, where the image is
+pushed. AWS ECS and GCP Cloud Run are build and push only: the deploy finishes
+successfully once the image is pushed, reporting that the service was not updated and
+naming the image to point it at. Their service updates are not built.
+
+**Azure Container Apps.** A deploy to `azure-container-apps` updates the container app
+itself (decided 11 December 2026: nobody runs a smoke test or an impact analysis by hand,
+so CI has to put the image into service before it checks it). The app is the one
+`[deploy.azure-container-apps]` names, in its resource group, its name followed by the
+endpoint suffix when the deploy is given one, so staging is `<container_app_name>-staging`
+as a Databricks staging endpoint is `<endpoint_name>-staging`. Both apps exist before the
+first deploy: whoever runs the platform makes them once, and a deploy changes an app's
+image and nothing else of it. The deploy signs in to Azure as a workbench project's rollout
+does (`haute._workbench_rollout.azure_sign_in`: the CI service principal's four `AZURE_`
+variables, or the Azure CLI's sign-in with `AZURE_SUBSCRIPTION_ID`), and reaches the app
+through the same host, `ContainerAppHost`, with the `azure` extra.
+
+Everything that can be refused is refused before the image is built: a registry or a
+resource group left empty, an app name Azure does not allow (lower-case letters, digits and
+single hyphens, starting with a letter, ending in a letter or a digit, at most 32
+characters, which a staging suffix holding `_` or a capital breaks), no sign-in, the `azure`
+extra not installed, an app that cannot be read, one that keeps several revisions active,
+one running more than one container, one that takes no requests from outside its
+Container Apps environment, an app or an image whose release could not be recorded
+(Azure allows a resource 50 tags and a tag's value 256 characters), and an app that holds no
+settings for the registry of the image it is about to be given (`_can_pull`). Azure refuses
+that update only once the image is built and pushed, and the deploy then waits on putting
+back what the app ran, ten minutes on a first deploy whose placeholder never serves; the
+refusal names the app, the registry and what to ask IT for. The check reads that the
+registry is set on the app, not whether the identity set there holds the role to pull,
+which Azure still answers at the update; a registry that lets anyone pull needs no setting
+and is refused wrongly, which Ralph accepted (2026-12-11). A promotion makes the same check
+on the production app, for the registry of staging's image. A dry run reads none of
+this and needs no Azure credentials.
+
+Once the image is pushed the deploy names it by digest and sets it as the app's image on a
+revision of its own, waits until Azure sends the app's requests to that revision
+(`wait_serving`, at most `ROLLOUT_TIMEOUT_SECONDS`), then asks the revision's own address,
+which reaches that revision alone, for `/health` until it answers 200 with `status` `ok`
+(at most `HEALTH_TIMEOUT_SECONDS`). A revision that never serves or never answers is
+replaced by the image the app served before (`roll_back`), and the deploy fails saying what
+was done. A deploy whose image the app's latest revision already runs changes nothing and
+checks that revision. The result names the app's address. `haute smoke` and `haute impact`
+read each app's address from Azure the same way, staging's and production's, and from
+nowhere else: `[ci.staging] endpoint_url` and `[ci.production] endpoint_url` are refused
+for this target, naming the setting. Given a staged run's record, they score staging at the
+recorded revision's own address instead (below).
+
+Once the revision answers, the deploy records the release on the app as Azure tags
+(`RECORD_TAGS`: the image by digest, its version and the commit it was built from), while
+that revision is still the app's latest, as a workbench rollout records its own; a re-run
+that changes nothing records it too. A record Azure refuses fails the deploy saying the app
+runs the image unrecorded, and nothing is undone: a re-run records it.
+
+**Production takes the image staging's checks passed.** Each deploy stage used to build its
+own image, so the one the smoke test and the impact analysis checked was never the one
+released. `haute deploy --from-staging RECORD` builds nothing and resolves no pipeline: it
+takes the image, by digest, from the impact analysis's record of the run being released
+(**Production releases what the approved run checked**, below) and updates the production app
+to it with the same wait, health check, roll-back and record. It refuses, changing nothing,
+a record whose commit is not the one checked out. The generated production step runs it.
+Run against a fake of the host, and on Azure itself through the rehearsal rig's Azure DevOps
+pipeline: on 2026-12-11 taking the image staging ran, and on 2026-12-13 (builds 70 and 71)
+taking it from the run's record (below).
+
+**Production serves the model version staging serves (Databricks).** A Databricks deploy
+logged a model for each stage, so production served a second log of the commit, never the
+version the smoke test and the impact analysis called. Every deploy now tags the version it
+registers with the commit it was logged from (`haute_commit`; Unity Catalog allows a tag's
+name no hyphen), before the endpoint is pointed at it; a tag Databricks refuses fails the
+deploy naming the privilege, and the endpoint is left as it was.
+
+`haute deploy --from-staging RECORD` logs no model and resolves no pipeline. It takes the
+staging model's version from the impact analysis's record of the run being released, holds
+the record's commit to the commit checked out, and refuses, before it copies anything, a
+production endpoint Databricks is still updating (a production run cancelled while it waited
+leaves Databricks' update going: wait for it, then run the step again) and a version that is
+not the one the record names: the version's `id` and `metastore_id` must be the record's,
+read both through the registry's own workspace (the MLflow destination's credentials, the
+workspace the copy reads from) and through the serving workspace (the serving pair's, where
+the endpoints resolve a model's name), so a model renamed or a version made again under the
+recorded name, or two workspaces that resolve the name to different models, is refused
+rather than copied. It reads them again once the copy is made and fails, the endpoint
+untouched, when they changed while it copied, and reads the copy's own identity through both
+workspaces before the production endpoint is pointed at it, refusing, the endpoint
+untouched, a copy the serving workspace resolves to another version. It copies that version
+into the production
+registered model with MLflow's `copy_model_version` (Databricks' own way to promote a
+version between environments: a new version of the production model holding the same model
+files and dependency lock, the model made when it is not there yet; MLflow makes the copy
+by downloading the version's files to the runner and uploading them, and finds the registry
+for that download through its process-global address, so the copy runs inside
+`mlflow_fluent_operation` with the destination's addresses set, as a deploy's one logging
+call does), tags the copy with the commit and with the version it came from
+(`haute_source`, for people reading the registry: nothing reads either tag back), and points
+the production endpoint at it as a deploy does, with the serving settings (workload size,
+scale to zero) of this run's configuration, waiting until it serves. Model Serving still
+builds that version's environment, from the same lock.
+
+Every production run makes a new copy and points the endpoint at it: a copy found in the
+registry is never reused. A version's tags, its `source` and its `run_id` are all written by
+whoever makes the version (MLflow's own copy writes `source` and `run_id` itself), so none
+of them shows that a version holds the staging version's files, and a production step that
+reused a version by them would serve one that anyone able to make versions in, or tag, the
+production model had made. Run again, the step makes a second copy, serves it and applies
+the serving settings again, so a change to the serving settings on the production job takes
+effect on a re-run. Whether Unity Catalog keeps something only Databricks writes that would
+let a re-run reuse its own copy is checked against a workspace (DPL-18). The targets whose
+production step releases what staging's checks passed are `PROMOTING_TARGETS`: `databricks`
+and the `SERVICE_UPDATED_TARGETS`. Run against fakes of the registry and the workspace only:
+no Databricks workspace has met it.
 
 **Impact analysis.** `haute impact` (via `src/haute/deploy/_impact.py`) scores a shared dataset through
 both a staging and a production endpoint (Databricks serving or a container's `/quote`
 HTTP endpoint), computes per-column percent-change statistics and categorical-segment
-breakdowns, and renders a terminal or Markdown report. This is advisory, not a deploy
-gate — it exists so a human reviewer can see exactly what a release changes before
+breakdowns, and renders a terminal or Markdown report. What it reports is advisory, not a
+deploy gate — it exists so a human reviewer can see exactly what a release changes before
 approving it. The quotes are paired by position, so every batch must be answered with one
 prediction per quote sent and every source must hold one row per sampled quote: any other
 count fails the analysis rather than comparing the wrong quotes. Production is left out only
 on an authoritative record that it has never been released (see [cli](../cli/high-level.md)),
 never because it could not be reached.
+
+**Production releases what the approved run checked.** For a target whose production step
+releases what staging's checks passed (`PROMOTING_TARGETS`), production used to take
+whatever staging ran for the commit, gated by pass tags the checks wrote on it. Two passing
+runs of one commit (an alias moved between them) left the second's artefact on staging, so
+approving the first run's report released the second's; and the tags could be written by
+anyone holding the staging model's APPLY TAG or the app's write access. Now a run's staging
+job hands a release record from step to step (`haute.deploy._release_record`), a JSON file
+each step writes and the next is given, and the production step releases exactly the
+artefact the impact analysis's record names:
+
+1. The staging deploy, `haute deploy --endpoint-suffix <suffix> --record staged.json`,
+   records what it put into service: the target, the project's model name, the commit, the
+   CI job that made the record (the provider's run, attempt or job, read from its own
+   variables; none outside CI), and the artefact by an identity nothing can point
+   elsewhere. On Databricks that is the staging endpoint, the staging registered model, the
+   version this deploy registered, and the version's `id` and `metastore_id` as Unity Catalog
+   gives them. The deploy reads them through the registry's own workspace and through the
+   serving workspace before it points the staging endpoint at the version, and fails, the
+   endpoint as it was, when the two differ: the endpoints and the registry then resolve the
+   model's name in different places, so what staging serves would not be what production
+   copies. On Azure Container Apps the staging
+   app, the image by digest, its version and the revision that runs it.
+2. The smoke test, `haute smoke --staged staged.json --record smoked.json`, refuses unless
+   staging serves exactly that artefact. On Databricks the staging endpoint must serve that
+   version alone and not be updating, and the version must still carry the recorded `id` and
+   `metastore_id`, read through both workspaces.
+   On Azure the app's latest revision must be the recorded one, active, provisioned and on
+   the recorded image. It scores the test quotes against it: on Azure at the revision's own
+   address, read from the revision itself and never from the app or a label, which reaches
+   that revision alone, so an answer from the revision before it, which the app's address
+   can still route to while traffic moves, is never taken for the new one's. It reads
+   staging again once scoring ends and fails unless staging still serves the same artefact.
+   Only then does it write its record: the deploy's, marked as the smoke test's.
+3. The impact analysis, `haute impact --staged smoked.json --record checked.json`, takes only
+   the smoke test's record, makes the same reads before and after it scores, and writes the
+   record marked as its own, with its release code: the first eight hexadecimal digits of
+   the SHA-256 of the record's canonical JSON, which names the artefact, the commit and the
+   CI job that checked it. Two checks share a code only by a one-in-four-billion chance (32
+   bits), which is the confirmation the code is for: that the person starting production read
+   the report of the record being released, not a secret. The code heads the impact
+   report and ends the step's log. An impact dataset of no rows is refused, since a
+   comparison of no quotes passes nothing.
+4. The production step, `haute deploy --from-staging checked.json --record released.json`,
+   takes only the impact analysis's record and releases the artefact it names, whatever
+   staging serves now: approval is of that run's checked artefact and its report, so a later
+   deploy to staging neither changes what is released nor stops it. It holds the record's
+   commit to the commit checked out, and refuses one behind the commit production runs
+   (Never behind what production runs, below). Given `--release-code CODE` (GitLab's production job
+   passes the code the person starting it typed), it refuses, changing nothing, an empty
+   code, saying how to give one, and a code that is not the record's. It records the release
+   it made (the production model's version and its `id`, or the image and the revision on the
+   production app), with the release code, as `released.json`.
+
+Each step refuses, changing nothing, a missing file, one that is not a release record (an
+unknown format, a field missing or of the wrong kind), a record of another target or another
+project's model, or a record of any step but the one before it ("this is the staging
+deploy's record: the production step takes the impact analysis's"); none ever falls back to
+reading what staging runs. A record says which step wrote it, not that the step ran: it is
+checked so a mis-ordered or hand-edited pipeline fails in words, and what vouches for it is
+the CI run that made it and the provider's artifact store that carried it (below). No pass is
+recorded on staging any more: a new model version carries only `haute_commit`, and the app's
+record only the release a deploy writes. `haute smoke` and `haute impact` run without
+`--staged` score as before and write no record.
+
+**One checked release per run.** On every provider the staging deploy, the smoke test and the
+impact analysis run as one job, the records passing as files in its working directory: GitHub's
+`staging` job of `deploy-staging.yml`, GitLab's `staging` job, and Azure DevOps' `Staging`
+stage, one `deployment` job under the `staging` environment (below). Only the impact
+analysis's record leaves the job, published once the job has passed together with the report
+it was written beside, as the artifact `checked-release` (`checked.json` and
+`impact_report.md`). A failed job publishes its report under a name of its attempt
+(`impact-report-<attempt>`), so running it again never collides with what it published.
+Running the job again deploys and checks again from the start: a check is never run again on
+its own against an artefact another attempt deployed.
+
+A run is bound to one checked release, so the report someone approved is of the artefact
+production releases:
+- On GitHub and Azure DevOps, before the staging deploy touches staging, `haute ci check-run`
+  asks the provider whether this run has ever published `checked-release`, and refuses when
+  it has: "This run has already checked a release for approval: start a new run to deploy
+  staging again." What it asks is evidence the provider keeps for as long as the run, since
+  an artifact that is merely absent now may have been published and deleted:
+  - On GitHub, where a run's artifact can be deleted on its own and the run then run again,
+    it reads every earlier attempt of the run (the jobs of each attempt, with their steps)
+    and refuses when the `Staging` job's step publishing `checked-release` started in any of
+    them, whatever it then concluded; it also refuses when the run holds the artifact now.
+  - On Azure DevOps a pipeline artifact cannot be deleted or overwritten on its own, but the
+    project's retention keeps artifacts for fewer days than it may keep runs (artifacts 60 at
+    most, runs up to 731), and a passed stage can be run again, so an artifact absent now is
+    no evidence either. It reads the build's timeline: the staging job's record lists its
+    earlier attempts (`previousAttempts`), each the timeline of its own, and it refuses when
+    the step publishing `checked-release` started in any of them, whatever it then
+    concluded; it also refuses when the build holds the artifact now.
+
+  It passes only on those answers; a token refused, any other error or no answer refuses,
+  since a check that passed on a failure would let a second release into the run. A staging
+  job run again after it published is therefore refused before it deploys, and one run again
+  after it failed before publishing, which published nothing to approve, deploys and checks
+  again.
+- On GitLab a staging job run again is not refused: the job token lists a pipeline's jobs
+  only where a project grants it that fine-grained permission, which is not GitLab's default,
+  and `CI_JOB_RETRY_COUNT`, from GitLab 19.3, says a job is a retry but not whether the
+  attempt before it published. The release code binds the approval instead, on every GitLab
+  version and with the default permissions: whoever starts production gives the code of the
+  report they read, the production job takes the staging job's latest record and nothing
+  else, and a staging job run again since the report was read has made another code, which
+  is refused.
+
+**Starting production.** GitHub's production workflow, `deploy-production.yml`, is started
+with the Deploy run to release: its address, or its run ID (the number after `/runs/` in it),
+not a commit. Its first job, `verify`, holds no environment and no secret, is given the
+workflow token's `actions: read` and `contents: read` alone, and checks, before anything of
+the repository is checked out or installed:
+- the run is of this repository's `deploy-staging.yml` (its workflow id is the one GitHub
+  gives that file), ran on the main branch and from this repository;
+- its commit is still on main: the repository's compare of that commit with main answers
+  `identical` or `ahead`, and the commit checked out later is the one the compare names;
+- the run's `Staging` job succeeded in the run's latest attempt;
+- the run holds exactly one `checked-release` artifact, not expired.
+
+It then downloads that artifact through the same API, by its id, and hands the record and
+the commit to the production job as its outputs, written only once every check has passed,
+so a refusal leaves the production job nothing to release. These checks and the download are
+one step of Python's standard library alone, given the token, the repository and the input,
+which reads GitHub's API itself: no action, no `gh`, no `jq`, and nothing of the repository.
+The production job checks that
+commit out, installs it and releases the record it was handed, so code never merged is
+never installed beside production's secrets. A production job run again on its own uses
+what `verify` handed it, checking nothing again; the whole workflow run again checks again.
+GitLab's production job is played by hand and needs the `staging` job alone, so it is given
+that job's artifacts and no other's; it is run from the job's page with the variable
+`HAUTE_RELEASE_CODE` set, and its Run button, which gives no variable, is refused naming
+that. Azure DevOps' `DeployProduction` stage depends on `Staging`, its `deployment` job under
+the production environment downloads `checked-release` alone, and the environment's checks
+are the approval. What the providers' documentation leaves open is rehearsed on the Azure
+DevOps rig with Azure Container Apps before it is released (Ralph's yes, 13 December 2026):
+`check-run`'s answers under `System.AccessToken`, a download step taking the one artifact in
+place of a deployment job's automatic download, a failed staging stage run again and a passed
+one run again, whether running a stage again runs `DeployProduction` again, a production
+stage run again, and what the Exclusive lock with `lockBehavior: sequential` does when one
+run's production stage waits for approval while a later run reaches it. GitHub's and GitLab's
+files meet their providers only once a rig of theirs exists. Rehearsed on 13 December 2026
+with Haute b84537103 (builds 70 and 71 of the rig's pipeline 6): the whole flow passed, the
+checks scoring the new revision at its own address and production taking the image by the
+digest the run checked; the passed Staging stage of build 70 run again was refused by
+`check-run`, which read the earlier attempt's publishing task in the build's timeline, before
+staging was touched, and running it again queued `DeployProduction` again, which was skipped;
+build 71, a second run of the same commit, built and released its own image and left the
+release tag, which named that commit; and build 71's production stage run again on its own
+changed nothing, published `production-release-2` and left the tag. It also showed a failed
+staging job's report step failing where no report was written, fixed since (719d3bd39).
+Rehearsed the same day with Haute 3a45324d2 (builds 72 and 73, an approval check added to the
+production environment for it): both runs staged and waited for approval at once; the later
+was approved and released while the earlier still waited, so a run waiting for approval holds
+no lock; the earlier, approved after it, released its own older build, which is what Never
+behind what production runs, above, now refuses for an older commit. Rehearsed the same
+evening with Haute e0a984ee1 (build 78): with production's ingress refusing every address,
+the impact analysis failed naming production's address (HTTP 403), the step looking for a
+report found none, so none was published and nothing was published for approval, and
+production was skipped; with production answering again, the Staging stage run again passed
+`check-run`, which found no publishing step in the earlier attempt, deployed, checked and
+published, and production released the digest that attempt checked.
+
+**Receipts and retention.** The production step's `released.json` is published before the
+release tag is pushed, under a name of its attempt (`production-release-<attempt>`; on GitLab
+the job's own artifact), so a tag push that fails leaves the receipt of what was released.
+GitLab is the exception: it uploads a job's artifacts once its script has ended, so the
+receipt of a job whose tag push fails is kept (`when: always`) but that of a job that times
+out or is cancelled before the upload is not; the release itself stands, and the production
+model's versions or the app's record show what it was. A
+run can be released while its provider keeps its artifacts, for as long as the provider's
+retention for them, which the generated files leave to the provider's settings. Once they
+are gone the production step fails (GitHub's `verify` finds no `checked-release`; Azure
+DevOps and GitLab fail the download), and a new run is made: nothing is ever rebuilt from
+what staging serves or from a newer attempt. The release also needs what the record names to
+be there still: Haute deletes no staging model version, and an image a registry's retention
+has deleted fails Azure's update of the production app.
+
+**The release tag.** `haute ci release-tag released.json` prints the tag the production job
+pushes: on Databricks `deploy/v<the production model version the step recorded>`; on Azure
+Container Apps `deploy/<short commit>`, which marks the commit released, not the image (two
+runs of one commit build two images and share the tag); the receipt names the image. A tag
+already there is left in place when it names the commit being released and fails the job
+when it names another.
+
+**Never behind what production runs.** Approving a run releases what that run checked even
+after a later run has been released: on the rig, two runs waited for approval at once, the
+later was approved and released, and the earlier, approved after it, then put its own older
+build back. So before it changes anything the production step reads the commit production
+runs now and holds the record's commit to it (Ralph, 13 December 2026): rolling production
+back is a revert on main, released as any change is, never the approval of an older run.
+- What production runs: on Databricks, the `haute_commit` of each production model version
+  the production endpoint serves; on Azure Container Apps, the commit of the release recorded
+  on the production app. Production runs nothing recorded when there is no endpoint or app
+  yet, it serves no version, or what it serves carries no commit.
+- An Azure record is written once its release serves, so a release whose record could not be
+  written (its production step says so) leaves the app serving one image under the record of
+  another, and the record's commit would say production runs the release before it. So the
+  production step refuses, changing nothing, when the app serves an image other than the one
+  it releases that its record does not name, or, with no record, any image but Microsoft's
+  sample one: "The container app <app> serves <image>, which its record does not name ...:
+  run the production step that released it again, which records it, then release this
+  run." That step, given the image the app serves, changes nothing and records it. An
+  image with no record is a release until it is known to be the placeholder the setup puts
+  on a new app (`mcr.microsoft.com/k8se/quickstart`, or the portal's
+  `mcr.microsoft.com/azuredocs/containerapps-helloworld`), which runs nothing recorded: a
+  repository other than the released image's proves nothing, since a project may move its
+  images, and the refusal of another unrecorded image says to put the sample image on the
+  app first if it is no release (confirmation round of the second branch review).
+- Released: when production runs nothing recorded; when it runs the record's own commit
+  (another build of it, as a second run of one commit makes); and when its commit is an
+  ancestor of the record's (`git merge-base --is-ancestor`), the release moving forward.
+- Refused, changing nothing: a record whose commit is an ancestor of production's ("Production
+  runs commit <production>, which comes after this run's commit <record>: releasing this run
+  would put an older release back. To go back, revert the change on main and release the run
+  that revert starts."); one whose commit and production's are each outside the other's
+  history, as after main's history was rewritten, saying so and that removing the
+  `haute_commit` tag from what production runs (the version, or the app's `haute-commit` tag)
+  lets the next release through when that is meant; and one where production's commit is not
+  in the history checked out, which a checkout of the latest commit alone gives, saying to
+  check out the whole history.
+- Each generated production job checks out the whole history for that comparison: GitHub's
+  production job with `fetch-depth: 0`, Azure DevOps' `DeployProduction` job with
+  `fetchDepth: 0`, GitLab's production job with `GIT_DEPTH: 0`.
+- The commit production runs is read from tags that whoever may edit production's model
+  versions or app can change. The rule guards against approving the wrong run, not against
+  someone who can change production itself (Who these checks hold off).
+
+**Who these checks hold off.** They keep a trusted pipeline from releasing an artefact other
+than the one approved. They do not hold off someone who can change the pipeline: whoever can
+edit the production workflow on a branch and start it there, or change the pipeline file on
+main, can remove a check or write a record by hand. Those who can change workflows are
+trusted, as the workbench pages already say
+(`docs/workbench-deployment/targets/azure-container-apps.md`).
+Where they are not, the control is one the YAML cannot change: production's credentials held
+where only the main branch reaches them (a GitHub environment with a deployment branch rule,
+a GitLab protected environment with protected variables, an Azure DevOps service connection
+and environment with a branch control check).
 
 ## Design rationale
 
@@ -506,12 +868,12 @@ never because it could not be reached.
   `haute init` does not offer them, and a `haute.toml` naming one is refused as its deploy
   settings are read (`DeployConfig.from_settings`, by every command that reads them) and by
   resolution's settings check (`check_deploy_settings`), a dry run included, which makes no
-  promise about their eventual packaging design. `haute init` labels Azure Container Apps, AWS
+  promise about their eventual packaging design. `haute init` labels AWS
   ECS and GCP Cloud Run build and push only in its generated files and `--target` help,
   because their service update is not implemented. Databricks remains
-  first-class for teams already on that platform, with a documented pandas bridge
-  (`_model_code.py::HauteModel.predict`) as the one place the "Polars-native" rule is
-  deliberately broken, because MLflow's `pyfunc` protocol requires it.
+  first-class for teams already on that platform; its model
+  (`_model_code.py::HauteModel.predict`) takes and returns JSON values, a list of quotes and
+  a list of rows, so no pandas frame stands between a request and the pipeline there either.
 - **No target abstraction until three targets exist.** This was a deliberate design
   decision to avoid premature abstraction: with only two implemented targets
   (Databricks, container) plus scaffolded container-platform variants, any `Protocol`
@@ -548,10 +910,9 @@ never because it could not be reached.
   `haute._node_apply.apply_optimiser_artifact`; `_bundler.py` downloads a result chosen
   from MLflow at bundle time (`_optimiser_io.download_mlflow_optimiser_result`).
 - **[io-layer](../io-layer/high-level.md)** — `_bundler.py` validates retained Data
-  Inputs through the canonical provider registry and snapshot cache. `deploy/_schema.py` uses
-  that path for `dataInput`; it reads a non-JSON `apiInput` source through
-  `read_data_source`. Both respect `ExecutionProfile.DEPLOY_BATCH` /
-  `DEPLOY_LIVE` bounded-execution semantics.
+  Inputs through the canonical provider registry and snapshot cache. `deploy/_schema.py`
+  reads the top-level shape of a Quote Input's JSON sample
+  through `read_source`, which takes the path alone and no execution profile.
 - **[cli](../cli/high-level.md)** — `src/haute/cli/_deploy.py`, `_smoke.py`,
   `src/haute/cli/_impact.py`, and `_status.py` are the production CLI consumers of this
   component's callable surface (`deploy_resolved()`, `resolve_config()`,
@@ -657,10 +1018,11 @@ most: a silent wrong answer here mis-prices real policies.
   separately blocks every non-dry-run target outside a recognised CI environment;
   `smoke` and `impact` do not apply that CI guard and can be run wherever their endpoint
   credentials and configured datasets are available.
-- **Platform-container service update** (Azure Container Apps / AWS ECS / GCP Cloud Run)
-  is manual: the deploy refuses to start without `container.registry` (a local-only image
-  could never reach the service), and after a successful push it succeeds and names the
-  image tag so the operator can update the service. A failed build or push fails the deploy.
+- **Platform-container service update** (AWS ECS / GCP Cloud Run) is manual: the deploy
+  refuses to start without `container.registry` (a local-only image could never reach the
+  service), and after a successful push it succeeds and names the image tag so the operator
+  can update the service. A failed build or push fails the deploy. Azure Container Apps'
+  deploy updates the container app itself (above), with the same registry refusal.
 - **Known unsupported deploy inputs** fail rather than being made self-contained: plain
   JSON static sources are not batch-deployable; a project-local import other than the
   `utility` package is refused when the deploy is resolved; bundled local `modelScore` serving supports
@@ -696,14 +1058,29 @@ and `price-contour` — then `haute` itself with
 Scoring node or an Optimiser Apply chosen by run or registered model is resolved when the
 bundle is built, a run with no artifact path included, so its file is bundled and a model's
 engine follows from the file the resolution named; nothing a served graph reads comes from
-MLflow, and no container image installs `mlflow`. Every one of these roots is pinned to the version installed in the deploying
+MLflow, and no container image installs `mlflow` for it. Every one of these roots is pinned to the version installed in the deploying
 environment, and their whole closure is locked for the image (see **Dependency locks**),
 bounded by haute's own requirement ranges, since haute is installed beside it.
 `price-contour` is pinned to the version haute's compatibility guard verified
 (see [optimiser](../optimiser/low-level.md#the-price-contour-guard)); a build from an editable
 checkout or a direct URL refuses to deploy with a `DeployError`, because the container
-reinstalls from the package index by version and would not run the same solver code. A third-party package that the pipeline's own code imports, and that is
-neither in the runtime nor detected from an artefact, is not installed. haute's own
+reinstalls from the package index by version and would not run the same solver code. To the runtime and the engines it adds what the served code itself imports (decided
+11 December 2026: a package the project's code imports is installed in the project, and a
+deployment is in line with it). The imports read are the static absolute imports of the
+served preamble, of every bundled `utility` file and of each served node's own code (its
+`code` and its free-code steps). Each is traced to the installed distribution that provides
+its top-level package, and that distribution is a root of the lock beside the engines,
+pinned to the version installed in the deploying environment. Where several distributions
+share a top-level package (a namespace package), the ones that hold the imported module are
+taken, and every one of them when none can be told apart. `haute` and the scoring runtime's
+own distributions are roots already, pinned as they always were, and this rule does not judge
+them: a machine whose Polars came from a local wheel deploys as before. A module that imports in the deploying environment and
+that no installed distribution provides, or whose distribution was installed from a path or
+a URL and so cannot be installed again from the package index by its version, is refused
+when the deploy resolves, naming the module and where it is imported. A module that does not
+import there is left to the dry run, which runs the same code. The same roots reach a
+Databricks model's locked requirements and the release's recorded runtime
+(`runtime_versions`), so every target serves the packages the editor ran. haute's own
 requirements the image leaves out are a reviewed list (`HAUTE_SCORING_OMISSIONS`: the
 editor, assistant, training, tuning, workbench-store, workbench-export (`openpyxl`) and
 registry stacks, and the engines no artefact needs); `pip check` would report exactly those, so the image checks itself

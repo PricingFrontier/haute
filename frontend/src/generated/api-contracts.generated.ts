@@ -117,7 +117,7 @@ export interface ExecutionStrategyDiagnosticPayload {
   reasons: ExecutionStrategyReasonCollectionPayload;
   remediation?: string | null;
   schema_version: 1;
-  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'rejected' | 'not_planned';
+  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'not_planned';
   strategy:
     | 'projected'
     | 'schema-all-except'
@@ -125,7 +125,6 @@ export interface ExecutionStrategyDiagnosticPayload {
     | 'unprojected-streaming-boundary'
     | 'materialisation-boundary'
     | 'full-width-conservative'
-    | 'unsupported'
     | 'not-planned';
 }
 export interface ExecutionStrategyBoundaryCollectionPayload {
@@ -1210,7 +1209,7 @@ export interface ExecutionStrategyDiagnosticPayloadOutput {
   reasons: ExecutionStrategyReasonCollectionPayloadOutput;
   remediation: string | null;
   schema_version: 1;
-  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'rejected' | 'not_planned';
+  status: 'projected' | 'admitted_eager' | 'boundary' | 'warned' | 'not_planned';
   strategy:
     | 'projected'
     | 'schema-all-except'
@@ -1218,7 +1217,6 @@ export interface ExecutionStrategyDiagnosticPayloadOutput {
     | 'unprojected-streaming-boundary'
     | 'materialisation-boundary'
     | 'full-width-conservative'
-    | 'unsupported'
     | 'not-planned';
 }
 /**
@@ -1706,6 +1704,7 @@ export interface RatingLevelValue {
 }
 export interface GitWorkingBranchResponse {
   broken_pairs: GitBrokenPair[];
+  ci_lock_offer: boolean;
   current_branch: string;
   eligible_branches: string[];
   errors: string[];
@@ -1985,6 +1984,7 @@ export interface GitPushResponse {
   ci_secrets: GitCiSecrets | null;
   default_branch: string;
   ledger_branch: string;
+  package_lock: GitPackageLock | null;
   pushed_refs: string[];
   remote: string;
   working_branch: string;
@@ -2002,6 +2002,14 @@ export interface GitCiSecrets {
   problem: string | null;
   repository: string;
   state: 'ready' | 'missing' | 'unknown';
+}
+export interface GitPackageLock {
+  reason: string | null;
+  state: 'committed' | 'saved' | 'not-taken';
+}
+export interface GitCiLockResponse {
+  files: string[];
+  haute_requirement: string | null;
 }
 export interface GitFastForwardResponse {
   fast_forwarded: string[];
@@ -3241,14 +3249,14 @@ export interface ApiInputConfig {
     [k: string]: string;
   };
   /**
-   * The sample request file, relative to the project root (a JSON, JSONL, NDJSON, XML or flat
+   * The sample request file, relative to the project root (a JSON, JSONL, NDJSON or XML
    * file).
    */
   path?: string;
   selected_columns?: string[];
   /**
-   * For a structured request file, the tables read from it: each a path into the document, a
-   * label, and its columns. A CSV sample's table types its columns, which it reads by name.
+   * The tables read from the request file: each a path into the document, a label, and its
+   * columns.
    */
   tables?: TableV2[];
 }
@@ -3467,7 +3475,8 @@ export interface DataInputDatabaseConfig {
     [k: string]: string;
   };
   /**
-   * The named connection in `connections.toml`; exactly one of `connection` and `uri`.
+   * The name of the environment variable that holds the database URI; exactly one of
+   * `connection` and `uri`.
    */
   connection?: string;
   contract?: 'opaque' | ContractColumns;
@@ -3649,7 +3658,8 @@ export interface DataOutputDatabaseConfig {
     [k: string]: string;
   };
   /**
-   * The named connection in `connections.toml`; exactly one of `connection` and `uri`.
+   * The name of the environment variable that holds the database URI; exactly one of
+   * `connection` and `uri`.
    */
   connection?: string;
   contract?: 'opaque' | ContractColumns;
@@ -3687,9 +3697,9 @@ export interface DataOutputLakehouseConfig {
   };
   contract?: 'opaque' | ContractColumns;
   /**
-   * The table format: `delta` or `iceberg`.
+   * The table format: `delta`.
    */
-  format?: 'delta' | 'iceberg';
+  format?: 'delta';
   input_mapping?: {
     [k: string]: string;
   };
@@ -4818,10 +4828,6 @@ export interface ScenarioExpanderConfig {
    * The grid's first value.
    */
   min_value?: number;
-  /**
-   * The column identifying each quote.
-   */
-  quote_id?: string;
   selected_columns?: string[];
   /**
    * The column the grid position (from 0) is written to, such as `scenario_index`.
@@ -5840,9 +5846,6 @@ export interface WorkbenchTablesResponse {
   sample: {
     [k: string]: unknown;
   };
-  store_columns: {
-    [k: string]: WorkbenchStoreColumn[];
-  };
   tables: WorkbenchTable[];
 }
 /**
@@ -5867,14 +5870,6 @@ export interface WorkbenchTable {
 export interface WorkbenchColumn {
   name: string;
   type: 'int' | 'float' | 'str' | 'bool' | 'date';
-}
-/**
- * A column the quote store keeps in a table that the form does not, which the schema
- * editor shows locked: its name and what it holds.
- */
-export interface WorkbenchStoreColumn {
-  kind: 'int' | 'str' | 'datetime';
-  name: string;
 }
 /**
  * The workbench's form as its folder holds it now, with the folder's revision.

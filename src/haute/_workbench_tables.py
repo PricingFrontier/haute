@@ -28,7 +28,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from haute._graph_utils import is_frame_label
-from haute._json_safe import to_json_safe
+from haute._json_safe import non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
 from haute._workbench_form import (
@@ -772,18 +772,51 @@ def quote_request(
     return sample_quote(spec.model_copy(update={"sample": dict(values)}), untyped=untyped)
 
 
+def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
+    """A saved quote's *values* as the quote store holds them: the request
+    :func:`quote_request` builds from them and, in its ``quote_details``, the columns the
+    store keeps alone (``QUOTE_DETAILS_STORE_ONLY``) too, typed as every other detail is.
+    What an Export of the quote writes, and no request: no pricing reads it."""
+    quote = quote_request(spec, values)
+    details = next(
+        (table for table in spec.data_schema.tables if table.name == QUOTE_DETAILS_NAME), None
+    )
+    rows = values.get(QUOTE_DETAILS_NAME) or []
+    if details is None or not rows:
+        return quote
+    kept = _record(
+        [column for column in details.inputs if column.name in QUOTE_DETAILS_STORE_ONLY],
+        rows[0],
+        1,
+    )
+    if not kept:
+        return quote
+    return {**quote, QUOTE_DETAILS_NAME: {**quote.get(QUOTE_DETAILS_NAME, {}), **kept}}
+
+
+def _finite(value: Any) -> Any:
+    """*value* with every number that is not finite as null: a float, or JSON's marker for
+    one (``haute._json_safe``), as a preview's rows carry it."""
+    if isinstance(value, dict):
+        if non_finite_float_token(value) is not None:
+            return None
+        return {key: _finite(each) for key, each in value.items()}
+    if isinstance(value, list):
+        return [_finite(each) for each in value]
+    return None if isinstance(value, float) and not math.isfinite(value) else value
+
+
 def finite_document(document: Any) -> Any:
     """A priced quote's response *document* with every float that is not finite as null,
     then pruned as a response is: what the quote store keeps, and what a pricing answers."""
+    return prune_document(_finite(document))
 
-    def finite(value: Any) -> Any:
-        if isinstance(value, dict):
-            return {key: finite(each) for key, each in value.items()}
-        if isinstance(value, list):
-            return [finite(each) for each in value]
-        return None if isinstance(value, float) and not math.isfinite(value) else value
 
-    return prune_document(finite(document))
+def finite_tables(tables: Mapping[str, list[Any]]) -> dict[str, list[Any]]:
+    """Priced *tables*, each table's rows by name, with every number that is not finite as
+    null, as :func:`finite_document` makes it of a pricing: Preview's rows, which carry one
+    as JSON's marker, read as the quote store would keep them."""
+    return {name: _finite(rows) for name, rows in tables.items()}
 
 
 def priced_tables(document: Mapping[str, Any]) -> dict[str, list[Any]]:

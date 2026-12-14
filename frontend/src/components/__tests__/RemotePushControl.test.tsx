@@ -526,6 +526,30 @@ describe("RemotePushControl", () => {
     expect(screen.queryByTestId("git-push-rejected")).not.toBeInTheDocument()
   })
 
+  it("reads the readiness again after a refused push, so an interrupted take-in shows Retry", async () => {
+    // Second branch review P04-2: the take-in of CI's lock before the push stopped part-way,
+    // and the Push is refused naming it; the toolbar's Unfinished comes from the readiness.
+    const stopped = "Bringing in the package lock CI made stopped part-way. Choose Retry first."
+    mockGetGitRemotes.mockResolvedValue({ remotes: [remote()], working_branch: "dev" })
+    mockGitPush.mockRejectedValue(new ApiError(stopped, 400, stopped))
+    mockGetWorkingBranch.mockResolvedValue(
+      makeGitWorkingBranch({
+        working_branch: "dev",
+        state: "interrupted",
+        errors: ["Bringing in the package lock CI made stopped part-way: uv.lock."],
+      }),
+    )
+    render(<RemotePushControl pendingSaveCount={0} />)
+    await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+    mockGetWorkingBranch.mockClear()
+
+    fireEvent.click(screen.getByTestId("git-push-button"))
+
+    await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("error", `Push failed: ${stopped}`))
+    await waitFor(() => expect(mockGetWorkingBranch).toHaveBeenCalled())
+    await waitFor(() => expect(useGitStore.getState().status?.state).toBe("interrupted"))
+  })
+
   it("offers Catch up when a leg is behind-clean and fast-forwards on click (D1/D2)", async () => {
     mockGetGitRemotes.mockResolvedValue({
       remotes: [
@@ -956,6 +980,85 @@ describe("RemotePushControl", () => {
         expect(screen.queryByTestId("git-ci-pipeline-unchecked")).not.toBeInTheDocument(),
       )
       expect(mockGitPush).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  // A project whose computers bar uv: CI makes its package lock, and Push brings it in.
+  describe("the package lock CI made", () => {
+    const pushed = (over: Record<string, unknown> = {}) => ({
+      remote: "origin",
+      working_branch: "dev",
+      ledger_branch: "dev-save",
+      pushed_refs: ["dev", "dev-save"],
+      default_branch: "main",
+      bootstrapped_default: false,
+      ci_secrets: null,
+      ci_pipeline: null,
+      package_lock: null,
+      ...over,
+    })
+
+    async function pushOnce() {
+      await waitFor(() => expect(screen.getByTestId("git-push-button")).toBeEnabled())
+      fireEvent.click(screen.getByTestId("git-push-button"))
+      await waitFor(() => expect(mockGitPush).toHaveBeenCalled())
+    }
+
+    beforeEach(() => {
+      mockGetGitRemotes.mockResolvedValue({ remotes: [remote()], working_branch: "dev" })
+    })
+
+    it("says a lock it committed went with the push", async () => {
+      mockGitPush.mockResolvedValue(pushed({ package_lock: { state: "committed" } }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith(
+          "success",
+          "Brought in the package lock CI made, committed and pushed it",
+        ),
+      )
+    })
+
+    it("says a lock it saved goes with the next commit", async () => {
+      mockGitPush.mockResolvedValue(pushed({ package_lock: { state: "saved" } }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith(
+          "info",
+          "Brought in the package lock CI made as a save: it goes with your next commit",
+        ),
+      )
+    })
+
+    it("says nothing of a lock when none was brought in", async () => {
+      mockGitPush.mockResolvedValue(pushed())
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() =>
+        expect(mockAddToast).toHaveBeenCalledWith("success", "Pushed 2 branches to origin"),
+      )
+      expect(mockAddToast).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining("package lock"),
+      )
+    })
+
+    it("warns of a lock it did not take, with the reason, after the push's own toast", async () => {
+      const reason = "Git holds no sign-in for github.com to read the repository's workflow runs with: press Sign in, then Push again."
+      mockGitPush.mockResolvedValue(pushed({ package_lock: { state: "not-taken", reason } }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      const warning = `The package lock CI made wasn't brought in: ${reason}`
+      await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("warning", warning))
+      const said = mockAddToast.mock.calls.map((call) => call[1])
+      expect(said.indexOf("Pushed 2 branches to origin")).toBeLessThan(said.indexOf(warning))
+      expect(said.indexOf("Pushed 2 branches to origin")).toBeGreaterThanOrEqual(0)
     })
   })
 

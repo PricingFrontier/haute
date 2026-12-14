@@ -653,7 +653,7 @@ def _validate_runtime_input_paths(graph: PipelineGraph) -> None:
     shared enumeration (:func:`haute.execution._runtime_input_path_fields`)
     rather than a hand-maintained map. This confines every local file the
     executor consumes at
-    preview/trace time — flat-file ``apiInput`` / ``dataInput`` / ``externalFile``
+    preview/trace time — ``apiInput`` / ``dataInput`` / ``externalFile``
     ``path``, ``modelScore`` ``feature_contract_path``, and file-sourced
     ``optimiserApply`` artifacts — to the project root. The same request check
     rejects traversal-shaped MLflow ``modelScore.artifact_path`` identifiers;

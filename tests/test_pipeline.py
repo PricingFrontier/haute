@@ -8,6 +8,7 @@ import polars as pl
 import pytest
 
 from haute._model_scorer import _scenario_ctx
+from haute._node_specs import NO_REQUEST_INPUT
 from haute._topo import CycleError
 from haute._types import NodeType
 from haute.errors import ExecutionError
@@ -97,9 +98,18 @@ class TestPipeline:
         assert result["y"].to_list() == [2, 4, 6]
 
     def test_score(self):
-        p = self._simple_pipeline()
-        custom_df = pl.DataFrame({"x": [10, 20]})
-        result = p.score(custom_df)
+        p = Pipeline("scored")
+
+        @p.api_input
+        def quote_input() -> pl.DataFrame:
+            return pl.DataFrame({"x": [1, 2, 3]})
+
+        @p.polars
+        def transform(quote_input: pl.DataFrame) -> pl.DataFrame:
+            return quote_input.with_columns(y=pl.col("x") * 2)
+
+        p.connect("quote_input", "transform")
+        result = p.score(pl.DataFrame({"x": [10, 20]}))
         assert result["y"].to_list() == [20, 40]
 
     def test_nodes_property(self):
@@ -355,22 +365,22 @@ class TestPipeline:
     def test_score_sets_scenario_ctx_to_live(self):
         """Pipeline.score() must set _scenario_ctx to 'live' during execution.
 
-        Note: score() seeds source nodes directly with the input df —
-        the source function is NOT called — so we capture from transforms only.
+        Note: score() seeds the Quote Input directly with the input df —
+        its function is NOT called — so we capture from transforms only.
         """
         captured: list[str] = []
         p = Pipeline("ctx_live")
 
-        @p.data_input
-        def source() -> pl.DataFrame:
+        @p.api_input
+        def quote_input() -> pl.DataFrame:
             return pl.DataFrame({"x": [1]})
 
         @p.polars
-        def transform(source: pl.DataFrame) -> pl.DataFrame:
+        def transform(quote_input: pl.DataFrame) -> pl.DataFrame:
             captured.append(_scenario_ctx.get())
-            return source
+            return quote_input
 
-        p.connect("source", "transform")
+        p.connect("quote_input", "transform")
         p.score(pl.DataFrame({"x": [5]}))
         assert captured == ["live"]
         # Context must be reset after score() completes
@@ -417,18 +427,18 @@ class TestPipeline:
     def test_lazy_output_is_collected_inside_the_scenario_context(self, method, expected):
         p = Pipeline(f"lazy_{method}")
 
-        @p.data_input
-        def source() -> pl.DataFrame:
+        @p.api_input
+        def quote_input() -> pl.DataFrame:
             return pl.DataFrame({"x": [1]})
 
         @p.polars
-        def tagged(source: pl.DataFrame) -> pl.LazyFrame:
-            return source.lazy().map_batches(
+        def tagged(quote_input: pl.DataFrame) -> pl.LazyFrame:
+            return quote_input.lazy().map_batches(
                 lambda frame: frame.with_columns(pl.lit(_scenario_ctx.get()).alias("ctx")),
                 schema={"x": pl.Int64, "ctx": pl.String},
             )
 
-        p.connect("source", "tagged")
+        p.connect("quote_input", "tagged")
         runner = getattr(p, method)
         result = runner(source="batch") if method == "run" else runner(pl.DataFrame({"x": [1]}))
 
@@ -668,15 +678,17 @@ class TestPipelinePortAwareExecution:
 
 
 class TestNodeProperties:
-    def test_is_deploy_input_true(self):
+    def test_no_keyword_marks_a_node_as_the_live_input(self):
+        """A node is the live input by its type alone: `api_input=True` on another type
+        marks nothing."""
         n = Node(
             name="inp",
             description="",
             fn=lambda: None,
             is_source=True,
-            config={"api_input": True},
+            config={"_node_type": NodeType.DATA_INPUT, "api_input": True},
         )
-        assert n.is_deploy_input is True
+        assert n.is_deploy_input is False
 
     def test_is_deploy_input_false_by_default(self):
         n = Node(name="inp", description="", fn=lambda: None, is_source=True)
@@ -893,51 +905,10 @@ class TestPipelineEdgeCases:
         assert result["b"].to_list() == [11]
         assert result["c"].to_list() == [101]
 
-    def test_score_multiple_unmarked_sources_raises(self):
-        """score() must not guess-seed every source with the same df (F514).
-
-        With more than one source and none marked as the live input, which
-        source receives the scored frame is ambiguous — fail loud instead of
-        silently seeding a static rating table with quote data.
-        """
-        p = Pipeline("seed_all")
-
-        @p.data_input
-        def src1() -> pl.DataFrame:
-            return pl.DataFrame({"x": [999]})
-
-        @p.data_input
-        def src2() -> pl.DataFrame:
-            return pl.DataFrame({"x": [888]})
-
-        @p.polars
-        def merge(src1: pl.DataFrame, src2: pl.DataFrame) -> pl.DataFrame:
-            return pl.concat([src1, src2.rename({"x": "y"})], how="horizontal")
-
-        p.connect("src1", "merge").connect("src2", "merge")
-        with pytest.raises(ExecutionError, match="[Mm]ark exactly one source"):
-            p.score(pl.DataFrame({"x": [42]}))
-
-    def test_score_single_unmarked_source_is_seeded(self):
-        """A lone source is unambiguous, so score() seeds it without a mark."""
-        p = Pipeline("single_seed")
-
-        @p.data_input
-        def src() -> pl.DataFrame:
-            return pl.DataFrame({"x": [999]})
-
-        @p.polars
-        def transform(src: pl.DataFrame) -> pl.DataFrame:
-            return src.with_columns(y=pl.col("x") + 1)
-
-        p.connect("src", "transform")
-        result = p.score(pl.DataFrame({"x": [41]}))
-        assert result["y"].to_list() == [42]
-
     def test_score_with_api_input_seeds_only_marked(self):
         p = Pipeline("seed_api")
 
-        @p.api_input(api_input=True)
+        @p.api_input
         def quote_input() -> pl.DataFrame:
             return pl.DataFrame({"x": [999]})
 
@@ -989,32 +960,10 @@ class TestPipelineEdgeCases:
         assert "path" in config
         assert "_node_type" not in config
 
-    def test_score_all_sources_api_input(self):
-        p = Pipeline("all_api")
-
-        @p.api_input(api_input=True)
-        def quote_input() -> pl.DataFrame:
-            return pl.DataFrame({"x": [999]})
-
-        # A pipeline holds one Quote Input (READ-46): the second source is marked live by
-        # the flag alone.
-        @p.data_input(api_input=True)
-        def src2() -> pl.DataFrame:
-            return pl.DataFrame({"x": [888]})
-
-        @p.polars
-        def merge(quote_input: pl.DataFrame, src2: pl.DataFrame) -> pl.DataFrame:
-            return pl.concat([quote_input, src2.rename({"x": "y"})], how="horizontal")
-
-        p.connect("quote_input", "merge").connect("src2", "merge")
-        input_df = pl.DataFrame({"x": [42]})
-        with pytest.raises(ExecutionError, match="multiple live input"):
-            p.score(input_df)
-
     def test_score_mixed_sources(self):
         p = Pipeline("mixed")
 
-        @p.api_input(api_input=True)
+        @p.api_input
         def quote_input() -> pl.DataFrame:
             return pl.DataFrame({"x": [999]})
 
@@ -1347,6 +1296,160 @@ class TestNodeArityValidation:
         n = Node(name="one", description="", fn=one, is_source=False)
         with pytest.raises(ExecutionError, match="accepts 1 input.*2 edge"):
             n(pl.DataFrame({"x": [1]}), pl.DataFrame({"x": [2]}))
+
+
+# ---------------------------------------------------------------------------
+# score() gives its frame to a request input and to nothing else
+# ---------------------------------------------------------------------------
+
+#: Deploy's sentence for a pipeline no request input leads a request through, held here in
+#: words so a change to it is seen (``tests/test_deploy_resolve_config.py`` holds its twin).
+_NO_REQUEST_INPUT = (
+    "The pipeline has no Quote Input or Workbench Input leading to its response, so there is "
+    "no request to price. Add a Quote Input (@pipeline.api_input(...)) or a Workbench Input "
+    "(@pipeline.workbench_input(...)) and connect it through to the response."
+)
+
+
+class TestScoreSeedsARequestInputAlone:
+    """A frame given to ``score()`` goes to the pipeline's Quote Input or Workbench Input, as
+    a deployment's request does. A Data Input reads its own data and is never given it."""
+
+    def test_the_refusal_is_deploys_sentence(self):
+        assert NO_REQUEST_INPUT == _NO_REQUEST_INPUT
+
+    def test_a_sole_data_input_is_never_seeded(self):
+        p = Pipeline("sole")
+        read: list[str] = []
+
+        @p.data_input
+        def policies() -> pl.DataFrame:
+            read.append("policies")
+            return pl.DataFrame({"x": [999]})
+
+        @p.polars
+        def priced(policies: pl.DataFrame) -> pl.DataFrame:
+            return policies.with_columns(y=pl.col("x") + 1)
+
+        p.connect("policies", "priced")
+        with pytest.raises(ExecutionError) as refused:
+            p.score(pl.DataFrame({"x": [41]}))
+        message = str(refused.value)
+        assert message.startswith(
+            _NO_REQUEST_INPUT + " score() gives its frame to that input; to run the pipeline "
+            "on what its own inputs read, call pipeline.run(source=...)."
+        )
+        assert read == []
+        # The pipeline still runs on what its Data Input reads.
+        assert p.run(source="live")["y"].to_list() == [1000]
+
+    def test_several_data_inputs_are_refused_as_one_is(self):
+        p = Pipeline("several")
+
+        @p.data_input
+        def src1() -> pl.DataFrame:
+            return pl.DataFrame({"x": [999]})
+
+        @p.data_input
+        def src2() -> pl.DataFrame:
+            return pl.DataFrame({"x": [888]})
+
+        @p.polars
+        def merge(src1: pl.DataFrame, src2: pl.DataFrame) -> pl.DataFrame:
+            return pl.concat([src1, src2.rename({"x": "y"})], how="horizontal")
+
+        p.connect("src1", "merge").connect("src2", "merge")
+        with pytest.raises(ExecutionError) as refused:
+            p.score(pl.DataFrame({"x": [42]}))
+        assert str(refused.value).startswith(_NO_REQUEST_INPUT)
+
+    def test_a_quote_input_the_response_does_not_read_is_no_request_input(self):
+        """ "Leading to its response": a Quote Input connected to nothing takes no frame."""
+        p = Pipeline("aside")
+
+        @p.api_input
+        def quote_input() -> pl.DataFrame:
+            return pl.DataFrame({"x": [1]})
+
+        @p.data_input
+        def policies() -> pl.DataFrame:
+            return pl.DataFrame({"x": [999]})
+
+        @p.output
+        def quote_response(policies: pl.DataFrame) -> pl.DataFrame:
+            return policies
+
+        p.connect("policies", "quote_response")
+        with pytest.raises(ExecutionError) as refused:
+            p.score(pl.DataFrame({"x": [42]}))
+        assert str(refused.value).startswith(_NO_REQUEST_INPUT)
+
+    def test_a_workbench_input_the_response_does_not_read_is_no_request_input(self):
+        """A Workbench Input a Quote Response does not read takes no frame either: only a
+        Workbench Output reads one beside its edges, for its quote's identity."""
+        p = Pipeline("aside")
+
+        @p.workbench_input
+        def workbench_input() -> pl.DataFrame:
+            raise AssertionError("an unconnected Workbench Input is never seeded or run")
+
+        @p.data_input
+        def policies() -> pl.DataFrame:
+            return pl.DataFrame({"x": [999]})
+
+        @p.output
+        def quote_response(policies: pl.DataFrame) -> pl.DataFrame:
+            return policies
+
+        p.connect("policies", "quote_response")
+        with pytest.raises(ExecutionError) as refused:
+            p.score(pl.DataFrame({"x": [42]}))
+        assert str(refused.value).startswith(_NO_REQUEST_INPUT)
+
+    def test_a_flagged_data_input_reads_its_own_data(self):
+        """`api_input=True` on a Data Input marks nothing: the Quote Input takes the frame
+        and the Data Input beside it reads what it always reads."""
+        p = Pipeline("flagged")
+
+        @p.api_input
+        def quote_input() -> pl.DataFrame:
+            raise AssertionError("the Quote Input is seeded, not called")
+
+        @p.data_input(api_input=True)
+        def table() -> pl.DataFrame:
+            return pl.DataFrame({"y": [888]})
+
+        @p.polars
+        def merge(quote_input: pl.DataFrame, table: pl.DataFrame) -> pl.DataFrame:
+            return pl.concat([quote_input, table], how="horizontal")
+
+        p.connect("quote_input", "merge").connect("table", "merge")
+        scored = p.score(pl.DataFrame({"x": [42]}))
+        assert scored.to_dict(as_series=False) == {"x": [42], "y": [888]}
+
+    def test_a_quote_input_and_a_workbench_input_together_are_refused(self):
+        p = Pipeline("both")
+
+        @p.api_input
+        def quote_input() -> pl.DataFrame:
+            return pl.DataFrame({"x": [999]})
+
+        @p.workbench_input
+        def workbench_input() -> pl.DataFrame:
+            return pl.DataFrame({"x": [888]})
+
+        @p.polars
+        def merge(quote_input: pl.DataFrame, workbench_input: pl.DataFrame) -> pl.DataFrame:
+            return pl.concat([quote_input, workbench_input.rename({"x": "y"})], how="horizontal")
+
+        p.connect("quote_input", "merge").connect("workbench_input", "merge")
+        with pytest.raises(ExecutionError) as refused:
+            p.score(pl.DataFrame({"x": [42]}))
+        assert str(refused.value).startswith(
+            "score() found multiple live inputs. Only one Quote Input or Workbench Input node "
+            "is allowed per pipeline."
+        )
+        assert refused.value.context["sources"] == ["quote_input", "workbench_input"]
 
 
 # ---------------------------------------------------------------------------
@@ -1723,12 +1826,21 @@ class TestStandaloneSubmodels:
         assert pipeline.run(source="live")["factor"].to_list() == [1.2, 1.2]
 
     def test_score_seeds_its_frame_through_a_submodel(self, tmp_path) -> None:
-        _path, pipeline = _submodel_pipeline(
-            tmp_path,
+        _write_module(tmp_path, "factors", _FACTORS_MODULE)
+        source = (
+            "import haute\n"
+            "import polars as pl\n\n"
+            "from modules import factors\n\n"
+            'pipeline = haute.Pipeline("p")\n\n\n'
+            "@pipeline.api_input\n"
+            "def quote_input() -> pl.LazyFrame:\n"
+            '    return pl.LazyFrame({"year": [2010]})\n\n\n'
             'pipeline.submodel(factors.submodel, "factors")\n'
-            'pipeline.connect("quotes", "factors", target_port="rows")\n',
+            'pipeline.connect("quote_input", "factors", target_port="rows")\n'
         )
+        pipeline = _exec_pipeline(tmp_path / "main.py", source)["pipeline"]
 
+        assert pipeline.run(source="live")["factor"].to_list() == [1.2]
         scored = pipeline.score(pl.DataFrame({"year": [2020]}))
 
         assert scored["factor"].to_list() == [1.0]
@@ -1808,13 +1920,13 @@ class TestStandaloneSubmodels:
             '    output_ports=[{"name": "out", "source": {"node_id": "doubled"}}],\n'
             '    pipeline_dir="..",\n'
             ")\n\n\n"
-            "@submodel.polars\n"
-            "def rows() -> pl.LazyFrame:\n"
+            "@submodel.api_input\n"
+            "def quote_input() -> pl.LazyFrame:\n"
             '    return pl.LazyFrame({"x": [1]})\n\n\n'
             "@submodel.polars\n"
-            "def doubled(rows: pl.LazyFrame) -> pl.LazyFrame:\n"
-            '    return rows.with_columns(y=pl.col("x") * 2)\n\n\n'
-            'submodel.connect("rows", "doubled")\n',
+            "def doubled(quote_input: pl.LazyFrame) -> pl.LazyFrame:\n"
+            '    return quote_input.with_columns(y=pl.col("x") * 2)\n\n\n'
+            'submodel.connect("quote_input", "doubled")\n',
         )
         source = (
             "import haute\n\n"

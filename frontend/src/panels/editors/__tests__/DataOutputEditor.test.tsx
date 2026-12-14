@@ -766,7 +766,8 @@ describe("DataOutputEditor", () => {
     })
 
     expect(await screen.findByRole("button", { name: "Write" })).toBeEnabled()
-    expect(screen.getByText(/transactional publication/i)).toBeInTheDocument()
+    // How an output is put in place is the docs' to say: the panel prints no line about it.
+    expect(screen.queryByText(/publication/i)).toBeNull()
 
     const uri = screen.getByLabelText("Credential-free URI")
     fireEvent.change(uri, { target: { value: "sqlite:///quotes.db" } })
@@ -790,7 +791,7 @@ describe("DataOutputEditor", () => {
       await screen.findByText(/Missing engine package.*xlsxwriter/i),
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Write" })).toBeDisabled()
-    expect(screen.getByText(/eager writer.*atomic_file/i)).toBeInTheDocument()
+    expect(screen.queryByText(/eager writer|atomic_file/i)).toBeNull()
   })
 
   it("has no Polars editor and blocks configs with inactive keys", async () => {

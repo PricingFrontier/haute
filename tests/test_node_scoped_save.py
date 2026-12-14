@@ -482,7 +482,6 @@ def test_scoped_save_refuses_a_scenario_expander_without_a_grid_size(client, mon
                     label="grid",
                     nodeType=NodeType.SCENARIO_EXPANDER,
                     config={
-                        "quote_id": "quote_id",
                         "column_name": "price",
                         "step_column": "scenario_index",
                         "min_value": 0.1,

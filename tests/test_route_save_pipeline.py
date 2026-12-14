@@ -170,7 +170,7 @@ class TestValidateSingletons:
     def test_valid_graph_single_api_input(self) -> None:
         """A graph with exactly one of each singleton type passes."""
         graph = _make_graph(
-            _make_node("a", "quote_input", "apiInput", {"path": "data.parquet"}),
+            _make_node("a", "quote_input", "apiInput", {"path": "data.json"}),
             _make_node("o", "quote_response", "output", make_output_config([])),
             _make_node("t", "Transform", "polars"),
         )
@@ -180,8 +180,8 @@ class TestValidateSingletons:
     def test_duplicate_api_input_raises_400(self) -> None:
         """Two API Input nodes should raise 400."""
         graph = _make_graph(
-            _make_node("a1", "Api 1", "apiInput", {"path": "d1.parquet"}),
-            _make_node("a2", "Api 2", "apiInput", {"path": "d2.parquet"}),
+            _make_node("a1", "Api 1", "apiInput", {"path": "d1.json"}),
+            _make_node("a2", "Api 2", "apiInput", {"path": "d2.json"}),
         )
         with pytest.raises(RequestRefusedError) as exc_info:
             SavePipelineService._validate_singletons(graph)
@@ -192,8 +192,8 @@ class TestValidateSingletons:
     def test_api_input_in_root_and_submodel_raises_400(self, tmp_path: Path) -> None:
         """Singletons are unique across the flattened executable pipeline."""
         graph = _make_submodel_graph(
-            _make_node("child_api", "Child API", "apiInput", {"path": "child.parquet"}),
-            root_nodes=(_make_node("root_api", "Root API", "apiInput", {"path": "root.parquet"}),),
+            _make_node("child_api", "Child API", "apiInput", {"path": "child.json"}),
+            root_nodes=(_make_node("root_api", "Root API", "apiInput", {"path": "root.json"}),),
         )
         with pytest.raises(RequestRefusedError) as exc_info:
             SavePipelineService(tmp_path).validate_graph(graph, source_file="main.py")
@@ -204,7 +204,7 @@ class TestValidateSingletons:
     def test_api_input_in_repeated_submodel_raises_400(self, tmp_path: Path) -> None:
         """Each occurrence contributes its singleton nodes to execution."""
         graph = _make_submodel_graph(
-            _make_node("child_api", "Child API", "apiInput", {"path": "child.parquet"}),
+            _make_node("child_api", "Child API", "apiInput", {"path": "child.json"}),
         )
         owner_id = "pricing"
         graph.nodes.append(
@@ -549,7 +549,6 @@ class TestValidateScenarioExpanderGridSize:
         )
 
     _VALID = {
-        "quote_id": "quote_id",
         "column_name": "price",
         "step_column": "scenario_index",
         "min_value": 0.1,
@@ -2023,15 +2022,6 @@ class TestValidateApiInputsHaveSchemas:
         svc = SavePipelineService(tmp_path)
         graph = _make_graph(
             _make_node("t1", "transform", "polars", {"path": "data.json"}),
-        )
-        warnings: list[str] = []
-        svc._validate_api_inputs_have_schemas(graph, warnings)
-        assert warnings == []
-
-    def test_skips_non_json_path(self, tmp_path: Path) -> None:
-        svc = SavePipelineService(tmp_path)
-        graph = _make_graph(
-            _make_node("api", "api_input", "apiInput", {"path": "data.parquet"}),
         )
         warnings: list[str] = []
         svc._validate_api_inputs_have_schemas(graph, warnings)

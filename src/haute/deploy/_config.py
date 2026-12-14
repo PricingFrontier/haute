@@ -13,19 +13,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from haute._artifact_paths import PATH_PROBLEMS, ordinary_path_problem
+from haute._global_constants import node_code_sources
 from haute._graph_shape import validate_singleton_groups
 from haute._logging import get_logger
+from haute._node_specs import NO_REQUEST_INPUT
 from haute._sandbox import is_contained
 from haute._workbench_config import read_workbench_config
 from haute._workbench_form import FormDocument
 from haute._workbench_nodes import connection_errors, form_owner, read_project_form, with_tables
 from haute._workbench_tables import workbench_tables
-from haute.deploy._node_roles import DEPLOY_ARTIFACTS
 from haute.deploy._project_modules import ProjectModules, resolve_project_modules
 from haute.deploy._pruner import (
     find_deploy_input_nodes,
     find_output_node,
-    find_source_nodes,
     prune_for_deploy,
 )
 from haute.errors import DeployError
@@ -50,9 +50,30 @@ _CONTAINER_BASED_TARGETS: frozenset[str] = frozenset(
 )
 _SUPPORTED_TARGETS: frozenset[str] = frozenset({"databricks", "container"})
 _CONTAINER_PLATFORM_TARGETS: frozenset[str] = _CONTAINER_BASED_TARGETS - {"container"}
+#: The container platforms whose service a deploy updates itself once the image is pushed
+#: (``haute.deploy._azure_container_apps``). The others are build and push only.
+SERVICE_UPDATED_TARGETS: frozenset[str] = frozenset({"azure-container-apps"})
+#: The targets whose production step releases what staging runs in place of building it
+#: again (``haute deploy --from-staging``): the same set as ``haute._scaffold``'s.
+PROMOTING_TARGETS: frozenset[str] = frozenset({"databricks", *SERVICE_UPDATED_TARGETS})
 _PLANNED_TARGETS: frozenset[str] = frozenset({"sagemaker", "azure-ml"})
 #: The compute sizes a Databricks serving endpoint takes.
 DATABRICKS_WORKLOAD_SIZES: tuple[str, ...] = ("Small", "Medium", "Large")
+
+
+def runtime_pins(target: str) -> frozenset[str]:
+    """The distributions *target*'s scoring runtime pins itself, whatever the pipeline
+    imports, which the rule for the packages the served code imports leaves to it: a
+    container image's whole runtime (``runtime_distribution_names``), or what a Databricks
+    model's lock pins (``served_runtime_names``). Each target's own, so a package one
+    runtime pins and the other does not is pinned by the import rule where it is not."""
+    if target in _CONTAINER_BASED_TARGETS:
+        from haute.deploy._container import runtime_distribution_names
+
+        return runtime_distribution_names()
+    from haute.deploy._mlflow import served_runtime_names
+
+    return served_runtime_names()
 
 
 # Deployed containers must start from a deterministic base image.  Floating
@@ -187,9 +208,39 @@ class CIConfig:
     # since a branch's run can change what the stage does with it; ``haute ci update``
     # refuses it empty while the project has a dev app.
     dev_service_connection: str = ""
-    # The lint job checks requirements.lock.txt, the copy of uv.lock that computers barring
-    # uv install from with pip (``haute._scaffold.REQUIREMENTS_LOCK_FILE``).
+    # The project's computers bar uv: CI makes uv.lock and requirements.lock.txt, the copy
+    # of it they install from with pip, and the editor's Push brings them in
+    # (``haute._package_lock``, ``haute._git_package_lock``).
     requirements_lock: bool = False
+
+    @classmethod
+    def from_settings(cls, settings: ProjectSettings) -> CIConfig:
+        """``[ci]`` of the parsed ``haute.toml`` alone, each value read as the type its key
+        takes, a value of another type a ``ValueError`` naming the key. It reads nothing else
+        of the project, loads no ``.env`` and checks no deploy setting, so a reader that needs
+        only these (the editor's offer to have CI make the lock) is never refused for a
+        deploy setting :meth:`DeployConfig.from_settings` refuses."""
+        return cls.from_table(_TomlTable(settings.document(), "").table("ci"))
+
+    @classmethod
+    def from_table(cls, ci_raw: _TomlTable) -> CIConfig:
+        """The settings of the ``[ci]`` table *ci_raw*."""
+        ci_staging = ci_raw.table("staging")
+        ci_production = ci_raw.table("production")
+        ci_dev = ci_raw.table("dev")
+        return cls(
+            provider=ci_raw.get("provider", str, "github"),
+            staging_endpoint_suffix=ci_staging.get(
+                "endpoint_suffix", str, DEFAULT_STAGING_ENDPOINT_SUFFIX
+            ),
+            staging_endpoint_url=ci_staging.get("endpoint_url", str, ""),
+            production_endpoint_url=ci_production.get("endpoint_url", str, ""),
+            production_environment=ci_production.get("environment", str, ""),
+            runner=ci_raw.get("runner", str, ""),
+            service_connection=ci_raw.get("service_connection", str, ""),
+            dev_service_connection=ci_dev.get("service_connection", str, ""),
+            requirements_lock=ci_raw.get("requirements_lock", bool, False),
+        )
 
 
 _T = TypeVar("_T", str, int, bool)
@@ -326,10 +377,6 @@ class DeployConfig:
         ecs_raw = deploy.table("aws-ecs")
         gcr_raw = deploy.table("gcp-run")
         safety_raw = root.table("safety")
-        ci_raw = root.table("ci")
-        ci_staging = ci_raw.table("staging")
-        ci_production = ci_raw.table("production")
-        ci_dev = ci_raw.table("dev")
 
         pipeline_file = Path(settings.path_setting("project", "pipeline") or "main.py")
         model_name = deploy.get("model_name", str, project.get("name", str, pipeline_file.stem))
@@ -381,19 +428,7 @@ class DeployConfig:
             min_approvers=safety_raw.table("approval").get("min_approvers", int, 2),
         )
 
-        ci_config = CIConfig(
-            provider=ci_raw.get("provider", str, "github"),
-            staging_endpoint_suffix=ci_staging.get(
-                "endpoint_suffix", str, DEFAULT_STAGING_ENDPOINT_SUFFIX
-            ),
-            staging_endpoint_url=ci_staging.get("endpoint_url", str, ""),
-            production_endpoint_url=ci_production.get("endpoint_url", str, ""),
-            production_environment=ci_production.get("environment", str, ""),
-            runner=ci_raw.get("runner", str, ""),
-            service_connection=ci_raw.get("service_connection", str, ""),
-            dev_service_connection=ci_dev.get("service_connection", str, ""),
-            requirements_lock=ci_raw.get("requirements_lock", bool, False),
-        )
+        ci_config = CIConfig.from_table(root.table("ci"))
 
         config = cls(
             pipeline_file=pipeline_file,
@@ -630,8 +665,6 @@ class ResolvedDeploy:
     artifact_digests: dict[str, str]
     """Each artefact's content digest, recorded before anything read it."""
     execution_policy: dict[str, Any] = field(default_factory=dict)
-    omittable_inputs: list[str] = field(default_factory=list)
-    """The request columns a quote may leave out: each bundled model's exposure."""
     removed_node_ids: list[str] = field(default_factory=list)
     snapshot_provenance: dict[str, dict[str, Any]] = field(default_factory=dict)
     model_sources: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -744,7 +777,7 @@ def check_deploy_target(target: str, *, setting: str = "[deploy] target") -> Non
 def push_registry_problem(config: DeployConfig, *, workbench: bool) -> str | None:
     """Why the project's image cannot be pushed: ``[deploy.container] registry`` is empty
     where the push needs a registry, a workbench project's app image (``haute app build
-    --push``) and a build-and-push-only target's scoring image; None otherwise. A
+    --push``) and a container platform target's scoring image; None otherwise. A
     ``container`` target needs none: without one its image stays local.
 
     The push and ``haute ci registry-host``, which its job's login step runs first, refuse in
@@ -756,6 +789,11 @@ def push_registry_problem(config: DeployConfig, *, workbench: bool) -> str | Non
         return (
             "[deploy.container] registry is empty: name the registry the app's image is "
             "pushed to in haute.toml."
+        )
+    if config.target in SERVICE_UPDATED_TARGETS:
+        return (
+            f"Target '{config.target}' pushes the scoring image and updates its service to "
+            "it, so it needs a registry: set [deploy.container] registry in haute.toml."
         )
     if config.target in _CONTAINER_PLATFORM_TARGETS:
         return (
@@ -809,7 +847,11 @@ def check_deploy_settings(config: DeployConfig) -> None:
 
 
 def resolve_config(
-    config: DeployConfig, *, form: FormDocument | None = None, dry_run: bool = True
+    config: DeployConfig,
+    *,
+    form: FormDocument | None = None,
+    dry_run: bool = True,
+    runtime_target: str | None = None,
 ) -> ResolvedDeploy:
     """Parse pipeline, prune graph, detect I/O nodes, collect artifacts, infer schemas.
 
@@ -823,6 +865,12 @@ def resolve_config(
     false leaves out where nothing is deployed (``haute app serve``, the Preview's test
     quotes). Any other output's schema is learned only by the dry run, which runs whatever
     *dry_run* says.
+
+    The packages the served code imports are pinned unless the runtime the release runs on
+    pins them itself (``runtime_pins``): *runtime_target*'s, the target whose runtime is
+    built, which is *config*'s own unless the caller builds another (a workbench release's
+    image is a container's whatever ``[deploy] target`` says, and a workbench project names
+    none).
     """
     from haute._project import resolve_pipeline_file
     from haute._project_context import ProjectContext, project_scope
@@ -833,7 +881,6 @@ def resolve_config(
         refuse_data_outside_pipeline_folder,
         with_served_configs,
     )
-    from haute.deploy._request_frame import request_frame_schema
     from haute.deploy._request_rows import record_digests, request_rows
     from haute.deploy._schema import (
         DeployBatchRuntime,
@@ -904,29 +951,11 @@ def resolve_config(
         # Prune to scoring path
         pruned_graph, _kept_ids, removed_ids = prune_for_deploy(full_graph, output_node_id)
 
-        # Find input nodes
+        # The request input: a request goes to a Quote Input or a Workbench Input and to
+        # nothing else. A Data Input is data the deployment carries, never the request.
         deploy_inputs = find_deploy_input_nodes(pruned_graph)
         if not deploy_inputs:
-            # Fallback: use the single source node in the pruned graph
-            all_sources = find_source_nodes(pruned_graph)
-            if len(all_sources) == 1:
-                source_id = all_sources[0]
-                source = next(node for node in pruned_graph.nodes if node.id == source_id)
-                if DEPLOY_ARTIFACTS[source.data.nodeType] != "dataset":
-                    raise ValueError(
-                        f"Sole source node {source_id!r} is {source.data.nodeType.value!r}, "
-                        "not a dataInput. Add a Quote Input (@pipeline.api_input(...)) or a "
-                        "Workbench Input (@pipeline.workbench_input(...))."
-                    )
-                deploy_inputs = all_sources
-            elif len(all_sources) == 0:
-                raise ValueError("No source nodes in the pruned graph.")
-            else:
-                raise ValueError(
-                    f"Multiple source nodes in pruned graph ({all_sources}) but none "
-                    "is a request input. Add a Quote Input (@pipeline.api_input(...)) or a "
-                    "Workbench Input (@pipeline.workbench_input(...))."
-                )
+            raise ValueError(NO_REQUEST_INPUT)
 
         # Collect artifacts. Snapshot generations remain leased until the
         # resolved deployment is validated and shipped (or explicitly closed).
@@ -940,19 +969,28 @@ def resolve_config(
             check_local_input_paths(pruned_graph, pipeline_dir, project_root)
             # Project code is read statically before anything runs the preamble: an
             # import the bundle does not carry is not importable here either, so the
-            # schema dry run below could only fail on it with a bare import error.
-            project_modules = resolve_project_modules(pruned_graph.preamble or "", pipeline_dir)
+            # schema dry run below could only fail on it with a bare import error. The
+            # same read finds the installed packages the served code imports, which the
+            # deployment installs beside the runtime it pins whatever the code imports: the
+            # target's own runtime, the image's or a Databricks model's lock.
+            project_modules = resolve_project_modules(
+                pruned_graph.preamble or "",
+                pipeline_dir,
+                [
+                    (node.id, code)
+                    for node in pruned_graph.nodes
+                    for code in node_code_sources(node.data.config)
+                ],
+                installed_anyway=runtime_pins(runtime_target or config.target),
+            )
             if project_modules.unbundled_imports:
                 raise DeployError(" ".join(project_modules.unbundled_imports))
             # Only data in the pipeline folder ships, from a snapshot that is current.
-            refuse_data_outside_pipeline_folder(
-                pruned_graph, deploy_inputs, pipeline_dir, project_root
-            )
-            prepare_deploy_snapshots(pruned_graph, deploy_inputs, pipeline_dir, project_root)
+            refuse_data_outside_pipeline_folder(pruned_graph, pipeline_dir, project_root)
+            prepare_deploy_snapshots(pruned_graph, pipeline_dir, project_root)
             served_configs: dict[str, dict[str, Any]] = {}
             artifacts = collect_artifacts(
                 pruned_graph,
-                deploy_inputs,
                 pipeline_dir,
                 project_root=project_root,
                 resources=resources,
@@ -976,15 +1014,6 @@ def resolve_config(
             # the project root validated above makes it read the files that check
             # admitted, never one outside the project.
             input_schema = infer_input_schema(pruned_graph, deploy_inputs[0])
-            from haute.deploy._scorer import reads_records
-
-            if not reads_records(pruned_graph, deploy_inputs):
-                # A flat Quote Input's request is framed by this schema: a type a JSON
-                # request cannot carry is refused before anything is built.
-                request_frame_schema(input_schema)
-            from haute.deploy._scorer import omittable_request_columns
-
-            omittable_inputs = omittable_request_columns(pruned_graph, artifact_paths, input_schema)
             # Plan the served batch strategy first: it needs only the one-row
             # sample, and a target that scores batches in process must refuse an
             # unprovable group-by before the schema dry-run tries to run one.
@@ -1056,7 +1085,6 @@ def resolve_config(
             project_modules=project_modules,
             request_rows=rows,
             artifact_digests=artifact_digests,
-            omittable_inputs=omittable_inputs,
             execution_policy=execution_policy,
             removed_node_ids=removed_ids,
             snapshot_provenance=snapshot_provenance,

@@ -1011,13 +1011,15 @@ def _data_output_file(config: Mapping[str, Any]) -> tuple[tuple[str, str], ...]:
     if not isinstance(raw, str) or not raw.strip():
         return ()
     try:
-        writes_a_file = not is_databricks_output(config) and (
-            format_group(format_for_config(config)) == "file"
+        # A file, or a lakehouse table's folder: each is a path its writer takes from the
+        # project root.
+        writes_a_path = not is_databricks_output(config) and (
+            format_group(format_for_config(config)) in ("file", "lakehouse")
         )
     except PolarsIoConfigError:
         # A format the registry does not know names no file; its config is refused apart.
         return ()
-    return (("path", data_output_written_path(config)),) if writes_a_file else ()
+    return (("path", data_output_written_path(config)),) if writes_a_path else ()
 
 
 #: Each file of the project a node type writes, given its config: the setting naming it,
@@ -1422,8 +1424,8 @@ def _runtime_file_signature_paths(graph: PipelineGraph, node: GraphNode) -> dict
     The map mirrors each builder's runtime dispatch — sign exactly what
     gets read, nothing else:
 
-    * **apiInput** - signs the configured raw path for both flat files
-      and structured (JSON, JSONL, NDJSON, XML) sources. A structured source
+    * **apiInput** - signs the configured raw path of its JSON, JSONL,
+      NDJSON or XML file. It
       executes from its tables' input snapshots, so it also signs each
       emitting table's generation pointer: a rebuild, refresh, or clear of a
       table invalidates execution caches, and a rewritten source misses them
@@ -1508,8 +1510,8 @@ def _direct_source_files(config: Mapping[str, Any], path: Path) -> dict[str, Pat
 def _api_input_table_pointer_paths(config: Mapping[str, Any], path: Path) -> dict[str, Path]:
     """The generation pointer of each emitting table of a structured API input.
 
-    Keyed ``snapshot_pointer:<label>``. A flat-file source, or a schema the
-    node builder will reject, has none.
+    Keyed ``snapshot_pointer:<label>``. A path that is not the node's file, or a
+    schema the node builder will reject, has none.
     """
     if not is_json_api_input_path(str(path)) or not isinstance(config.get("tables"), list):
         return {}

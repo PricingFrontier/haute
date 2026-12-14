@@ -34,9 +34,14 @@ from haute.modelling._feature_contract import (
 )
 from tests._deploy_helpers import FIXTURE_DIR
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
+from tests._deploy_internals_helpers import (
+    _single_frame_api_input_config,
+    quote_input_config,
+    quote_request,
+)
 from tests._project import use_project
+from tests.conftest import build_test_api_input_snapshots, make_output_config
 from tests.conftest import make_graph as _g
-from tests.conftest import make_output_config
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 
@@ -48,14 +53,19 @@ PIPELINE_FILE = FIXTURE_DIR / "pipeline.py"
 # ---------------------------------------------------------------------------
 
 
-def _model_score_graph(config: dict, *, output_column: str = "x"):
-    """apiInput ``src`` → modelScore ``ms`` → output ``out`` (maps ``ms.<col>``)."""
+def _model_score_graph(config: dict, *, output_column: str = "x", x_type: str = "float"):
+    """apiInput ``src`` (its ``x`` declared *x_type*) → modelScore ``ms`` → output ``out``
+    (maps ``ms.<col>``)."""
     return _g(
         {
             "nodes": [
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"x": x_type}, label="src"),
+                    },
                 },
                 {
                     "id": "ms",
@@ -83,8 +93,8 @@ def _model_score_graph(config: dict, *, output_column: str = "x"):
     )
 
 
-def _passthrough_schema_graph(parquet_path):
-    """apiInput ``src`` (reads ``parquet_path``) → output ``out``."""
+def _passthrough_schema_graph(sample_path):
+    """apiInput ``src`` (reads the JSON sample ``sample_path``) → output ``out``."""
     return _g(
         {
             "nodes": [
@@ -93,7 +103,9 @@ def _passthrough_schema_graph(parquet_path):
                     "data": {
                         "label": "src",
                         "nodeType": "apiInput",
-                        "config": {"path": str(parquet_path)},
+                        "config": _single_frame_api_input_config(
+                            "x", "float", label="src", path=str(sample_path)
+                        ),
                     },
                 },
                 {
@@ -158,8 +170,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
         from haute.deploy._schema import infer_output_schema
 
         use_project(tmp_path)
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         art = tmp_path / "model.cbm"
@@ -201,8 +213,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
         )
 
         use_project(tmp_path)
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         # Pre-seed the cache under the plain graph fingerprint (no artifacts).
@@ -213,7 +225,7 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
             artifact_paths={},
         )
         cache_dir = tmp_path / ".haute_cache"
-        cache_dir.mkdir()
+        cache_dir.mkdir(exist_ok=True)
         (cache_dir / "output_schema.json").write_text(
             json.dumps({"entries": {fp: {"premium": "Float64"}}})
         )
@@ -231,8 +243,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
         import haute.deploy._schema as schema_module
         from haute.deploy._schema import SCHEMA_CACHE_FILE, infer_output_schema
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         first = _passthrough_schema_graph(pq)
         second = first.model_copy(
             update={
@@ -254,7 +266,7 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
                 infer_output_schema(graph, "out", ["src"], project_root=tmp_path)
             assert dry_runs == ["first", "second"], "each unchanged pipeline reuses its entry"
 
-            pl.DataFrame({"x": [2.0]}).write_parquet(pq)
+            pq.write_text('[{"x": 2.0}]', encoding="utf-8")
             infer_output_schema(first, "out", ["src"], project_root=tmp_path)
             assert dry_runs == ["first", "second", "first"], "a changed input is a new entry"
 
@@ -296,8 +308,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
     def test_cache_identity_changes_when_direct_input_bytes_change(self, tmp_path):
         from haute.deploy._schema import deploy_schema_cache_fingerprint
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
         first = deploy_schema_cache_fingerprint(
             graph,
@@ -306,7 +318,7 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
             artifact_paths={},
         )
 
-        pl.DataFrame({"renamed": ["new schema"]}).write_parquet(pq)
+        pq.write_text('[{"renamed": "new schema"}]', encoding="utf-8")
         second = deploy_schema_cache_fingerprint(
             graph,
             output_node_id="out",
@@ -319,8 +331,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
     def test_cache_identity_changes_with_the_polars_version(self, tmp_path, monkeypatch):
         from haute.deploy._schema import deploy_schema_cache_fingerprint
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         def fingerprint() -> str:
@@ -336,8 +348,8 @@ class TestOutputSchemaCacheFoldsArtifactIdentity:
     def test_cache_identity_is_stable_for_input_node_order(self, tmp_path):
         from haute.deploy._schema import deploy_schema_cache_fingerprint
 
-        pq = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq)
+        pq = tmp_path / "data.json"
+        pq.write_text('[{"x": 1.0}]', encoding="utf-8")
         graph = _passthrough_schema_graph(pq)
 
         first = deploy_schema_cache_fingerprint(
@@ -378,7 +390,7 @@ class TestModelScorePassthroughRejectedAtDeploy:
         with pytest.raises(DeployError, match="passthrough"):
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0]}),
+                input_df=quote_request([{"x": 1.0}]),
                 input_node_ids=["src"],
                 output_node_id="out",
             )
@@ -404,7 +416,7 @@ class TestModelScorePassthroughRejectedAtDeploy:
         with pytest.raises(Exception) as exc_info:  # noqa: PT011 - asserting NOT-a-passthrough
             score_graph(
                 graph=graph,
-                input_df=pl.DataFrame({"x": [1.0]}),
+                input_df=quote_request([{"x": 1.0}]),
                 input_node_ids=["src"],
                 output_node_id="out",
             )
@@ -517,8 +529,8 @@ class TestScoreTestQuotesThreadsArtifacts:
     def test_validate_gate_enforces_bundled_contract_drift(self, tmp_path):
         """F055/F564: a drifting quote is blocked at validate, as at serve.
 
-        The bundled contract declares ``x: Float64``; the sample recorded an Int64 ``x``,
-        which the quote is read as, as the container reads a request.  With the pinned
+        The bundled contract declares ``x: Float64``; the Quote Input declares ``x`` a
+        whole number, which the quote is read as, as the container reads a request.  With the pinned
         contract threaded in, the gate raises FeatureMismatch — the same error the
         container would raise on drift.
         """
@@ -540,7 +552,7 @@ class TestScoreTestQuotesThreadsArtifacts:
         # Int64 x — drifts from the contract's Float64.
         (quotes / "a.json").write_text(json.dumps([{"input": {"x": 1}}]))
 
-        graph = _model_score_graph({"source_type": "", "output_column": "x"})
+        graph = _model_score_graph({"source_type": "", "output_column": "x"}, x_type="int")
         resolved = _resolved_with(
             graph,
             quotes,
@@ -568,9 +580,20 @@ class TestEditorAndPackagedScoringAgree:
         from haute.executor import execute_graph
 
         use_project(tmp_path)
-        input_file = tmp_path / "input.parquet"
+        input_file = tmp_path / "input.json"
         input_df = pl.DataFrame({"x": [1.5, 2.0, None], "label": ["row1", "row2", "row3"]})
-        input_df.write_parquet(input_file)
+        input_file.write_text(json.dumps(input_df.to_dicts()), encoding="utf-8")
+        tables = [
+            {
+                "path": "$[:]",
+                "label": "src",
+                "emit": True,
+                "columns": [
+                    {"name": "x", "path": "$[:].x", "type": "float", "selected": True},
+                    {"name": "label", "path": "$[:].label", "type": "str", "selected": True},
+                ],
+            }
+        ]
 
         graph = _g(
             {
@@ -580,7 +603,7 @@ class TestEditorAndPackagedScoringAgree:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": str(input_file)},
+                            "config": {"path": str(input_file), "tables": tables},
                         },
                     },
                     {
@@ -614,7 +637,8 @@ class TestEditorAndPackagedScoringAgree:
         out_id = find_output_node(graph)
         pruned, _kept, _removed = prune_for_deploy(graph, out_id)
 
-        # 1. Editor path: dry-run/preview execution
+        # 1. Editor path: dry-run/preview execution, from the sample's table snapshots
+        build_test_api_input_snapshots(input_file, graph.node_map["src"].data.config)
         exec_results = execute_graph(graph, target_node_id=out_id)
         assert exec_results[out_id].status == "ok"
         editor_rows = exec_results[out_id].preview
@@ -622,7 +646,7 @@ class TestEditorAndPackagedScoringAgree:
         # 2. Deploy path: score_graph
         score_df = score_graph(
             graph=pruned,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id=out_id,
         )
@@ -635,7 +659,6 @@ class TestEditorAndPackagedScoringAgree:
             "input_node_ids": ["src"],
             "output_node_id": out_id,
             "input_schema": {name: str(dtype) for name, dtype in input_df.schema.items()},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -651,23 +674,17 @@ class TestEditorAndPackagedScoringAgree:
         ctx.artifacts = {"deploy_manifest": str(manifest_path)}
         model.load_context(ctx)
 
-        predict_frame = pl.from_pandas(model.predict(ctx, input_df.to_pandas()))
-        predict_rows = predict_frame.to_dicts()
+        predict_rows = model.predict(ctx, input_df.to_dicts())
 
         # JSON-safe conversion
         def to_json_safe(rows: list[dict]) -> list[dict]:
             return json.loads(json.dumps(rows))
 
         editor_json = to_json_safe(editor_rows)
-        score_json = to_json_safe(score_rows)
-        predict_json = to_json_safe(predict_rows)
 
         assert len(editor_json) == 3
-        assert score_json == predict_json
+        assert len(score_rows) == 3
         # The editor previews the Quote Response's document; a deployment answers with
-        # the document rendered from its frame (null fields left out).
-        assert (
-            editor_json
-            == to_json_safe(render_output_document(score_df))
-            == to_json_safe(render_output_document(predict_frame))
-        )
+        # the document rendered from its frame (null fields left out), the packaged model
+        # as the container does.
+        assert editor_json == to_json_safe(render_output_document(score_df)) == predict_rows

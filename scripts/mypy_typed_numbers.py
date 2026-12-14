@@ -46,6 +46,10 @@ _REGEX_TEMPORAL_DIGITS = (
 #: anyone. Each exception covers its one call (a second of the same call in one function is
 #: ``call#2``), so another conversion beside it is still refused.
 NOT_TYPED: dict[str, str] = {
+    "haute.deploy._databricks_promotion.version_identity::int(version)": (
+        "a registered model version's number, which MLflow's registry answered and a release "
+        "record carries, not text anyone types"
+    ),
     "haute._project_settings._parse_bytes::int(at.group(1))": (
         "the line tomllib's own refusal names in digits, not text anyone types"
     ),
@@ -91,6 +95,10 @@ NOT_TYPED: dict[str, str] = {
     ),
     "haute._execute_lazy._extract_error_line::int(match.group(1))": (
         "a line number in Python's own error text, matched by its pattern"
+    ),
+    "haute._ci_lock_run._lock_artifact::int(named[1])": (
+        "the attempt in an artifact's name the generated Package lock workflow gave it, digits "
+        "matched by its pattern"
     ),
     "haute._git_core._leg_between::int(parts[0])": "a count in git's own output",
     "haute._git_merge._merge_tree::int(fields[at])": "a count in git's own output",

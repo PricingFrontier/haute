@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import datetime
 import io
+import math
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from haute._json_safe import to_json_safe
+from haute._json_safe import non_finite_float_sentinel, to_json_safe
 from haute._workbench_export import (
     CELL_TEXT_LIMIT,
     XLSX_MEDIA_TYPE,
@@ -958,6 +959,30 @@ def test_an_output_with_no_priced_row_is_left_empty() -> None:
     assert load_workbook(io.BytesIO(data))["Summary"]["C2"].value is None
 
 
+@pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
+def test_an_output_that_is_no_finite_number_is_empty_as_the_quote_store_keeps_it(
+    value: float,
+) -> None:
+    """Codex review R4-1: Preview's priced rows carry an output that is no finite number as
+    JSON's marker for it, where the quote store keeps it, and the app's pricing answers it, as
+    null. The Export reads Preview's outputs as the store keeps them: a cell of one is empty,
+    and one no cell writes (a layer's rate) no longer refuses the export with "price the
+    sample again", which pricing again could not cure."""
+    marker = non_finite_float_sentinel(value)
+    tables = {
+        "pricing": [{**PRICED["pricing"][0], "rate": marker}],
+        "layers": [
+            {"quote_reference": "PREVIEW", "quote_option": 1, "layer": 1, "layer_rate": marker}
+        ],
+    }
+
+    _, data = export(FORM, tables)
+
+    summary = load_workbook(io.BytesIO(data))["Summary"]
+    assert summary["C3"].value is None
+    assert summary["C2"].value == 1234.5
+
+
 def test_text_holding_a_character_excel_cannot_hold_is_refused_naming_the_field() -> None:
     form = copy.deepcopy(FORM)
     form["sample"]["policy"][0]["note"] = "bell\x07"
@@ -1237,6 +1262,166 @@ def test_the_route_answers_a_refusal_422_and_a_stale_sample_409() -> None:
     assert refused.json()["detail"].startswith("csv is not an Export to an Excel workbook")
     assert stale.status_code == 409
     assert stale.json()["detail"].startswith("The sample changed after it was priced")
+
+
+def checked_form() -> dict[str, Any]:
+    """FORM with rules to check, two items typed, and an Export writing each detail the quote
+    store keeps alone: a required count of vehicles; a required secret, which the sheets hide
+    while the policy is sprinklered, its tick now on a sheet, as a condition's column must
+    be to hold; a validation the price fills, and one on each item."""
+    form = with_blocks(
+        {
+            **block(
+                "quote_details", ["quote_reference", "validation_passed"], "Details", "A1", "names"
+            ),
+            "true_false": YES_OR_NO,
+        },
+        cells=(
+            ticked("quote_details.validation_passed", "Slip", "B1", None),
+            ticked("quote_details.validation_passed", "Slip", "B2", YES_OR_NO),
+            cell("quote_details.stage", "Slip", "B3"),
+            cell("quote_details.assignee", "Slip", "B4"),
+            ticked("quote_details.archived", "Slip", "B5", YES_OR_NO),
+            cell("quote_details.modified_date", "Slip", "B6"),
+            cell("quote_details.modified_by", "Slip", "B7"),
+            cell("quote_details.haute_version", "Slip", "B8"),
+        ),
+    )
+    target_of(form)["file_name"] = "{quote_reference} {validation_passed}"
+    form["pages"][0]["sections"][0]["widgets"].append(
+        {
+            "id": "w_cover",
+            "name": "cover",
+            "type": "collection",
+            "x": 420,
+            "y": 0,
+            "w": 400,
+            "h": 120,
+            "fields": [{"table": "policy", "column": "sprinklered"}],
+        }
+    )
+    tables = form["schema"]["tables"]
+    policy = {held["name"]: held for held in tables[1]["inputs"]}
+    policy["vehicles"]["required"] = True
+    policy["secret"]["required"] = True
+    tables[2]["outputs"].append(column("premium_ok", "bool", validation=True))
+    tables[3]["outputs"].append(column("item_ok", "bool", validation=True))
+    form["sample"]["policy"][0]["vehicles"] = "3"
+    return form
+
+
+def checked_price(
+    *, premium_ok: bool = True, second_item_ok: bool = True
+) -> dict[str, list[dict[str, Any]]]:
+    """What pricing :func:`checked_form`'s sample gives, the second item's row first."""
+    second, first = ITEMS_PRICED["items"]
+    return {
+        "pricing": [{**PRICED["pricing"][0], "premium_ok": premium_ok}],
+        "items": [{**second, "item_ok": second_item_ok}, {**first, "item_ok": True}],
+    }
+
+
+def as_typed(sample: dict[str, Any]) -> None:
+    """The sample as :func:`checked_form` types it: sprinklered, so its secret hides."""
+
+
+def without_vehicles(sample: dict[str, Any]) -> None:
+    del sample["policy"][0]["vehicles"]
+
+
+def with_the_secret_shown_and_empty(sample: dict[str, Any]) -> None:
+    sample["policy"][0]["sprinklered"] = False
+    del sample["policy"][0]["secret"]
+
+
+@pytest.mark.usefixtures("project")
+@pytest.mark.parametrize(
+    ("typed", "price", "passed"),
+    [
+        (as_typed, checked_price(), True),
+        (without_vehicles, checked_price(), False),
+        (with_the_secret_shown_and_empty, checked_price(), False),
+        (as_typed, checked_price(premium_ok=False), False),
+        (as_typed, checked_price(second_item_ok=False), False),
+    ],
+    ids=[
+        "every check passed, a hidden input's rule unchecked",
+        "a required input left empty",
+        "a required input shown once its sheet shows, and empty",
+        "a validation the price fails",
+        "a validation one row of a many-row table fails",
+    ],
+)
+def test_preview_writes_validation_passed_as_its_checks_come_to_and_no_other_detail_the_app_sets(
+    typed: Any, price: dict[str, list[dict[str, Any]]], passed: bool
+) -> None:
+    form = checked_form()
+    typed(form["sample"])
+
+    response = client().post("/api/workbench/export", json=body(form, tables=price))
+
+    assert response.status_code == 200, response.text
+    named = "true" if passed else "false"
+    assert response.headers["content-disposition"].startswith(
+        f'attachment; filename="PREVIEW {named}.xlsx"'
+    )
+    book = load_workbook(io.BytesIO(response.content))
+    text = "Yes" if passed else "No"
+    # The tick as Excel writes one, then as its text; the other details the store keeps
+    # alone empty, as Preview's sheets show them, an empty box with text its False text.
+    assert [book["Slip"][f"B{row}"].value for row in range(1, 9)] == [
+        passed,
+        text,
+        None,
+        None,
+        "No",
+        None,
+        None,
+        None,
+    ]
+    assert values_of(book["Details"], "A1:B2") == [
+        ["quote_reference", "validation_passed"],
+        ["PREVIEW", text],
+    ]
+
+
+VALIDATION_B1 = ticked("quote_details.validation_passed", "Slip", "B1", None)
+
+
+def test_preview_checks_a_default_as_its_sheets_hold_it_though_it_is_no_typing() -> None:
+    form = with_cells(VALIDATION_B1)
+    vehicles = form["schema"]["tables"][1]["inputs"][3]
+    vehicles.update(required=True, default_value="3")
+    # A new quote's default alone: nothing typed, so the sample priced is empty.
+    form["sample"] = {"policy": [{"vehicles": "3"}]}
+    assert priced_sample(form) == {}
+
+    _, data = export(form)
+
+    assert load_workbook(io.BytesIO(data))["Slip"]["B1"].value is True
+
+
+def test_a_value_not_of_its_type_is_refused_in_a_column_no_cell_writes() -> None:
+    form = with_cells(VALIDATION_B1)
+    tables = {"pricing": [{**PRICED["pricing"][0], "band": "high"}]}
+
+    with pytest.raises(ExportRefusedError) as refused:
+        export(form, tables)
+
+    assert refused.value.message == "pricing.band is 'high', not 'int': price the sample again."
+
+
+@pytest.mark.usefixtures("project")
+def test_a_range_a_form_written_by_hand_gives_text_or_a_date_fails_its_check_and_answers() -> None:
+    form = with_cells(VALIDATION_B1, cell("policy.note", "Slip", "B2"))
+    form["schema"]["tables"][0]["inputs"][1]["max"] = 5.0
+    form["schema"]["tables"][1]["inputs"][2]["min"] = 1.0
+
+    response = client().post("/api/workbench/export", json=body(form))
+
+    assert response.status_code == 200, response.text
+    slip = load_workbook(io.BytesIO(response.content))["Slip"]
+    assert [slip["B1"].value, slip["B2"].value] == [False, "=1+1"]
 
 
 def test_the_route_answers_404_while_the_workbench_is_not_enabled(tmp_path: Path) -> None:

@@ -9,10 +9,6 @@ Covers codebase-review items:
 - **#109** ``_train.py`` progress bar flush — ``click.echo(..., nl=False)``
   keeps the line buffered on many terminals so the bar appears to hang.
   Add an explicit ``sys.stdout.flush()`` after each update.
-- **#110** ``--version-only`` exit code — ``haute status --version-only``
-  currently prints ``0`` and exits ``0`` when the model is not registered.
-  Scripts cannot distinguish "no version yet" from "version 0", so change
-  the contract to exit non-zero with a stderr message.
 - **#114** Pre-commit chmod on Windows — ``Path.chmod(0o755)`` is a silent
   no-op on NTFS, so the call is skipped on ``sys.platform == "win32"``; git is
   told the hook is executable instead (CLI-07, tests/test_cli_init.py).
@@ -164,9 +160,12 @@ class TestEndpointSuffixHelpSharedConstant:
         for command_name in _ENDPOINT_SUFFIX_COMMANDS:
             help_text = _render_help(command_name)
             # Locate the ``--endpoint-suffix`` block and grab the help half
-            # of the option description regardless of Click's column widths.
+            # of the option description regardless of Click's column widths:
+            # its own line and the help wrapped under it, indented past the two
+            # spaces each option starts with, so the next option is not taken
+            # for its help (deploy's ``--from-staging`` follows it).
             match = re.search(
-                r"--endpoint-suffix\b[^\n]*\n(?:\s{2,}[^\n]+\n)*",
+                r"--endpoint-suffix\b[^\n]*\n(?: {3,}\S[^\n]*\n)*",
                 help_text,
             )
             if match is None:
@@ -342,126 +341,6 @@ class TestTrainProgressFlush:
 
 
 # ---------------------------------------------------------------------------
-# #110 — ``--version-only`` exits non-zero when nothing is registered
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture()
-def toml_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Minimal ``haute.toml`` + chdir so ``haute status`` can load config."""
-    use_project(tmp_path)
-    (tmp_path / "haute.toml").write_text(
-        '[project]\nname = "t"\npipeline = "main.py"\n[deploy]\nmodel_name = "motor-pricing"\n',
-    )
-    return tmp_path
-
-
-class TestVersionOnlyExitCode:
-    """Pin the contract for ``haute status --version-only``.
-
-    Before the fix, ``info.get("latest_version", 0)`` silently prints ``0``
-    for both "no model registered" and "genuine version 0", then exits 0.
-    Script callers cannot tell the difference.  After the fix, the CLI
-    must exit non-zero and write a clear message to stderr when there is
-    no version to report.
-    """
-
-    def test_version_only_exits_nonzero_when_model_not_found(
-        self,
-        runner: CliRunner,
-        toml_project: Path,
-    ) -> None:
-        """``not_found`` from MLflow must translate to a non-zero exit."""
-        mock_info = {"status": "not_found"}
-        with patch("haute.deploy._mlflow.get_deploy_status", return_value=mock_info):
-            result = runner.invoke(cli, ["status", "--version-only"])
-        assert result.exit_code != 0, (
-            f"Expected non-zero exit when model is not found; got {result.exit_code}.\n"
-            f"stdout: {result.stdout!r}\nstderr: {result.stderr!r}"
-        )
-        combined = (result.stdout or "") + (result.stderr or "")
-        assert re.search(r"not found|no version|never registered", combined, re.I), (
-            f"Expected a human-readable 'not found' message; got: {combined!r}"
-        )
-
-    def test_version_only_exits_nonzero_when_latest_version_missing(
-        self,
-        runner: CliRunner,
-        toml_project: Path,
-    ) -> None:
-        """Missing/None ``latest_version`` must also exit non-zero.
-
-        Today the CLI silently defaults to ``0`` via ``info.get(..., 0)``
-        which is indistinguishable from a real ``0`` version.  Pin the
-        stronger contract: absence must fail loudly.
-        """
-        mock_info = {"model_name": "m", "status": "READY"}
-        with patch("haute.deploy._mlflow.get_deploy_status", return_value=mock_info):
-            result = runner.invoke(cli, ["status", "--version-only"])
-        assert result.exit_code != 0, (
-            f"Expected non-zero exit when latest_version is absent; "
-            f"got {result.exit_code}.\nstdout: {result.stdout!r}\nstderr: {result.stderr!r}"
-        )
-
-    def test_version_only_emits_message_to_stderr(
-        self,
-        runner: CliRunner,
-        toml_project: Path,
-    ) -> None:
-        """The explanatory message goes to stderr so that ``$(haute status
-        --version-only)`` stays clean for script consumption — even when
-        it errors, stdout should not contain a stray version number.
-        """
-        mock_info = {"status": "not_found"}
-        with patch("haute.deploy._mlflow.get_deploy_status", return_value=mock_info):
-            result = runner.invoke(cli, ["status", "--version-only"])
-        assert result.exit_code != 0
-        assert (result.stderr or "").strip(), (
-            "Missing-version message must go to stderr so scripts can still parse stdout reliably."
-        )
-        # stdout must not contain a standalone version-like line such as
-        # ``0`` that callers would otherwise interpret as a real version
-        # number.  The config-loading banner is allowed; we only forbid
-        # the numeric-only line that the old code emitted.
-        stdout_lines = [ln.strip() for ln in (result.stdout or "").splitlines()]
-        bogus_lines = [ln for ln in stdout_lines if ln.isdigit()]
-        assert not bogus_lines, (
-            f"stdout should not contain a bogus numeric version line when "
-            f"no version is registered; got lines: {bogus_lines!r}\n"
-            f"Full stdout: {result.stdout!r}"
-        )
-
-    def test_version_only_exits_zero_when_version_exists(
-        self,
-        runner: CliRunner,
-        toml_project: Path,
-    ) -> None:
-        """Happy path: a registered version prints cleanly and exits 0.
-
-        Guards against an overcorrection that breaks the existing contract
-        for callers who rely on ``haute status --version-only`` returning
-        the version number.
-        """
-        mock_info = {
-            "model_name": "motor-pricing",
-            "latest_version": 7,
-            "status": "READY",
-        }
-        with patch("haute.deploy._mlflow.get_deploy_status", return_value=mock_info):
-            result = runner.invoke(cli, ["status", "--version-only"])
-        assert result.exit_code == 0, (
-            f"Expected exit 0 when a version is registered; got "
-            f"{result.exit_code}.\noutput: {result.output!r}"
-        )
-        # The last non-empty line of stdout must be the version.
-        stdout = result.stdout or ""
-        last = [line for line in stdout.strip().splitlines() if line.strip()][-1]
-        assert last.strip() == "7", (
-            f"Expected last stdout line to be the version number '7'; got: {last!r}"
-        )
-
-
-# ---------------------------------------------------------------------------
 # #114 — Pre-commit ``chmod`` skipped on Windows, workaround documented
 # ---------------------------------------------------------------------------
 
@@ -494,6 +373,12 @@ class TestPreCommitChmodWindowsSkip:
         # system has not: the hook's record in git's index has tests of its own
         # (tests/test_cli_init.py::TestTheHookReachesEveryCloneExecutable).
         monkeypatch.setattr("haute.cli._init_cmd._record_executable_files", lambda _project: None)
+        # From Python 3.12 shutil.which takes Windows' own path under that platform, which
+        # another system has not; init asks it whether uv is installed: it is.
+        monkeypatch.setattr(
+            "haute.cli._init_cmd.shutil.which",
+            lambda name, *args, **kwargs: f"/usr/local/bin/{name}" if name == "uv" else None,
+        )
         # For the same reason git's answer is given: a repository whose hook path is
         # .git/hooks, so the copy installed there is written here too (the install's own
         # tests, in tests/test_cli_init.py, ask git).

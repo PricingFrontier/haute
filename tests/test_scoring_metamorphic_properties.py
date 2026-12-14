@@ -39,6 +39,7 @@ from haute.deploy._scorer import score_graph
 from haute.executor import _preview_cache, execute_graph
 from tests._project import use_project
 from tests._property_budget import pr_budget
+from tests.conftest import build_test_api_input_snapshots
 from tests.conftest import make_graph as _g
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
@@ -97,6 +98,27 @@ compare frames, so its output is named rather than found (``find_output_node`` f
 Quote Response, whose answer is the document rendered from its frame)."""
 
 
+#: The Quote Input's table: one row per quote, its columns typed as the frames are.
+SRC_TABLES = [
+    {
+        "path": "$[:]",
+        "label": "src",
+        "emit": True,
+        "columns": [
+            {"name": "x", "path": "$[:].x", "type": "float", "selected": True},
+            {"name": "label", "path": "$[:].label", "type": "str", "selected": True},
+        ],
+    }
+]
+
+
+def _write_sample(sample_path: Path, rows: list[dict[str, Any]]) -> None:
+    """Write *rows* as the Quote Input's JSON sample and build its table's snapshot, which
+    the editor reads the sample from."""
+    sample_path.write_text(json.dumps(rows), encoding="utf-8")
+    build_test_api_input_snapshots(sample_path, {"path": str(sample_path), "tables": SRC_TABLES})
+
+
 def _build_scoring_graph(parquet_path: Path, code: str):
     """Build a standard 3-node linear pipeline: apiInput -> polars -> dataOutput."""
     return _g(
@@ -107,7 +129,7 @@ def _build_scoring_graph(parquet_path: Path, code: str):
                     "data": {
                         "label": "src",
                         "nodeType": "apiInput",
-                        "config": {"path": str(parquet_path)},
+                        "config": {"path": str(parquet_path), "tables": SRC_TABLES},
                     },
                 },
                 {
@@ -224,10 +246,10 @@ def test_request_permutation_preserves_per_request_answers(
     sub_dir = tmp_path / uuid.uuid4().hex
     sub_dir.mkdir(parents=True, exist_ok=True)
     use_project(sub_dir)
-    input_file = sub_dir / "input.parquet"
+    input_file = sub_dir / "input.json"
 
     input_df = pl.DataFrame(rows, schema=FRAME_SCHEMA)
-    input_df.write_parquet(input_file)
+    _write_sample(input_file, rows)
     permuted_df = pl.DataFrame([rows[i] for i in perm], schema=FRAME_SCHEMA)
 
     for transform in ROW_INDEPENDENT_TRANSFORMS:
@@ -276,10 +298,10 @@ def test_editor_and_scorer_agree_on_generated_rows(
     sub_dir = tmp_path / uuid.uuid4().hex
     sub_dir.mkdir(parents=True, exist_ok=True)
     use_project(sub_dir)
-    input_file = sub_dir / "input.parquet"
+    input_file = sub_dir / "input.json"
 
     input_df = pl.DataFrame(rows, schema=FRAME_SCHEMA)
-    input_df.write_parquet(input_file)
+    _write_sample(input_file, rows)
 
     graph = _build_scoring_graph(input_file, transform.code)
     out_id = OUTPUT_NODE_ID
@@ -323,7 +345,7 @@ def test_order_sensitive_operations_break_the_permutation_relation(
     sub_dir = tmp_path / "negative_control"
     sub_dir.mkdir(parents=True, exist_ok=True)
     use_project(sub_dir)
-    input_file = sub_dir / "cum_sum.parquet"
+    input_file = sub_dir / "cum_sum.json"
 
     order_sensitive_code = "df = src.with_columns(running=pl.col('x').cum_sum())"
     graph = _build_scoring_graph(input_file, order_sensitive_code)
@@ -394,10 +416,8 @@ def test_cold_and_warm_execution_agree_and_a_code_edit_is_never_served_stale(
     sub_dir = tmp_path / uuid.uuid4().hex
     sub_dir.mkdir(parents=True, exist_ok=True)
     use_project(sub_dir)
-    input_file = sub_dir / "input.parquet"
-
-    input_df = pl.DataFrame(rows, schema=FRAME_SCHEMA)
-    input_df.write_parquet(input_file)
+    input_file = sub_dir / "input.json"
+    _write_sample(input_file, rows)
 
     graph_initial = _build_scoring_graph(input_file, t_initial.code)
     out_id = OUTPUT_NODE_ID

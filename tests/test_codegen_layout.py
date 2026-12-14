@@ -155,7 +155,6 @@ _MODEL_SCORE = {
     "output_column": "prediction",
 }
 _SCENARIO_EXPANDER = {
-    "quote_id": "quote_id",
     "column_name": "price_step",
     "min_value": 0.9,
     "max_value": 1.1,

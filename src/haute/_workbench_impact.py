@@ -35,7 +35,7 @@ from haute._workbench_compare import (
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import QUOTE_DETAILS_NAME, raw_reference
 from haute._workbench_rollout import (
-    _CLOCK,
+    CLOCK,
     RECORD_TAGS,
     AppState,
     Clock,
@@ -545,7 +545,7 @@ def impact(
     say: Callable[[str], None],
     get: Fetch | None = None,
     send: Post | None = None,
-    clock: Clock = _CLOCK,
+    clock: Clock = CLOCK,
 ) -> ImpactReport:
     """Production's app (*baseline*) and staging's (*candidate*) compared on up to *sample*
     of production's final quotes (specs/workbench, Control flow 36). Never raises for an app:

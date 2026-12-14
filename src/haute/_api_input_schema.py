@@ -77,7 +77,7 @@ from haute._jsonpath import (
     make_output_path,
     parse_data_path,
 )
-from haute.errors import HauteError
+from haute.errors import HauteError, NodeConfigError
 
 _V2_TABLES_KEY = "tables"
 
@@ -262,23 +262,40 @@ _STRUCTURED_API_INPUT_SUFFIXES = (".json", ".jsonl", ".ndjson", ".xml")
 
 
 def is_json_api_input_path(path: str) -> bool:
-    """Return whether *path* routes an apiInput through the structured codec.
+    """Return whether *path* is a file a Quote Input reads: JSON or XML.
 
-    THE runtime dispatch predicate for apiInput sources — shared by the
-    executor's source builder (``haute._builders._build_api_input``) and
-    the preview/trace cache-key signature
-    (``haute.execution._runtime_file_signature_paths``) so the two can
-    never disagree about which file an apiInput actually reads: JSON,
-    newline-delimited JSON (``.jsonl``/``.ndjson``), and XML paths use a
-    valid per-port parquet cache when available and shred the source directly
-    otherwise; every other extension is read directly as a flat file.
+    The one definition of a Quote Input's file: JSON, newline-delimited JSON
+    (``.jsonl``/``.ndjson``) and XML, which the structured codec shreds through the
+    node's tables (a valid per-port parquet cache when available, the source directly
+    otherwise). A Quote Input reads no other file: :func:`check_quote_input_path`
+    refuses any other path where its settings are validated.
     """
     return path.lower().endswith(_STRUCTURED_API_INPUT_SUFFIXES)
 
 
 def quote_input_reads_tables(config: Mapping[str, Any]) -> bool:
-    """Whether a Quote Input reads its quotes into tables: its sample is structured."""
+    """Whether a Quote Input has its file chosen, and so reads its quotes into tables."""
     return is_json_api_input_path(str(config.get("path") or ""))
+
+
+def check_quote_input_path(config: Mapping[str, Any]) -> None:
+    """Refuse a Quote Input whose ``path`` is not a JSON or XML file.
+
+    A request is JSON or XML, so the sample a Quote Input is built on is too. An empty
+    path is none chosen yet and is left for completeness; a path that is not text is the
+    shape's to refuse.
+
+    Raises:
+        NodeConfigError: naming the path, at the setting ``path``.
+    """
+    path = config.get("path")
+    if not isinstance(path, str) or not path.strip() or is_json_api_input_path(path):
+        return
+    raise NodeConfigError(
+        "A Quote Input reads a JSON or XML file (.json, .jsonl, .ndjson or .xml), and "
+        f"{path!r} is not one. Choose a JSON or XML file in the node's PREVIEW DATA.",
+        setting="path",
+    )
 
 
 # ---------------------------------------------------------------------------

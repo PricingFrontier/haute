@@ -20,16 +20,25 @@ hide:
     - [Setting up the assistant](getting-started/assistant.md)
     - [Polars](getting-started/polars.md)
 
--   :material-graph-outline:{ .lg .middle } __Building models__
+-   :material-graph-outline:{ .lg .middle } __Building the pipeline__
 
     ---
 
-    Prepare your data, build pipelines from nodes and see how Haute runs them.
+    Build the pipeline from nodes and the edges between them, and see how Haute runs it.
 
-    - [Overview](building-models/index.md)
-    - [Node types](building-models/nodes/index.md)
-    - [Execution strategy](building-models/execution-strategy.md)
-    - [Filesystem portability](building-models/filesystem-portability.md)
+    - [Overview](building-models/index.md), [Node types](building-models/nodes/index.md)
+    - [Project files](building-models/project-files.md), [Versions](building-models/versions.md), [Recovering a pipeline](building-models/recovering-a-pipeline.md)
+    - [Execution strategy](building-models/execution-strategy.md), [Filesystem portability](building-models/filesystem-portability.md)
+
+-   :material-table-edit:{ .lg .middle } __Building the workbench__
+
+    ---
+
+    Lay out the quote that underwriters key in: the schema of tables the pipeline reads, and the sheets that show them.
+
+    - [Overview](building-the-workbench/index.md)
+    - [Schema](building-the-workbench/schema.md), [Sheets](building-the-workbench/sheets.md), [Components](building-the-workbench/components.md)
+    - [Preview](building-the-workbench/preview.md), [The underwriter app](building-the-workbench/underwriter-app.md)
 
 -   :material-cloud-upload-outline:{ .lg .middle } __API Deployment__
 
@@ -48,11 +57,24 @@ hide:
 
     Release a workbench project as the underwriter app, with its quote store.
 
-    - [Overview](workbench-deployment/index.md), [Setting up on Azure](workbench-deployment/setting-up-on-azure.md)
-    - [Hosting](workbench-deployment/hosting.md), [Quote store](workbench-deployment/quote-store.md), [Releasing](workbench-deployment/releasing.md)
+    - [Overview](workbench-deployment/index.md), [Setting up on Azure](workbench-deployment/setting-up-on-azure.md), [Releasing](workbench-deployment/releasing.md)
+    - Targets: [Azure Container Apps](workbench-deployment/targets/azure-container-apps.md)
+    - Database: [Quote store](workbench-deployment/database/quote-store.md), [Access](workbench-deployment/database/access.md), [Reading quotes with SQL](workbench-deployment/database/reading-quotes.md), [Changes](workbench-deployment/database/changes.md)
     - CI/CD: [GitHub Actions](workbench-deployment/ci/github-actions.md), [GitLab](workbench-deployment/ci/gitlab.md), [Azure DevOps](workbench-deployment/ci/azure-devops.md)
 
 </div>
+
+## Quick start
+
+```bash
+uv init my-pricing-project
+cd my-pricing-project
+uv add haute
+uv run haute init
+uv run haute serve
+```
+
+`uv init` creates the project that `uv add` then adds Haute to. `haute serve` opens the editor in your browser. [Installing Haute](getting-started/installing-haute.md) walks through each step.
 
 ## Node reference
 
@@ -69,15 +91,3 @@ hide:
 | Organisation | [Submodel](building-models/nodes/submodel.md) · [Reusing a node](building-models/nodes/instances.md) |
 
 </div>
-
-## Quick start
-
-```bash
-uv init my-pricing-project
-cd my-pricing-project
-uv add haute
-uv run haute init
-uv run haute serve
-```
-
-`uv add` needs a project to add Haute to, which `uv init` creates. `haute serve` opens the editor in your browser. [Installing Haute](getting-started/installing-haute.md) walks through each step.

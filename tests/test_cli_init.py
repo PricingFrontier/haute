@@ -530,8 +530,10 @@ class TestInitTargetOptions:
         result = runner.invoke(cli, ["init", "--help"], terminal_width=200)
         assert result.exit_code == 0, result.output
         help_text = " ".join(result.output.split())
-        assert "azure-container-apps, aws-ecs and gcp-run are build and push only" in help_text
-        assert "pushes it when a registry is configured" in help_text
+        assert "aws-ecs and gcp-run are build and push only" in help_text
+        # Azure Container Apps is no longer one of them: its deploy updates the container app.
+        assert "azure-container-apps, aws-ecs" not in help_text
+        assert "pushes it to the registry" in help_text
         assert "sagemaker" not in help_text
         assert "azure-ml" not in help_text
 
@@ -546,6 +548,25 @@ class TestInitTargetOptions:
         use_project(tmp_path)
         result = runner.invoke(cli, ["init", "--target", target], catch_exceptions=False)
         assert result.exit_code == 0, result.output
+
+    @pytest.mark.parametrize("target", ALL_TARGETS)
+    def test_a_project_whose_deploy_updates_azure_gets_the_packages_it_does_it_with(
+        self, runner: CliRunner, tmp_path: Path, target: str
+    ) -> None:
+        """DPL-13: an Azure Container Apps deploy updates the container app through the
+        ``azure`` extra, which the deploy job needs installed. No other target takes it."""
+        import tomllib
+
+        use_project(tmp_path)
+        result = runner.invoke(cli, ["init", "--target", target], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+
+        pyproject = tmp_path / "pyproject.toml"
+        dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"][
+            "dependencies"
+        ]
+        wanted = "haute[azure]" if target == "azure-container-apps" else "haute"
+        assert wanted in dependencies
 
     @pytest.mark.parametrize("target", ALL_TARGETS)
     def test_target_appears_in_haute_toml(
@@ -2634,3 +2655,159 @@ def test_a_uv_that_cannot_run_stops_the_commit_and_says_once_how_to_skip(tmp_pat
     assert result.stderr.count(_UV_CANNOT_RUN_HINT) == 1
     assert CHECKS_LEFT_TO_CI_NOTE not in result.stderr
     assert git_run(repository, "rev-parse", "HEAD") == head
+
+
+class TestInitWithoutUv:
+    """A project started where uv is not on PATH (a computer whose policy bars it, set up with
+    pip): only uv writes ``uv.lock``, so ``haute init`` turns ``[ci] requirements_lock`` on and
+    CI makes the lock, and the next steps need no uv (specs/pipeline-config). Ralph
+    (2026-12-12): "There shouldn't be any files users have to make manually outside the
+    editor, nor any additional terminal commands." """
+
+    @staticmethod
+    def _init(
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        uv: str | None,
+        ci: str = "github",
+    ) -> tuple[str, dict[str, Any]]:
+        use_project(tmp_path)
+        monkeypatch.setattr("haute.cli._init_cmd.shutil.which", lambda name: uv)
+        result = runner.invoke(cli, ["init", "--ci", ci], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        settings = tomllib.loads((tmp_path / "haute.toml").read_text(encoding="utf-8"))
+        return result.output, settings
+
+    def test_ci_makes_the_lock_and_the_next_steps_need_no_uv(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None)
+
+        assert settings["ci"]["requirements_lock"] is True
+        assert "uv run haute ci lock" in (tmp_path / ".github/workflows/ci.yml").read_text()
+        steps = output.split("Next steps:")[1]
+        assert "uv sync" not in steps and "uv run" not in steps
+        assert "python -m haute serve" in steps
+        assert "at the first push, in its Package lock run" in " ".join(steps.split())
+        assert "Push in the editor brings them in" in " ".join(steps.split())
+
+    def test_where_uv_is_the_project_locks_itself(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv="/usr/bin/uv")
+
+        assert "requirements_lock" not in settings["ci"]
+        assert "haute ci lock" not in (tmp_path / ".github/workflows/ci.yml").read_text()
+        assert "uv sync" in output.split("Next steps:")[1]
+
+    @pytest.mark.parametrize(
+        ("ci", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
+    )
+    def test_where_ci_cannot_make_it_the_setting_is_left_off_and_told_why(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        ci: str,
+        named: str,
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None, ci=ci)
+
+        assert "requirements_lock" not in settings["ci"]
+        said = " ".join(output.split())
+        assert f"CI cannot make the package lock on {named}" in said
+        assert "make uv.lock and requirements.lock.txt where uv is installed" in said
+        generated = [path for path in tmp_path.rglob("*.yml") if ".venv" not in path.parts]
+        assert not any("haute ci lock" in path.read_text() for path in generated)
+
+    def test_a_rerun_that_moves_a_project_to_gitlab_leaves_it_off(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._init(runner, tmp_path, monkeypatch, uv=None)
+
+        _, settings = self._init(runner, tmp_path, monkeypatch, uv="/usr/bin/uv", ci="gitlab")
+
+        assert "requirements_lock" not in settings["ci"]
+        assert "haute ci lock" not in (tmp_path / ".gitlab-ci.yml").read_text()
+        assert not (tmp_path / ".github/workflows/lock.yml").exists()
+
+    def test_without_ci_nothing_could_make_it(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None, ci="none")
+
+        assert "requirements_lock" not in settings["ci"]
+        assert "python -m haute serve" in output.split("Next steps:")[1]
+
+    @pytest.mark.parametrize(
+        ("first", "again", "on"), [(None, "/usr/bin/uv", True), ("/usr/bin/uv", None, False)]
+    )
+    def test_a_rerun_keeps_the_setting_the_project_has(
+        self,
+        runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        first: str | None,
+        again: str | None,
+        on: bool,
+    ) -> None:
+        """Whose computer runs the re-run says nothing of the team's: a maintainer with uv
+        does not turn it off, nor a laptop without uv on."""
+        self._init(runner, tmp_path, monkeypatch, uv=first)
+
+        _, settings = self._init(runner, tmp_path, monkeypatch, uv=again)
+
+        assert settings["ci"].get("requirements_lock", False) is on
+        assert ("haute ci lock" in (tmp_path / ".github/workflows/ci.yml").read_text()) is on
+
+    @staticmethod
+    def _dependencies(root: Path) -> list[str]:
+        pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        return list(pyproject["project"]["dependencies"])
+
+    def test_a_rerun_with_the_lock_on_raises_an_older_pin(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Second branch review P05-3: the re-run wrote a lint job running this Haute's
+        ``haute ci lock`` over the older Haute the pin allowed, so CI failed. The pin is raised
+        as ``haute ci update`` and the editor's offer raise it."""
+        monkeypatch.setattr("haute.__version__", "0.9.0")
+        self._init(runner, tmp_path, monkeypatch, uv=None)
+        # A new project's requirement allows any Haute: nothing to raise.
+        assert self._dependencies(tmp_path)[0] == "haute"
+        pyproject = tmp_path / "pyproject.toml"
+        text = pyproject.read_text(encoding="utf-8")
+        pyproject.write_bytes(text.replace('"haute",', '"haute[databricks]==0.8.0",').encode())
+
+        output, _ = self._init(runner, tmp_path, monkeypatch, uv=None)
+
+        assert self._dependencies(tmp_path)[0] == "haute[databricks]>=0.9.0"
+        assert re.search(r"updated\s+pyproject\.toml", output)
+        assert "uv run haute ci lock" in (tmp_path / ".github/workflows/ci.yml").read_text()
+
+    def test_a_requirement_asking_for_a_newer_haute_is_refused_before_anything_is_written(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("haute.__version__", "0.9.0")
+        use_project(tmp_path)
+        monkeypatch.setattr("haute.cli._init_cmd.shutil.which", lambda name: None)
+        pyproject = (
+            b'[project]\nname = "pricing"\nversion = "0.1.0"\n'
+            b'description = "Add your description here"\n'
+            b'dependencies = [\n    "haute>=1.0.0",\n]\n'
+        )
+        (tmp_path / "pyproject.toml").write_bytes(pyproject)
+
+        result = runner.invoke(cli, ["init", "--ci", "github"])
+
+        assert result.exit_code == 1
+        assert (
+            "pyproject.toml asks for haute>=1.0.0, newer than this Haute 0.9.0. Install that "
+            "Haute on this computer and run haute init from there."
+            in " ".join(result.output.split())
+        )
+        # uv init's placeholder description, which a first init removes, is left too.
+        assert [path.name for path in tmp_path.iterdir()] == ["pyproject.toml"]
+        assert (tmp_path / "pyproject.toml").read_bytes() == pyproject

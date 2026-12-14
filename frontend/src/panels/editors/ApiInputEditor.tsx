@@ -4,6 +4,7 @@ import { SchemaPreview } from "./_shared"
 import type { OnUpdateConfig, OnUpdateConfigResult } from "./_shared"
 import { useSchemaFetch } from "../../hooks/useSchemaFetch"
 import { configField } from "../../utils/configField"
+import { QUOTE_INPUT_FILE_SUBLABEL, QUOTE_INPUT_FILE_SUFFIXES } from "../../utils/quoteInputFile"
 import { withAlpha } from "../../utils/color"
 import {
   apiInputLabelIssue,
@@ -684,9 +685,9 @@ export default function ApiInputEditor({
 
         <PathPickerField
           label="Preview Data"
-          sublabel=".json, .jsonl, .ndjson, or .xml"
+          sublabel={QUOTE_INPUT_FILE_SUBLABEL}
           value={currentPath ?? ""}
-          extensions=".json,.jsonl,.ndjson,.xml"
+          extensions={QUOTE_INPUT_FILE_SUFFIXES.join(",")}
           onSelect={(path) => {
             onUpdate("path", path)
             fetchForPath(path)

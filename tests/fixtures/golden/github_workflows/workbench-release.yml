@@ -27,6 +27,9 @@ jobs:
   validate:
     name: Validate
     uses: ./.github/workflows/ci.yml
+    secrets:
+      DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
+      DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
 
   publish:
     name: Publish → Staging
@@ -60,6 +63,9 @@ jobs:
           uv run haute app build --push | tee publish.log
           image="$(tail -n 1 publish.log)"
           uv run haute app rollout staging --image "$image"
+        env:
+          DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
+          DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
       - name: Compare staging with production on saved quotes
         run: uv run haute app impact
       - name: Upload impact report

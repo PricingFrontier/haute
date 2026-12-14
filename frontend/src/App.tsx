@@ -133,6 +133,7 @@ const IdentityPromptModal = lazy(() => import("./components/IdentityPromptModal"
 const PipelineRepairDialog = lazy(() => import("./components/PipelineRepairDialog"))
 // Loaded only once a git action has changed requirements.lock.txt.
 const LockNoticeBanner = lazy(() => import("./components/LockNoticeBanner"))
+const CiLockOfferBanner = lazy(() => import("./components/CiLockOfferBanner"))
 const ConnectionDropMenu = lazy(() => import("./components/ConnectionDropMenu"))
 const GitPanel = lazy(() => import("./panels/GitPanel"))
 const FilesPanel = lazy(() => import("./panels/FilesPanel"))
@@ -834,6 +835,7 @@ function FlowEditor() {
   // Git working-branch model (P2)
   const loadGitReadiness = useGitStore((s) => s.loadStatus)
   const lockNoticeShown = useGitStore((s) => (s.status?.lock_notice ?? null) !== null)
+  const ciLockOffered = useGitStore((s) => s.status?.ci_lock_offer === true)
   // Read-only comparison view (S11): when set, the dual-canvas overlay replaces
   // the editor's content row (the toolbar stays, remaining interactive).
   const comparison = useGitStore((s) => s.comparison)
@@ -2061,6 +2063,12 @@ function FlowEditor() {
       {lockNoticeShown && (
         <Suspense fallback={null}>
           <LockNoticeBanner />
+        </Suspense>
+      )}
+      {/* Above both views: CI can make the package lock on a computer without uv. */}
+      {ciLockOffered && (
+        <Suspense fallback={null}>
+          <CiLockOfferBanner />
         </Suspense>
       )}
       {pipelineActive ? (

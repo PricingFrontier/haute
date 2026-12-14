@@ -16,6 +16,7 @@ from typing import Any
 from unittest.mock import patch
 
 import httpx
+import polars as pl
 import pytest
 from fastapi.testclient import TestClient
 
@@ -128,6 +129,65 @@ def test_dry_run_resolves_paths_against_the_configured_pipeline(project) -> None
 
     assert resp.status_code == 200, resp.text
     assert resp.json()["document"] == _expected_document()
+
+
+def test_dry_run_reads_a_one_frame_source_through_the_port_its_edge_names(project) -> None:
+    """A Data Input gives one frame, and the OUTPUT editor's edge still names a port (the
+    source's name): the response is assembled from that frame. The case the flat Quote
+    Input's dry-run test held, on the one-frame source that remains."""
+    client, data_path = project
+    rows = data_path.parent / "customers.parquet"
+    pl.DataFrame({"customer_id": [1, 2], "premium": [100.0, 200.0]}).write_parquet(rows)
+    mapping = [
+        {
+            "source_port": "src",
+            "source_column": name,
+            "output_path": f"$[:].{name}",
+            "enabled": True,
+        }
+        for name in ("customer_id", "premium")
+    ]
+    graph = {
+        "nodes": [
+            {
+                "id": "src",
+                "data": {
+                    "label": "src",
+                    "nodeType": NodeType.DATA_INPUT.value,
+                    "config": {
+                        "input_type": "file",
+                        "format": "parquet",
+                        "mode": "scan",
+                        "path": str(rows),
+                        "arguments": {},
+                    },
+                },
+            },
+            {
+                "id": "out",
+                "data": {"label": "out", "nodeType": NodeType.OUTPUT.value, "config": {}},
+            },
+        ],
+        "edges": [{"id": "e", "source": "src", "target": "out", "sourceHandle": "src"}],
+    }
+
+    resp = client.post(
+        "/api/output-assemble/dry-run",
+        json={
+            "graph": graph,
+            "target": {"occurrence": None, "node_id": "out"},
+            "output_mapping": mapping,
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    payload = resp.json()
+    assert payload["status"] == "ok", payload.get("error")
+    assert payload["document"] == [
+        {"customer_id": 1, "premium": 100.0},
+        {"customer_id": 2, "premium": 200.0},
+    ]
+    assert payload["row_count"] == 2
 
 
 def test_dry_run_rejects_invalid_mapping_with_422(project) -> None:

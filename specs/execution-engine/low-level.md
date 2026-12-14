@@ -115,10 +115,14 @@
   The closed internal vocabulary is
   `projected`, `schema-all-except`, `full-width-admitted-eager`,
   `unprojected-streaming-boundary`, `materialisation-boundary`,
-  `full-width-conservative`, `unsupported`, and
+  `full-width-conservative`, and
   `not-planned`; it maps exactly to API statuses `projected`, `admitted_eager`,
-  `boundary`, `warned`, `rejected`, and `not_planned`
-  (`full-width-conservative` is the only `warned` strategy). The addition of
+  `boundary`, `warned`, and `not_planned`
+  (`full-width-conservative` is the only `warned` strategy). No strategy or
+  status stands for a refused run:
+  `src/haute/execution.py::_finalise_execution_strategy` raises
+  `GroupByExecutionUnsupportedError` before a diagnostic is built, so a refusal
+  reaches its caller as that typed error and never as a diagnostic. The addition of
   `full-width-conservative`/`warned` was made within schema version 1: the Pydantic
   DTO, the generated frontend contracts, and the frontend guards changed together,
   and every other unknown value stays invalid. Required fields also include profile,
@@ -3302,8 +3306,8 @@ present a structural or schema result as execution evidence.
   after a capture storing nothing, an input changed after the re-check keying the entry
   by the inputs executed, a post-capture plan naming an unread generation storing
   nothing, a partial hit under captures executing as a miss (as every partial hit does,
-  reporting the generations of the plan it ran under), an undeclared-dtype CSV API
-  Input seeding and capturing nothing, a killed worker's capture staging removed, the
+  reporting the generations of the plan it ran under), a killed worker's capture staging
+  removed, the
   preview-inputs endpoint listing only what the seeded execution reads and never an
   unused unbuildable input, the key of a preview seeding nothing equalling one without a
   plan, a cached entry listing a cleared generation not being current, an Edge Join that
@@ -3628,8 +3632,8 @@ Tests live in `tests/` (flat layout, no package-per-component subdirectories).
   estimates protect users from oversized runtime jobs,
   and an untested estimator is how a wrong number reaches a caller that treats
   "unknown" as "unlimited". Path agreement with the executor is pinned for a
-  project whose pipeline sits below the root: a root-relative `dataInput` or
-  flat-file `apiInput` locator is sized from the project-root file, and where a
+  project whose pipeline sits below the root: a root-relative `dataInput`
+  locator is sized from the project-root file, and where a
   stale pipeline-relative copy also exists the reported row count is asserted
   equal to that of the path `canonical_dataframe_execution_graph()` puts on the
   node, so the test pins "the same file execution opens" rather than a

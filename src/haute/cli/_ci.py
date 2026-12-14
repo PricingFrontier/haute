@@ -9,14 +9,19 @@
   project takes up a newer haute's workflows without being initialised again.
 * ``haute ci registry-host`` prints the host of the registry a container target pushes
   to, which the login step of its generated deploy jobs logs in to.
+* ``haute ci check-run`` is the first step of a generated staging job on GitHub Actions and
+  Azure DevOps: it passes only when the provider says this run has never published its
+  checked release (:mod:`haute._ci_run`).
+* ``haute ci release-tag [RECORD]`` prints the git tag a generated production job pushes.
 
-Split into the typed inputs (:class:`CiSecretsConfig`), the handlers
-(:func:`handle_ci_secrets`, :func:`handle_ci_update`, :func:`handle_ci_registry_host`) and
-the thin click commands.
+Split into the typed inputs (:class:`CiSecretsConfig`, :class:`CiReleaseTagConfig`), the
+handlers (:func:`handle_ci_secrets`, :func:`handle_ci_update`, :func:`handle_ci_registry_host`,
+:func:`handle_ci_check_run`, :func:`handle_ci_release_tag`) and the thin click commands.
 """
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -43,6 +48,14 @@ class CiSecretsConfig:
 
     check_only: bool
     verify: bool
+
+
+@dataclass
+class CiReleaseTagConfig:
+    """Parsed inputs for ``haute ci release-tag``."""
+
+    #: The production step's record (``released.json``); None to tag the commit checked out.
+    record: Path | None
 
 
 def _project() -> tuple[Path, DeployConfig]:
@@ -151,142 +164,63 @@ def handle_ci_update() -> None:
     reads there. Reports each file as written, updated, unchanged or removed, a GitHub
     project's existing ``.python-version`` among them, and records those Git does not track
     yet in version history: Commit would never take them. One :class:`FileReport` holds what
-    it prints and what it records. With ``[ci] requirements_lock`` on, the lint job checks
-    ``requirements.lock.txt``, and a project without one is told the command that exports it.
+    it prints and what it records. The files are :func:`haute._ci_update.ci_update`'s, which
+    the editor's offer to have CI make the package lock writes too. With ``[ci]
+    requirements_lock`` on, the checks lock the packages and the lint job runs ``haute ci
+    lock``, and a project without ``requirements.lock.txt`` is told CI makes it; the haute
+    requirement in ``pyproject.toml`` is raised to this Haute where CI would otherwise install
+    an older one, which it says, and a requirement that cannot be is refused in its words.
     """
-    from haute._connections import ConnectionsError
-    from haute._project_python import ProjectPythonError, project_python_version
-    from haute._scaffold import (
-        REQUIREMENTS_LOCK_EXPORT,
-        REQUIREMENTS_LOCK_FILE,
-        app_env_example,
-        ci_credentials,
-        ci_files,
-        ci_server_engine,
-        connection_variables,
-        env_example,
-        production_environment_problem,
-        runner_problem,
-        service_connection_problem,
-        staging_suffix_problem,
-        uses_service_connection,
-        workbench_ci_files,
-    )
-    from haute._workbench_config import WorkbenchConfigError, read_workbench_config
-    from haute.cli._init_cmd import FileReport, _prune_stale_ci_files
+    from haute._ci_update import CiUpdateError, ci_update, remove_stale_ci_files
+    from haute._scaffold import REQUIREMENTS_LOCK_FILE
+    from haute.cli._init_cmd import FileReport
 
     project_dir, deploy_config = _project()
-    provider = deploy_config.ci.provider
     try:
-        workbench_config = read_workbench_config(project_dir)
-        workbench = workbench_config.enabled
-        # A workbench project's CI reads its app host's credentials, a host it must name.
-        credentials = ci_credentials(project_dir, deploy_config.target)
-    except WorkbenchConfigError as exc:
+        update = ci_update(project_dir, deploy_config)
+    except CiUpdateError as exc:
         raise click.ClickException(str(exc)) from exc
-    staging_suffix = deploy_config.ci.staging_endpoint_suffix
-    production_environment = deploy_config.ci.production_environment
-    runner = deploy_config.ci.runner
-    service_connection = deploy_config.ci.service_connection
     requirements_lock = deploy_config.ci.requirements_lock
-    # A workbench project's workflows deploy no endpoint, so neither key reaches them.
-    endpoint_checks = (
-        ()
-        if workbench
-        else (
-            ("[ci.staging] endpoint_suffix", staging_suffix_problem(staging_suffix)),
-            ("[ci.production] environment", production_environment_problem(production_environment)),
-        )
-    )
-    # Only a pipeline that signs in to Azure through a service connection reads its name, and
-    # a workbench project's, which always holds the dev stage, the dev stage's too.
-    dev_service_connection = deploy_config.ci.dev_service_connection
-    connected = uses_service_connection(credentials, provider)
-    connection_checks = (
-        *(
-            (("[ci] service_connection", service_connection_problem(service_connection)),)
-            if connected
-            else ()
-        ),
-        *(
-            (
-                (
-                    "[ci.dev] service_connection",
-                    service_connection_problem(dev_service_connection),
-                ),
-            )
-            if connected and workbench
-            else ()
-        ),
-    )
-    checked = (*endpoint_checks, ("[ci] runner", runner_problem(runner)), *connection_checks)
-    for key, problem in checked:
-        if problem is not None:
-            raise click.ClickException(f"{key} in haute.toml {problem}.")
-    try:
-        python_version = project_python_version(project_dir)
-    except ProjectPythonError as exc:
-        raise click.ClickException(str(exc)) from exc
-    try:
-        generated = (
-            workbench_ci_files(
-                credentials,
-                provider,
-                store=ci_server_engine(workbench_config.store),
-                python_version=python_version,
-                runner=runner,
-                service_connection=service_connection,
-                requirements_lock=requirements_lock,
-                dev_service_connection=dev_service_connection,
-            )
-            if workbench
-            else ci_files(
-                credentials,
-                provider,
-                python_version=python_version,
-                staging_suffix=staging_suffix,
-                production_environment=production_environment,
-                runner=runner,
-                service_connection=service_connection,
-                requirements_lock=requirements_lock,
-            )
-        )
-    except ValueError as exc:
-        raise click.ClickException(f"{exc} in [ci] provider of haute.toml.") from exc
-    try:
-        variables = connection_variables(project_dir)
-    except ConnectionsError as exc:
-        raise click.ClickException(str(exc)) from exc
-    env_text = (
-        app_env_example(credentials, variables, ci=provider)
-        if workbench
-        else env_example(credentials, variables, ci=provider)
-    )
-    files = {**generated, ".env.example": env_text}
-    # GitHub's jobs name no Python: the pin they run on must exist and reach the repository.
-    python_pin = [".python-version"] if provider == "github" else []
-    if python_pin and not (project_dir / ".python-version").exists():
-        files[".python-version"] = f"{python_version}\n"
+    files = update.files
     report = FileReport()
-    for rel in _prune_stale_ci_files(project_dir, keep=generated.keys()):
+    for rel in remove_stale_ci_files(project_dir, keep=update.generated.keys()):
         report.add(rel, "removed")
     # Every generated file, not only those just changed: one written by an earlier run and
     # never committed is recorded now.
     report.write_generated(project_dir, files)
-    if python_pin and ".python-version" not in files:
+    if update.python_pin and ".python-version" not in files:
         report.add(".python-version", "unchanged")
     report.echo()
     report.capture(project_dir)
+    if update.haute_requirement is not None:
+        click.echo(
+            f"pyproject.toml now asks for {update.haute_requirement}, so CI installs the Haute "
+            "these CI files were written for, whose haute ci lock the lint job runs."
+        )
     if report.changed:
         click.echo("Review the changes (git status, then git diff) and commit them.")
     else:
         click.echo("The CI files are up to date.")
     if requirements_lock and not (project_dir / REQUIREMENTS_LOCK_FILE).exists():
         click.echo(
-            f"[ci] requirements_lock is on and there is no {REQUIREMENTS_LOCK_FILE} yet; CI "
-            f"checks it. Where uv is installed, run:\n  {REQUIREMENTS_LOCK_EXPORT}\n"
-            f"then commit {REQUIREMENTS_LOCK_FILE}."
+            f"[ci] requirements_lock is on and there is no {REQUIREMENTS_LOCK_FILE} yet. CI "
+            "makes it, with uv.lock, at the next push, in its Package lock run, and Push in the "
+            "editor brings both in."
         )
+
+
+def handle_ci_lock() -> None:
+    """``haute ci lock``: CI's lock check of a project whose computers bar uv
+    (:func:`haute._package_lock.check_lock`), exiting 1 when the commit lacks the lock."""
+    from haute._package_lock import PackageLockError, check_lock
+
+    project_dir, deploy_config = _project()
+    try:
+        passed = check_lock(project_dir, click.echo, provider=deploy_config.ci.provider)
+    except PackageLockError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if not passed:
+        raise SystemExit(1)
 
 
 def registry_host(registry: str) -> str:
@@ -327,6 +261,49 @@ def handle_ci_registry_host() -> None:
     click.echo(registry_host(deploy_config.container.registry))
 
 
+def handle_ci_check_run() -> None:
+    """Print that this run may deploy staging, or exit 1 (``ClickException``) in the words of
+    :func:`haute._ci_run.check_run`, which asks the provider with the step's token."""
+    from haute import _ci_run
+
+    try:
+        said = _ci_run.check_run(os.environ, _ci_run.http_get)
+    except _ci_run.CheckRunError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(said)
+
+
+def handle_ci_release_tag(config: CiReleaseTagConfig) -> None:
+    """Print the git tag a generated production job pushes, one line.
+
+    With a record, the tag of the release the production step's record names
+    (:func:`haute.deploy._release_record.release_tag`); a record of another step exits 1 in
+    the validator's words. Without one, ``deploy/`` and the short commit checked out, exiting
+    1 when git names none.
+    """
+    from haute.deploy._release_record import read_record, release_tag
+    from haute.errors import DeployError
+
+    if config.record is not None:
+        try:
+            record = read_record(config.record, written_by="released")
+        except DeployError as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(release_tag(record))
+        return
+    from haute._scaffold import RELEASE_TAG_PREFIX
+    from haute.deploy._utils import checked_out_commit
+
+    root = current_project().root
+    commit = checked_out_commit(root)
+    if commit is None:
+        raise click.ClickException(
+            f"git names no commit checked out in {root}: run this in the checkout of the "
+            "commit to tag, or give the production step's record."
+        )
+    click.echo(f"{RELEASE_TAG_PREFIX}{commit[:7]}")
+
+
 @click.group(name="ci", cls=HauteCommandGroup)
 def ci() -> None:
     """The CI files and secrets a project's deploys need."""
@@ -355,7 +332,27 @@ def update() -> None:
     handle_ci_update()
 
 
+@ci.command(name="lock", need="project")
+def lock() -> None:
+    """Lock the packages, and keep the lock for the run when the commit lacks it ([ci]
+    requirements_lock)."""
+    handle_ci_lock()
+
+
 @ci.command(name="registry-host", need="project")
 def registry_host_command() -> None:
     """Print the host of the registry a container deploy pushes to."""
     handle_ci_registry_host()
+
+
+@ci.command(name="check-run", need="none")
+def check_run_command() -> None:
+    """Pass only when this CI run has never published its checked release."""
+    handle_ci_check_run()
+
+
+@ci.command(name="release-tag", need="none")
+@click.argument("record", required=False, type=click.Path(path_type=Path, dir_okay=False))
+def release_tag_command(record: Path | None) -> None:
+    """Print the git tag a production release is tagged with."""
+    handle_ci_release_tag(CiReleaseTagConfig(record=record))

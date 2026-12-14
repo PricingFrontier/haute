@@ -26,8 +26,13 @@ import { portableKey } from "../utils/portableKey"
 import { serial } from "../utils/serial"
 import useToastStore from "./useToastStore"
 
+// The bounds the pane holds each setting to, never looser than the server's: the
+// streaming chunk's (`StreamingChunkSize`) and the rows a node preview may show
+// (`PreviewNodeRequest.row_limit`). tests/test_backend_frontend_contracts.py holds them so.
 export const MIN_CHUNK_ROWS = 1000
 export const MAX_CHUNK_ROWS = 10_000_000
+export const MIN_PREVIEW_ROWS = 1
+export const MAX_PREVIEW_ROWS = 10_000
 
 export type PipelineSettingKey = keyof PipelineSettingsValues
 

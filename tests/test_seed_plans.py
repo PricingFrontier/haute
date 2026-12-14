@@ -1868,12 +1868,12 @@ def test_costly_segment_keeps_structural_and_consumed_captures(
     assert {node: c.kind for node, c in d1.captures.items()} == {"S": CaptureKind.CONSUMED}
     assert d1.skipped_captures == {}
 
-    # flat-file API Input → select → fan-out: STRUCTURAL
+    # Quote Input with no file chosen → select → fan-out: STRUCTURAL
     # (a source is never captured, its segment is costly)
     api_graph = _graph(
         project,
         [
-            ("api", NodeType.API_INPUT, {"path": str(project / "quotes.csv")}),
+            ("api", NodeType.API_INPUT, {"path": ""}),
             ("S", NodeType.POLARS, _code("df = api.select('id', 'a')")),
             ("C1", NodeType.POLARS, _code("df = S.select('id')")),
             ("C2", NodeType.POLARS, _code("df = S.select('a')")),

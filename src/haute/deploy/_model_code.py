@@ -4,64 +4,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import mlflow.pyfunc
-import numpy as np
-import pandas as pd
 from mlflow.models import set_model
 from mlflow.pyfunc import PythonModelContext
 
 from haute._types import PipelineGraph
-
-if TYPE_CHECKING:
-    from haute.deploy._request_frame import RequestReader
-    from haute.deploy._scorer import DeployInput
-
-
-def _plain(value: Any) -> Any:
-    """*value* as JSON holds it: numpy's scalars and arrays, which a pandas frame built
-    by hand may carry inside a table, as Python's own, and a ``datetime64`` as its ISO
-    text at its own precision (``item()`` would give a nanosecond one as a bare integer,
-    and a Python ``datetime`` holds only microseconds), a missing one as null."""
-    if isinstance(value, dict):
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, list | tuple | np.ndarray):
-        return [_plain(item) for item in value]
-    if isinstance(value, np.datetime64):
-        return None if np.isnat(value) else str(np.datetime_as_string(value))
-    if isinstance(value, np.generic):
-        return value.item()
-    return value
-
-
-def _request(reader: RequestReader, model_input: pd.DataFrame) -> DeployInput:
-    """The request as the pipeline's request input takes it.
-
-    A Workbench Input, and a Quote Input with tables, read their quotes as their records,
-    each value as it was sent: a frame inferred from the request would type a column the
-    tables do not name, and fail on one of mixed types, before the reader could leave it
-    unread, where the signature lets any value through (specs/workbench). Any other
-    request input takes a frame typed by its declared *input_schema*, as a container's
-    request is, leaving out only the *omittable* columns: pandas has no typed null, so a
-    missing value (``NaN``, ``NaT``, ``NA``) is a null first. *reader* reads either
-    (:class:`~haute.deploy._request_frame.RequestReader`).
-    """
-    records = [_plain(record) for record in model_input.to_dict(orient="records")]
-    if reader.records:
-        return reader.read(records)
-    present = [
-        {key: None if _missing(value) else value for key, value in record.items()}
-        for record in records
-    ]
-    return reader.read(present)
-
-
-def _missing(value: object) -> bool:
-    """Whether *value* is pandas' missing value (``NaN``, ``NaT``, ``NA``)."""
-    import pandas as pd
-
-    return not isinstance(value, dict | list | tuple) and bool(pd.isna(value))
 
 
 def _require_deployed_polars(deployed: str) -> None:
@@ -108,11 +57,6 @@ class HauteModel(mlflow.pyfunc.PythonModel):  # type: ignore[name-defined]
         from haute.deploy._request_rows import RequestRows
 
         self._request_rows = RequestRows.from_manifest(self._manifest["request_rows"])
-        from haute.deploy._request_frame import RequestReader
-
-        # The request read as a container's is: a flat Quote Input's framed by the schema
-        # its sample recorded, leaving out only its exposures, priced for a full term.
-        self._reader = RequestReader.of(self._graph, self._input_node_ids, self._manifest)
 
         manifest_artifacts = set(self._manifest.get("artifacts", {}))
         missing_artifacts = sorted(manifest_artifacts - set(context.artifacts))
@@ -128,32 +72,36 @@ class HauteModel(mlflow.pyfunc.PythonModel):  # type: ignore[name-defined]
     def predict(
         self,
         context: PythonModelContext,
-        model_input: pd.DataFrame,
+        model_input: list[dict[str, Any]],
         params: dict | None = None,
-    ) -> pd.DataFrame:
-        """Score one or more rows through the pipeline, in the model's project."""
+    ) -> list[dict[str, Any]]:
+        """Score the request's quotes through the pipeline, in the model's project.
+
+        The type hints are the model's signature: MLflow records an object of any values per
+        quote, in and out, so a request is ``inputs``, a list of quotes, which MLflow hands
+        over as they were sent, never as a pandas frame typed by the whole batch. The
+        request input reads and types each quote, as a container's ``/quote`` does
+        (specs/deploy).
+        """
 
         from haute._project_context import project_scope
 
         with project_scope(self._project):
             return self._predict(model_input)
 
-    def _predict(self, model_input: pd.DataFrame) -> pd.DataFrame:
-        from haute.deploy._response_json import refuse_non_finite
-        from haute.deploy._scorer import admit_deploy_execution, score_graph
+    def _predict(self, quotes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        from haute.deploy._response_json import response_values
+        from haute.deploy._scorer import QuoteRequest, admit_deploy_execution, score_graph
 
         execution_context = admit_deploy_execution(
             operation="deploy_pyfunc_predict",
-            row_count=len(model_input),
+            row_count=len(quotes),
         )
         preserve_primary_error = False
         try:
-            with execution_context.stage("deploy_from_pandas"):
-                input_df = _request(self._reader, model_input)
-            execution_context.checkpoint(label="after_deploy_from_pandas")
             result = score_graph(
                 graph=self._graph,
-                input_df=input_df,
+                input_df=QuoteRequest(tuple(quotes)),
                 input_node_ids=self._input_node_ids,
                 output_node_id=self._output_node_id,
                 artifact_paths=self._artifact_paths,
@@ -162,13 +110,13 @@ class HauteModel(mlflow.pyfunc.PythonModel):  # type: ignore[name-defined]
                 retain_admission_on_success=True,
                 request_rows=self._request_rows,
             )
-            # Serving encodes the answer as JSON, which holds no NaN or infinity: one is
-            # refused naming its column and quote, as a container's /quote refuses it.
-            refuse_non_finite(result, first_quote=None if len(model_input) == 1 else 0)
-            with execution_context.stage("deploy_to_pandas"):
-                pandas_result = result.to_pandas()
-            execution_context.checkpoint(label="after_deploy_to_pandas")
-            return pandas_result
+            # The container's response rows, as the JSON its response writes: MLflow's own
+            # writer takes no date, time or decimal, and a NaN or an infinity is refused
+            # naming its column and quote, as a container's /quote refuses it.
+            with execution_context.stage("deploy_answer_rows"):
+                answer = response_values(result, first_quote=None if len(quotes) == 1 else 0)
+            execution_context.checkpoint(label="after_deploy_answer_rows")
+            return answer
         except BaseException:
             preserve_primary_error = True
             raise

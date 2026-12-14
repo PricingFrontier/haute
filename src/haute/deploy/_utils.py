@@ -92,6 +92,19 @@ def _drop_samples(graph: dict[str, Any]) -> None:
         _drop_samples(submodel["graph"])
 
 
+def checked_out_commit(project_root: Path) -> str | None:
+    """The commit checked out in *project_root*, in full, or None where git names none (no
+    git, no repository, no commit yet). A scoring image records it as the commit it was
+    built from, and ``haute smoke`` holds the service that answers to it."""
+    # Imported here: this module is read where a deployment is served, which runs no git.
+    from haute._git_core import _run_git_ok, git_binary_available
+
+    if not git_binary_available():
+        return None
+    named, commit = _run_git_ok("rev-parse", "HEAD", cwd=project_root)
+    return (commit.strip() or None) if named else None
+
+
 def build_manifest(resolved: ResolvedDeploy) -> dict[str, Any]:
     """Build the deployment manifest dict.
 
@@ -115,7 +128,6 @@ def build_manifest(resolved: ResolvedDeploy) -> dict[str, Any]:
         "output_node_id": resolved.output_node_id,
         "output_fields": config.output_fields,
         "input_schema": resolved.input_schema,
-        "omittable_inputs": resolved.omittable_inputs,
         "output_schema": resolved.output_schema,
         "execution_policy": resolved.execution_policy,
         "artifacts": {name: path.as_posix() for name, path in resolved.artifacts.items()},

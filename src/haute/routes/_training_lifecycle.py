@@ -262,11 +262,13 @@ def _downsampling_warning(
         return estimate.warning
     joins = [f"'{node_display_name(graph, join)}'" for join in estimate.unbounded_join_node_ids]
     subject = joins[0] if len(joins) == 1 else f"{', '.join(joins[:-1])} and {joins[-1]}"
-    verb = "has" if len(joins) == 1 else "have"
+    unvalidated = (
+        "does not validate its join keys" if len(joins) == 1 else "do not validate their join keys"
+    )
     return (
         f"Dataset downsampled to {limit:,} rows to fit in available RAM "
         f"({estimate.available_bytes / 1024**3:.1f} GB). Its row count is not proven: "
-        f"{subject} {verb} no key contract, so up to {estimate.total_rows:,} rows could arrive."
+        f"{subject} {unvalidated}, so up to {estimate.total_rows:,} rows could arrive."
     )
 
 

@@ -1,11 +1,9 @@
 # Constant
 
-You have values that don't change per quote  - expense loadings, tax rates, minimum premiums. The Constant node stores them in one place so every part of your pipeline can reference them.
+You have values that don't change per quote: expense loadings, tax rates, minimum premiums, effective dates. The Constant node stores them in one place, available to every downstream node.
 
 !!! info "When to use"
-    Use this to store values that don't change per quote  - expense loadings, tax rates, minimum premiums, effective dates. These values are available to every downstream node.
-
-    To read a value in any node without joining it on, or to give it a different value per source, use a [global constant](#global-constants) instead.
+    Use this to store values that don't change per quote. To read a value in any node without joining it on, or to give it a different value per source, use a [global constant](#global-constants) instead.
 
 A Constant has no inputs. Its output is a single-row table with one column per value. The panel has two tabs: **CONFIG** and **COLUMNS**.
 
@@ -16,16 +14,32 @@ A Constant has no inputs. Its output is a single-row table with one column per v
 | Field | What it does |
 |---|---|
 | Name (placeholder "name") | The column the value becomes. Every value needs its own name: clearing a name is refused ("Enter a name"), so the value keeps its last name until you type a new one, and a name another row uses is refused ("Another value is named expense_loading"). |
-| Value (placeholder "value") | The value. A number written as numbers are written becomes a number: a whole number stays whole (`250`) and a decimal stays a decimal (`1.15`). Anything else stays text, so a code with a leading zero (`0123`) keeps it, and `1E5`, `1.50` and `True` stay as typed. `nan`, `inf` and a whole number too large for a 64-bit integer are refused ("Enter a finite number, or text."). The value runs as it is saved: what you see in the settings file is what the node outputs. |
+| Value (placeholder "value") | The value: a number or text, decided by what you type (see below). |
+
+A value is a number only when you type it in the plain form a number is saved in. Anything else is text, kept as typed:
+
+| You type | The value is |
+|---|---|
+| A whole number with no leading zero or plus sign, such as `250` | A whole number, which stays whole |
+| A decimal with a digit on each side of the point, no extra zeros at the end and no exponent, such as `1.15` or `1.0` | A decimal, which stays a decimal |
+| Anything else, such as `0123`, `1E5`, `1.50`, `.5` or `True` | Text, as typed. A code with a leading zero keeps it. |
+| `nan`, `inf`, or a whole number too large for a 64-bit integer | Refused ("Enter a finite number, or text.") |
+
+So type a loading as `1.5`, not `1.50`: with the extra zero it is text.
+
+The value runs as it is saved: what you see in the settings file is what the node outputs.
 
 - **Add value** adds a row with the value `0`, named with the first free `constant_<n>` (`constant_2`, `constant_3` and so on).
 - The bin at the end of a row (its tooltip reads "Remove") deletes it.
 
 A new node starts with one value, `constant_1` = `1.0`. With no named values at all, the node outputs a single column called `constant`.
 
+!!! note "Dates"
+    A value is a number or text, never a date. For dates, type them as text (e.g. `2025-01-01`) and convert them in a downstream Transform node if needed, for example with a **Change types** step to **Date (date)**.
+
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which of the constants the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which of the constants the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Connecting to other nodes
 
@@ -38,14 +52,17 @@ The Constant node produces a single-row table. To give every row of your main da
 
 1. Add a Constant node called `params`. Change the first row to `expense_loading` = `1.15`.
 2. Click **Add value** twice and fill in `tax_rate` = `0.12` and `min_premium` = `250`.
-3. Connect `params` and your data, `quotes`, to a Transform node. **Start from** `quotes`, add **Join another input** with **cross: every combination of rows** and `params`, then add **Formula** with **Column name** `loaded_premium` and the formula `base_premium * expense_loading`.
+3. Connect `params` and your data, `quotes`, to a Transform node.
+4. In the Transform node, **Start from** `quotes`.
+5. Add **Join another input** with **cross: every combination of rows** and `params`.
+6. Add **Formula** with **Column name** `loaded_premium` and the formula `base_premium * expense_loading`.
 
 The Constant's preview is one row:
 
 ```
 | expense_loading | tax_rate | min_premium |
 |-----------------|----------|-------------|
-| 1.15            | 0.12     | 250.0       |
+| 1.15            | 0.12     | 250         |
 ```
 
 and the Transform node's **Generated code** panel shows:
@@ -57,9 +74,6 @@ df = df.with_columns(
     (pl.col("base_premium") * pl.col("expense_loading")).alias("loaded_premium")
 )
 ```
-
-!!! note "Dates"
-    Values are stored as text and turned into numbers where possible. For dates, type them as text (e.g. `2025-01-01`) and convert them in a downstream Transform node if needed, for example with a **Change types** step to **Date (date)**.
 
 ## Global constants
 
@@ -74,9 +88,18 @@ Global constants belong to the pipeline rather than to a node: every node can re
 | **USED BY** | How many nodes read the constant; point at the number to see which. |
 | The bin | Deletes the constant. |
 
-**Add constant** adds an empty **Decimal** constant named `constant_1`, `constant_2` and so on. A name that is invalid or already used, or a value that is invalid or left empty (empty text is allowed), is outlined and listed under the table, and the pipeline cannot be saved until it is fixed. A split constant with no value for a source is marked as missing but can be saved; a node that reads it under that source fails, naming the constant and the source. Renaming or deleting a constant that nodes read asks first, naming those nodes.
+- **Add constant** adds an empty **Decimal** constant named `constant_1`, `constant_2` and so on.
+- **What blocks a save.** A name that is invalid or already used, or a value that is invalid or left empty, is outlined and listed under the table. The pipeline cannot be saved until it is fixed. Empty text is allowed.
+- **A value missing for one source.** A split constant with no value for a source is marked as missing but can be saved. A node that reads it under that source fails, and the message names the constant and the source.
+- **Renaming or deleting** a constant that nodes read asks first, naming those nodes.
 
-A run reads each constant's value for the source it runs under: the toolbar's source for previews and traces, the source a Data Output write or a solve runs on (see [Source Switch](source-switch.md)), and `live` for the deployed pipeline. To use one in a node:
+A run reads each constant's value for the source it runs under:
+
+- Previews and traces use the toolbar's source.
+- A Data Output write or a solve uses the source it runs on (see [Source Switch](source-switch.md)).
+- The deployed pipeline uses `live`.
+
+To use a constant in a node:
 
 - **In a step**, choose **Constant** as the kind of a value (offered where a constant of the right type exists), then pick the constant. In a formula, type the constant's name, or `global_constants.<name>` when a column has the same name.
 - **In code**, such as a **Free code** step, write `global_constants.<name>`, for example `pl.col("base_premium") * global_constants.expense_loading`.

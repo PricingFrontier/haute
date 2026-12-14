@@ -208,7 +208,7 @@ export function NodeConfigEditor({
       return <BandingEditor config={config} onUpdate={onUpdateConfig} inputSources={inputSources} onDeleteInput={onDeleteEdge} upstreamColumns={upstreamColumns} accentColor={accentColor} previewRows={previewRows} nodeId={node.id} />
 
     case NODE_TYPES.SCENARIO_EXPANDER:
-      return <ScenarioExpanderEditor config={config} onUpdate={onUpdateConfig} inputSources={inputSources} onDeleteInput={onDeleteEdge} upstreamColumns={upstreamColumns} />
+      return <ScenarioExpanderEditor config={config} onUpdate={onUpdateConfig} inputSources={inputSources} onDeleteInput={onDeleteEdge} />
 
     case NODE_TYPES.RATING_STEP:
       return <RatingStepEditor config={config} onUpdate={onUpdateConfig} inputSources={inputSources} onDeleteInput={onDeleteEdge} upstreamColumns={upstreamColumns} previewRows={previewRows} accentColor={accentColor} nodeId={node.id} section={ratingSection} />

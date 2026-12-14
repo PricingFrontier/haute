@@ -5,13 +5,19 @@ You've calculated a price. Now you choose which columns to send back in the API 
 !!! info "When to use"
     Use this to define the API response for live pricing. For saving results to a file (batch scoring), use [Data Output](data-output.md) instead. You can use both in the same pipeline.
 
-Each incoming connection is one frame. A single frame is the usual case; several frames let the response nest child arrays, such as each quote's drivers. Each array level of the response takes one frame: two frames that would both fill the top-level objects (or both fill one nested array) are rejected. Join them upstream with an [Edge Join](edge-join.md) or [Transform](transform.md) node, or map one of them into a child array. The node assembles the response document from the mapping described below.
+    A live pricing deployment needs a Quote Response or [Workbench Output](workbench-output.md) node, and a pipeline can have only one of them. A batch-only pipeline (using Data Output) doesn't need one.
+
+Each incoming connection is one frame (a table of data). The node assembles the response document from the mapping described below.
+
+The response is a JSON document. Its top level is an array of objects, the root array `$[:]`, and an object can hold nested arrays, such as each quote's drivers.
+
+- **A single frame is the usual case.**
+- **Several frames let the response nest child arrays.**
+- **Each array level of the response takes one frame.** Two frames that would both fill the top-level objects (or both fill one nested array) are rejected. Join them upstream with an [Edge Join](edge-join.md) or [Transform](transform.md) node, or map one of them into a child array.
 
 ## The panel
 
 The node's panel has no tabs: its settings sit on one page, and it has no **COLUMNS** tab because the mapping below chooses the fields.
-
-The response is a JSON document.
 
 **RESPONSE MAPPING**
 
@@ -20,6 +26,17 @@ With nothing connected, the panel says **Connect input frames to map them to the
 - **Frames (N)**: click to show each connected frame's columns and types. The icons beside it copy or download the list of frames (as tab-separated text, CSV or TSV) or the whole mapping as JSON.
 - **Output preview**: expand it (or refresh it) to assemble the whole response document from the current mapping, before you save. It shows **The assembled document is empty (no enabled rows mapped, or no source rows).** when nothing would be returned.
 - One block per frame, named after the frame and showing its field count, its path prefix and an **enabled** box.
+
+An output path says where a field goes in the response. It uses the same path notation as the [Quote Input](quote-input.md#nested-requests) tables, and every path starts at the root array `$[:]`:
+
+- `$[:].final_premium` is a field of each top-level response object.
+- `$[:].drivers[:].age_factor` is a field of each object in a nested `drivers` array.
+
+A child frame nests under its parent by the parent-level fields it also maps, for example `$[:].quote_id`.
+
+A deployment whose response nests a quote's own rows, such as its drivers, answers a request of several quotes one quote at a time, so each quote's drivers are its own (see [Requests with several quotes](../../deployment/requests.md#requests-with-several-quotes)).
+
+Fields whose value is null, and empty arrays or objects, are left out of the response.
 
 A frame block has:
 
@@ -33,13 +50,21 @@ A frame block has:
 | Table icons | Copy the frame's rows as tab-separated text or its mapping as JSON, download them as JSON, CSV or TSV, or paste tab-separated rows in (`column`, `output_path`, and optionally `enabled`). |
 | **Input data** | Expand it to preview the frame's incoming rows as JSON. |
 
-Each mapping row has a tick box (include this field in the response), the source column (**- column -** until you choose one), its output path (placeholder `$[:].field`) and a **×** to remove it. An empty path shows **An output path is required.**, and a path that clashes with another field's path in the same frame is flagged.
+Each mapping row has:
 
-Renaming an incoming frame updates its mapping rows, including disabled rows. Disabled rows do not block a rename because their paths duplicate another row; enabled mappings must remain distinct.
+| Control | What it does |
+|---|---|
+| Tick box | Includes this field in the response. |
+| Source column | The column the field is filled from. It shows **- column -** until you choose one. |
+| Output path | The field's path in the response (placeholder `$[:].field`). An empty path shows **An output path is required.**, and a path that clashes with another field's path in the same frame is flagged. |
+| **×** | Removes the row. |
 
-An output path uses the same path notation as the Quote Input tables: `$[:].final_premium` is a field of each top-level response object, and `$[:].drivers[:].age_factor` is a field of each object in a nested `drivers` array. Every path starts at the root array `$[:]`. A child frame nests under its parent by the parent-level fields it also maps, for example `$[:].quote_id`. A deployment whose response nests a quote's own rows, such as its drivers, answers a request of several quotes one quote at a time, so each quote's drivers are its own (see [Requests with several quotes](../../deployment/index.md#requests-with-several-quotes)).
+Renaming an incoming frame updates its mapping rows, including disabled rows. Enabled rows must stay distinct: a rename that would leave two enabled rows with the same frame and output path is refused. A disabled row whose path duplicates another row's does not block the rename.
 
-The panel warns when two connected frames resolve to the same name (give the sources distinct names before mapping them), and when two frames emit at the same array level (join them upstream or map one of them to a different level).
+The panel warns in two cases:
+
+- **Two connected frames resolve to the same name.** Give the sources distinct names before mapping them.
+- **Two frames emit at the same array level.** Join them upstream or map one of them to a different level.
 
 ## Example
 
@@ -49,13 +74,7 @@ Returning the quote ID, the final premium and the area factor:
 2. Expand the `priced` block and click **Add row** three times. Map `quote_id` to `$[:].quote_id`, `final_premium` to `$[:].final_premium` and `area_factor` to `$[:].area_factor`. (Or click **Infer** and untick or remove the rows you don't want.)
 3. Expand **Output preview** to check the document.
 
-The API response then holds only the quote ID, the final premium, and the area factor. All other columns (raw inputs, intermediate calculations) are still computed but not exposed. Fields whose value is null, and empty arrays or objects, are left out of the response.
-
-!!! warning "One per pipeline"
-    You can only have one Quote Response or [Workbench Output](workbench-output.md) node in a pipeline.
-
-!!! note "Required for live pricing"
-    A Quote Response or Workbench Output node is required for live pricing deployments. If your pipeline is batch-only (using Data Output), you don't need one.
+The API response then holds only the quote ID, the final premium, and the area factor. All other columns (raw inputs, intermediate calculations) are still computed but not exposed.
 
 ??? note "In the pipeline file"
     A pipeline holds one Quote Response, so the node is always named `quote_response`, and it has no rename.

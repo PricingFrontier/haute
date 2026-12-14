@@ -136,8 +136,8 @@ def hosted_source(name: str, environ: Mapping[str, str]) -> Source:
     """The connection *name* as a hosted app's host gives it, by the variables named for it
     (``hosted_stem``): ``_URL``, a database's credential-free SQLAlchemy URL, an API's
     base URL or ``databricks://<host>/<http_path>``; ``_USERNAME`` and ``_PASSWORD`` a
-    password sign-in, else the app's own managed identity; ``_TOKEN`` a Databricks token or
-    an API's bearer token."""
+    password sign-in, else the app's own managed identity, on SQL Server alone (PostgreSQL
+    is refused without them); ``_TOKEN`` a Databricks token or an API's bearer token."""
     from haute._connections import hosted_stem
     from haute._credential_security import validate_credential_free_uri
     from haute._quote_store._providers import SignIn, provider_of
@@ -177,6 +177,13 @@ def hosted_source(name: str, environ: Mapping[str, str]) -> Source:
         raise ImportRefusedError(f"{where} is no URL of a database this app reaches.") from exc
     user = environ.get(f"{stem}_USERNAME", "").strip()
     password = environ.get(f"{stem}_PASSWORD", "")
+    if not user and provider.name == "postgresql":
+        # PostgreSQL takes a managed identity's token only beside the role mapped to it,
+        # which nothing here names: sent with no user, the database would refuse it.
+        raise ImportRefusedError(
+            f"The {name} connection is a PostgreSQL database, which this app signs in to with "
+            f"a login: set {stem}_USERNAME and {stem}_PASSWORD on its host."
+        )
     sign_in = (
         SignIn("password", username=user, secret=password)
         if user

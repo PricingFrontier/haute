@@ -30,10 +30,12 @@
 | `src/haute/_pipeline_recovery.py` | [server-api](../server-api/low-level.md)-owned editor-only recovery orchestration and availability diagnostics, forbidden to canonical parser consumers. |
 | `src/haute/_graph_shape.py` | Topology-only invariants independent of any single node's config (`validate_graph_shape_contracts`, `validate_pipeline_graph_shape_contracts`), including submodel child graphs. |
 | `src/haute/_scaffold.py` | `haute init` template strings: `haute.toml` (`haute_toml` for an automated project, `workbench_haute_toml` for a workbench one), `.env.example` (`env_example`, `app_env_example`), `connections.toml` (`connections_toml`), CI YAML for 3 providers × 7 deploy targets (`ci_files`, which `haute ci update` also writes) and a workbench project's for 3 providers (`workbench_ci_files`, likewise), the CI secrets a target or an app host needs and their `.env.example` placeholders (`ci_secret_names`, `env_example_placeholders`), whose of the two a project's CI reads (`ci_credentials`), starter pipeline/tests/utilities, pre-commit hook. |
+| `src/haute/_ci_environment.py` | A CI job's environment read as its provider means it: `drop_unexpanded_macros` removes each variable whose value is its own Azure DevOps macro, `$(NAME)`, which a step given `NAME: $(NAME)` holds for a variable the pipeline lacks, and `missing_credentials_hint` words what a CI job with no MLflow credentials has to add (**What resolving a pipeline reads**, below). |
 | `src/haute/_scaffold_files.py` | How `haute init` writes a project's files (READ-03): `lf_bytes` and `write_lf` write UTF-8 text with LF line endings whatever the platform, and `ensure_gitattributes` adds to the project's `.gitattributes` each of `GITATTRIBUTES_ENTRIES` it lacks (LF for the Python, JSON, TOML, YAML and Markdown files, the LightGBM model text (`*.lgbm`), the pre-commit hook and `.env.example` Haute writes, and `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`), CSV left out, `uv.lock` and `requirements.lock.txt` marked generated), answering what it added. |
-| `src/haute/_without_uv.py` | What a message suggesting a uv command adds for a computer whose policy bars uv: `ADD_WITHOUT_UV` after a `uv add` (ask whoever maintains the project's dependencies) and `SYNC_WITHOUT_UV` after a `uv sync` (reinstall from `requirements.lock.txt`), so no hint offers a pip command as doing what the uv one does. |
+| `src/haute/_package_lock.py` | `haute ci lock`, CI's half of the package lock of a project whose computers bar uv (`[ci] requirements_lock`): `check_lock(project_root, say, provider=...)` locks with uv (`haute.deploy._lock.run_uv`), exports `requirements.lock.txt` (`REQUIREMENTS_LOCK_EXPORT`), compares both with HEAD and, when either differs, writes them with their key to `CI_LOCK_FOLDER` (`haute-lock/`) for the Package lock workflow (`lock.yml`) to keep as its run's artifact, and says what to press in the editor; it refuses an Azure DevOps or GitLab project, which has no CI lock. |
+| `src/haute/_without_uv.py` | What a message suggesting a uv command adds for a computer whose policy bars uv: `ADD_WITHOUT_UV` after a `uv add` (add it to `pyproject.toml`, which CI locks) and `SYNC_WITHOUT_UV` after a `uv sync` (reinstall from `requirements.lock.txt`), so no hint offers a pip command as doing what the uv one does. |
 | `src/haute/_project_python.py` | The project's Python, one version for local development, CI and the deployed model: `.python-version`'s pin or the lowest release `requires-python` admits, at minor precision only when it admits the whole minor (`project_python_version`, which `haute init` writes and pins CI and container base images to), the deployed model's Python (`deployed_python_version`), the checks deploy runs on the interpreter and a container's base image (`deploy_python_mismatch`, `admits`, `base_image_python_version`), and `ProjectPythonError` for a declaration it cannot read or that contradicts the other. |
-| `src/haute/_project_settings.py` | The one parse of `haute.toml`: `read_project_settings(folder)` (the file read now, none without one) returns `ProjectSettings` (`path`, `text` with a leading byte-order mark taken off, `table(name)` a copy of a top-level table, `document()`, `path_setting(table, key)` a path setting by the node-path rule (`PATH_SETTINGS`: `[project].pipeline`, `[test_quotes].dir`, `[mlflow].folder`; a backslash a separator), `configured_pipeline`); a file that is not UTF-8 (named by byte position), malformed TOML (TOML's line and column), an unknown table or key across the whole file (`_schema`, the assistant's and the workbench's key sets imported from their readers, a sub-table the project names, a workbench environment's, checked against one schema, a key refused in its reader's own words), a table that is not one, a path that is not text or starts or ends with a space, or a configured pipeline outside the project raises `ProjectSettingsError` (a `ConfigError` carrying `path`, `text`, `line`, `column`). `settings_path`/`has_settings` name the file; `write_settings_text` (a whole file, checked) and `write_settings_table` (one table replaced through tomlkit, the rest kept) are its writers. Nothing is cached: each call reads the file. |
+| `src/haute/_project_settings.py` | The one parse of `haute.toml`: `read_project_settings(folder)` (the file read now, none without one) returns `ProjectSettings` (`path`, `text` with a leading byte-order mark taken off, `table(name)` a copy of a top-level table, `document()`, `path_setting(table, key)` a path setting by the node-path rule (`PATH_SETTINGS`: `[project].pipeline`, `[test_quotes].dir`, `[mlflow].folder`; a backslash a separator), `configured_pipeline`); a file that is not UTF-8 (named by byte position), malformed TOML (TOML's line and column), an unknown table or key across the whole file (`_schema`, the assistant's and the workbench's key sets imported from their readers, a sub-table the project names, a workbench environment's, checked against one schema, a key refused in its reader's own words), a table that is not one, a path that is not text or starts or ends with a space, or a configured pipeline outside the project raises `ProjectSettingsError` (a `ConfigError` carrying `path`, `text`, `line`, `column`). `settings_path`/`has_settings` name the file; `write_settings_text` (a whole file, checked) and `write_settings_table` (one table replaced through tomlkit, the rest kept) are its writers; `settings_text_with(folder, table, key, value)` is the text with one key of a top-level table set through tomlkit, in the shape the file gives the table (a header, only its sub-tables' headers, a header other tables split from its sub-tables, whose first part takes the key, or inline) and the table made where there is none, the rest of the file, the table's other keys, its sub-tables and comments kept, checked by the one parse and refused when the key does not read back set and written by no one here (the editor's offer to have CI make the package lock writes it with the files it goes with). Nothing is cached: each call reads the file. |
 | `src/haute/_project.py` | The one finder (`find_project_root(start)`: the first folder at or above *start* holding a `haute.toml`, none without one, `ProjectOutsideGitError` for one outside a git repository; `get_project_root(start)`, which raises `NoProjectError` where none is found; `is_haute_project`), the configured pipeline checked (`configured_pipeline_file(root)`: `PipelineFileError` for a file missing, unreadable (with the system's reason), or, only for a file read without `haute.Pipeline`, not a pipeline; the extension in any letter case) and pipeline-file resolution (`resolve_pipeline_file(path)`, 4-tier fallback in a folder; the CLI passes the shell's working directory when no path is given). |
 | `src/haute/_project_context.py` | The project a call works in. `ProjectContext` (frozen, slotted, picklable: the absolute, resolved `root`; `ProjectContext.at(root)` takes the root as given; the `pipeline_dir` property reads the root's `haute.toml` through the settings parse when used: the folder of `[project].pipeline`, or the root without one, a file the parse refuses raising the parse's refusal), `find_project(start)` (the finder's project, or none without a `haute.toml`), `resolve_project(start)` (the finder for a caller that needs a project, raising where none is found), `project_scope(context)` (a context manager over one `ContextVar`, the one accessor's installer) and `current_project()` (the installed context, `NoProjectContextError` when none; `installed_project()`, for an entry point that installs its own, reports that nothing is installed instead of raising), `standalone_project_scope(source_file)` and `project_holding(folder)` (a standalone run's or a file-given CLI command's project: an installed one, else the project holding the file's folder, else that folder when no `haute.toml` is above it, a `haute.toml` outside git refused; no file: the working directory, the one entry-point read of it), `graph_pipeline_dir(graph)` (the folder of `graph.source_file`, a relative one under the project root), `context_thread` (a `threading.Thread` running its target in a copy of the starting context) and `ProjectContextMiddleware` (ASGI, installs an app's context for every HTTP request, websocket and lifespan). |
 | `src/haute/_project_layout.py` | The project's folder layout: `FILES_FOLDER` (`files`, the name of the pipeline folder's versioned files folder and of the project root's local one), `PIPELINE_FILES_SUBFOLDERS` (the pipeline folder's `files/` holds `data/`, `models/` and `params/`), `LOCAL_FILES_SUBFOLDERS` (the root's unversioned `files/` holds `data/` and `outputs/`), `LOCAL_OUTPUTS_FOLDER` (`files/outputs`, where runs write a bare filename), `VERSIONED_FILE_LIMIT_BYTES`, `versioned_name` (whether a path names a file the project versions through Haute), `pipeline_folder` (the configured pipeline folder when it lies below the project root), `pipeline_files_folder` and `default_model_folder`. |
@@ -43,8 +45,9 @@
 
 - **`Node`** (dataclass, `src/haute/pipeline.py`) — `name`, `description`, `fn`, `is_source`,
   `config: dict`, and `kind` (`"transform"`, `"declaration"` or `"hook"`, fixed at
-  registration). Derived properties: `is_deploy_input` (config `_node_type == API_INPUT` or
-  `api_input=True`), `is_live_switch`, `n_inputs`, `input_arity` (an `_InputArity` computed by
+  registration). Derived properties: `is_deploy_input` (the node's type is a request input, a Quote
+  Input or a Workbench Input: `REQUEST_INPUT_NODE_TYPES`; no keyword marks another type as
+  one), `is_live_switch`, `n_inputs`, `input_arity` (an `_InputArity` computed by
   inspecting `fn`'s signature — keyword-only params are config, not edges; positional params
   with defaults are optional edges; a hook's `df` stands for its first input, and a source's
   arity is zero). `__call__` validates the number of wired DataFrame arguments against
@@ -821,9 +824,22 @@ default named `data/portfolio_sample.parquet`, which CI never sees). A container
 `haute smoke` and `haute impact` call the services at `[ci.staging]` and `[ci.production]`
 `endpoint_url`, which only IT can supply, so its `haute.toml` holds both commented out, the
 second in a `[ci.production]` table of its own (`_service_addresses`): until they are set,
-smoke stops with "No staging endpoint URL configured". Both commands refuse
-`--endpoint-suffix` for every target but Databricks, so only a Databricks project's generated
-smoke and impact steps pass it (`_verification_suffix_option`); every staging deploy step does;
+smoke stops with "No staging endpoint URL configured". A target in
+`SERVICE_UPDATED_TARGETS` (`azure-container-apps`, the set
+`haute.deploy._config.SERVICE_UPDATED_TARGETS` holds, a test keeping them equal) writes
+neither: its deploy updates the service, and the two commands read each service's address
+from the platform. Such a target is not in `BUILD_AND_PUSH_ONLY_TARGETS` (`aws-ecs`,
+`gcp-run`), so its files carry no build-and-push-only notice and its staging job holds the
+smoke-test and impact-analysis steps; its deploy jobs may run `_deploy_timeout_minutes` of 45, the update's
+wait and its recovery within them. On Azure DevOps, where it signs in through the service
+connection, its deploy, smoke and impact steps are each an `AzureCLI@2` task
+(`_azure_cli_step`) whose script exports the subscription the connection signs in to
+(`_AZURE_CLI_SUBSCRIPTION`) before the command, and its stages name no variable group.
+`haute init` writes `haute[azure]` as such a project's requirement. Both commands refuse
+`--endpoint-suffix` for every target but Databricks, and refuse it beside `--staged`, so no
+generated smoke or impact step passes it (a promoting target's take the run's record, which
+names staging; the generic container target's call its configured addresses); every staging
+deploy step does;
 `starter_form(name)` renders the blank form `haute init --workbench` writes as the form
 folder's files, path to text, under the pipeline folder's `workbench/`
 ([workbench](../workbench/low-level.md)). `[server].host`, the optional
@@ -853,19 +869,109 @@ through `[ci] service_connection`, so its stages name no `haute-credentials` gro
 steps no `env` of secrets, and `haute init`'s next steps the connection in the secrets'
 place, and `env_example_placeholders` the stand-in values `.env.example` gives (a token
 placeholder, the example workspace; never a usable default such as an AWS region), which
-`haute ci secrets` refuses to upload. A Databricks production workflow's
-**Tag release** step gets the secrets too, as the deploy step does (BUG-25): it tags
-`deploy/v<version>` with the version `haute status --version-only` reads from the registry
-(`_release_tag_script`), and a read that fails, or prints anything but a version number, fails
-the step rather than tagging `deploy/vunknown`; Azure DevOps' production checkout sets
-`persistCredentials: true` so the tag push authenticates, and its impact job's checkout does too,
+`haute ci secrets` refuses to upload. Every production job's **Tag release** step
+(`_release_tag_script`) takes the tag from `haute ci release-tag`, given `released.json`
+where the target is in `PROMOTING_TARGETS` and nothing otherwise, a failure of it failing the
+step; reads the commit the tag names on origin (`git ls-remote --tags origin`, the peeled
+`^{}` line before the tag's own); tags and pushes when there is none, says the tag already
+names the commit when it names `HEAD`, and fails naming both commits when it names another.
+It reads no registry, so a Databricks production job's step is given no secret (BUG-25's
+`haute status --version-only` read is gone). Azure DevOps' production checkout sets
+`persistCredentials: true` so the tag push authenticates, and its staging job's checkout does too,
 so `haute impact` can read origin's `deploy/` tags (`RELEASE_TAG_PREFIX`, the prefix both share). A Databricks deploy job may run 60
 minutes and any other 15 (`_deploy_timeout_minutes`), longer than a Databricks deploy's wait
 for its endpoint. GitLab's file keeps `.cache/uv` between runs and sets `UV_CACHE_DIR` to
 `$CI_PROJECT_DIR/.cache/uv` in its top-level `variables:`, one path (`_GITLAB_UV_CACHE`), so
 uv writes its package cache where the cache is kept rather than in `~/.cache/uv`.
+
+**The staging job and the release record.** Each provider's API file has one staging job
+(specs/deploy, One checked release per run): GitHub's `staging` job of `deploy-staging.yml`,
+named `Staging` (`STAGING_JOB_NAME`), `needs: validate`; GitLab's `staging` job in a `staging` stage, holding
+`resource_group: deploy`; Azure DevOps' `Staging` stage (`dependsOn: Validate`, on main
+alone) with one `deployment` job, `staging`, under `environment: "staging"`, whose steps
+open with `- download: none`, and `lockBehavior: sequential` at the head of the file
+(`_azure_devops_head(sequential=True)`). The job's timeout is `_deploy_timeout_minutes` plus
+`_CHECK_MINUTES` (the two checks' 10 minutes each). For a target in `PROMOTING_TARGETS` its
+steps are, in order: `uv run haute ci check-run` on GitHub (the job given
+`permissions: {actions: read, contents: read}` and the step `GITHUB_TOKEN:
+${{ github.token }}`) and Azure DevOps (the step given `SYSTEM_ACCESSTOKEN:
+$(System.AccessToken)`), before anything else that reaches staging; the registry login where
+the target has one; `haute deploy --endpoint-suffix "-staging" --record staged.json`;
+`haute smoke --staged staged.json --record smoked.json`; `haute impact --staged smoked.json
+--record checked.json`; then, on success, `checked.json` and `impact_report.md` published
+together as `checked-release` by a step named `PUBLISH_STEP_NAME` ("Publish the checked
+release", which `check-run` looks for in earlier attempts: the step's `name` on GitHub, its
+`displayName` on Azure DevOps, whose staging `deployment` job's `displayName` is
+`STAGING_JOB_NAME` too; GitHub's upload with
+`overwrite: false`; Azure DevOps a
+`publish` of a folder holding the two), and on failure `impact_report.md` as
+`impact-report-<attempt>` (`${{ github.run_attempt }}` under `if: failure()`;
+`$(System.JobAttempt)` under `condition: failed()`, published only once a step has seen the report there, `_REPORT_WRITTEN` set by `_LOOK_FOR_REPORT`, since a job stopped before the impact analysis has none and a publish of a missing file fails); GitLab keeps `checked.json` and
+`impact_report.md` as the job's artifacts, `when: always`. A target outside
+`PROMOTING_TARGETS` has the same job without `check-run`, `--record` or `--staged`, keeping
+its report as `impact-report-<attempt>` whether it passes or fails; a build-and-push-only
+target's holds the deploy alone. Where Azure DevOps signs in through the service connection,
+the deploy, smoke and impact steps are `AzureCLI@2` tasks (`_azure_cli_step`). One job
+holds the deploy's and the checks' time together: a Databricks staging job's 80 minutes and
+an Azure Container Apps one's 65 pass the 60 minutes after which Azure DevOps stops a job on
+its free Microsoft-hosted agents in a private project, whatever `timeoutInMinutes` says, so a
+deploy that waits out its whole budget there is stopped during its checks (nothing published,
+the run then run again); a paid parallel job or a self-hosted agent (`[ci] runner`) gives
+the job its whole timeout, which the CI pages say.
+
+GitHub's production workflow for a target in `PROMOTING_TARGETS` (`_github_promote_prod_yml`)
+takes one `workflow_dispatch` input, `run`, required. Its `verify` job runs on
+`ubuntu-latest` with no `environment`, no secret and `permissions: {actions: read,
+contents: read}`, and one step, `shell: python3 {0}`, a script of Python's standard library
+alone (`_GITHUB_VERIFY_SCRIPT`: the helpers it shares with the workbench's production
+verify step, `_GITHUB_API_HELPERS`, among them the hold to main, then its own body) given `GITHUB_TOKEN: ${{ github.token }}`, `RUN:
+${{ inputs.run }}` and GitHub's own `GITHUB_API_URL`, `GITHUB_REPOSITORY` and
+`GITHUB_OUTPUT`: the input reaches it as an environment value and is never written into the
+script. It reads the run ID (the digits after `/actions/runs/` in an address, or the input
+when it is digits alone, anything else refused); holds the run's `workflow_id` to the `id`
+of `repos/{repo}/actions/workflows/deploy-staging.yml`, its `head_branch` to `main`
+(`CI_PUBLISH_BRANCH`) and its `head_repository.full_name` to `GITHUB_REPOSITORY`; holds
+`repos/{repo}/compare/{head_sha}...main`'s `status` to `identical` or `ahead`, taking the
+commit from its `base_commit.sha`; holds the job named `STAGING_JOB_NAME` in
+`repos/{repo}/actions/runs/{id}/jobs` (the latest attempt's, the API's default, every page)
+to the conclusion `success`; lists `repos/{repo}/actions/runs/{id}/artifacts?name=checked-release`,
+refusing none, more than one, or one `expired`; downloads that one by its
+`archive_download_url` with the token, following GitHub's redirect to the storage address
+without the token; and reads `checked.json` out of the archive, refusing an archive without
+it. Every answer but the one each check needs, an HTTP error, a timeout or an answer that is
+not JSON exits 1 naming the check. Only when every check has passed does it write its outputs,
+`commit` and `record` (the record's text, one line), to `GITHUB_OUTPUT`, so a refusal leaves
+none; the job's `outputs` are those two.
+The `deploy-production` job `needs: verify`, keeps its environment line and secrets, checks
+out `needs.verify.outputs.commit` with its whole history (`fetch-depth: 0`, which the
+production step's comparison with the commit production runs needs: specs/deploy, Never
+behind what production runs), sets the project up, writes the record from an `env:`
+value (`printf '%s' "$RECORD" > checked.json`), runs `haute deploy --from-staging
+checked.json --record released.json`, uploads `released.json` as
+`production-release-${{ github.run_attempt }}`, then tags; it holds no download step and
+calls no API, so a production job run again on its own releases the record `verify`
+handed it. The workflow's own
+`permissions: contents: write` stays for the tag push. A target outside `PROMOTING_TARGETS`
+keeps `_github_deploy_prod_yml`'s `sha` input and builds, the input reaching its check
+as the environment value `STAGED_SHA`, never written into the script: no generated
+workflow writes an input into a script's text.
+
+GitLab's file for a target in `PROMOTING_TARGETS` has the stages `validate`, `staging` and
+`deploy-production`; its manual `deploy-production` job `needs: [{job: staging, artifacts:
+true}]`, so it is given that job's artifacts and no other's, clones the whole history
+(`GIT_DEPTH: "0"` among its variables), runs `haute deploy
+--from-staging checked.json --release-code "$HAUTE_RELEASE_CODE" --record released.json`,
+then tags, and keeps `released.json` as its artifact, `when: always` (uploaded after the
+script, so kept when the tag push fails but not after a timeout or a cancel). Azure DevOps'
+`DeployProduction` stage `dependsOn: Staging`; its `deployment` job's steps open with
+`- download: current` and `artifact: checked-release`, the one artifact it takes, check the
+repository out with its whole history (`fetchDepth: 0`), and run
+`haute deploy --from-staging $(Pipeline.Workspace)/checked-release/checked.json --record
+released.json`, then `publish: released.json` as `production-release-$(System.JobAttempt)`,
+then the tag.
 `haute deploy` pushes a container image with a plain `docker push` and logs in to
-nothing, so a container-based target's staging and production deploy jobs log in
+nothing, so a container-based target's deploy jobs that build, staging's and, except for a
+target in `SERVICE_UPDATED_TARGETS`, production's, log in
 first (BUG-24): after `uv sync --frozen`, a **Log in to the registry** step (GitHub,
 Azure DevOps) or script entry (GitLab), given the deploy step's secrets, runs
 `_registry_login_script`. `uv run haute ci registry-host` prints the host of
@@ -916,8 +1022,8 @@ made in one place:
 
 - **Setup.** `<project>/.github/actions/setup/action.yml` (`github_setup_action_yml`), a
   composite action, installs uv with its cache and runs `uv sync --frozen`. Every job that runs
-  the project's code checks the project out and uses it. The one exception is `release-production.yml`: its job checks out the commit staging runs, which may
-  predate the action, so it runs those two steps itself.
+  the project's code checks the project out and uses it. The one exception is `release-production.yml`: its production job checks out the commit
+  its `verify` job held to main, which may predate the action, so it runs those two steps itself.
 - **Python.** No GitHub job names a Python. uv reads the project's `.python-version`, which
   `haute init` writes when the project has none and `haute ci update` writes for a GitHub
   project that has none. So that CI sees it, it is one of the project's own files
@@ -927,11 +1033,31 @@ made in one place:
 - **Checks.** `ci.yml` holds them, in the jobs `lint`, `typecheck`, `test` and
   `pipeline-validate`. It runs on a pull request and, through `workflow_call`, as the `validate`
   job of `deploy-staging.yml` and `release.yml`, which is `uses: ./.github/workflows/ci.yml`
-  and nothing else, passing no secrets. The job that deploys or publishes `needs: validate`, so
+  and the secrets a pipeline is resolved with (`_GITHUB_PASSED_SECRETS`), no other. The job that deploys or publishes `needs: validate`, so
   a failure in any of `ci.yml`'s jobs stops it; a workbench's `release-dev.yml` calls no
   `ci.yml`, since it runs by hand on a branch whose pull request runs the checks, and its
   publish runs the release's own (`haute app build`). A called workflow can hold no more than its
-  caller gives it, so `ci.yml` asks for `contents: read` alone.
+  caller gives it, so `ci.yml` asks for `contents: read` alone and declares those two
+  secrets, optional, under `workflow_call` (`_GITHUB_CALLED_SECRETS`).
+- **What resolving a pipeline reads.** `PIPELINE_READ_SECRETS` names the credentials MLflow
+  on Databricks takes. A step whose command resolves the pipeline (`haute deploy`, a dry run
+  included, and `haute app build`; not `haute deploy --from-staging`, the production step of
+  a target in `PROMOTING_TARGETS` (`_production_command`), which builds nothing,
+  resolves no pipeline and is given none beyond its target's own) is given each of them its job's own secrets do not hold
+  (`_read_secrets`): on GitHub as a step-level `env:` from the repository's secrets
+  (`_github_read_env`), on Azure DevOps among the step's `env:` (`_azure_devops_env`; an
+  `AzureCLI@2` step's through `_azure_cli_step`'s `env`), the Validate stage naming the
+  `haute-credentials` group with `_azure_devops_head`'s `group`, which an automated project
+  passes unless it signs in through a service connection. GitLab's file names none.
+  `pipeline_read_secrets(project_root)` parses, flattened, the pipeline a deploy run in the
+  project's folder resolves (`_project.resolve_pipeline_file`: `[project] pipeline`, else
+  `main.py`, else the folder's one pipeline file), and answers
+  the names while a node's config has `mlflow_destination` `databricks` and a `source_type` of
+  `run` or `registered`, none for a pipeline that cannot be read; `project_ci_secrets` puts
+  them after the project's own. `haute._ci_environment` holds `drop_unexpanded_macros`
+  (every variable whose value is `$(<its own name>)` removed, called by the `cli` group
+  before any command) and `missing_credentials_hint` (what `haute deploy` adds to a
+  resolution failure that is `MlflowDestinationUnconfigured` while `CI` is set).
 - **Ruff.** The `lint` job runs `_RUFF_CHECKS` (with the lock check inside it when
   `[ci] requirements_lock` is on, below), one POSIX snippet every provider's lint job
   shares: `ruff check --output-format=concise .` and `ruff format --diff .`, each run whatever
@@ -1040,36 +1166,74 @@ written quoted, and no other step's, an empty one raising `ValueError` as an emp
 under `[ci.dev]` beside `[ci] service_connection` for an Azure DevOps project, and
 `haute ci update` passes the project's after `service_connection_problem` has passed it.
 Both `ci_files` and `workbench_ci_files` take `requirements_lock` (`[ci] requirements_lock`,
-`CIConfig.requirements_lock`, a bool, default false). When it is true, `_with_lock_check`
-makes the lint job's ruff block one block holding the lock check: `status=0` once, before
-every check; then `_REQUIREMENTS_LOCK_CHECK`; then the two ruff commands; then the final
-`[ "$status" -eq 0 ]`. The job installs from `uv.lock` with `uv sync --frozen`, which never
-writes it, and the check comes before any `uv run`, since `uv run` may re-lock. In one block,
-a failed lock check no longer hides ruff's reports: the check sets `status=1` where it once
-ended the step, so each provider (a job's script entries in one shell on GitLab, a step's
-last command on Azure DevOps, `bash -e` on GitHub) runs both and fails at the end, as the
-ruff snippet already did; the step is named "Lock file and ruff checks". The check fails,
-printing `REQUIREMENTS_LOCK_EXPORT` and
-CI's `uv --version`, when `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`) is not tracked
-(`git ls-files --error-unmatch`: `git diff` passes an untracked file), when `uv.lock` does not
-match `pyproject.toml` (the export's `--locked`), or when a fresh export differs from the
-committed file (`git diff --exit-code`). It runs the export with its standard output sent to
-`/dev/null`: `uv export -o` also prints every line it writes, thousands for a real project,
-which buried the check's message; uv's own refusals go to stderr and still print, and the
-diff shows what changed. `REQUIREMENTS_LOCK_EXPORT` is `uv export --locked
+`CIConfig.requirements_lock`, a bool, default false). When it is true, `_with_ci_lock`
+changes GitHub's generated set in three ways, and raises `ValueError` for Azure DevOps and
+GitLab, which have no CI lock (`haute ci update` refuses the setting with either first, in
+words: specs/cli). Their generated files hold no lock check, no lock step and no credential
+kept for one.
+
+1. **The checks lock first** (`uv lock` ahead of their `uv sync --frozen`, which fails without
+   a lock and installs a stale one as it is). The setup action
+   takes a `lock` input its `uv lock` step runs under, and each job of the checks' workflow
+   passes it. No other job locks: a deploy job installs with `uv sync --frozen` from the lock its commit
+   holds, or fails for want of one.
+2. **The lint job's ruff block holds the lock check** (`_LOCK_AND_RUFF_CHECKS`): `status=0`
+   once, before every check; then `_LOCK_CHECK`, `uv run haute ci lock || status=1`; then the
+   two ruff commands; then the final `[ "$status" -eq 0 ]`. In one block a failed lock check
+   never hides ruff's reports: the step (`bash -e` on GitHub) runs both and fails at the end; the step is named "Lock file and ruff
+   checks".
+3. **A workflow of its own keeps the lock.** `_with_ci_lock` adds
+   `<project>/.github/workflows/lock.yml` (`_GITHUB_LOCK_WORKFLOW`), headed by `CI_FILE_MARK` as every
+   generated file is and listed in `GENERATED_CI_FILES`, so `haute ci update` removes it with
+   the setting off or another provider: `name: Package lock`; `on: push` with
+   `branches-ignore: [<CI_PUBLISH_BRANCH>, "**-save"]` (`_GITHUB_SAVE_BRANCHES`: the editor's
+   save branches, whose runs Push never reads, Haute refusing a working branch whose name
+   ends `-save`; found rehearsing on GitHub, 2026-12-13) and `paths:` `pyproject.toml`, `uv.lock`,
+   `requirements.lock.txt`, and the workflow's own file and the setup action's (as
+   `_GITHUB_LOCK_WORKFLOW` and `_GITHUB_SETUP_ACTION_DIR` name them), so the push that brings the workflow in (Have CI make
+   it, `haute ci update`, `haute init`) starts its first run even where no package file
+   changed, as does a push that repairs the workflow or its setup (Codex's design review,
+   round 3); `permissions: contents: read`; one job, `lock`, on the runner the
+   other jobs run on (`[ci] runner`), that checks out the pushed commit, sets up through the
+   setup action with `lock: true`, runs `uv run haute ci lock`, and then keeps the folder it
+   writes (`CI_LOCK_FOLDER`, `haute-lock/`) as the run's artifact with
+   `actions/upload-artifact` (`_UPLOAD_ARTIFACT`): `if: failure()`, `name:
+   haute-lock-${{ github.run_attempt }}` (named for the attempt as the impact report is, so a
+   job run again never collides with an earlier attempt's), `path: haute-lock/`,
+   `if-no-files-found: ignore`. A push run executes the pushed commit's own workflow file, with
+   no merge, so the run that made a lock ran that commit's code (Codex's design review, round
+   2: a pull request's run executes its merge with `main`). The lint job keeps its check and
+   keeps nothing; no job is given permission to push.
+
+`haute ci lock` is `haute._package_lock.check_lock(project_root, say, provider=...)`. It
+refuses any provider but `github` in words before it runs uv: CI cannot make the package
+lock on Azure DevOps or GitLab. It locks (`uv lock`, which leaves a current lock as it is) and exports
+`requirements.lock.txt` (`REQUIREMENTS_LOCK_EXPORT`), then compares each file's blob id in
+the working tree (`git hash-object`, so git's own line-ending rules decide what is the same)
+with the one `HEAD` holds. Both the same, it says so and returns true. Otherwise it writes
+`haute-lock/` afresh (one already there removed first): `uv.lock` and `requirements.lock.txt`
+as it made them, and `key`, the lock's key and a newline. The key (`lock_key`) is a SHA-256 of
+the blob ids `HEAD` holds for `pyproject.toml`, `uv.lock` and `requirements.lock.txt`, `none`
+for one it lacks, so it names the committed state the lock was made for, which the editor
+holds the files on disk to. It then says, in one message for the lint job and the Package
+lock workflow alike, that the Package lock workflow makes both on each push that changes
+them, and to press Push in the editor once it has run, and returns false, which the command
+exits 1 on. It pushes
+nothing and reads no kept lock: nothing in CI does.
+`REQUIREMENTS_LOCK_EXPORT` is `uv export --locked
 --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt`:
 every package's hash and markers, so one file serves Windows laptops and Linux CI, without the
 `dev` group (whose ruff is `ruff.exe`), the project itself, or the header that records the
-command line. It is the one command the check, its message, `haute ci update` and the docs
-give. The file is for installing with pip where uv is barred (the installation docs'
-"Managed Windows computers"). False, the files are
-as they were. `haute init` writes no `requirements_lock` and generates without the check, as
-it does without a runner; `haute ci update` passes the project's.
+command line. The file is for installing with pip where uv is barred (the installation docs'
+"When uv itself is barred"). False, the files are as they were. `haute ci update` passes the
+project's setting, `haute init` turns it on for a GitHub project started with no uv on `PATH`
+([cli](../cli/low-level.md)), and the editor's offer passes it true when it turns the setting
+on ([git integration](../git-integration/low-level.md), `haute._ci_lock_offer`).
 `ci_files(target, ci, workbench=..., python_version=..., staging_suffix=..., production_environment=...)` returns exactly the files of the
 chosen `ci` value, path to content (`"none"` has none, an unknown provider raises), which
 `handle_init` and `haute ci update` both write through `write_generated_files`, `haute ci
-update` and a re-run of `handle_init` first calling `_prune_stale_ci_files(project_dir,
-keep=...)` (defined in `src/haute/cli/_init_cmd.py`) with the set about to be written (a new
+update` and a re-run of `handle_init` first calling `remove_stale_ci_files(project_dir,
+keep=...)` (defined in `src/haute/_ci_update.py`) with the set about to be written (a new
 project's `handle_init` prunes nothing: its folder's workflows are the team's own),
 which deletes every other generated path (`haute._scaffold.GENERATED_CI_FILES`) whose file
 Haute wrote, `haute._scaffold.is_haute_ci_file`: it holds `CI_FILE_MARK`, the line
@@ -1428,7 +1592,8 @@ it on the reading node instead of aborting the walk, and every other run propaga
   or `..` segments.
 - **`ExecutionError`** (`haute.errors`) — a hook returning something other than a frame; a
   source called with input frames; live node arity mismatch; multiple explicit output
-  nodes; ambiguous terminal nodes; multiple or ambiguous `score()` seed sources; a bare-frame `score()`
+  nodes; ambiguous terminal nodes; a `score()` of a pipeline whose response no request input
+  leads to, or two do; a bare-frame `score()`
   seed against a source with two or more distinct connected `source_port`s; a dict seed whose
   keys do not exactly match the distinct connected ports (missing and unknown port names are
   both listed in the message — a one-port source accepts only the exact one-key dict); and a
@@ -1591,7 +1756,9 @@ API and real JSON round-trips rather than mocks:
   resolution (`TestOutputResolution`), duplicate-name rejection
   (`TestDuplicateNodeName`), instance-reference fail-loud behaviour
   (`TestInstanceReferencesFailLoud`), the API-input deploy-seed marker
-  (`TestApiInputDecoratorMarksSeed`), and `to_graph()` shape/inference (`TestPipelineEdgeCases`
+  (`TestApiInputDecoratorMarksSeed`), `score()` refusing a pipeline with no request input
+  leading to its response in deploy's sentence and never seeding a Data Input
+  (`TestScoreSeedsARequestInputAlone`), and `to_graph()` shape/inference (`TestPipelineEdgeCases`
   and scattered `to_graph` tests across other classes). The input-identity release adds the
   full `score()` seed matrix here: an unnamed (`None`) source edge is the whole-output
   channel and does not create a labelable port; bare frame accepted at zero named ports
@@ -1702,7 +1869,12 @@ API and real JSON round-trips rather than mocks:
 - **`test_graph_shape_contracts.py`** — Explore in/out-degree contracts
   (`TestExploreGraphShape`), single-node and empty-graph edge cases, submodel boundary handle
   matching, and round-trip drift (`TestRoundTripDrift`).
-- **`test_scaffold.py`** — `[ci] runner` held by every job of each provider's files, for
+- **`test_scaffold.py`** — with `[ci] requirements_lock`, GitHub's set holding the Package
+  lock workflow (`on: push`, `main` left out, its `paths:` naming the three package files,
+  the workflow itself and the setup action, so a push that only brings the workflow in starts
+  a run; its job on the configured runner, keeping `haute-lock/` on failure), the lint job's
+  check keeping nothing and no job allowed to push, and Azure DevOps' and GitLab's sets
+  refused (`ValueError`); `[ci] runner` held by every job of each provider's files, for
   every deploy target and every workbench store: the jobs found by walking the parsed
   files, never from a list of their names (GitHub's every job with steps, through each
   workflow a job calls; Azure DevOps' every job and deployment of every stage; GitLab's
@@ -1710,8 +1882,36 @@ API and real JSON round-trips rather than mocks:
   each asserted to run on the runner named, and without one on the hosted Ubuntu or
   untagged; a name the YAML cannot hold refused; Azure DevOps' `azure-container-apps` pipeline logging in to the
   registry through an `AzureCLI@2` step under the service connection, naming no
-  `haute-credentials` group and no secret, an empty connection refused, and every other
-  target's pipeline as it was; every CI provider × deploy target combination, complete
+  `haute-credentials` group and no secret of Azure's, an empty connection refused, and every other
+  target's pipeline as it was; for every provider, a target in `PROMOTING_TARGETS` has one
+  staging job whose steps run in the order the staging job's contract gives (`check-run`
+  first on GitHub and Azure DevOps and absent on GitLab, `--record` and `--staged` chaining
+  `staged.json`, `smoked.json` and `checked.json`), publishing `checked-release` on success
+  alone and `impact-report-<attempt>` on failure, by the step `check-run` looks for, and
+  every other target one staging job with no record; GitHub's `staging` job and `verify` job
+  holding exactly `actions: read` and `contents: read`, `verify` holding no secret and no
+  environment, the `run` input reaching the script only as an environment value, and the
+  production job checking out `verify`'s commit with `fetch-depth: 0`, holding no download
+  step and no API call,
+  and uploading `production-release-<attempt>` before its Tag release step; the verify
+  script, taken out of the generated workflow and run with this interpreter against a
+  stand-in of GitHub's API on a local port, refusing with no output written: an input that
+  is neither an ID nor a run's address, a run of another workflow, of another branch, from
+  another repository, a commit main no longer holds (`behind`, `diverged`), a latest attempt
+  whose `Staging` job failed after an earlier one passed, a `Staging` job missing, no
+  `checked-release`, two, an expired one, an archive without `checked.json`, and each of a
+  401, a 404, a 500, a timeout and an answer that is not JSON; and for a run that passes,
+  writing exactly the compare's commit and the downloaded record, the storage address asked
+  for without the token; GitLab's production
+  job needing the `staging` job alone, cloning with `GIT_DEPTH: "0"` and passing
+  `HAUTE_RELEASE_CODE`; Azure DevOps'
+  `Staging` stage one `deployment` under `staging` with `download: none`, the file's
+  `lockBehavior: sequential`, and `DeployProduction` downloading `checked-release` alone
+  and releasing it from `$(Pipeline.Workspace)/checked-release/checked.json`, its checkout
+  with `fetchDepth: 0`; the Tag release
+  script, run in a scratch repository with a stand-in `uv`, tagging a new tag, leaving one
+  on `HEAD` and failing on one naming another commit, an annotated one read by its peeled
+  commit; every CI provider × deploy target combination, complete
   YAML/TOML structural validation (including release conditions and exact secret
   placement, the deploy triggers naming only the pipeline
   folder and the test quotes' folder among folders), blank starter pipeline/test content, root-`main.py` removal, and absence of
@@ -1749,7 +1949,8 @@ generated graphs.
   builder hands the run's table to `ModelScorer` and deployed Model Score code reads `live`
   values; that the cached preamble namespace is not mutated; the deploy validator's refusals;
   that a view pickles; that a trace formula shows and computes a constant's value; and that
-  standalone `run(source=...)` and `score()` agree with the executor, two runs on two threads
+  a standalone `run(source=...)` agrees with the executor and `score()`, through a Quote
+  Input, reads the `live` values, two runs on two threads
   with a grouped lazy callback each read their own values, a missing source value and a file
   that fails to load fail the reading node, and a module-level read says where constants are
   read.

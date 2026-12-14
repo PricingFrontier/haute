@@ -48,7 +48,7 @@ ConstantReads: TypeAlias = frozenset[str] | _EveryConstant
 """The names a node reads, or ``EVERY_CONSTANT``."""
 
 
-def _parse_body(code: str) -> ast.Module | None:
+def parse_node_body(code: str) -> ast.Module | None:
     """Parse node code as the body of a function, so a closing ``return`` parses."""
     body = textwrap.dedent(code)
     wrapped = "def _haute_node_body():\n" + "\n".join(
@@ -71,7 +71,7 @@ def code_constant_reads(code: str) -> ConstantReads:
     """
     if GLOBAL_CONSTANTS_NAME not in code:
         return frozenset()
-    tree = _parse_body(code)
+    tree = parse_node_body(code)
     if tree is None:
         return EVERY_CONSTANT
     reads: set[str] = set()
@@ -181,7 +181,7 @@ def code_binds_global_constants(code: str) -> bool:
     """
     if GLOBAL_CONSTANTS_NAME not in code:
         return False
-    tree = _parse_body(code)
+    tree = parse_node_body(code)
     return tree is not None and any(
         _binds_name(node, GLOBAL_CONSTANTS_NAME) for node in ast.walk(tree)
     )

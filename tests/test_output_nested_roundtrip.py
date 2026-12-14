@@ -31,6 +31,7 @@ from haute._output_assembler import _prune, render_output_document
 from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute.executor import _preview_cache, execute_graph
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._project import use_project
 from tests.conftest import build_test_api_input_snapshots
 
@@ -217,7 +218,11 @@ def test_nested_output_renders_through_deploy_scorer() -> None:
         nodes=[
             GraphNode(
                 id="src",
-                data=NodeData(label="src", nodeType=NodeType.API_INPUT, config={"path": ""}),
+                data=NodeData(
+                    label="src",
+                    nodeType=NodeType.API_INPUT,
+                    config=quote_input_config(input_df, label="src"),
+                ),
             ),
             GraphNode(
                 id="out",
@@ -233,7 +238,7 @@ def test_nested_output_renders_through_deploy_scorer() -> None:
 
     result = score_graph(
         graph=graph,
-        input_df=input_df,
+        input_df=quote_request(input_df),
         input_node_ids=["src"],
         output_node_id="out",
         artifact_paths={},

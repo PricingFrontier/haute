@@ -389,8 +389,7 @@ ASSISTANT_NODE_DESCRIPTIONS = node_type_table(
                 "Repeat each row once per scenario step: step_count (required, at least 1) "
                 "sets how many; step_column names the 0-based index column (default "
                 "scenario_index); column_name, when set, adds a value column spaced evenly "
-                "from min_value to max_value; quote_id names the column identifying each "
-                "quote."
+                "from min_value to max_value."
             ),
             schema_effect=(
                 "repeats rows step_count times, adding the step index and optional value columns"

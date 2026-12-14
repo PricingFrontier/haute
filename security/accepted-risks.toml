@@ -1,1 +1,35 @@
 version = 1
+
+# orjson has no fixed release for these advisories: OSV gives 3.13.0, the newest, as the last
+# affected. Accepted for two weeks while Haute moves its JSON reading and writing off orjson
+# (Ralph, 14 December 2026).
+
+[[acceptance]]
+ecosystem = "python"
+package = "orjson"
+advisory = "PYSEC-2026-4403"
+owner = "Ralph"
+exposure = "A deployed pricing API decodes each request's JSON with orjson.loads (haute._json_shred), so a caller who can reach it could make one field's value land in another; the editor decodes the project's own JSON files."
+compensating_control = "Deployed pricing APIs are reached by the organisation's own systems behind its network controls, not the public. Haute moves its JSON reading and writing off orjson before this is reviewed."
+approved_on = "2026-12-14"
+review_by = "2026-12-27"
+
+[[acceptance]]
+ecosystem = "python"
+package = "orjson"
+advisory = "PYSEC-2026-4405"
+owner = "Ralph"
+exposure = "Haute passes orjson.loads a memoryview only over bytes it holds for the length of the call (haute._json_shred._records), never a released view, so the use-after-free is not reached."
+compensating_control = "No code path releases a view before decoding it. Haute moves its JSON reading and writing off orjson before this is reviewed."
+approved_on = "2026-12-14"
+review_by = "2026-12-27"
+
+[[acceptance]]
+ecosystem = "python"
+package = "orjson"
+advisory = "PYSEC-2026-4406"
+owner = "Ralph"
+exposure = "Haute serialises request values with orjson.dumps to measure them (haute._json_shred), so a caller who can reach a deployed pricing API could send nested arrays that overflow the output buffer."
+compensating_control = "Deployed pricing APIs are reached by the organisation's own systems behind its network controls, not the public. Haute moves its JSON reading and writing off orjson before this is reviewed."
+approved_on = "2026-12-14"
+review_by = "2026-12-27"

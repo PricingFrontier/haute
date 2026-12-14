@@ -586,7 +586,7 @@ class TestBundling:
         contract = write_contract(model_path, offset="exposure", link="log")
         graph = _model_score_graph({"source_type": "file", "model_path": model_path.name})
 
-        artifacts = collect_artifacts(graph, ["src"], project, project_root=project)
+        artifacts = collect_artifacts(graph, project, project_root=project)
 
         assert artifacts == {
             "ms__ext.cbm": model_path.resolve(),
@@ -607,7 +607,7 @@ class TestBundling:
             }
         )
 
-        artifacts = collect_artifacts(graph, ["src"], project, project_root=project)
+        artifacts = collect_artifacts(graph, project, project_root=project)
 
         assert artifacts["ms__feature_contract.json"].resolve() == explicit.resolve()
 
@@ -617,7 +617,7 @@ class TestBundling:
         graph = _model_score_graph({"source_type": "file", "model_path": "gone.cbm"})
 
         with pytest.raises(FileNotFoundError, match="gone.cbm"):
-            collect_artifacts(graph, ["src"], project, project_root=project)
+            collect_artifacts(graph, project, project_root=project)
 
     def test_an_undeclared_run_catboost_bundles_the_contract_its_run_logged(
         self, project: Path
@@ -632,7 +632,7 @@ class TestBundling:
             {"source_type": "run", "run_id": source.run_id, "artifact_path": model_path.name}
         )
 
-        artifacts = collect_artifacts(graph, ["src"], project, project_root=project)
+        artifacts = collect_artifacts(graph, project, project_root=project)
 
         bundled = artifacts["ms__feature_contract.json"]
         assert bundled.read_bytes() == contract.read_bytes()
@@ -745,7 +745,7 @@ def test_scoring_and_bundling_pick_the_project_file_over_the_pipeline_directorys
     graph = _model_score_graph({"source_type": "file", "model_path": "models/ext.cbm"})
 
     scored = resolve_model_file("models/ext.cbm", pipeline_dir)
-    bundled = collect_artifacts(graph, ["src"], pipeline_dir, project_root=project)["ms__ext.cbm"]
+    bundled = collect_artifacts(graph, pipeline_dir, project_root=project)["ms__ext.cbm"]
 
     assert scored.resolve() == bundled.resolve() == in_project.resolve()
 
@@ -842,7 +842,7 @@ def test_a_sibling_contract_outside_the_project_is_refused(project: Path) -> Non
         score(FileModelSource(model_path="ext.cbm"), data())
     graph = _model_score_graph({"source_type": "file", "model_path": "ext.cbm"})
     with pytest.raises(DeployError, match="outside the project"):
-        collect_artifacts(graph, ["src"], inner, project_root=inner)
+        collect_artifacts(graph, inner, project_root=inner)
 
 
 def test_a_backslash_model_path_bundles_and_serves_under_one_key(project: Path) -> None:
@@ -854,9 +854,7 @@ def test_a_backslash_model_path_bundles_and_serves_under_one_key(project: Path) 
     model = external_catboost(project / "models", offset=False, stamp="")
     config = {"source_type": "file", "model_path": "models\\ext.cbm"}
 
-    artifacts = collect_artifacts(
-        _model_score_graph(config), ["src"], project, project_root=project
-    )
+    artifacts = collect_artifacts(_model_score_graph(config), project, project_root=project)
     remap = {key: str(path) for key, path in artifacts.items()}
 
     assert artifact_basename("models\\ext.cbm") == artifact_basename("models/ext.cbm") == "ext.cbm"

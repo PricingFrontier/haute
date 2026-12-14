@@ -1962,7 +1962,7 @@ again through the editor and save paths.
     before the preview request, raising the node-data epoch so the stored
     preview is current and not fetched again, with no build toast; a re-preview
     without the option, a Data Input,
-    a Quote Input with no emitting table and one reading a flat file keep the
+    a Quote Input with no emitting table and one with no file chosen keep the
     freshness rules; Stop cancels the re-read and runs no preview; a failed
     re-read is the node's preview error; a graph edited during the re-read
     is previewed as it now is without reading again; and a node that left the

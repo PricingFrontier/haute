@@ -99,6 +99,8 @@ def calls() -> Iterator[DeployCalls]:
             return_value=ServedHaute(f"haute=={haute.__version__}"),
         ),
         patch("haute.deploy._mlflow.wait_for_endpoint"),
+        # A deploy logs from a commit, which the run's record names.
+        patch("haute.deploy._mlflow.checked_out_commit", return_value="d" * 40),
     ):
         # log_model answers with the version it registered; the status lookup searches.
         log_model.return_value.registered_model_version = 1
@@ -185,10 +187,14 @@ def test_mlflow_pair_drives_mlflow_while_rating_pair_drives_serving(
     [connectivity_request] = [call.args[0] for call in calls.urlopen.call_args_list]
     assert connectivity_request.full_url.startswith(f"{RATING_HOST}/")
     assert connectivity_request.get_header("Authorization") == f"Bearer {RATING_TOKEN}"
-    # The registry's schema is looked up with the MLflow pair, the endpoint served with
-    # the rating pair, and the general pair reaches neither.
+    # The registry's schema is looked up with the MLflow pair; the version's identity is
+    # read with the MLflow pair and the rating pair, the registry's workspace and the
+    # serving one; the endpoint is served with the rating pair; the general pair reaches
+    # none of them.
     assert calls.workspace_client.call_args_list == [
         call(host=MLFLOW_HOST, token=MLFLOW_TOKEN, auth_type="pat", profile=""),
+        call(host=MLFLOW_HOST, token=MLFLOW_TOKEN, auth_type="pat", profile=""),
+        call(host=RATING_HOST, token=RATING_TOKEN, auth_type="pat", profile=""),
         call(host=RATING_HOST, token=RATING_TOKEN, auth_type="pat", profile=""),
     ]
     assert GENERAL_TOKEN not in repr(calls.workspace_client.mock_calls)
@@ -210,9 +216,12 @@ def test_profile_tracking_uri_selects_the_profile_for_tracking_and_registry(
     calls.mlflow_client.assert_any_call(
         tracking_uri="databricks://team", registry_uri="databricks-uc://team"
     )
-    # The registry's schema is looked up with the profile's credentials.
+    # The registry's schema, and the version's identity in the registry's workspace, are
+    # read with the profile's credentials; the serving workspace with the rating pair.
     assert calls.workspace_client.call_args_list == [
         call(host=PROFILE_HOST, token=PROFILE_TOKEN, auth_type="pat", profile=""),
+        call(host=PROFILE_HOST, token=PROFILE_TOKEN, auth_type="pat", profile=""),
+        call(host=RATING_HOST, token=RATING_TOKEN, auth_type="pat", profile=""),
         call(host=RATING_HOST, token=RATING_TOKEN, auth_type="pat", profile=""),
     ]
 

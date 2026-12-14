@@ -157,6 +157,18 @@ def test_a_value_its_shape_refuses_names_its_path(
     assert "'node'" in str(refused.value)
 
 
+def test_an_expander_refuses_the_row_key_it_no_longer_holds() -> None:
+    """The Expander's ``quote_id`` was read by nothing, so it is no key of its config."""
+    with pytest.raises(ConfigError, match="'quote_id'") as refused:
+        validate_node_config(
+            NodeType.SCENARIO_EXPANDER,
+            {"step_count": 3, "quote_id": "quote_id"},
+            require_complete=False,
+            node_label="node",
+        )
+    assert refused.value.context["unrecognized_config_keys"] == ["quote_id"]
+
+
 @pytest.mark.parametrize(
     "key",
     [

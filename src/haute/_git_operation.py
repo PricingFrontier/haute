@@ -14,13 +14,17 @@ interruption, every other git action refuses, and Retry finishes the operation o
 it back. :func:`recover` is the one routine that reads a record against the refs, for
 the caught failure and for Retry alike: it acts on the commits the record holds, never
 on what the code noted along the way.
+
+The record's files are named from the repository's top level, and every file command of an
+operation and of :func:`recover` runs there (:func:`_worktree`), so a project in a folder
+of its repository has its files written and checked where git keeps them.
 """
 
 from __future__ import annotations
 
 import contextvars
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -56,7 +60,6 @@ from haute._git_state import (
     write_working_branch,
 )
 from haute._logging import get_logger
-from haute._project_context import current_project
 
 logger = get_logger(component="git_operation")
 
@@ -94,8 +97,9 @@ class Operation:
     """The steps of one git action that moves a ref, run with its record.
 
     Each step reads the value its slots have after the steps before it, from the live
-    repository for a slot no earlier step set, and is dropped when it would change
-    nothing. :meth:`run` writes the record, performs the steps and removes it."""
+    repository for a slot no earlier step set (or the value :meth:`expect` named), and is
+    dropped when it would change nothing. :meth:`run` writes the record, performs the steps
+    and removes it."""
 
     def __init__(
         self,
@@ -117,6 +121,8 @@ class Operation:
         self._steps: list[_Step] = []
         self._commit_point: int | None = None
         self._files: list[str] = []
+        self._expected: dict[str, object] = {}
+        self._must: list[str] = []
 
     # -- the state the steps so far leave ---------------------------------------------
 
@@ -134,6 +140,17 @@ class Operation:
         value = self.value(name)
         assert value is None or isinstance(value, str)
         return value
+
+    def expect(self, slot: str, value: object) -> None:
+        """Take *value*, the one the caller built its commits from, as *slot*'s value before
+        the first step, instead of reading it when a step is added: a ref transaction then
+        expects it, and :meth:`run` refuses before the record when the live slot no longer
+        holds it (a commit made, or a branch checked out, from a terminal meanwhile), so a
+        newer value is never replaced by steps built on an older one."""
+        if slot in self._seen or slot in self._current:
+            raise ValueError(f"{slot!r} was read before its value was expected")
+        self._seen[slot] = value
+        self._expected[slot] = value
 
     def _add(
         self,
@@ -178,8 +195,13 @@ class Operation:
             raise ValueError("a fast-forward needs HEAD on a branch")
         self._add("fast-forward", {head.removeprefix(_SYMBOLIC): commit})
 
-    def write_files(self) -> None:
-        """Write the operation's files from HEAD (a restore, once its ledger moved)."""
+    def write_files(self, *, must: Iterable[str] = ()) -> None:
+        """Write the operation's files from HEAD (a restore, a bring-in or a save of the
+        project's own files, once its ledger moved). Each path of *must*, named from the
+        repository's top level, is one the files step has to write: :meth:`run` refuses
+        before the record, naming it, when it is out of step then, so it is never left as it
+        was in silence. Any other path out of step is the analyst's, carried through."""
+        self._must.extend(must)
         self._add("files", {})
 
     def head(self, ref: str) -> None:
@@ -219,7 +241,11 @@ class Operation:
         did before failing: :func:`recover` puts the operation back when that step comes
         before the commit point, and keeps the record when it does not. The failure is
         re-raised, from what ``recover`` raised when it could not put back. Any other stop
-        leaves the record."""
+        leaves the record.
+
+        Before the record it refuses, with nothing moved or written: a slot :meth:`expect`
+        named that no longer holds that value, and a path the files step must write
+        (:meth:`write_files`) that is out of step, both changed meanwhile from outside."""
         if not any(step.sets for step in self._steps):
             return
         if self._steps[-1].kind == "call":
@@ -231,8 +257,26 @@ class Operation:
         existing = read_operation(self._root)
         if existing is not None:
             raise GitInterruptedError(existing)
+        moved = [
+            slot
+            for slot, value in self._expected.items()
+            if _read_slot(slot, self._root, self._cwd) != value
+        ]
+        if moved:
+            logger.info("git_operation_refused_moved", operation=self.name, slots=moved)
+            raise GitDomainError(
+                "The save history changed while the files were being prepared, so nothing "
+                "was written: try again."
+            )
         self._pin_head()
         self._files = self._written_files()
+        left_out = [path for path in dict.fromkeys(self._must) if path not in self._files]
+        if left_out:
+            logger.info("git_operation_refused_changed", operation=self.name, files=left_out)
+            raise GitDomainError(
+                f"{name_files(left_out)} changed while the save was being made, so nothing "
+                "was written: save again."
+            )
         write_operation(self._root, self._record())
         logger.info("git_operation_started", operation=self.name, steps=len(self._steps))
         running = _RUNNING.set(True)
@@ -249,7 +293,7 @@ class Operation:
         finally:
             _RUNNING.reset(running)
         if self._wipes:
-            _wipe_volatile_artefacts(_worktree(self._cwd))
+            _wipe_volatile_artefacts(self._root)
         clear_operation(self._root)
         logger.info("git_operation_finished", operation=self.name)
 
@@ -286,20 +330,20 @@ class Operation:
         states = _states(self._initial, [step.sets for step in self._steps])
         commits = _worktree_commits(states, [step.kind for step in self._steps])
         first = commits[0] or _EMPTY_TREE
+        top = _worktree(self._cwd)
         changed: dict[str, bool] = {}
         for commit in dict.fromkeys(commits[1:]):
             if commit == commits[0]:
                 continue
-            for status, path in _diff_status(first, commit or _EMPTY_TREE, self._cwd):
+            for status, path in _diff_status(first, commit or _EMPTY_TREE, top):
                 changed[path] = changed.get(path, False) or status == "A"
         if not changed:
             return []
-        root = _worktree(self._cwd)
-        not_in_step = _tracked_changes(self._cwd)
+        not_in_step = _tracked_changes(top)
         return sorted(
             path
             for path, added in changed.items()
-            if path not in not_in_step and not (added and os.path.lexists(root / path))
+            if path not in not_in_step and not (added and os.path.lexists(top / path))
         )
 
 
@@ -357,8 +401,11 @@ def _ref_transaction(updates: dict[str, tuple[object, object]], cwd: Path | None
 
 
 def _worktree(cwd: Path | None) -> Path:
-    """The repository's top level, where the paths git reports start."""
-    return cwd or current_project().root
+    """The repository's top level (from *cwd*, or from the current project's root), where
+    the paths git reports start, and where every file command of an operation and of
+    :func:`recover` runs: ``ls-files``, ``restore`` and ``hash-object --stdin-paths`` take
+    and print paths from where they run, and a project may sit in a folder below it."""
+    return Path(_run_git("rev-parse", "--show-toplevel", cwd=cwd))
 
 
 def _set_working_branch(name: object, project_root: Path) -> None:
@@ -475,16 +522,16 @@ def _indexed(cwd: Path | None) -> set[str]:
 
 
 def _write_files_from_head(files: list[str], cwd: Path | None, *, verify: bool) -> None:
-    """Bring *files* to HEAD: written from it where the index or HEAD's tree has them,
-    removed where neither does (a leftover of the operation). With *verify*, files not
-    then in step raise ``GitFilesInUseError``."""
+    """Bring *files*, named from the repository's top level, to HEAD: written from it where
+    the index or HEAD's tree has them, removed where neither does (a leftover of the
+    operation). With *verify*, files not then in step raise ``GitFilesInUseError``."""
     if not files:
         return
-    root = _worktree(cwd)
+    top = _worktree(cwd)
     # An unborn HEAD (a clone whose remote names no branch it has) holds the empty tree:
     # restoring from it removes the files, as git restore does any its source lacks.
-    head = _live_head_commit(cwd)
-    known = _indexed(cwd) | set(_blobs(head, cwd))
+    head = _live_head_commit(top)
+    known = _indexed(top) | set(_blobs(head, top))
     stderr = ""
     tracked = [path for path in files if path in known]
     if tracked:
@@ -495,7 +542,7 @@ def _write_files_from_head(files: list[str], cwd: Path | None, *, verify: bool) 
             "--worktree",
             "--pathspec-from-file=-",
             "--pathspec-file-nul",
-            cwd=cwd,
+            cwd=top,
             input_text="".join(f":(literal){path}\0" for path in tracked),
         )
         if code != 0:
@@ -503,27 +550,27 @@ def _write_files_from_head(files: list[str], cwd: Path | None, *, verify: bool) 
             # files left, and the log keeps git's own words.
             logger.warning("git_restore_failed", files=len(tracked), stderr=stderr)
     for path in files:
-        if path not in known and os.path.lexists(root / path):
+        if path not in known and os.path.lexists(top / path):
             try:
-                (root / path).unlink()
+                (top / path).unlink()
             except OSError as exc:
                 logger.warning("git_leftover_not_removed", path=path, error=str(exc))
     if verify:
-        left = _files_out_of_step(files, cwd)
+        left = _files_out_of_step(files, top)
         if left:
             raise GitFilesInUseError(_held_files(stderr) or left)
 
 
 def _files_out_of_step(files: list[str], cwd: Path | None) -> list[str]:
-    """Those of *files* not as HEAD has them: changed where HEAD's tree has them, indexed
-    or on disk where it does not."""
-    root = _worktree(cwd)
-    in_head = set(_blobs(_live_head_commit(cwd), cwd))
-    indexed = _indexed(cwd)
-    changed = _tracked_changes(cwd)
+    """Those of *files*, named from the repository's top level, not as HEAD has them:
+    changed where HEAD's tree has them, indexed or on disk where it does not."""
+    top = _worktree(cwd)
+    in_head = set(_blobs(_live_head_commit(top), top))
+    indexed = _indexed(top)
+    changed = _tracked_changes(top)
 
     def in_step(path: str) -> bool:
-        on_disk = os.path.lexists(root / path)
+        on_disk = os.path.lexists(top / path)
         if path in in_head:
             return on_disk and path not in changed
         return not on_disk and path not in indexed
@@ -534,16 +581,16 @@ def _files_out_of_step(files: list[str], cwd: Path | None) -> list[str]:
 def _changed_since(files: list[str], commits: list[str | None], cwd: Path | None) -> list[str]:
     """Those of *files* on disk holding no version any of *commits* gives them: changed
     by someone after the operation stopped. A file git cannot read is left out."""
-    root = _worktree(cwd)
-    present = [path for path in files if os.path.isfile(root / path)]
+    top = _worktree(cwd)
+    present = [path for path in files if os.path.isfile(top / path)]
     if not present:
         return []
     versions: dict[str, set[str | None]] = {path: set() for path in present}
     for commit in dict.fromkeys(commits):
-        blobs = _blobs(commit, cwd)
+        blobs = _blobs(commit, top)
         for path in present:
             versions[path].add(blobs.get(path))
-    hashes = _hash_files(present, cwd)
+    hashes = _hash_files(present, top)
     return [path for path in present if path in hashes and hashes[path] not in versions[path]]
 
 
@@ -623,7 +670,7 @@ def recover(project_root: Path, cwd: Path | None, *, failed_step: int | None = N
     if any(_read_slot(slot, project_root, cwd) != target[slot] for slot in live):
         raise unfinished
     if forward and record.wipes_caches:
-        _wipe_volatile_artefacts(_worktree(cwd))
+        _wipe_volatile_artefacts(project_root)
     clear_operation(project_root)
     logger.info(
         "git_operation_recovered",

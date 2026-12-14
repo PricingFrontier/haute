@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import webbrowser
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 
@@ -23,6 +24,8 @@ from haute._temp_folder import TemporaryFolderError, haute_temp_root
 
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
+    from haute.deploy._promotion import Check
+    from haute.deploy._release_record import ReleaseRecord
 
 from haute._logging import get_logger
 from haute.errors import HauteError
@@ -106,7 +109,30 @@ def _write_incident(incident: str, exc: BaseException, *, command: str) -> str:
 #
 # Any command that accepts ``--endpoint-suffix`` MUST use this constant.
 
-ENDPOINT_SUFFIX_HELP = 'Suffix appended to endpoint name (e.g. "-staging").'
+#: The target whose services are container apps a deploy updates itself.
+_AZURE_CONTAINER_APPS = "azure-container-apps"
+
+#: The one help text of every ``--endpoint-suffix``: a deploy takes it for Databricks and
+#: Azure Container Apps alike, and only ``smoke`` and ``impact`` refuse it on every target but
+#: Databricks (second branch review P02-5).
+ENDPOINT_SUFFIX_HELP = (
+    'Suffix appended to the endpoint or container app name (e.g. "-staging"). '
+    "smoke and impact take it on Databricks only."
+)
+
+
+def endpoint_suffix_refusal(target: str) -> str:
+    """What ``haute smoke`` and ``haute impact`` answer ``--endpoint-suffix`` with on a
+    target other than Databricks, which names its staging service another way: where that
+    is, for *target*."""
+    only = "Error: --endpoint-suffix is only supported for Databricks. "
+    if target == _AZURE_CONTAINER_APPS:
+        return (
+            f"{only}An {target} project's staging app is its container app's name with "
+            "[ci.staging] endpoint_suffix after it, set in haute.toml, and its address is "
+            "read from Azure."
+        )
+    return f"{only}Set the full [ci.staging].endpoint_url in haute.toml for HTTP targets."
 
 
 # ---------------------------------------------------------------------------
@@ -383,7 +409,7 @@ class TransportInfo:
         self.prod_url = prod_url
 
 
-def resolve_transport(config: DeployConfig) -> TransportInfo:
+def resolve_transport(config: DeployConfig, *, production: bool = True) -> TransportInfo:
     """Determine the transport layer from *config.target*.
 
     Returns a :class:`TransportInfo` with ``kind`` set to one of:
@@ -392,7 +418,10 @@ def resolve_transport(config: DeployConfig) -> TransportInfo:
     - ``"http"`` — container-based HTTP endpoint, every other target a deploy can go to
 
     For ``"http"`` targets the ``staging_url`` (and ``prod_url`` when
-    available) are populated from ``config.ci``.  Raises
+    available) are populated from ``config.ci``, but for ``azure-container-apps``, whose
+    deploy updates the container apps: each app's address is read from Azure and nowhere
+    else, production's only with *production*, and an ``endpoint_url`` set for the target is
+    refused naming it.  Raises
     :class:`click.ClickException` if the staging URL is required but missing, and
     :class:`~haute.errors.DeployError` for a target no deploy can go to
     (``check_deploy_target``), which a configuration read from ``haute.toml`` never holds.
@@ -402,6 +431,24 @@ def resolve_transport(config: DeployConfig) -> TransportInfo:
     check_deploy_target(config.target)
     if config.target == "databricks":
         return TransportInfo(kind="databricks")
+    if config.target == _AZURE_CONTAINER_APPS:
+        from haute.deploy._azure_container_apps import app_address
+
+        for table, url in (
+            ("[ci.staging]", config.ci.staging_endpoint_url),
+            ("[ci.production]", config.ci.production_endpoint_url),
+        ):
+            if url:
+                raise click.ClickException(
+                    f"{table} endpoint_url is set, but an {_AZURE_CONTAINER_APPS} project's "
+                    "services are the container apps its deploy updates, whose addresses are "
+                    "read from Azure: remove the setting from haute.toml."
+                )
+        return TransportInfo(
+            kind="http",
+            staging_url=app_address(config, staging=True),
+            prod_url=app_address(config, staging=False) if production else "",
+        )
     staging_url = config.ci.staging_endpoint_url
     if not staging_url:
         raise click.ClickException(
@@ -409,3 +456,85 @@ def resolve_transport(config: DeployConfig) -> TransportInfo:
         )
     prod_url = config.ci.production_endpoint_url
     return TransportInfo(kind="http", staging_url=staging_url, prod_url=prod_url)
+
+
+@dataclass(frozen=True)
+class StagedCheck:
+    """What ``--staged`` gives a check: the record it takes, and the address it scores the
+    recorded artefact at (an Azure revision's own, or a Databricks endpoint's name)."""
+
+    record: ReleaseRecord
+    address: str
+
+
+def _check_failed(exc: Exception) -> NoReturn:
+    click.echo(f"Error: {exc}", err=True)
+    raise SystemExit(1) from exc
+
+
+def staged_check(deploy_config: DeployConfig, staged: Path, check: Check) -> StagedCheck:
+    """The record *check* takes at *staged* (the staging deploy's for the smoke test, the
+    smoke test's for the impact analysis), held to the commit checked out, with staging held
+    to it (``haute.deploy._promotion.hold_staging``) and the address to score it at. Exits 1
+    in its words for a target that writes no record, a record it does not take, another
+    commit, or staging serving anything else."""
+    from haute.deploy._config import PROMOTING_TARGETS
+    from haute.deploy._promotion import check_address, hold_staging
+    from haute.deploy._release_record import TAKES, read_record
+    from haute.deploy._utils import checked_out_commit
+    from haute.errors import DeployError
+
+    if deploy_config.target not in PROMOTING_TARGETS:
+        click.echo(
+            f"Error: --staged takes a release record, which a {deploy_config.target} "
+            "deploy does not write: only a target whose production step releases what "
+            f"staging's checks passed ({', '.join(sorted(PROMOTING_TARGETS))}) hands one on.",
+            err=True,
+        )
+        raise SystemExit(1)
+    try:
+        record = read_record(
+            staged,
+            written_by=TAKES["smoked" if check == "smoke" else "checked"],
+            target=deploy_config.target,
+            model=deploy_config.model_name,
+        )
+        commit = checked_out_commit(current_project().root)
+        if record.commit != commit:
+            raise DeployError(
+                f"{staged} is a record of commit {record.commit[:12]}, and "
+                f"{(commit or 'no commit')[:12]} is checked out: a check runs in the job that "
+                "deployed what it checks."
+            )
+        hold_staging(deploy_config, record)
+        address = check_address(deploy_config, record)
+    except DeployError as exc:
+        _check_failed(exc)
+    return StagedCheck(record, address)
+
+
+def check_passed(
+    deploy_config: DeployConfig, record: ReleaseRecord, check: Check, written: Path | None
+) -> ReleaseRecord:
+    """Once *check* has passed on *record*'s artefact: staging held to it again, then the
+    check's own record, which it answers, written to *written* when given. Exits 1, writing
+    nothing, when staging changed while the check ran."""
+    from haute.deploy._promotion import hold_staging
+    from haute.deploy._release_record import passed, write_record
+    from haute.errors import DeployError
+
+    try:
+        hold_staging(deploy_config, record)
+    except DeployError as exc:
+        what = "smoke test" if check == "smoke" else "impact analysis"
+        click.echo(
+            f"Error: staging changed while the {what} ran, so what it scored may not be the "
+            f"artefact this run deployed; no record is written. {exc}",
+            err=True,
+        )
+        raise SystemExit(1) from exc
+    mine = passed(record, "smoked" if check == "smoke" else "checked")
+    if written is not None:
+        write_record(written, mine)
+        click.echo(f"  ✓ Staging still serves what was checked: wrote {written}")
+    return mine

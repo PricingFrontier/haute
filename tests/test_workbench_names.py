@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 from haute._quote_store import PricedOutputs, offline_plan, open_book
 from haute._quote_store._rows import KEPT_KEY
-from haute._quote_store._schema import _named, store_columns, structure
+from haute._quote_store._schema import STORE_COLUMN_NAMES, _named, store_schema, structure
 from haute._workbench_folder import FormFolderNameError, read_form_document
 from haute._workbench_folder_files import TableFile
 from haute._workbench_form import (
@@ -232,7 +232,8 @@ def test_the_store_plans_and_keeps_its_columns_by_name() -> None:
         "limit",
     ]
     # The store's own columns, and the quote_details columns no request holds, by name.
-    assert set(store_columns(form)) == {QUOTE_DETAILS_NAME}
+    stored = {column.name for column in store_schema(form).details.table.columns}
+    assert stored >= STORE_COLUMN_NAMES
     details = next(table for table in form.data_schema.tables if table.name == QUOTE_DETAILS_NAME)
     assert {column.name for column in details.columns} >= QUOTE_DETAILS_STORE_ONLY
 

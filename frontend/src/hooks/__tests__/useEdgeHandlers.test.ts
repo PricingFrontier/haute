@@ -1606,7 +1606,26 @@ describe("useEdgeHandlers", () => {
     expect(params.setPreviewData).not.toHaveBeenCalled()
   })
 
-  it("onNodeClick previews a flat-file API input without tables[]", () => {
+  it.each(["data/quotes.xml", "data/quotes.ndjson", "DATA/QUOTES.JSONL"])(
+    "onNodeClick skips automatic preview for an API input on %s without tables[]",
+    (path) => {
+      const params = makeParams()
+      const node = {
+        id: "quotes",
+        position: { x: 0, y: 0 },
+        data: { label: "Quotes", nodeType: NODE_TYPES.API_INPUT, config: { path } },
+      } as Node
+      const { result } = renderHook(() => useEdgeHandlers(params))
+
+      act(() => {
+        result.current.onNodeClick({} as React.MouseEvent, node)
+      })
+
+      expect(params.fetchPreview).not.toHaveBeenCalled()
+    },
+  )
+
+  it("onNodeClick previews an API input with no file chosen, whose preview says so", () => {
     const params = makeParams()
     const node = {
       id: "quotes",
@@ -1614,7 +1633,7 @@ describe("useEdgeHandlers", () => {
       data: {
         label: "Quotes",
         nodeType: NODE_TYPES.API_INPUT,
-        config: { path: "data/quotes.parquet" },
+        config: { path: "" },
       },
     } as Node
     const event = {} as React.MouseEvent

@@ -1,9 +1,8 @@
 """How Haute reads the bytes of an input's file, and what it says of one it cannot read.
 
 The rules every reader of an input's own file holds to (the JSON shredder behind a Quote
-Input, Load File, the CSV readers of a Data Input and a Quote Input, a deployment's
-served request), so one file reads alike whichever node reads it (specs/io-layer,
-"Reading an input's bytes"):
+Input, Load File, the CSV readers of a Data Input, a deployment's served request), so one
+file reads alike whichever node reads it (specs/io-layer, "Reading an input's bytes"):
 
 - A leading UTF-8 byte-order mark is read through, never taken for content: feeds and
   Windows tools write one, and they are not the analyst's to control.
@@ -16,7 +15,6 @@ served request), so one file reads alike whichever node reads it (specs/io-layer
 
 from __future__ import annotations
 
-import codecs
 import gzip
 import io
 import json
@@ -172,18 +170,16 @@ def _characters(text: bytes) -> int:
     return len(text.translate(None, _CONTINUATION_BYTES))
 
 
-def file_position(path: str | Path, offset: int, *, decompressed: bool = False) -> tuple[int, int]:
+def file_position(path: str | Path, offset: int) -> tuple[int, int]:
     """The line and column of byte *offset* in the file *path*, both from one, the column
     in characters, so they point an editor at the byte; a leading byte-order mark is no
-    column. *offset* counts in the file's raw bytes, as a parser that read them gives it,
-    or, *decompressed*, in the bytes :func:`open_input_bytes` gives. The file is read once,
-    a bounded chunk at a time, so a fault far into a large file, or on a long line, is
-    placed without holding either."""
+    column. *offset* counts in the file's raw bytes, as a parser that read them gives it.
+    The file is read once, a bounded chunk at a time, so a fault far into a large file, or
+    on a long line, is placed without holding either."""
     lines = 0
     column = 0
     read = 0
-    opened = open_input_bytes(path) if decompressed else Path(path).open("rb")
-    with opened as source:
+    with Path(path).open("rb") as source:
         while read < offset:
             chunk = source.read(min(_POSITION_CHUNK_BYTES, offset - read))
             if not chunk:
@@ -213,13 +209,10 @@ def display_name(path: str | Path) -> str:
 # ---------------------------------------------------------------------------
 
 
-def not_utf8_error(
-    path: str | Path, offset: int, byte: int, *, decompressed: bool = False
-) -> InputFileError:
-    """The file *path*, whose byte *byte* at *offset* is not UTF-8, refused; *offset*
-    counts in the bytes :func:`file_position` is told it counts in."""
+def not_utf8_error(path: str | Path, offset: int, byte: int) -> InputFileError:
+    """The file *path*, whose byte *byte* at raw byte *offset* is not UTF-8, refused."""
     name = display_name(path)
-    line, column = file_position(path, offset, decompressed=decompressed)
+    line, column = file_position(path, offset)
     return InputFileError(
         f"{name} is not valid UTF-8: byte 0x{byte:02X} at line {line}, column {column}. "
         "Save it as UTF-8.",
@@ -227,35 +220,6 @@ def not_utf8_error(
         line=line,
         column=column,
     )
-
-
-def not_utf8_file_error(path: str | Path) -> InputFileError | None:
-    """The refusal of the file *path* at its first byte that is not UTF-8, else ``None``.
-
-    The bytes are the ones a CSV reader takes (:func:`open_input_bytes`), decoded a chunk
-    at a time, so a fault far into a large file is found without holding the file.
-    """
-    decoder = codecs.getincrementaldecoder("utf-8")()
-    read = 0
-    with open_input_bytes(path) as source:
-        while chunk := source.read(_POSITION_CHUNK_BYTES):
-            pending = len(decoder.getstate()[0])
-            try:
-                decoder.decode(chunk)
-            except UnicodeDecodeError as exc:
-                # The error's bytes are the ones held from the last chunk, then this one.
-                return not_utf8_error(
-                    path, read - pending + exc.start, exc.object[exc.start], decompressed=True
-                )
-            read += len(chunk)
-        pending = len(decoder.getstate()[0])
-        try:
-            decoder.decode(b"", final=True)
-        except UnicodeDecodeError as exc:
-            return not_utf8_error(
-                path, read - pending + exc.start, exc.object[exc.start], decompressed=True
-            )
-    return None
 
 
 def json_syntax_error(path: str | Path, offset: int, words: str) -> InputFileError:

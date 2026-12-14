@@ -27,6 +27,7 @@ from haute._polars_io_registry import (
     resolve_input_mode,
     resolve_output_mode,
     validate_data_input_config,
+    validate_data_output_config,
     write_polars_output,
 )
 from haute._polars_io_schema import io_functions_by_key
@@ -282,13 +283,30 @@ class TestRegistrySchemaCompleteness:
             if entry["name"] == "iceberg"
         )
         offered = {
-            (side, mode): set(arguments)
-            for side in ("input", "output")
-            for mode, arguments in iceberg[side]["arguments"].items()
+            ("input", mode): set(arguments)
+            for mode, arguments in iceberg["input"]["arguments"].items()
         }
 
-        assert {("input", "scan"), ("output", "sink")} <= set(offered)
+        assert ("input", "scan") in offered
         assert not any("catalog" in arguments for arguments in offered.values())
+
+    def test_iceberg_is_read_and_not_written(self) -> None:
+        """Polars' Iceberg writers take a table's name in a pyiceberg catalog, and a Data
+        Output hands its writer a folder inside the project. No write of one was ever
+        shown to work, so the format is not offered to a Data Output (Ralph, 2026-12-11:
+        "Take iceberg off then please")."""
+        lakehouse = next(
+            group for group in registry_capabilities()["groups"] if group["name"] == "lakehouse"
+        )
+        written = [entry["name"] for entry in lakehouse["formats"] if entry["output"] is not None]
+        read = [entry["name"] for entry in lakehouse["formats"] if entry["input"]["modes"]]
+
+        assert written == ["delta"]
+        assert read == ["delta", "iceberg"]
+        with pytest.raises(PolarsIoConfigError, match="'iceberg' has no output capability"):
+            validate_data_output_config(
+                {"output_type": "lakehouse", "format": "iceberg", "path": "scored_table"}
+            )
 
     def test_registry_capabilities_payload_shape(self) -> None:
         payload = registry_capabilities()

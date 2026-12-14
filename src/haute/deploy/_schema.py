@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import polars as pl
 
-from haute._api_input_schema import is_json_api_input_path
+from haute._api_input_schema import check_quote_input_path
 from haute._cache import (
     CacheConsumer,
     GraphFingerprintMemo,
@@ -20,9 +20,7 @@ from haute._cache import (
 from haute._file_ops import atomic_write_text
 from haute._hashing import content_hash_bytes
 from haute._logging import get_logger
-from haute._node_specs import REQUEST_INPUT_NODE_TYPES
 from haute._node_type import NodeType
-from haute._temporal_text import exact_rows
 from haute._workbench_input import null_quote, workbench_input_tables
 from haute._workbench_output import workbench_output_tables
 from haute._workbench_tables import (
@@ -33,10 +31,10 @@ from haute._workbench_tables import (
 )
 from haute._worker_failures import WorkerError
 from haute._worker_isolation import run_isolated_worker
-from haute.deploy._node_roles import DEPLOY_ARTIFACTS, is_workbench_input
+from haute.deploy._node_roles import is_workbench_input
 from haute.errors import ConfigError
 from haute.execution import dataframe_graph_input_fingerprint
-from haute.graph_utils import GraphNode, PipelineGraph, read_data_source, read_source
+from haute.graph_utils import GraphNode, PipelineGraph, read_source
 
 if TYPE_CHECKING:
     from haute.deploy._scorer import DeployInput
@@ -66,32 +64,14 @@ def _resolve_pipeline_path(graph: PipelineGraph, path: str) -> str:
     return resolve_graph_source_path(path, graph.source_file)
 
 
-def _read_input_source(graph: PipelineGraph, node: GraphNode, resolved_path: str) -> pl.LazyFrame:
-    config = node.data.config
-    if DEPLOY_ARTIFACTS[node.data.nodeType] == "dataset":
-        from haute._input_providers import resolve_data_input
-        from haute._project_context import current_project
-        from haute._source_cache import SourceCacheStore
-
-        base_dir = Path(graph.source_file).parent if graph.source_file else None
-        return resolve_data_input(
-            {**config, **({"path": resolved_path} if resolved_path else {})},
-            store=SourceCacheStore(current_project().root),
-            base_dir=base_dir,
-        )
-    if node.data.nodeType in REQUEST_INPUT_NODE_TYPES and not is_json_api_input_path(resolved_path):
-        return read_data_source({**config, "path": resolved_path})
-    return read_source(resolved_path)
-
-
 def infer_input_schema(graph: PipelineGraph, input_node_id: str) -> dict[str, str]:
-    """Infer the input schema by reading the input source node's data file.
+    """Infer the input schema by reading a Quote Input's sample file.
 
-    Reads the first 0 rows to get column names + types without loading data.
+    Reads its top-level shape: the request's column names and types.
 
     Args:
         graph: Pruned graph with nodes and edges.
-        input_node_id: The apiInput source node.
+        input_node_id: The request input, a Quote Input or a Workbench Input.
 
     Returns:
         Dict of column_name → polars dtype string (e.g. ``{"Area": "String"}``).
@@ -109,15 +89,27 @@ def infer_input_schema(graph: PipelineGraph, input_node_id: str) -> dict[str, st
         return {col: str(dtype) for col, dtype in request_schema(_workbench_tables(node)).items()}
     path = config.get("path", "")
 
-    if not path and DEPLOY_ARTIFACTS[node.data.nodeType] != "dataset":
+    if not path:
         raise ValueError(
             f"Input node '{input_node_id}' has no path configured. Cannot infer schema."
         )
+    if str(path).lower().endswith(".xml"):
+        # An XML sample is read while a pipeline is built. The request's shape is read
+        # here by a reader with no XML, so the deploy says what cannot be done yet and
+        # what to do, never that reader's list of file types.
+        raise ValueError(
+            f"A Quote Input that reads an XML sample cannot be deployed yet: {path!r}. To "
+            "deploy this pipeline, choose a JSON sample (.json, .jsonl or .ndjson) in the "
+            "node's PREVIEW DATA."
+        )
 
     try:
-        resolved_path = _resolve_pipeline_path(graph, path) if path else ""
-        lf = _read_input_source(graph, node, resolved_path)
-        schema = lf.collect_schema()
+        # A Quote Input's sample, a JSON file: its top-level shape, which names the
+        # request's columns. Its settings admit no other file, and a graph no model
+        # checked is held to the same rule here, so no flat file is read as a
+        # request's schema.
+        check_quote_input_path(config)
+        schema = read_source(_resolve_pipeline_path(graph, path)).collect_schema()
     except Exception as exc:
         raise ValueError(
             f"Failed to read schema from '{path}' for input node '{input_node_id}': {exc}"
@@ -179,7 +171,7 @@ def _read_sample_row(graph: PipelineGraph, input_node_ids: list[str]) -> DeployI
     Input with tables reads its sample file's first quote as the record it is, which the
     scorer shreds into its tables as it shreds a served request.
     """
-    from haute.deploy._scorer import QuoteRequest, quote_input_with_tables
+    from haute.deploy._scorer import QuoteRequest
 
     if not input_node_ids:
         raise ValueError("No API input nodes found in the graph")
@@ -190,23 +182,20 @@ def _read_sample_row(graph: PipelineGraph, input_node_ids: list[str]) -> DeployI
     config = node.data.config
     path = config.get("path", "")
 
-    if not path and DEPLOY_ARTIFACTS[node.data.nodeType] != "dataset":
+    if not path:
         raise ValueError(
             f"Input node '{input_node_ids[0]}' has no path - cannot create sample row."
         )
 
     try:
-        resolved_path = _resolve_pipeline_path(graph, path) if path else ""
-        if quote_input_with_tables(node):
-            from haute._json_shred._shred import file_records
+        # The one file a Quote Input reads, as its settings hold it to.
+        check_quote_input_path(config)
+        from haute._json_shred._shred import file_records
 
-            first = next(file_records(Path(resolved_path), config), None)
-            if first is None:
-                raise ValueError("the sample holds no quote")
-            return QuoteRequest((first,))
-        from haute._polars_utils import streaming_collect
-
-        return streaming_collect(_read_input_source(graph, node, resolved_path).head(1))
+        first = next(file_records(Path(_resolve_pipeline_path(graph, path)), config), None)
+        if first is None:
+            raise ValueError("the sample holds no quote")
+        return QuoteRequest((first,))
     except Exception as exc:
         raise ValueError(f"Failed to read sample from '{path}': {exc}") from exc
 
@@ -262,7 +251,7 @@ def infer_deploy_execution_policy(
     )
     from haute.errors import DeployError, GroupByExecutionUnsupportedError
     from haute.execution import plan_execution_strategy
-    from haute.projection import ExecutionStrategy, ProjectionRequest
+    from haute.projection import ProjectionRequest
 
     sample = _read_sample_row(graph, input_node_ids)
     remap = artifact_paths or {}
@@ -330,15 +319,6 @@ def infer_deploy_execution_policy(
         }
     else:
         diagnostic = result.diagnostic
-        if diagnostic.strategy is ExecutionStrategy.UNSUPPORTED:
-            raise DeployError(
-                "Deployed batch scoring cannot be planned: "
-                f"{diagnostic.reason_code} at node {diagnostic.blocking_node_id!r} "
-                f"(operator {diagnostic.blocking_operator!r}). {diagnostic.remediation}",
-                node_id=diagnostic.blocking_node_id,
-                operator=diagnostic.blocking_operator,
-                reason_code=diagnostic.reason_code,
-            )
         policy = {
             "schema_version": diagnostic.schema_version,
             "profile": "deploy_batch",
@@ -419,25 +399,18 @@ def _capped_worker_output_schema(
         prepare_batch_scoring,
         score_batch_worker,
     )
-    from haute.deploy._scorer import QuoteRequest
+    from haute.deploy._scorer import request_records
 
-    # The rows travel as JSON; a frame's schema keeps their types, nulls included, and
-    # records are read as sent.
-    if isinstance(sample, QuoteRequest):
-        rows = [dict(record) for record in sample.records]
-        input_schema = None
-    else:
-        rows = exact_rows(sample)
-        input_schema = sample.schema
+    # The rows travel as JSON and reach the request input as their records, which it
+    # types itself.
     plan = prepare_batch_scoring(
-        rows,
+        [dict(record) for record in request_records(sample)],
         graph=graph,
         input_node_ids=input_node_ids,
         output_node_id=output_node_id,
         artifact_paths=artifact_paths or {},
         output_fields=None,
         operation="deploy_bundle_schema",
-        input_schema=input_schema,
     )
     primary_error: BaseException | None = None
     try:

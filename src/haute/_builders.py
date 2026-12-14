@@ -434,8 +434,8 @@ def _resolve_runtime_data_path(data_path: str) -> str:
     the pipeline dir (:func:`haute._path_resolution.resolve_node_input_path`),
     as the engine and the cache-build route resolve it. Resolving at this
     builder seam keeps the shared runtime entry points (``load_v2_api_source``,
-    ``read_data_source``, ``load_external_object``) free of duplicated
-    resolution logic. Absolute paths pass straight through.
+    ``load_external_object``) free of duplicated resolution logic. Absolute
+    paths pass straight through.
     """
     if not data_path:
         return data_path
@@ -462,13 +462,12 @@ def _resolve_runtime_data_path(data_path: str) -> str:
 
 
 def _config_with_resolved_data_path(config: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Return *config* with a relative flat-file ``path`` anchored to the pipeline dir.
+    """Return *config* with a relative ``path`` anchored by the one anchoring rule.
 
-    Flat, non-JSON ``API_INPUT`` nodes carry the runtime
-    data path inside ``config["path"]``, consumed by
-    :func:`haute._io.read_data_source` → ``build_data_source_adapter`` →
-    ``read_source``. Anchor it the same way :func:`_resolve_runtime_data_path`
-    anchors the apiInput closure path at execute time.
+    A Quote Input and a file Data Input carry the file they read in
+    ``config["path"]``; it is anchored as :func:`_resolve_runtime_data_path`
+    anchors every runtime data path, so preparation and the memory estimate name
+    the file the run reads.
 
     ``databricks`` sources (no ``path``), empty paths, and absolute paths leave
     the config unchanged (returned as-is, no copy) — there is nothing to
@@ -509,8 +508,10 @@ def _build_api_input(ctx: NodeBuildContext) -> tuple[str, Callable, bool]:
         _config: dict[str, Any] = config,
         _node_id: str = ctx.node.id,
         _schema_only: bool = ctx.schema_only,
-    ) -> _Frame | dict[str, _Frame]:
-        projected = _source_scan_projection(
+    ) -> dict[str, _Frame]:
+        # The node's requested width, recorded as every source's is; its tables are
+        # read for the columns each port needs (``port_columns``).
+        _source_scan_projection(
             _profile,
             _columns,
             _config,
@@ -521,8 +522,6 @@ def _build_api_input(ctx: NodeBuildContext) -> tuple[str, Callable, bool]:
         return resolve_api_input_from_config(
             _config,
             base_dir=current_project().pipeline_dir,
-            profile=_profile,
-            columns=projected.columns,
             port_columns=_port_columns,
             read_snapshots=True,
             schema_tier_node=_node_id if _schema_only else None,

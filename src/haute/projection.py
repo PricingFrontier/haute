@@ -111,7 +111,6 @@ class ExecutionStrategy(StrEnum):
     UNPROJECTED_STREAMING_BOUNDARY = "unprojected-streaming-boundary"
     MATERIALISATION_BOUNDARY = "materialisation-boundary"
     FULL_WIDTH_CONSERVATIVE = "full-width-conservative"
-    UNSUPPORTED = "unsupported"
     NOT_PLANNED = "not-planned"
 
 
@@ -120,7 +119,6 @@ class ExecutionStrategyStatus(StrEnum):
     ADMITTED_EAGER = "admitted_eager"
     BOUNDARY = "boundary"
     WARNED = "warned"
-    REJECTED = "rejected"
     NOT_PLANNED = "not_planned"
 
 
@@ -144,7 +142,6 @@ _STATUS_BY_STRATEGY: Mapping[ExecutionStrategy, ExecutionStrategyStatus] = Mappi
         ExecutionStrategy.UNPROJECTED_STREAMING_BOUNDARY: ExecutionStrategyStatus.BOUNDARY,
         ExecutionStrategy.MATERIALISATION_BOUNDARY: ExecutionStrategyStatus.BOUNDARY,
         ExecutionStrategy.FULL_WIDTH_CONSERVATIVE: ExecutionStrategyStatus.WARNED,
-        ExecutionStrategy.UNSUPPORTED: ExecutionStrategyStatus.REJECTED,
         ExecutionStrategy.NOT_PLANNED: ExecutionStrategyStatus.NOT_PLANNED,
     }
 )
@@ -865,7 +862,6 @@ def build_execution_strategy_result(
             ExecutionStrategy.FULL_WIDTH_CONSERVATIVE: (
                 "materialisation_estimate_unavailable_conservative"
             ),
-            ExecutionStrategy.UNSUPPORTED: "unsupported",
             ExecutionStrategy.NOT_PLANNED: "not_planned",
         }[strategy]
 
@@ -900,9 +896,6 @@ def build_execution_strategy_result(
                 "materialisation estimate was unavailable. Provide readable source metadata "
                 "or rewrite the blocking operator so Haute can prove the estimate."
             ),
-            ExecutionStrategy.UNSUPPORTED: (
-                "Narrow the input or remove the unsupported operator before running this profile."
-            ),
             ExecutionStrategy.NOT_PLANNED: (
                 "Provide an executable target so Haute can plan the run."
             ),
@@ -915,7 +908,6 @@ def build_execution_strategy_result(
         ExecutionStrategy.FULL_WIDTH_ADMITTED_EAGER: ExecutionBoundedness.UNBOUNDED,
         ExecutionStrategy.MATERIALISATION_BOUNDARY: ExecutionBoundedness.UNBOUNDED,
         ExecutionStrategy.FULL_WIDTH_CONSERVATIVE: ExecutionBoundedness.UNBOUNDED,
-        ExecutionStrategy.UNSUPPORTED: ExecutionBoundedness.UNKNOWN,
         ExecutionStrategy.NOT_PLANNED: ExecutionBoundedness.UNKNOWN,
     }[strategy]
 

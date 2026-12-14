@@ -24,12 +24,17 @@ import pytest
 import haute
 from haute._mlflow_utils import ResolvedBackend, resolve_backend
 from haute._project_context import context_thread, current_project
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RequestRows
+from haute.deploy._scorer import QuoteRequest
 from haute.deploy._served_haute import ServedHaute
 from haute.graph_utils import PipelineGraph
 from haute.parser import parse_pipeline_file
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
+from tests._deploy_internals_helpers import (
+    _single_frame_api_input_config,
+    quote_input_config,
+    quote_request,
+)
 from tests._mlflow_fakes import FakeArtifactClient
 from tests._project import use_project
 from tests._source_files import REPO_ROOT
@@ -220,7 +225,6 @@ class MLflowMocks:
     log_model: MagicMock
     client: MagicMock
     check_connectivity: MagicMock
-    build_signature: MagicMock
     create_or_update_endpoint: MagicMock
 
 
@@ -240,9 +244,20 @@ _AMBIENT_MLFLOW_DATABRICKS_ENV = (
 )
 
 
+#: The commit a deploy in these tests is logged from.
+DEPLOYED_COMMIT = "d" * 40
+
+
+def _unity_catalog() -> MagicMock:
+    """A workspace whose Unity Catalog gives every model version one identity."""
+    workspace = MagicMock()
+    workspace.model_versions.get.return_value = MagicMock(id="mv-1", metastore_id="ms-1")
+    return workspace
+
+
 @contextmanager
 def mock_mlflow_deploy():
-    """Patch all 10 MLflow/deploy targets used by deploy_to_mlflow().
+    """Patch all 9 MLflow/deploy targets used by deploy_to_mlflow().
 
     Also sets the dedicated Databricks MLflow pair deploy resolves first.
     Yields an MLflowMocks dataclass so callers can assert on specific mocks.
@@ -258,12 +273,22 @@ def mock_mlflow_deploy():
         patch("mlflow.tracking.MlflowClient") as m_client,
         patch("haute.deploy._mlflow._check_databricks_connectivity") as m_conn,
         patch("haute.deploy._mlflow._check_registry_schema"),
-        patch("haute.deploy._mlflow._build_signature") as m_sig,
         patch("haute.deploy._mlflow._create_or_update_serving_endpoint") as m_ep,
         # The tests run on an editable haute, which a served model cannot install.
         patch(
             "haute.deploy._mlflow.served_haute",
             return_value=ServedHaute(f"haute=={haute.__version__}"),
+        ),
+        # A deploy logs from a commit, and reads the version's identity through the
+        # registry's workspace and the serving one, which answer alike here.
+        patch("haute.deploy._mlflow.checked_out_commit", return_value=DEPLOYED_COMMIT),
+        patch(
+            "haute.deploy._databricks_promotion.registry_workspace",
+            return_value=_unity_catalog(),
+        ),
+        patch(
+            "haute.deploy._databricks_serving.serving_workspace_client",
+            return_value=_unity_catalog(),
         ),
     ):
         for name in _AMBIENT_MLFLOW_DATABRICKS_ENV:
@@ -288,7 +313,6 @@ def mock_mlflow_deploy():
             log_model=m_log_model,
             client=m_client,
             check_connectivity=m_conn,
-            build_signature=m_sig,
             create_or_update_endpoint=m_ep,
         )
 
@@ -576,26 +600,6 @@ class TestPruner:
         with pytest.raises(ValueError, match=r"Multiple output nodes found: \['a', 'b'\]"):
             find_output_node(_g({"nodes": [output("a"), output("b")], "edges": []}))
 
-    def test_find_source_nodes_names_the_inputs_and_constants(self) -> None:
-        from haute.deploy._pruner import find_source_nodes
-
-        graph = _g(
-            {
-                "nodes": [
-                    {"id": node_id, "data": {"nodeType": node_type, "config": {}}}
-                    for node_id, node_type in (
-                        ("quote", "apiInput"),
-                        ("rates", "dataInput"),
-                        ("base", "constant"),
-                        ("calc", "polars"),
-                    )
-                ],
-                "edges": [],
-            }
-        )
-
-        assert find_source_nodes(graph) == ["quote", "rates", "base"]
-
     def test_prune_missing_output_raises(self, full_graph: dict) -> None:
         from haute.deploy._pruner import prune_for_deploy
 
@@ -641,7 +645,7 @@ class TestBundler:
         output_id = find_output_node(full_graph)
         pruned, _kept, _removed = prune_for_deploy(full_graph, output_id)
 
-        artifacts = collect_artifacts(pruned, ["quote_input"], FIXTURE_DIR)
+        artifacts = collect_artifacts(pruned, FIXTURE_DIR)
 
         # All artifact paths should exist
         for name, path in artifacts.items():
@@ -665,7 +669,7 @@ class TestBundler:
         )
 
         with pytest.raises(FileNotFoundError, match="[Aa]rtifact.*not found"):
-            collect_artifacts(graph, [], Path())
+            collect_artifacts(graph, Path())
 
     def test_collect_model_score_artifact(self, store: _Store) -> None:
         """MODEL_SCORE nodes download .cbm from MLflow and include in artifacts."""
@@ -691,7 +695,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], store.root)
+        artifacts = collect_artifacts(graph, store.root)
         assert sorted(artifacts) == ["ms1__feature_contract.json", "ms1__model.cbm"]
         assert artifacts["ms1__model.cbm"].read_bytes() == store.stored(run_id, "model.cbm")
         assert artifacts["ms1__feature_contract.json"].read_bytes() == store.stored(
@@ -707,7 +711,7 @@ class TestBundler:
         graph = _g({"nodes": [{"id": "ms1", "data": {"nodeType": "modelScore", "config": config}}]})
 
         served: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, served_configs=served)
+        artifacts = collect_artifacts(graph, store.root, served_configs=served)
 
         assert sorted(artifacts) == ["ms1__feature_contract.json", "ms1__model.cbm"]
         assert artifacts["ms1__model.cbm"].read_bytes() == store.stored(run_id, "model/model.cbm")
@@ -732,7 +736,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], Path())
+        artifacts = collect_artifacts(graph, Path())
         assert len(artifacts) == 0
 
     def test_external_file_no_path_skipped(self):
@@ -753,11 +757,11 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], Path())
+        artifacts = collect_artifacts(graph, Path())
         assert len(artifacts) == 0
 
-    def test_datasource_not_input_collects_artifact(self, tmp_path):
-        """dataInput node NOT listed as input should be collected as an artifact."""
+    def test_data_input_collects_artifact(self, tmp_path):
+        """A dataInput node is collected as an artifact."""
         from haute.deploy._bundler import collect_artifacts
 
         data_file = tmp_path / "lookup.parquet"
@@ -783,8 +787,7 @@ class TestBundler:
             }
         )
 
-        # input_node_ids=[] means static_ds is NOT a deploy input
-        artifacts = collect_artifacts(graph, [], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         assert len(artifacts) == 1
         name = next(iter(artifacts))
         assert name == "static_ds__lookup.parquet"
@@ -817,7 +820,7 @@ class TestBundler:
         )
 
         model_sources: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, model_sources=model_sources)
+        artifacts = collect_artifacts(graph, store.root, model_sources=model_sources)
 
         assert model_sources == {
             "ms_reg": {
@@ -855,7 +858,7 @@ class TestBundler:
         )
 
         model_sources: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, model_sources=model_sources)
+        artifacts = collect_artifacts(graph, store.root, model_sources=model_sources)
 
         assert (model_sources["ms_latest"]["version"], model_sources["ms_latest"]["run_id"]) == (
             "2",
@@ -889,7 +892,7 @@ class TestBundler:
         )
 
         model_sources: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], store.root, model_sources=model_sources)
+        artifacts = collect_artifacts(graph, store.root, model_sources=model_sources)
 
         assert model_sources["ms_empty_ver"]["version"] == "2"
         assert sorted(artifacts) == [
@@ -922,7 +925,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], Path())
+        artifacts = collect_artifacts(graph, Path())
         assert len(artifacts) == 0
 
     def test_registered_model_resolve_error_propagates(self, store: _Store) -> None:
@@ -950,7 +953,7 @@ class TestBundler:
         )
 
         with pytest.raises(ValueError, match="No versions found"):
-            collect_artifacts(graph, [], store.root)
+            collect_artifacts(graph, store.root)
 
     def test_mixed_run_and_registered_models(self, store: _Store) -> None:
         """Pipeline with both run-based and registered MODEL_SCORE nodes."""
@@ -990,7 +993,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], store.root)
+        artifacts = collect_artifacts(graph, store.root)
 
         assert len(artifacts) == 4  # each model and its run's contract
         assert artifacts["ms_run__direct.cbm"].read_bytes() == store.stored(direct, "direct.cbm")
@@ -1024,7 +1027,7 @@ class TestBundler:
             }
         )
 
-        artifacts = collect_artifacts(graph, [], store.root)
+        artifacts = collect_artifacts(graph, store.root)
         assert sorted(artifacts) == [
             "ms_explicit_run__feature_contract.json",
             "ms_explicit_run__model.cbm",
@@ -1056,7 +1059,7 @@ class TestBundler:
             }
         )
 
-        assert collect_artifacts(graph, [], store.root) == {}
+        assert collect_artifacts(graph, store.root) == {}
 
     # -- One backend per node (MLF-D03) -------------------------------------
 
@@ -1117,7 +1120,7 @@ class TestBundler:
             patch("haute._mlflow_model.resolve_model", new=spy_resolve),
             patch("haute._mlflow_io.fetch_resolved_files", new=spy_fetch),
         ):
-            artifacts = collect_artifacts(graph, [], store.root)
+            artifacts = collect_artifacts(graph, store.root)
 
         assert resolutions == ["local"]
         assert seen == {"resolution": [backend_a], "download": [backend_a]}
@@ -1276,7 +1279,7 @@ class TestResolveRegisteredModel:
                 DeployError, match=r"Node 'ms' scores the MLflow pyfunc model folder 'model'"
             ),
         ):
-            collect_artifacts(graph, [], tmp_path)
+            collect_artifacts(graph, tmp_path)
 
     def test_rsglm_artifact_resolved(self):
         """Registered model with .rsglm artifact is resolved correctly."""
@@ -1309,7 +1312,7 @@ class TestScorer:
         sample = pl.read_parquet(DATA_DIR / "policies.parquet", n_rows=1)
         result = score_graph(
             graph=pruned,
-            input_df=sample,
+            input_df=quote_request(sample),
             input_node_ids=["quote_input"],
             output_node_id=output_id,
         )
@@ -1332,7 +1335,7 @@ class TestScorer:
         sample = pl.read_parquet(DATA_DIR / "policies.parquet", n_rows=5)
         result = score_graph(
             graph=pruned,
-            input_df=sample,
+            input_df=quote_request(sample),
             input_node_ids=["quote_input"],
             output_node_id=output_id,
         )
@@ -1372,7 +1375,7 @@ class TestScorer:
                         "id": "src",
                         "data": {
                             "nodeType": "apiInput",
-                            "config": {"path": ""},
+                            "config": quote_input_config({"x1": "float"}, label="src"),
                         },
                     },
                     {
@@ -1415,7 +1418,7 @@ class TestScorer:
         ):
             result = score_graph(
                 graph=graph,
-                input_df=input_df,
+                input_df=quote_request(input_df),
                 input_node_ids=["src"],
                 output_node_id="ms",
                 artifact_paths=remap,
@@ -1488,7 +1491,7 @@ class TestValidators:
 
         output_id = find_output_node(full_graph)
         pruned, _kept, removed = prune_for_deploy(full_graph, output_id)
-        artifacts = collect_artifacts(pruned, ["quote_input"], FIXTURE_DIR)
+        artifacts = collect_artifacts(pruned, FIXTURE_DIR)
         input_schema = infer_input_schema(pruned, "quote_input")
         output_schema = infer_output_schema(
             pruned, output_id, ["quote_input"], project_root=tmp_path
@@ -1528,7 +1531,7 @@ class TestValidators:
 
         output_id = find_output_node(full_graph)
         pruned, _kept, removed = prune_for_deploy(full_graph, output_id)
-        artifacts = collect_artifacts(pruned, ["quote_input"], FIXTURE_DIR)
+        artifacts = collect_artifacts(pruned, FIXTURE_DIR)
         input_schema = infer_input_schema(pruned, "quote_input")
         output_schema = infer_output_schema(
             pruned, output_id, ["quote_input"], project_root=tmp_path
@@ -2111,6 +2114,9 @@ class TestModelsFromCode:
                 f"Expected file path (str), got {type(python_model_arg)}"
             )
             assert python_model_arg.endswith("_model_code.py")
+            # No signature is built from the pipeline's columns: MLflow records the one
+            # predict's type hints give, an object per quote.
+            assert "signature" not in log_call.kwargs
 
 
 class TestHauteModel:
@@ -2125,7 +2131,7 @@ class TestHauteModel:
 
 class TestParserApiInput:
     def test_api_input_node_type(self) -> None:
-        """api_input=True in decorator should produce apiInput nodeType."""
+        """The api_input decorator should produce apiInput nodeType."""
         graph = parse_pipeline_file(PIPELINE_FILE)
         quotes_node = None
         for n in graph.nodes:
@@ -2298,15 +2304,137 @@ class TestBuildDirCleanup:
         resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
         builds = resolved.project_root / ".haute_build"
 
+        said: list[str] = []
         with mock_mlflow_deploy():
             shipped = deploy_to_mlflow(resolved)
-            kept = deploy_to_mlflow(resolved, keep_build=True)
+            kept = deploy_to_mlflow(resolved, said.append, keep_build=True)
 
+        # The kept directory is the result's to name, and `haute deploy` says it once.
+        assert said
+        assert not [line for line in said if "kept" in line]
         assert shipped.build_dir is None
         assert kept.build_dir is not None
         assert kept.build_dir.parent == builds
         assert (kept.build_dir / "deploy_manifest.json").is_file()
         assert list(builds.iterdir()) == [kept.build_dir]
+
+
+class TestTheCommitAVersionWasLoggedFrom:
+    """Production on Databricks serves the version staging serves, held to the commit it
+    was logged from (specs/deploy): every deploy records that commit on the version it
+    registers, before the endpoint is pointed at it."""
+
+    COMMIT = "c0ffee" + "0" * 34
+
+    def test_a_deploy_tags_the_version_it_registers_before_it_touches_the_endpoint(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        from haute.deploy._mlflow import deploy_to_mlflow
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+        said: list[str] = []
+        order: list[str] = []
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch("haute.deploy._mlflow.checked_out_commit", return_value=self.COMMIT) as head,
+        ):
+            client = mocks.client.return_value
+            client.set_model_version_tag.side_effect = lambda *_: order.append("tag")
+            mocks.create_or_update_endpoint.side_effect = lambda **_: order.append("endpoint")
+            deploy_to_mlflow(resolved, said.append)
+
+        head.assert_called_once_with(resolved.project_root)
+        (tagged,) = client.set_model_version_tag.call_args_list
+        assert tagged.args[1:] == ("1", "haute_commit", self.COMMIT)
+        assert tagged.args[0].endswith(resolved.config.model_name)
+        assert order == ["tag", "endpoint"]
+        assert f"Recorded commit {self.COMMIT[:12]} on version 1" in said
+
+    def test_a_tag_databricks_refuses_fails_the_deploy_and_leaves_the_endpoint(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.errors import DeployError
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch("haute.deploy._mlflow.checked_out_commit", return_value=self.COMMIT),
+        ):
+            mocks.client.return_value.set_model_version_tag.side_effect = RuntimeError(
+                "PERMISSION_DENIED: no APPLY TAG"
+            )
+            with pytest.raises(DeployError, match="APPLY TAG privilege"):
+                deploy_to_mlflow(resolved)
+
+        mocks.create_or_update_endpoint.assert_not_called()
+
+    def test_a_deploy_outside_a_git_checkout_is_refused_before_anything_is_logged(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        """Second branch review P02-3: with no commit the deploy skipped the commit tag and
+        still replaced staging. The run's record names the commit, so none is refused
+        before anything is logged or served."""
+        from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.errors import DeployError
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch("haute.deploy._mlflow.checked_out_commit", return_value=None),
+            pytest.raises(DeployError, match="git names none"),
+        ):
+            deploy_to_mlflow(resolved)
+
+        mocks.log_model.assert_not_called()
+        mocks.create_or_update_endpoint.assert_not_called()
+
+    def test_a_deploy_names_the_version_by_its_unity_catalog_identity(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        """specs/deploy, Production releases what the approved run checked: the staging
+        deploy's record names the version by the id and metastore id Unity Catalog gives
+        it, read through the registry's workspace and the serving one."""
+        from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.deploy._release_record import ModelVersion
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+
+        with mock_mlflow_deploy():
+            result = deploy_to_mlflow(resolved)
+
+        assert isinstance(result.artefact, ModelVersion)
+        assert (result.artefact.version, result.artefact.version_id) == ("1", "mv-1")
+        assert result.artefact.metastore_id == "ms-1"
+        assert result.artefact.model.endswith(resolved.config.model_name)
+
+    def test_workspaces_resolving_the_version_differently_fail_before_the_endpoint(
+        self, deploy_pipeline_file: Path
+    ) -> None:
+        """Codex design review X2: the endpoints resolve a model's name in the serving
+        workspace and the copy reads the registry's, so the two must agree on what the
+        version is before anything is served."""
+        from haute.deploy._mlflow import deploy_to_mlflow
+        from haute.errors import DeployError
+
+        resolved = _make_resolved(pipeline_file=deploy_pipeline_file)
+        elsewhere = MagicMock()
+        elsewhere.model_versions.get.return_value = MagicMock(id="mv-9", metastore_id="ms-9")
+
+        with (
+            mock_mlflow_deploy() as mocks,
+            patch(
+                "haute.deploy._databricks_serving.serving_workspace_client",
+                return_value=elsewhere,
+            ),
+            pytest.raises(DeployError, match="resolve version 1 of .* to different versions"),
+        ):
+            deploy_to_mlflow(resolved)
+
+        mocks.create_or_update_endpoint.assert_not_called()
 
 
 # ===========================================================================
@@ -2328,7 +2456,6 @@ class TestHauteModelEdgeCases:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -2370,7 +2497,6 @@ class TestHauteModelEdgeCases:
             "input_node_ids": ["src"],
             "output_node_id": "out",
             "input_schema": {},
-            "omittable_inputs": [],
             "request_rows": {
                 "multi_quote": "in_request_order",
                 "refusals": [],
@@ -2388,10 +2514,8 @@ class TestHauteModelEdgeCases:
 
         assert model._artifact_paths == {}
 
-    def test_predict_input_converted_to_polars(self):
-        """predict() converts pandas input to polars for score_graph."""
-        import pandas as pd
-
+    def test_predict_hands_score_graph_the_request_s_quotes(self):
+        """predict() hands score_graph the request's quotes as they were sent."""
         from haute.deploy._model_code import HauteModel
 
         model = HauteModel()
@@ -2402,23 +2526,19 @@ class TestHauteModelEdgeCases:
         model._artifact_paths = {}
         model._output_fields = None
         model._request_rows = RequestRows("in_request_order")
-        model._reader = RequestReader(records=False, schema={"a": pl.Int64(), "b": pl.Float64()})
 
-        input_pd = pd.DataFrame({"a": [1, 2], "b": [3.0, 4.0]})
-        mock_result = pl.DataFrame({"a": [1, 2], "b": [3.0, 4.0]})
+        quotes = [{"a": 1, "b": 3.0}, {"a": 2}]
+        mock_result = pl.DataFrame({"a": [1, 2], "b": [3.0, None]})
 
         with patch("haute.deploy._scorer.score_graph", return_value=mock_result) as mock:
-            result = model.predict(MagicMock(), input_pd)
+            result = model.predict(MagicMock(), quotes)
 
-        # Verify input was converted to polars
+        # The request input reads the quotes itself: none is typed on the way.
         call_kw = mock.call_args.kwargs
-        assert isinstance(call_kw["input_df"], pl.DataFrame)
-        assert call_kw["input_df"].columns == ["a", "b"]
-        assert call_kw["input_df"].shape == (2, 2)
+        assert call_kw["input_df"] == QuoteRequest(({"a": 1, "b": 3.0}, {"a": 2}))
 
-        # Verify output was converted back to pandas
-        assert isinstance(result, pd.DataFrame)
-        assert list(result.columns) == ["a", "b"]
+        # The answer is a row per quote, an empty value left out, as a container's is.
+        assert result == [{"a": 1, "b": 3.0}, {"a": 2}]
 
 
 # ===========================================================================
@@ -2508,8 +2628,8 @@ class TestInferOutputSchemaEdgeCases:
 
         use_project(tmp_path)
 
-        pq_path = tmp_path / "data.parquet"
-        pl.DataFrame({"x": [1.0]}).write_parquet(pq_path)
+        pq_path = tmp_path / "data.json"
+        pq_path.write_text('[{"x": 1.0}]', encoding="utf-8")
 
         graph = _g(
             {
@@ -2519,7 +2639,9 @@ class TestInferOutputSchemaEdgeCases:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": str(pq_path)},
+                            "config": _single_frame_api_input_config(
+                                "x", "float", label="src", path=str(pq_path)
+                            ),
                         },
                     },
                     {
@@ -2527,7 +2649,7 @@ class TestInferOutputSchemaEdgeCases:
                         "data": {"label": "out", "nodeType": "output", "config": {}},
                     },
                 ],
-                "edges": [{"id": "e1", "source": "src", "target": "out"}],
+                "edges": [{"id": "e1", "source": "src", "target": "out", "sourceHandle": "src"}],
             }
         )
 
@@ -2580,43 +2702,14 @@ class TestInferOutputSchemaEdgeCases:
 class TestInferInputSchemaEdgeCases:
     """Extra edge cases for infer_input_schema."""
 
-    def test_csv_file_schema(self, tmp_path):
-        """infer_input_schema reads a CSV sample's schema as its table types it (IOL-03)."""
+    def test_json_sample_multiple_columns(self, tmp_path):
+        """infer_input_schema returns every top-level column of a JSON sample."""
         from haute.deploy._schema import infer_input_schema
-        from tests.conftest import flat_quote_table
 
-        csv_path = tmp_path / "input.csv"
-        pl.DataFrame({"name": ["alice"], "score": [95.5]}).write_csv(csv_path)
-
-        graph = _g(
-            {
-                "nodes": [
-                    {
-                        "id": "src",
-                        "data": {
-                            "label": "src",
-                            "nodeType": "apiInput",
-                            "config": {
-                                "path": str(csv_path),
-                                **flat_quote_table(name="str", score="float"),
-                            },
-                        },
-                    },
-                ],
-            }
+        pq_path = tmp_path / "input.json"
+        pq_path.write_text(
+            '[{"age": 25, "premium": 100.5, "region": "A", "active": true}]', encoding="utf-8"
         )
-
-        schema = infer_input_schema(graph, "src")
-        assert schema == {"name": "String", "score": "Float64"}
-
-    def test_parquet_multiple_columns(self, tmp_path):
-        """infer_input_schema returns all columns from a multi-column parquet."""
-        from haute.deploy._schema import infer_input_schema
-
-        pq_path = tmp_path / "input.parquet"
-        pl.DataFrame(
-            {"age": [25], "premium": [100.5], "region": ["A"], "active": [True]}
-        ).write_parquet(pq_path)
 
         graph = _g(
             {

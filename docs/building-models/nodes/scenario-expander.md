@@ -1,6 +1,6 @@
 # Expander
 
-You want to test a range of candidate prices for each quote  - say, 50 price points between 200 and 800  - so the optimiser can pick the best one. The Expander generates those candidates by cross-joining each row with a range of values.
+You want to test a range of candidate prices for each quote  - say, 50 price points between 200 and 800  - so the optimiser can pick the best one. The Expander generates those candidates by repeating each row once for every value in a range.
 
 An Expander takes a single input and outputs every input row repeated once per step, with a step index column and, optionally, a column of values spread across a range. The panel has three tabs: **CONFIG**, **TRANSFORM** and **COLUMNS**.
 
@@ -10,26 +10,27 @@ The **INPUT** chip at the top names the node's connection; its × removes the co
 
 | Field | What it does |
 |---|---|
-| **ROW KEY** | The column identifying each input row (e.g. `quote_id`), chosen from the input's columns ("unique column per input row"). Until the input has been previewed it is a text box. The expansion itself does not read it. |
-| **INDEX COLUMN** | The name of the new 0-based step index column ("0-based step index column"). Left blank, it is `scenario_index`. |
+| **INDEX COLUMN** | The name of the new step index column, which numbers each input row's steps from 0 (the hint reads "0-based step index column"). Left blank, it is `scenario_index`. |
 | **STEPS** | The number of rows generated per input row, and of values across the range ("rows generated per input row"). A new node starts with 21; it is at least 1. While a **VALUE COLUMN** is set, this field moves into **VALUE RANGE**. |
 | **VALUE COLUMN** | Optional. The name of the new column holding the generated values. Without it, only the index column is added. |
 | **VALUE RANGE** | Shown once a **VALUE COLUMN** is set; the range is used only then. **Min** and **Max** are the ends of the range, both included; left blank, Min is `0.8` and Max is `1.2`. **Steps** is as above, and **Step Size** shows the gap between neighbouring values, (Max − Min) / (Steps − 1). |
 
-A **Min** or **Max** that is not a number is outlined in red and not saved; fix it or clear it. When Min is not below Max, the range shows "Warning: min value should be less than max value"; an [Optimiser](optimiser.md) fed by it refuses to solve, since its values do not rise with the step.
+A **Min** or **Max** that is not a number is outlined in red and not saved; fix it or clear it. When Min is not below Max, the range shows "Warning: min value should be less than max value". An [Optimisation](optimiser.md) node fed by this Expander then refuses to solve, because the range's values do not rise from one step to the next.
+
+The Expander asks for no column identifying each row: it repeats every input row. An [Optimisation](optimiser.md) node after it names that column itself, in its own **Row ID** field.
 
 ## The TRANSFORM tab
 
-See [Transform](transform.md#building-the-node-from-steps).
+The **TRANSFORM** tab holds an optional list of Transform steps that run on the expanded data. They are built as on a [Transform](transform.md#building-the-node-from-steps) node, and [Steps on other nodes](transform.md#steps-on-other-nodes) says what differs here.
 
 ## The COLUMNS tab
 
-The **COLUMNS** tab chooses which columns the node passes on (see [Working with any node](index.md#working-with-any-node)).
+The **COLUMNS** tab chooses which columns the node passes on (see [The node panel](index.md#the-node-panel)).
 
 ## Example
 
 1. Connect your quotes to an Expander.
-2. Choose `quote_id` as the **ROW KEY** and leave **INDEX COLUMN** blank.
+2. Leave **INDEX COLUMN** blank.
 3. Type `scenario_value` as the **VALUE COLUMN**.
 4. Under **VALUE RANGE**, set **Min** to `200`, **Max** to `400` and **Steps** to `3`. **Step Size** shows `100`.
 
@@ -50,14 +51,13 @@ BEFORE                        AFTER
 The index column keeps its default name, `scenario_index`. Both ends of the range are included.
 
 !!! warning "Row multiplication"
-    The output has `rows × steps` records. 1,000 rows with 50 steps produces 50,000 rows. Large expanded frames are streamed in batches of **Chunk rows** from Pipeline settings, which the optimiser uses too.
+    The output has `rows × steps` rows. 1,000 rows with 50 steps produces 50,000 rows. A large expanded table is streamed in batches. **Chunk rows**, in [Pipeline settings](../pipeline-settings.md), sets how many rows a batch holds, and the optimiser uses the same setting.
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/expander/<node name>.json`, which the node's decorator in the pipeline's `.py` file names: `@pipeline.scenario_expander(config="config/expander/<node name>.json")`. Steps on the **TRANSFORM** tab are stored in the sidecar as `steps`, and the code they generate is the body of the node's function, which takes the expanded data as `df`; code the other steps cannot hold goes in a **Free code** step.
 
     | Setting in the editor | Stored as |
     |---|---|
-    | **ROW KEY** | `quote_id` |
     | **INDEX COLUMN** | `step_column` (absent or empty means `"scenario_index"`) |
     | **STEPS** | `step_count`: a whole number of at least 1. It is required: a node without it fails with "Scenario expander requires step_count (the number of grid values)." |
     | **VALUE COLUMN** | `column_name` |
@@ -74,7 +74,6 @@ The index column keeps its default name, `scenario_index`. Both ends of the rang
     |---|---|---|
     | `code` | text | The Polars code the node's function runs; when `steps` are present, their rendering. |
     | `steps` | list of map of text to any JSON value | The low-code steps, in order, rebuilt from the node's code each time it loads; the config file does not hold them. |
-    | `quote_id` | text | The column identifying each quote. |
     | `column_name` | text | The column the grid value is written to, such as `scenario_value`. |
     | `min_value` | number | The grid's first value. |
     | `max_value` | number | The grid's last value. |

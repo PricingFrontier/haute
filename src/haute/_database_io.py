@@ -124,6 +124,22 @@ def resolve_sqlite_path(
     return str(candidate.resolve())
 
 
+def anchored_sqlite_uri(uri: str, base_dir: str | Path | None) -> str:
+    """*uri* with a relative SQLite path made absolute from *base_dir*, the folder a Data
+    Input reads one from (:func:`resolve_sqlite_path`), for a writer whose driver would
+    otherwise open it from the working directory. Any other URI, an in-memory database and
+    a call given no folder are answered as they are."""
+    parsed = urlsplit(uri)
+    if base_dir is None or parsed.scheme != "sqlite":
+        return uri
+    database_path = resolve_sqlite_path(uri, base_dir=base_dir)
+    if database_path == ":memory:":
+        return uri
+    query = f"?{parsed.query}" if parsed.query else ""
+    # Three slashes, then the path: a POSIX path's own leading slash makes the fourth.
+    return f"sqlite:///{Path(database_path).as_posix()}{query}"
+
+
 def validate_sqlite_project_path(
     uri: str,
     *,

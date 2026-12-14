@@ -801,3 +801,162 @@ def test_a_first_push_refused_for_its_default_sets_no_secret(
     assert "Rename the branch, then push: git branch -m master main" in res.json()["detail"]
     assert gh.sets == []
     assert not log.exists()
+
+
+_EXAMPLE_PIPELINE = (
+    Path(__file__).resolve().parents[1]
+    / "src"
+    / "haute"
+    / "assistant"
+    / "assets"
+    / "examples"
+    / "minimal_live_quote"
+)
+
+
+def _scores_from_databricks(project: Path) -> tuple[Path, dict[str, str]]:
+    """*project*'s ``pipeline.py`` given a node scoring a model registered in MLflow on
+    Databricks: its config file, and the config without the destination."""
+    import json
+
+    pipeline = project / "pipeline.py"
+    source = pipeline.read_text(encoding="utf-8")
+    pipeline.write_text(
+        source.replace(
+            "@pipeline.output(",
+            '@pipeline.model_score(config="config/model_scoring/score.json")\n'
+            "def score(quote): ...\n\n\n@pipeline.output(",
+            1,
+        )
+        .replace("def quote_response(quote): ...", "def quote_response(score): ...")
+        .replace(
+            'pipeline.connect("quote_input", "quote_response", source_port="quote")',
+            'pipeline.connect("quote_input", "score", source_port="quote")\n'
+            'pipeline.connect("score", "quote_response")',
+        ),
+        encoding="utf-8",
+    )
+    config = project / "config" / "model_scoring" / "score.json"
+    config.parent.mkdir(parents=True)
+    registered = {
+        "source_type": "registered",
+        "registered_model": "main.pricing.frequency",
+        "version": "2",
+        "task": "regression",
+        "output_column": "prediction",
+    }
+    config.write_text(json.dumps({**registered, "mlflow_destination": "databricks"}))
+    return config, registered
+
+
+def test_the_mlflow_pair_is_a_projects_secret_once_its_pipeline_reads_mlflow_on_databricks(
+    tmp_path: Path,
+) -> None:
+    """DPL-14: the generated steps are given the pair either way. A project has to set it
+    only while a node's model or optimiser result is chosen from MLflow on Databricks, which
+    `haute ci secrets` and the editor's Push then count among its secrets."""
+    import json
+    import shutil
+
+    from haute._scaffold import PIPELINE_READ_SECRETS, ci_secret_names, project_ci_secrets
+
+    project = tmp_path / "motor"
+    shutil.copytree(_EXAMPLE_PIPELINE, project)
+    toml = tmp_path / "motor" / "haute.toml"
+    toml.write_text(
+        '[project]\nname = "motor"\npipeline = "pipeline.py"\n\n'
+        '[deploy]\ntarget = "container"\n\n[ci]\nprovider = "github"\n',
+        encoding="utf-8",
+    )
+    own = ci_secret_names("container", "github")
+    assert project_ci_secrets(project, "container", "github") == ("container", own)
+
+    _, registered = _scores_from_databricks(project)
+    assert project_ci_secrets(project, "container", "github") == (
+        "container",
+        [*own, *PIPELINE_READ_SECRETS],
+    )
+    # A Databricks project's own secrets hold the pair already: it is named once.
+    assert project_ci_secrets(project, "databricks", "github") == (
+        "databricks",
+        ci_secret_names("databricks", "github"),
+    )
+
+    # The same model read from the project's local MLflow folder takes no credentials.
+    (tmp_path / "motor" / "config" / "model_scoring" / "score.json").write_text(
+        json.dumps(registered)
+    )
+    assert project_ci_secrets(project, "container", "github") == ("container", own)
+
+
+def test_the_mlflow_pair_is_read_from_the_pipeline_a_deploy_finds(tmp_path: Path) -> None:
+    """Second branch review P05-4: with no ``[project] pipeline`` a deploy resolves the one
+    pipeline in the project's folder, ``pipeline.py`` here, as ``haute deploy`` does; the
+    secrets were read from a ``main.py`` the project does not have, so it was told it needed
+    no MLflow credentials and its deploy then failed to resolve."""
+    import shutil
+
+    from haute._project import resolve_pipeline_file
+    from haute._scaffold import PIPELINE_READ_SECRETS, ci_secret_names, project_ci_secrets
+
+    project = tmp_path / "motor"
+    shutil.copytree(_EXAMPLE_PIPELINE, project)
+    (project / "haute.toml").write_text(
+        '[project]\nname = "motor"\n\n[deploy]\ntarget = "container"\n\n'
+        '[ci]\nprovider = "github"\n',
+        encoding="utf-8",
+    )
+    _scores_from_databricks(project)
+    assert resolve_pipeline_file(project) == (project / "pipeline.py").resolve()
+
+    assert project_ci_secrets(project, "container", "github") == (
+        "container",
+        [*ci_secret_names("container", "github"), *PIPELINE_READ_SECRETS],
+    )
+
+
+_NO_SIDECAR = (
+    "import haute\n\n"
+    'pipeline = haute.Pipeline("motor")\n\n\n'
+    '@pipeline.model_score(config="config/model_scoring/missing.json")\n'
+    "def score(): ...\n"
+)
+
+
+@pytest.mark.usefixtures("on_github")
+@pytest.mark.parametrize(
+    ("pipeline", "sidecar"),
+    [
+        pytest.param("def unfinished(:\n", None, id="does-not-parse"),
+        pytest.param(_NO_SIDECAR, None, id="names-a-sidecar-that-is-not-there"),
+        pytest.param(
+            _NO_SIDECAR.replace("missing.json", "broken.json"),
+            "{not json",
+            id="names-a-sidecar-that-is-not-json",
+        ),
+    ],
+)
+def test_a_pipeline_that_cannot_be_read_never_stops_a_push(
+    client: TestClient,
+    project: Path,
+    log: Path,
+    tmp_path: Path,
+    pipeline: str,
+    sidecar: str | None,
+) -> None:
+    """DPL-14 reads the pipeline to say whether the project has to set the MLflow
+    credentials. A pipeline it cannot read names none, and the push lands as it did."""
+    _env_file(project, _VALUES)
+    main = tmp_path / "motor" / "rating" / "main.py"
+    assert main.is_file()
+    main.write_text(pipeline, encoding="utf-8")
+    if sidecar is not None:
+        config = tmp_path / "motor" / "rating" / "config" / "model_scoring" / "broken.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(sidecar, encoding="utf-8")
+
+    res = _post(client, "/api/git/push", _Gh(log))
+
+    assert res.status_code == 200, res.text
+    assert res.json()["ci_secrets"]["state"] == "ready"
+    assert _published(project)

@@ -82,7 +82,7 @@ def test_colliding_artifact_keys_are_refused_before_upload(
     )
 
     with pytest.raises(DeployError, match=message) as excinfo:
-        collect_artifacts(graph, [], tmp_path)
+        collect_artifacts(graph, tmp_path)
 
     assert f"node {first[0]!r}" in str(excinfo.value) and f"node {second[0]!r}" in str(
         excinfo.value
@@ -100,7 +100,7 @@ def test_distinct_artifact_keys_are_bundled(tmp_path: Path) -> None:
         edges=[],
     )
 
-    assert sorted(collect_artifacts(graph, [], tmp_path)) == ["first__a.pkl", "second__b.pkl"]
+    assert sorted(collect_artifacts(graph, tmp_path)) == ["first__a.pkl", "second__b.pkl"]
 
 
 # ---------------------------------------------------------------------------

@@ -5,21 +5,24 @@
 | File | Responsibility |
 |---|---|
 | `src/haute/_git.py` | Stable import facade. Re-exports the route/public Git API and exception taxonomy from the cohesive domain modules below; owns no subprocess, mutable state, cache, or branch transaction. |
-| `src/haute/_git_core.py` | Sole Git command and repository-mutation boundary: exception taxonomy, prompt-proof subprocess adapters, fetch serialization, ref validation and branch-pair naming (`_free_pair_name`), guardrails, the classification of every git command it runs as one that moves a local ref or not (`_moves_local_refs`, refusing one it does not know) and the refusal of a ref move outside a recorded operation's step or a save's one commit (`_ref_moves_permitted`, `_save_commit`), immutable object/ref queries, content-addressed primitive caches (including parsed graph-log rows), and the tree fence every working-tree-rewriting command runs through (`_rewrite_tree`, `_tracked_changes`, `GitFilesInUseError`). Domain modules depend on this layer; it depends on none of them but the clone-state leaf, whose operation record its lock decorator reads. |
+| `src/haute/_git_core.py` | Sole Git command and repository-mutation boundary: exception taxonomy, prompt-proof subprocess adapters, fetch serialization, ref validation and branch-pair naming (`_free_pair_name`), guardrails, the classification of every git command it runs as one that moves a local ref or not (`_moves_local_refs`, refusing one it does not know) and the refusal of a ref move outside a recorded operation's step or a save's one commit (`_ref_moves_permitted`, `_save_commit`), immutable object/ref queries, content-addressed primitive caches (including parsed graph-log rows), and the tree fence every working-tree-rewriting command runs through (`_rewrite_tree`, `_tracked_changes`, `GitFilesInUseError`), and `_tree_with(base_tree, entries, cwd)`, a tree made from *base_tree* with each path set to a mode and blob or removed, in a scratch index of its own, removed after, which a bring-in's merged tree and a save of the project's own files are built with. Domain modules depend on this layer; it depends on none of them but the clone-state leaf, whose operation record its lock decorator reads. |
 | `src/haute/_process_tree.py` | The process-tree deadline the Git command core and the Azure CLI's chokepoint (`src/haute/_ci_pipeline.py`, [cli](../cli/low-level.md)) share: `run_process_tree` runs a command with closed stdin and, at its timeout, kills every process it started before draining the output pipes (`_communicate_until`), a session's process group on POSIX and a job object the command joins before it runs on Windows (`_job_holding`). It owns no tool's arguments, environment or errors. |
-| `src/haute/_git_operation.py` | Recorded operations: `Operation`, the ordered steps of a git action that moves a ref (ref transactions, checkouts, a fast-forward, file writes, HEAD, the recorded working branch, trash entries), its record in `.haute/operation.json` written before the first step and removed after the last, the commit point, and `recover`, the one routine that finishes or puts back an operation from its record, for a caught failure and for Retry alike. It is the only module whose code runs a ref-moving git command. |
+| `src/haute/_git_operation.py` | Recorded operations: `Operation`, the ordered steps of a git action that moves a ref (ref transactions, checkouts, a fast-forward, file writes, HEAD, the recorded working branch, trash entries), its record in `.haute/operation.json` written before the first step and removed after the last, the commit point, and `recover`, the one routine that finishes or puts back an operation from its record, for a caught failure and for Retry alike. Its files are named from the repository's top level and its file commands run there, wherever the project sits in the repository. It is the only module whose code runs a ref-moving git command. |
 | `src/haute/_git_setup.py` | Repository and clone setup: repository readiness, identity, default/working-branch association, unborn-repository seeding, and Git preferences. |
-| `src/haute/_git_transactions.py` | Working/ledger branch-pair transactions: path-scoped saves, invariant checks, the sweep of unrecorded project files, milestone merge/ref transaction, version restore, and branch creation/fork replay, each a recorded operation, and Retry of an interrupted one. |
+| `src/haute/_git_transactions.py` | Working/ledger branch-pair transactions: path-scoped saves (`commit_save`), the save that writes a project's own files (`save_project_files`: what is on disk recorded first, the save built with plumbing before any file or ref changes, then the save history moved and the files written from it as one recorded operation; A save that writes the project's own files, below), invariant checks, the sweep of unrecorded project files, milestone merge/ref transaction, version restore, and branch creation/fork replay, each a recorded operation, and Retry of an interrupted one. |
 | `src/haute/_lint_refusal.py` | `explain_lint_refusal`: a milestone refused by the scaffolded pre-commit hook, said node by node from ruff's concise diagnostics (`lint_problems`, `LintProblem`), each line quoted, with the fix-or-`noqa` instruction and `REFUSAL_GUIDE_URL`; nothing for output holding no diagnostic. |
 | `src/haute/_git_read_models.py` | Immutable panel read models for repository/working-branch readiness and managed working-branch listings, and the project-file reads behind the Pipeline files panel: `pipeline_file_states` (how each file in a folder stands against version history: `new`, `changed` or `ignored`) and `ignore_rule` (the `.gitignore` rule that ignores a path). It performs no mutation or fetch. |
 | `src/haute/_git_history.py` | Immutable history projection and safe historical materialisation: milestones, ledger saves, commit context, forest topology, use of the core's object-addressed log cache, and bounded archive extraction. |
 | `src/haute/_git_remote.py` | Deliberate remote synchronization and transport: remote configuration/listing, clone/bundle flows, pair divergence, fetch, push/bootstrap, fast-forward, branch-away resolution, the remote's default (`remote_default`, the one resolution Push, starting from the latest default and bringing it in share), teammates' branches (`remote_branches`, `refresh_remotes`) and opening one (`open_remote_branch`, which hosted storage's restore of a cloned project calls). It uses the core command boundary and never owns clone-state files. |
 | `src/haute/_git_sign_in.py` | A remote's access and the one remote command that may ask the analyst anything: `remote_access` (the git panel's prompt-free check, `_check`: an ls-remote of the remote's HEAD and, when the clone has a commit, the dry run of a push, under the one `_ACCESS_TIMEOUT_SECONDS`, answered as a `GitRemoteAccess`) and `sign_in` (the same check with the credential helper's interaction allowed, one at a time, under `_SIGN_IN_TIMEOUT_SECONDS`, refused in hosted mode). It holds no lock and moves no ref. |
-| `src/haute/_git_merge.py` | Bringing in a remote's default: `check_bring_in` (the authoritative fetch, the refusals, the merge worked out without changing the project) and `bring_in` (the choices applied, the merged tree built in a scratch index, the one-parent save and three-parent milestone made with `commit-tree`, the `bring-in` recorded operation). Merges with `merge-tree --write-tree`; never runs `git merge`, never touches the real index before the operation's file write. |
+| `src/haute/_git_merge.py` | Bringing in a remote's default: `check_bring_in` (the authoritative fetch, the refusals, the merge worked out without changing the project) and `bring_in` (the choices applied, the merged tree built in a scratch index (`_git_core._tree_with`), the one-parent save and three-parent milestone made with `commit-tree`, the `bring-in` recorded operation). Merges with `merge-tree --write-tree`; never runs `git merge`, never touches the real index before the operation's file write. |
 | `src/haute/_pipeline_merge.py` | The node-by-node three-way merge of the project's pipelines as one: each version read with the strict parser from a scratch folder (`read_version`), the files the save owns for them (`pipeline_set_paths`), nodes, connections, positions, submodel interfaces and module parts compared, conflicts named (`GitMergeConflict`), and, once chosen, the merged graphs (`PipelineSetMerge`), which the bring-in writes through the save. Pure over its three inputs; no git subprocess, no ref or project file. |
 | `src/haute/_git_archive.py` | Local branch-pair archive lifecycle: archive, delete/tombstone, undelete, un-archive and repair, each a recorded operation. |
 | `src/haute/_git_lock.py` | Reentrant per-repository mutation-lock registry shared by the engine and clone-state helpers. Uses a bounded marker-aware identity cache, a stable project-path key across `git init`, a common-Git-directory key for linked worktrees, and weak lock values so idle repositories are evicted. It never invokes Git. |
 | `src/haute/_git_state.py` | Per-clone, untracked JSON state under `<project_root>/.haute/`: working-branch association (`state.json`), UI preferences (`prefs.json`), last-pushed SHAs (`pushed.json`), delete tombstones (`trash.json`), and the record of a git operation in progress (`operation.json`, read by `read_operation`, worded by `operation_words`). Fail-soft parsing plus lock-scoped atomic replace; no git subprocess calls. |
+| `src/haute/_git_package_lock.py` | The package lock CI made for a project whose computers bar uv (`[ci] requirements_lock`), and Push's take-in of it. `LOCK_FILES` and `KEY_FILES`; `lock_key(blobs)`, a SHA-256 of the three files' blob ids (`none` for one absent); `head_blobs` and `disk_blobs`, the ids HEAD holds (read as `HEAD:./<name>` from the project's folder, which may sit in a folder of its repository) and `git hash-object` gives for the files on disk. `prepare_ci_lock(remote, project_root)`, the editor's prepare half outside the repository lock: none when the setting is off or `[ci] provider` is not `github`, `[ci]` read as `CIConfig` reads it (a provider left out is `github`, as the offer and `haute ci update` write it), the project has no working branch or `pyproject.toml`, or the remote is not one of the project's (`_remote_names`); otherwise the remote's branches fetched as Push's own fetch does (`_fetch_refs`), its failure raised in its own words, which Push answers `not-taken` with (second branch review X4-5, confirmation round), none when the remote holds no working branch or its tip is not in the clone's working branch's history (`_is_ancestor`); then `_ci_lock_run.run_lock` for the working branch (The lock a CI run kept, below): none when no run of a commit the branch holds kept a lock or the lock is what the files on disk hold already, `CiLockNotTakenError` when its key is not the key of the files on disk ("The package lock CI made is for other files than the project's: pyproject.toml or a lock file changed since the push CI locked. Commit and Push them, and once CI's Package lock run has finished, Push again.") or the run's lock could not be read, else a `CiLock` (the remote, the working branch, the remote's tip as fetched and the commit the run was of, the key, the two files' bytes by name, and the run, named for the log). `take_in_ci_lock(lock, project_root)` (`_serialized_mutation`), the apply half, which holds the lock to what it was read for before anything is written: the working branch no longer the lock's, the remote's copy of it, as the prepare half fetched it, no longer the tip the lock was read with or no longer in the working branch's history, or the run's commit no longer in the working branch's history (a tab or a terminal moved the project while the run was read), and the files on disk read again under another key, each take nothing and write nothing (none); so does a checkout on neither the working branch nor its save history (a terminal moved it); the lock's bytes saved and written through `_git_transactions.save_project_files` as the `take-in-lock` operation (a refusal for a lock file that is a link), then `merge_to_working` with "Lock the project's packages" when the save's parent is in the working branch's history, that is when the save history holds nothing beyond the lock. The save changes the two files alone; a project file in no save yet, or a lock file changed by hand, is recorded by the first save as a save of its own, which leaves the lock a save. It answers a `GitPackageLock` of `committed` or `saved`; a milestone refused after the save (a `GitError`, git's or Haute's own, with no operation's record left) answers `saved`, logged, since the save stands. A stop between the save and the milestone leaves the lock a save for the next Commit, as a lock taken over other saves is; the next Push finds the files hold it and takes nothing. Nothing is taken when the remote's copy of the working branch or its save history, as just fetched, holds a commit the clone lacks, since that push is refused and a milestone made first would leave Catch up refusing too. No git object is read for the lock: its bytes come from the artifact, checked whole before either is written (second branch review P04-3). |
+| `src/haute/_ci_lock_run.py` | The lock a GitHub Actions run of the analyst's commit kept, read through GitHub's API with the analyst's own sign-in (The lock a CI run kept, below). `run_lock(remote_url, working, project_root)`: a `RunLock` (the key, the two files' bytes by name, the commit the run was of, the run named for the log), none when no run of a commit the working branch holds kept a lock, `CiLockNotTakenError` in words for every reading that fails; `_git_credential`, the sign-in Git holds; `_github_run_lock`, the run and its artifact; `_lock_files`, the artifact's zip held to what `haute ci lock` writes. |
+| `src/haute/_ci_lock_offer.py` | The editor's offer to have CI make the package lock (`[ci] requirements_lock`). `offered(project_root)`: true in a local session (`_project_storage.state_volume_configured()` false) with no uv on the path (`shutil.which`), a working branch chosen, a `[ci]` table that reads (`CIConfig.from_settings`, `[ci]` alone: a deploy setting the deploy configuration refuses, an unpinned container base image say, is not this question), a `[ci] provider` of `github` (Azure DevOps and GitLab have no CI lock), the setting off, the offer not declined since the server started (`decline`, kept by project root under a lock; `clear` is the test suite's reset), and no operation's record there (`read_operation` answers none: an interrupted clone is offered nothing until Retry, which may leave the setting on); never raises. `turn_on_ci_lock(project_root) -> CiLockTurnedOn`: the files worked out first (`_plan`), then, inside the route's tree-rewriting block, the changed files written and the stale ones removed as one save, "Have CI make the package lock", through `_git_transactions.save_project_files` as the `ci-lock` operation, which holds every path to the project's rules and records each as it is first, before anything else changes. What it raises is told apart by whether the operation's record is there after it (`read_operation`), never by reading the save history's tip: with no record, nothing of the save is left, and `ProjectWriteRefusedError`, `GitFilesInUseError` and an operating-system error are `CiLockError` refusals (the path rules' words; "The files could not be written, so none was changed: <their words>" for the other two), while any other git failure propagates as every git failure does (Haute's own words as they are, git's sanitised at the HTTP layer); with the record there, the clone is interrupted and Retry decides whether the save stands, so it is `CiLockError` "<`interruption_message(record)`> Choose Retry to finish it or put it back.", the cause chained and logged. Nothing after a finished save raises (second branch review X5-1's "saved, then failed" has no case left): the empty GitHub folders are then removed (`_ci_update.remove_empty_github_folders`, which leaves a folder reached through a link; a folder it cannot remove is logged, since git records no folder). The plan is `haute.toml` with the key set (`_project_settings.settings_text_with`), `_ci_update.ci_update(..., requirements_lock=True)`'s files, `stale_ci_files` to remove, and, among those files, `pyproject.toml` when `ci_update` raised its haute requirements (`CiUpdate.haute_requirement`): the one preparation `haute ci update` and `haute init` make too (specs/cli, the `src/haute/_ci_update.py` row; second branch review P05-3), which raises every haute requirement in `[project].dependencies` (each one a project splits by markers) to `>=` the running version when any Haute uv.lock locks is older, or when the requirement's specifier does not contain it whatever the lock holds, its lower bound alone, keeping an upper bound, an exclusion, the extras and the markers (second branch review P05-1, P05-2). The plan refuses a development or local version of Haute itself, before `ci_update`, whether or not a raise is needed, since no package index serves it. `CiLockError` carries each refusal: the deploy settings' own refusal (a `DeployError`, since the CI files are written from them), a development or local version, each `HauteRequirementError` said of this editor's Haute and turning it on (`said`): a newer locked Haute (any of the versions a lock split by markers holds), a requirement asking for a newer one or one raising its lower bound cannot satisfy, no haute requirement in `[project].dependencies`, one taken from a link or a `[tool.uv.sources]` entry that is more than a package index, and a `pyproject.toml` that does not read; every other `CiUpdateError` in its words, a generated path whose file Haute did not write (`is_haute_ci_file`), a path that is a link or leads out (in the path rules' words), a file that could not be written, no working branch, no git identity. `CiLockTurnedOn(files, haute_requirement)`: the paths recorded, and the requirement written when it was raised. |
 | `src/haute/_lock_notice.py` | Whether an editor git action changed the project's `requirements.lock.txt`: `look` reads the file at a project's root as bytes, absent, or unreadable with the reason (never raising), `notice_for(before, after)` names the change (`changed`, `removed`, `unreadable`, or none), and the server's notices by project root (`record`, `pending`, `dismiss`, under a lock) until dismissed or the server stops. Local sessions only: a hosted session's packages are its app's, not the project's file's. |
 | `src/haute/_gitignore_guard.py` | Shared `.gitignore` deny-list owned by [sandbox-security](../sandbox-security/low-level.md) and append-only `ensure_gitignore_guards()` used both by project initialization and unborn-repository seeding; preserves tracked `*.haute.json` sidecars while excluding per-clone/cache/data/venv state. |
 | `src/haute/routes/git.py` | FastAPI router at `/api/git`. One `def` (sync) handler per Git endpoint, each a thin call into the Git domain; a git error the route does not map itself is answered by the server API's failure answers. The `/api/git/storage/*` endpoints hosted in this router are owned by [hosted-project-storage](../hosted-project-storage/low-level.md). `POST /api/git/push` publishes through `haute._ci_secrets.push_with_ci_secrets`, and `POST /api/git/ci-secrets` is `set_missing_ci_secrets`; the deploy's-secrets step they add is owned by [cli](../cli/low-level.md). |
@@ -315,14 +318,14 @@ with no `branch` field. It is read with that name as its branch and its pins at
 record of a git operation in progress (`_git_operation.py`): `{operation, at, initial,
 steps: [{kind, sets}], commit_point, files, wipes_caches}`. *operation* is one of `restore`, `catch-up`,
 `select-branch`, `open-ledger`, `seed`, `create-branch`, `spin-off`, `archive`, `delete`,
-`undelete`, `unarchive`, `repair`, `milestone`, `milestone-hooks`, `open-remote-branch` and
-`bring-in`, which
+`undelete`, `unarchive`, `repair`, `milestone`, `milestone-hooks`, `open-remote-branch`,
+`bring-in`, `ci-lock` and `take-in-lock`, which
 `operation_words` says as "Restoring a version", "Catching up", "Choosing a branch",
 "Opening the working branch", "Making the first version", "Creating a branch", "Spinning
 off a copy", "Archiving a branch", "Deleting a branch", "Restoring a deleted branch",
 "Restoring an archived branch", "Repairing a branch", "Committing a milestone", "Running
-the project's commit hooks", "Opening a teammate's branch" and "Bringing in the latest
-default". *initial* maps every slot the
+the project's commit hooks", "Opening a teammate's branch", "Bringing in the latest
+default", "Having CI make the package lock" and "Bringing in the package lock CI made". *initial* maps every slot the
 operation changes, and HEAD and every branch HEAD names in any of its states whether the
 operation changes them or not, to its value before the first step. Each entry of *steps*
 gives its *kind* (`refs`, `checkout`, `fast-forward`, `files`, `head`, `branch`, `trash`
@@ -396,7 +399,9 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 
 | Method and path | Input | Success response |
 |---|---|---|
-| `GET /api/git/working-branch` | None | `GitWorkingBranchResponse` (nine-state readiness contract above, including `head_sha` when resolvable; augmented via `_with_storage_state` with durable-storage fields `storage`, `storage_remote`, `storage_forked_from`, `sync`, and `storage_bind` owned by [hosted-project-storage](../hosted-project-storage/low-level.md), and with `lock_notice: GitLockNotice {state: "changed" \| "removed" \| "unreadable", detail?} \| null`, the project's pending notice that a git action changed its `requirements.lock.txt` (The lock file, below)) |
+| `GET /api/git/working-branch` | None | `GitWorkingBranchResponse` (nine-state readiness contract above, including `head_sha` when resolvable; augmented via `_with_storage_state` with durable-storage fields `storage`, `storage_remote`, `storage_forked_from`, `sync`, and `storage_bind` owned by [hosted-project-storage](../hosted-project-storage/low-level.md), and with `lock_notice: GitLockNotice {state: "changed" \| "removed" \| "unreadable", detail?} \| null`, the project's pending notice that a git action changed its `requirements.lock.txt` (The lock file, below), and with `ci_lock_offer: bool`, whether the editor offers to have CI make the package lock (`_ci_lock_offer.offered`)) |
+| `POST /api/git/ci-lock` | `GitCiLockRequest {working_branch}`, the branch the asking tab shows | `GitCiLockResponse {files: string[], haute_requirement: string \| null}`: the editor's offer taken (`_ci_lock_offer.turn_on_ci_lock` inside `_rewriting_tree`, whose check under the repository lock, `refuse_another_branch`, makes a project another tab or a terminal has moved off that branch 409 `branch_changed` before anything is written), the paths recorded and the haute requirement written when it was raised; each `CiLockError` is 400 with its words, nothing written, but for one that stopped part-way, which leaves the clone interrupted for Retry; every tab is told to read its readiness again (`git.branch.changed`) |
+| `POST /api/git/ci-lock/dismiss` | None | `GitWorkingBranchResponse`, the readiness with `ci_lock_offer` false until the server restarts (`_ci_lock_offer.decline`); every tab is told to read it again |
 | `POST /api/git/lock-notice/dismiss` | None | `GitWorkingBranchResponse`, the readiness with the project's lock notice cleared; every tab is told to read it again (`git.branch.changed`) |
 | `POST /api/git/working-branch` | `GitSetWorkingBranchRequest {branch,create=false,remote=null,settle=null}`; *remote* opens a teammate's branch, the one that remote holds under *branch* (`open_remote_branch`), and with `create` is 400; files off version history are 409 `unrecorded_files`, and *settle* is the choice for them ("Files changed outside Haute" above), as for the archive, branch creation, fast-forward and branch-away requests | `GitSetWorkingBranchResponse {working_branch,state,last_save_sha?}` |
 | `POST /api/git/interrupted/retry` | None | `GitWorkingBranchResponse`, the readiness once `retry_interrupted` has finished the stopped operation or put it back and removed its record; files still held are 400 `GitFilesInUseError`, a file changed since it stopped is 400 naming it, and refs no step leaves are 400 `GitTransactionError`, the record kept in each case |
@@ -424,7 +429,7 @@ validation envelope. The `/api/git/storage/*` endpoints hosted in this router an
 | `POST /api/git/sign-in` | `GitSignInRequest {remote}` | `GitRemoteAccess` after the one check allowed to ask the analyst: `ready` once the remote answered both commands (with the same caution), `sign_in` with *message* saying the sign-in did not finish and the command that asks for the same credential in a terminal, or `unreachable` as the check answers it; 400 `git_refused` while another sign-in runs and in hosted mode |
 | `GET /api/git/show/{sha}` | Commit SHA path; required query `source_file` (project-relative pipeline file) | Read-only `PipelineGraph` of that file at the commit |
 | `GET /api/git/commit-context/{sha}` | Commit SHA path; query `base=null` | `GitCommitContext`, with `delta_from_base` only when `base` is supplied |
-| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null,ci_pipeline=null}`; `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository and `ci_pipeline` the Azure DevOps pipeline and its pull request policy on an Azure Repos remote's ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's GitHub or Azure DevOps CI (GitLab's follows the default branch) is refused before anything is published |
+| `POST /api/git/push` | `GitPushRequest {remote}` | `GitPushResponse {remote,working_branch,ledger_branch,default_branch,bootstrapped_default=false,pushed_refs=[],ci_secrets=null,ci_pipeline=null,package_lock=null}`; `package_lock` is `GitPackageLock {state: committed|saved|not-taken, reason}` (`reason` set with `not-taken` alone) when the Push brought in the lock a CI run of the branch kept (`_git_package_lock`, prepared before and applied inside `_rewriting_tree`, so a changed `requirements.lock.txt` raises the lock notice; the block announces the tree change and the notice as it ends, not with the response, so a push that then fails still announces them: second branch review P06-2), or could not: `not-taken` with the reason for a lock that could not be read or was made for other files (`CiLockNotTakenError`) and for a take-in refused with nothing changed (a lock file that is a link, one another program holds open), each logged, the push going ahead (X4-5); but for a failure after which an operation's record is there (`_bring_in_package_lock` reads `read_operation`): a take-in stopped part-way, or a clone already interrupted, refuses the Push there, before anything is published or any secret set, with `GitInterruptedError` from the failure ("<operation> stopped part-way. Choose Retry first.", 400); `default_branch` and `bootstrapped_default` are required response members, `ci_secrets` is the deploy's secrets on a GitHub remote's repository and `ci_pipeline` the Azure DevOps pipeline and its pull request policy on an Azure Repos remote's ([cli](../cli/low-level.md)), working/ledger non-fast-forward is 409, a remote that needs the analyst to sign in is 400 `sign_in_required`, and an empty remote that would take a default other than `main` in a project holding Haute's GitHub or Azure DevOps CI (GitLab's follows the default branch) is refused before anything is published |
 | `POST /api/git/ci-secrets` | `GitCiSecretsRequest {remote}` | `GitCiSecrets {repository,state,missing=[],newly_set=[],problem=null}` once the deploy's secrets the repository lacked are set from `.env`; 400 naming why when they do not apply or cannot be set ([cli](../cli/low-level.md)) |
 | `POST /api/git/fast-forward` | `GitFastForwardRequest {remote,settle=null}` | `GitFastForwardResponse {remote,working_branch,fast_forwarded,labels_added}`: the branches that moved and the version labels (`2.0`, without `version/`) now held too |
 | `POST /api/git/branch-away` | `GitBranchAwayRequest {remote,settle=null}` | `GitBranchAwayResponse {working_branch,set_aside_as}` |
@@ -514,10 +519,176 @@ and no `is_staging_name` file), and each CI file whose text lacks Haute's first 
 record that a project is complete: a file is listed whenever it is new. Its callers are
 `commit_save`, which adds them to its own paths so that one commit holds the save and the
 project's files (a save of their own made first would lack the save's files, and restoring
-it would remove them), and `commit_milestone`, which adds them to its sweep for a Commit no
-save preceded. `commit_save` takes `project_files=False` from two callers only, each of
+it would remove them), `commit_milestone`, which adds them to its sweep for a Commit no
+save preceded, and `save_project_files`, whose first save takes them with the files it is
+about to rewrite as they are on disk: a whole state of the project before the rewrite, so
+restoring that save removes only what the rewrite adds (below). `commit_save` takes `project_files=False` from two callers only, each of
 whose next step replaces the files on disk with a version that never held a file new now
 and would remove it: a restore's sweep and `settle_unrecorded`.
+
+**The lock a CI run kept (`_ci_lock_run`).** `run_lock(remote_url, working,
+project_root)` reads the lock `haute ci lock` kept with a GitHub Actions run of the Package
+lock workflow started by a push of a commit the clone's working branch holds, through
+GitHub's API (second branch review P04-1; Ralph,
+2026-12-13). Everything it reads is held to what the generated checks write, and an answer
+missing a field it needs, or holding one of another type, is `CiLockNotTakenError`, as is every
+request that fails. Only a reading that fails is: an exception of any other kind is a defect of
+Haute's and propagates, as any failure of the Push does. Azure DevOps and GitLab are never read
+(pipeline-config, `requirements_lock`): on Azure DevOps any project Contributor may attach an
+artifact to any build, and any pipeline's job may write any build's timeline, so nothing there
+says which job produced a lock.
+
+- **The sign-in** (`_git_credential`) is `git credential fill` for `https://github.com/<path>`
+  of the remote's repository, for an ssh remote too, run under `_git_core._remote_env` (no
+  terminal prompt, Git Credential Manager never interactive) with a deadline. Its answer's
+  user name and password go as Basic, as Git sends them; GitHub's API takes a token that way
+  (probed 2026-12-13). A fill that fails or answers no password is no sign-in,
+  `CiLockNotTakenError` ("Git holds no sign-in for github.com to read the repository's workflow
+  runs with: press Sign in, then Push again."), as is one GitHub refuses (401, 403, or 404 for a
+  repository it hides). A remote reached over SSH with no such sign-in says so instead
+  ("This remote is reached over SSH, and reading the lock CI made needs Git's sign-in for github.com over HTTPS, which Git does not hold: set the remote's address to its https:// one (git remote set-url), press Sign in, then Push again."). It never approves or rejects a credential: the analyst's stored
+  sign-ins are left as they are.
+- **The hosts.** The token goes to `api.github.com` alone, for a remote on `github.com`
+  (`_ci_secrets.github_repository`); a remote on another host is `CiLockNotTakenError` ("Push
+  reads the lock CI made from github.com."). An artifact's zip is asked of
+  `/repos/{owner}/{repo}/actions/artifacts/{id}/zip`, whose one redirect is followed over https,
+  without the token; a redirect anywhere else, or a second, is unread. Every request has
+  `_ci_pipeline.API_TIMEOUT_SECONDS`, and every message is redacted of the credential.
+- **The run** (`_github_run_lock`): the runs of the Package lock workflow on the working
+  branch started by pushes (`actions/workflows/lock.yml/runs` with `branch=<working>` and
+  `event=push`), newest first (created, then id), keeping one whose event is `push`, whose
+  workflow file (`path`) is the Package lock workflow's (`_GITHUB_LOCK_WORKFLOW`), whose head
+  branch is *working* and head repository the remote's, and whose head commit the clone's working branch holds (present and
+  an ancestor of, or equal to, its tip: `_is_ancestor`). A push's run executes the pushed
+  commit's own workflow file, with no merge; a pull request's run executes the merge with
+  `main`, and is never read, nor is a run of any other event or workflow file (Codex's design
+  review, round 2). Of those runs, newest first, one under way (`status` other than
+  `completed`) is passed over, and the first that has finished decides
+  (`_finished_run_lock`):
+  - one that found the lock current (`conclusion` `success`: the workflow keeps a lock only
+    when its job fails) leaves nothing to take, its artifacts unread;
+  - one that kept a lock gives it: of its artifacts (`runs/{id}/artifacts`) named
+    `haute-lock-<n>` and not expired, the highest `n`'s. GitHub writes a run's artifacts
+    from that run's own jobs alone, so the highest attempt's is that run's own;
+  - one that failed or was cancelled without keeping a lock leaves nothing to take: its log
+    says why, and the pull request's check fails. A failure not the project's (an index out
+    of reach) is cleared by running it again, or, past GitHub's limits on that (30 days, 50
+    attempts), by a push that changes a path the workflow watches, which starts a new run
+    (Codex's design review, round 5).
+
+  No older run is read past a finished one. Its lock was made for files a later push
+  replaced, and where the files were since changed another way (a teammate's lock brought
+  in), its key never matches, so every Push would warn until the artifact expired (found
+  while building, 2026-12-13). Past a run under way an older lock is read, and its key
+  decides: a mismatch then says to Push again once CI's Package lock run has finished,
+  which is so.
+- **At most `_RUNS_READ`** (20) runs that meet the rules above are looked at, newest first, and
+  no listing is read past that many pages: the newest finished run decides, so the search
+  passes over only runs under way, and a longer search would hold the Push. A search that ends at the bound with more
+  left unread is `CiLockNotTakenError` ("Push looked at the newest 20 Package lock runs of
+  the branch and none had finished: Push again once CI's Package lock run has finished."), never none: none is said only of a search that read every candidate.
+- **The zip** (`_lock_files`) is read in memory, to at most `_ZIP_LIMIT` (64 MiB), refused past
+  it. Its members are `uv.lock`, `requirements.lock.txt` and `key`, at its root, each once, each
+  a file (no folder, no link) of at most `_FILE_LIMIT` (32 MiB) as read, the two lock files
+  UTF-8 and the key 64 lowercase hex digits and a newline. Another member, a member twice or one
+  missing is `CiLockNotTakenError` ("The lock CI kept with <run> is not what haute ci lock
+  writes, so it was not brought in."), with nothing written.
+
+None means there is nothing to take: no finished such run of a commit the branch holds, or
+the newest finished one kept no lock. A run still under way, whose job has not kept its lock
+yet, is passed over. `RunLock` carries the key, the two files' bytes by name, and the run, named for the log
+and the messages.
+
+**A save that writes the project's own files (`save_project_files`).**
+`save_project_files(writes, removes, working, *, operation, message, cwd) -> str | None`
+(`_git_transactions.py`, a `_serialized_mutation`) is the one way the editor writes a
+project's own files and records them: Have CI make it (`_ci_lock_offer.turn_on_ci_lock`, the
+`ci-lock` operation) and Push's take-in of CI's lock
+(`_git_package_lock.take_in_ci_lock`, `take-in-lock`). *writes* maps each path, from
+*cwd*, the project's root, to its new bytes; *removes* lists the paths to remove. The save is
+made before any file or ref changes, and one recorded operation then moves the save history
+to it and writes the files from it (second branch review P04-2):
+1. `resolve_ledger(working)` checks the save history out, as every save does first, so all
+   that follows is of the files the save is made over.
+2. Each path is given git's spelling once (`_git_spelling`), and that spelling is the only
+   one used after: the rules check, the first save, the tree, the record and the files git
+   writes. Each is held to the project's rules (`_artifact_paths.project_write_targets`): the
+   first that is a link, a hard link, a folder or leads out raises `ProjectWriteRefusedError`
+   naming it, before any object is made.
+3. The first save: `commit_save` ("Updated project files") of those paths git takes
+   (`ls-files --cached --others --exclude-standard`: tracked, or new and not ignored) and of
+   the project's new files (`_new_project_files`), when there are any, records what is on
+   disk as it is, so the rewrite loses nothing and every save from
+   then on holds every project file (The project's own files, above); it records nothing
+   when they are already as the save history has them. Each path must then be in step with
+   the save history's tip: unchanged against it, index and disk, where the tip has it, and
+   neither on disk nor in the index where it does not. One that is not, such as a file an
+   ignore rule keeps out of every save, refuses with `GitDomainError` ("<files> could not be
+   recorded as they are, so nothing was written."), nothing further changed.
+4. The save, on the tip the first save leaves. Each write's blob is `hash-object -w
+   --path=<path>` of its bytes, from *cwd*, the path's filters applied as `git add` applies
+   them, so the blob is what a save of those bytes on disk would record; its mode is the
+   tip's for that path, else 100755 for one of
+   `EXECUTABLE_FILES`, else 100644. Each removal is a mode-0 entry. The tree is
+   `_git_core._tree_with(<the tip's tree>, entries)`, each path named from the repository's
+   root (`rev-parse --show-prefix`, then its spelling). A tree equal to the tip's returns
+   `None` with nothing more done, as an idempotent save does. Otherwise the save is
+   `_commit_tree(tree, <tip>, message=message)`: one parent, signed as every commit Haute
+   makes is. It holds the writes and removals alone, since the first save took the
+   project's new files.
+5. The operation, `Operation(operation, cwd, cwd)`, is first told what the save was made
+   over (`Operation.expect`): the ledger at the tip the save was built on, and HEAD naming
+   the ledger. Its steps are `refs({"refs/heads/<ledger>": save})`, the ledger from that tip
+   to the save, then `write_files(must=<the paths the save changes>)`, git writing the files from
+   HEAD, now the save. Its commit point is its last step. Before it writes the record,
+   `run()` holds the repository to what it was told and what its files step must write:
+   - a slot `expect` names that no longer holds that value (a commit made to the ledger,
+     or a branch checked out, from a terminal while the save was being made) refuses with
+     `GitDomainError` ("The save history changed while the files were being prepared, so
+     nothing was written: try again."), no record written and nothing moved, the commit
+     and its files kept; without `expect`, a step's expected value is read when the step is
+     added, which would take that newer tip as the start and replace it with a save built
+     on the older one;
+   - a path the files step names that `_written_files` leaves out, because it is no longer
+     in step (edited after step 3), refuses with `GitDomainError` naming it ("<files> changed
+     while the save was being made, so nothing was written: save again."), nothing moved and
+     no file written, the edit kept. An operation's other steps keep the rule they have: a
+     path not in step is the analyst's, carried through.
+   Its *files* are then exactly the paths the save changes, and they are named in the
+   interruption ("Having CI make the package lock stopped
+   part-way: .github/workflows/ci.yml, haute.toml, pyproject.toml."). The record holds no bytes: the tip and the save hold both versions of every
+   file, and the save's blobs are reachable from the ledger once it has moved. The save is
+   returned.
+
+What the index and the files hold:
+- **Finished:** the ledger at the save; each changed path's index entry the save's, and its
+  file as git writes the save's blob, with the line endings a checkout gives it (LF where
+  `.gitattributes` says so, as the scaffolded one says for every file the two writers touch
+  but `uv.lock`; otherwise as `core.autocrlf` has it, as after any checkout), so none of
+  them is a tracked change. Every other index entry and file is untouched, content the
+  analyst staged included.
+- **A failure it catches** (a step that raises: the ref transaction refused, or
+  `GitFilesInUseError` for a file another program holds): both steps come before the commit
+  point, so `recover` moves the ledger back to the tip and writes the files from it, each
+  path in the index and on disk as before the operation; the record is removed and the
+  failure raised. The first save stays, having recorded what was on disk and changed no
+  file.
+- **A stop** (the process killed), or a put-back that cannot finish: the record stays and
+  the clone is interrupted. Retry reads the ledger: at the tip it puts the operation back as
+  above; at the save it goes forward and writes the files from it, so a stop after the
+  ledger moved, whether no file or some of them had been written, ends as a finished save.
+  A file holding neither the tip's version nor the save's is refused by name, as in any
+  operation.
+
+Nothing is put back in memory, the index is never read or restored by the caller's spelling
+of a path, and whether the save landed is never read from the ledger's tip after a failure:
+the record says it. `_refuse_unrecorded`, the net under `commit_save`, has no part in it:
+the operation's own check of its files after writing them (`_files_out_of_step`) is the net.
+`_artifact_paths.write_project_files`, `_file_ops.atomic_replace_files` (with the removals
+`_file_ops._publish_together` took for it alone), `_index_entries` and
+`_restore_index_entries` had no other callers and are removed, and so is
+`_git_package_lock._changes_only`: the take-in's save changes the two lock files alone by
+construction.
 
 An assistant apply and undo save through the same service and answer the same fields: the
 applied change's record (`AssistantChangeRecord`) and the undo's response
@@ -591,15 +762,20 @@ from its record.
 **Recorded operations (`_git_operation.py`).** A mutator builds an `Operation(name,
 project_root, cwd)` once every refusal has been checked and every commit object it needs has
 been made (`commit-tree`), then adds its steps in order. Each step reads the value its slots
-have after the steps before it (from the live repository for a slot no earlier step set) and
-is dropped when it would change nothing:
+have after the steps before it (from the live repository for a slot no earlier step set,
+unless `expect(slot, value)` named the value the caller built its steps from, which the
+operation then expects instead, `run()` refusing before the record when the live slot
+differs) and is dropped when it would change nothing:
 - `refs({ref: sha | None})`: one `update-ref --stdin` transaction, `create`, `update` with
   the earlier value as the expected one, or `delete`, all or nothing;
 - `checkout(branch)`, `checkout_detached(sha, force=False)`: HEAD to a branch or a commit,
   writing the files, through the fence;
 - `fast_forward(sha)`: HEAD's branch to *sha* with `merge --ff-only`, through the fence;
-- `write_files()`: `restore --source=HEAD --staged --worktree` of the record's files (the
-  restore's write after its ledger moved);
+- `write_files(must=())`: `restore --source=HEAD --staged --worktree` of the record's files
+  (the write after the ledger moved of a restore, a bring-in and a save of the project's own
+  files); a path in *must* that the record's files leave out, being out of step when `run()`
+  computes them, refuses the operation before the record, by name, so a save of the
+  project's own files never ends with one of its files silently left as it was;
 - `head(ref)`: `symbolic-ref HEAD <ref>`, no files (the hooks' pass);
 - `working_branch(name | None)`: `state.json`;
 - `trash(entry_id, entry | None)`: one tombstone added or removed;
@@ -625,6 +801,16 @@ failing step comes before its commit point is put back before the call returns, 
 whose failing step is at or past it keeps the record. The original failure is re-raised,
 from whatever `recover` raised when that could not finish. A stop that is not an `Exception` (the process killed, or
 interrupted from the keyboard) leaves the record as it is.
+
+*files* and every file command of the operation and of `recover` are the repository's top
+level's: `_worktree(cwd)` is git's top level (`rev-parse --show-toplevel` from *cwd*, or
+from the current project's root), never *cwd* itself, which for a project in a folder of its
+repository is below it. The paths git reports (`diff`, `status --porcelain`, `ls-tree`) start
+there, and the commands that take or print paths from where they run (`ls-files`,
+`restore`, `hash-object --stdin-paths`) and the checks on disk run there too, so a project
+below the repository's root has its files named, written and checked where git keeps them,
+by an operation and by Retry alike. The caches an operation wipes are the project's
+(*project_root*).
 
 `recover(project_root, cwd, failed_step=None)` is the one routine that acts on a record, for
 the caught failure and for Retry:
@@ -659,8 +845,9 @@ the caught failure and for Retry:
 
 **Interrupted (`.haute/operation.json`).** While the record exists, readiness answers
 `"interrupted"`, and every `_serialized_mutation` refuses with `GitInterruptedError` once it
-holds the lock: Commit, Restore, a save's capture, a switch, a catch-up, a push and every
-other git action. `retry_interrupted(project_root, cwd)` (`_serialized_while_interrupted`)
+holds the lock: Commit, Restore, a save's capture, a switch, a catch-up, a push, a save of
+the project's own files and every other git action; the offer to have CI make the lock is
+not made meanwhile. `retry_interrupted(project_root, cwd)` (`_serialized_while_interrupted`)
 calls `recover` with no *failed_step*, so the refs decide which way it goes. With no
 record it does nothing. Its route runs under `pause_watcher()` and announces the tree change
 like the other paused routes.
@@ -2004,6 +2191,16 @@ process failures, and precise ref-movement races deterministic.
   request naming a folder in other capitals, each recorded under git's spelling with nothing
   left changed, a switch then succeeding, the net warning and keeping a file a capture recorded
   nothing for, and two names that differ only in case kept apart where the disk keeps them so.
+  A save of the project's own files (`save_project_files`) after git's `.github` folder is
+  renamed `.GitHub`, writing `.GitHub/workflows/ci.yml` and removing
+  `.GitHub/workflows/release.yml`: the path rules pass (they hold git's spelling, the folder
+  git keeps), the save changes `.github/workflows/ci.yml` and removes
+  `.github/workflows/release.yml` with no path under `.GitHub/`, and no tracked change is
+  left; killed in a child process
+  (as `TestSavesThatWriteTheProjectsOwnFiles` kills one) after the ledger moved, Retry writes
+  the file through git's spelling, and killed before it moved, Retry leaves the file and its
+  index entry as they were, nothing staged under either spelling (`git diff --cached
+  --name-only` empty; second branch review P04-4).
   CI's platform smoke runs it on Windows and macOS, where the rename is real; elsewhere a link
   under the new spelling stands for a folder that ignores case.
 - **`tests/test_git_remote_transport.py`** — real remote commands over `ssh://` through a
@@ -2033,13 +2230,27 @@ process failures, and precise ref-movement races deterministic.
   operation that moves a ref (`OPERATIONS`: restore, catch-up, choosing a branch, opening the
   ledger, the seed, creating a branch from the chooser and in each of the fork's three ways,
   spin-off, archive, delete unconfirmed and confirmed over a dirty tree, undelete,
-  un-archive, repair, a milestone with a label, the hooks' pass and adopting a clone). For
+  un-archive, repair, a milestone with a label, the hooks' pass, adopting a clone, and the
+  two saves that write the project's own files: `ci-lock`, `turn_on_ci_lock` on a project
+  arranged as `tests/test_ci_lock_offer.py`'s is, and `take-in-lock`, `take_in_ci_lock`
+  over a lock arranged as `tests/test_package_lock.py` arranges one, with an older `uv.lock`
+  committed so the save rewrites one file and adds the other; each two steps, its commit
+  point the second, the editor's Haute set to a released version, and `_Call` naming the
+  function's module where it is not `haute._git`). A meta test requires a row for every
+  operation a record can name (`_git_state.OPERATIONS`), so a new one is stopped, failed
+  and killed at each step before it ships. For
   each, the process is stopped after each step in turn, the record written and before the
   first step included: the record names the operation and its files, every ref, HEAD, the
   recorded working branch and the tombstones are exactly where the record says that step
   leaves them, readiness reads `interrupted` naming the operation and the files, Commit,
-  Restore and a save's capture refuse, and Retry finishes the operation from a step at or
-  past its commit point and otherwise puts every slot and file back, and removes the record.
+  Restore and a save's capture refuse, and Retry finishes the operation from a stop whose
+  refs match a step at or past its commit point and otherwise puts every slot and file back,
+  and removes the record. Which way Retry goes, and how many transitions it makes, the tests
+  read from the record's states as `recover` does, never from the stop's step number alone:
+  a step that sets no slot, such as a save's file write, leaves the refs as the step before
+  it did, so `ci-lock` and `take-in-lock` stopped after their ledger moved (after step 1 of
+  2, commit point 2) are finished by Retry, while the same step failing in-process is put
+  back.
   A second test fails each step in turn and catches it: before the commit point the call
   returns with every slot and file as before and no record; after it, the steps done kept,
   the record there, and Retry finishing. A recovery is itself stopped and failed at each of
@@ -2047,8 +2258,10 @@ process failures, and precise ref-movement races deterministic.
   finishes or puts back. A third fails each step before the commit point
   after its own git command has run (the fence refusing a checkout or fast-forward that
   moved its ref), and requires every slot and file as they began and no record. A child process killed with `os._exit` at the
-  restore's, the catch-up's, the spin-off's and the confirmed delete's most dangerous step
-  leaves the same record and state. Further: a file holding neither version refused by
+  restore's, the catch-up's, the spin-off's and the confirmed delete's most dangerous step,
+  and at every step of `ci-lock` and `take-in-lock`, leaves the same record and state as the
+  stop (the child is given the module of the function it runs and the editor's Haute
+  version, and prepares a take-in's lock itself). Further: a file holding neither version refused by
   Retry by name and kept, refs moved after the stop refused as `GitTransactionError` with
   the record kept, a branch HEAD names moved after a stop refused although the operation
   never changed it, a record that cannot be read reading `interrupted` with no operation
@@ -2063,6 +2276,52 @@ process failures, and precise ref-movement races deterministic.
   subcommand they do not know, with the structural test that only `_git_operation` enters
   `_ref_moves_permitted`, only `commit_save` enters `_save_commit`, and `"git"` heads an
   argument list only in `_git_argv`.
+- **`tests/test_git_operations.py::TestSavesThatWriteTheProjectsOwnFiles`** — each writer
+  (`ci-lock` and `take-in-lock`, arranged as in the table) run in a child process and killed
+  with `os._exit(9)`, nothing in that process left to catch it or put anything back, then
+  everything after done by the parent from the repository and the record alone. Each kill
+  is a named point:
+  1. **Before the record**, once the first save and the save's commit are made (the child
+     exits in `write_operation`): no record, readiness not `interrupted`, the save history at
+     the first save, every file byte for byte as before the call and nothing staged; the call
+     run again in the parent succeeds.
+  2. **After the record, before the ledger moves** (the first step not run).
+  3. **After the ledger moves, before any file is written.**
+  4. **Between two files**: the child's `restore` of the save's files given the first of
+     them alone, then the exit, so one file holds the save's version and the rest the tip's.
+  5. **After the files, before the record is removed.**
+
+  At 2 to 5 the record names the operation and every file the save changes, readiness
+  reads `interrupted` with `interruption_message` ("Having CI make the package lock stopped
+  part-way: …", "Bringing in the package lock CI made stopped part-way: …"), and Commit,
+  Restore, a save's capture, a Push and Have CI make it each refuse with
+  `GitInterruptedError`; the offer is not made. Retry (`retry_interrupted(root)`, with no
+  *cwd*, as its route calls it) then puts 2 back, leaving the save history at the first save
+  and every path's file and index entry as before the call, with the offer made again (`ci-lock`) or
+  the next Push taking the lock in (`take-in-lock`); and finishes 3, 4 and 5, leaving the save
+  history at the save, each path's file as git writes the save's blob and its index entry
+  the save's, no tracked change, the setting on and no offer (`ci-lock`), or the lock a save
+  that the next Push does not take again (`take-in-lock`). Point 4 is the defect's own
+  state, files part written by a process that died, which Retry finishes from the record
+  alone. Further, in-process: a failure writing the files (the files step raising `GitFilesInUseError` after
+  writing the first file, as a file another program holds makes it) puts the ledger, every
+  file and every index entry back with no record, Have CI make it answering 400 "The files
+  could not be written, so none was changed: …" with the offer still made, and the Push
+  going on without the lock, the next Push taking it in; a put-back that cannot finish (the
+  recovery's own file write failing too) keeps the record, Have CI make it answering 400
+  with the interruption line and "Choose Retry to finish it or put it back.", the Push
+  refused with `GitInterruptedError`'s words before anything is published (the remote's
+  refs unchanged), and Retry, once the fault is gone, putting it back; and a project in a folder of its repository
+  (`products/motor/`) whose take-in is killed at 3, Retry from the project's root writing
+  `products/motor/uv.lock`, not a `uv.lock` at the repository's root, and an existing
+  operation (a restore) in the same project killed after its files step began, Retry
+  writing and checking its files under `products/motor/`. Between preparing and running
+  (an injected call after the save is built, as a terminal would act): a commit made to the
+  ledger refuses with nothing written, that commit and its files kept and the ledger at it;
+  an edit to one of the paths refuses naming it, the edit kept, the ledger unmoved and no
+  other path written. Push with a record already there, from an interrupted take-in or any
+  other operation, refuses with `GitInterruptedError` before anything is published or any
+  secret is set, also when the remote has no lock to take in.
 - **`tests/test_git_lifecycle_improvements.py`** — failure-injection coverage for
   adopting an existing pair, deleting the only active pair, partial fast-forward,
   archive state replacement, archive restore and undelete, each put back from its record,
@@ -2086,6 +2345,7 @@ process failures, and precise ref-movement races deterministic.
 - **`tests/test_gitignore_guard.py`** — exact deny-list membership (including the positive
   assertion that `*.haute.json` remains tracked), file creation, idempotent byte preservation,
   append-only missing-entry repair, and non-UTF-8 input handling.
+- **`tests/test_ci_lock_offer.py`** — when the offer is made (no uv, GitHub's CI, the setting off, a working branch, a local session, not declined) and each condition that withholds it, an Azure DevOps and a GitLab project among them, for each of which Have CI make it, asked directly, is refused with nothing written; Have CI make it writing the key with `[ci.staging]` and `[ci.production]` and their comments kept, the CI files `haute ci update` writes with the setting on, a stale CI file removed and one of the team's own refused, the haute requirement raised from an older locked Haute with its extras kept, left alone at the same version and raised at it when the requirement refuses the editor's version, its lower bound alone raised (`_ci_update.raised_lower_bound` with its `HauteRequirementError`, which `haute ci update` and `haute init` share: specs/cli), every requirement a project splits by markers raised, a newer locked Haute and a development build refused with nothing written, the refusals said of this editor's Haute, Haute from a path or a link refused and from a package index taken, a `haute.toml` hard-linked outside the project refused with neither written and no save made, a file that cannot be written and a stop part-way as `TestSavesThatWriteTheProjectsOwnFiles` holds them, a file's edit not yet in version history recorded before the rewrite, and the files recorded as one save holding them alone; no offer while the clone is interrupted, and the offer back after a Retry that puts the save back; the routes' 400s, the dismiss, and the readiness field. `tests/test_package_lock.py` holds the take-in to the same writer (a lock file hard-linked outside refused, nothing recorded), a project file in no save yet recorded first as a save of its own and the lock a save after it, holding the two files alone, with the working branch unmoved, a lock file changed by hand recorded first the same way, a remote the project has not set up never fetched from, the committed files read from a project in a folder of its repository, GitLab and the setting off reading no run, the Push's `not-taken` reason for a lock that could not be read, one made for other files and a take-in refused, each with the push going ahead, a push that fails after a take-in still announcing the tree change and the lock notice, a milestone refused after the save answering `saved`, the working branch switched while the run was read (another branch holding the same three files) writing, saving and noticing nothing, a defect of Haute's propagating rather than read as nothing to take, and a correctly named `haute-lock/<key>` tag on the remote, with no run's lock, changing no file, history or notice (the original attack, P04-1); `tests/test_ci_lock_run.py` holds `run_lock` to The lock a CI run kept against a stand-in of GitHub's API, never the network: the run found and its newest attempt's lock read; each thing that disqualifies a run (a pull request's run, among them one whose merge with `main` carries a changed workflow and a correctly made artifact; another event or workflow file; a head commit the working branch does not hold; another branch or repository; an expired artifact) leaving its correctly named lock unread, and through Push the files, the history and the lock notice unchanged (second branch review P04-1); the token sent to `api.github.com` alone and the artifact's redirect followed without it; a 401, a 403 and a 404 each unread; no sign-in; a redirect that is not https, and a second redirect, unread; GitHub unreachable or answering a field of another type; a remote on another host; two runs, the newest with a lock read; a newer run under way or queued passed over and an older run's lock read; a newer finished run without a lock (it found the lock current, failed or was cancelled) ending the search, an older run's lock unread, and through Push nothing said where the files were changed another way, while a newer run under way leaves the mismatch said; the newest finished run's artifacts alone listed; more runs than the bound that found the lock current read as none, with no artifact listed; a run's status or conclusion of another kind unread; a run of an older commit the branch holds read; an SSH remote with no HTTPS sign-in told so; the bound reached with candidates left, which is not none; each rule of the zip (another member, a folder named `uv.lock`, a member twice, no key, a member past its limit, a lock file not UTF-8, a zip cut short, one whose CRC fails, one that inflates past the limit), each leaving the files, history and notice unchanged; and the credential in no message; `tests/test_artifact_paths.py` holds `project_write_targets` to the path rules.
 - **`tests/test_lock_notice.py`** — the lock file: `look` and `notice_for` (bytes changed,
   added, removed, unreadable through a directory at the path, the same bytes, absent both
   times); through each route that rewrites the files, a lock file that differs after a

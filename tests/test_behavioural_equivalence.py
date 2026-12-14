@@ -522,7 +522,7 @@ def test_an_mlflow_apply_optimisations_artifact_path_is_ignored_at_runtime_refus
         id=NAME, data=NodeData(label=NAME, nodeType=NodeType.OPTIMISER_APPLY, config=config)
     )
     with pytest.raises(ValueError, match="with artifact_path must set source_type='file'"):
-        collect_artifacts(PipelineGraph(nodes=[node], edges=[]), [], project)
+        collect_artifacts(PipelineGraph(nodes=[node], edges=[]), project)
 
 
 # ---------------------------------------------------------------------------

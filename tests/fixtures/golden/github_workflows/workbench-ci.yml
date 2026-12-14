@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [main]
   workflow_call:
+    secrets:
+      DATABRICKS_MLFLOW_HOST:
+        required: false
+      DATABRICKS_MLFLOW_TOKEN:
+        required: false
 
 permissions:
   contents: read
@@ -53,6 +58,9 @@ jobs:
         run: uv run haute lint
       - name: Build the app's release (score test quotes)
         run: uv run haute app build
+        env:
+          DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
+          DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
       - name: Test the packaged app on SQLite
         run: uv run haute app test
       - name: Upload test quotes report
@@ -84,6 +92,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libltdl7 libkrb5-3 libgssapi-krb5-2
       - name: Build the app's release
         run: uv run haute app build
+        env:
+          DATABRICKS_MLFLOW_HOST: ${{ secrets.DATABRICKS_MLFLOW_HOST }}
+          DATABRICKS_MLFLOW_TOKEN: ${{ secrets.DATABRICKS_MLFLOW_TOKEN }}
       - name: Test the packaged app on SQL Server
         env:
           HAUTE_APP_TEST_URL: mssql+mssqlpython://localhost:1433/master?TrustServerCertificate=yes

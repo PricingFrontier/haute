@@ -900,12 +900,12 @@ def test_an_api_input_that_emits_nothing_is_left_to_the_node_builder(
     assert _prepare(config, store, root) == ()
 
 
-def test_a_flat_file_api_input_is_not_prepared(project: tuple[Path, SourceCacheStore]) -> None:
+def test_a_quote_input_with_no_file_chosen_is_not_prepared(
+    project: tuple[Path, SourceCacheStore],
+) -> None:
     root, store = project
-    path = root / "rows.csv"
-    pl.DataFrame({"id": [1]}).write_csv(path)
 
-    assert _prepare({"path": str(path)}, store, root) == ()
+    assert _prepare({"path": ""}, store, root) == ()
 
 
 def test_preparation_fails_typed_when_the_build_fails(

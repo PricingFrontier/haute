@@ -184,7 +184,10 @@ Out of scope:
   reference and `haute app impact` (below), whose `impact_report.md` the job keeps as its
   artifact whether it passes or fails. Production follows only by hand, after whatever approval the provider is set to
   ask for: GitHub's `release-production.yml`, run from the Actions tab for a commit of the
-  default branch (its head unless another is given), GitLab's manual `deploy-production` job
+  default branch (its head unless another is given), which a job holding no secret holds
+  to the default branch before the job holding production's secrets checks it out, so
+  code the default branch does not hold never runs beside them (confirmation round of the
+  second branch review), GitLab's manual `deploy-production` job
   and Azure DevOps' `DeployProduction` stage, a deployment under its `production`
   environment, triggered by hand whatever approvals it has (a stage started by hand
   names no stage it depends on, which Azure DevOps refuses beside it: a condition holds
@@ -925,8 +928,10 @@ Out of scope:
 - **The tables.** `GET /api/workbench/tables` answers each input table's inputs as `tables`,
   the sample quote as `sample`, each output table's outputs as `response_tables`, as the
   pipeline holds them (The tables as the pipeline holds them, below) and as the form defines
-  them now, and, as `store_columns`, the columns the quote store keeps in each table that
-  the form does not, each with what it holds, which the schema editor shows locked. It answers 404 while the workbench is not enabled; the tables and the
+  them now. It answers nothing of the columns the quote store keeps beside the form's, which
+  the schema editor lists none of (its schema view, below, hides the storage-only fields;
+  the field that named them, `store_columns`, was removed on 10 December 2026, nothing
+  having read it since the view stopped listing them). It answers 404 while the workbench is not enabled; the tables and the
   response tables are checked as the pipeline takes them (a port's name, `<table>_input` or
   `<table>_output`, a frame label, a column's
   name a frame column's, no name twice) and a breach answers the structured 422 of a public
@@ -2198,7 +2203,14 @@ Out of scope:
   press is answered, it is drawn disabled. In the app a press sends the Export and the
   quote's version: the server writes the workbook from the quote's values and prices as
   the store keeps them, as Preview's from its sample, the quote's own reference and option
-  among them, names the release that priced it in the workbook's `Haute release` custom
+  among them, and the details the quote store keeps alone too, which no request holds (its
+  stage, who it is with, whether it is archived, when it was last changed and by whom, the
+  Haute version and whether it passed its checks), each as the store holds it for the
+  quote and typed as every other detail is, in a cell, a block and the file name alike
+  (decided 10 December 2026: a slip names them, and read from the quote's request a cell of
+  one was always empty and a True/false one given True/False text always wrote its False
+  text, so the workbook of a quote that passed its checks said it had not), names the
+  release that priced it in the workbook's `Haute release` custom
   property, and records the export in the quote's activity, by who pressed it, moving no
   version (anyone signed in may export, as anyone may read the quote); a draft is refused
   (409, `quote_not_ready`, "Mark Q-000001/1 final before exporting it.") and a quote
@@ -2212,8 +2224,17 @@ Out of scope:
   below), and each cell its column's value as that pricing's quote holds it: an input as
   the server typed the sample, which leaves out an input the sheets hide but in
   `quote_details`, held whole; an output as priced; and nothing for one holding no value
-  or one only the app sets, which Preview's sample holds none of (the quote's reference
-  and option are Preview's stand-in, `PREVIEW` and 1). A number
+  or, in Preview, one only the app sets, which Preview's sample holds none of, but for
+  three: the quote's reference and option, Preview's stand-in, `PREVIEW` and 1, and
+  `validation_passed`, which holds what the checks come to on the sample and that price,
+  as its cell on Preview's sheets shows it, in a cell, a block and the file name alike
+  (decided 10 December 2026: a slip is proved in Preview first, and a workbook saying No
+  under a ticked box proves nothing). The server makes the checks itself, those marking a
+  quote final makes, on the rows a save of the sample would write: each table's inputs as
+  a request holds them whatever is typed, a new quote's defaults among them, and its
+  outputs as priced, lined up and typed as the workbook's are, the rules of an input the
+  sheets hide for the sample left unchecked; it never takes the view's word for it. In
+  the app each holds what the store keeps for the quote, as above. A number
   is a number, a date a date shown `yyyy-mm-dd`, a tick TRUE or FALSE, or, where its cell
   or block gives True/False text, that text, as text: the True text for a ticked box and the
   False text for one unticked or empty, a blank text leaving the cell empty; and text is always
@@ -2361,7 +2382,10 @@ Out of scope:
     hosted app reads a connection from the host's variables named for it alone,
     `HAUTE_CONNECTION_<NAME>_URL` (a database's credential-free URL, a Databricks
     `databricks://<host>/<http_path>`, an API's base URL), with `_USERNAME` and `_PASSWORD` for a
-    password sign-in, `_TOKEN` for a Databricks token or an API's bearer token: no file a
+    password sign-in (without them the app signs in to SQL Server with its managed identity,
+    and a PostgreSQL connection is refused naming the two, since PostgreSQL takes an identity's
+    token only beside the role mapped to it, which the app does not know), `_TOKEN` for a
+    Databricks token or an API's bearer token: no file a
     release carries says where a source is or how to sign in to it. `<NAME>` is the
     connection's name in capitals, each `-` an `_`, so `connections.toml` refuses two names
     making one, as `policy-db` and `policy_db` would.
@@ -2495,6 +2519,13 @@ Out of scope:
   `app.py`, serving it through the app Haute maintains. A release whose files are not
   one is refused naming the file and what is wrong; a pipeline failing on a quote is
   answered with its reason.
+  A project whose `haute.toml` declares no environment of the quote store, no
+  `[workbench.store.<name>]` table at all, is refused its release, the build saying to
+  declare one for each database the app keeps its quotes in: an app built from it could
+  keep no quotes in any environment, so the pull request's build fails. The rule is the
+  build's own. `haute app serve` asks for more before it builds, the `dev` environment and
+  its connection (the quote store, below), and an app started with no environment named
+  still opens, its quotes closed.
   The release goes into a folder of its own: one that is or holds the project or the
   working directory, a file, or a folder holding anything but an earlier release is
   refused, and an earlier release is replaced only once the new one has built beside it,
@@ -3182,11 +3213,13 @@ Out of scope:
     node reads (its point, run, profile and clear), the cache report, Explore's pivots,
     members and relationships, and the Quote Response's assembly dry run, so each answers
     for the same quote; Preview's pricing sends the whole form instead (above), and a
-    request sends one or the other, never both. Every other run reads the folder alone, the
-    sample as saved: a data output written, a model trained, an optimiser run, a recovery
-    document's preview, the Assistant's reads, test quotes, `haute run`, deploy and the
-    app's build. Nothing is written: the sample reaches the folder with the next save, as
-    before. The pipeline editor stays mounted behind the workbench, so the sample changing
+    request sends one or the other, never both. Every other run that reads the sample reads
+    the folder alone, the sample as saved: a data output written, a model trained, an
+    optimiser run, a recovery document's preview, the Assistant's reads and `haute run`. Test
+    quotes read no sample (each prices the request saved with it,
+    `_workbench_test_quotes.check_test_quote`), nor do deploy and the app's build, whose
+    checks price a quote of nulls (`deploy/_schema.py::_read_sample_row`). Nothing is
+    written: the sample reaches the folder with the next save, as before. The pipeline editor stays mounted behind the workbench, so the sample changing
     there runs nothing; when the pipeline editor shows again, or at once when the sample
     changes while it shows, a sample unlike the one the editor's reads last took raises the
     node-data epoch: the preview on screen runs again in automatic calculation, and is
@@ -3477,7 +3510,12 @@ Out of scope:
   row does, a table without rows passing, a failing check naming its rows by their index;
   text of spaces alone is empty, zero and false are values and null is not (an
   unticked box in a filled row is false; a True/false output left unfilled is null); an
-  empty value passes a range and allowed values, which are Required's to ask for. An
+  empty value passes a range and allowed values, which are Required's to ask for. A
+  range is a number column's rule, and the schema view takes one away when a column
+  stops being a number, but a form written by hand can give one to a Text or a Date
+  column: there text is read as the number it is, as the view reads a typed cell, and a
+  value that is no number, a date or text that reads as none, is within no range, so the
+  check fails and nothing is refused for it, a save and an Export alike. An
   input the sheets hide for the quote's values (`visibility`) is one nobody can reach on
   them, so its checks are not made: a required field hidden stops nothing. An
   output's are always made, whatever the sheets place or show, as the pipeline fills it
@@ -3568,7 +3606,9 @@ Out of scope:
   a database is, or holding a secret's value, is refused naming the variable it belongs in.
   A release carries the declarations with it, so a hosted app reads them from the release it
   runs, never from a project checkout or `connections.toml`, and an environment the release
-  does not declare closes its quotes naming those it does.
+  does not declare closes its quotes naming those it does. A project declaring none gets
+  no release: `haute app build` refuses it, naming the table to declare (The
+  underwriter app, above).
 
   On the analyst's machine the editor and `haute app serve` reach each database through
   `connections.toml` at the project root, committed with the project, so the team shares one
@@ -4513,6 +4553,13 @@ Out of scope:
   where it is, as it shows a field on a column dropped. A sample value under a name its
   table does not hold stops neither: the sample prices it nowhere, and a release ships no
   sample.
+- `haute app build` refuses a workbench project whose `haute.toml` declares no environment
+  of the quote store, once the project has resolved and before anything is written:
+  "haute.toml declares no quote store environment, so the app could keep no quotes: declare
+  [workbench.store.<name>] for each database it keeps its quotes in." An earlier release in
+  the directory is left as it was. Nothing else refuses such a project for it: the editor
+  opens it, and Preview and the test quotes price in it. `haute app serve` refuses it
+  before it builds, in its own words, for the `dev` environment it keeps its quotes in.
 - `PUT /api/workbench/form` answers 404 while the workbench is not enabled; 409
   "stale_document_revision: <form> or a params file changed on disk after the workbench read
   it. Reload the workbench before saving." when the form's revision (its folder's files and
@@ -4561,7 +4608,9 @@ Out of scope:
   FastAPI's 422 for a body that is not a form with an Export's id, a sample and priced
   tables. It refuses with 422, naming why: an id no component of the form has, or one
   that is not an Export to an Excel workbook of cells; the Export's file name or cells
-  with a problem, each named; a value not of its column's type, naming the field; text
+  with a problem, each named; a value not of its column's type, naming the field,
+  wherever the sample or the priced tables hold it, in a cell the Export writes or not,
+  since the checks behind `validation_passed` read every column; text
   holding a character Excel cannot hold, and text or a label longer than the 32,767
   characters a cell holds (rather than cut, as openpyxl would), each naming the field. It
   refuses with 409, "The
@@ -4569,7 +4618,8 @@ Out of scope:
   not the form's as the server types it. It writes nothing to disk: the workbook is made
   in memory and answered. The view shows a refusal as an error toast, and the Export can
   be pressed again.
-- A quote that breaks a column's rule is priced all the same: its cells are marked once
+- A quote that breaks a column's rule (Required, a range, the allowed values) is priced all
+  the same: its cells are marked once
   anything is typed, and nothing is refused. A pricing of the app's quote that fails shows
   "Pricing failed: …" in its bar and empties the output columns, as the sample's does, and
   a save then keeps the quote unpriced; a pricing refused because the store cannot take the

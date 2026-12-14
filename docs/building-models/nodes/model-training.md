@@ -1,27 +1,38 @@
 # Model Training
 
-You want to train a machine learning model from your pipeline data. The Model Training
-node supports three gradient-boosted tree families (CatBoost, XGBoost and LightGBM),
-t-boost (gradient boosting whose model is exactly a set of rating tables), the Explainable
-Boosting Machine (EBM, from InterpretML), and the GLM (generalised linear model, via
-RustyStats). You choose the family when you add the node, and it stays fixed:
-a different family is a new node. Every run records reproducible evaluation evidence and
-saves a native model plus its feature contract. A completed result can then be logged to MLflow
-as a candidate run and scored by a [Model Scoring](model-score.md) node.
+The Model Training node trains a machine learning model on your pipeline data. It offers six model families:
+
+- **CatBoost**, **XGBoost** and **LightGBM**: gradient-boosted trees.
+- **t-boost**: gradient boosting whose model is exactly a set of rating tables.
+- **EBM**: the Explainable Boosting Machine, from InterpretML.
+- **GLM**: the generalised linear model, via RustyStats.
+
+You choose the family when you add the node, and it stays fixed: a different family is a new node.
+
+Every run records reproducible evaluation evidence. It saves the model in its family's own file format, with its **feature contract**: a file that names the model's features, categories and offset. A completed result can then be logged to MLflow as a candidate run and scored by a [Model Scoring](model-score.md) node.
 
 !!! note "What is MLflow?"
     [MLflow](https://mlflow.org) is an open-source platform for tracking experiments and storing models. If you're new to MLflow, the key concepts are: an **experiment** groups related training runs, a **run** is a single training attempt with its metrics and parameters, and the **model registry** stores production-ready models by name and version.
 
-This node takes a single input and produces no downstream data: it is a terminal node.
-Training in the editor keeps the model and its evaluation artifacts with that training
-result; logging it to MLflow and saving it to a project file are explicit actions in the
-node's **EXPORT** pane.
+The node takes a single input and passes no data on: nothing connects after it.
 
-An owner and its submodel instances train on their own connected data. Each result
-keeps its own model, feature contract and evaluation files; training another occurrence
-does not replace them. Unless you set `name` in the configuration, artifact filenames use
-the node's executable name, with the occurrence prefix for an instance. Save a result
-to a project file to use that model in Model Scoring and deployment.
+Training in the editor keeps the model and its evaluation files with that training result. Nothing leaves the result until you act in the node's **EXPORT** pane:
+
+- Log it to MLflow.
+- Save it to a project file. Do this to use the model in Model Scoring and deployment.
+
+What you do, in order:
+
+1. [Choose the model family](#choosing-the-model-family).
+2. Set the target, the weight and offset, and the metrics in [the TARGET pane](#the-target-pane).
+3. Choose the features in [the FEATURES pane](#the-features-pane).
+4. Set or tune the parameters in [the PARAMETERS pane](#the-parameters-pane).
+5. Choose the validation and test rows in [the SPLIT pane](#the-split-pane).
+6. Train the model in [the TRAIN pane](#the-train-pane).
+7. Read the result. Its tabs are described on [Reading a Training Result](reading-a-training-result.md).
+8. Log the run or save the model in [the EXPORT pane](#the-export-pane).
+
+A GLM has its own **TARGET**, **FEATURES** and **PARAMETERS** panes. They are described on [Training a GLM](training-a-glm.md), with a worked example.
 
 ## Choosing the model family
 
@@ -36,12 +47,15 @@ A new Model Training node opens on **Select algorithm**, with one button per fam
 | **t-boost** | Rating-table boosting - gradient boosting whose model is exactly a set of rating tables |
 | **XGBoost** | Gradient boosting - histogram trees with native categoricals and early stopping on CPU |
 
-Choosing a tree, t-boost or EBM family fills in its starting parameters (see
-[The PARAMETERS pane](#the-parameters-pane)), and every family starts from a default split: a random split with seed 42, a 20% holdout validation set and no test
-set. The panel then shows six panes, **TARGET**, **FEATURES**, **PARAMETERS**, **SPLIT**,
-**TRAIN** and **EXPORT**, described below in that order. A pane whose settings stop the model
-training shows a warning mark on its tab, and the **TRAIN** tab shows a running indicator
-while a model trains. The node has no **COLUMNS** tab.
+Choosing a family sets the node up:
+
+- A tree family, t-boost or an EBM gets its starting parameters (see [The PARAMETERS pane](#the-parameters-pane)).
+- Every family gets a default split: a random split with seed 42, a 20% holdout validation set and no test set.
+
+The panel then shows six panes, described below in this order: **TARGET**, **FEATURES**, **PARAMETERS**, **SPLIT**, **TRAIN** and **EXPORT**. The node has no **COLUMNS** tab.
+
+- A pane whose settings stop the model training shows a warning mark on its tab.
+- The **TRAIN** tab shows a running indicator while a model trains.
 
 ### Model families
 
@@ -49,79 +63,75 @@ while a model trains. The node has no **COLUMNS** tab.
 |---|---|---|---|---|---|---|
 | Tasks | Regression, binary classification | Regression, binary classification | Regression, binary classification | Regression, binary classification | Regression, binary classification | Regression |
 | Losses | RMSE, MAE, Poisson, Tweedie, Logloss, CrossEntropy | RMSE, MAE, Poisson, Gamma, Tweedie, Logloss | RMSE, MAE, Poisson, Gamma, Tweedie, Logloss | RMSE, Poisson, Gamma, Tweedie, Logloss | RMSE, Poisson, Gamma, Tweedie, Logloss | **Family** and **Link Function** |
-| Round budget (in **Parameters JSON**) | `iterations` | `num_boost_round` | `num_iterations` | `n_trees` (required ceiling) | `max_rounds` (required) | — |
-| Early stopping | `early_stopping_rounds` | `early_stopping_rounds` | `early_stopping_round` | On the validation rows, each bag at its own round; else on its own holdout | Never | — |
-| Final refit (when refitting) | Validation-weighted round count | Validation-weighted round count | Validation-weighted round count | Never: the early-stopped validation fit is the model | Winning `max_rounds`, unchanged | Same settings |
 | Tuning | Yes | Yes | Yes | Yes | Yes (`max_rounds` searchable) | No |
 | Monotone constraints | Yes | Yes, except with MAE | Yes, except with MAE | Yes, with `prune_main_effects` set to `false` | Yes, not on an interaction | Per term |
-| Feature weights | Yes (pipeline file only) | No | No | No | No | No |
 | Interactions | Learned by trees | Learned by trees | Learned by trees | Learned, up to `max_interaction_order` features per table | Chosen count or explicit pairs | Explicit cards |
-| Offset | Baseline | `base_margin` | `init_score` (added at prediction) | Exposure (Poisson, Gamma, Tweedie); added to the raw score (RMSE) | `init_score` | Offset term |
 | Trace explanation | SHAP values | Native contributions | Native contributions | Table values (an interaction is one table) | Term scores (an interaction is one term) | Term contributions |
-| Model file | `.cbm` | `.ubj` | `.lgbm` | `.tboost` | `.ebm` | `.rsglm` |
 | Compute | CPU, optional GPU | CPU, optional CUDA GPU | CPU | CPU | CPU, one thread | CPU |
 
-Tree families and t-boost train with `HAUTE_TRAINING_THREADS` threads (default: every logical CPU).
-On macOS, XGBoost and LightGBM need Homebrew's `libomp` (`brew install libomp`).
+Tree families and t-boost train on several threads. By default they use every logical CPU the computer has. To set the number yourself, set `HAUTE_TRAINING_THREADS` to a whole number of threads. It is an environment variable, a named setting kept outside the pipeline: set it in the project's `.env` file, which the editor reads when it starts ([Credentials](../../deployment/index.md#credentials)), then restart `haute serve`.
+
+On macOS, XGBoost and LightGBM need one extra install step: see [Installing Haute](../../getting-started/installing-haute.md#macos-xgboost-or-lightgbm-will-not-load).
 
 ## The TARGET pane
 
 The pane opens with the chosen family (for example **Algorithm: CatBoost**). For CatBoost,
 XGBoost, LightGBM, t-boost and EBM it has three sections; the GLM's version is described in
-[GLM target](#glm-target) below.
+[GLM target](training-a-glm.md#glm-target).
 
-**Target and objective**
+### Target and objective
 
 | Field | What it does |
 |---|---|
 | **Target column** | The column the model predicts. Pick it from the searchable list (**Select target…** until you do). Training is blocked with **Select a target column.** until it is set. |
 | **Objective** | The training loss, one button per loss the family supports (see the table above). Choosing a loss also sets the task (regression or classification) and switches on that loss's usual metrics; clicking the selected loss again clears it. Training is blocked until a loss is chosen, because an unset loss would silently train under the library default. MAE is not offered for t-boost or an EBM. |
 | **Variance power** | Shown for the **Tweedie** loss: a slider with a number box beside it, between 1 (Poisson) and 2 (Gamma), exclusive. A new Tweedie selection starts at 1.5. A saved value outside that range shows **Saved variance power must be greater than 1 and less than 2.** |
-| **Positive class** | Shown for a classification loss when the target is not Boolean: the label the model predicts the probability of. Predictions above 0.5 are labelled with it. For a numeric target the label reads **Positive class (only if the labels are not 0/1)**; for text labels it is required and shows **Choose which label is the positive class.** until set, and training is blocked until it is. |
+| **Positive class** | Shown for a classification loss when the target is not Boolean: the label the model predicts the probability of. For a numeric target the label reads **Positive class (only if the labels are not 0/1)**; for text labels it is required and shows **Choose which label is the positive class.** until set, and training is blocked until it is. |
 
 Binary classification needs exactly two target classes. A Boolean or 0/1 target is
 positive at `True`/`1`; any other pair needs a **Positive class**. Every family labels a
 prediction positive when its positive-class probability is above 0.5.
 
-**Weight and offset**
+### Weight and offset
 
 | Field | What it does |
 |---|---|
 | **Weight column (optional)** | A numeric column that weights each row in the loss (for example exposure). **None** leaves rows unweighted. |
-| **Offset column (optional)** | A numeric column the model folds in through its link function. Under a log link (a log-link GLM, or a `Poisson`, `Gamma` or `Tweedie` loss) it is a strictly positive exposure multiplier: 2× exposure gives 2× the expected count, and null, zero, or negative values are refused when training. When the model scores, a missing exposure column or an empty value is an exposure of one (a full policy term), and zero or negative values are refused. Under any other link it is added to the prediction, and the column must be present, with no empty values, when the model scores. A constant column of 1 is the unit basis under a log link. Different from the weight, which weights the loss. With the **Logloss** loss, XGBoost, LightGBM, t-boost and EBM take no offset: training stops when it starts, asking you to remove the offset column. The info icon beside the label gives a shorter version of this. |
+| **Offset column (optional)** | A numeric column the model folds in through its link function. It is different from the weight, which weights the loss. How it is used depends on the link (below). The info icon beside the label gives a shorter version of this. |
 
 One column plays one role: the target is never offered as the weight or offset, and the
 weight and offset lists hold numeric columns only.
 
-**Metrics**
+How the offset is used:
+
+- **Under a log link** (a log-link GLM, or a `Poisson`, `Gamma` or `Tweedie` loss) it is a strictly positive exposure multiplier: 2× exposure gives 2× the expected count. A constant column of 1 is the unit basis: every row counts as one unit of exposure, so the offset changes no prediction.
+    - When training: null, zero, or negative values are refused.
+    - When the model scores: a missing exposure column or an empty value is an exposure of one (a full policy term). Zero or negative values are refused.
+- **Under any other link** it is added to the model's score on the link scale, before the inverse link: to the prediction itself under an identity link, and to the log-odds under a logit link. When the model scores, the column must be present, with no empty values.
+- **With the Logloss loss**, XGBoost, LightGBM, t-boost and EBM take no offset: training stops as soon as it starts and asks you to remove the offset column.
+
+Each family takes the offset in its own way:
+
+| Family | How it takes the offset |
+|---|---|
+| CatBoost | Baseline |
+| XGBoost | `base_margin` |
+| LightGBM | `init_score` (added at prediction) |
+| t-boost | Exposure (Poisson, Gamma, Tweedie); added to the raw score (RMSE) |
+| EBM | `init_score` |
+| GLM | Offset term |
+
+### Metrics
 
 The evaluation metrics, as toggle buttons: **Gini**, **RMSE**, **MAE**, **MSE**, **R²**,
 **Poisson Deviance**, **Tweedie Deviance**, **Gamma Deviance**, **AUC** and **Logloss**.
-Only the metrics that suit the chosen loss can be switched on: regression losses offer the
-first eight, classification losses **AUC** and **Logloss**. **Tweedie Deviance** is measured
+Only the metrics that suit the chosen loss can be switched on: regression losses offer every metric except **AUC** and **Logloss**, and classification losses offer only those two. **Tweedie Deviance** is measured
 at the model's variance power, so only a **Tweedie** loss offers it. Hovering over a disabled metric
 says why (for example **AUC is not available with Poisson**, or **Choose an objective to
 enable compatible metrics**).
 
 !!! tip "Choosing a metric"
     For frequency models (Poisson), use Poisson deviance. For severity models, use Gamma deviance with a Gamma loss or Tweedie deviance with a Tweedie loss. For general regression, RMSE or Gini are common choices. For classification, use AUC or Logloss.
-
-### GLM target { #glm-target }
-
-A GLM's **TARGET** pane reads **Algorithm Rustystats** and has these controls:
-
-| Field | What it does |
-|---|---|
-| **Target column** | As above. |
-| **Family** | The distribution: **Poisson** (claim frequency), **Gamma** (claim severity), **Tweedie** (pure premium), **Gaussian** (linear regression), **Binomial** (binary outcomes), **Quasi-Poisson** (overdispersed counts), **Quasi-Binomial** (overdispersed binary outcomes) or **Neg. Binomial** (overdispersed counts with an explicit theta). Hover over a button for its use. Choosing a family resets the link to the family's canonical one and switches on its usual metrics. Training is blocked until a family is chosen, because an unset family would silently train a Gaussian model. |
-| **Link Function** | **auto (...)** uses the family's canonical link: log for Poisson, Quasi-Poisson, Gamma, Tweedie and Negative Binomial; logit for Binomial and Quasi-Binomial; identity for Gaussian. The other buttons are the links RustyStats supports for the family: Gaussian, Poisson, Quasi-Poisson, Gamma, Tweedie and Negative Binomial accept log or identity, and Binomial and Quasi-Binomial accept logit, log or identity. |
-| **Variance power (1.0=Poisson, 2.0=Gamma)** | Tweedie only, and required: click **Set variance power (required for Tweedie)** to start at 1.5, then adjust the slider between 1 and 2. **Estimate from data** profiles it on the node's training data. |
-| **Dispersion theta (required for Neg. Binomial)** | Negative Binomial only: a positive dispersion (variance = mean + mean²/theta). RustyStats refuses to fit without it. Type a value or click **Estimate from data**, which profiles the likelihood on the node's training data. A value of 0 or less shows **Theta must be greater than 0.** |
-| **Weight column (optional)**, **Offset column (optional)** | As above. |
-| **Intercept** | Whether to fit an intercept. Ticked by default. |
-| **Metrics** | The same buttons as above, offered by family: **AUC** and **Logloss** for Binomial and Quasi-Binomial, the regression metrics for the others, and **Tweedie Deviance** for Tweedie only. Choosing a family switches on its usual metrics, Gamma deviance for **Gamma**. |
-
-If an estimate fails, the pane shows **Estimation failed:** and the reason.
 
 ## The FEATURES pane
 
@@ -130,6 +140,8 @@ feature, with a count of how many are included and excluded. Every feature start
 unticked on a new node: tick the ones the model should learn from. Columns that already have a
 role (target, weight, offset, and the group or date column the split uses) are left out
 of the list and are never features.
+
+A GLM's pane is different: its features are terms and interaction cards, described in [GLM terms and interactions](training-a-glm.md#glm-features).
 
 - **Search features** narrows the list by name.
 - **All**, **Included** and **Excluded** filter the list by membership; each shows its count.
@@ -142,14 +154,14 @@ of the list and are never features.
 - A ticked column that is no longer upstream shows as **<name> - not found** with a
   button to remove it.
 
-Feature selection is explicit: Haute trains on exactly the columns you tick, and a column
-that appears upstream later stays unticked until you tick it. Until at least one feature is
-ticked, the pane shows **Tick at least one feature on the Features pane.** and training is
-blocked. If you later give a ticked column a role (for example make it the target), it stops
-being a feature while it has that role and is ticked again once it no longer does. Leave ID
-columns, dates and columns derived from the target unticked to prevent data leakage. The
-training result records the final ordered feature set, the retained metadata, and every
-excluded column with its reason.
+Feature selection is explicit:
+
+- Haute trains on exactly the columns you tick. A column that appears upstream later stays unticked until you tick it.
+- Until at least one feature is ticked, the pane shows **Tick at least one feature on the Features pane.** and training is blocked.
+- If you later give a ticked column a role (for example make it the target), it stops being a feature while it has that role, and is ticked again once it no longer does.
+- Leave ID columns, dates and columns derived from the target unticked to prevent data leakage.
+
+The training result records the final ordered feature set, the retained metadata (the columns kept for their role, such as the target and the weight), and every excluded column with its reason.
 
 Haute validates feature selection before collecting training data, so a missing, invalid,
 or unsuitable feature fails clearly before a large collection begins. See
@@ -160,7 +172,9 @@ with a message asking you to remove them here or choose another loss. XGBoost's
 absolute-error objective re-fits each leaf after the tree is built, which breaks the
 constraint.
 
-**Pairwise interactions (EBM)**
+CatBoost also takes feature weights, which no other family does. They are set in the pipeline file only (see **In the pipeline file**).
+
+### Pairwise interactions (EBM)
 
 An EBM adds a **Pairwise interactions** section. Every included feature is a main effect;
 interactions add two-feature terms, each kept as one term in results and explanations. A
@@ -172,90 +186,13 @@ monotone-constrained feature cannot take part in an interaction.
   lists; a monotone feature is listed but disabled, marked **(monotone)**. A pair needs two
   different features, and a pair listed twice is refused.
 
-### GLM terms and interactions { #glm-features }
-
-A GLM's features are its terms and interaction cards; the feature tick boxes and
-monotonicity buttons above do not apply to it.
-
-The **FEATURES** list shows how many columns are in the model. Above it:
-
-- **Search features** narrows the list by name.
-- **Fit all with defaults** adds a term with its default fit for every column that has none.
-- **Remove all terms** clears every term and interaction, after asking **Remove every term
-  and interaction from this model?**
-- **In model only** hides columns with no term.
-- **Builder** and **JSON** switch between the cards and a JSON editor for the whole terms
-  dictionary (saved when you leave the box).
-
-Each column's dtype decides which fits it offers:
-
-| Column dtype | Fits | Default |
-|---|---|---|
-| Float, Decimal | **Linear**, **B-spline**, **Nat. spline**, **Monotone spline**; numeric expressions | Linear |
-| Integer | The float fits plus **Categorical**, **Target enc.** and **Frequency enc.** | Linear |
-| Boolean | **Categorical**, **Target enc.**, **Frequency enc.** | Categorical |
-| String, Categorical, Enum | **Categorical**, **Target enc.**, **Frequency enc.** | Categorical |
-
-Dates, times, durations, lists, structs, and binary columns cannot be fitted; the pane hides
-them and says how many it hid. Target, weight, offset, fold, identifier, and split-key
-columns cannot be terms, expression columns, or interaction factors.
-
-**Add term** on a column adds its default fit. Clicking it again on a numeric column adds an
-**Expression** term (starting at `column ** 2`); on an integer or categorical column it adds
-a second encoding. When a column has every fit it supports, the button is disabled and says
-why. Each term card has:
-
-| Field | What it does |
-|---|---|
-| **Fit type** | How the term is fitted (the fits in the table above). |
-| **df mode**, **df** | Spline fits: **Auto** leaves the degrees of freedom to RustyStats, which chooses the smoothing (the Summary lists each smooth term's effective degrees of freedom); **Fixed** takes a **df**, an integer up to 20 and at least degree + 1 for B-splines or at least 2 for natural and monotone splines. |
-| **Degree** | B-spline and monotone spline: the polynomial degree (3 unless set). |
-| **Advanced** | Spline fits: **Basis size (k)** (Auto only), **Interior knots** (Fixed only; they replace df) and **Boundary knots**. Set only one of df, k and knots. Categorical fits: **Reference level** and **Levels** (below). Target encoding: **Permutations**, from 1 to 100 (default 4). |
-| **Monotonicity** | Linear, B-spline, monotone spline and expression terms: increasing or decreasing. |
-| **Reference level**, **Levels** | A categorical fit shares the intercept with its first level in sorted order. **Reference level** chooses that baseline level; **Levels** fits indicators only for the listed levels. They replace each other, and the rest (and levels unseen at scoring) share the intercept. Training refuses a reference or listed level the data does not contain and lists the observed labels. Quote numeric labels exactly as the column holds them, for example `"2"` for an integer column (or `"2.0"` if it also has nulls). |
-| **Prior weight**, **Weight** | Target encoding: **Auto** leaves the prior weight to RustyStats; **Fixed** takes a non-negative **Weight**. |
-| **Name**, **Expression** | Expression terms: the term's name and its expression. Expressions have one of the forms `x`, `x ** n`, `x + y`, `x - y`, `x * y`, or `x / y`, where `y` is a column or a number. Columns in an expression must be numeric and named with letters, digits, and underscores, starting with a letter or underscore; compute logs and other transforms in an upstream Transform node. |
-
-Terms that cannot be fitted (a role column, a column no longer upstream, an unsupported
-dtype, or an entry with no fit type) are listed under **Unresolved terms** with the reason.
-Fix or remove them before training. Training is also blocked until at least one feature has
-a term (**Add a term to at least one feature.**).
-
-**INTERACTIONS**
-
-**Add interaction** adds a card. Pick at least two features with the feature lists and
-**+ feature**, then choose the card's **Fit type**:
-
-- **Product** fits the features' product. Each feature fits as its override on the card
-  (**Linear**, **Categorical**, **B-spline**, **Nat. spline** or **Target enc.**) if you set
-  one; otherwise as its main-effect term, when it has exactly one that interactions honour;
-  otherwise as its dtype default.
-- **Target enc.** and **Frequency enc.** encode the combination of the raw feature values
-  (for example brand and region). Joint encodings accept integer, boolean, and categorical
-  features, and target encoding takes **Prior weight** and **Permutations**.
-
-A monotone spline, a monotone linear or B-spline term, a categorical term with **Levels** or
-a **Reference level**, a frequency encoding, or several main-effect terms for one feature
-cannot be used inside an interaction, so the card asks for an explicit fit. Categorical fits
-apply only over a categorical main effect, and linear, spline, and target-encoding fits never
-do. A categorical feature may use **Target enc.** when every other feature is **Linear**;
-this always adds the target-encoded main effect, even with **Include main effects** off.
-Different cards may fit the same feature with different local splines.
-
-**Include main effects** adds a main effect for each feature that has none, using the fit its
-cards agree on; the feature list tags that feature "Main effect from Interaction N". Cards
-that would add different main effects for one feature are refused together: add a main term
-for it, or give the cards the same fit. Features with a term keep it. Product, target-encoded,
-and frequency-encoded interactions can coexist over the same factors; a duplicate within one
-mode shows **Duplicate interaction: another card fits these features the same way.**
-
 ## The PARAMETERS pane
 
 For CatBoost, XGBoost, LightGBM, t-boost and EBM, **Parameter strategy** chooses between
 **Fixed parameters** and **Tune parameters**. The GLM's version is described in
-[GLM penalty and solver](#glm-parameters) below.
+[GLM penalty and solver](training-a-glm.md#glm-parameters).
 
-**Fixed parameters**
+### Fixed parameters
 
 **Parameters JSON** holds the family's fixed parameters as a JSON object. A new node starts
 from:
@@ -265,8 +202,19 @@ from:
 | CatBoost | `iterations` 1000, `learning_rate` 0.05, `depth` 6, `l2_leaf_reg` 3, `early_stopping_rounds` 50, `one_hot_max_size` 10 |
 | XGBoost | `num_boost_round` 1000, `eta` 0.1, `max_depth` 6, `early_stopping_rounds` 50 |
 | LightGBM | `num_iterations` 1000, `learning_rate` 0.05, `num_leaves` 31, `early_stopping_round` 50 |
-| t-boost | `n_trees` 4000, `max_interaction_order` 3, `n_bags` 8, `interaction_gain_hurdle` 2, `prune` true, `prune_main_effects` true, `band_tolerance` 0.75, `graduate` true (t-boost's own recommended recipe, written out so you can see and change it, except `prune_main_effects`, which a new node switches on) |
+| t-boost | `n_trees` 4000, `max_interaction_order` 3, `n_bags` 8, `interaction_gain_hurdle` 2, `prune` true, `prune_main_effects` true, `band_tolerance` 0.75, `graduate` true. This is t-boost's own recommended recipe, written out so you can see and change it. The one difference is `prune_main_effects`, which is not part of that recipe: a new node switches it on. |
 | EBM | `max_rounds` 2000, `learning_rate` 0.02, `interactions` 10 |
+
+How each family sets its round budget and stops early:
+
+| Family | Round budget (in **Parameters JSON**) | Early stopping |
+|---|---|---|
+| CatBoost | `iterations` | `early_stopping_rounds` |
+| XGBoost | `num_boost_round` | `early_stopping_rounds` |
+| LightGBM | `num_iterations` | `early_stopping_round` |
+| t-boost | `n_trees` (required ceiling) | On the validation rows, each bag at its own round; else on its own holdout |
+| EBM | `max_rounds` (required) | Never |
+| GLM | — | — |
 
 Invalid JSON, or a key Haute sets itself, shows **Parameters JSON:** with the reason under
 the box and blocks training. Haute sets the objective, threads, seed, offset and categorical
@@ -292,9 +240,9 @@ For CatBoost, GPU training is set in the **TRAIN** pane rather than here.
     `early_stopping_rounds`, `eta`, `max_depth`, `max_leaves`, `grow_policy`,
     `min_child_weight`, `gamma`, `max_delta_step`, `subsample`, `colsample_bytree`,
     `colsample_bylevel`, `colsample_bynode`, `lambda`, `alpha`, `max_bin`,
-    `max_cat_to_onehot` and `max_cat_threshold`. Aliases such as `learning_rate` or
-    `n_estimators` are refused with the canonical name; Haute sets the objective, threads,
-    seed, categorical handling and offset. Categories are encoded against the levels the
+    `max_cat_to_onehot` and `max_cat_threshold`. Other names for the same parameter, such
+    as `learning_rate` or `n_estimators`, are refused, and the message gives the name to
+    use. Categories are encoded against the levels the
     model was trained on, and a value the model never saw scores as a missing value (see
     [Values the model was not trained on](model-score.md#values-the-model-was-not-trained-on)).
 
@@ -306,28 +254,60 @@ For CatBoost, GPU training is set in the **TRAIN** pane rather than here.
     `max_cat_threshold`, `cat_smooth`, `cat_l2` and `min_data_per_group`. LightGBM itself
     silently accepts conflicting aliases, so Haute refuses every alias (for example
     `num_boost_round` or `eta`). A fit that runs out of useful splits before its round
-    budget records `native_exhaustion` as its stopping reason. LightGBM cannot apply
-    monotone constraints with the MAE loss.
+    budget records `native_exhaustion` as its stopping reason.
 
 ??? info "t-boost parameters"
-    A t-boost model is gradient boosting on symmetric trees whose fitted model is exactly a
-    set of rating tables: one table per main effect and per interaction, each coupling at
-    most `max_interaction_order` features (3 to start). The prediction is a base value plus
-    one value from each table, with no approximation, so the tables you read in the result
-    are the model that scores. Early stopping fits the model: when a fit has validation rows
-    (from the **SPLIT** pane), every bagged fit (`n_bags`) stops at its own best round on
-    them (`early_stopping_rounds`), and the validation rows never train, prune or shape the
-    tables. That early-stopped fit is the model: t-boost is never refit, so its **SPLIT**
-    pane has no **Refit on training + validation** box and no **Cross-validation** option.
-    With **No validation**, the one fit holds out a share of its own rows to stop on
-    (`validation_fraction`). t-boost also prunes tables that do not improve its
-    own held-out deviance (`prune`). A new node also lets pruning drop a main effect
-    (`prune_main_effects`), so a feature that earns no place leaves the model; set it to
-    `false` to keep every main effect, as a fit with monotonicity constraints must: while `prune_main_effects` is `true`, training is blocked if a feature has a monotonicity constraint or `prune` is `false`. To switch pruning off, set `prune`, `prune_main_effects` and `graduate` to `false`, because t-boost refuses `graduate` without pruning when the fit starts. `n_trees` is the ceiling every fit stops early within,
-    and is required. When the **SPLIT** pane groups rows by an entity column, t-boost's own
-    holdouts keep each entity on one side. A fit gives the same model whatever the number of
-    threads. The **Loss** view draws each round's training and early-stopping deviance,
-    averaged over the bags still boosting.
+    **What the model is.** A t-boost model is gradient boosting on symmetric trees whose
+    fitted model is exactly a set of rating tables:
+
+    - There is one table per main effect and per interaction. Each couples at most
+      `max_interaction_order` features (3 to start).
+    - On the model's link scale, the prediction is a base value plus one value from each
+      table, with no approximation, and the prediction is that sum through the inverse link
+      (under a log link, a base times one factor from each table). So the tables you read in
+      the result are the model that scores.
+
+    **How a fit stops.** `n_trees` is required: it is the ceiling every fit stops early within.
+
+    - When a fit has validation rows (from the **SPLIT** pane), every bagged fit (`n_bags`)
+      stops at its own best round on them (`early_stopping_rounds`). The validation rows
+      never train, prune or shape the tables.
+    - With **No validation**, the one fit holds out a share of its own rows to stop on
+      (`validation_fraction`).
+    - That early-stopped fit is the model. t-boost is never refit, so its **SPLIT** pane has
+      no **Refit on training + validation** box and no **Cross-validation** option.
+    - When the **SPLIT** pane groups rows by an entity column, t-boost's own holdouts keep
+      each entity on one side.
+
+    **Pruning.**
+
+    - `prune`: t-boost prunes tables that do not improve its own held-out deviance.
+    - `prune_main_effects`: a new node also lets pruning drop a main effect, so a feature
+      that earns no place leaves the model. Set it to `false` to keep every main effect.
+    - A fit with monotonicity constraints must set `prune_main_effects` to `false`. While it
+      is `true`, training is blocked if a feature has a monotonicity constraint or `prune`
+      is `false`.
+    - To switch pruning off, set `prune`, `prune_main_effects` and `graduate` to `false`,
+      because t-boost refuses `graduate` without pruning when the fit starts.
+
+    **Other behaviour.**
+
+    - A fit gives the same model whatever the number of threads.
+    - The **Loss** view draws each round's training and early-stopping deviance, averaged
+      over the bags still boosting.
+
+    The starting keys are:
+
+    | Key | Description |
+    |---|---|
+    | `n_trees` | The ceiling on boosting rounds. Every fit stops early within it. Required. |
+    | `max_interaction_order` | The most features one table can couple |
+    | `n_bags` | The number of bagged fits. Each boosts on its own and stops at its own best round. |
+    | `interaction_gain_hurdle` | The hurdle a split must clear to bring another feature into a tree, which is how an interaction starts. `0` removes the hurdle. |
+    | `prune` | Whether t-boost prunes tables that do not improve its own held-out deviance |
+    | `prune_main_effects` | Whether pruning may drop a main effect too |
+    | `band_tolerance` | After pruning, t-boost merges the cells of each interaction table into bands. This sets how far the banding may move the predictions. |
+    | `graduate` | Whether t-boost smooths the pruned tables along their numeric features (Whittaker-Henderson graduation). It needs `prune`. |
 
     **Parameters JSON** also accepts `learning_rate`, `lambda_`, `max_depth`,
     `max_interaction_order`, `max_bin`, `min_data_in_leaf`, `min_sum_hessian_in_leaf`,
@@ -338,20 +318,36 @@ For CatBoost, GPU training is set in the **TRAIN** pane rather than here.
     `cat_min_data_per_group` and `cat_direct_max_levels`. t-boost checks their values itself
     when training starts.
 
-    Under Poisson, Gamma or Tweedie the offset is an exposure: the model learns a rate and
-    scores the rate times the offset. Under RMSE the offset is added to the prediction as it
-    is. Logloss takes no offset, and MAE and CrossEntropy are not available. A categorical
-    value the model never saw, such as a make that only appears in the validation rows or
-    arrives after training, never fails: t-boost scores it in its pooled rare level, like the levels too thin to model alone (the default level on a feature where nothing was pooled). t-boost scores numeric features as 32-bit floats. The `.tboost` file is t-boost's own JSON model with
-    Haute's record in its metadata, so it describes its own inputs and offset, and plain
-    t-boost (0.8 or later) can read it too.
+    **Offset.**
+
+    - Under Poisson, Gamma or Tweedie the offset is an exposure: the model learns a rate and
+      scores the rate times the offset.
+    - Under RMSE the offset is added to the prediction as it is.
+    - Logloss takes no offset.
+
+    CrossEntropy is not available.
+
+    **Values at scoring.**
+
+    - A categorical value the model never saw never fails. Examples are a make that only
+      appears in the validation rows, or one that arrives after training. t-boost scores it
+      in its pooled rare level, like the levels too thin to model alone. On a feature where
+      nothing was pooled, it scores in the default level.
+    - t-boost scores numeric features as 32-bit floats.
+
+    **Model file.** The `.tboost` file is t-boost's own JSON model with Haute's record in
+    its metadata, so it describes its own inputs and offset, and plain t-boost (0.8 or
+    later) can read it too.
 
 ??? info "EBM parameters"
     An Explainable Boosting Machine is a sum of one learned shape per feature plus chosen
-    pairwise interactions, so the model is readable term by term. EBM never stops early:
-    every fit trains on its own training rows only (validation rows never enter an EBM
-    fit), for exactly `max_rounds` rounds, which is required (training is blocked until it
-    is a positive whole number). **Parameters JSON** also accepts `learning_rate`,
+    pairwise interactions, so the model is readable term by term.
+
+    EBM never stops early. Every fit trains on its own training rows only, for exactly
+    `max_rounds` rounds; validation rows never enter an EBM fit. `max_rounds` is required:
+    training is blocked until it is a positive whole number.
+
+    **Parameters JSON** also accepts `learning_rate`,
     `interactions`, `max_bins`, `max_interaction_bins`, `min_samples_leaf`, `min_hessian`,
     `max_leaves`, `smoothing_rounds`, `interaction_smoothing_rounds`, `greedy_ratio`,
     `cyclic_progress`, `reg_alpha`, `reg_lambda`, `max_delta_step`, `gain_scale`,
@@ -359,24 +355,27 @@ For CatBoost, GPU training is set in the **TRAIN** pane rather than here.
 
     `interactions` is either a count (EBM picks up to that many of the strongest pairs) or
     a list of feature pairs; the **FEATURES** pane's **Pairwise interactions** section sets
-    it for you. A monotone-constrained feature cannot take part in an interaction. MAE is
-    not available.
+    it for you.
 
-    An `.ebm` file loads only under the exact `interpret-core` version it records;
-    upgrading `interpret-core` past a minor version means retraining.
+    An `.ebm` file loads only under the exact version of `interpret-core` (the package the
+    EBM comes from) that trained it, which the file records. If a different version is
+    installed, for example after an upgrade, the file is refused with a message naming
+    both versions. Train the model again, or install the version the file records.
 
-**Tune parameters**
+### Tune parameters
 
-Every family except the GLM can tune a bounded search over the validation plan set in the
-**SPLIT** pane. Choosing **Tune parameters** hides **Parameters JSON**, ticks **Refit on
+Every family except the GLM can tune its parameters. Haute tries a limited number of parameter combinations (trials) and scores each one on the validation rows set in the **SPLIT** pane.
+
+Choosing **Tune parameters** hides **Parameters JSON**, ticks **Refit on
 training + validation** in the **SPLIT** pane (tuning requires the refit; t-boost has no
 refit) and shows:
 
-- A note saying whether a test set is held out during tuning (**No test set is reserved.
-  Reserve one in Split for an independent evaluation.** otherwise), with **Review split →**,
-  and the fit budget in the **TRAIN** pane's words, for example **101 total fits: 100 tuning
-  fits + 1 final fit** for 20 trials over 5 cross-validation folds (t-boost's last fit is
-  **1 winning validation fit**, since it is never refit).
+- A note saying whether a test set is held out during tuning, with **Review split →**. When
+  none is, it reads **No test set is reserved. Reserve one in Split for an independent
+  evaluation.**
+- The fit budget, in the **TRAIN** pane's words. For example, 20 trials over 5
+  cross-validation folds show **101 total fits: 100 tuning fits + 1 final fit**. t-boost's
+  last fit is **1 winning validation fit**, since it is never refit.
 - **Trial count**: how many trials to run, from 5 to 50 (20 to start). Trial zero is always
   your current fixed parameters, so the search must beat the model you would otherwise
   train.
@@ -390,54 +389,61 @@ refit) and shows:
   `max_interaction_order` and `lambda_`; EBM `max_rounds`, `learning_rate` and
   `interactions`.
 
-For an ordinary search entry, list every candidate value directly. Values keep their JSON
-type, so the engine receives numbers, strings, or Booleans exactly as written. A conditional
-entry uses `{"choices": [...], "when": {...}}` instead (see **In the pipeline file** below).
-Haute rejects unknown fields, lists outside two through fifty distinct finite values, invalid
-or cyclic conditions, and keys Haute owns, such as a tree family's round budget,
-loss/objective, device, threads, callbacks, write directories, or random seed. Training is
-blocked until tuning is complete: 5–50 trials, a selection metric, a search space of 1 to 32 entries,
-and at most 200 trial-validation fits in total.
+**Search space JSON** is a JSON object with one entry per parameter to search:
 
-Tuning needs holdout validation or cross-validation and evaluates every trial in turn with a
-deterministic seeded sampler. The selected parameters are refitted once on all development
-data; the test set, when there is one, is then evaluated once. A tree family refits with the
-winner's validation-weighted round count (the **final tree count**); an EBM refits with the
-winner's `max_rounds` unchanged. t-boost is not refitted: it publishes the winning trial's
-holdout fit, reproduced exactly from the winning parameters as the one fit after the
-trials. Choosing **Fixed parameters** again turns tuning off.
+```json
+{
+  "depth": [4, 6, 8, 10],
+  "learning_rate": [0.01, 0.03, 0.05, 0.1, 0.2],
+  "grow_policy": ["SymmetricTree", "Depthwise"],
+  "min_data_in_leaf": {
+    "choices": [10, 25, 50, 100],
+    "when": {"grow_policy": ["Depthwise"]}
+  }
+}
+```
 
-### GLM penalty and solver { #glm-parameters }
+- An ordinary entry lists every candidate value directly. Values keep their JSON type, so the family's library receives numbers, strings, or Booleans exactly as written.
+- A conditional entry uses `{"choices": [...], "when": {...}}` instead, as `min_data_in_leaf` does above. It is searched only in trials where each parameter named under `when` has one of the values listed for it. Above, `min_data_in_leaf` is searched only when `grow_policy` is `Depthwise`. The parameter named can be another entry in the search space or one of the node's fixed parameters.
 
-A GLM has no tuning. Its **PARAMETERS** pane holds the penalty and the solver:
+Haute rejects:
 
-| Field | What it does |
-|---|---|
-| **Regularization** | **None** (the default), **Ridge**, **Lasso** or **Elastic Net**. It cannot be combined with automatically smoothed splines: the pane says which splines conflict and asks you to set **Fixed** df on them or turn regularisation off. |
-| **Penalty** | With regularisation: **Cross-validated** chooses the penalty strength on held-out folds of the training data; **Fixed** uses the alpha you enter. |
-| **Folds** | Cross-validated penalty: the number of folds, from 2 to 20 (5 to start). |
-| **Selection rule** | Cross-validated penalty: **Minimum deviance** (the default) or **One standard error** (the largest penalty within one standard error). |
-| **Alpha** | Fixed penalty: a positive number (1 to start). |
-| **L1 ratio** | Elastic Net only, and required: a slider from 0 (ridge) to 1 (lasso), 0.5 to start. |
-| **Solver** | Opens the solver settings: **Maximum iterations** (1 to 10000) and **Tolerance** (between 0 and 1); leave them blank for RustyStats' defaults. **Robust standard errors** is **Off** or **HC0**, **HC1**, **HC2** or **HC3** heteroskedasticity-robust standard errors. They cannot be combined with regularisation, monotonicity constraints, or automatically smoothed splines, whose standard errors are not valid; the pane names the conflict. |
+- unknown fields
+- a list that does not hold two to fifty values, all different and all finite
+- invalid conditions, and conditions that depend on each other in a loop
+- keys Haute owns, such as a tree family's round budget, loss/objective, device, threads, callbacks, write directories, or random seed
 
-A cross-validated penalty also records a seed (42) so the same data selects the same
-penalty; it has no field in the pane.
+Training is blocked until tuning is complete:
+
+- 5–50 trials
+- a selection metric
+- a search space of 1 to 32 entries
+- at most 200 tuning fits in total: the trial count times the validation fits each trial runs
+
+What a tuned run does:
+
+1. It needs holdout validation or cross-validation, set in the **SPLIT** pane.
+2. It evaluates every trial in turn with a deterministic seeded sampler.
+3. It refits the selected parameters once on all development data (the training and validation rows together):
+    - A tree family refits with the winner's validation-weighted round count (the **final tree count**), which [The SPLIT pane](#the-split-pane) explains.
+    - An EBM refits with the winner's `max_rounds` unchanged.
+    - t-boost is not refitted. After the trials it runs one fit that reproduces the winning trial's holdout fit exactly from the winning parameters, and publishes that fit.
+4. It then evaluates the test set once, when there is one.
+
+Choosing **Fixed parameters** again turns tuning off.
 
 ## The SPLIT pane
 
 The **SPLIT** pane decides which rows the model is trained, validated and tested on. It
 separates three roles:
 
-- **Development data** is available for model selection and the final refit.
-- **Validation data** estimates candidate settings: a holdout validation set,
-  cross-validation, or no validation.
-- An optional **test set** remains unseen until model selection is complete and is
-  evaluated exactly once.
+- **Development data** is every row outside the test set: the training and validation rows together. It is used for model selection and the final refit.
+- **Validation data** is the part of the development data that candidate settings are scored on: a holdout validation set or cross-validation folds. You can also choose no validation.
+- An optional **test set** remains unseen until model selection is complete and is evaluated exactly once.
 
 | Field | What it does |
 |---|---|
-| **Row limit** | Trains on a seeded random sample of at most this many rows, taken in the order the pipeline delivers them. Blank (**All rows**) uses every row. |
+| **Row limit** | Trains on a seeded random sample of at most this many rows. The sample depends on the order the pipeline delivers the rows in (see below). Blank (**All rows**) uses every row. |
 | **Split strategy** | **Random split** (the default), **Group split** or **Time-based split**. |
 | **Group column** | Group split: the column whose rows must stay together, such as a customer, policyholder, household, or claim identifier. |
 | **Date column** | Time-based split: the date the split boundaries apply to. |
@@ -445,9 +451,25 @@ separates three roles:
 | **Validation set (%)** | Holdout validation with a random or group split: the share of source rows held out, above 0 and below 100 (20 to start). |
 | **Validation starts** | Holdout validation with a time-based split: rows from this date on form the validation set. |
 | **Fold count** | Cross-validation: from 2 to 10 folds (5 to start). With a time-based split the folds use an expanding window. |
-| **Refit on training + validation** | Holdout validation only, ticked by default: refits the final model on all development rows. Untick it to keep the one model trained on the training rows during validation, with no second fit; without a test set, its diagnostics are then labelled as validation diagnostics. Cross-validation and no validation always perform their final fit, and tuning requires the refit, so the box is ticked and locked while **Tune parameters** is on. A t-boost node has no box: its early-stopped validation fit is always the model. |
+| **Refit on training + validation** | Holdout validation only, ticked by default: refits the final model on all development rows. More under the table. |
 | **Test set (%)** | Random or group split: the share of source rows reserved as the test set, from 0 (no test set) to below 100. |
 | **Test starts** | Time-based split: rows from this date on form the test set; leave it blank for none. |
+
+**Refit on training + validation**:
+
+- Untick it to keep the one model trained on the training rows during validation, with no second fit. Without a test set, its diagnostics are then labelled as validation diagnostics.
+- Cross-validation and no validation always perform their final fit.
+- Tuning requires the refit, so the box is ticked and locked while **Tune parameters** is on.
+- A t-boost node has no box: its early-stopped validation fit is always the model.
+
+What the final refit uses, when there is one:
+
+| Family | Final refit (when refitting) |
+|---|---|
+| CatBoost, XGBoost, LightGBM | Validation-weighted round count: the median of the validation fits' best rounds, weighted by each fit's validation rows, and never above the round budget |
+| t-boost | Never: the early-stopped validation fit is the model |
+| EBM | Winning `max_rounds`, unchanged |
+| GLM | Same settings |
 
 Above the strategies, a bar shows the **Target allocation** of training, validation and test
 rows. Once the split settings are complete and the pipeline's rows can be counted, it becomes
@@ -466,98 +488,102 @@ How the strategies split the rows:
   validation fit's training data. Equal dates always stay together; null or invalid dates
   fail with an actionable error.
 
-Every strategy puts the same rows in the same sets on every run, whatever order the rows
-arrive in, and so do the samples the charts draw from. A **Row limit** sample is the
-exception: it follows the order the pipeline delivers the rows in, so a step before the
-node that leaves row order to Polars, such as an [Edge Join](edge-join.md) with **Order**
-set to **None**, can sample different rows from one run to the next.
+Every strategy puts the same rows in the same sets on every run, whatever order the rows arrive in. The samples the charts draw from are the same on every run too.
 
-With **No validation**, Haute performs one final fit and tuning is unavailable. The pane shows
-the reason when the split cannot be used: **Validation and test must total below 100% so
-training retains some rows.**, **Validation must start before the test set.**, or **Complete
-the split settings: split strategy, validation strategy, and required group/date fields.**
+A **Row limit** sample is the exception: it depends on the order the pipeline delivers the rows in. If a step before the node leaves row order to Polars, such as an [Edge Join](edge-join.md) with **MAINTAIN ORDER** set to **None**, the sample can hold different rows from one run to the next.
+
+With **No validation**, Haute performs one final fit and tuning is unavailable.
+
+When the split cannot be used, the pane shows the reason:
+
+- **Validation and test must total below 100% so training retains some rows.**
+- **Validation must start before the test set.**
+- **Complete the split settings: split strategy, validation strategy, and required group/date fields.**
 
 ## The TRAIN pane
 
-**Run summary** lists what will train: **Model** (family and loss), **Target**, **Inputs**
-(the feature count), **Categorical encoding** (CatBoost with categorical features),
-**Evaluation** (the validation strategy and the allocation), **Fit budget** (the total fits,
-and for a cross-validated GLM penalty the internal folds each fit uses) and **Compute**
-(**CPU** or **GPU (CUDA)**).
+**Run summary** lists what will train:
 
-**GPU training**
+- **Model**: the family and loss.
+- **Target**.
+- **Inputs**: the feature count.
+- **Categorical encoding**: CatBoost with categorical features.
+- **Evaluation**: the validation strategy and the allocation.
+- **Fit budget**: the total fits and, for a cross-validated GLM penalty, the internal folds each fit uses.
+- **Compute**: **CPU** or **GPU (CUDA)**.
 
-CatBoost trains on a GPU when its **GPU training** box is ticked. XGBoost trains on an
-NVIDIA GPU when its **GPU training** box is ticked; the box names the device once the server
-has found one. LightGBM, t-boost, EBM and the GLM train on the CPU only.
+### GPU training
 
-Haute installs XGBoost's CPU-only build, so XGBoost trains on the CPU with no extra
-setup. GPU training is an optional extra: if you want it, run `haute gpu-setup` once in the
-project (see
-[Installing Haute](../../getting-started/installing-haute.md#xgboost-gpu-training)) and
-restart `haute serve`. Until the server can train on a CUDA GPU, the XGBoost box is
-disabled and says why.
+Which families can train on a GPU:
 
-XGBoost never falls back to the CPU silently. A GPU training request fails before the fit
-when no GPU can be used, and fails afterwards if XGBoost trained somewhere else; nothing is
-saved in either case. The run summary shows **GPU (CUDA)** and the result's fit evidence
-records the device used (for example `cuda:0`). Before launch, Haute estimates the GPU memory
-the data needs and refuses a job that does not fit.
+- CatBoost trains on a GPU when its **GPU training** box is ticked.
+- XGBoost trains on an NVIDIA GPU when its **GPU training** box is ticked. The box names the device once the server has found one.
+- LightGBM, t-boost, EBM and the GLM train on the CPU only.
 
-A GPU model is saved for CPU scoring, so it scores the same in every deployment,
-including ones with only the CPU build. A GPU fit is a different model from a CPU fit with
-the same settings: XGBoost's device algorithm finds different splits, so the predictions
-differ. Switching the device marks the last result as out of date.
+For CatBoost and XGBoost alike:
 
-**Memory estimate**
+- Before launch, Haute estimates the GPU memory the data needs and refuses a job that does not fit.
+- Switching the device marks the last result as out of date.
+
+XGBoost on a GPU:
+
+- **Set-up.** Haute installs XGBoost's CPU-only build, so XGBoost trains on the CPU with no extra setup. GPU training is an optional extra: if you want it, run `haute gpu-setup` once in the project (see [Installing Haute](../../getting-started/installing-haute.md#xgboost-gpu-training)) and restart `haute serve`. Until the server can train on a CUDA GPU, the XGBoost box is disabled and says why.
+- **No silent fallback.** XGBoost never falls back to the CPU silently. A GPU training request fails before the fit when no GPU can be used, and fails afterwards if XGBoost trained somewhere else; nothing is saved in either case.
+- **What is recorded.** The run summary shows **GPU (CUDA)** and the result's fit evidence records the device used (for example `cuda:0`).
+- **Scoring.** A GPU model is saved for CPU scoring, so it scores the same in every deployment, including ones with only the CPU build.
+- **A different model.** A GPU fit is a different model from a CPU fit with the same settings: XGBoost's device algorithm finds different splits, so the predictions differ.
+
+### Memory estimate
 
 Before training, the pane estimates the RAM the data needs (**Estimating dataset size...**
-while it counts):
+while it counts). How the estimate is made:
+
+- Haute reads the source files' metadata (row count, column count, file size) without loading any data. It uses this to estimate how much memory the full training run will need.
+- The estimate comes from measurements of training jobs of the same model family: a fixed amount for the library and the job, plus an amount for each row.
+- The estimate works on Windows, macOS, and Linux. If you're training on a GPU, it checks GPU memory as well.
+
+What the pane shows:
 
 - **Dataset fits in memory** shows the **Source rows**, the **Est. training RAM** and the
   **Available RAM** (and, for a GPU fit, **Est. GPU VRAM** against the **GPU VRAM** free).
-- **Will downsample** means the data would not fit: training uses a seeded random sample of
-  rows capped at a limit that fits, shown as **Training rows**, and the result records the
-  downsampling. A **Row limit** you set in the **SPLIT** pane still applies when it is lower.
-- **Will train in chunks** replaces **Will downsample** for a GLM, and for XGBoost on the
-  CPU. The model trains on every row, reading them from disk instead of holding them in
-  memory, and gives the same model, to the last digit, as fitting them in memory. It takes
-  longer, because the rows are read again from disk. **Est. in-memory RAM** is what fitting in memory would have
-  needed. The result, the model card and the MLflow run record the fit mode and, for a GLM,
-  the number of passes.
-- A GLM can also train in chunks when the pane said **Dataset fits in memory**. The estimate
-  cannot see how many levels each categorical feature has, and a GLM's memory grows with
-  them. So when training starts, the job counts the levels. If fitting in memory would not
-  fit the memory it has, it trains in chunks instead and gives the same model. The result
-  records the fit mode it used.
-- **Row count not proven** appears when the data passes through a join that has no key
-  contract: the pane shows the upper bound instead of a verdict, and an **Open "…"** button
-  for each such join. Declaring the join many-to-one bounds the rows by its base input.
+- **Will downsample** means the estimate exceeds the computer's available memory, so the data would not fit. Training uses a seeded random sample of rows capped at a limit that fits, shown as **Training rows**. The result records the downsampling, and the run tells you it did: "Dataset downsampled to ... rows to fit in available RAM". A **Row limit** you set in the **SPLIT** pane still applies when it is lower.
+- **Will train in chunks** replaces **Will downsample** for a GLM, and for XGBoost on the CPU:
+    - The model trains on every row, reading them from disk instead of holding them in memory.
+    - It gives the same model, to the last digit, as fitting them in memory.
+    - It takes longer, because the rows are read again from disk.
+    - **Est. in-memory RAM** is what fitting in memory would have needed.
+    - The result, the model card and the MLflow run record the fit mode and, for a GLM, the number of passes.
+- **Row count not proven** appears when the data passes through a join that does not check whether its keys can repeat. Such a join could return many more rows than went in. The pane names each such join, says it does not validate its join keys, and shows the upper bound instead of a verdict, with an **Open "…"** button for each.
+    - On an [Edge Join](edge-join.md), that is **VALIDATE** left at **Not set**, or set to **m:m**. Set it to **m:1**.
+    - On a [Transform](transform.md)'s **Join another input** step, it is **Check key cardinality** left at **no check**, or set to **many to many**. Set it to **many to one**.
+    - Either setting tells Haute that each key appears at most once in the table being joined in, and the run fails if it doesn't. A left or inner join then returns no more rows than the table it joins into (an Edge Join's dominant input). A right or full join also keeps the joined-in table's rows that have no match, so it returns no more rows than the two tables together.
 - **Memory estimate unavailable** appears when the rows or columns reaching the node cannot
-  be known before it runs.
+  be known before it runs, for example when the source sizes cannot be read from metadata. Haute reports the estimate as unavailable rather than guessing.
+
+A GLM can also train in chunks when the pane said **Dataset fits in memory**. The estimate cannot see how many levels each categorical feature has, and a GLM's memory grows with them, so the job counts the levels when training starts. If fitting in memory would not fit the memory it has, it trains in chunks instead and gives the same model. The result records the fit mode it used.
 
 When a GPU fit would need more memory than the GPU has free, the pane says so and suggests
 selecting the CPU or reducing rows or features.
 
-**Training**
+### Training
 
 - **Train Model** (or **Tune & Train** while tuning is on) trains the model. While Haute
   collects the data the button reads **Preparing training data...**; then it shows the
   progress message. If anything blocks training, a **Complete before training** list names
   each problem with a **Go to …** link to the pane that fixes it.
 - **Cancel training** stops a run in progress.
-- While a CatBoost, XGBoost, LightGBM or t-boost model trains, the pane draws its loss curve
-  live, for every fit in the run: each validation fit, cross-validation fold and tuning trial,
-  then the final fit. t-boost's bags boost side by side, so its live curve is the mean of each
-  bag's latest deviance; the **Loss** tab draws the exact per-round bag mean once it finishes. Each fit starts a fresh chart whose axes are set from its first round:
-  rounds from 0 to the fit's round budget, and loss from 0 to a little over the starting
-  loss, so the curve fills in as the fit trains. A tuned run also shows the trial and fold
-  it is on and the best objective so far.
+- While a CatBoost, XGBoost, LightGBM or t-boost model trains, the pane draws its loss curve live:
+    - It draws every fit in the run: each validation fit, cross-validation fold and tuning trial, then the final fit.
+    - Each fit starts a fresh chart whose axes are set from its first round: rounds from 0 to the fit's round budget, and loss from 0 to a little over the starting loss, so the curve fills in as the fit trains.
+    - A tuned run also shows the trial and fold it is on and the best objective so far.
+    - t-boost's bags boost side by side, so its live curve is the mean of each bag's latest deviance; the **Loss** tab draws the exact per-round bag mean once it finishes.
 - **Config changed since last training** appears when you change a training setting after
   training, with **Re-train** to train again.
 
 A finished run shows **Model trained - results in preview panel below**; a failed or
 cancelled run shows **Training failed** or **Training cancelled** with the reason.
+
+[Reading a Training Result](reading-a-training-result.md) describes the tabs of the results panel.
 
 ## The EXPORT pane
 
@@ -567,7 +593,9 @@ new training run is in progress (**Training is running - export is available whe
 completes.**). If you change training settings after training, the pane warns **Training
 settings changed since this model was trained. Exports use the last trained model.**
 
-**MLFLOW LOGGING**
+A training result keeps its own files, published together: the model, feature contract, evaluation plan, results and report, and the optional tuning plan, trials and report. A later training run never changes what an earlier result exports. MLflow logging attaches the same evidence and selected final parameters to one final run.
+
+### MLFLOW LOGGING
 
 | Field | What it does |
 |---|---|
@@ -584,149 +612,38 @@ settings changed since this model was trained. Exports use the last trained mode
 - If a log fails because the response never arrived, **Retry** repeats the same log rather
   than risking a duplicate run.
 
-A logged run follows Haute's candidate-run contract so a separate promotion process can
-find and compare it: tags such as `haute.node_id`, `haute.trained_at` and
-`haute.evaluation_plan_sha256`, metrics named by evaluation set (`final_test_gini`,
-`development_gini`, `selection_gini_mean`), and the model, feature contract and evaluation
-evidence as artifacts.
+Every logged run has the same layout, so that a separate process outside Haute can find it, compare it and promote it (see the note below). Haute calls this layout its candidate-run contract. A run carries:
+
+- tags such as `haute.node_id`, `haute.trained_at` and `haute.evaluation_plan_sha256`
+- metrics named by evaluation set (`final_test_gini`, `development_gini`, `selection_gini_mean`)
+- the model, feature contract and evaluation evidence, attached as the run's files (MLflow calls them artifacts)
 
 !!! note "Registering and promoting models"
     Haute logs candidate runs but never registers a trained model. Registering a run in the MLflow model registry, and promoting it (for example after comparing it with the current champion and moving an alias), is a separate process outside Haute. A [Model Scoring](model-score.md) node can then load the registered version or alias, or score a logged run directly.
 
-**MODEL FILE**
+### MODEL FILE
 
-**FILENAME OR PATH** chooses where **Save model to file** writes a copy of the trained model
-and its feature contract, the same way a Data Output writes a file: type a name or pick a
-file. A bare filename saves in the pipeline folder's `files/models/`, where Commit versions it
-([Project Files](../project-files.md)), paths are relative to the
-project root, and the model's extension (`.cbm`, `.ubj`, `.lgbm`, `.tboost`, `.ebm` or `.rsglm`, by
-family) is added if you leave it off. The pane shows the **Destination:** before you save,
-refuses an extension that does not match the model format, and asks before replacing a file
-that already exists (**Replace existing file**). After saving it shows where the model and
-its **Feature contract** went.
+**FILENAME OR PATH** chooses where **Save model to file** writes a copy of the trained model and its feature contract. It works the same way a Data Output writes a file: type a name or pick a file.
+
+- A bare filename saves in the pipeline folder's `files/models/`, where Commit versions it ([Project Files](../project-files.md)).
+- Paths are relative to the project root.
+- The model's extension is added if you leave it off. It goes by family: `.cbm` for CatBoost, `.ubj` for XGBoost, `.lgbm` for LightGBM, `.tboost` for t-boost, `.ebm` for an EBM and `.rsglm` for a GLM.
+
+The pane:
+
+- shows the **Destination:** before you save
+- refuses an extension that does not match the model format
+- asks before replacing a file that already exists (**Replace existing file**)
+- shows, after saving, where the model and its **Feature contract** went
 
 The pane remembers where the result was last logged and saved, including after you reload
 the page while the server still holds the training result. After a server restart the pane
 says the result is no longer available and asks you to train again.
 
-## Reading the result
+??? note "A Model Training node inside a submodel"
+    When the node is in a [submodel](submodel.md) that has [instances](instances.md), the owner and each instance train on their own connected data. Each result keeps its own model, feature contract and evaluation files, and training one occurrence does not replace another's. Artifact filenames use the node's executable name, with the occurrence prefix for an instance, unless the pipeline file names the model (see **In the pipeline file**).
 
-The finished result opens in a results panel under the canvas, with these tabs; a tab
-appears only when the result has something to show in it:
-
-- **Summary**: the metrics, evaluation and tuning evidence described below.
-- **Coefficients** and **Relativities** (GLM): each term's estimate and uncertainty, and
-  its effect relative to a baseline of 1.
-- **Terms** (EBM): each main effect's shape and each interaction's score table.
-- **Tables** (t-boost): the model's rating tables.
-- **Loss**: training and validation loss across iterations. After a holdout validation fit
-  and a refit, it draws the validation fit and says which fit it is.
-- **Lift**: how well predictions separate lower and higher outcomes.
-- **Residuals**: prediction errors and actual against predicted.
-- **Features**: feature importance, with a button per measure. **Prediction** is the
-  model's own importance; **Loss** (CatBoost) is how much the loss worsens without each
-  feature, which can be negative, and features are ranked by its size; **SHAP** (CatBoost, XGBoost, LightGBM, t-boost) is each feature's mean absolute SHAP
-  value. **SHAP beeswarm** shows the top 20 of those features, one dot per sampled row:
-  how far right or left a dot sits is how much that row's value pushed its prediction up
-  or down (on the model's link scale), and its colour runs from blue for a low value to
-  red for a high one. A categorical feature's dots have no value order and take one
-  colour; point at a dot to see its row's value. SHAP is computed on a sample of up to
-  5,000 diagnostics rows, and the beeswarm draws 2,000 of them.
-- **AvE**: actual against expected across each feature's groups, with exposure.
-- **PDP**: partial dependence, how predictions change as one feature varies.
-- **SHAP curves** (CatBoost, XGBoost, LightGBM, t-boost): for each feature, the average SHAP value
-  of the sampled rows in each band of its values (up to 20 bands) or in each of its 30
-  most common levels, with a shaded range from the 10th to the 90th percentile and the
-  rows with a missing value shown on their own. For a Poisson, Gamma or Tweedie loss the
-  curve reads as a relativity around 1.0, like a GLM's relativities; for other losses it
-  shows the average SHAP value around 0. Unlike PDP, which sets every row to the same
-  value, it only uses the values the rows really have.
-
-In the **AvE**, **PDP**, **SHAP curves** and **SHAP beeswarm** charts, point at a bin, point,
-band, level or dot, or move to it with the Tab key, and the line under the chart shows its
-exact values; a closed table under each chart lists every value. In **Terms**, point at a
-bin to see its score.
-
-The Summary keeps model-selection evidence distinct from final performance:
-
-- **Test metrics** are the performance on the untouched test set, when one was reserved.
-- **Test diagnostics**, **Validation diagnostics** or **Training diagnostics** are named
-  after the rows they were evaluated on. Without a test set they are usually training
-  diagnostics, which are in-sample performance and are marked as such.
-- When a validation fit ran and no test set was reserved, the Summary leads with a
-  **Validation, N rows** card (**Validation (K-fold mean), N rows** under
-  cross-validation): the out-of-sample metrics used to select the model. The collapsed
-  results bar shows the same metrics.
-- **Candidate selection** holds the holdout or cross-validation metrics used to compare
-  fixed and tuned candidates. Cross-validation summaries are weighted by the number of
-  validation rows in each fit.
-- A tuned run shows the baseline, winning trial, improvement, selected parameters,
-  final tree count (tree families), the winning round budget (EBM) or, for t-boost, that
-  it published the winning trial's fit, and exact total fit count. **Use best as fixed parameters** copies the winning parameters into the
-  node's **Parameters JSON** and turns tuning off, after asking.
-- An EBM's **Terms** view shows each term's additive scores on the model's link scale
-  (log for Poisson, Gamma and Tweedie; log-odds for Logloss): the prediction is the
-  intercept plus every term's score. They are the model itself, not SHAP values. Each
-  term shows as a table, with **Chart** to draw it. A main effect lists its bins, the
-  missing-value bin first and numeric bins as ranges such as `[25, 40)`, each including
-  its lower bound; its chart is its shape, with the score for missing values stated
-  above a numeric one. An interaction is a score grid, with **Rows** and **Columns**
-  choosing its orientation, or as a chart one line per cell of its **Lines** feature.
-- A t-boost result's **Tables** view lists the model's rating tables, most important
-  first, with the model's **base** value. The prediction is the base plus one value from
-  every table (for Poisson, Gamma and Tweedie, the base times one relativity from every
-  table, times the exposure when the model has an offset), so the tables are the model
-  itself. Under those log-link losses the view shows relativities, with **Link scale** to
-  switch to the additive log-scale values; for RMSE and Logloss it shows link-scale values
-  (log-odds for Logloss). Each table shows as a table, with **Chart** to draw it. A main
-  effect lists its cells with their values and training mass: a cell per group of levels
-  (levels t-boost cannot tell apart share a cell, and missing values are their own level),
-  or a numeric range such as `(25, 40]`, each range including its upper bound, after a
-  cell for missing numbers. Its chart is a bar per group of levels, or a step line over
-  the numeric ranges with the value for missing numbers stated above it. A table of two or
-  more features is a value grid, its feature with the most cells down the rows; **Rows**
-  and **Columns** choose the grid's features, and a list per remaining feature chooses its
-  cell. Its chart draws the rows' feature along the axis (**Across**) and one line per
-  cell of the columns' feature (**Lines**). Point at a cell to see its value and its
-  training mass: the sum of weight times exposure over the training rows in it (the
-  exposure is the offset under Poisson, Gamma and Tweedie; an RMSE offset does not count),
-  which is the exposure when the weight or offset is the exposure. A factored effect, one too large
-  for a dense table, is listed by name and importance only. **Importance** is each table's
-  share of the model's variance, and the **SHAP** importances and curves are t-boost's
-  exact Shapley values (an interaction shared equally among its features).
-- A GLM shows its fit statistics, the penalty actually applied (with the folds, rule,
-  and seed when it was cross-validated), and each automatic spline's effective degrees
-  of freedom. Standard errors and p-values are valid only for an unpenalised,
-  unconstrained fit without automatic splines; otherwise the **Coefficients** view
-  shows dashes and says why. Relativities (exponentiated coefficients) exist only for
-  log-link models, and a relativity too large to compute is reported as a diagnostic
-  error naming the terms.
-
-The model, feature contract, evaluation plan, results and report, and the optional tuning
-plan, trials and report are published together as that training result's own files, so a
-later training run never changes what an earlier result exports. MLflow logging attaches
-the same evidence and selected final parameters to one final run.
-
-## Example
-
-A Poisson claim-frequency GLM with an exposure offset:
-
-1. Add a Model Training node, connect your training data to it and click **GLM**.
-2. In the **TARGET** pane, set **Target column** to `claim_count`, click **Poisson** under
-   **Family** (the link stays **auto (log)**), and set **Offset column (optional)** to
-   `exposure`.
-3. In the **FEATURES** pane, click **Add term** on `driver_age` and set its **Fit type** to
-   **B-spline** with **df mode** **Fixed** and **df** 5. Add `vehicle_age` as **Linear** with
-   decreasing monotonicity, and `area` as **Categorical** with **Reference level** `urban`
-   (under **Advanced**).
-4. Under **INTERACTIONS**, click **Add interaction**, pick `driver_age` and `area`, leave
-   **Fit type** on **Product**, set `driver_age`'s fit on the card to **Linear** and `area`'s
-   to **Categorical**, and keep **Include main effects** ticked. `area` needs its own fit
-   because its main effect's reference level does not apply inside an interaction.
-5. In the **PARAMETERS** pane, choose **Ridge** with a **Cross-validated** penalty,
-   **Folds** 5 and **Selection rule** **Minimum deviance**.
-6. In the **TRAIN** pane, check the run summary and click **Train Model**. The results panel
-   opens with the **Summary**, **Coefficients** and **Relativities** tabs.
+A worked example, a Poisson claim-frequency GLM with an exposure offset, is on [Training a GLM](training-a-glm.md#example).
 
 ??? note "In the pipeline file"
     The node's settings are stored in a JSON sidecar, `config/model_training/<node name>.json`,
@@ -842,7 +759,7 @@ A Poisson claim-frequency GLM with an exposure offset:
     ```
 
     **GLM terms and interactions.** GLM settings sit directly on the node config, not inside
-    `params`. The example above is stored as:
+    `params`. The example on [Training a GLM](training-a-glm.md#example) is stored as:
 
     ```json
     {
@@ -942,5 +859,7 @@ A Poisson claim-frequency GLM with an exposure offset:
 
 **See also:**
 
+- [Training a GLM](training-a-glm.md)  - a GLM's own panes, with a worked example
+- [Reading a Training Result](reading-a-training-result.md)  - the tabs of a finished result
 - [Model Scoring](model-score.md)  - to score data with your trained model
 - [Execution Strategy](../execution-strategy.md)  - how training data is collected and diagnosed

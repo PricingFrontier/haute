@@ -14,8 +14,7 @@ Design rules carried over from the io-nodes review (IO12):
 - **Chunkability is opt-in** — nothing here registers with the chunking
   machinery; new formats are not chunkable by omission.
 - **Bounded memory is enforced before parse** — eager-only formats are
-  refused in bounded profiles up front, mirroring the plain-JSON rule in
-  ``read_source``.
+  refused in bounded profiles up front.
 - **Security posture is format-independent** — every path-kind source/target
   goes through the same URL/`..` guard as the existing nodes; remote object
   stores stay a separate policy decision (their argument surface —
@@ -281,13 +280,14 @@ FORMATS: tuple[IoFormat, ...] = (
         label="Iceberg",
         source_kind="path",
         scanner="scan_iceberg",
-        writer="write_iceberg",
-        sinker="sink_iceberg",
+        # Read and not written. Polars' Iceberg writers take a table's name in a pyiceberg
+        # catalog (the streaming one a mode as well), and a Data Output hands its writer a
+        # folder inside the project: no write of one was ever shown to work, so the format
+        # is not offered to a Data Output until one is.
         bounded_read=True,
         unstable=True,
         read_engines=("pyiceberg",),
-        write_engines=("pyiceberg",),
-        source_owned_args=frozenset({"source", "target"}),
+        source_owned_args=frozenset({"source"}),
     ),
     IoFormat(
         name="records",
@@ -1473,7 +1473,7 @@ def _sliced_sink_taken(
 
 # Formats whose files are written as, or read back through, Arrow: pyarrow cannot
 # hold a 128-bit integer, so a Data Output refuses one in them by name.
-_ARROW_WRITTEN_FORMATS = frozenset({"parquet", "delta", "iceberg"})
+_ARROW_WRITTEN_FORMATS = frozenset({"parquet", "delta"})
 
 
 def write_polars_output(
@@ -1485,11 +1485,14 @@ def write_polars_output(
     recipe: WriteRecipe | None = None,
     execution_context: ExecutionContext | None = None,
     node_id: str | None = None,
+    base_dir: Any = None,
 ) -> int | None:
     """Execute the polars output invocation a dataOutput config describes.
 
     *resolved_path* is the filesystem target the caller resolved (sink-path
-    discipline lives with the executor); database outputs ignore it. Returns
+    discipline lives with the executor); database outputs ignore it, and take a
+    relative SQLite address from *base_dir*, the pipeline file's folder, as a
+    Data Input reads one. Returns
     a row count when the write path reports one (eager writes, database),
     else ``None`` (streaming sinks — the caller may re-scan).
 
@@ -1523,8 +1526,14 @@ def write_polars_output(
 
     try:
         if fmt.source_kind == "database":
+            from haute._database_io import anchored_sqlite_uri
+
             df = streaming_collect(lf)
-            rows = df.write_database(target["table"], connection=target["uri"], **arguments)
+            rows = df.write_database(
+                target["table"],
+                connection=anchored_sqlite_uri(target["uri"], base_dir),
+                **arguments,
+            )
             return int(rows) if isinstance(rows, int) else df.height
 
         if resolved_path is None:
@@ -1588,8 +1597,8 @@ def anchor_config_source_path(config: Mapping[str, Any], base_dir: Any = None) -
 
 def default_output_extension(fmt: IoFormat) -> str | None:
     """Advisory extension for a path-kind output target (None for table targets)."""
-    if fmt.name in ("delta", "iceberg"):
-        return None  # directory/table targets, not single files
+    if format_group(fmt) == "lakehouse":
+        return None  # a table's folder, not a single file
     return fmt.extensions[0] if fmt.extensions else None
 
 

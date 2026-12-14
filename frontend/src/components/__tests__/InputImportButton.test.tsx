@@ -120,8 +120,8 @@ describe("InputImportButton", () => {
 
   it("is offered only for Data Inputs that read a snapshot", () => {
     renderImport(node("direct", "dataInput", { input_type: "file", format: "parquet", mode: "scan", path: "a.parquet" }))
-    renderImport(node("flat", "apiInput", { path: "quotes.csv", tables: [emittingTable] }))
-    // A structured Quote Input's Refresh re-reads its source instead.
+    renderImport(node("unchosen", "apiInput", { path: "", tables: [emittingTable] }))
+    // A Quote Input's Refresh re-reads its source instead.
     renderImport(node("quotes", "apiInput", { path: "quotes.jsonl", tables: [emittingTable] }))
     expect(screen.queryByTestId("input-import")).toBeNull()
 

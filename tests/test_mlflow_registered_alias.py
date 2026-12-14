@@ -407,7 +407,7 @@ class TestDeployRecordsTheResolvedAlias:
             }
         )
         model_sources: dict[str, dict[str, Any]] = {}
-        artifacts = collect_artifacts(graph, [], tmp_path, model_sources=model_sources)
+        artifacts = collect_artifacts(graph, tmp_path, model_sources=model_sources)
 
         run_id = registry.get_model_version("freq", "1").run_id
         assert sorted(artifacts) == ["score__feature_contract.json", "score__model_1.cbm"]

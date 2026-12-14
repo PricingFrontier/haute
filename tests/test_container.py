@@ -97,8 +97,10 @@ def _load_generated_app(
     result_df: pl.DataFrame,
     *,
     artifacts: dict[str, str] | None = None,
+    commit: str | None = None,
 ):
     manifest = {
+        **({} if commit is None else {"commit": commit}),
         "pruned_graph": PipelineGraph(
             nodes=[GraphNode(id="quotes", data=NodeData(label="quotes"))],
             edges=[],
@@ -107,7 +109,6 @@ def _load_generated_app(
         "output_node_id": "quotes",
         # The quotes these tests send: {"age": 30}.
         "input_schema": {"age": "Int64"},
-        "omittable_inputs": [],
         "request_rows": {"multi_quote": "in_request_order", "refusals": [], "checked_lookups": []},
         "artifacts": artifacts or {},
         "output_fields": None,
@@ -291,7 +292,6 @@ class TestGenerateAppSource:
         for name in (
             "QuoteRequest",
             "admit_deploy_execution",
-            "reads_records",
             "score_graph",
             "score_graph_lazy",
         ):
@@ -607,6 +607,24 @@ class TestGenerateAppSource:
         # Every response names its request; each request gets its own id.
         assert healthy.headers["X-Request-ID"] not in {"", body["request_id"]}
 
+    @pytest.mark.parametrize(
+        "commit", ["4f2a9c1d" * 5, None], ids=["built in a checkout", "built outside one"]
+    )
+    def test_health_names_the_commit_the_image_was_built_from(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, commit: str | None
+    ) -> None:
+        """The plain Docker target pushes an image and starts nothing, so the service a
+        smoke test reaches may still be the release before. The image says which commit
+        it is, and `haute smoke` holds that to the commit checked out."""
+        module = _load_generated_app(
+            tmp_path, monkeypatch, pl.DataFrame({"premium": [100.0]}), commit=commit
+        )
+
+        health = TestClient(module.app).get("/health").json()
+
+        assert "commit" in health
+        assert health["commit"] == commit
+
     def test_a_failure_no_route_handles_is_the_correlated_500(
         self,
         tmp_path: Path,
@@ -616,15 +634,11 @@ class TestGenerateAppSource:
         """DEP-R15: an exception escaping the route still names its request id."""
         module = _load_generated_app(tmp_path, monkeypatch, pl.DataFrame({"premium": [100.0]}))
 
-        class BrokenReader:
-            """The request reader, failing as no route handles."""
+        def broken_request(*_args, **_kwargs):
+            """The request handed to the scorer, failing as no route handles."""
+            raise RuntimeError("request builder broke at /srv/haute/app.py")
 
-            records = False
-
-            def read(self, *_args, **_kwargs):
-                raise RuntimeError("frame builder broke at /srv/haute/app.py")
-
-        monkeypatch.setattr(module, "_reader", BrokenReader())
+        monkeypatch.setattr(module, "QuoteRequest", broken_request)
         client = TestClient(module.app, raise_server_exceptions=False)
 
         with caplog.at_level("ERROR", logger="haute.deploy.container"):
@@ -1504,9 +1518,13 @@ class TestBuildAndPushImage:
     ) -> None:
         """Without registry: builds locally, does not push."""
         resolved = self._make_resolved_with_artifacts(tmp_path, registry="")
+        said: list[str] = []
 
-        result = build_and_push_image(resolved, keep_build=True)
+        result = build_and_push_image(resolved, said.append, keep_build=True)
 
+        # The kept directory is the result's to name, and `haute deploy` says it once:
+        # said as a step too, the command's log named it twice.
+        assert not [line for line in said if "kept" in line]
         assert isinstance(result, ContainerBuildResult)
         assert result.image_tag == "test-model:abc1234"
         assert result.model_name == "test-model"
@@ -1516,6 +1534,42 @@ class TestBuildAndPushImage:
         assert (result.build_dir / "deploy_manifest.json").exists()
         mock_build.assert_called_once()
         mock_push.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "commit", ["c0ffee" + "0" * 34, None], ids=["in a checkout", "git names none"]
+    )
+    @patch("haute.deploy._container._generate_dockerfile", return_value="FROM python:3.11-slim\n")
+    @patch("haute.deploy._container._generate_app_source", return_value="# app\n")
+    @patch("haute.deploy._container._docker_push")
+    @patch("haute.deploy._container._docker_build")
+    @patch("haute.deploy._container._check_docker_available")
+    @patch("haute.deploy._container._git_sha_short", return_value="c0ffee0")
+    def test_a_deploys_image_records_the_commit_it_was_built_from(
+        self,
+        mock_sha: MagicMock,
+        mock_check: MagicMock,
+        mock_build: MagicMock,
+        mock_push: MagicMock,
+        mock_app: MagicMock,
+        mock_df: MagicMock,
+        tmp_path: Path,
+        commit: str | None,
+    ) -> None:
+        """In full, in the manifest `/health` reads: the tag's short form can grow as a
+        repository does, and two builds must compare equal or not, never nearly."""
+        resolved = self._make_resolved_with_artifacts(tmp_path, registry="")
+
+        with patch("haute.deploy._container.checked_out_commit", return_value=commit) as asked:
+            result = build_and_push_image(resolved, keep_build=True)
+
+        asked.assert_called_once_with(resolved.project_root)
+        assert result.build_dir is not None
+        manifest = json.loads(
+            (result.build_dir / "deploy_manifest.json").read_text(encoding="utf-8")
+        )
+        # Left out, not null or "local": a bundle with no commit says nothing of one, as a
+        # workbench release's, which records its own release, does.
+        assert manifest.get("commit", "left out") == (commit or "left out")
 
     @patch("haute.deploy._container._generate_dockerfile", return_value="FROM python:3.11-slim\n")
     @patch("haute.deploy._container._generate_app_source", return_value="# app\n")
@@ -1859,11 +1913,14 @@ class TestDeployToPlatformContainer:
             build_dir=None,
         )
 
-    @pytest.mark.parametrize("target", ["azure-container-apps", "aws-ecs", "gcp-run"])
+    @pytest.mark.parametrize("target", ["aws-ecs", "gcp-run"])
     @patch("haute.deploy._container.build_and_push_image")
-    def test_returns_the_pushed_image_and_reports_the_manual_update(
+    def test_returns_the_pushed_image_and_no_address(
         self, mock_build: MagicMock, target: str, tmp_path: Path
     ) -> None:
+        """The build says its steps through *progress*; that the service was not updated
+        is the outcome, which the result carries (no address) and `haute deploy` words
+        once."""
         mock_build.return_value = self._built(tmp_path)
         resolved = _make_resolved(
             target=target,
@@ -1877,10 +1934,7 @@ class TestDeployToPlatformContainer:
         assert result.model_uri == "registry.example/test-model:abc"
         assert result.endpoint_url is None
         mock_build.assert_called_once_with(resolved, messages.append, keep_build=False)
-        assert messages[-1] == (
-            f"Service not updated: updating {target} is not implemented yet. "
-            "Point the service at registry.example/test-model:abc."
-        )
+        assert messages == []
 
     @patch("haute.deploy._container.build_and_push_image")
     def test_requires_a_registry_before_building(self, mock_build: MagicMock) -> None:

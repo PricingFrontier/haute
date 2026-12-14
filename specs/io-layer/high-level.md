@@ -20,7 +20,7 @@ is scanned directly.
 In scope:
 
 - the format and argument registry for canonical `dataInput` and `dataOutput` nodes;
-- API-input flat-file adapters and common Polars collect/sink helpers;
+- the rule that a Quote Input reads a JSON or XML file, and common Polars collect/sink helpers;
 - provider dispatch for file, lakehouse, inline, database, and Databricks inputs;
 - source-cache identity, build, publication, lease, clear, and status behaviour;
 - node-output snapshots in the same store: signatures, slots, column widening, retention and
@@ -85,15 +85,19 @@ files infers its schema from the first ten (`infer_schema_files`), and a
 `schema_overrides` list must cover every column; Haute's configurations give
 `schema_overrides` as a mapping, which may name some.
 
-A flat Quote Input's CSV sample, which carries no types of its own, is read with the types
-its table declares, on every execution profile: the editor's preview, `haute run`, plain
-Python and a deploy's input schema read one frame alike, as a bounded run needs a declared
-type for every column it reads. A column the read takes that the table types nowhere is
-refused before anything is read, naming the column and the file and asking for its type
-in the node's table, never inferred: inferring it gave one type in a preview and a refusal
-asking for settings a Quote Input cannot hold in a bounded run. A `date` column is read as
-text and parsed in its declared `format` (ISO-8601 when it declares none), as the shredder
-reads one. A Parquet sample carries its own types.
+A Quote Input reads a JSON or XML file and nothing else. A request arrives as JSON or
+XML, so the sample the node is built on is one too: its `path` is a `.json`, `.jsonl`,
+`.ndjson` or `.xml` file, or empty while none is chosen. Any other path, a CSV or Parquet
+file among them, is refused by name, saying a Quote Input reads a JSON or XML file, naming
+the path, and saying to choose one in the node's PREVIEW DATA. The rule is one function
+(`_api_input_schema.check_quote_input_path`) applied by the node's config model, the one
+validation boundary, so a save, a load, a run, a build and a deploy meet the same refusal
+and no reader of another format exists behind it. A pipeline file holding such a path
+still opens in the editor: the Quote Input alone is unavailable, its diagnostic the
+refusal, and Recover settings clears the path and keeps the node's tables, after which
+another file is chosen ([server API](../server-api/node-recovery-actions.md)). The Parquet
+files a Quote Input's tables are cached in are its own cache, not a file it reads from
+the analyst.
 
 Raw database URIs are permitted only when credential-free. URI userinfo and recognised
 secret-bearing query parameters are rejected by one shared validator before a sidecar,
@@ -288,7 +292,23 @@ letter case than the file on disk; see "A path every checkout reads alike" in th
 [low-level specification](low-level.md)). Missing extensions
 come from the selected format; explicit extensions are preserved. Destination preview
 and writing use the same resolution, and writing creates missing parent directories.
-Database and lakehouse locators retain their provider-specific resolution.
+A lakehouse locator, a table's folder, resolves the same way: from the project root, a bare
+name in `files/outputs/`, with no extension added, so the destination the panel shows is
+the folder written. It used to be taken from the pipeline file's folder while the panel
+named the project's. A save and `haute lint` hold that folder to the rule a file's is
+held to (inside the project, not absolute, spelled as on disk).
+
+A Data Output writes one lakehouse format, Delta. Iceberg is read and not written: Polars'
+Iceberg writers take a table's name in a pyiceberg catalog, the streaming one a mode as
+well, and a Data Output hands its writer a folder inside the project, so no Iceberg write
+was ever shown to work (no test wrote one). The format is not offered to a Data Output, and
+a config naming it is refused as a format with no output capability, until a write is.
+
+A database locator keeps its own resolution, the one a Data Input reads by: a relative
+SQLite address is taken from the pipeline file's folder, to check it and to write it. The
+writer used to be handed the address as written, which the driver opens from the working
+directory, so a Data Output wrote `sqlite:///out.db` beside the project's files while a
+Data Input read the same address from the pipeline's folder.
 
 **Reading an input's bytes.** One set of rules reads the bytes of an input's own file,
 whichever node reads it (`haute._input_files`), so one file reads alike as a request, as
@@ -318,7 +338,7 @@ data and as a loaded object, and a file a feed writes is not refused for its for
 - A CSV file saved as UTF-16 or UTF-32 (a byte-order mark of either, or null bytes in its
   first line, judged in the text a gzip, zlib or zstd file decompresses to, as Polars
   decompresses it) is refused naming the file and the encoding found and saying to save it as
-  UTF-8, by both of a Data Input's CSV readers and by a Quote Input, unless a Data Input's
+  UTF-8, by both of a Data Input's CSV readers, unless a Data Input's
   read names its `encoding`: read as UTF-8 it gave columns named with null characters, a
   row the file does not hold and no word. A Latin-1 file was already refused, as invalid
   UTF-8.

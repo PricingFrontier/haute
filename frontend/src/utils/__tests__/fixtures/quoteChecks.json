@@ -2230,6 +2230,143 @@
       ]
     },
     {
+      "name": "a required output the price leaves not a finite number fails, as the store keeps it empty",
+      "values": {
+        "policy": [
+          {
+            "region": "south",
+            "age": "40",
+            "agreed": true
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": {
+              "__haute_type__": "non_finite_float",
+              "value": "nan"
+            },
+            "premium_ok": true
+          }
+        ]
+      },
+      "expected": [
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "excess",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "allowed",
+          "table": "policy",
+          "column": "band",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "agreed",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "policy",
+          "column": "premium_ok",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "loading",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "drivers",
+          "column": "licence_ok",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "validation",
+          "table": "summary",
+          "column": "within_line",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "perils",
+          "column": "limit",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "items",
+          "column": "value",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
       "name": "a validation the pipeline leaves unfilled fails",
       "values": {
         "policy": [

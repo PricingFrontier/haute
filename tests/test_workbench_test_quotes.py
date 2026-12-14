@@ -73,12 +73,14 @@ def _pipeline(project: Path, priced: str | None = None) -> None:
 @pytest.fixture()
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A workbench project in a repository with a working branch and its ledger, whose
-    sample prices through a generated pipeline; the working directory."""
+    sample prices through a generated pipeline, declaring one environment of its quote
+    store, which a release is built with; the working directory."""
     original = current_project().root
     use_project(tmp_path)
     (tmp_path / "haute.toml").write_text(
         '[project]\nname = "motor"\npipeline = "main.py"\n\n[workbench]\nenabled = true\n\n'
-        '[workbench.app]\nhost = "azure-container-apps"\n',
+        '[workbench.app]\nhost = "azure-container-apps"\n\n'
+        '[workbench.store.staging]\nprovider = "sqlite"\n',
         encoding="utf-8",
     )
     _pipeline(tmp_path)

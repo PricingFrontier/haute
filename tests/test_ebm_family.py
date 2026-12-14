@@ -714,7 +714,7 @@ def test_deploy_bundles_an_ebm_run_contract_when_logged(tmp_path: Path) -> None:
             return_value=FetchedFiles(model, contract),
         ) as fetch,
     ):
-        artifacts = collect_artifacts(graph, [], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
     assert resolve.call_args.args[0] == RunModelSource(
         run_id="run", artifact_path="ebm.ebm", mlflow_destination=""
     )

@@ -15,7 +15,6 @@ from types import ModuleType
 from unittest.mock import MagicMock, patch
 
 import numpy as np
-import polars as pl
 import pytest
 
 from haute._codegen_builders import _gen_live_switch, _gen_model_score, render_node_source
@@ -67,8 +66,8 @@ def _switch_graph(
 ) -> PipelineGraph:
     """One source, one tagging transform per switch input, and the switch.
 
-    ``score()`` seeds the single source, so the same saved file runs under
-    both the batch (``run()``) and the live (``score()``) scenario.
+    The same saved file runs under the batch and the live scenario, by ``run()``'s
+    source.
     """
     nodes = [
         GraphNode(
@@ -119,9 +118,9 @@ def test_live_switch_is_a_declaration_routing_by_the_active_scenario(tmp_path: P
     assert "input_scenario_map" not in source
     assert "return live_src" not in source
     batch = module.pipeline.run(source="batch")
-    live = module.pipeline.score(pl.DataFrame({"v": [5]}))
+    live = module.pipeline.run(source="live")
     assert batch.to_dicts() == [{"v": 1, "branch": "batch_src"}]
-    assert live.to_dicts() == [{"v": 5, "branch": "live_src"}]
+    assert live.to_dicts() == [{"v": 1, "branch": "live_src"}]
 
 
 def test_live_switch_runs_with_its_declared_input_order_and_switch_name(tmp_path: Path) -> None:
@@ -141,7 +140,7 @@ def test_live_switch_runs_with_its_declared_input_order_and_switch_name(tmp_path
 
     assert module.pipeline.run(source="batch")["branch"].to_list() == ["batch_src"]
     with pytest.raises(LiveSwitchScenarioError, match="'Switch' has no input for scenario 'live'"):
-        module.pipeline.score(pl.DataFrame({"v": [5]}))
+        module.pipeline.run(source="live")
 
 
 def _stub_scoring_model() -> ScoringModel:

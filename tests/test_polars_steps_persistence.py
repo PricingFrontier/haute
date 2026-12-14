@@ -44,6 +44,7 @@ from haute.executor import execute_graph
 from haute.parser import parse_pipeline_file, parse_pipeline_source
 from haute.routes._helpers import parse_pipeline_to_graph, save_sidecar
 from tests import _polars_steps_helpers
+from tests._deploy_internals_helpers import quote_request
 from tests._polars_steps_helpers import (
     GOLDEN_CODE,
     GOLDEN_STEPS,
@@ -1054,12 +1055,15 @@ def test_recovery_plans_a_malformed_step_container_without_raising(project_root:
 
 @pytest.mark.parametrize("authoring", ["code", "steps"])
 @pytest.mark.parametrize("row_count", [1, 2])
-def test_deploy_injected_data_input_applies_post_load_code(
+def test_a_deployed_data_input_applies_its_post_load_code_to_its_bundled_file(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     authoring: str,
     row_count: int,
 ) -> None:
+    """A Data Input a deployment carries runs its post-load code, written as code or as
+    steps and reading the preamble, over its bundled file, as the canvas runs it, for a
+    request of one quote and of several."""
     from haute.deploy._scorer import score_graph
 
     parquet_file = tmp_path / "source.parquet"
@@ -1117,17 +1121,17 @@ def test_deploy_injected_data_input_applies_post_load_code(
     assert [row["doubled"] for row in canvas_result.preview] == [20, 40][:row_count]
 
     def _fail_resolve(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError(
-            "resolve_data_input must not be called during live-injected deployment"
-        )
+        raise AssertionError("resolve_data_input must not be called when a deployment scores")
 
     monkeypatch.setattr("haute._input_providers.resolve_data_input", _fail_resolve)
 
     scored = score_graph(
         graph=graph,
-        input_df=raw_frame,
-        input_node_ids=["src"],
+        # A request of row_count quotes: the table is the deployment's, not the request's.
+        input_df=quote_request([{} for _ in range(row_count)]),
+        input_node_ids=[],
         output_node_id="out",
+        artifact_paths={"src__source.parquet": str(parquet_file)},
         output_fields=["doubled"],
     )
     assert isinstance(scored, pl.DataFrame)

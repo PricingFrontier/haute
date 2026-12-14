@@ -652,7 +652,7 @@ tests = [
   "tests/test_edge_join.py::test_edge_join_roles_come_from_target_handles_even_when_source_ids_match",
   "tests/test_output_assembler.py::test_assemble_parent_and_child_array",
   "tests/test_output_nested_roundtrip.py::test_nested_output_roundtrips_to_original",
-  "tests/test_apiinput_flat_output_dry_run.py::test_flat_apiinput_to_output_dry_run_route",
+  "tests/test_apiinput_nested_relative_path.py::test_output_dry_run_route_with_pipeline_relative_path",
   "tests/test_output_assembler.py::test_assemble_data_model_example_round_trip",
   "tests/test_output_nested_roundtrip.py::test_nested_output_renders_through_deploy_scorer",
   "tests/test_output_assembler.py::test_assemble_empty_child_array_is_omitted",
@@ -672,9 +672,9 @@ tests = [
 invariant = "JSON, JSONL and XML inputs shred to the declared tables with every root row accounted for; frame and edge joins, output mapping, dry-run and batch assembly return the exact expected document per request; missing, null, empty and nested arrays, duplicate or missing keys, deterministic row order and strict schema errors have the documented outcomes; and frame edits persist through save and reload."
 
 [scenarios.evidence]
-commit = "f8af18c67"
-command = 'uv run pytest tests/test_v2_codec_and_shred.py tests/test_load_v2_api_source.py tests/test_scalar_array_and_inference.py tests/test_json_shred_parallel.py tests/test_xml_api_input.py tests/test_edge_join.py tests/test_output_assembler.py tests/test_output_nested_roundtrip.py tests/test_apiinput_flat_output_dry_run.py tests/test_json_shred_conservation.py -q -n 4'
-result = "588 passed in 36.06s"
+commit = "d4d4b9b07"
+command = 'uv run pytest tests/test_v2_codec_and_shred.py tests/test_load_v2_api_source.py tests/test_scalar_array_and_inference.py tests/test_json_shred_parallel.py tests/test_xml_api_input.py tests/test_edge_join.py tests/test_output_assembler.py tests/test_output_nested_roundtrip.py tests/test_apiinput_nested_relative_path.py tests/test_json_shred_conservation.py -q -n 4'
+result = "620 passed in 46.70s"
 
 [[scenarios]]
 id = "W06-S01"
@@ -1253,7 +1253,8 @@ tests = [
   "tests/test_container.py::TestGenerateAppSource::test_quote_rejects_malformed_json_and_non_record_payloads",
   "tests/test_deploy.py::TestServingEndpoint::test_endpoint_creates_new_endpoint",
   "tests/test_deploy_container.py::TestDockerBuild::test_success_when_returncode_zero",
-  "tests/test_container.py::TestDeployToPlatformContainer::test_returns_the_pushed_image_and_reports_the_manual_update",
+  "tests/test_container.py::TestDeployToPlatformContainer::test_returns_the_pushed_image_and_no_address",
+  "tests/test_cli_deploy.py::TestDeploy::test_build_and_push_only_target_succeeds_and_names_the_image",
   "tests/test_container.py::TestDeployToPlatformContainer::test_requires_a_registry_before_building",
 ]
 invariant = "Validate, prune, bundle, load and score succeed for one and many requests and the editor dry-run, score_graph and the packaged pyfunc model return identical rows for the same synthetic input; missing artifacts, expected-output drift, non-finite values, malformed request bodies and unsupported or planned targets fail at their specified stage; and the upload and service SDKs are stubbed in ordinary CI; a build-and-push-only platform target requires a registry, pushes the image and reports that its service update is manual."

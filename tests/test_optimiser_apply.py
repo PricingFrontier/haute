@@ -1364,7 +1364,7 @@ class TestBundler:
             ],
             edges=[],
         )
-        artifacts = collect_artifacts(graph, [], pipeline_dir=Path(path).parent)
+        artifacts = collect_artifacts(graph, pipeline_dir=Path(path).parent)
         assert len(artifacts) == 1
         key = list(artifacts.keys())[0]
         assert key.startswith("apply_1__")
@@ -1387,7 +1387,7 @@ class TestBundler:
             ],
             edges=[],
         )
-        artifacts = collect_artifacts(graph, [], pipeline_dir=Path("/tmp"))
+        artifacts = collect_artifacts(graph, pipeline_dir=Path("/tmp"))
         assert len(artifacts) == 0
 
 

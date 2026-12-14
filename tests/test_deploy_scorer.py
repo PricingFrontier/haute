@@ -6,9 +6,9 @@
 * ``_assert_runtime_contract_matches`` — the matching path for each
   canonical dtype, plus the MISSING-feature placeholder branch.
 * score_graph builders: the modelScore contract-only short-circuit
-  (no model bundled, just a contract), the static and promoted dataInput
-  remaps, which artifacts each node type bundles, and the refusal to read a
-  sample row from an input node without a path.
+  (no model bundled, just a contract), the static dataInput remap, the refusal
+  of an input node that takes no request, which artifacts each node type
+  bundles, and the refusal to read a sample row from an input node without a path.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from haute.modelling._feature_contract import (
     build_contract,
     save_contract,
 )
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests.conftest import make_graph as _g
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
@@ -189,7 +190,8 @@ class TestScoreGraphModelScoreContractOnly:
     """
 
     @staticmethod
-    def _graph(output_columns=("age", "region")):
+    def _graph(output_columns=("age", "region"), request=None):
+        """The graph, its Quote Input reading *request*: each column and its type."""
         return _g(
             {
                 "nodes": [
@@ -198,7 +200,9 @@ class TestScoreGraphModelScoreContractOnly:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": ""},
+                            "config": quote_input_config(
+                                request or {"age": "int", "region": "str"}, label="src"
+                            ),
                         },
                     },
                     {
@@ -269,7 +273,7 @@ class TestScoreGraphModelScoreContractOnly:
         with pytest.raises(RuntimeError, match="no bundled model artifact"):
             score_graph(
                 graph=self._graph(),
-                input_df=live,
+                input_df=quote_request(live),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={f"ms__{CONTRACT_FILENAME}": str(contract_path)},
@@ -290,13 +294,13 @@ class TestScoreGraphModelScoreContractOnly:
         contract_path = tmp_path / CONTRACT_FILENAME
         save_contract(contract, contract_path)
 
-        # region is Int64 at runtime instead of String.
+        # region is Int64 at runtime instead of String: the Quote Input declares it so.
         live = pl.DataFrame({"age": [25, 30], "region": [1, 2]})
 
         with pytest.raises(FeatureMismatchError):
             score_graph(
-                graph=self._graph(),
-                input_df=live,
+                graph=self._graph(request={"age": "int", "region": "int"}),
+                input_df=quote_request(live),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths={f"ms__{CONTRACT_FILENAME}": str(contract_path)},
@@ -336,8 +340,8 @@ class TestScoreGraphModelScoreContractOnly:
 
         with patch("haute._mlflow_io._load_catboost_model", return_value=mock_model):
             result = score_graph(
-                graph=self._graph(output_columns=("x", "prediction")),
-                input_df=live,
+                graph=self._graph(output_columns=("x", "prediction"), request={"x": "float"}),
+                input_df=quote_request(live),
                 input_node_ids=["src"],
                 output_node_id="out",
                 artifact_paths=remap,
@@ -372,7 +376,7 @@ class TestScoreGraphStaticDataSourceRemap:
                         "data": {
                             "label": "src",
                             "nodeType": "apiInput",
-                            "config": {"path": ""},
+                            "config": quote_input_config({"x": "float"}, label="src"),
                         },
                     },
                     {
@@ -434,7 +438,7 @@ class TestScoreGraphStaticDataSourceRemap:
             with pytest.raises(PolarsIoConfigError, match="input_snapshot_missing"):
                 score_graph(
                     graph=graph,
-                    input_df=input_df,
+                    input_df=quote_request(input_df),
                     input_node_ids=["src"],
                     output_node_id="out",
                     artifact_paths=remap,
@@ -443,7 +447,7 @@ class TestScoreGraphStaticDataSourceRemap:
 
         result = score_graph(
             graph=graph,
-            input_df=input_df,
+            input_df=quote_request(input_df),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths=remap,
@@ -457,15 +461,25 @@ class TestScoreGraphStaticDataSourceRemap:
 
 
 # ===========================================================================
-# score_graph — a Data Input deployed as the request input
+# score_graph — a node that takes no request
 # ===========================================================================
 
 
-class TestScoreGraphPromotedDataInput:
-    """A Data Input deployed as the request input is fed the live frame in place
-    of its source, and its post-load code runs on that frame."""
+#: The two forms a request reaches the scorer in: the records a service reads, and a frame
+#: (a Workbench Input's dry-run sample). Before this branch a frame was fed to any node named
+#: as the input, so each refusal is held for both (Codex review R3-2).
+_EITHER_FORM = pytest.mark.parametrize(
+    "sent", [quote_request, pl.DataFrame], ids=["quote-request", "frame"]
+)
 
-    def test_the_live_frame_runs_through_its_post_load_code(self):
+
+class TestScoreGraphInputTakesNoRequest:
+    """A request goes to a Workbench Input or a Quote Input with its file chosen: any
+    other node named as the input is refused by name, never fed the request, in whichever
+    form it comes."""
+
+    @_EITHER_FORM
+    def test_a_data_input_named_as_the_input_is_refused(self, sent):
         from haute.deploy._scorer import score_graph
 
         graph = _g(
@@ -509,15 +523,40 @@ class TestScoreGraphPromotedDataInput:
             }
         )
 
-        result = score_graph(
-            graph=graph,
-            input_df=pl.DataFrame({"x": [1.0, 2.0]}),
-            input_node_ids=["src"],
-            output_node_id="out",
+        with pytest.raises(ValueError, match=r"Node 'src' \(dataInput\) takes no request"):
+            score_graph(
+                graph=graph,
+                input_df=sent([{"x": 1.0}, {"x": 2.0}]),
+                input_node_ids=["src"],
+                output_node_id="out",
+            )
+
+    @_EITHER_FORM
+    def test_a_quote_input_with_no_file_chosen_is_refused(self, sent):
+        from haute.deploy._scorer import score_graph
+
+        graph = _g(
+            {
+                "nodes": [
+                    {
+                        "id": "src",
+                        "data": {
+                            "label": "src",
+                            "nodeType": "apiInput",
+                            "config": quote_input_config({"x": "float"}, path=""),
+                        },
+                    },
+                ],
+            }
         )
 
-        assert result["x"].to_list() == [1.0, 2.0]
-        assert result["doubled"].to_list() == [2.0, 4.0]
+        with pytest.raises(ValueError, match=r"Node 'src' \(apiInput\) takes no request"):
+            score_graph(
+                graph=graph,
+                input_df=sent([{"x": 1.0}]),
+                input_node_ids=["src"],
+                output_node_id="src",
+            )
 
 
 class TestBundledArtifactsByNodeType:

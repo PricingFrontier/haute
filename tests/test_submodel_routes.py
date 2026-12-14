@@ -1333,10 +1333,18 @@ def test_node_instance_waits_for_save_without_blocking_the_event_loop(tmp_path, 
     import asyncio
     import threading
 
-    from haute.routes._helpers import save_lock
+    from haute import _project_mutation_lock
+    from haute.routes import _helpers
     from haute.routes._save_pipeline import SavePipelineService
     from haute.routes.submodel import create_node_instance
     from haute.schemas import CreateNodeInstanceRequest
+
+    # This test runs its own event loop. The server's lock is bound to the first loop it
+    # waited in, so one an earlier test made wait would refuse the route's wait here at once
+    # ("bound to a different event loop"), which a server, on one loop, never meets: a lock
+    # of the test's own, which the route reads where it waits.
+    save_lock = _project_mutation_lock.ProjectMutationLock()
+    monkeypatch.setattr(_helpers, "save_lock", save_lock)
 
     entered = threading.Event()
     release = threading.Event()

@@ -47,7 +47,7 @@ from haute._polars_selectors import preamble_selector_aliases
 from haute._topo import topo_sort_ids
 from haute._types import GraphEdge, GraphNode, NodeType, PipelineGraph
 from haute.chunking import classify_row_local_expression
-from haute.deploy._node_roles import DEPLOY_ARTIFACTS, is_workbench_input
+from haute.deploy._node_roles import is_workbench_input
 from haute.errors import DeployError, QuoteAnswerRowsError, RequestRowCountError
 
 logger = get_logger(component="deploy.request_rows")
@@ -357,12 +357,6 @@ class _Walk:
 
     def request_input(self, node: GraphNode) -> _FrameFacts:
         config = node.data.config
-        if DEPLOY_ARTIFACTS[node.data.nodeType] == "dataset":
-            # A promoted Data Input: its post-load code runs on the request.
-            code = _code(node)
-            if not code:
-                return _REQUEST_FACTS
-            return self.code_box(node, code, {"df": (_REQUEST_FACTS, None)})
         if not quote_input_reads_tables(config):
             return _REQUEST_FACTS
         # The request is shredded into the tables: the root table holds one row per
@@ -944,8 +938,8 @@ def _response_rows(
 #: A node type the proof cannot follow, named by its type in the refusal.
 _UNPROVEN_ROWS = _refusing(None, "unproven")
 
-#: Each node type's rule, for a node that is not the request input (the walk reads a
-#: request input, the Quote or Workbench Input or a promoted Data Input, itself).
+#: Each node type's rule, for a node that is not the request input (the walk reads the
+#: request input, a Quote or Workbench Input, itself).
 _REQUEST_ROWS: Mapping[NodeType, _Rule] = node_type_table(
     "deploy request rows",
     {

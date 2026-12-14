@@ -534,7 +534,6 @@ class TestAllNodeTypesRoundtrip:
                 "expander",
                 NodeType.SCENARIO_EXPANDER,
                 {
-                    "quote_id": "x",
                     "column_name": "scenario_val",
                     "min_value": 0.8,
                     "max_value": 1.2,

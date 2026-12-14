@@ -80,7 +80,7 @@ class TestDeployDispatchDatabricks:
             result = deploy(config)
 
             mock_resolve.assert_called_once_with(config)
-            mock_mlflow.assert_called_once_with(fake_resolved, keep_build=False)
+            mock_mlflow.assert_called_once_with(fake_resolved, None, keep_build=False)
             assert result is fake_result
 
     def test_deploy_resolved_dispatches_without_resolving_or_validating(self) -> None:
@@ -103,8 +103,33 @@ class TestDeployDispatchDatabricks:
         ):
             result = deploy_mod.deploy_resolved(fake_resolved)
 
-        mock_mlflow.assert_called_once_with(fake_resolved, keep_build=False)
+        mock_mlflow.assert_called_once_with(fake_resolved, None, keep_build=False)
         assert result is fake_result
+
+    @pytest.mark.parametrize(
+        ("target", "backend"),
+        [
+            ("databricks", "haute.deploy.deploy_to_mlflow"),
+            ("container", "haute.deploy._container.deploy_to_container"),
+            ("azure-container-apps", "haute.deploy._container.deploy_to_platform_container"),
+            ("aws-ecs", "haute.deploy._container.deploy_to_platform_container"),
+        ],
+    )
+    def test_deploy_resolved_hands_the_backend_the_callers_progress(
+        self, target: str, backend: str
+    ) -> None:
+        """Every backend says its steps through a callback, and the dispatch handed it
+        none: a rehearsal on Azure DevOps (2026-12-11) showed a deploy step that printed
+        nothing while it built, pushed and waited for the container app."""
+        import haute.deploy as deploy_mod
+
+        fake_resolved = _make_resolved(_make_config(target))
+        said: list[str] = []
+
+        with patch(backend, return_value=_make_deploy_result()) as shipped:
+            deploy_mod.deploy_resolved(fake_resolved, progress=said.append, keep_build=True)
+
+        shipped.assert_called_once_with(fake_resolved, said.append, keep_build=True)
 
 
 class TestDeployDispatchContainer:
@@ -130,7 +155,7 @@ class TestDeployDispatchContainer:
             result = deploy(config)
 
             mock_resolve.assert_called_once_with(config)
-            mock_container.assert_called_once_with(fake_resolved, keep_build=False)
+            mock_container.assert_called_once_with(fake_resolved, None, keep_build=False)
             assert result is fake_result
 
 
@@ -155,7 +180,7 @@ class TestDeployDispatchPlatformContainer:
             result = deploy(config)
 
             mock_resolve.assert_called_once_with(config)
-            mock_platform.assert_called_once_with(fake_resolved, keep_build=False)
+            mock_platform.assert_called_once_with(fake_resolved, None, keep_build=False)
             assert result is fake_result
 
 

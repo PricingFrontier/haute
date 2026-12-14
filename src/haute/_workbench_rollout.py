@@ -62,6 +62,8 @@ _SIGN_IN_WAYS = (
     f"set {', '.join(SERVICE_PRINCIPAL_VARIABLES)} to sign in as the CI service principal, or "
     "sign in through the Azure CLI (az login, or on Azure DevOps a service connection's step)"
 )
+#: How a refusal of the sign-in opens for a workbench project's commands.
+_REACHING = "haute app rollout and haute app impact reach the apps on Azure"
 #: An image named by digest: a tag can be pointed at other bytes, a digest cannot.
 DIGEST_REFERENCE = re.compile(r"[a-z0-9][a-z0-9._:/-]*@sha256:[0-9a-f]{64}")
 #: Azure's update and the new revision's provisioning, together.
@@ -97,7 +99,7 @@ RECORD_TAGS: Mapping[str, str] = {
 _SIGN_IN_PATH = "/.auth/login"
 _MICROSOFT_LOGIN = "login.microsoftonline.com"
 #: A revision's states that say it is provisioned, and that it cannot serve.
-_PROVISIONED = "Provisioned"
+PROVISIONED = "Provisioned"
 _FAILED_PROVISIONING = frozenset({"Failed"})
 #: Running states of a revision that is not ready, whatever else Azure says of it: failed
 #: or degraded (how a restarting container is reported, for seconds), and failed to activate
@@ -122,7 +124,8 @@ class QuotesClosedError(RolloutError):
 
 @dataclass(frozen=True, slots=True)
 class Recorded:
-    """The release a rollout recorded on an app: its image by digest, its id and its commit."""
+    """The release a rollout recorded on an app: its image by digest, its id and its
+    commit."""
 
     image: str
     release: str
@@ -148,7 +151,8 @@ class AppState:
     time, its containers' images, its address outside its Container Apps environment (None
     without external ingress), its latest revision
     and every active one, its Microsoft Entra ID registration's client ID (None without one),
-    the names of its Azure tags and the release recorded on it (None without a whole record)."""
+    the names of its Azure tags, the release recorded on it (None without a whole record) and
+    the registries it holds settings to pull from, each by its server in lower case."""
 
     single_revision: bool
     images: tuple[str, ...]
@@ -161,6 +165,8 @@ class AppState:
     #: Azure's latest ready revision: in single revision mode the one serving, while it is
     #: active. A revision on its way out can stay active beside it, taking no traffic.
     ready_revision: str | None = None
+    #: A pricing API's deploy reads these before it builds; a rollout does not.
+    registries: tuple[str, ...] = ()
 
 
 class ContainerAppHost(Protocol):
@@ -184,7 +190,8 @@ class ContainerAppHost(Protocol):
         ...
 
     def record(self, recorded: Recorded) -> None:
-        """Set the record's Azure tags on the app, keeping its other tags."""
+        """Set the record's Azure tags on the app, keeping its other tags
+        (:func:`record_tags`)."""
         ...
 
     def token(self, client_id: str) -> str:
@@ -292,9 +299,9 @@ class AzureSignIn:
     service_principal: ServicePrincipal | None = None
 
 
-def azure_sign_in() -> AzureSignIn:
+def azure_sign_in(*, reaching: str = _REACHING) -> AzureSignIn:
     """The run's sign-in to Azure, from the environment: by what the job gives, never by
-    what Azure then accepts.
+    what Azure then accepts. *reaching* opens a refusal: which commands reach Azure.
 
     All three of :data:`SERVICE_PRINCIPAL_VARIABLES` set are the CI service principal. None
     set is the Azure CLI's sign-in, which an Azure DevOps service connection's step makes and
@@ -324,11 +331,7 @@ def azure_sign_in() -> AzureSignIn:
         # is named with the subscription, whether or not the Azure CLI is signed in.
         missing.append(_SIGN_IN_WAYS)
     if missing:
-        raise RolloutError(
-            "haute app rollout and haute app impact reach the apps on Azure: "
-            + "; ".join(missing)
-            + "."
-        )
+        raise RolloutError(f"{reaching}: " + "; ".join(missing) + ".")
     return AzureSignIn(subscription, principal)
 
 
@@ -404,35 +407,65 @@ def head_commit(project_dir: Path) -> str:
     return commit
 
 
-def promoted(source: ContainerAppHost, source_name: str, commit: str) -> str:
-    """The image ``--from source_name`` rolls out: the one *source*'s record names, refused
-    when the record is missing, names an image other than by digest or another commit than
-    *commit*, or *source* does not run it."""
+@dataclass(frozen=True, slots=True)
+class PromotionRemedies:
+    """What a refusal to promote tells its reader to do, each with ``{source}`` where the
+    source is named: put a release on it for the first time, put one on it again, and what
+    to do when it runs another commit than the one checked out."""
+
+    first: str
+    again: str
+    other_commit: str
+
+
+#: A workbench rollout's remedies: ``haute app rollout`` is what puts a release on an app.
+ROLLOUT_REMEDIES = PromotionRemedies(
+    first="roll {source} out first, with haute app rollout.",
+    again="roll {source} out again.",
+    other_commit="promote the commit {source} runs, or roll {source} out to this one first.",
+)
+
+
+def promoted_release(
+    source: ContainerAppHost,
+    source_name: str,
+    commit: str,
+    remedies: PromotionRemedies = ROLLOUT_REMEDIES,
+) -> Recorded:
+    """The release promoted from *source*: the one its record names, refused when the record
+    is missing, names an image other than by digest or another commit than *commit*, or
+    *source* does not run it. Each refusal ends with what *remedies* says to do."""
+    first, again, other = (
+        each.format(source=source_name)
+        for each in (remedies.first, remedies.again, remedies.other_commit)
+    )
     state = source.state()
     recorded = state.recorded
     if recorded is None:
-        raise RolloutError(
-            f"{source_name}'s app records no release: roll {source_name} out first, with "
-            "haute app rollout."
-        )
+        raise RolloutError(f"{source_name}'s app records no release: {first}")
     if not DIGEST_REFERENCE.fullmatch(recorded.image):
         raise RolloutError(
             f"{source_name}'s app records {recorded.image!r}, which names no image by digest: "
-            f"roll {source_name} out again."
+            f"{again}"
         )
     if recorded.commit != commit:
         raise RolloutError(
             f"{source_name} runs commit {recorded.commit[:12]}, not {commit[:12]}, the commit "
-            f"checked out: promote the commit {source_name} runs, or roll {source_name} out to "
-            "this one first."
+            f"checked out: {other}"
         )
     latest = source.revision(state.latest_revision) if state.latest_revision else None
     if latest is None or not latest.active or latest.image != recorded.image:
         raise RolloutError(
-            f"{source_name}'s app does not run the release it records ({recorded.image}): roll "
-            f"{source_name} out again."
+            f"{source_name}'s app does not run the release it records ({recorded.image}): {again}"
         )
-    return recorded.image
+    return recorded
+
+
+def promoted(source: ContainerAppHost, source_name: str, commit: str) -> str:
+    """The image ``--from source_name`` rolls out: the one *source*'s record names, refused
+    when the record is missing, names an image other than by digest or another commit than
+    *commit*, or *source* does not run it."""
+    return promoted_release(source, source_name, commit).image
 
 
 def _utc_now() -> datetime:
@@ -455,16 +488,16 @@ class Clock:
 
 
 #: The clock a rollout runs on outside tests.
-_CLOCK = Clock()
+CLOCK = Clock()
 
 
-def _suffix(clock: Clock) -> str:
+def revision_suffix(clock: Clock) -> str:
     """A revision suffix of a rollout's own: ``h``, the UTC time to the second and six random
     hex digits, so two rollouts in one second never share one."""
     return "h" + clock.utc().strftime("%y%m%d%H%M%S") + clock.random()
 
 
-def _wait_serving(
+def wait_serving(
     host: ContainerAppHost, name: str, deadline: float, clock: Clock, budget: int
 ) -> RevisionState:
     """Wait until Azure sends the app's requests to revision *name* and reports it healthy:
@@ -600,7 +633,7 @@ def _asked(
 
 
 def hosted_check(
-    get: Fetch, address: str, token: str, clock: Clock = _CLOCK, *, revision: RevisionState
+    get: Fetch, address: str, token: str, clock: Clock = CLOCK, *, revision: RevisionState
 ) -> str:
     """Hold *revision* of the app at *address* to its release, then the app's address to that
     revision. Answers the release id; :class:`QuotesClosedError` when the quotes are closed
@@ -797,7 +830,7 @@ def rollout(
     commit: str,
     say: Callable[[str], None],
     get: Fetch = fetch,
-    clock: Clock = _CLOCK,
+    clock: Clock = CLOCK,
 ) -> str:
     """Roll *host* to *image* for *environment*'s app, check it, and record the release that
     stays; answers its id (specs/workbench, Control flow 35)."""
@@ -816,7 +849,7 @@ def rollout(
     if (
         latest is not None
         and latest.active
-        and latest.provisioning == _PROVISIONED
+        and latest.provisioning == PROVISIONED
         and latest.image == image
     ):
         return _recheck(run, latest, image, commit)
@@ -826,7 +859,7 @@ def rollout(
     # Azure's own can leave naming another) nor another active revision's on its way out.
     serving = state.ready_revision if state.ready_revision in state.active_revisions else None
     kept = host.revision(serving).image if serving is not None else None
-    suffix = _suffix(clock)
+    suffix = revision_suffix(clock)
     deadline = clock.now() + ROLLOUT_TIMEOUT_SECONDS
     host.limit(ROLLOUT_TIMEOUT_SECONDS)
     made: str | None = None
@@ -835,7 +868,7 @@ def rollout(
         # is ready, and starts it again when it was stopped.
         made = host.set_image(image, suffix, max(0.0, deadline - clock.now()))
         say(f"  ✓ Started the revision {made} on {image}")
-        started = _wait_serving(host, made, deadline, clock, ROLLOUT_TIMEOUT_SECONDS)
+        started = wait_serving(host, made, deadline, clock, ROLLOUT_TIMEOUT_SECONDS)
         say(f"  ✓ The revision {made} takes the app's requests")
         release = run.check(started)
     except QuotesClosedError as closed:
@@ -847,7 +880,7 @@ def rollout(
         recovery = clock.now() + RECOVERY_TIMEOUT_SECONDS
         host.limit(RECOVERY_TIMEOUT_SECONDS)
         try:
-            undone = _roll_back(host, suffix, previous, kept, recovery, clock, say)
+            undone = roll_back(host, suffix, previous, kept, recovery, clock, say)
         finally:
             host.limit(None)
         raise RolloutError(f"{failure} {undone}") from failure
@@ -867,7 +900,7 @@ def _recheck(run: _Run, latest: RevisionState, image: str, commit: str) -> str:
     deadline = run.clock.now() + ROLLOUT_TIMEOUT_SECONDS
     run.host.limit(ROLLOUT_TIMEOUT_SECONDS)
     try:
-        serving = _wait_serving(run.host, latest.name, deadline, run.clock, ROLLOUT_TIMEOUT_SECONDS)
+        serving = wait_serving(run.host, latest.name, deadline, run.clock, ROLLOUT_TIMEOUT_SECONDS)
         release = run.check(serving)
     except QuotesClosedError as closed:
         run.host.limit(None)
@@ -881,7 +914,7 @@ def _recheck(run: _Run, latest: RevisionState, image: str, commit: str) -> str:
     return release
 
 
-def _roll_back(
+def roll_back(
     host: ContainerAppHost,
     suffix: str,
     previous: str | None,
@@ -916,8 +949,8 @@ def _roll_back(
             host.deactivate(ours)
             say(f"  ✓ Stopped the failed revision {ours}")
             return "No revision served before it, so nothing runs: the failed revision is stopped."
-        back = host.set_image(kept, _suffix(clock), max(0.0, deadline - clock.now()))
-        _wait_serving(host, back, deadline, clock, RECOVERY_TIMEOUT_SECONDS)
+        back = host.set_image(kept, revision_suffix(clock), max(0.0, deadline - clock.now()))
+        wait_serving(host, back, deadline, clock, RECOVERY_TIMEOUT_SECONDS)
     except RolloutError as failure:
         return (
             f"Putting the previous release ({kept}) back failed too: {failure} {_last_state(host)}"
@@ -1039,6 +1072,11 @@ class AzureContainerApps:
             tag_names=frozenset(tags),
             recorded=_recorded(tags),
             ready_revision=properties.latest_ready_revision_name or None,
+            registries=tuple(
+                str(each.server).lower()
+                for each in getattr(configuration, "registries", None) or ()
+                if each.server
+            ),
         )
 
     def _client_id(self) -> str | None:
@@ -1137,12 +1175,7 @@ class AzureContainerApps:
         from azure.mgmt.appcontainers.models import ContainerApp
 
         app = self._app()
-        tags = {
-            **(app.tags or {}),
-            RECORD_TAGS["image"]: recorded.image,
-            RECORD_TAGS["release"]: recorded.release,
-            RECORD_TAGS["commit"]: recorded.commit,
-        }
+        tags = record_tags(app.tags or {}, recorded)
         what = f"record the release on {self._where}"
         with _azure(what):
             poller = self._client.container_apps.begin_update(
@@ -1229,3 +1262,13 @@ def _recorded(tags: Mapping[str, str]) -> Recorded | None:
     if not all(values.values()):
         return None
     return Recorded(**values)
+
+
+def record_tags(tags: Mapping[str, str], recorded: Recorded) -> dict[str, str]:
+    """*tags*, an app's, with *recorded* set over them: its image, release and commit."""
+    return {
+        **tags,
+        RECORD_TAGS["image"]: recorded.image,
+        RECORD_TAGS["release"]: recorded.release,
+        RECORD_TAGS["commit"]: recorded.commit,
+    }

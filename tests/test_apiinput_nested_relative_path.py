@@ -181,6 +181,19 @@ def test_output_dry_run_route_with_pipeline_relative_path(nested_project) -> Non
     assert body["document"] == _expected_document()
 
 
+def test_a_sample_outside_the_project_is_refused_when_executed(nested_project) -> None:
+    """Direct execution rejects a Quote Input whose sample lies outside its project root."""
+    from haute._path_resolution import RuntimePathOutsideProjectError
+
+    config, _data_path = nested_project
+    # Refused for where it points, before anything is read: no file need exist there.
+    outside = current_project().root.parent / "elsewhere" / "api_input.json"
+    graph = _api_output_graph({**config, "path": str(outside)})
+
+    with pytest.raises(RuntimePathOutsideProjectError, match="outside the project root"):
+        execute_graph(graph, target_node_id="quotes")
+
+
 # ─── unit coverage for the resolution helpers ─────────────────────────────
 
 

@@ -1,6 +1,7 @@
 import { readTypedNumber } from "../../../utils/typedNumbers"
 import type { BandingFactor, BandingMode, CategoricalRule, BreakpointRule } from "../../../types/banding"
 import { isNumericDtype, isTemporalDtype } from "../../../utils/polarsDtypes"
+import { rowsSharingName, sharedNameMessage } from "../shared/sharedNames"
 
 export { isNumericDtype }
 
@@ -27,22 +28,12 @@ function bandingFactorIsActive(factor: BandingFactor): boolean {
 /** For each active factor, the other active factors writing its output column,
  *  which execution refuses; a draft writes nothing and is left out. */
 export function bandingOutputCollisions(factors: BandingFactor[]): Map<number, number[]> {
-  const writers = new Map<string, number[]>()
-  factors.forEach((factor, index) => {
-    if (!bandingFactorIsActive(factor)) return
-    writers.set(factor.output_column, [...(writers.get(factor.output_column) ?? []), index])
-  })
-  const collisions = new Map<number, number[]>()
-  for (const indices of writers.values()) {
-    if (indices.length < 2) continue
-    for (const index of indices) collisions.set(index, indices.filter((other) => other !== index))
-  }
-  return collisions
+  return rowsSharingName(factors.map((factor) => (bandingFactorIsActive(factor) ? factor.output_column : "")))
 }
 
 /** The message for a factor whose output column other factors also write. */
 export function bandingOutputCollisionMessage(others: number[], outputColumn: string): string {
-  return others.map((other) => `Factor ${other + 1} also writes ${outputColumn}`).join("; ")
+  return sharedNameMessage((factor) => `Factor ${factor + 1}`, others, outputColumn)
 }
 
 // ---------------------------------------------------------------------------

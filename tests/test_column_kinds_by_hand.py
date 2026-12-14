@@ -53,10 +53,6 @@ _REGEX_SYNTAX = re.compile(r"[\\()\[\]|?*+^${}]")
 #: ``path::scope::rule`` -> why the place names a type. The scope is the enclosing
 #: function, class or module-level assignment.
 _NAMED_TYPES: dict[str, str] = {
-    "src/haute/_json_values.py::REQUEST_DTYPES::list": (
-        "the types a deploy request's JSON can carry exactly; any other refuses the deploy "
-        "naming its type (deploy/_request_frame.py)"
-    ),
     "src/haute/_polars_steps.py::CAST_DTYPES::list": (
         "the Change types targets the editor offers, each one type a cast names"
     ),
@@ -86,9 +82,6 @@ _NAMED_TYPES: dict[str, str] = {
     ),
     "src/haute/_trace_correlation.py::_deduplicable::isinstance": (
         "walks a nested type's inner type, which only a list or an array has"
-    ),
-    "src/haute/deploy/_mlflow.py::_build_signature._to_colspecs::isinstance": (
-        "builds the MLflow form of a struct or a list, each its own MLflow type"
     ),
     "src/haute/_trace_enrichment.py::_coerce_pair_through_dtype::comparison": (
         "the trace boundary widens every cell to Float64, so only a narrower float is "

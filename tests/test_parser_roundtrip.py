@@ -204,9 +204,9 @@ def _api_input_config() -> st.SearchStrategy[dict[str, Any]]:
         {
             "path": st.sampled_from(
                 [
-                    "data/api.parquet",
-                    "data/request.parquet",
-                    "inputs/quotes.parquet",
+                    "data/api.json",
+                    "data/request.jsonl",
+                    "inputs/quotes.xml",
                 ]
             ),
         }
@@ -973,8 +973,8 @@ class TestEdgeCases:
         parsed = _parse_roundtrip(graph, tmp_path)
         _assert_structural_equivalence(graph, parsed)
 
-    def test_api_input_parquet(self, tmp_path: Path) -> None:
-        """apiInput (parquet) -> transform round-trips."""
+    def test_api_input_sample(self, tmp_path: Path) -> None:
+        """apiInput (a JSON sample) -> transform round-trips."""
         graph = PipelineGraph(
             nodes=[
                 GraphNode(
@@ -982,7 +982,7 @@ class TestEdgeCases:
                     data=NodeData(
                         label="quote_input",
                         nodeType=NodeType.API_INPUT,
-                        config={"path": "data/request.parquet"},
+                        config={"path": "data/request.json"},
                     ),
                 ),
                 GraphNode(

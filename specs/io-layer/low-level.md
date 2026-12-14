@@ -4,8 +4,8 @@
 
 | File | Responsibility |
 |---|---|
-| `src/haute/_io.py` | API-input flat-file adapters, source/schema validation, direct CSV/JSON/NDJSON/Parquet reads (a Parquet file with a map column refused, a CSV in another encoding than UTF-8 refused, and `read_json_table`, the one Polars read of a `.json` table, which `read_source` and a Data Input's JSON read both use: a file Polars cannot read whose bytes are not JSON is refused as `haute._json_shred._records.json_file_refusal` refuses it, reading the file as a request file is read), a flat Quote Input's CSV read with its table's types, external-object loading (a JSON file through `load_json_file`), and the readers of user text: `read_user_source` and `decode_user_source` for pipeline and submodel sources (strict UTF-8 with a leading byte order mark dropped; a byte that is not UTF-8 is a `ParseError` naming the file and the byte with its line and column, located by `utf8_decode_failure` as a `Utf8DecodeFailure`), and the tolerant `read_user_text` for other user files. |
-| `src/haute/_input_files.py` | How Haute reads the bytes of an input's file ("Reading an input's bytes" in the [high-level specification](high-level.md)): `UTF8_BOM`, `bom_length` and `without_bom`; `open_input_bytes` (a file's bytes as Polars' text readers take them, a gzip, zlib or zstd stream decompressed a bounded piece at a time, one that cannot be decompressed refused in words); `file_position` (a byte offset's line and column, in characters, a leading byte-order mark no column, counted in one pass of bounded chunks over the raw bytes a parser read, or over the decompressed bytes a CSV check read); `decode_error_offset` (orjson's character position, or the first byte that is not UTF-8, as a byte offset); the refusals as `InputFileError`: `file_json_error`, `json_syntax_error`, `not_utf8_error`, `not_utf8_file_error` (a file's first byte that is not UTF-8), `empty_json_error` (`NO_QUOTES` for a request file), `text_encoding_refusal` / `refuse_text_in_another_encoding` (a UTF-16 or UTF-32 mark, or null bytes in the first line, of the first 4 KiB), and `refuse_json_lines_with_a_mark`; and `load_json_file`, Load File's strict JSON read. |
+| `src/haute/_io.py` | Source path validation, `read_source`'s direct CSV/JSON/NDJSON/Parquet read of a path alone (a Parquet file with a map column refused, a CSV in another encoding than UTF-8 refused, and `read_json_table`, the one Polars read of a `.json` table, which `read_source` and a Data Input's JSON read both use: a file Polars cannot read whose bytes are not JSON is refused as `haute._json_shred._records.json_file_refusal` refuses it, reading the file as a request file is read), `_select_columns`, the projection a Data Input's builder applies to its opened scan, external-object loading (a JSON file through `load_json_file`), and the readers of user text: `read_user_source` and `decode_user_source` for pipeline and submodel sources (strict UTF-8 with a leading byte order mark dropped; a byte that is not UTF-8 is a `ParseError` naming the file and the byte with its line and column, located by `utf8_decode_failure` as a `Utf8DecodeFailure`), and the tolerant `read_user_text` for other user files. |
+| `src/haute/_input_files.py` | How Haute reads the bytes of an input's file ("Reading an input's bytes" in the [high-level specification](high-level.md)): `UTF8_BOM`, `bom_length` and `without_bom`; `open_input_bytes` (a file's bytes as Polars' text readers take them, a gzip, zlib or zstd stream decompressed a bounded piece at a time, one that cannot be decompressed refused in words); `file_position` (a byte offset's line and column, in characters, a leading byte-order mark no column, counted in one pass of bounded chunks over the raw bytes a parser read); `decode_error_offset` (orjson's character position, or the first byte that is not UTF-8, as a byte offset); the refusals as `InputFileError`: `file_json_error`, `json_syntax_error`, `not_utf8_error`, `empty_json_error` (`NO_QUOTES` for a request file), `text_encoding_refusal` / `refuse_text_in_another_encoding` (a UTF-16 or UTF-32 mark, or null bytes in the first line, of the first 4 KiB), and `refuse_json_lines_with_a_mark`; and `load_json_file`, Load File's strict JSON read. |
 | `src/haute/_polars_io_registry.py` | Canonical Data Input/Output format registry, strict config and argument validation, capability publication, and Polars invocation; `parquet_source_map_columns` finds a Parquet source's map columns in its files' own schema, `refuse_direct_map_columns` refuses a direct Parquet scan whose files hold a map, and `read_parquet_map_entries_for_snapshot` reads such a file for its snapshot through pyarrow and refuses a map in a source of several files (*Map columns* under Edge cases and invariants). |
 | `src/haute/_input_providers.py` | Provider dispatch, source identity/signature construction, explicit snapshot build, and leased snapshot resolution. |
 | `src/haute/_input_preparation.py` | Automatic snapshot preparation planned before execution: freshness check, cap gate, in-process or worker build, per-process single-flight, preparation records, and staging-token cleanup; also the one supervised-build mechanism (`supervise_build`, `run_supervised_data_input_build`, `capped_worker_config`) that preparation, the explicit build route and an API Input's table build share. Which node types execute from input snapshots is `_SNAPSHOT_INPUT_KIND`. |
@@ -15,10 +15,10 @@
 | `src/haute/_node_snapshots.py` | Node-output snapshots in the shared store: slot and signature identity, class mappings, slot index, column sets and dependencies, cross-process publication and lease locks, lease markers, retention, clear, and pin; also the per-owner inventory (`inventory`, `CacheInventory`, `CacheOwnerUsage`) the cache endpoints serve. |
 | `src/haute/_polars_io_schema.py` | Cached index over the committed Polars callable schema, live introspection of the installed Polars, and the intersection of the two. |
 | `src/haute/_polars_io_arguments.json` | Generated Polars callable signature data checked against the pinned Polars version. |
-| `src/haute/_polars_dtypes.py` | The one dtype vocabulary. `parse_dtype`/`dtype_to_spec` are the struct-capable JSON codec used by registry schema arguments, declared API-input source dtypes and, with renamed keys, rating descriptors; a name it does not define is rejected, never looked up as an arbitrary Polars attribute. Named coarser views serve the consumers that need one: `contract_dtype_name` (a model's feature contract, shared by training and deploy scoring), `contract_mlflow_type_name` (that contract's MLflow projection) and `rendered_dtype_mlflow_type_name` (the MLflow type of a rendered Polars dtype, as a deploy manifest records it). `parse_rendered_dtype` rebuilds a dtype from polars' own rendering (`str(dtype)`, as a preview reports a column's type) by reading it as a Python expression tree whose names must be Polars dtypes and whose arguments are literals, lists, tuples, dicts or nested dtypes; it never evaluates the text. `is_string_or_categorical` tests for text by base type, and `WIDE_INTEGER_DTYPES`, `holds_wide_integer`, `wide_integer_column` and `wide_integer_message` find and refuse a 128-bit integer; *Polars 2 dtypes* under Edge cases and invariants gives the rules. It is also the one answer to what kind of column a type is: `column_kind` and its groups `NUMBER_KINDS`, `DATE_KINDS` and `TEXT_KINDS`, `base_type_kind` for a type held by its base name, `polars_type_kinds` (the table the browser reads from the generated contract), `integer_range` and `numpy_float_type`; *Column kinds* under Edge cases and invariants gives the rules. |
+| `src/haute/_polars_dtypes.py` | The one dtype vocabulary. `parse_dtype`/`dtype_to_spec` are the struct-capable JSON codec used by registry schema arguments and, with renamed keys, rating descriptors; a name it does not define is rejected, never looked up as an arbitrary Polars attribute. Named coarser views serve the consumers that need one: `contract_dtype_name` (a model's feature contract, shared by training and deploy scoring) and `contract_mlflow_type_name` (that contract's MLflow projection). `parse_rendered_dtype` rebuilds a dtype from polars' own rendering (`str(dtype)`, as a preview reports a column's type) by reading it as a Python expression tree whose names must be Polars dtypes and whose arguments are literals, lists, tuples, dicts or nested dtypes; it never evaluates the text. `is_string_or_categorical` tests for text by base type, and `WIDE_INTEGER_DTYPES`, `holds_wide_integer`, `wide_integer_column` and `wide_integer_message` find and refuse a 128-bit integer; *Polars 2 dtypes* under Edge cases and invariants gives the rules. It is also the one answer to what kind of column a type is: `column_kind` and its groups `NUMBER_KINDS`, `DATE_KINDS` and `TEXT_KINDS`, `base_type_kind` for a type held by its base name, `polars_type_kinds` (the table the browser reads from the generated contract), `integer_range` and `numpy_float_type`; *Column kinds* under Edge cases and invariants gives the rules. |
 | `src/haute/_map_columns.py` | How a map column reaches a pipeline: as a list of `{key, value}` structs holding every entry. `map_entries_table` casts Arrow tables with pyarrow, sharing the map's buffers; `iter_parquet_map_entries` reads a Parquet file through pyarrow one row group at a time; `map_entries_frame` casts a frame Polars read; `parquet_map_column_names` finds a Parquet file's map columns from its footer. |
 | `src/haute/_polars_utils.py` | Shared context-aware automatic/streaming collection, bounded/atomic sink, Parquet metadata, chunk-size scope, and allocator trim helpers. |
-| `src/haute/_file_ops.py` | The one atomic-write primitive (`atomic_path`) and the byte/text writers built on it, used for pointer and metadata publication and, through `_polars_utils.atomic_write`, for every Parquet/CSV write-then-rename; `publish_staged_file` publishes a caller's staging file, replacing the target or only while none exists; `rename_directory` renames a directory, retrying for about four seconds while Windows refuses it because a scanner holds a file just written inside, and raising `FolderInUseError`, still a permission error, when the wait runs out; `remove_tree` removes a tree best-effort with the same retry; `PathTooLongError` and `path_too_long_error`, which name a path Windows refused for its length, and `path_too_long_for_windows`, which names one it would refuse before it is made. |
+| `src/haute/_file_ops.py` | The one atomic-write primitive (`atomic_path`) and the byte/text writers built on it, used for pointer and metadata publication and, through `_polars_utils.atomic_write`, for every Parquet/CSV write-then-rename; `publish_staged_file` publishes a caller's staging file, replacing the target or only while none exists; `atomic_copy_files` changes several files all or none through `_publish_together`, which stages every new file, moves each old one to a hidden backup, and on any failure removes what it published and puts every backup back; `rename_directory` renames a directory, retrying for about four seconds while Windows refuses it because a scanner holds a file just written inside, and raising `FolderInUseError`, still a permission error, when the wait runs out; `remove_tree` removes a tree best-effort with the same retry; `PathTooLongError` and `path_too_long_error`, which name a path Windows refused for its length, and `path_too_long_for_windows`, which names one it would refuse before it is made. |
 | `src/haute/_path_resolution.py` | Shared runtime path containment/resolution owned by [sandbox-security](../sandbox-security/low-level.md) and consumed by I/O. |
 | `src/haute/_path_case_audit.py` | Cross-platform case-ambiguity warnings for user-facing paths. |
 | `src/haute/_temporal_text.py` | The one way a datetime, time or duration value reaches Haute's own Python code and the one way its text becomes a value again (*Temporal values reaching Python* under Edge cases and invariants): `temporal_text` writes a value's exact text inside the query, `exact_text` writes every temporal value of a frame so, nested ones included, `exact_rows` and `exact_row` read rows through it, and `temporal_physical` and `temporal_literal` read text back as the column's physical value and as a literal of its own type, refusing with `TemporalTextError`. |
@@ -31,8 +31,6 @@ relationship is recorded in `specs/ownership.toml`.
 
 - `IoFormat` and `FORMATS` describe each format's source kind, Polars reader/scanner and
   writer/sinker, extensions, engine dependencies, bounded-read class, and allowed arguments.
-- `DataSourceAdapter` wraps the API-input `flat_file` source surface (the only supported
-  API-input source type). It has no Databricks branch.
 - `SourceCacheIdentity` is a versioned provider plus canonical descriptor. Construction
   rejects secret-bearing keys and credential-bearing URIs before canonical JSON and SHA-256.
 - `SourceCacheBuildContext` carries the execution profile, build class, cancellation,
@@ -629,9 +627,8 @@ generations to their owners when readable. Inventory takes no lock and mutates n
   profile materialises the same node identically — schema, values and row order — over a
   direct Parquet input, an input snapshot, an `apiInput` port served from its table cache,
   a declared-dtype CSV, a transform, a join, an aggregation and a Model Score node, under a
-  full and a projected column demand, and refuses the sources it cannot read with the same
-  error under each. A projected read is the full read restricted to those columns, dtypes
-  included.
+  full and a projected column demand. A projected read is the full read restricted to those
+  columns, dtypes included.
 
   Row order, however, belongs to the *query*, not to the profile or the seam. A query that
   defines its order keeps it through every seam: on Polars 2 a join states its order
@@ -858,28 +855,30 @@ Direct mode is not a general compatibility path. It is valid only for a file-bac
 Parquet scan, which already has the lazy, schema-bearing execution shape that a snapshot
 would duplicate.
 
-A flat Quote Input's reader is `build_data_source_adapter`, the one boundary behind
-`_node_apply.resolve_api_input_from_config` for a sample that is not structured and
-behind the deploy input schema (`deploy/_schema.py::_read_input_source`). It takes the
-types from the node's own table (`_declared_table_columns`: each column's `type` and a
-date's `format`, by name, the first table naming a column deciding it) and
-`_read_flat_quote_sample` reads a CSV with them as `schema_overrides` on every profile, so
-the bounded profiles' declared-dtype requirement (`_validate_csv_declared_schema_for_profile`)
-is met by the table, never by a configuration key a Quote Input cannot hold. The columns
-the read takes are the projection's (the header's first column for an empty projection,
-every header column for none); one the table does not type raises `ApiInputSchemaError`
-"Column 'age' of data/quotes.csv has no type in this Quote Input's table: confirm each
-column's type in the node's table." before the scan. A `date` column is read as `String`
-and parsed with `str.to_date(format, strict=True)`. Any other flat file is read by
-`read_source` with its own types.
+A Quote Input's file is JSON or XML. `_api_input_schema.py` holds the one definition:
+`_STRUCTURED_API_INPUT_SUFFIXES` (`.json`, `.jsonl`, `.ndjson`, `.xml`),
+`is_json_api_input_path` (a path with one of them, case-insensitively) and
+`check_quote_input_path(config)`, which returns for a `path` that is one, is empty or
+blank (none chosen yet) or is not text (the shape's to refuse) and otherwise raises
+`NodeConfigError` at the setting `path`: "A Quote Input reads a JSON or XML file (.json,
+.jsonl, .ndjson or .xml), and 'data/quotes.csv' is not one. Choose a JSON or XML file in
+the node's PREVIEW DATA." The Quote Input's config model applies it as its `check`
+(`_node_config_models._check_api_input`), so `validate_node_config` refuses the path at a
+save, a sidecar load and write, a parse, and every node built to run
+(`check_node_config_for_run`), a deployed scorer's among them.
+`_node_apply.resolve_api_input_from_config` applies the same function to the config it is
+given before it reads, so a config no model checked is refused in the same words; it then
+shreds the file through the node's tables (`load_v2_api_source`) and has no other reader.
+The refusal names its setting, so the recovery engine replaces `path` alone with its
+palette default, the empty path, and keeps the tables (`reconcile_config`).
 
-Flat-file source projection treats an explicit empty `columns` iterable as a
-row-cardinality-only request. `_select_columns()` retains the source's first
-schema-ordered column as a physical carrier for that empty projection; selecting no
-columns would make Polars report zero rows. A non-empty request must name columns the
-source schema actually has, and `columns=None` remains full-width. The requested columns
-are planner demand alone: a node's `selected_columns` is never passed here and never
-checked against the source schema.
+A Data Input's builder projects its opened source scan through `_select_columns()`
+(`haute._builders.project_source_scan`), which treats an empty projection as a
+row-cardinality-only request: it retains the source's first schema-ordered column as a
+physical carrier, since selecting no columns would make Polars report zero rows. A
+non-empty projection must name columns the source schema actually has, and no projection
+(`None`) remains full-width. The requested columns are planner demand alone: a node's
+`selected_columns` is never passed here and never checked against the source schema.
 
 ### SQLite builder
 
@@ -898,10 +897,11 @@ checked against the source schema.
 ### Data Output
 
 `executor.resolve_data_output_path()` adds `files/outputs/` (`_project_layout.LOCAL_OUTPUTS_FOLDER`) to bare filenames and the
-registry's default extension when absent. File-provider paths are anchored to the
-project root before containment, even for a nested pipeline; explicit relative paths
-are also project-relative. The returned display path and filesystem target describe
-the same destination. Destination preview and explicit writes share this resolver.
+registry's default extension when absent. File-provider and lakehouse paths are
+anchored to the project root before containment, even for a nested pipeline; explicit
+relative paths are also project-relative, and each is refused as written when another
+checkout would read it otherwise (`reject_unportable_path_text`). The returned display
+path and filesystem target describe the same destination. Destination preview and explicit writes share this resolver.
 
 `validate_data_output_config()` and registry mode resolution select the Polars sink.
 `write_polars_output()` validates arguments/engines, applies the output target, and uses the
@@ -1020,7 +1020,7 @@ is no eager dataframe or collect-then-write fallback.
   the committed schema has would otherwise stay on offer while resting on whatever
   deprecation shim still accepts it. Rejection names the version boundary when
   `haute._polars_io_schema.retired_argument_names()` explains the miss. Iceberg's `catalog`
-  (`scan_iceberg`, `sink_iceberg`) is object-valued: a pyiceberg catalog object locates the
+  (`scan_iceberg`; the format registers no writer) is object-valued: a pyiceberg catalog object locates the
   table and JSON cannot construct one, so it is excluded and absent from
   `registry_capabilities()`, like `storage_options`.
 - The registry supplies each node's source/target fields positionally — one leading argument
@@ -1039,9 +1039,10 @@ is no eager dataframe or collect-then-write fallback.
   Avro (Polars 2), Text lines and Iceberg.
 - The intersection governs node-config arguments only. Keyword names haute itself writes as
   literals — `haute.executor._output_row_count_scan_kwargs()` for exact artifact row counts,
-  `haute._io.read_source()` for declared-dtype CSV scans, and the compression argument in
-  `src/haute/_polars_utils.py` — carry no such protection and are held instead by
-  `tests/test_polars_io_interface_contracts.py`'s `_LITERAL_KEYWORDS` inventory.
+  `haute._io.read_source()` for its CSV scan's strictness (`CSV_STRICTNESS`), and the
+  compression argument in `src/haute/_polars_utils.py` — carry no such protection and are
+  held instead by `tests/test_polars_io_interface_contracts.py`'s `_LITERAL_KEYWORDS`
+  inventory.
 - Header-less inputs and CSV schemas (`_polars_io_registry`). `validate_arguments`
   refuses an input callable's arguments that set `has_header: false` without naming the
   columns (`new_columns`, or a non-null `schema` for a CSV), and a `new_columns` that is
@@ -1098,7 +1099,7 @@ is no eager dataframe or collect-then-write fallback.
   - at every Parquet write another reader opens: Haute's part writer (`write_parts`: every
     snapshot, source cache and chunked write), a streaming Parquet sink (`_polars_utils`),
     a batched Model Score's scored parts (and its Parquet input, before pyarrow opens it),
-    and a Data Output writing Parquet, Delta or Iceberg, the formats written through Arrow,
+    and a Data Output writing Parquet or Delta, the formats written through Arrow,
     so Haute never writes a file pandas, Spark or Haute's own metadata read cannot open. A
     staging copy only Polars reads back keeps the column: `bounded_collect_batches` and a
     chunked join's staged input pass `internal=True` to `write_parts`, which hands it on to
@@ -1144,8 +1145,7 @@ is no eager dataframe or collect-then-write fallback.
   booleans by equality, and the impact report compares every number column. A set of the
   types a feature supports is a deliberate refusal, named on the scan's list with its
   reason, and its refusal names the type: a Rating factor's types (the persisted
-  descriptor kinds), a deploy request's types (`_json_values.REQUEST_DTYPES`) and the
-  Change types targets (`_polars_steps.CAST_DTYPES`).
+  descriptor kinds) and the Change types targets (`_polars_steps.CAST_DTYPES`).
 
 ### Temporal values reaching Python
 
@@ -1240,9 +1240,8 @@ is no eager dataframe or collect-then-write fallback.
     writers keep a map's keys unique.
   - A direct Parquet scan whose files hold a map is refused before any row is read,
     whatever `schema` it declares, naming the map columns and the snapshot route (`mode`
-    `"read"`). So is a Parquet file `_io.read_source` reads, the flat-file reader behind a
-    flat Quote Input, a training file, the deploy input schema and the file routes
-    (`SchemaMismatchError`).
+    `"read"`). So is a Parquet file `_io.read_source` reads, the flat-file reader behind
+    a training file and the file routes (`SchemaMismatchError`).
   - Schema-only resolution of an input with no snapshot reports the shape its snapshot
     will hold.
 - An Arrow extension column Polars does not know loads as its storage type on every path,
@@ -1329,17 +1328,17 @@ failure sections above are the maintained answers.
 
 ## Testing
 
-- `tests/test_apiinput_flat_nested_relative_path.py` verifies API-input execution resolves pipeline-relative files from project root and rejects out-of-root absolute paths.
+- `tests/test_quote_input_path_rule.py` pins the Quote Input's file rule: a `.csv`, a `.parquet`, a path with no suffix and a compressed one are refused by name at the validation boundary, at a save, at a run before anything is read and at a deploy; a structured path and an empty one are accepted; the editor opens a pipeline holding a refused path with that node unavailable, and Recover settings clears the path and keeps its tables.
 - `tests/test_data_input_nested_relative_path.py` verifies data-input project-root resolution, escape/symlink rejection, selected external pipeline roots, and HTTP external-root denial.
 - `tests/test_data_io_config_contract.py` exercises valid/invalid data-input/output discriminated configurations and loud rejection of unknown branches.
 - `tests/test_external_file_nested_relative_path.py` verifies project-root relative external-file loading, absolute passthrough, and project-escape rejection.
 - `tests/test_pipeline_runtime_path_validation.py` verifies runtime path/graph validation, HTTP status mapping, sidecar/codegen case-collision and reserved-name protections, and safe rename/delete semantics.
 - `tests/test_read_user_text.py` verifies robust text/config/pipeline decoding across encodings and malformed inputs.
-- `tests/test_input_files.py` pins the rules for an input's bytes: a fault's line and column (characters, a byte-order mark no column, a fault far into a large file), every UTF-16 and UTF-32 form refused naming it and UTF-8 with or without a mark not, a file's first byte that is not UTF-8 (across the decoder's chunks, unfinished at its end), Load File's strict JSON (a Latin-1 byte named, a mark read through, `NaN` and the last value kept, an empty or malformed file placed), the request shredder, a served request, deploy's test quotes and Load File keeping one repeated key's last value while a Data Input keeps Polars' first, a request file reading alike with and without a mark, and an empty JSON Lines file holding no quotes where an empty `.json` is refused. `tests/test_workbench_test_quotes.py` holds deploy and the Workbench reading one test-quote file alike. `tests/test_polars_io_registry.py` holds both Data Input CSV readers to the encoding refusal (a gzip, zlib and zstd file judged by its text), a read naming its `encoding`, a marked JSON Lines file refused in words, an engine that fails to import named without the install's paths, and every `PolarsIoConfigError` message to saying no caught exception and no path but as `display_file` names it; `tests/test_run_parity.py` holds a UTF-16 CSV refused every way for a Data Input and a Quote Input, and a Quote Input on a CSV, JSON, JSON Lines and Parquet sample answering every way, its untyped column refused every way.
+- `tests/test_input_files.py` pins the rules for an input's bytes: a fault's line and column (characters, a byte-order mark no column, a fault far into a large file), every UTF-16 and UTF-32 form refused naming it and UTF-8 with or without a mark not, a compressed file that cannot be decompressed refused in words, Load File's strict JSON (a Latin-1 byte named, a mark read through, `NaN` and the last value kept, an empty or malformed file placed), the request shredder, a served request, deploy's test quotes and Load File keeping one repeated key's last value while a Data Input keeps Polars' first, a request file reading alike with and without a mark, and an empty JSON Lines file holding no quotes where an empty `.json` is refused. `tests/test_workbench_test_quotes.py` holds deploy and the Workbench reading one test-quote file alike. `tests/test_polars_io_registry.py` holds both Data Input CSV readers to the encoding refusal (a gzip, zlib and zstd file judged by its text), a read naming its `encoding`, a marked JSON Lines file refused in words, an engine that fails to import named without the install's paths, and every `PolarsIoConfigError` message to saying no caught exception and no path but as `display_file` names it; `tests/test_run_parity.py` holds a UTF-16 CSV refused every way for a Data Input; a Quote Input on a JSON and a JSON Lines sample answering every way, and on a JSON Lines sample deploying as it previews (an XML sample is read through the node's tables when they are built, `tests/test_xml_api_input.py`); and a Quote Input naming a CSV or a Parquet file refused by name every way before the file is read (a Quote Input reads JSON or XML alone).
 - `tests/test_input_preparation.py`, `tests/test_api_input_table_snapshots.py`, `tests/test_input_cache_route.py`, `tests/test_server_pipeline_routes.py` and `tests/test_cli_examples.py` hold automatic preparation's words: a build failure Haute names (a value its column's type does not hold, a truncated file at its line and column, a reader package the install lacks) said in-process and from a worker, by the run, the preview and the panel's build; a provider's failure holding a password kept to the fixed sentence; a missing source named from the project root. `tests/test_cli_examples.py` also holds the dry run reading a request file alike, and `tests/test_io.py` the request shredder, `read_source` and a Data Input refusing one `.json` file that is not JSON in the same words (cut short, a trailing comma, content after its value, empty, only a mark, not UTF-8), and `read_json_table` as the only call of `pl.read_json`.
-- `tests/test_map_columns.py` pins the map policy: Polars' Parquet reader drops a repeated key (the reason for it); the Arrow cast keeps every entry, shares the map's buffers, reaches maps nested in structs, lists and maps, and keeps metadata; the Parquet read holds one row group at a time (counted reads at each yield), applies `columns` and `n_rows`, and yields an empty file's schema; a provider's batches, a Polars frame and a Parquet snapshot keep every entry, a Parquet snapshot refuses arguments its read cannot apply, a direct scan of a map-bearing file is refused (also when its configured schema names the map a list of key-value structs, which a test shows reads it the same lossy way), so is a flat Quote Input's map-bearing file and a snapshot of a folder or glob of them (a folder without a map is unaffected), schema-only resolution reports the snapshot's shape, and an unknown extension column loads as its storage type on the direct, frame and Arrow paths in a process started with Haute's Polars settings.
-- `tests/test_polars_dtypes.py` pins the one dtype vocabulary: a Polars attribute that is not a dtype is rejected with the column and name, a rating descriptor is the shared codec's spec under rating's key names (and rejects dtypes the codec knows but rating does not support), and the feature-contract view, its MLflow projection and the rendered-dtype MLflow view map representative dtypes exactly, `parse_rendered_dtype` rebuilds scalar, parametric and nested dtypes from their rendering and rejects a name that is not a dtype or an expression that is not a literal; every dtype class Polars exports is covered by one sample at least, each of which round-trips exactly through the spec codec and its rendering, or (`Map`, `Extension`) is refused by `dtype_to_spec`, so a dtype a later Polars adds fails the test until the codec handles it; a categorical in a named pool round-trips with its pool, trains as categorical and is the rating descriptor `{"kind": "Categorical"}`; `tests/test_io.py` pins that declared API-input source dtypes accept the same vocabulary and reject anything else.
-- `tests/test_column_kinds.py` pins the kind vocabulary: every type class Polars defines has a sample column (a class without one fails, so an upgrade adds its types), each sample's kind agrees with Polars' own classifiers (`NUMBER_KINDS` is `is_numeric()`, a float of every width is `float`), a type with no kind is refused by name, `base_type_kind` and `polars_type_kinds` answer by base name, `integer_range` and `numpy_float_type` answer every width, and the shared case file `frontend/src/utils/__tests__/fixtures/columnKindCases.json` (each sample's rendering, its kind and what each rule the browser mirrors answers for it) equals what the server's rules give. It then sends a column of every type through every reader: the pivot (as a row field and as a summed value), the frame profile, the exact text of a temporal value (`temporal_text`), the Banding statistics, a number Banding and a Rating Step, the optimiser's analysis keys and equality filters, the impact report, a deploy request's values and the GLM classes; each handles the column as its kind or refuses it naming the type. The readers are found from the code (every module that asks Polars' classifiers or the kind module), and a module the test neither drives nor exempts with a reason fails it.
+- `tests/test_map_columns.py` pins the map policy: Polars' Parquet reader drops a repeated key (the reason for it); the Arrow cast keeps every entry, shares the map's buffers, reaches maps nested in structs, lists and maps, and keeps metadata; the Parquet read holds one row group at a time (counted reads at each yield), applies `columns` and `n_rows`, and yields an empty file's schema; a provider's batches, a Polars frame and a Parquet snapshot keep every entry, a Parquet snapshot refuses arguments its read cannot apply, a direct scan of a map-bearing file is refused (also when its configured schema names the map a list of key-value structs, which a test shows reads it the same lossy way), so is a map-bearing file `read_source` reads and a snapshot of a folder or glob of them (a folder without a map is unaffected), schema-only resolution reports the snapshot's shape, and an unknown extension column loads as its storage type on the direct, frame and Arrow paths in a process started with Haute's Polars settings.
+- `tests/test_polars_dtypes.py` pins the one dtype vocabulary: a Polars attribute that is not a dtype is rejected with the column and name, a rating descriptor is the shared codec's spec under rating's key names (and rejects dtypes the codec knows but rating does not support), and the feature-contract view and its MLflow projection map representative dtypes exactly, `parse_rendered_dtype` rebuilds scalar, parametric and nested dtypes from their rendering and rejects a name that is not a dtype or an expression that is not a literal; every dtype class Polars exports is covered by one sample at least, each of which round-trips exactly through the spec codec and its rendering, or (`Map`, `Extension`) is refused by `dtype_to_spec`, so a dtype a later Polars adds fails the test until the codec handles it; a categorical in a named pool round-trips with its pool, trains as categorical and is the rating descriptor `{"kind": "Categorical"}`.
+- `tests/test_column_kinds.py` pins the kind vocabulary: every type class Polars defines has a sample column (a class without one fails, so an upgrade adds its types), each sample's kind agrees with Polars' own classifiers (`NUMBER_KINDS` is `is_numeric()`, a float of every width is `float`), a type with no kind is refused by name, `base_type_kind` and `polars_type_kinds` answer by base name, `integer_range` and `numpy_float_type` answer every width, and the shared case file `frontend/src/utils/__tests__/fixtures/columnKindCases.json` (each sample's rendering, its kind and what each rule the browser mirrors answers for it) equals what the server's rules give. It then sends a column of every type through every reader: the pivot (as a row field and as a summed value), the frame profile, the exact text of a temporal value (`temporal_text`), the Banding statistics, a number Banding and a Rating Step, the optimiser's analysis keys and equality filters, the impact report and the GLM classes; each handles the column as its kind or refuses it naming the type. The readers are found from the code (every module that asks Polars' classifiers or the kind module), and a module the test neither drives nor exempts with a reason fails it.
 - `tests/test_column_kinds_by_hand.py` scans `src/haute` outside `_polars_dtypes.py` for a kind decided from a type's name (a comparison with a number type, an `isinstance` against one or two types, a membership test against a list of types, a pattern matched against a type's name) and fails on any not listed with its reason; `frontend/src/utils/__tests__/columnKindsByHand.test.ts` does the same for `frontend/src`, and both show their scan catching the patterns that were there (`/^Float(?:32|64)$/`).
 - `tests/test_sink.py` verifies sink execution errors, parquet/CSV output, directory creation, scenario handling, compute failures, and response metadata.
 - `tests/test_data_output_seeding.py` drives writes through the write-output route with the sink worker in process: a second write seeds the producer the first captured and builds nothing; a write after a batch training run builds its producer, because a training capture holds only the columns training reads and a write reads them all, and captures it in full, which the next training run seeds; an in-process `write_data_output` seeds and captures too; no `haute_sink_` directory is written; a worker stopped, timed out, or killed at its cap leaves no capture staging and publishes nothing; the worker stages under the parent's token; the response metrics keep the parent's input preparation; a superseded capture is read from the run's own staging through the write, with the plan held until the write completes under the process chunk size; preparation that ends past the sink timeout — returning or failing — is a 504 that starts no worker, and otherwise the worker gets the remainder; a request cancelled during preparation stops it, and one cancelled while preparation still succeeds starts no worker; and a parent plan-opening failure (contract, corrupt cache, admission) starts no worker. A Data Output fed by a Data Input whose own code is a row-local filter writes `input_sliced` across several slices of the source scan.
@@ -1347,8 +1346,11 @@ failure sections above are the maintained answers.
 - `tests/test_execution_profile_semantics.py` proves what a node's data is under every
   profile that may read or write a snapshot: that the bounded profiles agree with each
   other and repeat themselves, that a projected read is the full read restricted to those
-  columns, that they refuse the same sources the same way, and that the interactive preview
-  does not promise the bounded row order and so shares no snapshot with them.
+  columns, that a CSV reaches a bounded execution through its input snapshot, and that the
+  interactive preview has the bounded schema and rows (in the bounded order where nothing
+  reorders them) but not reliably their order otherwise; row order is not part of the
+  snapshot contract, so an admitted preview reads and writes the `bounded` class and a
+  preview that is not admitted writes no class.
 - `tests/test_source_cache.py` covers canonical/redacted identity, atomic refresh,
   immutable generations, leases, corruption, no-budget retention, same-identity single flight,
   age-gated staging reclamation, digest memoization, a second lease reading no part footer or

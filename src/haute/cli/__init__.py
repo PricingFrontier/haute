@@ -10,6 +10,7 @@ import sys
 
 import click
 
+from haute._ci_environment import drop_unexpanded_macros
 from haute._cpu_performance import configure_process_high_qos
 from haute.cli._app import app
 from haute.cli._ci import ci
@@ -63,6 +64,8 @@ def cli(ctx: click.Context) -> None:
     utf8_output()
     guard_closed_readers()
     configure_process_high_qos()
+    # An Azure DevOps step is given ``NAME: $(NAME)`` for a variable the pipeline may lack.
+    drop_unexpanded_macros()
     # Each command finds its project from the shell's folder, by what it needs
     # (``haute.cli._helpers.HauteCommand``).
 

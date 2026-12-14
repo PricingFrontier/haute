@@ -183,6 +183,126 @@ that line, so a team's own hook is never taken for it. A clone carries no instal
 so choosing its working branch installs the project's tracked `.githooks/pre-commit` where
 none is set up.
 
+**The package lock CI made.** In a project whose computers bar uv (`[ci]
+requirements_lock`, on GitHub), CI's Package lock workflow makes `uv.lock`
+and `requirements.lock.txt` on each push that changes them, `pyproject.toml` or the
+workflow itself, and keeps them with the run as an artifact, with the key of the
+committed files they were made for ([pipeline-config](../pipeline-config/high-level.md)).
+Push brings them in before it pushes, so a lock reaches the branch without a file made by hand
+or a terminal command. It reads them from the CI run of the analyst's own commit, and from no
+other (second branch review P04-1; Ralph, 2026-12-13):
+
+- **The commit** is one the clone's working branch holds, pushed to the remote's working
+  branch: the run ran code from the analyst's own history. A branch never pushed has had no
+  run, and one whose remote copy holds a commit the clone lacks takes nothing, since the push
+  is refused anyway.
+- **The run** is one of the generated Package lock workflow
+  (`<project>/.github/workflows/lock.yml`), started by a push of that commit to the working
+  branch within the remote's own repository.
+  GitHub runs a pushed commit's own workflow file, and writes a run's artifacts from that run's
+  own jobs alone, so the lock is one that commit's own workflow made. A pull request's run,
+  which executes the pull request merged with `main` (whose workflow someone else may have
+  changed), and a run started any other way are never read. Of those runs, the newest that has
+  finished decides, a run still under way being passed over: its latest attempt's lock is
+  read when it kept one, and nothing is taken when it found the lock current or failed before
+  making one. A lock an older run kept was made for files a later push replaced, and read past
+  a finished run it would warn at every Push.
+- **The sign-in** is the analyst's own: the one Git holds for `github.com` over HTTPS, which
+  a remote reached over SSH may lack (Push then says to use the remote's https address and
+  sign in). Git is never let ask: a sign-in it holds is used, renewed silently by Git
+  Credential Manager, or there is none. The token goes to GitHub's API and nowhere else.
+- **The lock** is the artifact's two files and key, read whole before either is written, and
+  taken only when it is exactly what `haute ci lock` writes: those three files and nothing
+  else, each a file of bounded size, the key 64 hex digits.
+
+When the key names the project's `pyproject.toml`, `uv.lock` and `requirements.lock.txt` as
+they are on disk now, and the lock differs from them, the two files are recorded as a save and
+written from it, both or neither, as one recorded operation (Operations recorded before they
+start, below), and with nothing else waiting to be committed the save is committed on its own
+as "Lock the project's packages", which the push then sends and CI checks. A project file in no
+save yet, or a lock file changed by hand, is recorded first as a save of its own, as every save
+of the project's own files does (Having CI make the lock, below); with that save or others
+waiting, the lock stays a save, and the Push says it goes with the next Commit. A take-in that
+stops part-way (the server stops, or a file can be neither written nor put back) leaves the
+clone interrupted, and the Push is refused, naming it, until Retry finishes it or puts it back.
+A lock taken in is announced as soon as it is taken, so a push that then fails still shows the
+new save or milestone, and the lock notice (second branch review P06-2); a milestone that
+cannot be made after the save leaves the lock a save, which the Push says. The lock is held to
+what it was read for until it is written: a tab or a terminal that moves the project to
+another branch while the run is read leaves it untaken, even where the other branch holds the
+same files.
+
+Push says what became of a lock it did not take, and pushes anyway: the push does not depend on
+the lock, and CI asks again at its next run (second branch review X4-5). It says why when the
+run's lock could not be read (no sign-in for the host, one the provider refuses, a provider
+that cannot be reached or answers otherwise than expected, an artifact that is not what
+`haute ci lock` writes), and what to do; when the lock was made for other files than the
+project's, because `pyproject.toml` or a lock file changed since the push CI locked (a push
+of the change resolves it, once its Package lock run has finished, followed by Push); and when the
+take-in was refused with nothing changed, a lock file being a link or held open by another
+program. It says nothing where there is nothing to take: the setting off, a hosted session, a
+project checked out on another branch (a terminal moved it), a remote the project has not set
+up, a branch with no finished Package lock run of a commit it holds, or whose newest kept no
+lock (the lock was current, or the run failed before making one, as its log says), and a lock
+the files hold already.
+
+The lock notice is raised for a lock taken in, as for any change to `requirements.lock.txt`:
+the lock is CI's own, made from code the analyst has, so reinstalling from it before CI checks
+the commit that holds it installs nothing CI did not choose.
+
+Rehearsed on GitHub on 13 December 2026, in a private repository, with Haute e0a984ee1 and
+the editor's Push under Git Credential Manager's own sign-in: the first Push of a branch that
+added a package brought nothing in and started the Package lock run, which failed and kept
+`haute-lock-1`, the pull request's lock check failing with its words; the next Push read the
+lock through GitHub's API, committed it as "Lock the project's packages" and pushed it, the
+lock notice raised and the pull request's lock check then passing; that push's run found the
+lock current, and a third Push brought nothing in, reading no artifact. A save branch's push
+started a run too, which the Package lock workflow now skips (pipeline-config).
+
+**Having CI make the lock.** A project started where uv is installed and worked on from
+computers where it is not has the setting off, and such a computer has no
+`requirements.lock.txt` to install from. So in a local session on a computer with no uv on
+`PATH`, a project whose `[ci] provider` is `github` (Azure DevOps and GitLab have no CI lock) and
+whose `[ci] requirements_lock` is off, with a working branch chosen, is offered it: a banner above the editor says uv isn't on
+this computer and CI can make the project's package lock instead, with **Have CI make it**
+and **Not now**. Not now hides it until `haute serve` restarts. Have CI make it does what a
+maintainer would do with uv's help and a terminal, and nothing else
+([pipeline-config](../pipeline-config/high-level.md)):
+
+- it sets `requirements_lock = true` under `[ci]`, the rest of `haute.toml` kept as written;
+- it writes the CI files and `.env.example` as `haute ci update` writes them with the setting
+  on, and removes the CI files Haute wrote that the new set no longer holds;
+- when the project's `uv.lock` locks an older Haute than the editor runs, or
+  `pyproject.toml`'s haute requirement does not admit the editor's version whatever the lock
+  holds (CI's `uv lock` keeps a locked version only while the requirement allows it), it
+  raises each haute requirement's lower bound to that version (`>=`), keeping the rest of
+  it (an upper bound, an exclusion, its extras and markers), and refuses in words a
+  requirement that cannot be raised so, as `haute ci update` and `haute init` do through the
+  same step ([pipeline-config](../pipeline-config/high-level.md)).
+
+A change to any of those files that is not yet in version history, and every project file in
+no save yet, is recorded first, as a save of its own, so the rewrite loses nothing. The save
+"Have CI make the package lock" is then made from version history's copy of the project with
+the new files in it, every path held to the project's path rules first; the save history
+moves to it, and the files are written and removed from it, all or none, as one recorded
+operation (Operations recorded before they start, below). The next Commit takes it and Push sends it; that push starts
+CI's Package lock run, which makes the lock, and the next Push brings it in; the empty GitHub folders a project on another
+provider no longer needs are then removed, but for one reached through a link. Nothing is
+written, and the editor says why, where `haute ci update` would refuse; where a path it would write holds a CI file Haute did not write, which is the team's
+own; where a file it would write or remove is a link, or leads out of the project; where a
+file cannot be written (another program holds it open), which puts the save and every file
+back as they were; where `uv.lock` locks a newer Haute than the editor's, or the editor is a
+development build, whose version no index serves; where `pyproject.toml` lists no haute
+requirement, or takes Haute from a path or a link (a URL, or a `[tool.uv.sources]` entry
+with a `path`, `url`, `git` or `workspace`; one that only names the package index it comes
+from is a released package), which pip checking hashes refuses; and where no git identity is
+set. Have CI make it stopping part-way (the server stops, or a file can be neither written nor
+put back) says so, naming the files, and leaves the clone interrupted: the banner is not shown
+until Retry finishes the save, which leaves the setting on, or puts it back, which offers it
+again. Nothing is offered where uv is
+installed, in a hosted session, or where the provider is `none`, since there is no CI to make
+the lock.
+
 **The lock file for pip.** On a computer that installs with pip from the project's
 `requirements.lock.txt`, a git action in the editor that changes that file (Bring in, a
 switch, a restore, opening a teammate's branch, Catch up, Spin off, a Retry: anything that
@@ -725,12 +845,13 @@ has, and a confirmed delete discards them.
 label or a deleted branch's pin is an operation of known steps: catching up, restoring a
 version, choosing a branch, creating one in any of its ways, spinning off a copy, archiving,
 deleting, bringing back, un-archiving and repairing a branch, a milestone and its hooks' run,
-the first version, and opening a stored project. Before its first step the operation writes
+the first version, opening a stored project, and the editor's saves that write the project's
+own files (Have CI make it, and Push bringing in the lock CI made). Before its first step the operation writes
 what it is about to do to `.haute/operation.json`: each ref it touches and the commit it is
 at after every step, where HEAD is, the working branch the clone records, the trash entries
 it adds or removes, and the files it writes. It removes the record after its last step. A
-save's one commit to the ledger is the only ref move outside an operation, and the git
-commands that move a ref refuse to run outside one.
+save's one commit to the ledger, of files already on disk, is the only ref move outside an
+operation, and the git commands that move a ref refuse to run outside one.
 
 The record names the operation's commit point, the step after which it goes forward and not
 back: a restore's ledger advance; a delete's transaction that pins and removes the pair, or
@@ -787,6 +908,18 @@ complete old or new document, never torn JSON.
   before the first step names the commits every ref should be at after each step, so the
   next start finds the stop, and both the caught failure and Retry read the refs as they are
   and act on commits, never on flags set after a step returned. One routine does both.
+- **A save that writes its own files is an operation, made before any file changes.** Writing
+  the files first and committing them after, with a put-back held in memory for a failure,
+  leaves nothing behind when the server stops between the two: files half written, perhaps
+  the setting on without the CI files that use it, and nothing for Retry (second branch
+  review P04-2). The save is made first from version history's copy and the new files' content, so
+  the commits hold both versions of every file; then the save history moves and the files are
+  written from the save under a record, and recovery is Retry's, from those commits alone.
+  Every path is named once, as git spells it, so a put-back cannot miss a file a folder's
+  letter case hides. Its commit point is its last step, not the ledger's move as a restore's
+  is: both writers promise that a file another program holds leaves every file as it was, so
+  a failure writing the files is put back, while a stop after the save history moved is
+  finished by Retry, since the refs say how far it got.
 - **Never force, never auto-merge remotely.** The product's trust model is that a user's
   local work is never silently discarded or rewritten. Push refuses on divergence rather
   than forcing; fast-forward refuses on anything but a clean fast-forward; a remote rewrite

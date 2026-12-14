@@ -1,15 +1,11 @@
-"""JSON request values checked against a declared Polars type (specs/deploy, specs/workbench).
+"""JSON values checked against a Workbench column's type (specs/workbench).
 
-A value is accepted only when the declared type holds it exactly, so a request types its
-columns as the sample it was built from: an integer within its type's range, never a
-boolean, a numeric string or a number with a fraction, which is never truncated; a finite
-float, an integer only when the float type holds its exact value; a string for a string,
-Categorical or Enum column (an Enum's one of its categories); a boolean; an ISO date or
-date-time string. A date-time is read whole, to the nanosecond, by the shared builder
-(``haute._temporal_text.temporal_physical``) and is held as its column's physical integer, never
-as a Python ``datetime``, which holds microseconds: one finer than its column holds, or with a
-time zone where the column has none (or none where it has one), is refused. A null is a null of
-any type. Nothing is coerced.
+A Workbench column's dtype is one of ``COLUMN_DTYPES``: Int64, Float64, String, Boolean or
+Date. A value is accepted only when that type holds it exactly: an integer within Int64's
+range, never a boolean, a numeric string or a number with a fraction, which is never
+truncated; a finite float, an integer only when Float64 holds its exact value; a string; a
+boolean; an ISO date. A null is a null of each of them. Nothing is coerced. Any other dtype
+is a programming error, refused whatever the value.
 """
 
 from __future__ import annotations
@@ -17,99 +13,70 @@ from __future__ import annotations
 import math
 import re
 from datetime import date, datetime
-from typing import Any
+from typing import Any, assert_never
 
-import numpy as np
 import polars as pl
 
-from haute._polars_dtypes import column_kind, integer_range, numpy_float_type
-from haute._temporal_text import TemporalTextError, temporal_physical
+from haute._polars_dtypes import integer_range
+from haute._workbench_form import ColumnType
+from haute._workbench_tables import COLUMN_DTYPES
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
-#: The declared types a request value can be checked against; any other refuses the deploy,
-#: naming its type. A 128-bit integer and a half-precision float are not among them: a
-#: deployed model's MLflow signature has no type for either.
-REQUEST_DTYPES: tuple[type[pl.DataType], ...] = (
-    pl.Int8,
-    pl.Int16,
-    pl.Int32,
-    pl.Int64,
-    pl.UInt8,
-    pl.UInt16,
-    pl.UInt32,
-    pl.UInt64,
-    pl.Float32,
-    pl.Float64,
-    pl.String,
-    pl.Categorical,
-    pl.Enum,
-    pl.Boolean,
-    pl.Date,
-    pl.Datetime,
-    pl.Null,
-)
+#: Each Workbench column type by its dtype in a frame.
+_COLUMN_TYPES: dict[pl.DataType, ColumnType] = {
+    dtype: column_type for column_type, dtype in COLUMN_DTYPES.items()
+}
 
 
 class JsonValueError(ValueError):
-    """A value its declared type does not hold; ``finer`` when a date-time names a moment finer
-    than its column's unit holds."""
-
-    def __init__(self, message: str, *, finer: bool = False) -> None:
-        super().__init__(message)
-        self.finer = finer
+    """A value its declared type does not hold."""
 
 
 def json_value(value: object, dtype: pl.DataType) -> Any:
     """*value* as a column of *dtype* holds it, or :class:`JsonValueError`.
 
-    *dtype* is one of :data:`REQUEST_DTYPES`. A ``date`` or ``datetime`` object is taken
-    as its ISO string would be: a deploy's dry run and a pandas request carry them so (a
-    pandas ``Timestamp`` writes its nanoseconds). A date-time is returned as its column's
-    physical integer (:func:`haute._temporal_text.temporal_physical`), which a frame casts to
-    the column's type exactly.
+    *dtype* is a Workbench column's, one of ``COLUMN_DTYPES``. Any other raises
+    :class:`TypeError` whatever *value* is: no caller passes one, and a
+    :class:`JsonValueError` would be reported as the user's value not fitting. A ``date``
+    is taken as itself, and a ``datetime`` for a date column as its day when it is midnight
+    without a zone, as a pandas ``Timestamp`` gives a date.
     """
+    column_type = _COLUMN_TYPES.get(dtype)
+    if column_type is None:
+        raise TypeError(
+            f"json_value reads a Workbench column's type ({', '.join(map(str, _COLUMN_TYPES))}), "
+            f"not {dtype}"
+        )
     if value is None:
         return None
-    base = dtype.base_type()
-    kind = column_kind(dtype)
-    if kind == "integer":
+    if column_type == "int":
         low, high = integer_range(dtype)
         if isinstance(value, int) and not isinstance(value, bool) and low <= value <= high:
             return value
-    elif kind == "float":
-        number = _exact_float(value, dtype)
+    elif column_type == "float":
+        number = _exact_float(value)
         if number is not None:
             return number
-    elif base is pl.String or base is pl.Categorical:
+    elif column_type == "str":
         if isinstance(value, str):
             return value
-    elif base is pl.Enum:
-        if isinstance(value, str) and value in dtype.categories:  # type: ignore[attr-defined]
-            return value
-    elif base is pl.Boolean:
+    elif column_type == "bool":
         if isinstance(value, bool):
             return value
-    elif base is pl.Date:
+    elif column_type == "date":
         day = _date(value)
         if day is not None:
             return day
-    elif base is pl.Datetime:
-        return _datetime(value, dtype)
+    else:
+        assert_never(column_type)
     raise JsonValueError(f"not {dtype}")
 
 
-def _exact_float(value: object, dtype: pl.DataType) -> float | None:
-    """*value* as a finite float the type holds exactly when it is an integer."""
+def _exact_float(value: object) -> float | None:
+    """*value* as a finite Float64, an integer only when Float64 holds it exactly."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    width = numpy_float_type(dtype)
-    if width is not np.float64:
-        with np.errstate(over="ignore"):
-            narrowed = width(value)
-        if not np.isfinite(narrowed) or (isinstance(value, int) and int(narrowed) != value):
-            return None
-        return float(narrowed) if isinstance(value, int) else float(value)
     try:
         number = float(value)
     except OverflowError:
@@ -133,15 +100,3 @@ def _date(value: object) -> date | None:
         except ValueError:
             return None
     return None
-
-
-def _datetime(value: object, dtype: pl.DataType) -> int:
-    """*value*, a date-time's ISO text or a ``datetime``, as *dtype*'s physical integer."""
-    if isinstance(value, datetime):
-        value = value.isoformat()
-    if not isinstance(value, str):
-        raise JsonValueError(f"not {dtype}")
-    try:
-        return temporal_physical(value, dtype)
-    except TemporalTextError as refused:
-        raise JsonValueError(f"not {dtype}", finer=refused.reason == "finer") from None

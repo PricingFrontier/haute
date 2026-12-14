@@ -238,12 +238,14 @@ running heavy work in a child process the parent can kill on timeout or memory l
 - **Strategy decisions use one versioned public vocabulary.** The shared planner
   reports version 1 as `projected`, `schema-all-except`,
   `full-width-admitted-eager`, `unprojected-streaming-boundary`,
-  `materialisation-boundary`, `full-width-conservative`, `unsupported`, or
+  `materialisation-boundary`, `full-width-conservative`, or
   `not-planned`, with an exact API status (`projected`, `admitted_eager`,
-  `boundary`, `warned`, `rejected`, or `not_planned`), profile, boundedness, reason
+  `boundary`, `warned`, or `not_planned`), profile, boundedness, reason
   code, and available/unavailable/truncated detail state. `warned` is the only
   status that continues execution without an estimate, and it exists only where a
-  native worker cap bounds the run. Diagnostics are JSON-safe, deterministically
+  native worker cap bounds the run. The vocabulary has no value for a refused run:
+  a run the planner refuses raises its typed error before any strategy is
+  reported. Diagnostics are JSON-safe, deterministically
   capped, and never carry plans, frames, source values, or other user data.
 - **Group-by is an admitted global boundary in every materialising workflow.** No
   execution profile rejects a graph merely because its relevant lineage contains a
@@ -625,8 +627,9 @@ The ways share what decides an answer, so they cannot differ in it:
   beside the answer (an Explore, a Model Training, an Optimisation) and a source only an
   inactive input reads are neither run nor seeded.
 - **The frames between nodes.** Every way passes each node's output on as a lazy frame.
-- **A request's quotes.** `deploy._request_frame.RequestReader` reads them for the
-  service, its batch worker, the Databricks model and the dry run alike.
+- **A request's quotes.** The service, its batch worker, the Databricks model and the
+  dry run alike hand them to the request input as their records
+  (`deploy._scorer.QuoteRequest`), and the request input reads them.
 - **A column a node reads that its input lacks.** One sentence
   (`_execute_lazy.missing_input_columns`), whichever check of a walk finds it.
 
@@ -636,9 +639,9 @@ The differences that are meant, each with its reason:
   the other ways answer at any node and under any source.
 - A preview shows the first rows of the answer, up to its row limit. The editor shows a
   sample; the rows it shows are rows every other way gives.
-- A pipeline with more than one source and no request input is not deployed. A
-  deployment cannot tell which source a request stands for
-  ([deploy](../deploy/high-level.md)).
+- A pipeline with no request input is not deployed. A deployment's request goes to a
+  Quote Input or a Workbench Input and to nothing else: a Data Input is data the
+  pipeline reads, never a request ([deploy](../deploy/high-level.md)).
 - A workbench project is released as the underwriter app, which prices its quotes, and
   `haute deploy` refuses it ([workbench](../workbench/high-level.md)).
 - A request of several quotes is answered with one row per quote, in request order; a
@@ -1002,7 +1005,7 @@ snapshot's semantics class neither seeds nor captures.
 
 An admitted preview seeds and captures the same way, except that it captures only its joins
 and materialising operations. A stale snapshot is never seeded, and a preview whose lineage is
-not admitted — an API Input in it reads a flat file that a schema-only bounded read refuses —
+not admitted (a Quote Input in it has no file chosen)
 neither seeds nor captures. Preview row-limit semantics are unchanged: the limit applies at
 collection, never at sources, and the projection planner's column demand rules still decide
 what each point supplies. The generations a preview's plan lists join the runtime input

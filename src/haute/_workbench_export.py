@@ -20,8 +20,10 @@ from urllib.parse import quote as url_quoted
 
 from haute._json_safe import MAX_SAFE_INTEGER, to_json_safe
 from haute._json_values import JsonValueError, json_value
+from haute._workbench_checks import quote_checks
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
+    QUOTE_DETAILS_CHECKED,
     QUOTE_DETAILS_NAME,
     ExcelCellsExport,
     ExportBlock,
@@ -34,7 +36,15 @@ from haute._workbench_form import (
     with_quote_details,
 )
 from haute._workbench_input import with_stand_in
-from haute._workbench_tables import COLUMN_DTYPES, input_tables, quote_request, sample_quote
+from haute._workbench_tables import (
+    COLUMN_DTYPES,
+    finite_tables,
+    input_tables,
+    quote_request_rows,
+    sample_quote,
+    stored_quote,
+)
+from haute._workbench_visibility import visibility
 
 #: The custom property of a workbook the app exports naming the release that priced it.
 RELEASE_PROPERTY = "Haute release"
@@ -644,7 +654,13 @@ def preview_export(
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
     Preview's last pricing gave: *sample*, the server's typing of the sample it priced
-    (``sample_quote``), and *tables*, the priced rows by table.
+    (``sample_quote``), and *tables*, the priced rows by table, read as the quote store would
+    keep them (:func:`~haute._workbench_tables.finite_tables`: an output that is no finite
+    number is empty, as on a saved quote).
+
+    The sample is no saved quote, so of the details only the app sets its ``quote_details``
+    holds the stand-in identity and ``validation_passed``, what the checks come to on the
+    sample and that price (:func:`_sample_passes`), as its cell on Preview's sheets shows it.
 
     Refuses (:class:`ExportRefusedError`) a component that is not an Export to an Excel
     workbook of cells, one with problems, each named, and a value not of its column's type;
@@ -652,14 +668,45 @@ def preview_export(
     workbook never holds one sample's outputs beside another's inputs.
     """
     spec = with_quote_details(form)
+    tables = finite_tables(tables)
     typed = sample_quote(spec)
     if to_json_safe(typed) != to_json_safe(dict(sample)):
         raise StaleExportError(
             "The sample changed after it was priced: export once it is priced again."
         )
+    target = _target(spec, component)
     # The server's own typing of the sample priced, a whole number past what JSON holds
     # exactly kept whole, rather than the text the wire carries it as.
-    return _exported(spec, component, with_stand_in(input_tables(spec), typed), tables, None)
+    quote = with_stand_in(input_tables(spec), typed)
+    details = quote.get(QUOTE_DETAILS_NAME)
+    quote[QUOTE_DETAILS_NAME] = {
+        **(details if isinstance(details, dict) else {}),
+        QUOTE_DETAILS_CHECKED: _sample_passes(spec, tables),
+    }
+    return _written(spec, target, quote, tables, None)
+
+
+def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
+    """Whether *spec*'s sample and *tables*, the rows its price gave, pass every check
+    marking a quote final makes (:func:`haute._workbench_checks.quote_checks`): what
+    Preview's sheets show in ``validation_passed`` (``withValidationPassed`` in the view).
+
+    The checks read the rows a save of the sample would write: each table's inputs as a
+    request holds them whatever is typed, a new quote's defaults among them, as the sheets
+    hold them and a save stores them, beside its outputs as priced, lined up and typed as the
+    workbook's are (:func:`_table_rows`, :func:`_typed_value`, which refuses a value not of
+    its column's type); the rules of an input the sheets hide for the sample are not
+    checked."""
+    request, _ = quote_request_rows(spec, spec.sample)
+    rows = {
+        table.name: [
+            {column.name: _typed_value(table, column, inputs, outputs) for column in table.columns}
+            for inputs, outputs in _table_rows(table, request, tables)
+        ]
+        for table in spec.data_schema.tables
+    }
+    hidden = visibility(spec, spec.sample).hidden
+    return all(check.passed for check in quote_checks(spec, rows, hidden))
 
 
 def quote_export(
@@ -671,24 +718,20 @@ def quote_export(
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run in the
     underwriter app on a saved quote: *values*, the quote's values as the sheets hold them,
-    typed as its pricing typed them (:func:`haute._workbench_tables.quote_request`), its
-    identity among them, *tables* its priced rows as the store keeps them, and *release*
-    the release that priced them, which the workbook names. Refused as
-    :func:`preview_export` refuses an Export."""
+    typed as its pricing typed them, its identity among them and the details the quote
+    store keeps alone with them, which no request holds
+    (:func:`haute._workbench_tables.stored_quote`), *tables* its priced rows as the store
+    keeps them, and *release* the release that priced them, which the workbook names.
+    Refused as :func:`preview_export` refuses an Export."""
     spec = with_quote_details(form)
-    return _exported(spec, component, quote_request(spec, values), tables, release)
+    target = _target(spec, component)
+    return _written(spec, target, stored_quote(spec, values), tables, release)
 
 
-def _exported(
-    spec: FormSpec,
-    component: str,
-    quote: Mapping[str, Any],
-    tables: Mapping[str, list[Any]],
-    release: str | None,
-) -> tuple[str, bytes]:
-    """The file name and bytes of the Export of id *component* of *spec* (its quote_details
-    given) on *quote*, typed as a request, and *tables*, its priced rows by table: the one
-    path Preview's export and the app's take."""
+def _target(spec: FormSpec, component: str) -> ExcelCellsExport:
+    """The workbook of cells of the Export of id *component* of *spec*, refused, each
+    problem named, when it has any: what Preview's export and the app's each find before
+    reading a value."""
     widget, target = _export_of(spec, component)
     problems = cells_problems(spec, target)
     if problems:
@@ -696,6 +739,19 @@ def _exported(
         raise ExportRefusedError(
             f'Export "{name}" cannot be written: it ' + "; it ".join(problems) + "."
         )
+    return target
+
+
+def _written(
+    spec: FormSpec,
+    target: ExcelCellsExport,
+    quote: Mapping[str, Any],
+    tables: Mapping[str, list[Any]],
+    release: str | None,
+) -> tuple[str, bytes]:
+    """The file name and bytes of *target*, a workbook of cells of *spec* (its quote_details
+    given) with no problems, on *quote*, typed as a request is, and *tables*, its priced
+    rows by table: the one path Preview's export and the app's take."""
 
     def value_of(cell: ExportCell) -> Any:
         found = _own_column(spec, cell)

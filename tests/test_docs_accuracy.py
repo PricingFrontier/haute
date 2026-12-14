@@ -328,15 +328,25 @@ def test_managed_windows_setup_uses_the_module_entrypoint_and_approved_python() 
     assert "approved by your IT team" in environment_guide
 
 
-def test_setup_without_uv_exports_and_installs_as_ci_checks() -> None:
-    """The guide's export is the command CI's check runs and names, and its laptop setup
-    installs that file by hash from a cleared environment through Python's own modules."""
+def test_setup_without_uv_has_ci_make_the_lock_and_installs_it_by_hash() -> None:
+    """Without uv, CI makes the lock on GitHub and Push brings it in, so the guide gives no
+    command that makes it there; on Azure DevOps and GitLab, which have no CI lock, someone
+    with uv makes it with the very export CI's check runs. Its laptop setup installs that
+    file by hash from a cleared environment through Python's own modules."""
     from haute._scaffold import REQUIREMENTS_LOCK_EXPORT, REQUIREMENTS_LOCK_FILE
 
     install_guide = INSTALLING_HAUTE_DOC.read_text(encoding="utf-8")
-    without_uv = install_guide.split("#### When uv itself is barred", 1)[1].split("\n### ", 1)[0]
+    without_uv = install_guide.split("### When uv itself is barred", 1)[1].split("\n### ", 1)[0]
+    on_github, by_hand = without_uv.split("**Making the lock without CI.**", 1)
+    by_hand = by_hand.split("\n**", 1)[0]
 
-    assert f"```powershell\n{REQUIREMENTS_LOCK_EXPORT}\n```" in without_uv
+    assert REQUIREMENTS_LOCK_EXPORT not in on_github
+    assert "uv lock" not in on_github.replace("`uv.lock`", "")
+    assert "Lock file and ruff checks" in on_github
+    assert "**Push**" in on_github
+    assert "Azure DevOps" in by_hand and "GitLab" in by_hand
+    assert "\nuv lock\n" in by_hand
+    assert f"\n{REQUIREMENTS_LOCK_EXPORT}\n" in by_hand
     assert "requirements_lock = true" in without_uv
     for line in (
         '& "C:\\Path\\To\\Approved\\python.exe" -m venv --clear .venv',
@@ -2159,14 +2169,25 @@ def _scaffolded_staging_suffix() -> str:
 
 
 @pytest.mark.parametrize(
-    ("page", "section"),
-    [("targets/databricks.md", "Step 7"), ("index.md", "The configuration file")],
+    ("page", "section", "target"),
+    [
+        ("targets/databricks.md", "Step 7", "databricks"),
+        ("index.md", "The configuration file", "databricks"),
+        ("targets/docker.md", "Step 1", "container"),
+        ("targets/aws.md", "Step 1", "aws-ecs"),
+        ("targets/azure.md", "Step 1", "azure-container-apps"),
+    ],
 )
-def test_deployment_pages_show_the_haute_toml_init_writes(page: str, section: str) -> None:
+def test_deployment_pages_show_the_haute_toml_init_writes(
+    page: str, section: str, target: str
+) -> None:
+    """Each page's first ``haute.toml`` is the file ``haute init`` writes for its target,
+    whole: a setting the page adds that init leaves out, or the other way round, sends a
+    reader looking for a line their file does not have."""
     text = (ROOT / "docs" / "deployment" / page).read_text(encoding="utf-8")
     shown = re.search(r"```toml\n(.*?)```", _h2_section(text, section), flags=re.DOTALL)
     assert shown is not None
-    assert shown.group(1) == haute_toml("motor-pricing", "databricks", "github")
+    assert shown.group(1) == haute_toml("motor-pricing", target, "github")
 
 
 def test_databricks_guide_calls_the_endpoint_a_merge_deploys() -> None:
@@ -2239,7 +2260,7 @@ def test_databricks_guide_quotes_the_errors_an_expired_token_gives(
         assert message.startswith(shown), (message, shown)
 
 
-DEPLOYMENT_OVERVIEW = ROOT / "docs" / "deployment" / "index.md"
+CI_OVERVIEW = ROOT / "docs" / "deployment" / "ci" / "index.md"
 CI_PAGES = {
     "github": ROOT / "docs" / "deployment" / "ci" / "github-actions.md",
     "gitlab": ROOT / "docs" / "deployment" / "ci" / "gitlab.md",
@@ -2337,22 +2358,48 @@ def test_the_azure_devops_page_shows_the_service_connection_as_haute_toml_reads_
 
 @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
 def test_ci_pages_give_the_deploy_jobs_their_time_limits(provider: str) -> None:
-    from haute._scaffold import _CONTAINER_BASED_TARGETS, _deploy_timeout_minutes
-
-    (container_limit,) = {_deploy_timeout_minutes(t) for t in _CONTAINER_BASED_TARGETS}
-    limits = (
-        f"{_deploy_timeout_minutes('databricks')} min on Databricks",
-        f"{container_limit} min on the container targets",
+    """The stage table gives each job the minutes the generated file gives it: the staging
+    job its deploy's and its checks' (``_staging_timeout_minutes``), the production job its
+    deploy's alone."""
+    from haute._scaffold import (
+        _CONTAINER_BASED_TARGETS,
+        BUILD_AND_PUSH_ONLY_TARGETS,
+        SERVICE_UPDATED_TARGETS,
+        _deploy_timeout_minutes,
+        _staging_timeout_minutes,
     )
-    rows = [
-        row
+
+    # A deploy that updates its service waits for the new revision; the other container
+    # targets stop at the pushed image.
+    assert SERVICE_UPDATED_TARGETS == ("azure-container-apps",)
+    (updated_limit,) = {_deploy_timeout_minutes(t) for t in SERVICE_UPDATED_TARGETS}
+    (container_limit,) = {
+        _deploy_timeout_minutes(t)
+        for t in _CONTAINER_BASED_TARGETS
+        if t not in SERVICE_UPDATED_TARGETS
+    }
+    production = (
+        f"{_deploy_timeout_minutes('databricks')} min on Databricks",
+        f"{updated_limit} min on Azure Container Apps",
+        f"{container_limit} min on the other container targets",
+    )
+    (pushed_only,) = {_staging_timeout_minutes(t) for t in BUILD_AND_PUSH_ONLY_TARGETS}
+    staging = (
+        f"{_staging_timeout_minutes('databricks')} min on Databricks",
+        f"{_staging_timeout_minutes('azure-container-apps')} min on Azure Container Apps",
+        f"{_staging_timeout_minutes('container')} min on the generic container target",
+        f"{pushed_only} min on AWS ECS and GCP Cloud Run",
+    )
+    rows = {
+        match.group(1): row
         for row in CI_PAGES[provider].read_text(encoding="utf-8").splitlines()
-        if re.match(
-            r"\s*\| (?:deploy-staging|deploy-production|Deploy(?:Staging|Production)) \|", row
+        if (
+            match := re.match(r"\s*\| (staging|Staging|deploy-production|DeployProduction) \|", row)
         )
-    ]
-    assert len(rows) == 2
-    for row in rows:
+    }
+    assert len(rows) == 2, rows
+    for name, row in rows.items():
+        limits = staging if name.lower() == "staging" else production
         assert all(limit in row for limit in limits), row
 
 
@@ -2375,12 +2422,12 @@ def test_gitlab_page_shows_the_image_the_project_python_selects() -> None:
 def test_the_documented_production_environment_gates_the_production_job(
     provider: str, tmp_path: Path
 ) -> None:
-    """The overview's ``[ci.production]`` table, read as haute.toml reads it, puts the
+    """The CI/CD page's ``[ci.production]`` table, read as haute.toml reads it, puts the
     generated production job under the environment it names."""
     from haute._scaffold import ci_files
     from haute.deploy._config import DeployConfig
 
-    section = _h2_section(DEPLOYMENT_OVERVIEW.read_text(encoding="utf-8"), "Validation and")
+    section = _h2_section(CI_OVERVIEW.read_text(encoding="utf-8"), "Validation and")
     shown = re.search(r"```toml\n(\[ci\.production\]\n.*?)```", section, flags=re.DOTALL)
     assert shown is not None
     (tmp_path / "rating").mkdir()

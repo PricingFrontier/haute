@@ -1,0 +1,104 @@
+# The Underwriter App
+
+Underwriters fill in quotes in an app of their own, separate from the Haute editor. The sheets look as they do in [Preview](preview.md), with none of the editor around them, and the pipeline packed into the app prices the quotes. Underwriters save and manage their quotes there too. The app keeps them in its quote store, a database ([Quote Store](../workbench-deployment/database/quote-store.md)).
+
+Trying the app on your machine, hosting it, releasing it and where its quotes are kept are covered in [Workbench Deployment](../workbench-deployment/index.md).
+
+The bar at the top names the release and, beside it, the environment the app keeps its quotes in. Every app but production's (the dev and staging apps, and the app you try on your machine) has a thin red border round the page, so nobody takes it for the one underwriters quote in.
+
+---
+
+## The Quotes page
+
+The app opens on the Quotes page. On the left are **My work** (the quotes with you), **Team** and **Archived**. Also on the left are the stages of the list on screen, **Draft** and **Final**, each with its count.
+
+Each row shows:
+
+- the quote's reference and option (`ABC-1/2`);
+- its quote name (or its insured when it has no name, or its reference and option when it has neither);
+- its insured, broker and inception date, under the labels the sheets give them;
+- under **Validation**, a green tick when the quote as last saved passes every check, and a red cross when it doesn't.
+
+To find a quote:
+
+- The search matches every word you type against the reference (however its letters are cased), the quote name, insured and broker. `ABC-1/2` finds that option alone.
+- Pressing `/` jumps to the search.
+- In **Team** you can narrow the list to who a quote is with, and order it by when it was saved, by **Quote reference** (A to Z, each reference's options in order) or by its insured.
+- The list, the search and the order are in the page's address, so a link or Back returns to the same list.
+
+Each row has **Read**, **Edit** and an **Actions** menu; clicking the row itself opens nothing.
+
+- **Read** opens the quote to look at it, changing nothing.
+- **Edit** opens it to work on it. One person edits a quote at a time: **Edit** on a quote someone else is editing says who, and **Read** still opens it. A quote is free again as its editor leaves it, or a few minutes after their page closes.
+
+The **Actions** menu holds what you do to the quote as a whole:
+
+| Action | What it does |
+|---|---|
+| **Duplicate**, **Renew** | Open the [New quote](#new-quote) window over the list, filled from the quote as it is saved, its name included, with the reference blank. For a renewal, **is_renewal** is ticked. Key the new reference and **Create** |
+| **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it |
+| **Archive** | Takes the quote out of the lists; it opens read only until restored. You can undo it from the message it shows, and in **Archived**, **Restore** brings it back. An archived quote is restored from this menu only |
+| **Copy link** | Copies the quote's address |
+
+A quote made from another is linked to it.
+
+### New quote
+
+**New quote** (or `N`) opens a window over the list asking for the quote's reference and the quote details your underwriters type: its name, insured, broker, inception and expiry dates, and whether it is a renewal. They are labelled and checked as on the sheets, and start with the columns' defaults.
+
+- The reference is up to 40 characters, without `/` (which the app puts before the option), and isn't `.` or `..`. It is kept as you key it, so `ABC-1` and `abc-1` are two references. A reference already in use is refused, naming the quote that holds it, with **Open it**.
+- The quote's name must be keyed too, as it can't be changed once the quote is made. Any other detail the analyst made required can be left empty here: the quote asks for it when it is marked final.
+- **Create** makes the quote, a **Draft** holding what you keyed, and opens it. One left with nothing more typed stays a **Draft** until archived.
+- **Cancel** or Escape closes the window and makes nothing.
+- If the answer is lost while the quote is being made, the window offers **Try again**, which sends exactly what was sent the first time. If you close the window instead, the app keeps what was sent. The next time the app opens in that tab, it offers the quote back, with **Try again** or **Discard**. So a quote is never made twice.
+
+## A quote
+
+A quote opens at its own address: read only from **Read** (with **Save** greyed out), or held as yours from **Edit**. A new quote opens to edit. **← Quotes** returns to the list as you left it.
+
+While you edit a quote, the app holds it for you, and nobody else can save or change it.
+
+- If your page stops renewing its hold, say after the laptop slept, and someone else starts editing, your page turns read only and names them. What you typed is kept in the browser.
+- If someone else is editing the quote, **Try again** takes it once they have left.
+- The app keeps these holds in its memory, so a restart frees every quote.
+
+The bar holds the quote's reference and option (`ABC-1/2`), its name (its `quote_name`, given in the New quote window and never changed after), its stage, and:
+
+| Button | What it does |
+|---|---|
+| **Save** | Saves the quote with its price ([Saving a quote](#saving-a-quote)) |
+| **Mark final** | Makes the quote the final quotation, once it is saved with a price of the running release and passes every check the analyst set: required columns, ranges, allowed values and validations ([Validation](preview.md#validation)). Until then it is greyed out, and **Validation** lists what fails |
+| **Validation** | Outlined green while the quote on the sheets passes every check, and red, with the number failing, while it fails any. Press it to list what fails. It reads what is on the sheets now, saved or not |
+| **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for amending it. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
+
+A final quote can't be saved until someone amends it. On a final quote, **Amend** takes the place of **Mark final**. It asks for a reason and takes the quote back to **Draft**. The quote's next save replaces the final quotation.
+
+Beneath the bar are:
+
+- who saved the quote and when
+- where it came from
+- who it is with, which you can change
+
+Assigning, archiving, restoring, marking final and amending a quote change those details alone: its values and price are kept. **Activity**, under **History**, shows when it moved.
+
+### Saving a quote
+
+The quote is priced as you enter it, as Preview prices the sample, with no **Price** to press and no **Clear**. A quote opened to edit is priced again when it was saved unpriced, or priced on another release.
+
+- **Save** (or Ctrl+S) waits for that pricing and keeps the quote with its price, or without one when it couldn't be priced (the bar says why). The app prices it again as it saves, and says so if the results it keeps changed.
+- A save replaces what the quote held, so to keep an offer as it stood, duplicate the quote from the Quotes page first.
+- A save is refused only when a value isn't of its column's type, naming each one. A required value left empty, or a value outside its range, saves.
+- The app never shows underwriters whether a quote is priced: what they see is whether it is final.
+
+A quote opens on the sheets of the release the app is running, whichever release it was saved on. In a table with [a row for each value](schema.md#a-row-for-each-value), a row whose value the running release no longer allows is left off the sheets, and the app names it as having no place on them.
+
+### When someone else saved it
+
+If a colleague saves a quote while you have it open, your save is refused. The message names who saved it, and your values are kept. You can then:
+
+- open the newest; or
+- save yours as a new quote, keying its reference in the window filled from your values. It opens and prices as a duplicate does, and **Save** keeps its price.
+
+If your save's answer was lost and a colleague saved the quote after it landed, the app says your save was made and offers the newest.
+
+Values you haven't saved are kept in the browser and offered back when you open the quote again, and leaving with them asks first.

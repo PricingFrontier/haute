@@ -109,11 +109,11 @@ class ApiInputConfig(NodeConfigBase, total=False):
     """A Quote Input: the request's sample file and the tables read from it."""
 
     path: str
-    """The sample request file, relative to the project root (a JSON, JSONL, NDJSON, XML or flat
+    """The sample request file, relative to the project root (a JSON, JSONL, NDJSON or XML
     file)."""
     tables: list[TableV2]
-    """For a structured request file, the tables read from it: each a path into the document, a
-    label, and its columns. A CSV sample's table types its columns, which it reads by name."""
+    """The tables read from the request file: each a path into the document, a label, and its
+    columns."""
 
 
 @closed
@@ -196,7 +196,8 @@ class DataInputDatabaseConfig(_DataInputCommon, total=False):
     format: Literal["database"]
     """The format of a database read: `database`."""
     connection: str
-    """The named connection in `connections.toml`; exactly one of `connection` and `uri`."""
+    """The name of the environment variable that holds the database URI; exactly one of
+    `connection` and `uri`."""
     uri: str
     """A credential-free database URI; exactly one of `connection` and `uri`."""
     query: str
@@ -285,7 +286,8 @@ class DataOutputDatabaseConfig(_DataOutputPolarsCommon, total=False):
     format: Literal["database"]
     """The format of a database write: `database`."""
     connection: str
-    """The named connection in `connections.toml`; exactly one of `connection` and `uri`."""
+    """The name of the environment variable that holds the database URI; exactly one of
+    `connection` and `uri`."""
     uri: str
     """A credential-free database URI; exactly one of `connection` and `uri`."""
     table: str
@@ -298,8 +300,8 @@ class DataOutputLakehouseConfig(_DataOutputPolarsCommon, total=False):
 
     output_type: Required[Literal["lakehouse"]]
     """The destination: a lakehouse table."""
-    format: Literal["delta", "iceberg"]
-    """The table format: `delta` or `iceberg`."""
+    format: Literal["delta"]
+    """The table format: `delta`."""
     path: str
     """The table's location."""
 
@@ -517,8 +519,6 @@ class RatingStepConfig(CodeSurfaceConfig, total=False):
 class ScenarioExpanderConfig(CodeSurfaceConfig, total=False):
     """A Scenario Expander: one row per quote and grid value."""
 
-    quote_id: str
-    """The column identifying each quote."""
     column_name: str
     """The column the grid value is written to, such as `scenario_value`."""
     min_value: float
@@ -532,7 +532,6 @@ class ScenarioExpanderConfig(CodeSurfaceConfig, total=False):
 
 
 SCENARIO_EXPANDER_CONFIG_KEYS: tuple[str, ...] = (
-    "quote_id",
     "column_name",
     "min_value",
     "max_value",
@@ -1219,6 +1218,12 @@ def _api_input_gaps(
     return []
 
 
+def _check_api_input(config: Mapping[str, Any]) -> None:
+    from haute._api_input_schema import check_quote_input_path
+
+    check_quote_input_path(config)
+
+
 def _check_data_input(config: Mapping[str, Any]) -> None:
     from haute._polars_io_registry import validate_data_input_config
 
@@ -1578,6 +1583,7 @@ _MODELS: tuple[NodeConfigModel, ...] = (
     NodeConfigModel(
         NodeType.API_INPUT,  # the Quote Input alone
         ApiInputConfig,
+        check=_check_api_input,
         completeness=_api_input_gaps,
     ),
     NodeConfigModel(NodeType.WORKBENCH_INPUT, WorkbenchInputConfig),

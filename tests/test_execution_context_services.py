@@ -19,13 +19,13 @@ from haute._execution_context import (
 )
 from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, PipelineGraph
-from haute.deploy._request_frame import RequestReader
 from haute.deploy._request_rows import RequestRows
 from haute.errors import (
     InsufficientMemoryError,
     RequestRefusedError,
 )
 from haute.graph_utils import NodeType
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._training_helpers import PREPARATION_JOIN_TIMEOUT_S, join_training_preparation
 from tests.conftest import (
     make_edge,
@@ -289,7 +289,7 @@ def test_deploy_batch_graph_routing_stays_live_for_source_switch(tmp_path) -> No
                     "data": {
                         "label": "Live API Request",
                         "nodeType": NodeType.API_INPUT.value,
-                        "config": {"path": ""},
+                        "config": quote_input_config({"origin": "str", "value": "int"}),
                     },
                 },
                 {
@@ -339,7 +339,7 @@ def test_deploy_batch_graph_routing_stays_live_for_source_switch(tmp_path) -> No
 
     result = score_graph(
         graph,
-        pl.DataFrame({"origin": ["live", "live"], "value": [1, 2]}),
+        quote_request([{"origin": "live", "value": 1}, {"origin": "live", "value": 2}]),
         input_node_ids=["live_src"],
         output_node_id="output",
         artifact_paths={"batch_src__batch.parquet": str(batch_path)},
@@ -1353,8 +1353,6 @@ def test_training_start_maps_runtime_memory_failure_to_http_507(
 
 
 def test_deploy_pyfunc_predict_creates_admitted_live_context(monkeypatch) -> None:
-    import pandas as pd
-
     from haute.deploy._model_code import HauteModel
 
     monkeypatch.setenv("HAUTE_DEPLOY_LIVE_MEMORY_LIMIT_MB", "128")
@@ -1368,13 +1366,12 @@ def test_deploy_pyfunc_predict_creates_admitted_live_context(monkeypatch) -> Non
     model._artifact_paths = {}
     model._output_fields = None
     model._request_rows = RequestRows("in_request_order")
-    model._reader = RequestReader(records=False, schema={"feature": pl.Float64()})
     expected_result = pl.DataFrame({"score": [0.25]})
 
     with patch("haute.deploy._scorer.score_graph", return_value=expected_result) as score:
-        result = model.predict(object(), pd.DataFrame({"feature": [1.0]}))
+        result = model.predict(object(), [{"feature": 1.0}])
 
-    assert result["score"].to_list() == [0.25]
+    assert result == [{"score": 0.25}]
     context = score.call_args.kwargs["execution_context"]
     assert context.profile == ExecutionProfile.DEPLOY_LIVE
     assert context.memory_limit_bytes == 128 * 1024 * 1024

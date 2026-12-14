@@ -1,6 +1,6 @@
 # Databricks
 
-This guide walks you through setting up a Haute pipeline to deploy to **Databricks Model Serving** - step by step, from scratch. The Databricks adapter is the end-to-end deployment path: it registers the model and creates or updates its serving endpoint. A CI run performs that action only when your team enables the generated workflow and supplies the required credentials.
+This guide walks you through setting up a Haute pipeline to deploy to **Databricks Model Serving**, step by step, from scratch. Databricks is the one target where Haute does the whole deploy: it registers the model and creates or updates its serving endpoint. CI does that only once your team has set up the generated workflow in your CI provider and added the credentials ([Step 3](#step-3-add-credentials-to-ci)).
 
 !!! info "What is Databricks Model Serving?"
     Databricks is a cloud platform for data and AI. **Model Serving** is a feature that takes a model (in this case, your pricing pipeline) and hosts it as a live web address (called an [API](../before-you-start.md#what-is-an-api)) that accepts quote data and returns results. You don't need to manage any servers.
@@ -16,18 +16,7 @@ This guide has **9 steps**. You don't need to do them all in one sitting.
 - **Steps 4-6** are **Databricks infrastructure** - set up Unity Catalog, MLflow, and Model Serving. You or your data engineer do these once. If your workspace is already set up, you may be able to skip some of these.
 - **Steps 7-9** are **your ongoing workflow** - review your config, deploy by merging to main, and call the API.
 
----
-
-## How it works
-
-The generated CI workflow is designed to run `haute deploy`; you may use it after reviewing and adapting it. A typical workflow is:
-
-1. **Edit your pipeline** locally and preview with `haute serve`
-2. **Push your changes** and open a pull request - CI validates automatically
-3. **Merge to main** - the generated workflow runs a staging deploy, then smoke and impact commands if the deploy succeeds
-4. **Review the result** and use a CI-provider approval/process to decide whether to run the separate production workflow
-
-Set up the configuration (`haute.toml`), Databricks infrastructure (steps below), CI secrets, and your CI provider's branch/environment protections. Haute does not enforce approval counts or create those protections.
+You will also set your CI provider's branch and environment protections ([Who can start production](../ci/index.md#who-can-start-production)). Haute does not enforce approval counts or create those protections.
 
 ---
 
@@ -38,8 +27,8 @@ Before you start, you need:
 - A **Databricks workspace** (your organisation probably already has one)
 - **Python 3.11+** installed on your machine
 - **Haute** installed with Databricks extras (`uv add "haute[databricks]"` - see [Installing Haute](../../getting-started/installing-haute.md#installing-extras))
-- A **pipeline with an output** and **test quotes of your own**. The starter pipeline is empty, and CI's dry-run deploy fails on it with "No nodes found" ("No output node found" on a pipeline without an output): build your pipeline, ending in a [Quote Response](../../building-models/nodes/output.md), and replace the starter `tests/quotes/example.json` with your own [test quotes](../index.md#test-quotes) before you push
-- A **repository** on your CI provider for the project: [Before You Start](../before-you-start.md#starting-a-new-repository) covers creating one for a new project
+- A **pipeline with an output** and **test quotes of your own**. Build your pipeline, ending in a [Quote Response](../../building-models/nodes/output.md), and replace the starter `tests/quotes/example.json` with your own [test quotes](../index.md#test-quotes) before you push. CI's dry-run deploy fails on the empty starter pipeline with "No nodes found", and on a pipeline without an output with "No output node found"
+- A **repository** on your CI provider for the project: "Starting a new repository" covers creating one for a new project on [GitHub](../ci/github-actions.md#starting-a-new-repository), [GitLab](../ci/gitlab.md#starting-a-new-repository) or [Azure DevOps](../ci/azure-devops.md#starting-a-new-repository)
 
 If you haven't initialised your project yet, open your VS Code terminal and run:
 
@@ -80,6 +69,7 @@ A **Personal Access Token** (PAT) is like a password that Haute uses to talk to 
 5. Fill in:
     - **Comment:** `haute-deploy` (so you remember what it's for)
     - **Lifetime:** 90 days (or whatever your organisation allows)
+    - The scope type: choose **Other APIs**, which lets you pick the scopes, and add the ones the token needs, or more if your team prefers a wider token ([What each token must be able to do](#what-each-token-must-be-able-to-do)). **BI Tools** is Databricks' choice for tools that query SQL warehouses, such as Tableau or Power BI
 6. Click **Generate**
 7. **Copy the token immediately** - you won't be able to see it again
 
@@ -98,24 +88,56 @@ The four values you need are:
 | `DATABRICKS_MLFLOW_HOST` | The workspace URL that hosts your MLflow experiments and Unity Catalog models |
 | `DATABRICKS_MLFLOW_TOKEN` | A personal access token whose scopes cover MLflow and the model registry |
 | `DATABRICKS_RATING_HOST` | Your workspace URL from Step 1 |
-| `DATABRICKS_RATING_TOKEN` | A personal access token whose scopes cover Model Serving |
+| `DATABRICKS_RATING_TOKEN` | A personal access token whose scopes cover Model Serving and reading Unity Catalog |
+
+**Only have the one token?** When one token's scopes cover everything, the MLflow pair and the `RATING` pair can both hold the same workspace URL and the same token. Only the names differ.
+
+### What each token must be able to do
+
+A token's scopes are the parts of Databricks it may use. Your team can give each token only what it needs, or use one token with wider scopes for both pairs. Either works, as long as each token covers this:
+
+| Token | What Haute does with it | Scopes Databricks lists for it |
+|---|---|---|
+| `DATABRICKS_MLFLOW_TOKEN` | Creates the MLflow experiment when it is missing, and logs each staging deploy to it. Checks that the Unity Catalog schema exists, registers the model there and records the commit on the version. Reads the version's identity in Unity Catalog, so each later step can check it is the version the run deployed. For production, copies the version the run checked into the production model | `mlflow` and `unity-catalog`. Also `workspace` when Haute creates the experiment, since it creates the experiment's folder first |
+| `DATABRICKS_RATING_TOKEN` | Creates and updates the serving endpoint and waits for it to serve. Scores quotes against it for the smoke test and the impact analysis. For the smoke test and the impact analysis, reads which version the staging endpoint serves. For the staging deploy, the two checks and production, reads the version's identity in Unity Catalog as the serving workspace resolves it | `model-serving`, and `unity-catalog` for reading the model version (its read-only form, `unity-catalog:read`, is enough) |
+
+The scope names are read from [Databricks' list of scopes](https://docs.databricks.com/api/workspace/api/scopes), which describes what each one covers. The list is where to start, not a tested minimum. If Databricks refuses a call the token's scopes do not cover, the deploy stops with Databricks' reason: add the scope and deploy again.
+
+Scopes say which parts of Databricks a token may call. What it may do there is still decided by its user's permissions, listed under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy).
+
+**The two workspaces must share a metastore.** Haute reads each model version's identity in Unity Catalog through the MLflow workspace (`DATABRICKS_MLFLOW_HOST`) and through the serving workspace (`DATABRICKS_RATING_HOST`), and stops when the two resolve the model's name to different versions: the endpoints would then serve something other than what the registry holds. When both pairs name the same workspace, this always holds.
 
 !!! note "Why separate MLflow and `RATING` credentials?"
-    Databricks token scopes can be narrow, so three credential spaces stay separate. The deploy logs and registers the model through MLflow with the `DATABRICKS_MLFLOW_*` pair, then creates or updates the serving endpoint with the `DATABRICKS_RATING_*` pair. The general `DATABRICKS_HOST`/`DATABRICKS_TOKEN` pair is for data access in the editor and is never used by MLflow or by the deploy. The values can be the same workspace URL and token when one token's scopes cover everything - only the names differ, and the deploy fails with a clear error naming any missing variable before it contacts Databricks.
+    A Databricks token's scopes (what it is allowed to do) can be narrow, so Haute reads three separate pairs of variables, and `.env.example` holds all three. One token can serve all three when its scopes cover them.
 
-The deploy, smoke, impact and release-tag steps all read these four, and `haute deploy` names every one that is missing before it does anything else.
+    | Pair | What reads it |
+    |---|---|
+    | `DATABRICKS_MLFLOW_HOST`, `DATABRICKS_MLFLOW_TOKEN` | MLflow: the editor's experiment tracking and model registry, and the deploy, which logs and registers the model through MLflow with this pair |
+    | `DATABRICKS_RATING_HOST`, `DATABRICKS_RATING_TOKEN` | The serving endpoints: the deploy, which then creates or updates the serving endpoint with this pair, and `haute smoke` and `haute impact` |
+    | `DATABRICKS_HOST`, `DATABRICKS_TOKEN` (data access) | The editor, to browse the workspace and read and write its tables. No CI step reads it, and MLflow and the deploy never use it |
+
+The staging job's deploy, smoke and impact steps all read the four secrets, and so does the production step. The step that tags the release reads none: it takes the version from the production step's receipt. The dry run that checks each pull request reads the MLflow pair, and no other secret: it fetches a model or an optimiser result your pipeline takes from MLflow, as a deploy does. `haute deploy` names every one that is missing before it does anything else, so before it contacts Databricks.
 
 ### On GitHub: let Haute set them
 
-On GitHub, one command stores all four. Copy `.env.example` to `.env` and fill in the four values (`.env` is gitignored, so it never reaches the repository), sign in to the [GitHub CLI](https://cli.github.com) once with `gh auth login`, then run this in your project:
+On GitHub, Haute stores all four for you:
 
-```powershell
-haute ci secrets
-```
+1. Copy `.env.example` to `.env` and fill in the four values. `.env` is gitignored, so it never reaches the repository.
+2. Sign in to the [GitHub CLI](https://cli.github.com) once, with `gh auth login`.
+3. Run this in your project:
 
-It checks that Databricks accepts both pairs, then stores the four values as encrypted repository secrets, printing their names and never their values. `haute ci secrets --check` lists which of the four the repository has.
+    ```powershell
+    haute ci secrets
+    ```
 
-With the GitHub CLI signed in, the editor does this for you too. The Push that first publishes your project to an empty GitHub repository stores whichever of the four the repository doesn't have, before `main` arrives. A later Push that finds some missing offers **Set from .env** in the Git panel. The editor never replaces a secret the repository already has: run `haute ci secrets` to change one.
+It checks that Databricks accepts both pairs, by asking which user each token signs in as, then stores the four values as encrypted repository secrets, printing their names and never their values. If a token's scopes do not allow that question, the check refuses a token the deploy could use: `haute ci secrets --no-verify` stores the values unchecked. `haute ci secrets --check` lists which of the four the repository has.
+
+With the GitHub CLI signed in, the editor does this for you too:
+
+- **The first Push**, the one that publishes your project to an empty GitHub repository, stores whichever of the four the repository doesn't have. It does this before it publishes `main`.
+- **A later Push** that finds some missing offers **Set from .env** in the Git panel.
+
+The editor never replaces a secret the repository already has. To change one, run `haute ci secrets`.
 
 ### By hand, or on another CI provider
 
@@ -129,7 +151,7 @@ How to add them depends on your CI provider:
     It depends on where your code is hosted. If you access your project on **github.com**, you're using GitHub. If it's **gitlab.com** (or a company GitLab server), you're using GitLab. If it's **dev.azure.com**, you're using Azure DevOps. If you're not sure, ask your IT team or tech lead: *"Where is our code repository hosted?"* They'll tell you GitHub, GitLab, or Azure DevOps.
 
 !!! note "You never deploy from your laptop"
-    You never run `haute deploy` locally: the CI runner has the credentials, and you just merge to main. The `.env` on your laptop serves the editor and `haute ci secrets` ([which pair does what](../index.md#credentials)).
+    You never run `haute deploy` locally: the CI runner has the credentials, and you just merge to main. The `.env` on your laptop serves the editor and `haute ci secrets` ([which pair does what](#step-3-add-credentials-to-ci)).
 
 ---
 
@@ -176,9 +198,7 @@ schema = "pricing"
 ## Step 5: Set up an MLflow experiment
 
 !!! info "What is MLflow?"
-    MLflow is a logging system built into Databricks that keeps an audit trail of every version you deploy - think of it as a version history for your pricing models. Every time you deploy, Haute creates an **MLflow run** recording what was deployed, when, and by whom. These runs are grouped inside an **experiment** (which is just a named folder for runs).
-
-Every time you deploy, Haute logs the deployment as an MLflow run inside an experiment. This gives you a full history of every version you've ever deployed.
+    MLflow is a logging system built into Databricks that keeps an audit trail of every version you deploy - think of it as a version history for your pricing models. Every staging deploy creates an **MLflow run** recording what was deployed, when, and by whom, and production releases the model version that run registered. These runs are grouped inside an **experiment** (which is just a named folder for runs).
 
 ### Option A: Let Haute create it automatically
 
@@ -193,10 +213,10 @@ experiment_name = "/Shared/haute/motor-pricing"
 
 1. In Databricks, click **Experiments** in the left sidebar (under Machine Learning)
 2. Click **Create Experiment**
-3. Set the name to `/Shared/haute/motor-pricing` (or whatever matches your pipeline)
+3. Set the name to `/Shared/haute/motor-pricing-staging`: the path in `haute.toml` followed by the staging suffix
 4. Click **Create**
 
-Staging deploys log to the same path with the staging suffix, `/Shared/haute/motor-pricing-staging`: create that one too, or let Haute create both.
+Every deploy CI runs is a staging deploy, which logs to the path in `haute.toml` followed by the staging suffix. The production step logs no run, because it releases the version a staging run registered and checked, so nothing is logged to the path without the suffix.
 
 !!! tip "Naming convention"
     We recommend `/Shared/haute/<your-model-name>` so all team members can access it:
@@ -272,38 +292,56 @@ endpoint_suffix = "-staging"
 | `serving_scale_to_zero` | Whether the endpoint shuts down when idle (saves money) | `true` |
 | `dir` (`[test_quotes]`) | Where the [test quotes](../index.md#test-quotes) are, when not in `tests/quotes`. `haute init` leaves it out | `"tests/quotes"` |
 | `impact_dataset` | The Parquet portfolio sample the impact step scores. Left unset, as `haute init` leaves it, the impact step compares your test quotes instead. CI can read only files in the repository, and `haute init` gitignores the project root's `files/`, so commit a sample you are allowed to share somewhere else (for example `tests/impact/portfolio_sample.parquet`) and point this at it | `"tests/impact/portfolio_sample.parquet"` |
-| `min_approvers` | A record of how many approvals your team expects; your CI provider's settings enforce it | `2` |
+| `min_approvers` | A record of how many approvals your team expects. Nothing in Haute enforces it: set the approval rule in your CI provider ([Who can start production](../ci/index.md#who-can-start-production)) | `2` |
 | `provider` | The CI provider `haute init` generated workflows for | `"github"` |
 | `endpoint_suffix` | Added to the endpoint, model and experiment names for staging deploys. The generated workflows hold it, so after changing it run `haute ci update` and commit the workflows | `"-staging"` |
 
 ---
 
+## Checklist
+
+Before your first deploy, confirm:
+
+- [ ] You have your Databricks workspace URL
+- [ ] You have a Personal Access Token
+- [ ] All four are added as CI secrets (`DATABRICKS_MLFLOW_HOST`, `DATABRICKS_MLFLOW_TOKEN`, `DATABRICKS_RATING_HOST`, `DATABRICKS_RATING_TOKEN`): `haute ci secrets --check` confirms it on GitHub
+- [ ] Unity Catalog is enabled with a catalog and schema
+- [ ] `haute.toml` has the correct `experiment_name`, `catalog`, and `schema`
+- [ ] Model Serving is available in your workspace
+- [ ] Your pipeline ends in a [Quote Response](../../building-models/nodes/output.md), and `tests/quotes/` holds your own quotes, in the [test quote format](../index.md#test-quotes), in place of the starter `example.json`
+- [ ] `impact_dataset` points at a portfolio sample committed to the repository, or is left unset to compare the test quotes
+- [ ] CI/CD workflows are committed to your repository, with `pyproject.toml` and `uv.lock`
+- [ ] CI validation passes on a pull request
+
+---
+
 ## Step 8: Deploy by merging to main
 
-Once your configuration is set up and CI secrets are in place, you can deploy through your CI process. The starter workflow is a sequence of commands, not an enforced governance policy:
+Once your configuration is set up and the CI secrets are in place, you deploy through CI. The starter workflow runs commands in order. It does not enforce who approves a release.
 
 1. **Push your changes** to a branch and open a [pull request](../before-you-start.md#4-ask-for-a-review-pull-request)
-2. **CI validates automatically** - lints your code, runs tests, and does a dry-run deploy to check your pipeline parses and test quotes pass
-3. **Merge the PR** - the generated staging workflow requests deployment to `motor-pricing-staging`, then invokes smoke and impact commands if that command succeeds
-4. **Review the impact report** - download it from CI if the impact job ran, and check the premium changes make sense
-5. **Promote deliberately** - use the separate production workflow and any CI-provider approval rule your team configured
+2. **CI validates automatically** - it lints your code, runs tests, and does a dry-run deploy to check your pipeline parses and your test quotes pass
+3. **Merge the PR** - the generated staging job deploys to `motor-pricing-staging`. If the deploy succeeds, it runs the smoke test and then the impact comparison
+4. **Review the impact report** - download it from CI if the impact step ran, and check the premium changes make sense
+5. **Start the production deploy** - release the run whose report you read, under whatever approval rule your team has set in the CI provider
 
-`haute deploy` waits until the endpoint serves the new version before it finishes. A first deploy builds the model's environment and starts its container, which can take **10–20 minutes**; later deploys are usually quicker, and the generated deploy job allows an hour. If Databricks cannot build or start the model, the deploy fails with its reason and the end of the build log, and the endpoint keeps serving the previous version. Smoke and impact then run against a ready endpoint.
+**The production step logs no new model.** It copies the model version that run's smoke test and impact analysis checked into the production model, `main.pricing.motor-pricing`, and points the `motor-pricing` endpoint at the copy. It takes the version from the run's record, not from what staging serves now, so a later deploy to staging changes nothing it releases. Databricks still builds the endpoint's environment for the copy, from the same model files and the same locked packages. When it cannot do this, the step stops and leaves the production endpoint as it was ([The production step stops](#the-production-step-stops)).
+
+**Every production run makes a new copy.** Running the production step again makes another version of the production model, and Databricks builds its environment again. A copy is never reused, and that is deliberate: a version's tags and other details can be written by anyone who can make versions in the production model, so nothing on a version shows for certain that it holds the checked files. A run again also applies the production job's serving settings again, so a change to them takes effect.
+
+`haute deploy` waits until the endpoint serves the new version before it finishes, so smoke and impact run against a ready endpoint.
+
+- **How long it takes.** A first deploy builds the model's environment and starts its container, which can take **10–20 minutes**. Later deploys are usually quicker. The generated staging job allows 80 minutes for the deploy and both checks, and the production job an hour.
+- **If it fails.** If Databricks cannot build or start the model, the deploy fails with its reason and the end of the build log, and the endpoint keeps serving the previous version.
 
 !!! success "What does success look like?"
     After Databricks reports the endpoint **Ready** and the corresponding smoke and impact commands have run, you should see:
 
-    1. **In your CI provider** - green validation and deploy jobs; smoke and impact can be green only after endpoint readiness and valid endpoint configuration
+    1. **In your CI provider** - green validation and staging jobs. The staging job's smoke and impact steps pass only once the endpoint is ready and the endpoint's configuration is valid
     2. **In Databricks** - click **Serving** in the left sidebar and you'll see your endpoint with status **Ready** and a green indicator: `motor-pricing-staging` after a merge, and `motor-pricing` once the production workflow has run
-    3. **In MLflow** - click **Experiments** in the left sidebar, navigate to your experiment (`/Shared/haute/motor-pricing-staging` for staging, `/Shared/haute/motor-pricing` for production), and you'll see a new run logged with the deployment details. The staging model is registered as `main.pricing.motor-pricing-staging`
+    3. **In MLflow** - click **Experiments** in the left sidebar, navigate to your experiment, `/Shared/haute/motor-pricing-staging`, and you'll see a new run logged with the deployment details. The staging model is registered as `main.pricing.motor-pricing-staging`. Once the production workflow has run, `main.pricing.motor-pricing` holds a copy of that version, whose tags name the commit (`haute_commit`) and the staging version it was copied from (`haute_source`)
 
     If you see all three, your pipeline is live and serving premiums.
-
-If CI reports errors during validation, the most common causes are:
-
-- **Missing model files** - check that the files referenced in your pipeline (e.g. `models/freq.cbm`) exist
-- **Test quote schema mismatch** - your test quote JSON fields don't match what your pipeline expects
-- **Pipeline syntax error** - there's a bug in your Python file
 
 See your CI provider's setup guide for full details: [GitHub Actions](../ci/github-actions.md), [GitLab](../ci/gitlab.md), or [Azure DevOps](../ci/azure-devops.md).
 
@@ -312,6 +350,8 @@ See your CI provider's setup guide for full details: [GitHub Actions](../ci/gith
 ## Step 9: Call the API
 
 Once the endpoint is live, you can call it from any system that can make HTTP requests. After a merge, the endpoint is the staging one, `motor-pricing-staging`, which the examples below call. The production endpoint, `motor-pricing`, answers once the production workflow has run: drop the suffix from the name to call it.
+
+A request sends its quotes under `inputs`: a list holding each quote as it is, one or several. The answer holds a row per quote, in the order the quotes were sent, under `predictions`. What a quote may leave out, and how a request with several quotes is answered, is on the [Requests](../requests.md) page.
 
 ### Using Python (recommended)
 
@@ -330,7 +370,7 @@ headers = {
     "Content-Type": "application/json",
 }
 payload = {
-    "dataframe_records": [
+    "inputs": [
         {"IDpol": 99001, "VehPower": 7, "DrivAge": 42, "Area": "C", "VehBrand": "B12"}
     ]
 }
@@ -347,7 +387,7 @@ from databricks.sdk import WorkspaceClient
 w = WorkspaceClient()
 response = w.serving_endpoints.query(
     name="motor-pricing-staging",
-    dataframe_records=[
+    inputs=[
         {"IDpol": 99001, "VehPower": 7, "DrivAge": 42, "Area": "C", "VehBrand": "B12"}
     ],
 )
@@ -363,7 +403,7 @@ curl -X POST `
   "https://<your-workspace-url>/serving-endpoints/motor-pricing-staging/invocations" `
   -H "Authorization: Bearer <your-token-here>" `
   -H "Content-Type: application/json" `
-  -d '{\"dataframe_records\": [{\"IDpol\": 99001, \"VehPower\": 7, \"DrivAge\": 42, \"Area\": \"C\", \"VehBrand\": \"B12\"}]}'
+  -d '{\"inputs\": [{\"IDpol\": 99001, \"VehPower\": 7, \"DrivAge\": 42, \"Area\": \"C\", \"VehBrand\": \"B12\"}]}'
 ```
 
 !!! tip "Prefer the Python example above"
@@ -373,6 +413,14 @@ curl -X POST `
 
 ## Troubleshooting
 
+### CI fails during validation
+
+If CI reports errors during validation, the most common causes are:
+
+- **Missing model files** - check that the files referenced in your pipeline (e.g. `models/freq.cbm`) exist
+- **Test quote schema mismatch** - your test quote JSON fields don't match what your pipeline expects
+- **Pipeline syntax error** - there's a bug in your Python file
+
 ### "PERMISSION_DENIED" on deploy
 
 Your token needs these permissions:
@@ -381,11 +429,67 @@ Your token needs these permissions:
 - **USE CATALOG** and **USE SCHEMA** on Unity Catalog, and **CREATE MODEL** on the schema to register the model
 - **Can Manage** on serving endpoints (or ask an admin to create the endpoint first)
 
+A deploy records the commit on each model version it registers, and the production step copies the checked staging version into the production model. The user whose token registered a model owns it, and an owner can do both. When someone else owns a registered model, the MLflow token's user also needs:
+
+- **APPLY TAG** on the staging model and on the production model
+- **EXECUTE** on the staging model
+- **CREATE MODEL VERSION** on the production model
+
+The serving token's user (`DATABRICKS_RATING_TOKEN`) reads the model versions too, to check that each is the version the run deployed. It needs, unless it owns the models:
+
+- **EXECUTE** on the staging registered model and on the production registered model
+- **USE CATALOG** on their catalog and **USE SCHEMA** on their schema
+
+Databricks' page for reading a model version ([Get a Model Version](https://docs.databricks.com/api/uc-registered-models/v1/get-model-version)) names these, and the `unity-catalog` scope. They are read from Databricks' documentation. They are where to start, not a tested minimum: if Databricks refuses the copy, the record or the read, the step stops with Databricks' reason.
+
 Ask your Databricks admin to grant these if you see permission errors. This is usually someone in your IT or data engineering team - the person who set up the Databricks workspace.
+
+### The smoke test or the impact analysis stops
+
+The smoke test and the impact analysis check that the staging endpoint serves exactly the model version this run's deploy registered, before they score and again after. When it does not, the check stops and writes no record, so the run has nothing to release:
+
+| The message says | What it means | What to do |
+|---|---|---|
+| `staging (...) does not exist` | The staging endpoint was deleted after this run's deploy | Run the staging job again, or start a new run |
+| `staging (...) is being updated` | Another deploy, or a change in the workspace, is updating the staging endpoint | Wait until the staging endpoint is **Ready**, then run the staging job again, or start a new run |
+| `serves ..., not version ... alone, which this run deployed` | Another deploy, or a change by hand, has put another version on staging | Run the staging job again, or start a new run |
+| `is no longer the version this run deployed` | The staging model was renamed, or the version made again under the same number | Run the staging job again, or start a new run |
+| `staging changed while the smoke test ran` or `staging changed while the impact analysis ran` | One of the changes above happened while the check scored. The rest of the message says which | Run the staging job again, or start a new run |
+
+Running the staging job again deploys and checks again from the start.
+
+### The production step stops
+
+The production step releases the model version the run's record names: the one that run's smoke test and impact analysis checked, whatever staging serves now. When it cannot, it stops and leaves the production endpoint as it was:
+
+| The message says | What it means | What to do |
+|---|---|---|
+| `The endpoint ... is being updated ... Nothing was copied.` | The production endpoint is still being updated: by an earlier production run, such as one cancelled while it waited, or in the workspace | Wait until the production endpoint is **Ready** on the **Serving** page, then run the production step again |
+| `is no longer the version the run checked` | Since the run, the staging model was renamed, or the version made again under the same number. Nothing was copied | Release a new run |
+| `changed while it was copied` | The staging version changed while the copy was made. The copy stays in the production model as a version no endpoint serves, and the endpoint was not changed | Release a new run |
+| `Databricks refused to copy version ...` or `refused to record ...` | Databricks would not copy the checked version, or would not tag the copy. The message carries Databricks' reason. A copy that could not be tagged stays in the production model as a version no endpoint serves | When the reason is a permission, grant those under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy), then run the step again |
+| `could not be read from Unity Catalog` | A token's user may not read the model version. The message carries Databricks' reason | Grant those under ["PERMISSION_DENIED" on deploy](#permission_denied-on-deploy), then run the step again |
+
+Each production run makes a new copy, so running the step again after it has released makes another version of the production model and points the endpoint at it ([Step 8](#step-8-deploy-by-merging-to-main)).
+
+### "resolve version ... to different versions"
+
+The full message starts "The MLflow workspace and the serving workspace resolve version ... of ... to different versions" and goes on "the two must share a metastore". The staging deploy, the checks and the production step each stop this way, before they change the endpoint.
+
+The MLflow pair of secrets and the `RATING` pair name workspaces that resolve the model's name in different Unity Catalog metastores, so the endpoints would serve something other than what the registry holds. Point both pairs at workspaces that share a metastore, or at the same workspace ([The two workspaces must share a metastore](#what-each-token-must-be-able-to-do)), then start a new run.
+
+### "git names none here"
+
+The full message is "A deploy records the commit it puts into service, and git names none here: run it in a clone of the project with git installed and a commit checked out." A staging deploy records the commit it deploys, so it stops, before it logs anything, where git names no commit checked out.
 
 ### "Endpoint not found" when calling the API
 
-A deploy that finished has already waited for its endpoint to serve, so waiting longer won't help: the name or the workspace is wrong. Check that you are calling the staging name, `motor-pricing-staging`, after a merge (the production name, `motor-pricing`, exists only once the production workflow has run), and that the URL is the workspace the deploy used, `DATABRICKS_RATING_HOST`. The **Serving** page in the Databricks left sidebar lists the endpoints the workspace has.
+A deploy that finished has already waited for its endpoint to serve, so waiting longer won't help: the name or the workspace is wrong. Check:
+
+- **The name.** After a merge, call the staging name, `motor-pricing-staging`. The production name, `motor-pricing`, exists only once the production workflow has run.
+- **The workspace.** The URL must be the workspace the deploy used, `DATABRICKS_RATING_HOST`.
+
+The **Serving** page in the Databricks left sidebar lists the endpoints the workspace has.
 
 ### Token expired
 
@@ -400,7 +504,20 @@ Generate a new token (Step 2) and replace that secret in your CI provider. On Gi
 
 With `serving_scale_to_zero = true`, the endpoint shuts down when it's idle. The first request after idle can take 30–60 seconds. `serving_scale_to_zero = false` in `haute.toml` keeps an endpoint running, at the cost of paying for it while idle, and applies to staging and production alike: both deploys read the one `[deploy.databricks]` value.
 
-To keep only production running, leave `haute.toml` as it is and set the environment variable `HAUTE_SERVING_SCALE_TO_ZERO=false` on the production deploy job, which overrides the `haute.toml` value for that deploy. On GitHub that is an `env:` entry in `.github/workflows/deploy-production.yml`. `haute ci update` rewrites that file and removes the entry, so add it again after an update.
+To keep only production running:
+
+1. Leave `haute.toml` as it is.
+2. On the production deploy job, set the environment variable `HAUTE_SERVING_SCALE_TO_ZERO=false`. It overrides the `haute.toml` value for that deploy. Where the entry goes depends on your CI provider:
+
+    | CI provider | Where the entry goes |
+    |---|---|
+    | GitHub Actions | The `env:` of the `deploy-production` job in `.github/workflows/deploy-production.yml` |
+    | GitLab | The `variables:` of the `deploy-production` job in `.gitlab-ci.yml` |
+    | Azure DevOps | The `env:` of the **Deploy production** step, in the `DeployProduction` stage of `azure-pipelines.yml` |
+
+    A variable set for the whole project, such as a GitLab CI/CD variable or an entry in the Azure DevOps variable group, reaches the staging deploy too, so it would keep both endpoints running.
+
+3. Add the entry again after every `haute ci update`: the update rewrites that file and removes it.
 
 ### The endpoint fails to build or start
 
@@ -409,6 +526,7 @@ To keep only production running, leave `haute.toml` as it is and set the environ
 - the Haute that ran the deploy: `haute==<version>` from PyPI for a released Haute, or, when your project installs Haute from Git, that Haute itself, packed into the model as a wheel
 - MLflow, Polars, pandas and NumPy at the versions the deploy ran, and the packages they need
 - the engine each model in the pipeline loads under (CatBoost, XGBoost, LightGBM, EBM, t-boost or the GLM's), at the version installed where the deploy ran
+- every package your own code imports (the pipeline's imports, its utility files and its nodes' code), at the version your project has
 
 A package that cannot be installed usually means the workspace cannot reach PyPI, or a Python version that Model Serving cannot provide: the build log names which.
 
@@ -416,7 +534,10 @@ A package that cannot be installed usually means the workspace cannot reach PyPI
 
 The deploy registered the model version, but Databricks would not create or update the endpoint. The message ends with Databricks' reason. "Cannot create or update model serving endpoints, please try again later" comes from the workspace, not from your pipeline. Databricks refuses the change before it builds anything, and Haute adds the reason Databricks gives with it:
 
-- **"Databricks has marked the workspace inactive"**: Databricks has deactivated the workspace, so it refuses every compute and serving request, a SQL warehouse start included, and retrying won't help. Sign in to the workspace in a browser, then deploy again: a deactivated Free Edition workspace has come back after a sign-in, while requests from CI did not bring it back. If it's still inactive, ask its account admin or Databricks support.
+- **"Databricks has marked the workspace inactive"**: Databricks has deactivated the workspace, so it refuses every compute and serving request, a SQL warehouse start included. Retrying won't help.
+    1. Sign in to the workspace in a browser. A sign-in has brought a deactivated Free Edition workspace back, where requests from CI did not.
+    2. Deploy again.
+    3. If it's still inactive, ask its account admin or Databricks support.
 - **No further reason**: on [Databricks Free Edition](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations), the number of active endpoints is limited, and a workspace that exceeds its usage quota has its compute shut down for the rest of the day. Wait, or delete an endpoint you no longer need on the **Serving** page, then deploy again.
 
 The registered version stays registered, and the next deploy registers and serves a new one.
@@ -431,21 +552,4 @@ The workflow files are generated by the Haute version that ran `haute init`. Aft
 haute ci update
 ```
 
-It rewrites the generated workflow files and `.env.example` for the installed version, overwriting changes you made to them by hand. [Keeping the generated files up to date](../index.md#keeping-the-generated-files-up-to-date) says what it rewrites and removes, and how to commit the result.
-
----
-
-## Checklist
-
-Before your first deploy, confirm:
-
-- [ ] You have your Databricks workspace URL
-- [ ] You have a Personal Access Token
-- [ ] All four are added as CI secrets (`DATABRICKS_MLFLOW_HOST`, `DATABRICKS_MLFLOW_TOKEN`, `DATABRICKS_RATING_HOST`, `DATABRICKS_RATING_TOKEN`): `haute ci secrets --check` confirms it on GitHub
-- [ ] Unity Catalog is enabled with a catalog and schema
-- [ ] `haute.toml` has the correct `experiment_name`, `catalog`, and `schema`
-- [ ] Model Serving is available in your workspace
-- [ ] Your pipeline ends in a [Quote Response](../../building-models/nodes/output.md), and `tests/quotes/` holds your own quotes, in the [test quote format](../index.md#test-quotes), in place of the starter `example.json`
-- [ ] `impact_dataset` points at a portfolio sample committed to the repository, or is left unset to compare the test quotes
-- [ ] CI/CD workflows are committed to your repository, with `pyproject.toml` and `uv.lock`
-- [ ] CI validation passes on a pull request
+It rewrites the generated workflow files and `.env.example` for the installed version, overwriting changes you made to them by hand. [Keeping the generated files up to date](../ci/index.md#keeping-the-generated-files-up-to-date) says what it rewrites and removes, and how to commit the result.

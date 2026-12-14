@@ -38,6 +38,7 @@ __all__ = [
     "has_settings",
     "read_project_settings",
     "settings_path",
+    "settings_text_with",
     "write_settings_table",
     "write_settings_text",
 ]
@@ -215,6 +216,59 @@ def write_settings_table(
     text = tomlkit.dumps(document)
     _parse(path, text.encode("utf-8"))
     write(path, text)
+
+
+def settings_text_with(folder: Path, table: str, key: str, value: Any) -> str:
+    """*folder*'s ``haute.toml`` with *key* of its top-level *table* set to *value*, as text,
+    for a caller that writes it with the files it goes with.
+
+    Through tomlkit, so the rest of the file, the table's other keys, its sub-tables and every
+    comment stay as written; the text is checked by the one parse. *table* is set in whatever
+    shape the file gives it (a header, only sub-tables' headers, or inline) and made where the
+    file has none. Raises :class:`ProjectSettingsError` for a file the parse refuses or none.
+    """
+    import tomllib
+
+    import tomlkit
+    from tomlkit.container import OutOfOrderTableProxy
+    from tomlkit.exceptions import TOMLKitError
+    from tomlkit.items import InlineTable, Table
+
+    current = read_project_settings(folder)
+    path = settings_path(folder)
+    if current is None:
+        raise ProjectSettingsError(f"{SETTINGS_FILE} ({path}) is missing.", path=path, text="")
+    try:
+        document = tomlkit.parse(current.text)
+    except TOMLKitError as exc:  # the parse read it; tomlkit must too
+        raise ProjectSettingsError(
+            f"{SETTINGS_FILE} ({path}) is malformed and could not be parsed: {exc}",
+            path=path,
+            text=current.text,
+        ) from exc
+    section = document.get(table)
+    if section is None:
+        document[table] = tomlkit.table()
+        section = document[table]
+    # A table whose headers other tables split (``[ci]``, then ``[deploy]``, then
+    # ``[ci.staging]``) is tomlkit's out-of-order proxy, which sets the key in its first part
+    # (second branch review P05-6: it was refused as no table).
+    if not isinstance(section, Table | InlineTable | OutOfOrderTableProxy):
+        raise ProjectSettingsError(
+            f"{SETTINGS_FILE} ({path}): [{table}] is not a table.", path=path, text=current.text
+        )
+    section[key] = value
+    text = tomlkit.dumps(document)
+    _parse(path, text.encode("utf-8"))
+    written = tomllib.loads(text).get(table)
+    if not isinstance(written, dict) or written.get(key) != value:
+        raise ProjectSettingsError(
+            f"{SETTINGS_FILE} ({path}): {key} could not be set in [{table}] as the file lays it "
+            "out: set it there by hand.",
+            path=path,
+            text=current.text,
+        )
+    return text
 
 
 # ---------------------------------------------------------------------------

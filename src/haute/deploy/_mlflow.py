@@ -18,12 +18,6 @@ from haute._mlflow_utils import (
     search_versions,
     set_tracking_uri_preserving_env,
 )
-from haute._polars_dtypes import (
-    holds_wide_integer,
-    parse_rendered_dtype,
-    rendered_dtype_mlflow_type_name,
-    wide_integer_message,
-)
 from haute._polars_environment import polars_process_environment, polars_spill_root
 from haute._project_python import deployed_python_version
 from haute.deploy._config import (
@@ -49,10 +43,11 @@ from haute.deploy._served_haute import ServedHaute, served_haute
 from haute.deploy._utils import (
     artifact_file_name,
     build_manifest,
+    checked_out_commit,
     model_source_line,
     owned_build_dir,
 )
-from haute.errors import DeployError, SchemaMismatchError
+from haute.errors import DeployError
 
 logger = get_logger(component="deploy.mlflow")
 
@@ -61,6 +56,7 @@ _MODEL_CODE_PATH = str(importlib.resources.files("haute.deploy") / "_model_code.
 
 if TYPE_CHECKING:
     from haute.deploy._config import DeployConfig
+    from haute.deploy._release_record import AppImage, ModelVersion
 
 
 @dataclass
@@ -74,6 +70,11 @@ class DeployResult:
     endpoint_url: str | None
     build_dir: Path | None = None
     """The build's directory when it was kept, else ``None``: removed once it shipped."""
+    artefact: ModelVersion | AppImage | None = None
+    """What the deploy put into service, by an identity nothing can point elsewhere, for a
+    target whose production step releases what staging's checks passed: the record a staging
+    deploy writes (``--record``) and the receipt a production step writes; ``None`` for a
+    target that records none."""
 
 
 def build_uc_model_name(config: DeployConfig) -> str:
@@ -104,7 +105,7 @@ def deploy_to_mlflow(
 
     Steps:
         1. Build deployment manifest JSON
-        2. Log HauteModel as mlflow.pyfunc with artifacts + signature
+        2. Log HauteModel as mlflow.pyfunc with its artifacts
         3. Register model version in MLflow Model Registry
         4. Create or update the serving endpoint and wait until it serves that version
         5. Return DeployResult with model URI and endpoint URL
@@ -145,6 +146,11 @@ def deploy_to_mlflow(
     _check_databricks_connectivity(_log)
     _check_registry_schema(config, registry_uri)
     client = MlflowClient(tracking_uri=tracking_uri, registry_uri=registry_uri)
+    # The commit the version is logged from, which the run's record names, before anything
+    # is logged: a checkout git names no commit in is refused, never served untagged.
+    from haute.deploy._promotion import commit_or_refuse
+
+    commit = commit_or_refuse(checked_out_commit(resolved.project_root))
 
     # Use Unity Catalog three-level namespace: catalog.schema.model_name
     uc_model_name = build_uc_model_name(config)
@@ -154,7 +160,7 @@ def deploy_to_mlflow(
 
     # 2. Stage the model in a directory this deploy owns under the project.
     with owned_build_dir(resolved, keep=keep_build) as build_dir:
-        # 3. The model to log: code, artefacts, project modules, signature, environment.
+        # 3. The model to log: code, artefacts, project modules, environment.
         # Its artefacts are staged under the digests resolution recorded, so MLflow
         # copies the bytes the build checked, and its environment is the closure locked
         # for Model Serving's platform and the project's Python, recorded in the manifest.
@@ -213,6 +219,31 @@ def deploy_to_mlflow(
 
         _log(f"Model URI: {model_uri}")
 
+        # The commit the version was logged from, for people reading the registry, and
+        # the version's identity as Unity Catalog gives it, read through the registry's
+        # workspace and the serving one alike. Before the endpoint is touched: a version
+        # that cannot be recorded, or that the endpoints would resolve to another model, is
+        # not put into service.
+        from haute.deploy._databricks_promotion import (
+            registry_workspace,
+            staged_model_version,
+            tag_commit,
+        )
+        from haute.deploy._databricks_serving import serving_workspace_client
+
+        tag_commit(client, uc_model_name, model_version, commit)
+        _log(f"Recorded commit {commit[:12]} on version {model_version}")
+        artefact = staged_model_version(
+            str(config.effective_endpoint_name),
+            uc_model_name,
+            str(model_version),
+            registry=registry_workspace(registry_uri),
+            workspace=serving_workspace_client(),
+        )
+        _log(
+            f"Version {model_version} is {artefact.version_id} in metastore {artefact.metastore_id}"
+        )
+
     # 7. Create or update the serving endpoint, and wait until it serves the version
     endpoint_url = _create_or_update_serving_endpoint(
         config=config,
@@ -228,14 +259,13 @@ def deploy_to_mlflow(
         version=model_version,
         endpoint=config.effective_endpoint_name,
     )
-    if keep_build:
-        _log(f"Build kept in {build_dir}")
     return DeployResult(
         model_name=model_name,
         model_version=str(model_version),
         model_uri=model_uri,
         endpoint_url=endpoint_url,
         build_dir=build_dir if keep_build else None,
+        artefact=artefact,
     )
 
 
@@ -306,13 +336,17 @@ def _pyfunc_model_arguments(
     haute: ServedHaute,
     lock: DependencyLock,
 ) -> dict[str, Any]:
-    """The pyfunc model a deploy logs: code, artefacts, project modules, signature, env.
+    """The pyfunc model a deploy logs: code, artefacts, project modules, env.
 
     *staged_artifacts* are the bundled artefacts as ``_stage_artifacts`` copied them.
     The model's code paths are the bundled ``utility`` package and, when *haute* ships
     one, the haute wheel. MLflow copies each under the model's ``code/`` directory and
     puts that directory on ``sys.path`` when the model loads, so the served preamble
     imports the validated files, and the environment installs the wheel from there.
+
+    No signature is passed: MLflow records the one ``HauteModel.predict``'s type hints
+    give, an object of any values per quote, in and out, so a request is ``inputs``, its
+    quotes as they were sent, and Haute's request input is its one typing (specs/deploy).
     """
     artifacts: dict[str, str] = {"deploy_manifest": str(manifest_path)}
     for artifact_name, artifact_path in staged_artifacts.items():
@@ -323,76 +357,26 @@ def _pyfunc_model_arguments(
         "python_model": _MODEL_CODE_PATH,
         "artifacts": artifacts,
         "code_paths": code_paths or None,
-        "signature": _build_signature(resolved),
         "conda_env": _conda_env(lock.python_version, haute.requirement, lock),
     }
 
 
-def _build_signature(resolved: ResolvedDeploy) -> object:
-    """Build an MLflow ModelSignature from resolved schemas.
-
-    A flat column is its MLflow type. A workbench pipeline's request and response hold
-    their tables as nested columns (specs/workbench): a one-row table is a struct and a
-    many-row table a list of structs. The signature says what a table is, a ``Map`` of
-    anything or an ``Array`` of them, not which columns it has: a quote may carry columns
-    the tables do not name, which the Workbench Input leaves unread, and MLflow's ``Object``
-    would refuse them before the pipeline saw the quote. The table's columns are in the
-    manifest's input schema, and the reader holds the request to them, refusing a misfit
-    naming the spot, as it does for the container's ``/quote``. A table's column is not
-    required, as a quote need not hold every table.
-    """
-    import polars as pl
-    from mlflow.models import ModelSignature
-    from mlflow.types import ColSpec, DataType, Schema
-    from mlflow.types.schema import AnyType, Array, Map
-
-    def unsupported(col_name: str, dtype_str: str) -> DeployError:
-        return DeployError(
-            f"Cannot build an MLflow signature for column {col_name!r}: "
-            f"unsupported Polars dtype {dtype_str!r}.",
-            column=col_name,
-            dtype=dtype_str,
-        )
-
-    def mlflow_type(dtype: Any, *, col_name: str, dtype_str: str) -> Any:
-        if isinstance(dtype, pl.Struct):
-            return Map(AnyType())
-        if isinstance(dtype, pl.List):
-            return Array(mlflow_type(dtype.inner, col_name=col_name, dtype_str=dtype_str))
-        name = rendered_dtype_mlflow_type_name(str(dtype))
-        if name is None:
-            raise unsupported(col_name, dtype_str)
-        return DataType[name]
-
-    def _to_colspecs(schema: dict[str, str], omittable: frozenset[str]) -> list[ColSpec]:
-        specs = []
-        for col_name, dtype_str in schema.items():
-            try:
-                dtype = parse_rendered_dtype(dtype_str, column=col_name)
-            except SchemaMismatchError as exc:
-                raise unsupported(col_name, dtype_str) from exc
-            if holds_wide_integer(dtype):
-                raise DeployError(
-                    wide_integer_message(col_name, dtype), column=col_name, dtype=dtype_str
-                )
-            kind = mlflow_type(dtype, col_name=col_name, dtype_str=dtype_str)
-            table = isinstance(dtype, pl.Struct | pl.List)
-            # A quote may leave out an exposure (a full policy term), never a rating factor.
-            optional = table or col_name in omittable
-            specs.append(ColSpec(type=kind, name=col_name, required=not optional))
-        return specs
-
-    input_schema = Schema(
-        _to_colspecs(resolved.input_schema, frozenset(resolved.omittable_inputs))  # type: ignore[arg-type]
-    )
-    output_schema = Schema(_to_colspecs(resolved.output_schema, frozenset()))  # type: ignore[arg-type]
-    return ModelSignature(inputs=input_schema, outputs=output_schema)
-
-
 #: The distributions the served model imports itself, pinned to this environment's:
 #: Model Serving builds the model's container only with ``mlflow`` in it, a Polars release
-#: can change a pipeline's results and memory, and the pyfunc boundary is pandas and NumPy.
+#: can change a pipeline's results and memory, and MLflow's pyfunc runtime imports pandas
+#: and NumPy.
 _SERVED_RUNTIME = ("mlflow", "polars", "pandas", "numpy")
+
+
+def served_runtime_names() -> frozenset[str]:
+    """The canonical names of the distributions a Databricks model's lock pins itself,
+    whatever the pipeline imports (:data:`_SERVED_RUNTIME`): an import of one adds no
+    package, and the rule for imported packages does not judge it. Every other package the
+    served code imports is pinned to the version installed here, the image's own runtime
+    among them, which Model Serving does not have."""
+    from packaging.utils import canonicalize_name
+
+    return frozenset(canonicalize_name(name) for name in _SERVED_RUNTIME)
 
 
 def served_lock(resolved: ResolvedDeploy, haute: ServedHaute) -> DependencyLock:

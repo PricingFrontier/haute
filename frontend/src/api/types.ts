@@ -169,8 +169,6 @@ export type {
   IoCapabilityGroup,
   IoFieldCapability,
   IoFormatCapability,
-  IoInputCapability,
-  IoOutputCapability,
 } from "../generated/api-contracts.generated"
 
 // ---------------------------------------------------------------------------
@@ -244,7 +242,6 @@ export type {
   WorkbenchParamFileResponse,
   WorkbenchStatusResponse,
   WorkbenchStoreCatalogueResponse,
-  WorkbenchStoreColumn,
   WorkbenchStoreCompareResponse,
   WorkbenchStoreDifference,
   WorkbenchStoreExtra,
@@ -882,6 +879,7 @@ export type {
   GitBrokenPair,
   GitLockNotice,
   GitCiPipeline,
+  GitCiLockResponse,
   GitCiSecrets,
   GitCommitContext,
   GitCommitRef,

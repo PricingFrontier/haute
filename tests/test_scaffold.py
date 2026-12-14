@@ -1,23 +1,36 @@
 """Tests for haute._scaffold - template generation for ``haute init``."""
 
+import http.server
+import io
+import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import tomllib
+import zipfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
 
+from haute._git_core import LEDGER_SUFFIX
 from haute._scaffold import (
     _CONTAINER_BASED_TARGETS,
+    _GITHUB_ROLLOUT_VERIFY_SCRIPT,
+    _GITHUB_VERIFY_SCRIPT,
     _LOCK_AND_RUFF_CHECKS,
-    _REQUIREMENTS_LOCK_CHECK,
     _RUFF_CHECKS,
     BUILD_AND_PUSH_ONLY_TARGETS,
-    REQUIREMENTS_LOCK_EXPORT,
+    CHECKED_RELEASE_ARTIFACT,
+    CI_FILE_MARK,
+    GENERATED_CI_FILES,
+    PROMOTING_TARGETS,
+    PUBLISH_STEP_NAME,
+    STAGING_JOB_NAME,
     TARGETS,
     _release_tag_script,
     app_env_example,
@@ -44,6 +57,14 @@ from haute._scaffold import (
     workbench_haute_toml,
 )
 from tests._posix_shell import posix_shell
+
+
+def _builds_in_production(target: str) -> bool:
+    """Whether *target*'s production job builds what it releases. A promoting target
+    releases there what staging runs, a container app's image or a Databricks endpoint's
+    model version, and builds nothing, so that job logs in to no registry and runs no
+    Docker (TestProductionReleasesWhatStagingRuns)."""
+    return target not in PROMOTING_TARGETS
 
 
 class TestHauteToml:
@@ -88,7 +109,18 @@ class TestHauteToml:
         assert 'endpoint_suffix = "-staging"' in result
         assert "endpoint_url" not in result
 
-    @pytest.mark.parametrize("target", ["container", "azure-container-apps", "aws-ecs", "gcp-run"])
+    def test_a_target_whose_deploy_updates_its_service_writes_no_address(self) -> None:
+        """DPL-13: an Azure Container Apps project's smoke test and impact analysis read each
+        container app's address from Azure, so haute.toml holds none to fill in."""
+        result = haute_toml("motor", "azure-container-apps", "github")
+
+        assert "endpoint_url" not in result
+        assert tomllib.loads(result)["deploy"]["azure-container-apps"] == {
+            "resource_group": "",
+            "container_app_name": "motor",
+        }
+
+    @pytest.mark.parametrize("target", ["container", "aws-ecs", "gcp-run"])
     def test_a_container_target_writes_its_service_addresses_commented(self, target: str) -> None:
         """BUG-21: smoke and impact call [ci.staging] and [ci.production] endpoint_url,
         which only IT can fill in; until then they stop naming the missing address."""
@@ -372,9 +404,9 @@ class TestGithubDeployYml:
 
     def test_contains_staging_and_impact(self) -> None:
         result = github_deploy_yml("databricks")
-        assert "deploy-staging:" in result
-        assert "smoke-test:" in result
-        assert "impact-analysis:" in result
+        assert list(yaml.safe_load(result)["jobs"]) == ["validate", "staging"]
+        assert "uv run haute smoke" in result
+        assert "uv run haute impact" in result
         assert "deploy-production:" not in result
 
     def test_deploy_prod_yml_contains_production(self) -> None:
@@ -403,14 +435,18 @@ class TestGithubDeployProdYml:
     def test_sha_input_present(self) -> None:
         from haute._scaffold import github_deploy_prod_yml
 
-        result = github_deploy_prod_yml("databricks")
+        # A target that builds in production; a promoting one is started with the Deploy run
+        # (TestGithubProductionReleasesTheRunsCheckedRelease).
+        result = github_deploy_prod_yml("container")
         assert "inputs:" in result
         assert "sha:" in result
 
     def test_sha_verification_step(self) -> None:
         from haute._scaffold import github_deploy_prod_yml
 
-        result = github_deploy_prod_yml("databricks")
+        # A target whose production job builds: a promoting one checks the commit out
+        # and has the command hold staging to it (TestProductionReleasesWhatStagingRuns).
+        result = github_deploy_prod_yml("container")
         assert "Verify commit matches staged SHA" in result
         assert "GITHUB_SHA" in result
 
@@ -436,15 +472,22 @@ class TestGithubDeployYmlImprovements:
         assert "actions/upload-artifact@" in result
         assert "impact-report" in result
 
-    def test_deployed_sha_recorded(self) -> None:
-        result = github_deploy_yml("databricks")
-        assert "GITHUB_SHA" in result
-        assert "GITHUB_STEP_SUMMARY" in result
+    def test_the_summary_names_what_production_is_started_with(self) -> None:
+        """A promoting target's production workflow takes the Deploy run, so the summary
+        names the run; another target's takes the commit, so it names the commit."""
+        for target in ("databricks", "azure-container-apps"):
+            result = github_deploy_yml(target)
+            assert "start Deploy → Production with run $GITHUB_RUN_ID" in result
+            assert "GITHUB_SHA" not in result
+        result = github_deploy_yml("container")
+        assert 'echo "Staged commit: $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"' in result
 
-    def test_timeouts_on_all_jobs(self) -> None:
+    @pytest.mark.parametrize("target", TARGETS)
+    def test_timeouts_on_all_jobs(self, target: str) -> None:
         # The validate job runs ci.yml, whose jobs carry their own.
-        result = github_deploy_yml("databricks")
-        assert result.count("timeout-minutes:") == 3
+        for workflow in (github_deploy_yml(target), github_deploy_prod_yml(target)):
+            for name, job in yaml.safe_load(workflow)["jobs"].items():
+                assert ("timeout-minutes" in job) is ("uses" not in job), (target, name)
 
 
 class TestGithubCiYmlImprovements:
@@ -462,11 +505,9 @@ class TestGitlabCiYml:
         from haute._scaffold import gitlab_ci_yml
 
         result = gitlab_ci_yml("databricks")
-        assert "validate" in result
-        assert "deploy-staging" in result
-        assert "smoke-test" in result
-        assert "impact-analysis" in result
-        assert "deploy-production" in result
+        assert yaml.safe_load(result)["stages"] == ["validate", "staging", "deploy-production"]
+        assert "uv run haute smoke" in result
+        assert "uv run haute impact" in result
 
     def test_secrets_not_at_top_level(self) -> None:
         from haute._scaffold import gitlab_ci_yml
@@ -488,7 +529,7 @@ class TestGitlabCiYml:
         from haute._scaffold import gitlab_ci_yml
 
         result = gitlab_ci_yml("databricks")
-        # Secrets should appear in the deploy-staging, smoke-test, impact, production sections
+        # Secrets should appear in the staging and production jobs
         assert "DATABRICKS_RATING_HOST" in result
         # The lint section should NOT have variables with secrets
         parts = result.split("# ── Validate")
@@ -567,11 +608,8 @@ class TestAzureDevopsYml:
         from haute._scaffold import azure_devops_yml
 
         result = azure_devops_yml("databricks")
-        assert "Validate" in result
-        assert "DeployStaging" in result
-        assert "SmokeTest" in result
-        assert "ImpactAnalysis" in result
-        assert "DeployProduction" in result
+        stages = [stage["stage"] for stage in yaml.safe_load(result)["stages"]]
+        assert stages == ["Validate", "Staging", "DeployProduction"]
 
     def test_ci_env_var_set(self) -> None:
         from haute._scaffold import azure_devops_yml
@@ -579,21 +617,29 @@ class TestAzureDevopsYml:
         result = azure_devops_yml("databricks")
         assert 'CI: "true"' in result
 
-    def test_secrets_not_in_validate_stage(self) -> None:
+    def test_the_validate_stage_holds_what_resolving_the_pipeline_takes_and_no_more(self) -> None:
+        """Its dry run resolves the pipeline, which reads MLflow when a node's model is chosen
+        there: that one step is given those credentials, and no step any other."""
         from haute._scaffold import azure_devops_yml
 
-        result = azure_devops_yml("databricks")
-        parts = result.split("# ── Deploy to staging")
-        assert len(parts) == 2, "Expected exactly one '# ── Deploy to staging' sentinel"
-        validate_section = parts[0]
-        assert "haute-credentials" not in validate_section
+        for target in ("databricks", "container"):
+            document = yaml.safe_load(azure_devops_yml(target))
+            (validate,) = [stage for stage in document["stages"] if stage["stage"] == "Validate"]
+            assert validate["variables"] == [{"group": "haute-credentials"}]
+            held = [
+                (step["displayName"], step["env"])
+                for job in validate["jobs"]
+                for step in job["steps"]
+                if "env" in step
+            ]
+            assert held == [("Dry-run deploy", _read_secrets("$({secret})"))], target
 
     def test_secrets_in_deploy_stages(self) -> None:
         from haute._scaffold import azure_devops_yml
 
         result = azure_devops_yml("databricks")
-        parts = result.split("# ── Deploy to staging")
-        assert len(parts) == 2, "Expected exactly one '# ── Deploy to staging' sentinel"
+        parts = result.split("# ── Staging")
+        assert len(parts) == 2, "Expected exactly one '# ── Staging' sentinel"
         deploy_onwards = parts[1]
         assert "haute-credentials" in deploy_onwards
 
@@ -706,13 +752,9 @@ class TestYamlStructure:
         assert "name" in doc
 
     def test_github_deploy_yml_has_expected_jobs(self) -> None:
-        """String-level verification of job names in deploy YAML."""
-        raw = github_deploy_yml("databricks")
-        assert "deploy-staging:" in raw
-        assert "smoke-test:" in raw
-        assert "impact-analysis:" in raw
-        # smoke-test should depend on deploy-staging
-        assert "needs:" in raw
+        jobs = yaml.safe_load(github_deploy_yml("databricks"))["jobs"]
+        assert list(jobs) == ["validate", "staging"]
+        assert jobs["staging"]["needs"] == "validate"
 
     def test_github_deploy_prod_yml_header_parses(self) -> None:
         from haute._scaffold import github_deploy_prod_yml
@@ -731,7 +773,7 @@ class TestYamlStructure:
         assert "stages" in doc
         stages = doc["stages"]
         assert "validate" in stages
-        assert "deploy-staging" in stages
+        assert "staging" in stages
 
     def test_databricks_secrets(self) -> None:
         from haute._scaffold import azure_devops_yml
@@ -753,6 +795,13 @@ def _target_secrets(target: str, formatter: str) -> dict[str, str]:
     secrets = TARGETS[target]["secrets"]
     assert isinstance(secrets, list)
     return {secret: formatter.format(secret=secret) for secret in secrets}
+
+
+def _read_secrets(formatter: str) -> dict[str, str]:
+    """The credentials a pipeline is resolved with, as a provider's step is given them."""
+    from haute._scaffold import PIPELINE_READ_SECRETS
+
+    return {secret: formatter.format(secret=secret) for secret in PIPELINE_READ_SECRETS}
 
 
 def _github_trigger(document: dict[object, object]) -> dict[str, object]:
@@ -816,11 +865,9 @@ class TestCompleteYamlParity:
         assert _github_trigger(deploy)["push"]["branches"] == ["main"]
         assert "workflow_dispatch" in _github_trigger(deploy)
         jobs = deploy["jobs"]
-        verifies = target not in BUILD_AND_PUSH_ONLY_TARGETS
-        verification = {"smoke-test", "impact-analysis"} if verifies else set()
-        assert set(jobs) == {"validate", "deploy-staging"} | verification
+        assert set(jobs) == {"validate", "staging"}
         logs_in = target in _CONTAINER_BASED_TARGETS
-        staging_steps = [step.get("name") for step in jobs["deploy-staging"]["steps"]]
+        staging_steps = [step.get("name") for step in jobs["staging"]["steps"]]
         assert ("Log in to the registry" in staging_steps) is logs_in
 
         production = yaml.safe_load(github_deploy_prod_yml(target))
@@ -829,30 +876,29 @@ class TestCompleteYamlParity:
         production_steps = [
             step.get("name") for step in production["jobs"]["deploy-production"]["steps"]
         ]
-        assert ("Log in to the registry" in production_steps) is logs_in
+        assert ("Log in to the registry" in production_steps) is (
+            logs_in and _builds_in_production(target)
+        )
 
     @pytest.mark.parametrize("target", TARGETS)
     def test_gitlab_release_structure_and_secret_consumers(self, target: str) -> None:
         document = yaml.safe_load(gitlab_ci_yml(target))
         assert isinstance(document, dict)
-        verification = (
-            ["smoke-test", "impact-analysis"] if target not in BUILD_AND_PUSH_ONLY_TARGETS else []
-        )
-        assert document["stages"] == [
-            "validate",
-            "deploy-staging",
-            *verification,
-            "deploy-production",
-        ]
+        assert document["stages"] == ["validate", "staging", "deploy-production"]
         expected = _target_secrets(target, "${secret}")
-        for job_name in ("deploy-staging", *verification, "deploy-production"):
+        for job_name in ("staging", "deploy-production"):
             job = document[job_name]
-            assert job["variables"] == expected
+            variables = dict(job["variables"])
+            if job_name == "deploy-production" and target in PROMOTING_TARGETS:
+                # The whole history, which holding the release to production's commit needs.
+                assert variables.pop("GIT_DEPTH") == "0"
+            assert variables == expected
             assert job["rules"] == [{"if": "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"}]
         if target in _CONTAINER_BASED_TARGETS:
-            # The Docker-in-Docker variables come from the hidden job both deploys extend.
-            for job_name in ("deploy-staging", "deploy-production"):
-                assert document[job_name]["extends"] == ".docker"
+            # The Docker-in-Docker variables come from the hidden job a deploy that builds
+            # extends.
+            assert document["staging"]["extends"] == ".docker"
+            assert ("extends" in document["deploy-production"]) is _builds_in_production(target)
             assert set(document[".docker"]["variables"]).isdisjoint(expected)
         assert document["deploy-production"]["when"] == "manual"
 
@@ -863,33 +909,43 @@ class TestCompleteYamlParity:
         assert document["trigger"]["branches"]["include"] == ["main"]
         assert document["pr"]["branches"]["include"] == ["main"]
         stages = {stage["stage"]: stage for stage in document["stages"]}
-        verifies = target not in BUILD_AND_PUSH_ONLY_TARGETS
-        verification = {"SmokeTest", "ImpactAnalysis"} if verifies else set()
-        assert set(stages) == {"Validate", "DeployStaging", "DeployProduction"} | verification
-        assert "refs/heads/main" in stages["DeployStaging"]["condition"]
+        assert set(stages) == {"Validate", "Staging", "DeployProduction"}
+        assert "refs/heads/main" in stages["Staging"]["condition"]
         assert stages["DeployProduction"]["jobs"][0]["environment"] == "production"
+        # A deploy resolves the pipeline, so it holds what that takes beside the target's own.
+        deploys = {**_target_secrets(target, "$({secret})"), **_read_secrets("$({secret})")}
+        staging_steps = stages["Staging"]["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
         if uses_service_connection(target, "azure-devops"):
-            # It signs in to Azure through its service connection and reads no secret
-            # (TestAzureDevOpsSignsInThroughAServiceConnection).
-            assert "env:" not in azure_devops_yml(target).split("- stage: DeployStaging")[1]
+            # It signs in to Azure through its service connection and reads no secret of
+            # its own (TestAzureDevOpsSignsInThroughAServiceConnection): the check-run step
+            # holds the pipeline's token and the deploy what resolving the pipeline takes.
+            assert [step["env"] for step in staging_steps if "env" in step] == [
+                {"SYSTEM_ACCESSTOKEN": "$(System.AccessToken)"},
+                _read_secrets("$({secret})"),
+            ]
             return
         expected = _target_secrets(target, "$({secret})")
         logs_in = target in _CONTAINER_BASED_TARGETS
-        secret_steps = [("DeployStaging", "Deploy staging")]
+        (deploy_staging,) = [
+            step for step in staging_steps if step.get("displayName") == "Deploy staging"
+        ]
+        assert deploy_staging["env"] == deploys
+        secret_steps = []
         if logs_in:
-            secret_steps.append(("DeployStaging", "Log in to the registry"))
-        if verifies:
-            secret_steps += [("SmokeTest", "Smoke test"), ("ImpactAnalysis", "Impact analysis")]
-        for stage_name, display_name in secret_steps:
-            steps = stages[stage_name]["jobs"][0]["steps"]
-            step = next(step for step in steps if step.get("displayName") == display_name)
+            secret_steps.append("Log in to the registry")
+        if target not in BUILD_AND_PUSH_ONLY_TARGETS:
+            secret_steps += ["Smoke test", "Impact analysis"]
+        for display_name in secret_steps:
+            step = next(step for step in staging_steps if step.get("displayName") == display_name)
             assert step["env"] == expected
         production_steps = stages["DeployProduction"]["jobs"][0]["strategy"]["runOnce"]["deploy"][
             "steps"
         ]
-        production_names = ["Deploy production"]
-        if logs_in:
-            production_names.append("Log in to the registry")
+        (deploy_production,) = [
+            step for step in production_steps if step.get("displayName") == "Deploy production"
+        ]
+        assert deploy_production["env"] == deploys
+        production_names = ["Log in to the registry"] if logs_in else []
         for display_name in production_names:
             production_step = next(
                 step for step in production_steps if step.get("displayName") == display_name
@@ -1214,7 +1270,7 @@ class TestGitlabCiYamlValidation:
         doc = yaml.safe_load(result)
         stages = doc["stages"]
         assert "validate" in stages
-        assert "deploy-staging" in stages
+        assert "staging" in stages
         assert "deploy-production" in stages
 
     def test_secrets_only_in_deploy_jobs(self) -> None:
@@ -1235,9 +1291,9 @@ class TestAzureDevopsYamlValidation:
 
     def test_contains_required_stages(self) -> None:
         result = azure_devops_yml("databricks")
-        assert "Validate" in result
-        assert "DeployStaging" in result
-        assert "DeployProduction" in result
+        assert "- stage: Validate" in result
+        assert "- stage: Staging" in result
+        assert "- stage: DeployProduction" in result
 
     def test_ci_env_var_set(self) -> None:
         result = azure_devops_yml("databricks")
@@ -1272,10 +1328,17 @@ class TestOfferedTargets:
     """``haute init`` offers only targets that deploy, or labels them build and push only."""
 
     def test_offered_targets_are_the_targets_deploy_accepts(self) -> None:
+        from haute._scaffold import PROMOTING_TARGETS, SERVICE_UPDATED_TARGETS
         from haute.deploy import _CONTAINER_PLATFORM_TARGETS, _SUPPORTED_TARGETS
+        from haute.deploy._config import PROMOTING_TARGETS as PROMOTED_BY_DEPLOY
+        from haute.deploy._config import SERVICE_UPDATED_TARGETS as UPDATED_BY_DEPLOY
 
         assert set(TARGETS) == _SUPPORTED_TARGETS | _CONTAINER_PLATFORM_TARGETS
-        assert set(BUILD_AND_PUSH_ONLY_TARGETS) == _CONTAINER_PLATFORM_TARGETS
+        # A container platform's service is updated by the deploy, or it is build and push
+        # only: the generator and the deploy agree which.
+        assert set(SERVICE_UPDATED_TARGETS) == UPDATED_BY_DEPLOY
+        assert set(PROMOTING_TARGETS) == PROMOTED_BY_DEPLOY
+        assert set(BUILD_AND_PUSH_ONLY_TARGETS) == _CONTAINER_PLATFORM_TARGETS - UPDATED_BY_DEPLOY
 
     @staticmethod
     def _generated_files(target: str) -> dict[str, str]:
@@ -1303,86 +1366,26 @@ class TestOfferedTargets:
     def test_build_and_push_only_pipelines_stop_after_the_push(self, target: str) -> None:
         # No service runs the pushed image yet, so a smoke test or impact
         # analysis would check the old service.
-        github = yaml.safe_load(github_deploy_yml(target))
-        gitlab = yaml.safe_load(gitlab_ci_yml(target))
+        for files in (_ci_files_of(ci, target) for ci in _PROVIDERS):
+            assert _staging_commands(*files) == ['uv run haute deploy --endpoint-suffix "-staging"']
         azure = yaml.safe_load(azure_devops_yml(target))
-
-        assert list(github["jobs"]) == ["validate", "deploy-staging"]
-        assert gitlab["stages"] == ["validate", "deploy-staging", "deploy-production"]
-        assert "smoke-test" not in gitlab and "impact-analysis" not in gitlab
         assert [(stage["stage"], stage.get("dependsOn")) for stage in azure["stages"]] == [
             ("Validate", None),
-            ("DeployStaging", "Validate"),
-            ("DeployProduction", "DeployStaging"),
+            ("Staging", "Validate"),
+            ("DeployProduction", "Staging"),
         ]
         for content in self._generated_files(target).values():
             assert "haute smoke" not in content.split("# `haute impact` once it does.")[-1]
 
-    def test_container_releases_are_tagged_by_commit_and_a_redeploy_keeps_its_tag(
-        self, tmp_path: Path
-    ) -> None:
-        # ``haute status`` reads MLflow, so a container-based target has no
-        # registered version: every release used to be tagged deploy/vunknown
-        # and the second release failed on the existing tag.
-        script = _release_tag_script("gcp-run", "")
-        assert all(
-            _release_tag_script(target, "") == script
-            for target in ("container", *BUILD_AND_PUSH_ONLY_TARGETS)
-        )
-        assert _release_tag_script("databricks", "") != script
-
-        def git(*arguments: str) -> str:
-            return subprocess.run(
-                ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *arguments],
-                cwd=tmp_path / "work",
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout
-
-        (tmp_path / "work").mkdir()
-        git("init", "-q", "--bare", str(tmp_path / "remote.git"))
-        git("init", "-q")
-        git("remote", "add", "origin", str(tmp_path / "remote.git"))
-        heads = []
-        for release in ("first", "second"):
-            (tmp_path / "work" / "release.txt").write_text(release, encoding="utf-8")
-            git("add", "release.txt")
-            git("commit", "-q", "-m", release)
-            heads.append(git("rev-parse", "--short", "HEAD").strip())
-            for _ in range(2):  # the second run is a redeploy of the same commit
-                subprocess.run(
-                    [posix_shell(), "-c", "set -euo pipefail\n" + script],
-                    cwd=tmp_path / "work",
-                    check=True,
-                    capture_output=True,
-                )
-
-        remote_tags = git("ls-remote", "--tags", "origin").splitlines()
-        assert sorted(line.split("refs/tags/")[1] for line in remote_tags) == sorted(
-            f"deploy/{head}" for head in heads
-        )
-
     @pytest.mark.parametrize("target", ["databricks", "container"])
     def test_end_to_end_pipelines_smoke_test_and_compare_staging(self, target: str) -> None:
-        github = yaml.safe_load(github_deploy_yml(target))
-        gitlab = yaml.safe_load(gitlab_ci_yml(target))
-        azure = yaml.safe_load(azure_devops_yml(target))
-
-        assert list(github["jobs"]) == [
-            "validate",
-            "deploy-staging",
-            "smoke-test",
-            "impact-analysis",
-        ]
-        assert gitlab["stages"] == [
-            "validate",
-            "deploy-staging",
-            "smoke-test",
-            "impact-analysis",
-            "deploy-production",
-        ]
-        assert azure["stages"][-1]["dependsOn"] == "ImpactAnalysis"
+        for ci in _PROVIDERS:
+            commands = _staging_commands(*_ci_files_of(ci, target))
+            assert [command.split()[3] for command in commands][-3:] == [
+                "deploy",
+                "smoke",
+                "impact",
+            ], ci
 
     @pytest.mark.parametrize("target", ["databricks", "container"])
     def test_end_to_end_targets_carry_no_label(self, target: str) -> None:
@@ -1435,36 +1438,38 @@ _REGISTRY_LOGINS = {
 def _login_scripts(target: str) -> dict[str, str]:
     """Every registry login script in *target*'s generated CI files, by where it runs.
 
-    Each runs right before the deploy it logs in for.
+    Each runs right before the deploy it logs in for: staging's, and production's where
+    production builds (``_builds_in_production``).
     """
     scripts: dict[str, str] = {}
+    builds = _builds_in_production(target)
     for label, workflow, job, deploy in (
-        ("GitHub staging", github_deploy_yml(target), "deploy-staging", "Deploy to staging"),
+        ("GitHub staging", github_deploy_yml(target), "staging", "Deploy to staging"),
         (
             "GitHub production",
             github_deploy_prod_yml(target),
             "deploy-production",
             "Deploy to production",
         ),
-    ):
+    )[: 2 if builds else 1]:
         steps = yaml.safe_load(workflow)["jobs"][job]["steps"]
         names = [step.get("name") for step in steps]
         assert names[names.index("Log in to the registry") + 1] == deploy, label
         scripts[label] = steps[names.index("Log in to the registry")]["run"]
     gitlab = yaml.safe_load(gitlab_ci_yml(target))
-    for job in ("deploy-staging", "deploy-production"):
+    for job in ("staging", "deploy-production")[: 2 if builds else 1]:
         login, deploy_line, *_ = gitlab[job]["script"]
         assert deploy_line.startswith("uv run haute deploy"), job
         scripts[f"GitLab {job}"] = login
     azure = {stage["stage"]: stage for stage in yaml.safe_load(azure_devops_yml(target))["stages"]}
-    staging_steps = azure["DeployStaging"]["jobs"][0]["steps"]
+    staging_steps = azure["Staging"]["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
     production_steps = azure["DeployProduction"]["jobs"][0]["strategy"]["runOnce"]["deploy"][
         "steps"
     ]
     for label, steps, deploy in (
         ("Azure DevOps staging", staging_steps, "Deploy staging"),
         ("Azure DevOps production", production_steps, "Deploy production"),
-    ):
+    )[: 2 if builds else 1]:
         names = [step.get("displayName") for step in steps]
         assert names[names.index("Log in to the registry") + 1] == deploy, label
         login = steps[names.index("Log in to the registry")]
@@ -1527,7 +1532,8 @@ class TestRegistryLogin:
     ) -> None:
         credentials, host, user, password = _REGISTRY_LOGINS[target]
         scripts = _login_scripts(target)
-        assert len(scripts) == 6
+        # Staging's on each of the three providers, and production's where it builds.
+        assert len(scripts) == (6 if _builds_in_production(target) else 3)
         for label, script in scripts.items():
             result = _run_login(script, tmp_path, host, credentials)
 
@@ -1608,121 +1614,249 @@ class TestRegistryLogin:
         )
         assert "-C /usr/local/bin" in install and install.endswith(" docker/docker")
         assert sync == document["default"]["before_script"][0]
-        for job in ("deploy-staging", "deploy-production"):
-            assert document[job]["extends"] == ".docker", job
-        for job in ("lint", "smoke-test", "impact-analysis"):
-            assert "extends" not in document.get(job, {}), job
+        assert document["staging"]["extends"] == ".docker"
+        # A production job that releases staging's image builds nothing: no Docker.
+        assert ("extends" in document["deploy-production"]) is _builds_in_production(target)
+        assert "extends" not in document["lint"]
 
     def test_gitlab_databricks_deploys_need_no_docker(self) -> None:
         document = yaml.safe_load(gitlab_ci_yml("databricks"))
         assert ".docker" not in document
-        assert "extends" not in document["deploy-staging"]
+        assert "extends" not in document["staging"]
         assert "extends" not in document["deploy-production"]
 
 
-class TestDatabricksReleaseAndDeployJobs:
-    """The generated Databricks workflows: a release tag carrying the deployed version
-    (BUG-25), and deploy jobs that outlast the wait for the endpoint."""
+def _git_in(work: Path) -> Any:
+    """A runner of git in *work*, with an identity for commits and annotated tags."""
 
-    def _repository(self, tmp_path: Path) -> tuple[Path, Any]:
+    def git(*arguments: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *arguments],
+            cwd=work,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    return git
+
+
+#: The tag each kind of target's stand-in ``haute ci release-tag`` prints.
+_RELEASE_TAGS = {"databricks": "deploy/v7", "container": "deploy/abc1234"}
+
+
+class TestTagRelease:
+    """The production job's Tag release step (``_release_tag_script``): the tag ``haute ci
+    release-tag`` prints, tagged and pushed where origin has none, left where it names the
+    commit released, refused where it names another (specs/deploy, The release tag). Run in a
+    scratch repository with a bare remote and ``uv`` a shell function."""
+
+    @staticmethod
+    def _repository(tmp_path: Path) -> tuple[Path, Any]:
+        """A repository of two commits, its remote bare and empty."""
         work = tmp_path / "work"
         work.mkdir()
-
-        def git(*arguments: str) -> str:
-            return subprocess.run(
-                ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *arguments],
-                cwd=work,
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout
-
+        git = _git_in(work)
         git("init", "-q", "--bare", str(tmp_path / "remote.git"))
         git("init", "-q")
         git("remote", "add", "origin", str(tmp_path / "remote.git"))
-        (work / "release.txt").write_text("release", encoding="utf-8")
-        git("add", "release.txt")
-        git("commit", "-q", "-m", "release")
+        for release in ("first", "second"):
+            (work / "release.txt").write_text(release, encoding="utf-8")
+            git("add", "release.txt")
+            git("commit", "-q", "-m", release)
         return work, git
 
-    def _tag(self, work: Path, fake_uv: str) -> subprocess.CompletedProcess[str]:
-        # ``uv`` is a shell function standing in for ``uv run haute status --version-only``.
-        script = _release_tag_script("databricks", "")
+    @staticmethod
+    def _tag(work: Path, target: str, *, fails: bool = False) -> subprocess.CompletedProcess[str]:
+        """The step's script under ``set -euo pipefail``, ``uv`` answering ``haute ci
+        release-tag`` given the production step's record for a promoting target and nothing
+        for one that builds, with a log line and then the tag, as the command prints them."""
+        expected = "run haute ci release-tag"
+        if target in PROMOTING_TARGETS:
+            expected += " released.json"
+        answer = (
+            "echo 'No release record' >&2; return 1"
+            if fails
+            else (
+                "printf '%s\\n' '2026-12-13 12:00:00 [info] process_high_qos_configured'; "
+                f"printf '%s\\n' '{_RELEASE_TAGS[target]}'"
+            )
+        )
+        uv = (
+            "uv() {\n"
+            f'  [ "$*" = \'{expected}\' ] || {{ echo "uv was run with: $*" >&2; return 9; }}\n'
+            f"  {answer}\n"
+            "}\n"
+        )
         return subprocess.run(
-            [posix_shell(), "-c", f"set -euo pipefail\nuv() {{ {fake_uv}; }}\n{script}"],
+            [posix_shell(), "-c", f"set -euo pipefail\n{uv}{_release_tag_script(target, '')}"],
             cwd=work,
             capture_output=True,
             text=True,
             check=False,
         )
 
-    def test_the_registered_version_is_tagged(self, tmp_path: Path) -> None:
-        work, git = self._repository(tmp_path)
+    @staticmethod
+    def _remote(git: Any) -> dict[str, str]:
+        """Each line origin lists of its tags: the ref, and the object it names."""
+        lines = git("ls-remote", "--tags", "origin").splitlines()
+        return {line.split("\t")[1]: line.split("\t")[0] for line in lines}
 
-        result = self._tag(work, "printf '%s\n' 7")
+    @pytest.mark.parametrize("target", sorted(_RELEASE_TAGS))
+    def test_a_new_tag_is_tagged_and_pushed(self, tmp_path: Path, target: str) -> None:
+        work, git = self._repository(tmp_path)
+        head = git("rev-parse", "HEAD").strip()
+
+        result = self._tag(work, target)
 
         assert result.returncode == 0, result.stderr
-        assert git("ls-remote", "--tags", "origin").strip().endswith("refs/tags/deploy/v7")
+        assert self._remote(git) == {f"refs/tags/{_RELEASE_TAGS[target]}": head}
 
-    @pytest.mark.parametrize(
-        "fake_uv",
-        [
-            # A version read that fails used to tag deploy/vunknown, and the next
-            # release then failed on the existing tag.
-            "echo 'No version registered for model' >&2; return 1",
-            # Anything but a version number on stdout is not tagged either.
-            "printf '%s\n' '2026-10-24 [info] connected' 7",
-        ],
-    )
-    def test_a_version_read_that_fails_tags_nothing(self, tmp_path: Path, fake_uv: str) -> None:
+    @pytest.mark.parametrize("target", sorted(_RELEASE_TAGS))
+    def test_a_tag_naming_the_commit_released_is_left(self, tmp_path: Path, target: str) -> None:
+        """A production step run again releases the same commit, whose tag is there."""
         work, git = self._repository(tmp_path)
+        assert self._tag(work, target).returncode == 0
+        before = self._remote(git)
 
-        result = self._tag(work, fake_uv)
+        again = self._tag(work, target)
+
+        assert again.returncode == 0, again.stderr
+        assert f"Release tag {_RELEASE_TAGS[target]} already names" in again.stdout
+        assert self._remote(git) == before
+
+    @pytest.mark.parametrize("target", sorted(_RELEASE_TAGS))
+    def test_a_tag_naming_another_commit_fails_naming_both(
+        self, tmp_path: Path, target: str
+    ) -> None:
+        work, git = self._repository(tmp_path)
+        tag = _RELEASE_TAGS[target]
+        earlier = git("rev-parse", "HEAD~1").strip()
+        head = git("rev-parse", "HEAD").strip()
+        git("tag", tag, earlier)
+        git("push", "-q", "origin", tag)
+
+        result = self._tag(work, target)
 
         assert result.returncode != 0
-        assert git("ls-remote", "--tags", "origin").strip() == ""
+        assert earlier in result.stderr and head in result.stderr
+        assert self._remote(git) == {f"refs/tags/{tag}": earlier}
 
-    def test_the_tag_step_reads_the_registry_with_the_secrets(self) -> None:
-        workflow = yaml.safe_load(github_deploy_prod_yml("databricks"))
-        job = workflow["jobs"]["deploy-production"]
-        assert job["env"]["DATABRICKS_MLFLOW_HOST"] == "${{ secrets.DATABRICKS_MLFLOW_HOST }}"
-        assert job["env"]["DATABRICKS_MLFLOW_TOKEN"] == "${{ secrets.DATABRICKS_MLFLOW_TOKEN }}"
-        [tag] = [step for step in job["steps"] if step.get("name") == "Tag release"]
-        assert "unknown" not in tag["run"]
+    def test_an_annotated_tag_is_read_by_the_commit_it_names(self, tmp_path: Path) -> None:
+        """Origin lists an annotated tag's own object first and its commit on the peeled
+        ``^{}`` line: the commit is the one compared, so a tag on the commit released is left."""
+        work, git = self._repository(tmp_path)
+        tag = _RELEASE_TAGS["databricks"]
+        git("tag", "-a", tag, "-m", "released")
+        git("push", "-q", "origin", tag)
+        remote = self._remote(git)
+        assert remote[f"refs/tags/{tag}"] != git("rev-parse", "HEAD").strip()
 
-        azure = yaml.safe_load(azure_devops_yml("databricks"))
-        [production] = [s for s in azure["stages"] if s["stage"] == "DeployProduction"]
-        steps = production["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
-        assert steps[0] == {"checkout": "self", "persistCredentials": True}
-        [tag] = [step for step in steps if step.get("displayName") == "Tag release"]
-        assert tag["env"]["DATABRICKS_MLFLOW_TOKEN"] == "$(DATABRICKS_MLFLOW_TOKEN)"
+        result = self._tag(work, "databricks")
 
-    def test_impact_reads_the_release_tags_the_production_job_pushes(self) -> None:
-        """DEP-R11: impact's first-deploy record is origin's deploy/ tags, so its job can
-        read origin: Azure DevOps keeps the pipeline's token only when asked."""
-        from haute._scaffold import RELEASE_TAG_PREFIX
+        assert result.returncode == 0, result.stderr
+        assert "already names" in result.stdout
+        assert self._remote(git) == remote
 
-        assert f'TAG="{RELEASE_TAG_PREFIX}' in _release_tag_script("container", "")
-        assert f'git tag "{RELEASE_TAG_PREFIX}v' in _release_tag_script("databricks", "")
-        azure = yaml.safe_load(azure_devops_yml("container"))
-        [impact] = [s for s in azure["stages"] if s["stage"] == "ImpactAnalysis"]
-        steps = impact["jobs"][0]["steps"]
-        assert steps[0] == {"checkout": "self", "persistCredentials": True}
+    def test_an_annotated_tag_on_another_commit_fails(self, tmp_path: Path) -> None:
+        work, git = self._repository(tmp_path)
+        tag = _RELEASE_TAGS["databricks"]
+        earlier = git("rev-parse", "HEAD~1").strip()
+        git("tag", "-a", tag, "-m", "released", earlier)
+        git("push", "-q", "origin", tag)
 
-    @pytest.mark.parametrize(("target", "minutes"), [("databricks", 60), ("container", 15)])
-    def test_a_deploy_job_outlasts_the_wait_for_its_endpoint(
-        self, target: str, minutes: int
+        result = self._tag(work, "databricks")
+
+        assert result.returncode != 0
+        assert earlier in result.stderr
+
+    @pytest.mark.parametrize("target", sorted(_RELEASE_TAGS))
+    def test_a_release_tag_command_that_fails_tags_nothing(
+        self, tmp_path: Path, target: str
     ) -> None:
-        staging = yaml.safe_load(github_deploy_yml(target))["jobs"]["deploy-staging"]
-        production = yaml.safe_load(github_deploy_prod_yml(target))["jobs"]["deploy-production"]
-        assert staging["timeout-minutes"] == production["timeout-minutes"] == minutes
+        work, git = self._repository(tmp_path)
+
+        result = self._tag(work, target, fails=True)
+
+        assert result.returncode != 0
+        assert self._remote(git) == {}
+
+    def test_a_remote_that_cannot_be_read_tags_nothing(self, tmp_path: Path) -> None:
+        """A failed read of origin is not taken for a tag origin lacks."""
+        work, git = self._repository(tmp_path)
+        git("remote", "set-url", "origin", str(tmp_path / "missing.git"))
+
+        result = self._tag(work, "databricks")
+
+        assert result.returncode != 0
+        assert git("tag", "--list") == ""
+
+    def test_every_target_reads_the_tag_from_the_command_and_no_registry(self) -> None:
+        for target in TARGETS:
+            script = _release_tag_script(target, "")
+            record = " released.json" if target in PROMOTING_TARGETS else ""
+            assert script.splitlines()[0] == (
+                f'TAG="$(uv run haute ci release-tag{record} | tail -n 1)"'
+            ), target
+            assert "haute status" not in script
+
+
+class TestDeployJobs:
+    """The deploy jobs outlast the wait for their endpoint, staging's with its checks' time,
+    and production's tag step is given no secret: it reads no registry."""
+
+    @pytest.mark.parametrize(
+        ("target", "staging", "production"),
+        [
+            ("databricks", 80, 60),
+            ("azure-container-apps", 65, 45),
+            ("container", 35, 15),
+            ("aws-ecs", 15, 15),
+        ],
+    )
+    def test_a_deploy_job_outlasts_the_wait_for_its_endpoint(
+        self, target: str, staging: int, production: int
+    ) -> None:
+        github = yaml.safe_load(github_deploy_yml(target))["jobs"]["staging"]
+        release = yaml.safe_load(github_deploy_prod_yml(target))["jobs"]["deploy-production"]
+        assert (github["timeout-minutes"], release["timeout-minutes"]) == (staging, production)
         gitlab = yaml.safe_load(gitlab_ci_yml(target))
-        assert gitlab["deploy-staging"]["timeout"] == f"{minutes} minutes"
-        assert gitlab["deploy-production"]["timeout"] == f"{minutes} minutes"
+        assert gitlab["staging"]["timeout"] == f"{staging} minutes"
+        assert gitlab["deploy-production"]["timeout"] == f"{production} minutes"
         azure = yaml.safe_load(azure_devops_yml(target))
         jobs = {s["stage"]: s["jobs"][0] for s in azure["stages"]}
-        assert jobs["DeployStaging"]["timeoutInMinutes"] == minutes
-        assert jobs["DeployProduction"]["timeoutInMinutes"] == minutes
+        assert jobs["Staging"]["timeoutInMinutes"] == staging
+        assert jobs["DeployProduction"]["timeoutInMinutes"] == production
+
+    @pytest.mark.parametrize("target", TARGETS)
+    def test_the_tag_step_is_given_no_secret(self, target: str) -> None:
+        workflow = yaml.safe_load(github_deploy_prod_yml(target))
+        [tag] = [
+            step
+            for step in workflow["jobs"]["deploy-production"]["steps"]
+            if step.get("name") == "Tag release"
+        ]
+        assert "env" not in tag
+        azure = yaml.safe_load(azure_devops_yml(target))
+        [production] = [s for s in azure["stages"] if s["stage"] == "DeployProduction"]
+        steps = production["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
+        checkout = {"checkout": "self", "persistCredentials": True}
+        if target in PROMOTING_TARGETS:
+            checkout["fetchDepth"] = 0
+        assert checkout in steps
+        [tag] = [step for step in steps if step.get("displayName") == "Tag release"]
+        assert "env" not in tag
+
+    @pytest.mark.parametrize("target", TARGETS)
+    def test_impact_reads_the_release_tags_the_production_job_pushes(self, target: str) -> None:
+        """DEP-R11: impact's first-deploy record is origin's deploy/ tags, so the staging job
+        that runs it can read origin: Azure DevOps keeps the pipeline's token only when asked."""
+        azure = yaml.safe_load(azure_devops_yml(target))
+        [staging] = [s for s in azure["stages"] if s["stage"] == "Staging"]
+        steps = staging["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
+        assert [step for step in steps if "checkout" in step] == [
+            {"checkout": "self", "persistCredentials": True}
+        ]
 
 
 class TestWorkbenchCiFiles:
@@ -1807,10 +1941,26 @@ class TestWorkbenchCiFiles:
         production = files[".github/workflows/release-production.yml"]
         assert set(production[True]) == {"workflow_dispatch"}
         assert production["concurrency"] == {"group": "haute-app-prod", "cancel-in-progress": False}
+        # The commit given is held to main by a job holding no secret, before production's
+        # secrets meet any of its code (confirmation round of the second branch review,
+        # X3-2's sibling): the production job checks out what verify handed it, never the input.
+        verify = production["jobs"]["verify"]
+        assert verify["if"] == "github.ref == 'refs/heads/main'"
+        assert verify["permissions"] == {"contents": "read"}
+        assert "env" not in verify
+        (check,) = verify["steps"]
+        assert check["shell"] == "python3 {0}"
+        assert check["env"] == {
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "COMMIT": "${{ inputs.commit }}",
+        }
+        assert check["run"] == _GITHUB_ROLLOUT_VERIFY_SCRIPT
+        assert verify["outputs"] == {"commit": "${{ steps.commit.outputs.commit }}"}
         job = production["jobs"]["production"]
+        assert job["needs"] == "verify"
         assert job["if"] == "github.ref == 'refs/heads/main'"
         assert job["timeout-minutes"] == 45
-        assert job["steps"][0]["with"]["ref"] == "${{ inputs.commit || github.sha }}"
+        assert job["steps"][0]["with"]["ref"] == "${{ needs.verify.outputs.commit }}"
         assert job["steps"][-1]["run"] == "uv run haute app rollout prod --from staging"
         assert set(job["env"]) == self._SECRETS
 
@@ -1882,10 +2032,13 @@ class TestWorkbenchCiFiles:
         assert job["environment"] == "staging"
         steps = job["strategy"]["runOnce"]["deploy"]["steps"]
         published, staged, measured, kept = steps[-4:]
-        # Each a task of its own under the service connection, holding no secret.
+        # Each a task of its own under the service connection, holding no secret of the
+        # host's. The publish builds the release, so it holds what resolving the pipeline takes.
         for step in (published, staged, measured):
-            assert step["task"] == "AzureCLI@2" and "env" not in step
+            assert step["task"] == "AzureCLI@2"
             assert step["inputs"]["azureSubscription"] == "haute-azure"
+        assert published["env"] == _read_secrets("$({secret})")
+        assert "env" not in staged and "env" not in measured
         assert "variables" not in publish
         script = published["inputs"]["inlineScript"]
         assert script.splitlines()[-1] == "uv run haute app build --push | tee publish.log"
@@ -1963,7 +2116,8 @@ class TestWorkbenchCiFiles:
         text = "".join(ci_files("databricks", ci).values())
         assert "uv run haute deploy --dry-run" in text
         assert "haute app build" not in text
-        assert "lockBehavior" not in text
+        # Staging is locked as the workbench's is (TestAzureDevOpsStagingIsOneLockedDeployment).
+        assert ("lockBehavior: sequential" in text) is (ci == "azure-devops")
 
 
 def _azure_stages(pipeline: str | dict[str, Any]) -> list[dict[str, Any]]:
@@ -2108,9 +2262,14 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
                     script = str(step.get("script") or step.get("bash") or "")
                     for reaching in ("az ", "app build --push", "app rollout", "app impact"):
                         assert reaching not in script, (step.get("displayName"), reaching)
-        # No secret reaches the pipeline: no group, no secret variable and no login with one.
-        for held in ("haute-credentials", "AZURE_CLIENT", "AZURE_TENANT", "docker login", "env:"):
+        # No secret of the host's reaches the pipeline: no group, no secret variable and no
+        # login with one. The two publishes alone hold an env, what resolving the pipeline takes.
+        for held in ("haute-credentials", "AZURE_CLIENT", "AZURE_TENANT", "docker login"):
             assert held not in text.split("# ── Publish")[1], held
+        assert [task["displayName"] for task in tasks if "env" in task] == [
+            "Publish the app's image",
+            "Publish the branch's image",
+        ]
 
     def test_the_publish_logs_in_with_the_registrys_whole_login_server(
         self, tmp_path: Path
@@ -2196,18 +2355,48 @@ class TestAzureDevOpsSignsInThroughAServiceConnection:
     ) -> None:
         text = azure_devops_yml("azure-container-apps", service_connection="pricing-azure")
         stages = {stage["stage"]: stage for stage in yaml.safe_load(text)["stages"]}
-        staging = stages["DeployStaging"]["jobs"][0]["steps"]
+        staging = stages["Staging"]["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
         production = stages["DeployProduction"]["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
 
         for stage in stages.values():
             assert "variables" not in stage
-        for steps in (staging, production):
-            names = [step.get("displayName") for step in steps]
-            login = steps[names.index("Log in to the registry")]
-            assert login["task"] == "AzureCLI@2"
-            assert login["inputs"]["azureSubscription"] == "pricing-azure"
-            deploy = steps[names.index("Log in to the registry") + 1]
-            assert deploy["script"].startswith("uv run haute deploy") and "env" not in deploy
+        names = [step.get("displayName") for step in staging]
+        login = staging[names.index("Log in to the registry")]
+        assert login["task"] == "AzureCLI@2"
+        assert login["inputs"]["azureSubscription"] == "pricing-azure"
+        # The deploy updates the container app, so it is a task signed in through the
+        # connection, given the subscription the connection signs in to.
+        deploy = staging[names.index("Log in to the registry") + 1]
+        assert deploy["task"] == "AzureCLI@2"
+        assert deploy["inputs"]["azureSubscription"] == "pricing-azure"
+        script = deploy["inputs"]["inlineScript"].splitlines()
+        assert script[-1] == 'uv run haute deploy --endpoint-suffix "-staging" --record staged.json'
+        assert "export AZURE_SUBSCRIPTION_ID" in script
+        # No secret of Azure's: what resolving the pipeline takes, and nothing else.
+        assert deploy["env"] == _read_secrets("$({secret})")
+        # Production releases the image staging runs: a task under the connection that
+        # builds and resolves nothing, so no registry login before it and no secret in it.
+        names = [step.get("displayName") for step in production]
+        assert "Log in to the registry" not in names
+        release = production[names.index("Deploy production")]
+        assert release["task"] == "AzureCLI@2"
+        assert release["inputs"]["azureSubscription"] == "pricing-azure"
+        script = release["inputs"]["inlineScript"].splitlines()
+        assert script[-1] == (
+            "uv run haute deploy --from-staging "
+            "$(Pipeline.Workspace)/checked-release/checked.json --record released.json"
+        )
+        assert "export AZURE_SUBSCRIPTION_ID" in script
+        assert "env" not in release
+        # The smoke test and the impact analysis read each app's address from Azure.
+        for display_name, command in (
+            ("Smoke test", "uv run haute smoke --staged staged.json --record smoked.json"),
+            ("Impact analysis", "uv run haute impact --staged smoked.json --record checked.json"),
+        ):
+            (task,) = [step for step in staging if step.get("displayName") == display_name]
+            assert task["task"] == "AzureCLI@2" and "env" not in task
+            assert task["inputs"]["azureSubscription"] == "pricing-azure"
+            assert task["inputs"]["inlineScript"].splitlines()[-1] == command
         for held in ("haute-credentials", "AZURE_CLIENT", "docker login"):
             assert held not in text
         result = _run_azure_cli_step(_azure_cli_scripts(text)["Log in to the registry"], tmp_path)
@@ -2793,8 +2982,9 @@ class TestCiFiles:
     def test_the_staging_steps_pass_the_projects_staging_suffix(self, ci: str) -> None:
         text = "".join(ci_files("databricks", ci, staging_suffix="-stg").values())
 
-        # The staging deploy, its smoke test and the impact analysis, all on the one suffix.
-        assert text.count('--endpoint-suffix "-stg"') == 3
+        # The staging deploy; its smoke test and the impact analysis take its record, which
+        # names the endpoint, and refuse the option.
+        assert text.count('--endpoint-suffix "-stg"') == 1
         assert "--endpoint-suffix" not in text.replace('--endpoint-suffix "-stg"', "")
 
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
@@ -2945,18 +3135,26 @@ class TestGithubWorkflowsSayEachThingOnce:
             for path, text in files.items():
                 assert "python-version:" not in text, path
 
+    @staticmethod
+    def _checks_out_a_staged_commit(path: str, text: str) -> bool:
+        """A production workflow that releases what staging runs checks out the commit it is
+        given, which may predate the shared action, so it sets the project up itself: a
+        workbench's rollout, and the deploy of a target that releases staging's image."""
+        return path == ".github/workflows/release-production.yml" or (
+            "haute deploy --from-staging" in text
+        )
+
     def test_setup_is_written_in_the_action_alone(self) -> None:
         for files in _every_github_set():
             for path, text in files.items():
-                # The production rollout checks out a commit that may predate the action.
-                once = path in (SETUP_ACTION, ".github/workflows/release-production.yml")
+                once = path == SETUP_ACTION or self._checks_out_a_staged_commit(path, text)
                 assert text.count("astral-sh/setup-uv@") == (1 if once else 0), path
                 assert text.count("uv sync --frozen") == (1 if once else 0), path
 
     def test_every_other_job_with_steps_uses_the_action_after_its_checkout(self) -> None:
         for files in _every_github_set():
             for path, text in files.items():
-                if path in (SETUP_ACTION, ".github/workflows/release-production.yml"):
+                if path == SETUP_ACTION or self._checks_out_a_staged_commit(path, text):
                     continue
                 for name, job in yaml.safe_load(text)["jobs"].items():
                     if "steps" not in job:
@@ -2973,7 +3171,7 @@ class TestGithubWorkflowsSayEachThingOnce:
                     lambda target=target: _automated_github_files(target),
                     ["uv run haute deploy --dry-run"],
                     ".github/workflows/deploy-staging.yml",
-                    "deploy-staging",
+                    "staging",
                 )
                 for target in TARGETS
             ),
@@ -2992,6 +3190,10 @@ class TestGithubWorkflowsSayEachThingOnce:
         ci = yaml.safe_load(generated[CI_WORKFLOW])
         # PyYAML reads the bare key "on" as True.
         assert set(ci[True]) == {"pull_request", "workflow_call"}
+        # It may be given what resolving the pipeline takes, and declares no other secret.
+        assert ci[True]["workflow_call"] == {
+            "secrets": {name: {"required": False} for name in _read_secrets("")}
+        }
         assert ci["permissions"] == {"contents": "read"}
         checked = {"lint", "typecheck", "test", "pipeline-validate"}
         runs = [
@@ -3010,8 +3212,13 @@ class TestGithubWorkflowsSayEachThingOnce:
         ]
 
         jobs = yaml.safe_load(generated[caller])["jobs"]
-        # The checks are ci.yml's alone, and it is given no secret.
-        assert jobs["validate"] == {"name": "Validate", "uses": "./.github/workflows/ci.yml"}
+        # The checks are ci.yml's alone, and it is given what resolving the pipeline takes
+        # and no other secret.
+        assert jobs["validate"] == {
+            "name": "Validate",
+            "uses": "./.github/workflows/ci.yml",
+            "secrets": _read_secrets("${{{{ secrets.{secret} }}}}"),
+        }
         assert jobs[publisher]["needs"] == "validate"
         for name, job in jobs.items():
             if name == "validate":
@@ -3028,7 +3235,13 @@ class TestGithubWorkflowsSayEachThingOnce:
             _automated_github_files(target)[".github/workflows/deploy-production.yml"]
         )
         assert set(workflow[True]) == {"workflow_dispatch"}
-        names = [step.get("name") for step in workflow["jobs"]["deploy-production"]["steps"]]
+        steps = workflow["jobs"]["deploy-production"]["steps"]
+        names = [step.get("name") for step in steps]
+        if not _builds_in_production(target):
+            # It releases the commit of the run `verify` checked
+            # (TestGithubProductionReleasesTheRunsCheckedRelease).
+            assert steps[0]["with"]["ref"] == "${{ needs.verify.outputs.commit }}"
+            return
         assert names.index("Verify commit matches staged SHA") < names.index("Deploy to production")
 
     def test_a_production_rollout_is_run_by_hand_from_what_staging_runs(self) -> None:
@@ -3044,20 +3257,96 @@ class TestGithubWorkflowsSayEachThingOnce:
         expected = _target_secrets(target, "${{{{ secrets.{secret} }}}}")
         files = _automated_github_files(target)
         reading = {
-            ".github/workflows/deploy-staging.yml": {"deploy-staging"}
-            | (
-                set()
-                if target in BUILD_AND_PUSH_ONLY_TARGETS
-                else {"smoke-test", "impact-analysis"}
-            ),
+            ".github/workflows/deploy-staging.yml": {"staging"},
             ".github/workflows/deploy-production.yml": {"deploy-production"},
             CI_WORKFLOW: set(),
+        }
+        # Beside resolving the pipeline, a step holds an env of its own to be given the
+        # workflow's token, which reads the run, what `verify` handed on, or the commit a
+        # building target's production is started with; none a secret.
+        token = {"GITHUB_TOKEN": "${{ github.token }}"}
+        handed = {
+            "uv run haute ci check-run": token,
+            "printf '%s' \"$RECORD\" > checked.json": {
+                "RECORD": "${{ needs.verify.outputs.record }}"
+            },
         }
         for path, names in reading.items():
             for name, job in yaml.safe_load(files[path])["jobs"].items():
                 assert job.get("env") == (expected if name in names else None), (path, name)
-                assert not any("env" in step for step in job.get("steps", [])), (path, name)
-        assert "secrets." not in files[CI_WORKFLOW]
+                for step in job.get("steps", []):
+                    run = str(step.get("run", ""))
+                    if name == "verify":
+                        assert step["env"] == {**token, "RUN": "${{ inputs.run }}"}
+                    elif step.get("name") == "Verify commit matches staged SHA":
+                        assert step["env"] == {"STAGED_SHA": "${{ inputs.sha }}"}
+                    elif run in handed:
+                        assert step["env"] == handed[run], (path, name, step.get("name"))
+                    else:
+                        # To resolve the pipeline
+                        # (TestEveryStepThatResolvesThePipelineCanReadMlflow).
+                        assert ("env" in step) == bool(
+                            _RESOLVES.search(run)
+                            and not set(_read_secrets("")) <= set(job.get("env") or {})
+                        ), (path, name, step.get("name"))
+        # ci.yml names the credentials a pipeline is resolved with and no other secret.
+        assert set(re.findall(r"secrets\.(\w+)", files[CI_WORKFLOW])) == set(_read_secrets(""))
+
+
+#: A command that resolves the pipeline, and so reads MLflow when a node's model or
+#: optimiser result is chosen there: a deploy, a dry run included, and the app's release build.
+#: A deploy that releases the image staging runs builds nothing and resolves no pipeline.
+_RESOLVES = re.compile(r"\bhaute (deploy(?! --from-staging)|app build)\b")
+
+
+def _every_azure_devops_file() -> list[str]:
+    return [
+        *(azure_devops_yml(target) for target in TARGETS),
+        workbench_ci_files("azure-container-apps", "azure-devops", store="sqlserver")[
+            "azure-pipelines.yml"
+        ],
+    ]
+
+
+class TestEveryStepThatResolvesThePipelineCanReadMlflow:
+    """DPL-14: a generated step that resolves the pipeline is given the credentials that
+    takes (specs/pipeline-config, CI/CD generation). Every step of every generated file is
+    walked, so a new step that resolves a pipeline without them fails here."""
+
+    def test_on_github(self) -> None:
+        wanted = _read_secrets("${{{{ secrets.{secret} }}}}")
+        found = 0
+        files = _every_github_set()
+        for generated in files:
+            for path, text in generated.items():
+                for name, job in (yaml.safe_load(text).get("jobs") or {}).items():
+                    for step in job.get("steps", []):
+                        if not _RESOLVES.search(str(step.get("run", ""))):
+                            continue
+                        given = {**job.get("env", {}), **step.get("env", {})}
+                        assert wanted.items() <= given.items(), (path, name, step.get("name"))
+                        found += 1
+        assert found >= 3 * len(TARGETS)
+
+    def test_on_azure_devops(self) -> None:
+        wanted = _read_secrets("$({secret})")
+        found = 0
+        for text in _every_azure_devops_file():
+            for stage in _azure_stages(text):
+                for job in stage["jobs"]:
+                    for step in job.get("steps") or job["strategy"]["runOnce"]["deploy"]["steps"]:
+                        script = str(
+                            step.get("script") or step.get("inputs", {}).get("inlineScript")
+                        )
+                        if not _RESOLVES.search(script):
+                            continue
+                        assert wanted.items() <= step.get("env", {}).items(), step["displayName"]
+                        found += 1
+        assert found >= 3 * len(TARGETS)
+
+    def test_gitlab_names_none_since_it_gives_every_job_a_projects_variables(self) -> None:
+        for target in sorted(set(TARGETS) - {"databricks"}):
+            assert "DATABRICKS_MLFLOW" not in gitlab_ci_yml(target), target
 
 
 def test_the_packaged_app_is_tested_on_productions_server_engine_or_on_sqlite_alone() -> None:
@@ -3149,194 +3438,1224 @@ class TestTheLintJobsRuffChecks:
             assert _lint_job_ruff_scripts(ci, files) == [checks]
 
 
-class TestTheRequirementsLockCheck:
-    """``[ci] requirements_lock``: the lint job's one block checks ``requirements.lock.txt``,
-    the copy of ``uv.lock`` computers barring uv install from, then runs ruff, and fails at
-    the end if either failed, so a failed check never hides ruff's reports
-    (specs/pipeline-config/low-level.md). The block runs here as each provider runs it, on
-    the real uv, offline, in a project with one dependency from a wheel made for it."""
+class TestCiMakesThePackageLock:
+    """``[ci] requirements_lock``, a project whose computers bar uv: only uv writes
+    ``uv.lock``, so CI makes it and ``requirements.lock.txt`` (specs/pipeline-config). On
+    GitHub every check locks before it installs, the lint job's one block runs ``haute ci
+    lock`` and ruff and fails at the end if either failed, and the Package lock workflow keeps
+    the lock a push's run makes. No deploy job locks, and no job may push. Azure DevOps and
+    GitLab have no CI lock: the editor could not tell one their CI made from a planted one."""
 
-    @pytest.fixture
-    def project(self, tmp_path: Path) -> Path:
-        import base64
-        import hashlib
-        import zipfile
-
-        from tests._git_helpers import git_run, init_repo
-
-        root = tmp_path / "project"
-        (root / "wheels").mkdir(parents=True)
-        init_repo(root)
-        # One dependency, from a wheel made here, so the export has lines and no index is
-        # reached.
-        files = {
-            "tinydep/__init__.py": b"",
-            "tinydep-1.0.dist-info/METADATA": (
-                b"Metadata-Version: 2.1\nName: tinydep\nVersion: 1.0\n"
-            ),
-            "tinydep-1.0.dist-info/WHEEL": (
-                b"Wheel-Version: 1.0\nGenerator: haute-tests\nRoot-Is-Purelib: true\n"
-                b"Tag: py3-none-any\n"
-            ),
-        }
-        record = [
-            f"{path},sha256="
-            + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
-            + f",{len(data)}"
-            for path, data in files.items()
-        ]
-        files["tinydep-1.0.dist-info/RECORD"] = (
-            "\n".join([*record, "tinydep-1.0.dist-info/RECORD,,"]) + "\n"
-        ).encode()
-        with zipfile.ZipFile(root / "wheels" / "tinydep-1.0-py3-none-any.whl", "w") as wheel:
-            for path, data in files.items():
-                wheel.writestr(path, data)
-        (root / "pyproject.toml").write_text(
-            '[project]\nname = "pricing"\nversion = "0.1.0"\nrequires-python = ">=3.11"\n'
-            'dependencies = ["tinydep"]\n\n[tool.uv]\nno-index = true\nfind-links = ["wheels"]\n',
-            encoding="utf-8",
-            newline="\n",
-        )
-        (root / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
-        subprocess.run(["uv", "lock", "--quiet"], cwd=root, env=self._offline(), check=True)
-        subprocess.run(
-            REQUIREMENTS_LOCK_EXPORT.split(),
-            cwd=root,
-            env=self._offline(),
-            check=True,
-            capture_output=True,
-        )
-        assert "tinydep==1.0" in (root / "requirements.lock.txt").read_text(encoding="utf-8")
-        git_run(root, "add", ".")
-        git_run(root, "commit", "-q", "-m", "locked")
-        return root
+    _GENERATORS = (
+        lambda ci, **on: ci_files("databricks", ci, **on),
+        lambda ci, **on: workbench_ci_files("azure-container-apps", ci, store="sqlserver", **on),
+    )
+    _LOCK_WORKFLOW = ".github/workflows/lock.yml"
 
     @staticmethod
-    def _offline() -> dict[str, str]:
-        return {**os.environ, "UV_OFFLINE": "1"}
-
-    def _block(self, project: Path, provider: str) -> subprocess.CompletedProcess[str]:
-        """The block as *provider* runs it: GitLab runs a job's script entries in one shell
-        that stops at a failed command, so the next entry is in it too (``echo after``); Azure
-        DevOps runs a step as a bash script of its own, whose exit status is the step's.
-        ``uv run ruff`` is this interpreter's ruff; every other uv command is the real uv."""
+    def _block(folder: Path, lock_status: int) -> subprocess.CompletedProcess[str]:
+        """The lint job's block as GitHub runs a step, ``bash -e``, ``haute ci lock``
+        answering *lock_status* and ruff this interpreter's."""
         python = Path(sys.executable).as_posix()
         lines = [
-            'uv() { if [ "$1" = run ] && [ "$2" = ruff ]; then shift 2; '
-            f'"{python}" -m ruff "$@" --no-cache; else command uv "$@"; fi; }}',
+            "set -e",
+            f'uv() {{ if [ "$2" = haute ]; then echo "haute ci lock"; return {lock_status}; '
+            f'fi; shift 2; "{python}" -m ruff "$@" --no-cache; }}',
+            *_LOCK_AND_RUFF_CHECKS,
         ]
-        if provider == "gitlab":
-            lines.append("set -eo pipefail")
-        lines.extend(_LOCK_AND_RUFF_CHECKS)
-        if provider == "gitlab":
-            lines.append("echo after")
         return subprocess.run(
             [posix_shell(), "-c", "\n".join(lines)],
-            cwd=project,
-            env=self._offline(),
+            cwd=folder,
             capture_output=True,
             text=True,
         )
 
-    @staticmethod
-    def _stale(project: Path) -> None:
-        """An export other than uv.lock's, committed: what a re-lock without an export leaves."""
-        from tests._git_helpers import git_run
+    def test_a_lock_check_that_passes_with_clean_code_passes(self, tmp_path: Path) -> None:
+        (tmp_path / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
 
-        (project / "requirements.lock.txt").write_text(
-            "polars==1.0.0\n", encoding="utf-8", newline="\n"
-        )
-        git_run(project, "commit", "-q", "-am", "an old export")
-
-    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
-    def test_a_current_export_and_clean_code_pass_printing_no_export(
-        self, project: Path, provider: str
-    ) -> None:
-        result = self._block(project, provider)
+        result = self._block(tmp_path, 0)
 
         assert result.returncode == 0, result.stdout + result.stderr
-        assert "tinydep==1.0" not in result.stdout
-        if provider == "gitlab":
-            assert result.stdout.splitlines()[-1] == "after"
 
-    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
-    def test_a_stale_export_with_clean_code_fails(self, project: Path, provider: str) -> None:
-        """The lock check alone fails the block: its status is not wiped by the ruff checks
-        that pass after it."""
-        self._stale(project)
-
-        result = self._block(project, provider)
-
-        assert result.returncode != 0
-        assert "-polars==1.0.0" in result.stdout
-        assert "+tinydep==1.0" in result.stdout
-        # The export itself is not printed: only the diff names its lines.
-        assert "tinydep==1.0" not in result.stdout.splitlines()
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
-        assert "after" not in result.stdout.splitlines()
-
-    @pytest.mark.parametrize("provider", ["gitlab", "azure-devops"])
-    def test_a_stale_export_with_a_lint_problem_reports_both(
-        self, project: Path, provider: str
+    @pytest.mark.parametrize(
+        ("source", "ruff_says"),
+        [("x = 1\n", "All checks passed!"), ("import os\nx = 1\n", "pricing.py:1:8: F401")],
+        ids=["clean", "unclean"],
+    )
+    def test_a_lock_check_that_fails_fails_the_block_after_ruff_has_reported(
+        self, tmp_path: Path, source: str, ruff_says: str
     ) -> None:
-        self._stale(project)
-        (project / "pricing.py").write_text("import os\nx = 1\n", encoding="utf-8", newline="\n")
+        """A failed lock check fails the block on code ruff passes, so the block cannot be
+        failing on ruff's account alone (second branch review P05-5: on code ruff also
+        failed, ``haute ci lock || true`` passed this test), and ruff reports either way."""
+        (tmp_path / "pricing.py").write_text(source, encoding="utf-8", newline="\n")
 
-        result = self._block(project, provider)
-
-        assert result.returncode != 0
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
-        assert "pricing.py:1:8: F401" in result.stdout
-
-    def test_an_export_git_does_not_track_fails(self, project: Path) -> None:
-        from tests._git_helpers import git_run
-
-        git_run(project, "rm", "-q", "--cached", "requirements.lock.txt")
-
-        result = self._block(project, "azure-devops")
+        result = self._block(tmp_path, 1)
 
         assert result.returncode != 0
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+        assert "haute ci lock" in result.stdout
+        assert ruff_says in result.stdout
 
-    def test_a_uv_lock_pyproject_has_moved_on_from_fails_in_uvs_own_words(
-        self, project: Path
+    def test_a_lock_check_whose_failure_is_ignored_is_caught(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        pyproject = project / "pyproject.toml"
-        text = pyproject.read_text(encoding="utf-8")
-        # Lowered, so every Python CI runs on still satisfies it: raised past the interpreter,
-        # uv refuses the interpreter before it reads the lock.
-        pyproject.write_text(text.replace(">=3.11", ">=3.10"), encoding="utf-8", newline="\n")
+        """The clean case above is what tells a block that drops the check's status from one
+        that keeps it: with the status ignored, the block passes clean code."""
+        (tmp_path / "pricing.py").write_text("x = 1\n", encoding="utf-8", newline="\n")
+        ignoring = tuple(
+            "uv run haute ci lock || true" if "haute ci lock" in line else line
+            for line in _LOCK_AND_RUFF_CHECKS
+        )
+        assert ignoring != _LOCK_AND_RUFF_CHECKS
+        monkeypatch.setattr(sys.modules[__name__], "_LOCK_AND_RUFF_CHECKS", ignoring)
 
-        result = self._block(project, "azure-devops")
-
-        assert result.returncode != 0
-        # uv's refusal goes to stderr, which the check leaves alone.
-        assert "needs to be updated" in result.stderr
-        assert REQUIREMENTS_LOCK_EXPORT in result.stderr
+        assert self._block(tmp_path, 1).returncode == 0
 
     @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
-    def test_the_lint_job_runs_it_in_its_ruff_block_only_when_it_is_on(self, ci: str) -> None:
+    def test_off_the_files_are_as_they_were(self, ci: str) -> None:
+        for generate in self._GENERATORS:
+            assert generate(ci, requirements_lock=False) == generate(ci)
+            texts = generate(ci).values()
+            assert not any("haute ci lock" in text or "uv lock" in text for text in texts)
+            assert self._LOCK_WORKFLOW not in generate(ci)
+
+    def test_the_lint_job_runs_the_check_in_its_one_block(self) -> None:
         block = "".join(f"{line}\n" for line in _LOCK_AND_RUFF_CHECKS)
         ruff = "".join(f"{line}\n" for line in _RUFF_CHECKS)
-        for generate in (
-            lambda **on: ci_files("databricks", ci, **on),
-            lambda **on: workbench_ci_files("azure-container-apps", ci, store="sqlserver", **on),
-        ):
-            assert generate(requirements_lock=False) == generate()
-            assert not any("requirements.lock.txt" in text for text in generate().values())
-            on = generate(requirements_lock=True)
-            scripts = _lint_job_scripts(ci, on)
-            # One block: the lock check and ruff together, no ruff block beside it.
+        for generate in self._GENERATORS:
+            scripts = _lint_job_scripts("github", generate("github", requirements_lock=True))
             assert scripts.count(block) == 1
             assert ruff not in scripts
-            # Once, first, so a lock-only failure is kept; the check before any `uv run`.
-            assert _LOCK_AND_RUFF_CHECKS.count("status=0") == 1
             assert _LOCK_AND_RUFF_CHECKS[0] == "status=0"
-            lock_at = block.index("git ls-files")
-            assert "uv run" not in block[:lock_at]
-            assert block.index("uv run") > block.index(_REQUIREMENTS_LOCK_CHECK[-1])
-            assert not any("uv run" in each for each in scripts[: scripts.index(block)])
-            assert sum(text.count(REQUIREMENTS_LOCK_EXPORT) for text in on.values()) == 2
+            assert _LOCK_AND_RUFF_CHECKS.count("status=0") == 1
 
-    def test_a_project_without_ci_has_nothing_to_check_in(self) -> None:
+    def test_every_check_locks_and_no_job_may_push(self) -> None:
+        for generate in self._GENERATORS:
+            files = generate("github", requirements_lock=True)
+            checks = yaml.safe_load(files[CI_WORKFLOW])
+            assert checks["permissions"] == {"contents": "read"}
+            for name, job in checks["jobs"].items():
+                setup = [s for s in job["steps"] if s.get("uses") == "./.github/actions/setup"]
+                assert setup == [{"uses": "./.github/actions/setup", "with": {"lock": True}}], name
+                assert "permissions" not in job, name
+            # The lint job keeps its check and keeps nothing: the Package lock run keeps it.
+            lint = checks["jobs"]["lint"]["steps"]
+            assert not any("upload-artifact" in str(step.get("uses", "")) for step in lint)
+            action = yaml.safe_load(files[".github/actions/setup/action.yml"])
+            assert action["inputs"]["lock"]["default"] == "false"
+            locking = [s for s in action["runs"]["steps"] if s.get("run") == "uv lock"]
+            assert locking == [{"if": "inputs.lock == 'true'", "run": "uv lock", "shell": "bash"}]
+            for path, text in files.items():
+                if path in (CI_WORKFLOW, self._LOCK_WORKFLOW) or path.startswith(
+                    ".github/actions/"
+                ):
+                    continue
+                for job in yaml.safe_load(text)["jobs"].values():
+                    # A workflow that calls the checks grants their lint job nothing more.
+                    if job.get("uses") == "./.github/workflows/ci.yml":
+                        assert "permissions" not in job, path
+                    # No deploy job locks.
+                    for step in job.get("steps", []):
+                        assert "with" not in step or "lock" not in step["with"], path
+                        assert "uv lock" not in str(step.get("run", "")), path
+
+    def test_the_package_lock_workflow_keeps_the_lock_a_push_makes(self) -> None:
+        """Specs/pipeline-config, ``_with_ci_lock`` item 3: a push's run executes the pushed
+        commit's own workflow file, so its lock is one that commit's code made."""
+        for generate in self._GENERATORS:
+            files = generate("github", requirements_lock=True)
+            text = files[self._LOCK_WORKFLOW]
+            assert text.startswith(f"{CI_FILE_MARK}\n")
+            workflow = yaml.safe_load(text)
+            assert workflow["name"] == "Package lock"
+            # PyYAML reads the key `on` as True.
+            assert workflow[True] == {
+                "push": {
+                    # The editor's save branches too, whose runs Push never reads.
+                    "branches-ignore": ["main", f"**{LEDGER_SUFFIX}"],
+                    "paths": [
+                        "pyproject.toml",
+                        "uv.lock",
+                        "requirements.lock.txt",
+                        self._LOCK_WORKFLOW,
+                        ".github/actions/setup/action.yml",
+                    ],
+                }
+            }
+            assert workflow["permissions"] == {"contents": "read"}
+            assert list(workflow["jobs"]) == ["lock"]
+            steps = workflow["jobs"]["lock"]["steps"]
+            assert steps[0]["uses"].startswith("actions/checkout@")
+            assert steps[1] == {"uses": "./.github/actions/setup", "with": {"lock": True}}
+            # Push reads a run that succeeded as one that found the lock current, with no lock
+            # kept (``_ci_lock_run._finished_run_lock``): the check fails on a stale lock, and
+            # the lock is kept on failure alone.
+            assert steps[2]["run"] == "uv run haute ci lock"
+            kept = steps[3]
+            assert kept["if"] == "failure()"
+            assert kept["uses"].startswith("actions/upload-artifact@")
+            assert kept["with"] == {
+                "name": "haute-lock-${{ github.run_attempt }}",
+                "path": "haute-lock/",
+                "if-no-files-found": "ignore",
+            }
+            assert len(steps) == 4
+
+    def test_the_package_lock_workflow_runs_on_the_projects_runner(self) -> None:
+        files = ci_files("databricks", "github", requirements_lock=True, runner="pricing-linux")
+        assert yaml.safe_load(files[self._LOCK_WORKFLOW])["jobs"]["lock"]["runs-on"] == (
+            "pricing-linux"
+        )
+
+    def test_the_package_lock_workflow_is_a_generated_file(self) -> None:
+        assert self._LOCK_WORKFLOW in GENERATED_CI_FILES
+
+    @pytest.mark.parametrize("ci", ["azure-devops", "gitlab"])
+    def test_a_provider_with_no_ci_lock_is_refused(self, ci: str) -> None:
+        for generate in self._GENERATORS:
+            with pytest.raises(ValueError, match="CI cannot make the package lock on"):
+                generate(ci, requirements_lock=True)
+
+    @pytest.mark.parametrize("ci", ["azure-devops", "gitlab"])
+    def test_a_provider_with_no_ci_lock_keeps_no_credential_for_one(self, ci: str) -> None:
+        """Their files hold no lock check and no checkout kept signed in for a lock's push:
+        Azure DevOps' lint job checks out without persistCredentials."""
+        for generate in self._GENERATORS:
+            files = generate(ci)
+            assert not any("haute ci lock" in text for text in files.values())
+            if ci == "azure-devops":
+                stage = yaml.safe_load(files["azure-pipelines.yml"])["stages"][0]
+                lint = next(job for job in stage["jobs"] if job["job"] == "lint")
+                assert lint["steps"][0] == {"checkout": "self"}
+
+    def test_a_project_without_ci_has_nothing_to_lock_in(self) -> None:
         assert ci_files("databricks", "none", requirements_lock=True) == {}
+
+
+class TestProductionReleasesWhatStagingRuns:
+    """Each deploy stage built its own image, or logged its own model, so what the smoke
+    test and the impact analysis checked was never what was released: on the Azure rig
+    (2026-12-11) staging and production ran two digests of one commit. A promoting target
+    releases what staging runs, and its production job builds nothing."""
+
+    TARGET = "azure-container-apps"
+
+    @classmethod
+    def _production(cls, ci: str, target: str | None = None) -> tuple[list[str], list[str], str]:
+        """The production job on *ci*: its steps' names, its commands, and its text."""
+        files = ci_files(target or cls.TARGET, ci)
+        if ci == "github":
+            workflow = yaml.safe_load(files[".github/workflows/deploy-production.yml"])
+            steps = workflow["jobs"]["deploy-production"]["steps"]
+            names = [str(step.get("name", "")) for step in steps]
+            commands = [str(step["run"]) for step in steps if "run" in step]
+            return names, commands, yaml.safe_dump(workflow["jobs"]["deploy-production"])
+        if ci == "gitlab":
+            job = yaml.safe_load(files[".gitlab-ci.yml"])["deploy-production"]
+            return [], [str(line) for line in job["script"]], yaml.safe_dump(job)
+        (stage,) = [
+            stage
+            for stage in _azure_stages(files["azure-pipelines.yml"])
+            if stage["stage"] == "DeployProduction"
+        ]
+        steps = stage["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
+        names = [str(step.get("displayName", "")) for step in steps]
+        commands = [
+            str(step.get("script") or step.get("inputs", {}).get("inlineScript", ""))
+            for step in steps
+            if "script" in step or step.get("task") == "AzureCLI@2"
+        ]
+        return names, commands, yaml.safe_dump(stage)
+
+    #: What each provider's production job releases: the impact analysis's record, as the
+    #: job is handed it, recording the release; on GitLab held to the code it is run with.
+    RELEASES = {
+        "github": "uv run haute deploy --from-staging checked.json --record released.json",
+        "gitlab": (
+            'uv run haute deploy --from-staging checked.json --release-code "$HAUTE_RELEASE_CODE"'
+            " --record released.json"
+        ),
+        "azure-devops": (
+            "uv run haute deploy --from-staging "
+            "$(Pipeline.Workspace)/checked-release/checked.json --record released.json"
+        ),
+    }
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_the_production_job_releases_the_checked_record(self, ci: str, target: str) -> None:
+        _, commands, _ = self._production(ci, target)
+
+        deploys = [
+            line.strip()
+            for command in commands
+            for line in command.splitlines()
+            if "haute deploy" in line
+        ]
+        assert deploys == [self.RELEASES[ci]]
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_it_builds_nothing_so_it_logs_in_to_no_registry(self, ci: str) -> None:
+        names, commands, text = self._production(ci)
+
+        assert "Log in to the registry" not in names
+        assert "docker login" not in text and "az acr login" not in text
+        # GitLab's deploy jobs build in the Docker service the hidden job gives them.
+        assert "extends" not in text or ".docker" not in text
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_it_resolves_no_pipeline_so_it_is_given_no_mlflow_credentials(self, ci: str) -> None:
+        _, _, text = self._production(ci)
+
+        assert "DATABRICKS_MLFLOW" not in text
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    def test_staging_still_builds(self, ci: str, target: str) -> None:
+        files = ci_files(target, ci)
+        text = "\n".join(files.values())
+
+        assert 'uv run haute deploy --endpoint-suffix "-staging"' in text
+        assert text.count("haute deploy --from-staging") == 1
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_github_s_job_checks_out_the_commit_verify_checked(self, target: str) -> None:
+        """Production is a workflow of its own there, started from the branch's head, which
+        may be a later commit that staged nothing (a README): the job releases the commit of
+        the run `verify` checked, and the command refuses a record of another commit."""
+        names, _, text = self._production("github", target)
+        workflow = yaml.safe_load(
+            ci_files(target, "github")[".github/workflows/deploy-production.yml"]
+        )
+        checkout = workflow["jobs"]["deploy-production"]["steps"][0]
+
+        assert checkout["with"]["ref"] == "${{ needs.verify.outputs.commit }}"
+        assert "Verify commit matches staged SHA" not in names
+        assert "inputs.sha" not in text and "github.sha" not in text
+
+    def test_a_databricks_production_job_keeps_the_secrets_the_release_needs(self) -> None:
+        """The copy reads and writes the registry and the endpoint is pointed at the copy:
+        MLflow's pair and the serving pair, on every provider."""
+        for ci in ("github", "gitlab", "azure-devops"):
+            _, _, text = self._production(ci, "databricks")
+            for secret in ci_secret_names("databricks", ci):
+                assert secret in text, (ci, secret)
+
+    @pytest.mark.parametrize("ci", ["github", "gitlab", "azure-devops"])
+    @pytest.mark.parametrize("target", [t for t in TARGETS if t not in PROMOTING_TARGETS])
+    def test_every_other_target_s_production_job_still_builds(self, ci: str, target: str) -> None:
+        _, commands, _ = self._production(ci, target)
+
+        deploys = [
+            line.strip()
+            for command in commands
+            for line in command.splitlines()
+            if "haute deploy" in line
+        ]
+        assert deploys == ["uv run haute deploy"]
+
+
+# ── One checked release per run (specs/deploy) ────────────────────────────────
+
+
+_PROVIDERS = ("github", "gitlab", "azure-devops")
+
+
+def _ci_files_of(ci: str, target: str) -> tuple[str, dict[str, str]]:
+    """*ci* and its generated files for *target*: the arguments of :func:`_staging_commands`."""
+    return ci, ci_files(target, ci)
+
+
+def _staging_job(ci: str, files: dict[str, str]) -> dict[str, Any]:
+    """The one job of *files*, *ci*'s set, that deploys staging and checks it."""
+    if ci == "github":
+        workflow = yaml.safe_load(files[".github/workflows/deploy-staging.yml"])
+        assert list(workflow["jobs"]) == ["validate", "staging"]
+        return workflow["jobs"]["staging"]
+    if ci == "gitlab":
+        return yaml.safe_load(files[".gitlab-ci.yml"])["staging"]
+    (stage,) = [s for s in _azure_stages(files["azure-pipelines.yml"]) if s["stage"] == "Staging"]
+    (job,) = stage["jobs"]
+    return job
+
+
+def _staging_steps(ci: str, files: dict[str, str]) -> list[Any]:
+    """The staging job's steps: GitLab's script entries, the others' steps."""
+    job = _staging_job(ci, files)
+    if ci == "github":
+        return job["steps"]
+    if ci == "gitlab":
+        return job["script"]
+    return job["strategy"]["runOnce"]["deploy"]["steps"]
+
+
+def _script_of(ci: str, step: Any) -> str:
+    """What a step of *ci* runs: its script, an ``AzureCLI@2`` task's inline one included."""
+    if ci == "gitlab":
+        return str(step)
+    if ci == "github":
+        return str(step.get("run", ""))
+    return str(step.get("script") or step.get("inputs", {}).get("inlineScript", ""))
+
+
+def _staging_commands(ci: str, files: dict[str, str]) -> list[str]:
+    """Every ``haute`` command the staging job runs, in order (a registry login's read of its
+    host aside, which is no line of its own)."""
+    return [
+        line.strip()
+        for step in _staging_steps(ci, files)
+        for line in _script_of(ci, step).splitlines()
+        if line.strip().startswith("uv run haute")
+    ]
+
+
+class TestOneCheckedReleasePerRun:
+    """Each provider's one staging job deploys staging, smoke-tests it and compares it with
+    production, a promoting target's steps handing the release record on as files, and once it
+    has passed publishes the impact analysis's record with its report as ``checked-release``, by
+    the job and step ``haute ci check-run`` looks for (specs/deploy, One checked release per
+    run)."""
+
+    CHAINED = [
+        'uv run haute deploy --endpoint-suffix "-staging" --record staged.json',
+        "uv run haute smoke --staged staged.json --record smoked.json",
+        "uv run haute impact --staged smoked.json --record checked.json",
+    ]
+    TOKENS = {
+        "github": {"GITHUB_TOKEN": "${{ github.token }}"},
+        "azure-devops": {"SYSTEM_ACCESSTOKEN": "$(System.AccessToken)"},
+    }
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    @pytest.mark.parametrize("ci", _PROVIDERS)
+    def test_a_promoting_targets_steps_hand_the_record_on(self, ci: str, target: str) -> None:
+        # GitLab binds a release by its release code, so it runs no check-run.
+        check_run = [] if ci == "gitlab" else ["uv run haute ci check-run"]
+
+        assert _staging_commands(*_ci_files_of(ci, target)) == [*check_run, *self.CHAINED]
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    @pytest.mark.parametrize("ci", ["github", "azure-devops"])
+    def test_check_run_comes_before_anything_that_reaches_staging(
+        self, ci: str, target: str
+    ) -> None:
+        steps = _staging_steps(*_ci_files_of(ci, target))
+        scripts = [_script_of(ci, step) for step in steps]
+        first = scripts.index("uv run haute ci check-run")
+
+        assert steps[first]["env"] == self.TOKENS[ci]
+        # Before it the job only sets itself up: checks out and installs.
+        for step in steps[:first]:
+            if ci == "github":
+                assert step["uses"].startswith(("actions/checkout@", "./.github/actions/setup"))
+            else:
+                assert (
+                    step == {"download": "none"}
+                    or "checkout" in step
+                    or step.get("task") == "UsePythonVersion@0"
+                    or step.get("displayName") == "Install dependencies"
+                ), step
+
+    @pytest.mark.parametrize("target", [t for t in TARGETS if t not in PROMOTING_TARGETS])
+    @pytest.mark.parametrize("ci", _PROVIDERS)
+    def test_every_other_targets_job_records_nothing(self, ci: str, target: str) -> None:
+        files = ci_files(target, ci)
+        checks = (
+            []
+            if target in BUILD_AND_PUSH_ONLY_TARGETS
+            else ["uv run haute smoke", "uv run haute impact"]
+        )
+
+        assert _staging_commands(ci, files) == [
+            'uv run haute deploy --endpoint-suffix "-staging"',
+            *checks,
+        ]
+        text = "".join(files.values())
+        for held in ("--record", "--staged", "check-run", CHECKED_RELEASE_ARTIFACT):
+            assert held not in text, held
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_github_publishes_the_checked_release_on_success_alone(self, target: str) -> None:
+        job = _staging_job(*_ci_files_of("github", target))
+        steps = job["steps"]
+        names = [step.get("name") for step in steps]
+        publish = steps[names.index(PUBLISH_STEP_NAME)]
+        report = steps[names.index("Upload impact report")]
+
+        assert job["name"] == STAGING_JOB_NAME
+        assert job["permissions"] == {"actions": "read", "contents": "read"}
+        assert "if" not in publish
+        assert publish["uses"].startswith("actions/upload-artifact@")
+        assert publish["with"] == {
+            "name": CHECKED_RELEASE_ARTIFACT,
+            "path": "checked.json\nimpact_report.md\n",
+            "overwrite": False,
+            "if-no-files-found": "error",
+        }
+        assert report["if"] == "failure()"
+        assert report["with"] == {
+            "name": "impact-report-${{ github.run_attempt }}",
+            "path": "impact_report.md",
+        }
+        impact = next(i for i, step in enumerate(steps) if "haute impact" in step.get("run", ""))
+        assert impact < names.index(PUBLISH_STEP_NAME)
+        # No other step runs past a failure.
+        assert [step.get("if") for step in steps if "if" in step] == ["failure()"]
+
+    @pytest.mark.parametrize(
+        "target",
+        [t for t in TARGETS if t not in (*PROMOTING_TARGETS, *BUILD_AND_PUSH_ONLY_TARGETS)],
+    )
+    def test_github_keeps_another_targets_report_whether_it_passes_or_fails(
+        self, target: str
+    ) -> None:
+        job = _staging_job(*_ci_files_of("github", target))
+        names = [step.get("name") for step in job["steps"]]
+        report = job["steps"][names.index("Upload impact report")]
+
+        assert "permissions" not in job
+        assert PUBLISH_STEP_NAME not in names
+        assert report["if"] == "always()"
+        assert report["with"]["name"] == "impact-report-${{ github.run_attempt }}"
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_azure_devops_publishes_the_checked_release_on_success_alone(
+        self, target: str, tmp_path: Path
+    ) -> None:
+        job = _staging_job(*_ci_files_of("azure-devops", target))
+        steps = job["strategy"]["runOnce"]["deploy"]["steps"]
+        names = [step.get("displayName") for step in steps]
+        publish = names.index(PUBLISH_STEP_NAME)
+
+        assert job["displayName"] == STAGING_JOB_NAME
+        assert steps[publish] == {
+            "publish": CHECKED_RELEASE_ARTIFACT,
+            "artifact": CHECKED_RELEASE_ARTIFACT,
+            "displayName": PUBLISH_STEP_NAME,
+            "condition": "succeeded()",
+        }
+        assert steps[names.index("Publish the impact report")] == {
+            "publish": "impact_report.md",
+            "artifact": "impact-report-$(System.JobAttempt)",
+            "displayName": "Publish the impact report",
+            "condition": "and(failed(), eq(variables.hauteImpactReport, 'yes'))",
+        }
+        # The report is published on a failure only once a step has seen it: a job stopped
+        # before the impact analysis (check-run refusing, say) has none, and a publish of a
+        # missing file fails (the rehearsal rig, 13 December 2026).
+        look = steps[names.index("Look for the impact report")]
+        assert look["condition"] == "failed()"
+        for written, said in (
+            (False, ""),
+            (True, "##vso[task.setvariable variable=hauteImpactReport]yes"),
+        ):
+            folder = tmp_path / f"report-{written}"
+            folder.mkdir()
+            if written:
+                (folder / "impact_report.md").write_text("# Report\n", encoding="utf-8")
+            ran = subprocess.run(
+                [posix_shell(), "-c", look["script"]], cwd=folder, capture_output=True, text=True
+            )
+            assert (ran.returncode, ran.stdout.strip()) == (0, said)
+        # The folder it publishes holds the impact analysis's record and its report.
+        (tmp_path / "checked.json").write_text("{}\n", encoding="utf-8")
+        (tmp_path / "impact_report.md").write_text("# Release code\n", encoding="utf-8")
+        gather = steps[publish - 1]
+        assert "condition" not in gather
+        subprocess.run([posix_shell(), "-c", gather["script"]], cwd=tmp_path, check=True)
+        folder = tmp_path / CHECKED_RELEASE_ARTIFACT
+        assert sorted(path.name for path in folder.iterdir()) == [
+            "checked.json",
+            "impact_report.md",
+        ]
+
+    @pytest.mark.parametrize("target", [t for t in TARGETS if t not in BUILD_AND_PUSH_ONLY_TARGETS])
+    def test_gitlab_keeps_the_jobs_record_and_report_whether_it_passes_or_fails(
+        self, target: str
+    ) -> None:
+        job = _staging_job(*_ci_files_of("gitlab", target))
+        kept = (
+            ["checked.json", "impact_report.md"]
+            if target in PROMOTING_TARGETS
+            else ["impact_report.md"]
+        )
+
+        assert job["stage"] == "staging"
+        assert job["resource_group"] == "deploy"
+        assert job["artifacts"] == {"when": "always", "paths": kept}
+
+
+class TestAzureDevOpsStagingIsOneLockedDeployment:
+    """Azure DevOps' ``Staging`` stage is one deployment job under the ``staging`` environment,
+    whose exclusive lock, with the file's ``lockBehavior: sequential``, lets one run at a time
+    change or check staging; ``DeployProduction`` takes the ``checked-release`` artifact alone."""
+
+    @pytest.mark.parametrize("target", TARGETS)
+    def test_staging_is_one_deployment_under_the_staging_environment(self, target: str) -> None:
+        document = yaml.safe_load(azure_devops_yml(target))
+        stages = {stage["stage"]: stage for stage in document["stages"]}
+        (job,) = stages["Staging"]["jobs"]
+
+        assert document["lockBehavior"] == "sequential"
+        assert list(stages) == ["Validate", "Staging", "DeployProduction"]
+        assert stages["Staging"]["dependsOn"] == "Validate"
+        assert stages["Staging"]["condition"] == (
+            "and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))"
+        )
+        assert (job["deployment"], job["displayName"], job["environment"]) == (
+            "staging",
+            STAGING_JOB_NAME,
+            "staging",
+        )
+        assert job["strategy"]["runOnce"]["deploy"]["steps"][0] == {"download": "none"}
+        assert stages["DeployProduction"]["dependsOn"] == "Staging"
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_production_downloads_the_checked_release_alone_and_releases_it(
+        self, target: str
+    ) -> None:
+        stages = {s["stage"]: s for s in yaml.safe_load(azure_devops_yml(target))["stages"]}
+        steps = stages["DeployProduction"]["jobs"][0]["strategy"]["runOnce"]["deploy"]["steps"]
+        names = [step.get("displayName") for step in steps]
+        deploy = steps[names.index("Deploy production")]
+
+        assert [step for step in steps if "download" in step] == [
+            {"download": "current", "artifact": CHECKED_RELEASE_ARTIFACT}
+        ]
+        assert steps[0] == {"download": "current", "artifact": CHECKED_RELEASE_ARTIFACT}
+        assert steps[1] == {"checkout": "self", "persistCredentials": True, "fetchDepth": 0}
+        assert _script_of("azure-devops", deploy).splitlines()[-1] == (
+            "uv run haute deploy --from-staging "
+            "$(Pipeline.Workspace)/checked-release/checked.json --record released.json"
+        )
+        assert steps[names.index("Publish the release record")] == {
+            "publish": "released.json",
+            "artifact": "production-release-$(System.JobAttempt)",
+            "displayName": "Publish the release record",
+        }
+        assert (
+            names.index("Deploy production")
+            < names.index("Publish the release record")
+            < names.index("Tag release")
+        )
+
+
+class TestGitlabProductionTakesTheStagingJobsRecord:
+    """GitLab's production job needs the ``staging`` job alone, so it is given that job's
+    artifacts and no other's, and releases its record held to ``HAUTE_RELEASE_CODE``."""
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_it_needs_the_staging_job_alone_and_passes_the_release_code(self, target: str) -> None:
+        production = yaml.safe_load(gitlab_ci_yml(target))["deploy-production"]
+        release, tag = production["script"]
+
+        assert production["needs"] == [{"job": "staging", "artifacts": True}]
+        assert production["variables"]["GIT_DEPTH"] == "0"
+        assert release == (
+            "uv run haute deploy --from-staging checked.json "
+            '--release-code "$HAUTE_RELEASE_CODE" --record released.json'
+        )
+        assert tag.splitlines()[:2] == [
+            "set -eo pipefail",
+            'TAG="$(uv run haute ci release-tag released.json | tail -n 1)"',
+        ]
+        assert production["artifacts"] == {"when": "always", "paths": ["released.json"]}
+        assert production["when"] == "manual"
+
+
+class TestGithubProductionReleasesTheRunsCheckedRelease:
+    """GitHub's production workflow of a promoting target is started with the Deploy run to
+    release; its ``verify`` job, holding no secret, checks the run and hands its commit and
+    record on, and the production job releases what it was handed (specs/deploy, Starting
+    production)."""
+
+    @staticmethod
+    def _text(target: str) -> str:
+        return ci_files(target, "github")[".github/workflows/deploy-production.yml"]
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_it_is_started_with_the_run_to_release(self, target: str) -> None:
+        workflow = yaml.safe_load(self._text(target))
+        inputs = workflow[True]["workflow_dispatch"]["inputs"]
+
+        assert list(inputs) == ["run"]
+        assert (inputs["run"]["required"], inputs["run"]["type"]) == (True, "string")
+        assert workflow["permissions"] == {"contents": "write"}
+        assert list(workflow["jobs"]) == ["verify", "deploy-production"]
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_verify_holds_no_secret_no_environment_and_the_input_as_a_value(
+        self, target: str
+    ) -> None:
+        # Production named an environment, whose secrets and reviewers are the production
+        # job's alone.
+        text = ci_files(target, "github", production_environment="production-approval")[
+            ".github/workflows/deploy-production.yml"
+        ]
+        jobs = yaml.safe_load(text)["jobs"]
+        verify = jobs["verify"]
+        (step,) = verify["steps"]
+
+        assert jobs["deploy-production"]["environment"] == "production-approval"
+        assert verify["permissions"] == {"actions": "read", "contents": "read"}
+        assert "environment" not in verify and "env" not in verify
+        assert "secrets." not in yaml.safe_dump(verify)
+        assert step["shell"] == "python3 {0}"
+        assert step["env"] == {"GITHUB_TOKEN": "${{ github.token }}", "RUN": "${{ inputs.run }}"}
+        assert step["run"] == _GITHUB_VERIFY_SCRIPT
+        # The input reaches the script as an environment value alone, never written into it.
+        assert "${{" not in step["run"]
+        assert text.count("inputs.run") == 1
+        assert verify["outputs"] == {
+            "commit": f"${{{{ steps.{step['id']}.outputs.commit }}}}",
+            "record": f"${{{{ steps.{step['id']}.outputs.record }}}}",
+        }
+
+    @pytest.mark.parametrize("target", PROMOTING_TARGETS)
+    def test_production_releases_what_verify_handed_it_and_calls_no_api(self, target: str) -> None:
+        job = yaml.safe_load(self._text(target))["jobs"]["deploy-production"]
+        steps = job["steps"]
+        names = [step.get("name") for step in steps]
+        upload = steps[names.index("Upload release record")]
+
+        assert job["needs"] == "verify"
+        # The whole history, which holding the release to production's commit needs.
+        assert steps[0]["with"] == {"ref": "${{ needs.verify.outputs.commit }}", "fetch-depth": 0}
+        for step in steps:
+            assert "download-artifact" not in step.get("uses", "")
+            for calling in ("curl", "wget", "gh ", "api.github.com", "GITHUB_API_URL"):
+                assert calling not in str(step.get("run", "")), step
+        assert "github.token" not in yaml.safe_dump(job)
+        assert upload["with"] == {
+            "name": "production-release-${{ github.run_attempt }}",
+            "path": "released.json",
+            "if-no-files-found": "error",
+        }
+        assert (
+            names.index("Release to production what the run checked")
+            < names.index("Upload release record")
+            < names.index("Tag release")
+        )
+
+    def test_the_record_is_written_as_verify_handed_it(self, tmp_path: Path) -> None:
+        steps = yaml.safe_load(self._text("databricks"))["jobs"]["deploy-production"]["steps"]
+        (write,) = [step for step in steps if step.get("name") == "Write the checked release"]
+        record = '{"commit":"abc","note":"it\'s $HOME and %s","staging":{"kind":"model_version"}}'
+
+        subprocess.run(
+            [posix_shell(), "-c", write["run"]],
+            cwd=tmp_path,
+            env={**os.environ, "RECORD": record},
+            check=True,
+        )
+
+        assert write["env"] == {"RECORD": "${{ needs.verify.outputs.record }}"}
+        assert (tmp_path / "checked.json").read_bytes() == record.encode("utf-8")
+
+
+# ── The verify script against a stand-in of GitHub's API ──────────────────────
+
+_REPOSITORY = "pricing/motor"
+_RUN_ID = "4242"
+_RUN_COMMIT = "0123456789abcdef0123456789abcdef01234567"
+_TOKEN = "ghs_standintoken"
+#: The impact analysis's record as ``haute impact --record`` writes it: canonical JSON, one line.
+_CHECKED = f'{{"commit":"{_RUN_COMMIT}","format":1,"release_code":"1a2b3c4d","step":"checked"}}'
+
+
+def _zipped(files: dict[str, str]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, text in files.items():
+            archive.writestr(name, text)
+    return buffer.getvalue()
+
+
+class _GithubApi:
+    """A stand-in of GitHub's API for one Deploy run, served on a local port: each request
+    path's answer, a run that passes every check to begin with, and every request it was sent,
+    with its headers. The archive's redirect goes to another path of its own, the storage."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, tuple[int, dict[str, str], bytes]] = {}
+        self.asked: list[tuple[str, dict[str, str]]] = []
+        #: Paths answered never: the request waits until the stand-in closes.
+        self.stalled: set[str] = set()
+        self._closing = threading.Event()
+        api = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                api.asked.append((self.path, {k.lower(): v for k, v in self.headers.items()}))
+                if self.path in api.stalled:
+                    api._closing.wait(60)
+                    return
+                status, headers, body = api.answers.get(
+                    self.path, (404, {}, b'{"message": "Not Found"}')
+                )
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        self._server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_address[1]}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        repository = f"/repos/{_REPOSITORY}"
+        self.workflow = f"{repository}/actions/workflows/deploy-staging.yml"
+        self.run = f"{repository}/actions/runs/{_RUN_ID}"
+        self.compare = f"{repository}/compare/{_RUN_COMMIT}...main"
+        self.artifacts = f"{self.run}/artifacts?name=checked-release"
+        self.archive = f"{repository}/actions/artifacts/9/zip"
+        self.storage = "/storage/artifact-9.zip?sig=signed"
+        self._passing()
+
+    def jobs(self, page: int) -> str:
+        return f"{self.run}/jobs?per_page=100&page={page}"
+
+    def answer(self, path: str, document: object, status: int = 200) -> None:
+        body = json.dumps(document).encode("utf-8")
+        self.answers[path] = (status, {"Content-Type": "application/json"}, body)
+
+    def edit(self, path: str, **fields: object) -> None:
+        """The JSON answer at *path* with *fields* changed."""
+        status, _, body = self.answers[path]
+        self.answer(path, {**json.loads(body), **fields}, status)
+
+    def artifact(self, **fields: object) -> dict[str, object]:
+        return {
+            "id": 9,
+            "name": "checked-release",
+            "expired": False,
+            "archive_download_url": f"{self.url}{self.archive}",
+            **fields,
+        }
+
+    def holds(self, files: dict[str, str]) -> None:
+        """The archive's storage answering with a zip of *files*."""
+        self.answers[self.storage] = (200, {"Content-Type": "application/zip"}, _zipped(files))
+
+    def _passing(self) -> None:
+        self.answer(self.workflow, {"id": 77, "path": ".github/workflows/deploy-staging.yml"})
+        self.answer(
+            self.run,
+            {
+                "id": int(_RUN_ID),
+                "workflow_id": 77,
+                "head_branch": "main",
+                "head_sha": _RUN_COMMIT,
+                "head_repository": {"full_name": _REPOSITORY},
+                "run_attempt": 2,
+            },
+        )
+        self.answer(self.compare, {"status": "ahead", "base_commit": {"sha": _RUN_COMMIT}})
+        # The latest attempt's jobs over two pages, the staging job on the second.
+        lint = {"name": "Validate / Lint & Format", "conclusion": "success"}
+        self.answer(self.jobs(1), {"total_count": 2, "jobs": [lint]})
+        self.answer(
+            self.jobs(2), {"total_count": 2, "jobs": [{"name": "Staging", "conclusion": "success"}]}
+        )
+        self.answer(self.artifacts, {"total_count": 1, "artifacts": [self.artifact()]})
+        self.answers[self.archive] = (302, {"Location": f"{self.url}{self.storage}"}, b"")
+        self.holds({"checked.json": f"{_CHECKED}\n", "impact_report.md": "# Release code\n"})
+
+    def close(self) -> None:
+        self._closing.set()
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.fixture
+def github_api() -> Iterator[_GithubApi]:
+    api = _GithubApi()
+    try:
+        yield api
+    finally:
+        api.close()
+
+
+def _verify_script() -> str:
+    """The verify step's script, taken out of the generated production workflow."""
+    text = ci_files("databricks", "github")[".github/workflows/deploy-production.yml"]
+    (step,) = yaml.safe_load(text)["jobs"]["verify"]["steps"]
+    assert step["shell"] == "python3 {0}"
+    return str(step["run"])
+
+
+def _run_verify(
+    api: _GithubApi, tmp_path: Path, given: str = _RUN_ID, script: str | None = None
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """The verify script run with this interpreter as GitHub runs the step, against *api*,
+    started with *given*: its result, and what it wrote to ``GITHUB_OUTPUT``."""
+    (tmp_path / "verify.py").write_text(
+        _verify_script() if script is None else script, encoding="utf-8", newline="\n"
+    )
+    output = tmp_path / "github_output"
+    output.write_text("", encoding="utf-8")
+    environment = {k: v for k, v in os.environ.items() if not k.upper().endswith("_PROXY")}
+    environment.update(
+        GITHUB_API_URL=api.url,
+        GITHUB_REPOSITORY=_REPOSITORY,
+        GITHUB_TOKEN=_TOKEN,
+        GITHUB_OUTPUT=str(output),
+        RUN=given,
+        # The stand-in is local: no proxy, from the environment or the system's settings.
+        NO_PROXY="127.0.0.1",
+    )
+    result = subprocess.run(
+        [sys.executable, "verify.py"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    return result, output.read_text(encoding="utf-8")
+
+
+def _staging_failed_after_passing(api: _GithubApi) -> None:
+    """The run's first attempt passed its staging job and the latest, the run's own, failed it:
+    the latest is what is released."""
+    passed = {"total_count": 1, "jobs": [{"name": "Staging", "conclusion": "success"}]}
+    api.answer(f"{api.run}/attempts/1/jobs?per_page=100&page=1", passed)
+    failed = {"total_count": 2, "jobs": [{"name": "Staging", "conclusion": "failure"}]}
+    api.answer(api.jobs(2), failed)
+
+
+#: Each run the verify script refuses: what changes in the stand-in's passing run, the input it
+#: is started with, and the words its refusal names the check in.
+_REFUSALS: dict[str, tuple[Callable[[_GithubApi], None], str, str]] = {
+    "neither an ID nor an address": (lambda api: None, "release 4242", "given as 'release 4242'"),
+    "a pull request's address": (
+        lambda api: None,
+        f"https://github.com/{_REPOSITORY}/pull/4242",
+        "is given as",
+    ),
+    "a run of another workflow": (
+        lambda api: api.edit(api.run, workflow_id=78),
+        _RUN_ID,
+        "is not a run of deploy-staging.yml",
+    ),
+    "a run of another branch": (
+        lambda api: api.edit(api.run, head_branch="feature"),
+        _RUN_ID,
+        'ran on "feature", not main',
+    ),
+    "a run from another repository": (
+        lambda api: api.edit(api.run, head_repository={"full_name": "fork/motor"}),
+        _RUN_ID,
+        'ran from "fork/motor"',
+    ),
+    "a commit main is ahead of no longer": (
+        lambda api: api.edit(api.compare, status="behind"),
+        _RUN_ID,
+        'as "behind"',
+    ),
+    "a commit main diverged from": (
+        lambda api: api.edit(api.compare, status="diverged"),
+        _RUN_ID,
+        'as "diverged"',
+    ),
+    "a staging job that failed in the latest attempt after an earlier passed": (
+        lambda api: _staging_failed_after_passing(api),
+        _RUN_ID,
+        'concluded "failure"',
+    ),
+    "no staging job": (
+        lambda api: api.answer(
+            api.jobs(2), {"total_count": 2, "jobs": [{"name": "Deploy", "conclusion": "success"}]}
+        ),
+        _RUN_ID,
+        "holds 0 Staging jobs",
+    ),
+    "no checked-release": (
+        lambda api: api.answer(api.artifacts, {"total_count": 0, "artifacts": []}),
+        _RUN_ID,
+        "holds no checked-release artifact",
+    ),
+    "two checked-release": (
+        lambda api: api.answer(
+            api.artifacts,
+            {"total_count": 2, "artifacts": [api.artifact(), api.artifact(id=10)]},
+        ),
+        _RUN_ID,
+        "holds 2 checked-release artifacts",
+    ),
+    "an expired checked-release": (
+        lambda api: api.answer(
+            api.artifacts, {"total_count": 1, "artifacts": [api.artifact(expired=True)]}
+        ),
+        _RUN_ID,
+        "has expired",
+    ),
+    "an archive off GitHub's API": (
+        lambda api: api.answer(
+            api.artifacts,
+            {
+                "total_count": 1,
+                "artifacts": [api.artifact(archive_download_url="https://elsewhere.test/zip")],
+            },
+        ),
+        _RUN_ID,
+        "not on GitHub's API",
+    ),
+    "an archive without checked.json": (
+        lambda api: api.holds({"impact_report.md": "# Release code\n"}),
+        _RUN_ID,
+        "holds no checked.json",
+    ),
+    "an archive that is not a zip": (
+        lambda api: api.answers.__setitem__(api.storage, (200, {}, b"not a zip archive")),
+        _RUN_ID,
+        "is not a zip archive holding checked.json",
+    ),
+    "a record of more than one line": (
+        lambda api: api.holds({"checked.json": '{\n  "step": "checked"\n}\n'}),
+        _RUN_ID,
+        "is not one line",
+    ),
+    "a 401": (
+        lambda api: api.answer(api.run, {"message": "Bad credentials"}, 401),
+        _RUN_ID,
+        "HTTP 401 to the request for run 4242: Bad credentials",
+    ),
+    "a 404": (
+        lambda api: api.answer(api.workflow, {"message": "Not Found"}, 404),
+        _RUN_ID,
+        "HTTP 404 to the request for the workflow deploy-staging.yml",
+    ),
+    "a 500": (
+        lambda api: api.answer(api.jobs(1), {"message": "Server Error"}, 500),
+        _RUN_ID,
+        "HTTP 500 to the request for the jobs of run 4242's latest attempt",
+    ),
+    "a 403 from the storage": (
+        lambda api: api.answer(api.storage, {"message": "Signature expired"}, 403),
+        _RUN_ID,
+        "HTTP 403 to the request for the archive",
+    ),
+    "an answer that is not JSON": (
+        lambda api: api.answers.__setitem__(api.run, (200, {}, b"<html>sign in</html>")),
+        _RUN_ID,
+        "request for run 4242 is not JSON",
+    ),
+}
+
+
+class TestGithubVerifyScript:
+    """The production workflow's verify script, taken out of the generated workflow and run
+    with this interpreter against a stand-in of GitHub's API on a local port: it refuses with
+    nothing written to ``GITHUB_OUTPUT``, and for a run that passes writes exactly the compare's
+    commit and the downloaded record, the storage address asked for without the token."""
+
+    @pytest.mark.parametrize(
+        "given",
+        [
+            _RUN_ID,
+            f"https://github.com/{_REPOSITORY}/actions/runs/{_RUN_ID}",
+            f" https://github.com/{_REPOSITORY}/actions/runs/{_RUN_ID}/attempts/2\n",
+        ],
+        ids=["id", "address", "attempt-address"],
+    )
+    def test_a_run_that_passes_hands_on_its_commit_and_record(
+        self, github_api: _GithubApi, tmp_path: Path, given: str
+    ) -> None:
+        result, output = _run_verify(github_api, tmp_path, given)
+
+        assert result.returncode == 0, result.stderr
+        assert output == f"commit={_RUN_COMMIT}\nrecord={_CHECKED}\n"
+        asked = [path for path, _ in github_api.asked]
+        assert asked == [
+            github_api.workflow,
+            github_api.run,
+            github_api.compare,
+            github_api.jobs(1),
+            github_api.jobs(2),
+            github_api.artifacts,
+            github_api.archive,
+            github_api.storage,
+        ]
+        # The token goes to GitHub's API alone: the archive's storage is asked without it.
+        for path, headers in github_api.asked:
+            expected = None if path == github_api.storage else f"Bearer {_TOKEN}"
+            assert headers.get("authorization") == expected, path
+
+    @pytest.mark.parametrize("case", sorted(_REFUSALS))
+    def test_a_run_it_cannot_release_is_refused_with_nothing_written(
+        self, github_api: _GithubApi, tmp_path: Path, case: str
+    ) -> None:
+        change, given, says = _REFUSALS[case]
+        change(github_api)
+
+        result, output = _run_verify(github_api, tmp_path, given)
+
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert output == ""
+        assert says in result.stderr, result.stderr
+        assert "Traceback" not in result.stderr
+
+    def test_an_answer_that_never_comes_is_refused(
+        self, github_api: _GithubApi, tmp_path: Path
+    ) -> None:
+        github_api.stalled.add(github_api.compare)
+        script = _verify_script()
+        quick = script.replace("\nTIMEOUT = 30\n", "\nTIMEOUT = 1\n")
+        assert quick != script
+
+        result, output = _run_verify(github_api, tmp_path, script=quick)
+
+        assert result.returncode == 1
+        assert output == ""
+        assert "gave no answer to the request for the compare" in result.stderr
+
+
+def test_no_github_job_holding_a_secret_checks_out_a_commit_it_was_given() -> None:
+    """Confirmation round of the second branch review, X3-2 and its workbench sibling: a job
+    holding a secret checks out the run's own commit, or one a verify job holding no secret
+    handed it after holding it to main, never a workflow's input; and no input is written
+    into a script's text."""
+    for files in _every_github_set():
+        for path, text in files.items():
+            if not path.startswith(".github/workflows/"):
+                continue
+            for name, job in yaml.safe_load(text).get("jobs", {}).items():
+                holds_secret = "secrets." in json.dumps(job)
+                if name == "verify":
+                    assert not holds_secret, (path, name)
+                for step in job.get("steps", []):
+                    # An input reaches a script as an environment value, never as its text.
+                    assert "inputs." not in str(step.get("run", "")), (path, name, step)
+                    ref = (step.get("with") or {}).get("ref")
+                    if not str(step.get("uses", "")).startswith("actions/checkout@") or not ref:
+                        continue
+                    assert "inputs." not in str(ref), (path, name, ref)
+                    if holds_secret:
+                        assert ref == "${{ needs.verify.outputs.commit }}", (path, name, ref)
+                        assert job["needs"] == "verify", (path, name)
+
+
+#: main's head, which the workbench's production rollout takes when no commit is given.
+_HEAD = "fedcba9876543210fedcba9876543210fedcba98"
+
+
+def _rollout_verify_script() -> str:
+    """The verify step's script, taken out of the workbench's generated production workflow."""
+    text = workbench_ci_files("azure-container-apps", "github", store="sqlserver")[
+        ".github/workflows/release-production.yml"
+    ]
+    (step,) = yaml.safe_load(text)["jobs"]["verify"]["steps"]
+    assert step["shell"] == "python3 {0}"
+    return str(step["run"])
+
+
+def _run_rollout_verify(
+    api: _GithubApi, tmp_path: Path, given: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """The workbench verify script run as GitHub runs the step, against *api*, given *given*
+    as the workflow's ``commit`` input and main's head as ``GITHUB_SHA``: its result, and what
+    it wrote to ``GITHUB_OUTPUT``."""
+    (tmp_path / "verify.py").write_text(_rollout_verify_script(), encoding="utf-8", newline="\n")
+    output = tmp_path / "github_output"
+    output.write_text("", encoding="utf-8")
+    environment = {k: v for k, v in os.environ.items() if not k.upper().endswith("_PROXY")}
+    environment.update(
+        GITHUB_API_URL=api.url,
+        GITHUB_REPOSITORY=_REPOSITORY,
+        GITHUB_TOKEN=_TOKEN,
+        GITHUB_OUTPUT=str(output),
+        GITHUB_SHA=_HEAD,
+        COMMIT=given,
+        NO_PROXY="127.0.0.1",
+    )
+    result = subprocess.run(
+        [sys.executable, "verify.py"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    return result, output.read_text(encoding="utf-8")
+
+
+def _commit_answers(api: _GithubApi) -> None:
+    """GitHub's answers for the commit given by its first twelve digits, and for main's head."""
+    repository = f"/repos/{_REPOSITORY}"
+    api.answer(f"{repository}/commits/{_RUN_COMMIT[:12]}", {"sha": _RUN_COMMIT})
+    api.answer(f"{repository}/commits/{_HEAD}", {"sha": _HEAD})
+    api.answer(
+        f"{repository}/compare/{_HEAD}...main",
+        {"status": "identical", "base_commit": {"sha": _HEAD}},
+    )
+
+
+#: Each commit the workbench's verify step refuses: what changes in the stand-in, the input,
+#: and the words of the refusal.
+_ROLLOUT_REFUSALS: dict[str, tuple[Callable[[_GithubApi], None], str, str]] = {
+    "not a commit id": (lambda api: None, "feature/rates", "given as 'feature/rates'"),
+    "a commit main has not merged": (
+        lambda api: api.edit(api.compare, status="diverged"),
+        _RUN_COMMIT[:12],
+        f'the commit {_RUN_COMMIT} is not on main (GitHub compares it with main as "diverged")',
+    ),
+    "a commit main dropped": (
+        lambda api: api.edit(api.compare, status="behind"),
+        _RUN_COMMIT[:12],
+        'as "behind"',
+    ),
+    "no such commit": (lambda api: None, "abcdef1234567", "HTTP 404"),
+    "an answer naming another commit": (
+        lambda api: api.answer(f"/repos/{_REPOSITORY}/commits/{_RUN_COMMIT[:12]}", {"sha": _HEAD}),
+        _RUN_COMMIT[:12],
+        "its sha is",
+    ),
+}
+
+
+class TestGithubRolloutVerifyScript:
+    """The workbench production workflow's verify step against a stand-in of GitHub's API: the
+    commit given, or main's head, held to main before the production job, which holds the
+    secrets, checks out anything."""
+
+    @pytest.mark.parametrize(
+        ("given", "commit"),
+        [(_RUN_COMMIT[:12], _RUN_COMMIT), (f" {_RUN_COMMIT.upper()}\n", _RUN_COMMIT), ("", _HEAD)],
+        ids=["shortened", "whole, as typed", "blank"],
+    )
+    def test_a_commit_main_holds_is_handed_on_whole(
+        self, github_api: _GithubApi, tmp_path: Path, given: str, commit: str
+    ) -> None:
+        _commit_answers(github_api)
+        github_api.answer(f"/repos/{_REPOSITORY}/commits/{_RUN_COMMIT}", {"sha": _RUN_COMMIT})
+
+        result, output = _run_rollout_verify(github_api, tmp_path, given)
+
+        assert result.returncode == 0, result.stderr
+        assert output == f"commit={commit}\n"
+        asked = [path for path, _ in github_api.asked]
+        assert asked[-1] == f"/repos/{_REPOSITORY}/compare/{commit}...main"
+        for _path, headers in github_api.asked:
+            assert headers.get("authorization") == f"Bearer {_TOKEN}"
+
+    @pytest.mark.parametrize("case", sorted(_ROLLOUT_REFUSALS))
+    def test_a_commit_it_cannot_roll_out_is_refused_with_nothing_written(
+        self, github_api: _GithubApi, tmp_path: Path, case: str
+    ) -> None:
+        _commit_answers(github_api)
+        change, given, says = _ROLLOUT_REFUSALS[case]
+        change(github_api)
+
+        result, output = _run_rollout_verify(github_api, tmp_path, given)
+
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert output == ""
+        assert "Production is not rolled out: " in result.stderr
+        assert says in result.stderr, result.stderr
+        assert "Traceback" not in result.stderr

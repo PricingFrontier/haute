@@ -347,6 +347,10 @@ class ResolvedRelease:
         self.resolved.close()
 
 
+#: The target whose runtime a workbench release's image is: a container's.
+RELEASE_RUNTIME = "container"
+
+
 def resolve_release(project_dir: Path, *, dry_run: bool = True) -> ResolvedRelease:
     """The project at *project_dir* as saved, resolved as :func:`build_release` and the test
     quotes price it, its pipeline dry-run as deploy's check unless *dry_run* is false
@@ -381,7 +385,12 @@ def resolve_release(project_dir: Path, *, dry_run: bool = True) -> ResolvedRelea
         deploy_config = DeployConfig.from_project(project_dir)
         deploy_config.pipeline_file = resolve_pipeline_file(project_dir)
         # The workbench nodes take their tables from the form the release ships, read once.
-        resolved = resolve_config(deploy_config, form=document, dry_run=dry_run)
+        # The release's image is a container's, whatever [deploy] target says (a workbench
+        # project names none, which reads as Databricks): the packages its code imports are
+        # pinned unless the container's runtime pins them itself (second branch review P03-1).
+        resolved = resolve_config(
+            deploy_config, form=document, dry_run=dry_run, runtime_target=RELEASE_RUNTIME
+        )
         return ResolvedRelease(config, document, form, deploy_config, resolved)
 
 
@@ -429,9 +438,10 @@ def build_release(
     when it holds anything else, or is or holds the project or the working directory. The
     release is built in a folder beside it and takes its place only once it has built, so a
     build that fails leaves the earlier release as it was. Raises :class:`WorkbenchAppError`
-    for a project without a workbench, sheets naming a column the schema does not hold, allowed
-    values a params file can no longer give, a directory that is not a release, or a pipeline
-    that does not validate.
+    for a project without a workbench, one declaring no environment of the quote store
+    (``[workbench.store.<name>]``), whose app could keep no quotes, sheets naming a column the
+    schema does not hold, allowed values a params file can no longer give, a directory that is
+    not a release, or a pipeline that does not validate.
     """
     import shutil
 
@@ -445,6 +455,13 @@ def build_release(
     _check_output(project_dir, release_dir)
     resolution = resolve_release(project_dir, dry_run=checks)
     config, form, resolved = resolution.config, resolution.form, resolution.resolved
+    if not config.store:
+        # No environment, no database a quote could be kept in, wherever the app ran.
+        resolution.close()
+        raise WorkbenchAppError(
+            "haute.toml declares no quote store environment, so the app could keep no quotes: "
+            "declare [workbench.store.<name>] for each database it keeps its quotes in."
+        )
     base_image = resolution.deploy_config.container.base_image
     if base_image:
         try:

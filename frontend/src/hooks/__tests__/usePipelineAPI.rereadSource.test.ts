@@ -203,7 +203,7 @@ describe("usePipelineAPI - Refresh re-reads a structured Quote Input", () => {
       data: { label: "quotes", nodeType: "dataInput", config: { input_type: "file", format: "csv", mode: "scan", path: "quotes.csv" } },
     }), { rereadSource: true }],
     ["a Quote Input with no emitting table", quoteInput("quotes", { path: "data/quotes.jsonl", tables: [{ ...emittingTable, emit: false }] }), { rereadSource: true }],
-    ["a Quote Input reading a flat file", quoteInput("quotes", { path: "data/quotes.csv", tables: [emittingTable] }), { rereadSource: true }],
+    ["a Quote Input with no file chosen", quoteInput("quotes", { path: "", tables: [emittingTable] }), { rereadSource: true }],
   ])("keeps the freshness rules for %s", async (_case, target, options) => {
     const { result } = await renderPipelineAPI([target])
 

@@ -137,19 +137,21 @@ def resolve_api_input_from_config(
     config_or_path: Mapping[str, Any] | str | PathLike[str],
     *,
     base_dir: str | Path | None = None,
-    profile: str | None = None,
-    columns: frozenset[str] | set[str] | None = None,
     port_columns: Mapping[str, frozenset[str] | set[str] | None] | None = None,
     read_snapshots: bool = False,
     schema_tier_node: str | None = None,
-) -> _Frame | dict[str, _Frame]:
-    """Load an API input from its current inline config or JSON sidecar.
+) -> dict[str, _Frame]:
+    """Load a Quote Input's tables from its current inline config or JSON sidecar.
 
-    ``read_snapshots`` makes a structured source read its tables' published
-    input snapshots (canvas execution) instead of shredding the file in-process
-    (generated standalone code). ``schema_tier_node`` makes such a read
-    schema-only, so a table with no snapshot can reach the IO layer's declared
-    schema tier, recorded under that node id.
+    Its file is JSON or XML, shredded through its tables: a config naming any other
+    file is refused by name (:func:`haute._api_input_schema.check_quote_input_path`,
+    the rule its config model applies), whoever built the config.
+
+    ``read_snapshots`` makes the read take its tables' published input snapshots
+    (canvas execution) instead of shredding the file in-process (generated
+    standalone code). ``schema_tier_node`` makes such a read schema-only, so a
+    table with no snapshot can reach the IO layer's declared schema tier,
+    recorded under that node id.
     """
     config = _resolve_node_config(
         config_or_path,
@@ -160,34 +162,25 @@ def resolve_api_input_from_config(
 
     from haute._api_input_schema import (
         ApiInputSchemaError,
-        is_json_api_input_path,
+        check_quote_input_path,
         validate_v2_schema,
     )
 
-    if is_json_api_input_path(path):
-        if not isinstance(config.get("tables"), list):
-            raise ApiInputSchemaError(
-                "API Input has no v2 schema (tables[]). Open the node and click "
-                "'Infer Tables' to populate the schema mapping, then preview again."
-            )
-        from haute._json_shred._cache import load_v2_api_source
-
-        validate_v2_schema(config)
-        return load_v2_api_source(
-            path,
-            config,
-            port_columns=port_columns,
-            read_snapshots=read_snapshots,
-            schema_tier_node=schema_tier_node,
+    check_quote_input_path(config)
+    if not isinstance(config.get("tables"), list):
+        raise ApiInputSchemaError(
+            "API Input has no v2 schema (tables[]). Open the node and click "
+            "'Infer Tables' to populate the schema mapping, then preview again."
         )
+    from haute._json_shred._cache import load_v2_api_source
 
-    from haute._io import read_data_source
-
-    config_with_anchored_path = {**config, "path": path}
-    return read_data_source(
-        {"source_type": "flat_file", **config_with_anchored_path},
-        profile=profile,
-        columns=columns,
+    validate_v2_schema(config)
+    return load_v2_api_source(
+        path,
+        config,
+        port_columns=port_columns,
+        read_snapshots=read_snapshots,
+        schema_tier_node=schema_tier_node,
     )
 
 

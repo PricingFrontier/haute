@@ -593,8 +593,9 @@ def test_a_quote_is_made_saved_listed_and_found_under_the_forms_name(tmp_path: P
 
 @pytest.fixture()
 def renamed_project(tmp_path: Path) -> Iterator[Path]:
-    """A workbench project whose sheets price through a generated pipeline and whose form
-    names the quote's reference ``policy_number``; the project root is put back after."""
+    """A workbench project whose sheets price through a generated pipeline, whose form names
+    the quote's reference ``policy_number`` and which declares one environment of its quote
+    store, as a release needs; the project root is put back after."""
     from tests.test_workbench_app import PROJECT_TABLES, write_sheets
     from tests.test_workbench_output import _priced, _write
 
@@ -610,6 +611,9 @@ def renamed_project(tmp_path: Path) -> Iterator[Path]:
         "",
         "[workbench.app]",
         'host = "azure-container-apps"',
+        "",
+        "[workbench.store.staging]",
+        'provider = "sqlite"',
         "",
     ]
     (tmp_path / "haute.toml").write_text("\n".join(settings), encoding="utf-8")

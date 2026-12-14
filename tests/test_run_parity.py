@@ -76,8 +76,8 @@ MEANT: Mapping[str, Meant] = {
     "deployment answers": Meant("A deployment answers at its response node, under the live source"),
     "row limit": Meant("A preview shows the first rows of the answer, up to its row limit"),
     "no request input": Meant(
-        "A pipeline with more than one source and no request input is not deployed",
-        "none is a request input",
+        "A pipeline with no request input is not deployed",
+        "so there is no request to price",
     ),
     "workbench": Meant(
         "A workbench project is released as the underwriter app, which prices its quotes, "
@@ -411,7 +411,7 @@ def _imported(path: Path) -> Iterator[dict[str, Any]]:
 
 def _python(project: Project, target: Target, *, clean: bool = False) -> Answer:
     """``pipeline.run()``, and, at a deployment's response, ``pipeline.score()`` of the
-    quotes as the service frames them: one answer, or the two shown. *clean* runs
+    quotes as the Quote Input reads them: one answer, or the two shown. *clean* runs
     ``score()`` too with no input snapshot built, as ``run()`` was."""
     from haute.errors import HauteError
 
@@ -440,11 +440,11 @@ def _python(project: Project, target: Target, *, clean: bool = False) -> Answer:
 
 
 def _scored_request(project: Project) -> pl.DataFrame | None:
-    """The quotes as the service frames them, which ``pipeline.score()`` seeds its one input
-    with: a Quote Input whose one table is the request's root, or a Data Input the
-    deployment reads its requests by; ``None`` for any other pipeline."""
+    """The quotes as the deployment's Quote Input reads them into its one table, the
+    request's root, which ``pipeline.score()`` seeds that input with; ``None`` for any
+    other pipeline."""
+    from haute._json_shred._shred import shred_request
     from haute.cli._helpers import EXPECTED_FAILURES
-    from haute.deploy._request_frame import frame_rows, request_frame_schema
 
     if not project.request:
         return None
@@ -458,12 +458,10 @@ def _scored_request(project: Project) -> pl.DataFrame | None:
         node = _graph(project).node_map[input_id]
         tables = node.data.config.get("tables") or []
         one_root_table = len(tables) == 1 and tables[0].get("path") == "$[:]"
-        if node.data.nodeType == NodeType.API_INPUT and not one_root_table:
+        if node.data.nodeType != NodeType.API_INPUT or not one_root_table:
             return None
-        if node.data.nodeType not in (NodeType.API_INPUT, NodeType.DATA_INPUT):
-            return None
-        schema = request_frame_schema(resolved.input_schema)
-        return frame_rows(project.request, schema, omittable=frozenset(resolved.omittable_inputs))
+        (frame,) = shred_request(project.request, node.data.config).values()
+        return frame
     finally:
         resolved.close()
 
@@ -653,11 +651,9 @@ def _example_project(tmp_path: Path, name: str) -> Project:
 
 
 def _request_rows(project: Project, graph: Any) -> list[dict[str, Any]] | None:
-    """The quotes a deployment of *project* is sent: its request input's sample, or the
-    rows of the one source it reads; ``None`` when it has neither."""
-    from haute._node_specs import node_spec
+    """The quotes a deployment of *project* is sent: its Quote Input's sample; none for a
+    pipeline that is not deployed."""
     from haute.cli._helpers import EXPECTED_FAILURES
-    from haute.executor import execute_graph
 
     try:
         resolved = _resolved(project)
@@ -669,11 +665,8 @@ def _request_rows(project: Project, graph: Any) -> list[dict[str, Any]] | None:
     finally:
         resolved.close()
     node = graph.node_map[input_id]
-    if node_spec(node.data.nodeType).request_input:
-        raw = json.loads((project.root / node.data.config["path"]).read_text(encoding="utf-8"))
-        return raw if isinstance(raw, list) else [raw]
-    result = execute_graph(graph, target_node_id=input_id, source="live")[input_id]
-    return list(result.preview)
+    raw = json.loads((project.root / node.data.config["path"]).read_text(encoding="utf-8"))
+    return raw if isinstance(raw, list) else [raw]
 
 
 #: The examples whose ways differ for a reason another package owns.
@@ -691,8 +684,24 @@ _EXAMPLES_OWNED_ELSEWHERE: Mapping[str, Any] = {
 _EXAMPLES_REFUSED: Mapping[str, str] = {"model_lifecycle": "replace-with-training-run-id"}
 
 
-#: The examples a deployment refuses, by the meant difference that allows it.
-_EXAMPLES_NOT_DEPLOYED: Mapping[str, str] = {"reference_join": "no request input"}
+#: The examples a deployment refuses, by the meant difference that allows it: the batch
+#: examples, which read their rows through Data Inputs alone and take no request.
+_EXAMPLES_NOT_DEPLOYED: Mapping[str, str] = dict.fromkeys(
+    (
+        "discrete_banding",
+        "invalid_adversarial",
+        "linear_pricing",
+        "minimal_batch",
+        "model_lifecycle",
+        "online_scenario_optimisation",
+        "ratebook_optimisation_apply",
+        "rating_step",
+        "reference_join",
+        "reusable_submodel",
+        "trace_audit",
+    ),
+    "no request input",
+)
 
 
 def _examples() -> list[Any]:
@@ -1027,7 +1036,15 @@ def _write_rows(
 
 
 def _data_input(root: Path, columns: Columns) -> Written:
-    _write_rows(root)
+    """A Data Input as a deployment carries one: a table of loadings by quote, which a
+    join reads beside the quotes."""
+    (root / "data").mkdir(exist_ok=True)
+    pl.DataFrame(
+        {
+            "quote_id": [row["quote_id"] for row in _QUOTES],
+            "loading": [1.0 + index / 10 for index in range(len(_QUOTES))],
+        }
+    ).write_parquet(root / "data" / "rows.parquet")
     _write_json(
         root,
         "config/data_input/rows.json",
@@ -1041,13 +1058,24 @@ def _data_input(root: Path, columns: Columns) -> Written:
     )
     return Written(
         [
+            _QUOTE_INPUT,
             _Def(
                 "rows",
                 '@pipeline.data_input(config="config/data_input/rows.json")\ndef rows(): ...',
-            )
+            ),
+            _Def(
+                "loaded",
+                '@pipeline.edge_join(how="left", left_on=["quote_id"], right_on=["quote_id"], '
+                'validate="m:1", maintain_order="left")\n'
+                "def loaded(quotes, rows): ...",
+                (_from_quotes("base"), ("rows", None, "join")),
+            ),
         ],
-        [*_QUOTE_COLUMNS, "loading"],
-        request=pl.read_parquet(root / "data" / "rows.parquet").to_dicts(),
+        ["quote_id", "loading"],
+        response_reads=(
+            "loaded",
+            lambda shaped: [*_QUOTE_COLUMNS, *(c for c in shaped if c != "quote_id")],
+        ),
     )
 
 
@@ -1253,7 +1281,6 @@ def _scenario_expander(root: Path, columns: Columns) -> Written:
         root,
         "config/scenario_expander/expanded.json",
         {
-            "quote_id": "quote_id",
             "column_name": "scenario_value",
             "min_value": 0.8,
             "max_value": 1.2,
@@ -1708,33 +1735,41 @@ def _deploy_answers(
     }
 
 
-def _flat_quotes(root: Path) -> None:
-    """A flat Quote Input: its sample a Parquet file, which a request is framed by."""
-    pl.DataFrame(_QUOTES).write_parquet(root / "data" / "quotes.parquet")
-    config = _quote_input_config()
-    config["path"] = "data/quotes.parquet"
-    _write_json(root, "config/quote_input.json", config)
-
-
-def _flat_transform(root: Path, columns: Columns) -> Written:
-    _flat_quotes(root)
-    return _transform(root, columns)
+#: The Quote Input's refusal of a value its table's column does not hold.
+REFUSED_AGE = (
+    "column 'age' has values that don't match its declared type 'int'; re-infer the schema or "
+    "change the column's type to match the data"
+)
 
 
 def test_the_dry_run_refuses_a_value_its_column_does_not_hold_as_the_service_does(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = _generated_project(tmp_path, Generated(NodeType.POLARS, "calc", _flat_transform))
+    project = _generated_project(tmp_path, Generated(NodeType.POLARS, "calc", _transform))
     project.request = [{**_QUOTES[0], "age": 30.9}]
 
     _assert_one_answer(
         _deploy_answers(project, capsys, monkeypatch),
-        refusal="Quote 0's 'age' is 30.9, which its Int64 column does not hold.",
+        refusal=REFUSED_AGE,
     )
 
 
+def test_the_dry_run_prices_a_quote_that_leaves_out_a_column_as_the_service_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A value a quote leaves out reaches the pipeline empty: it is priced, its left-out
+    ``age`` and what the pipeline derives from it null, by the dry run and the service."""
+    project = _generated_project(tmp_path, Generated(NodeType.POLARS, "calc", _transform))
+    project.request = [{key: value for key, value in _QUOTES[0].items() if key != "age"}]
+
+    answers = _deploy_answers(project, capsys, monkeypatch)
+
+    _assert_one_answer(answers)
+    (row,) = answers[Way.SERVICE].rows
+    assert json.loads(row) == {"quote_id": "q1", "region": "N", "exposure": 1.0}
+
+
 def _exposure_model(root: Path, columns: Columns) -> Written:
-    _flat_quotes(root)
     _write_json(
         root,
         "config/model_score/scored.json",
@@ -1756,11 +1791,6 @@ def test_the_dry_run_prices_a_quote_that_leaves_out_its_exposure_as_the_service_
     project = _generated_project(
         tmp_path, Generated(NodeType.MODEL_SCORE, "scored", _exposure_model)
     )
-    resolved = _resolved(project)
-    try:
-        assert resolved.omittable_inputs == ["exposure"]
-    finally:
-        resolved.close()
     project.request = [{key: value for key, value in _QUOTES[0].items() if key != "exposure"}]
 
     answers = _deploy_answers(project, capsys, monkeypatch)
@@ -1771,6 +1801,10 @@ def test_the_dry_run_prices_a_quote_that_leaves_out_its_exposure_as_the_service_
     full_term = _service(project, monkeypatch)
     (left_out,), (one,) = answers[Way.SERVICE].rows, full_term.rows
     assert json.loads(left_out)["prediction"] == json.loads(one)["prediction"]
+    # The model applies the exposure it is given, so a full term is not what any quote gets.
+    project.request = [{**project.request[0], "exposure": 0.5}]
+    (half,) = _service(project, monkeypatch).rows
+    assert json.loads(half)["prediction"] != json.loads(one)["prediction"]
 
 
 def _reads_dropped(root: Path, columns: Columns) -> Written:
@@ -1779,10 +1813,73 @@ def _reads_dropped(root: Path, columns: Columns) -> Written:
     return Written(written.defs, written.columns, ("banded", lambda shaped: [*shaped, "age"]))
 
 
+def _take_requests(project: Project) -> None:
+    """Give the copied ``reusable_submodel`` example a Quote Input reading its rows in
+    place of its Data Input, so the pipeline is deployed and the deploy ways run its
+    submodel too."""
+    rows = [{"quote_id": "q1", "fixture_value": 3}, {"quote_id": "q2", "fixture_value": 7}]
+    _write_json(project.root, "data/quotes.json", rows)
+    _write_json(
+        project.root,
+        "config/request.json",
+        {
+            "path": "data/quotes.json",
+            "tables": [
+                {
+                    "path": "$[:]",
+                    "label": "quotes",
+                    "emit": True,
+                    "columns": [
+                        {"name": name, "path": f"$[:].{name}", "type": kind, "selected": True}
+                        for name, kind in (("quote_id", "str"), ("fixture_value", "int"))
+                    ],
+                }
+            ],
+        },
+    )
+    source = project.pipeline.read_text(encoding="utf-8")
+    declared = '@pipeline.data_input(config="config/data.json")\ndef quotes(): ...\n'
+    connected = 'pipeline.connect("quotes", "enrichment", target_port="quotes")\n'
+    assert source.count(declared) == 1 and source.count(connected) == 1
+    project.pipeline.write_text(
+        source.replace(
+            declared,
+            '@pipeline.api_input(config="config/request.json")\ndef quote_input(): ...\n',
+        ).replace(
+            connected,
+            'pipeline.connect("quote_input", "enrichment", '
+            'source_port="quotes", target_port="quotes")\n',
+        ),
+        encoding="utf-8",
+        newline="\n",
+    )
+    project.request = rows
+
+
+def test_a_submodel_gives_one_answer_every_way_in_a_pipeline_that_takes_requests(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The shipped ``reusable_submodel`` example is a batch pipeline, which a deployment
+    refuses; given a Quote Input, its submodel is priced by the dry run and the service
+    as the other ways run it."""
+    project = _example_project(tmp_path, "reusable_submodel")
+    _take_requests(project)
+    (target,) = project.targets
+
+    answers = _answers(project, target, capsys, monkeypatch)
+
+    _assert_one_answer(answers)
+    assert [json.loads(row) for row in answers[Way.SERVICE].rows] == [
+        {"enriched_value": 6},
+        {"enriched_value": 14},
+    ]
+
+
 def test_a_stale_selection_inside_a_submodel_is_refused_in_one_sentence(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _example_project(tmp_path, "reusable_submodel")
+    _take_requests(project)
     root = tmp_path.parent / _short_name(tmp_path, "reusable_submodel")
     module = root / "modules" / "reusable_enrichment.py"
     source = module.read_text(encoding="utf-8")
@@ -1852,9 +1949,9 @@ def test_a_transform_crossing_a_constant_answers_every_way(
     _assert_one_answer(_answers(project, Target("quote_response"), capsys, monkeypatch))
 
 
-def _sampled_quotes(sample: str, *, untyped: str | None = None) -> Callable[..., Written]:
-    """A Quote Input whose sample is *sample* (``csv``, ``json``, ``jsonl`` or ``parquet``),
-    every column's type declared in its table but *untyped*'s, feeding the transform."""
+def _sampled_quotes(sample: str) -> Callable[..., Written]:
+    """A Quote Input whose settings name the sample *sample* (``json`` or ``jsonl``, which it
+    reads, or ``csv`` or ``parquet``, which it refuses), feeding the transform."""
 
     def write(root: Path, columns: Columns) -> Written:
         quotes = pl.DataFrame(_QUOTES)
@@ -1869,21 +1966,18 @@ def _sampled_quotes(sample: str, *, untyped: str | None = None) -> Callable[...,
             _write_json(root, "data/quotes.json", _QUOTES)
         config = _quote_input_config()
         config["path"] = f"data/quotes.{sample}"
-        for column in config["tables"][0]["columns"]:
-            if column["name"] == untyped:
-                del column["type"]
         _write_json(root, "config/quote_input.json", config)
         return _transform(root, columns)
 
     return write
 
 
-@pytest.mark.parametrize("sample", ["csv", "json", "jsonl", "parquet"])
+@pytest.mark.parametrize("sample", ["json", "jsonl"])
 def test_a_quote_input_answers_every_way_whatever_its_samples_format(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], sample: str
 ) -> None:
-    """IOL-03: a CSV sample is read with the types its table declares, as the other
-    formats are read with theirs, so a bounded run answers as the preview does."""
+    """A JSON and a JSON Lines sample are read through the node's tables alike, so a
+    bounded run answers as the preview does."""
     project = _generated_project(
         tmp_path, Generated(NodeType.API_INPUT, "calc", _sampled_quotes(sample))
     )
@@ -1899,24 +1993,25 @@ def test_a_quote_input_answers_every_way_whatever_its_samples_format(
     assert answers[Way.HAUTE_RUN].dtypes == ("String", "Int64", "String", "Float64", "Int64")
 
 
-def test_a_quote_input_on_a_csv_deploys_as_it_previews(
+def test_a_quote_input_on_a_json_lines_sample_deploys_as_it_previews(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = _generated_project(
-        tmp_path, Generated(NodeType.POLARS, "calc", _sampled_quotes("csv"))
+        tmp_path, Generated(NodeType.POLARS, "calc", _sampled_quotes("jsonl"))
     )
     project.request = [_QUOTES[0]]
 
     _assert_one_answer(_deploy_answers(project, capsys, monkeypatch))
 
 
-def test_a_csv_column_its_table_leaves_untyped_is_refused_every_way(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("sample", ["csv", "parquet"])
+def test_a_quote_input_naming_a_flat_file_is_refused_every_way(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], sample: str
 ) -> None:
-    """IOL-03: named, with the one remedy the node's settings can hold."""
+    """A Quote Input reads a JSON or XML file: any other is refused by name, in the same
+    words, by the preview, ``haute run`` and plain Python, before the file is read."""
     project = _generated_project(
-        tmp_path,
-        Generated(NodeType.API_INPUT, "calc", _sampled_quotes("csv", untyped="age")),
+        tmp_path, Generated(NodeType.API_INPUT, "calc", _sampled_quotes(sample))
     )
     target = Target("calc", leaf="leaf.py")
 
@@ -1928,12 +2023,10 @@ def test_a_csv_column_its_table_leaves_untyped_is_refused_every_way(
 
     _assert_one_answer(
         answers,
-        refusal="Column 'age' of data/quotes.csv has no type in this Quote Input's table: "
-        "confirm each column's type in the node's table.",
+        refusal="A Quote Input reads a JSON or XML file (.json, .jsonl, .ndjson or .xml), and "
+        f"'data/quotes.{sample}' is not one. Choose a JSON or XML file in the node's "
+        "PREVIEW DATA.",
     )
-    assert "quote_input" in (answers[Way.HAUTE_RUN].refusal or "")
-    for answer in answers.values():
-        assert "schema_overrides" not in (answer.refusal or "")
 
 
 def _utf16_rows(root: Path, columns: Columns) -> Written:
@@ -1956,32 +2049,13 @@ def _utf16_rows(root: Path, columns: Columns) -> Written:
     )
 
 
-def _utf16_quotes(root: Path, columns: Columns) -> Written:
-    written = _sampled_quotes("csv")(root, columns)
-    path = root / "data" / "quotes.csv"
-    path.write_bytes(path.read_text(encoding="utf-8").encode("utf-16"))
-    return written
-
-
-@pytest.mark.parametrize(
-    ("node_type", "node", "write", "file"),
-    [
-        (NodeType.DATA_INPUT, "rows", _utf16_rows, "data/rows.csv"),
-        (NodeType.API_INPUT, "calc", _utf16_quotes, "data/quotes.csv"),
-    ],
-    ids=["data-input", "quote-input"],
-)
 def test_a_csv_saved_as_utf16_is_refused_naming_its_encoding_every_way(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    node_type: NodeType,
-    node: str,
-    write: Callable[[Path, Columns], Written],
-    file: str,
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """IOL-04: never read as columns named with null characters."""
-    project = _generated_project(tmp_path, Generated(node_type, node, write))
-    target = Target(node, leaf="leaf.py")
+    file = "data/rows.csv"
+    project = _generated_project(tmp_path, Generated(NodeType.DATA_INPUT, "rows", _utf16_rows))
+    target = Target("rows", leaf="leaf.py")
 
     answers = {
         Way.PREVIEW: _preview(project, target),
@@ -1998,10 +2072,10 @@ def test_a_csv_saved_as_utf16_is_refused_naming_its_encoding_every_way(
 _NODE_TYPE_CASES: Mapping[NodeType, tuple[str, ...]] = node_type_table(
     "run parity cases",
     {
-        NodeType.API_INPUT: ("polars: every column", "minimal_live_quote"),
+        NodeType.API_INPUT: ("polars: every column", "minimal_live_quote", "reference"),
         NodeType.WORKBENCH_INPUT: ("workbench",),
         NodeType.WORKBENCH_OUTPUT: ("workbench",),
-        NodeType.DATA_INPUT: ("dataInput: every column", "reference"),
+        NodeType.DATA_INPUT: ("dataInput: every column", "minimal_batch"),
         NodeType.DATA_OUTPUT: ("dataOutput: every column",),
         NodeType.POLARS: ("polars: every column",),
         NodeType.EDGE_JOIN: ("edgeJoin: every column", "reference_join"),

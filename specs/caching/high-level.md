@@ -204,8 +204,8 @@ the node-output snapshots that already cover what it needs and writes the full-d
 materialisations it performs — for a preview, its joins and materialising operations — instead
 of recomputing upstream work or writing temporary checkpoints. A preview therefore starts from what a run or build materialised, and a run from what
 a preview did. A trace reads exactly the generations the preview it explains read and writes
-none. A preview whose lineage is not admitted — an API Input in it reads a flat file that a
-schema-only bounded read refuses — neither reads nor writes the layer. The preview/trace
+none. A preview whose lineage is not admitted (a Quote Input in it has no file chosen)
+neither reads nor writes the layer. The preview/trace
 runtime input fingerprint carries the generations a preview or trace seeds from; the preview
 response cache's field set and stat-gated caches are otherwise independent of the layer. The execution engine specifies the seed plan
 that governs this.

@@ -50,7 +50,7 @@ from haute.projection import ExecutionStrategy, ExecutionStrategyStatus
 from haute.routes._isolated_worker_async import WorkerCancellationGate
 from haute.schemas import ExecutionMetricsPayload, WriteOutputResponse
 from tests._failure_assertions import assert_unnamed
-from tests._project import use_project
+from tests._project import use_project, work_elsewhere
 from tests._unportable_destinations import UNPORTABLE_DESTINATIONS, files_in, prepare_exports
 from tests.conftest import build_test_input_snapshot
 
@@ -2119,6 +2119,45 @@ class TestResolveDataOutputPath:
         assert display.replace("\\", "/") == expected
         assert not (haute_scratch / "files").exists()
 
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            ("scored_table", "files/outputs/scored_table"),
+            ("exports/scored_table", "exports/scored_table"),
+        ],
+    )
+    def test_lakehouse_destinations_use_project_root_for_nested_pipeline(
+        self, haute_scratch: Path, path: str, expected: str
+    ) -> None:
+        """The panel showed `files/outputs/scored_table` and the table was written under
+        the pipeline's folder, `rating/files/outputs/scored_table`, which is the folder of
+        the pipeline's versioned files: found on 2026-12-11 answering what an analyst types
+        in TABLE LOCATOR. A table's folder resolves as a file's does."""
+        nested = haute_scratch / "rating"
+        nested.mkdir()
+        use_project(nested)
+        graph = PipelineGraph(nodes=[], edges=[], source_file="rating/main.py")
+
+        resolved, display = resolve_data_output_path(
+            graph,
+            {"output_type": "lakehouse", "format": "delta", "path": path},
+            project_root=haute_scratch,
+        )
+
+        assert resolved == haute_scratch / expected
+        # What the panel shows as the destination is the folder written.
+        assert haute_scratch / display == resolved
+
+    def test_a_lakehouse_destination_stays_inside_the_project(self, haute_scratch: Path) -> None:
+        graph = PipelineGraph(nodes=[], edges=[], source_file="rating/main.py")
+
+        with pytest.raises(ValueError, match="outside the project root"):
+            resolve_data_output_path(
+                graph,
+                {"output_type": "lakehouse", "format": "delta", "path": "../scored_table"},
+                project_root=haute_scratch,
+            )
+
     def test_bare_filename_lands_under_outputs_with_format_extension(self) -> None:
         graph = PipelineGraph(nodes=[], edges=[])
         resolved, display = resolve_data_output_path(
@@ -2855,7 +2894,7 @@ def test_prepare_rejects_a_staging_path_for_non_atomic_lakehouse_output(tmp_path
                 "dout",
                 {
                     "output_type": "lakehouse",
-                    "format": "iceberg",
+                    "format": "delta",
                     "mode": "sink",
                     "path": "lake/results",
                 },
@@ -2898,6 +2937,49 @@ def test_prepare_database_output_without_staging_path_is_transactional(
     assert prepared.staging_path is None
     assert prepared.transactional is True
     assert prepared.response.row_count == 1
+
+
+def test_a_database_output_writes_a_relative_sqlite_address_where_a_data_input_reads_one(
+    haute_scratch: Path,
+) -> None:
+    """A Data Input reads `sqlite:///results.sqlite` from the pipeline file's folder. A
+    Data Output checked the same address against that folder and then handed it to the
+    writer as written, which the driver opens from the working directory: one address,
+    read from one folder and written to another (found on 2026-12-11 with a run)."""
+    import sqlite3
+
+    nested = haute_scratch / "rating"
+    nested.mkdir()
+    # The working directory a server is usually started in, the project's root: the
+    # address is the pipeline's, never the working directory's.
+    work_elsewhere(haute_scratch)
+    source = haute_scratch / "input.parquet"
+    pl.DataFrame({"value": [1, 2]}).write_parquet(source)
+    graph = PipelineGraph(
+        nodes=[
+            _ready_data_input_node(
+                "din", {"input_type": "file", "format": "parquet", "path": str(source)}
+            ),
+            _data_output_node(
+                "dout",
+                {
+                    "output_type": "database",
+                    "format": "database",
+                    "table": "results",
+                    "uri": "sqlite:///results.sqlite",
+                },
+            ),
+        ],
+        edges=[_edge("din", "dout")],
+        source_file="rating/main.py",
+    )
+
+    prepared = prepare_data_output(graph, "dout", project_root=haute_scratch)
+
+    assert prepared.response.row_count == 2
+    assert not (haute_scratch / "results.sqlite").exists()
+    with sqlite3.connect(nested / "results.sqlite") as written:
+        assert written.execute("SELECT COUNT(*) FROM results").fetchone() == (2,)
 
 
 def _sink_route_graph() -> PipelineGraph:

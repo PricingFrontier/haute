@@ -55,17 +55,11 @@ class TestStatus:
         assert result.exit_code == 0, result.output
         assert "custom-model" in result.output
 
-    def test_version_only_flag(
-        self,
-        runner: CliRunner,
-        toml_project: Path,
-    ) -> None:
-        mock_info = {"latest_version": 5}
-        with patch("haute.deploy._mlflow.get_deploy_status", return_value=mock_info):
-            result = runner.invoke(cli, ["status", "--version-only"])
-        assert result.exit_code == 0
-        # Output includes config loading message + version
-        assert "5" in result.output.strip().splitlines()[-1]
+    def test_version_only_is_gone(self, runner: CliRunner, toml_project: Path) -> None:
+        """Its one caller, the Databricks release tag, takes the version the production
+        step recorded (``haute ci release-tag``), so the option went with it."""
+        result = runner.invoke(cli, ["status", "--version-only"])
+        assert result.exit_code == 2
 
     def test_model_not_found(
         self,

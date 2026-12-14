@@ -2075,7 +2075,10 @@ The implementation seams are:
   `TrainEstimateResponse.unbounded_join_node_ids` report them. With any, `total_rows` is the
   worst case: `was_downsampled` is false and `warning` null even when the bound exceeds
   RAM, and `safe_row_limit` is the RAM row limit training would apply. Declaring the join
-  many-to-one (`validate="m:1"`) turns the bound into the base frame's row count. Training
+  many-to-one (`validate="m:1"`) bounds it by its inputs (`join_cardinality_upper_bound`):
+  a left or an inner join by the base frame's row count, and a right or a full join by the
+  two frames' row counts together, because those keep the joining frame's unmatched rows as
+  well. Training
   start (`_training_lifecycle`) records no warning from the estimate. It samples the
   prepared input to the RAM row limit, as before, then reads the prepared Parquet file's row
   count: only when the RAM limit, not the user's `row_limit`, was binding and the file holds
@@ -2217,9 +2220,14 @@ names fewer design columns or more memory as the remedies.
   rows when known, and the available RAM. It never shows a fits-in-memory or downsample
   verdict, or a memory figure. When the estimate names joins without a key contract, Train
   shows "Row count not proven" in the neutral style instead of a verdict: "Up to N rows:
-  <join label> has no key contract", an Open button per named join the canvas shows as
+  <join label> does not validate its join keys. Validating them as m:1 proves the row
+  count." (the estimate does not carry the join type, so the text names no bound: m:1
+  bounds a left or an inner join by its base input, and a right or a full join, which keeps
+  the other input's unmatched rows as well, by both inputs together, as the user guide
+  says), in the words of an Edge Join's Validate control and its `m:1` option
+  (a Join step's "Check key cardinality" stores the same value), an Open button per named join the canvas shows as
   itself (placed by its address; one inside another submodel has none) that opens
-  its settings (where declaring many-to-one bounds it), the upper bound, the RAM that bound
+  its settings, the upper bound, the RAM that bound
   would need, the training row limit when one applies, and the available RAM. "Will
   downsample" and "Dataset fits in memory" appear only for a proven row count. Split has no loading message beneath its settings;
   the allocation summary still updates when the exact preview arrives.

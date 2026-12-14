@@ -20,6 +20,7 @@ from haute._types import GlobalConstant, PipelineGraph
 from haute.deploy._validators import _global_constant_errors
 from haute.errors import GlobalConstantError, RequestRefusedError
 from haute.executor import _build_node_fn, execute_graph, write_data_output
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._project import use_project
 from tests.conftest import (
     make_edge,
@@ -357,7 +358,11 @@ def _served_model_score(tmp_path: Path, code: str, preamble: str = "") -> pl.Dat
             make_node(
                 {
                     "id": "src",
-                    "data": {"label": "src", "nodeType": "apiInput", "config": {"path": ""}},
+                    "data": {
+                        "label": "src",
+                        "nodeType": "apiInput",
+                        "config": quote_input_config({"x": "float"}, label="src"),
+                    },
                 }
             ),
             make_node(
@@ -407,7 +412,7 @@ def _served_model_score(tmp_path: Path, code: str, preamble: str = "") -> pl.Dat
     with patch("haute._mlflow_io._load_catboost_model", return_value=model):
         return score_graph(
             graph=graph,
-            input_df=pl.DataFrame({"x": [1.0]}),
+            input_df=quote_request([{"x": 1.0}]),
             input_node_ids=["src"],
             output_node_id="out",
             artifact_paths={
@@ -550,7 +555,7 @@ SPLIT = [
 
 
 class TestStandaloneRuns:
-    def test_run_and_score_agree_with_the_executor(self, tmp_path: Path) -> None:
+    def test_run_agrees_with_the_executor(self, tmp_path: Path) -> None:
         from haute.parser import parse_pipeline_file
 
         path = _write_pipeline(tmp_path, SPLIT)
@@ -564,7 +569,26 @@ class TestStandaloneRuns:
             assert standalone.to_dicts() == executed.preview
         assert pipeline.run(source="nb_batch")["scaled"].to_list() == [100.0, 200.0, 300.0]
 
-        scored = pipeline.score(pl.DataFrame({"g": ["c"], "x": [2.0]}))
+    def test_score_reads_the_live_values(self, tmp_path: Path) -> None:
+        """``score()`` gives its frame to the Quote Input and runs as ``live``."""
+        source = _write_pipeline(tmp_path, SPLIT).read_text()
+        for old, new in (
+            (
+                '@pipeline.data_input(config="config/data_input/base.json")\ndef base(): ...\n',
+                "@pipeline.api_input\n"
+                "def quote_input() -> pl.DataFrame:\n"
+                '    raise AssertionError("the Quote Input is seeded, not called")\n',
+            ),
+            ("def priced(base: pl.LazyFrame)", "def priced(quote_input: pl.LazyFrame)"),
+            ("return base.with_columns(", "return quote_input.with_columns("),
+            ('pipeline.connect("base", "priced")', 'pipeline.connect("quote_input", "priced")'),
+        ):
+            assert source.count(old) == 1, old
+            source = source.replace(old, new)
+        path = tmp_path / "main.py"
+        path.write_text(source)
+
+        scored = _import(path).pipeline.score(pl.DataFrame({"g": ["c"], "x": [2.0]}))
         assert scored.to_dicts() == [{"g": "c", "x": 2.0, "scaled": 20.0, "rate": 1.5}]
 
     def test_two_runs_on_two_threads_each_read_their_own_values(self, tmp_path: Path) -> None:

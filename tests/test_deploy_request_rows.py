@@ -15,7 +15,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import pandas as pd
 import polars as pl
 import pytest
 from fastapi.testclient import TestClient
@@ -39,6 +38,7 @@ from haute.deploy._scorer import admit_deploy_execution, score_graph, score_grap
 from haute.deploy._utils import build_manifest
 from haute.errors import DeployError, QuoteAnswerRowsError, RequestRowCountError
 from tests._deploy_helpers import make_resolved_deploy
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 
@@ -49,6 +49,8 @@ QUOTES = pl.DataFrame(
 )
 #: The request schema the deployment records from its sample, as the manifest renders it.
 QUOTE_SCHEMA = {name: str(dtype) for name, dtype in QUOTES.schema.items()}
+#: The Quote Input the quotes are sent to: its file chosen, one table of their columns.
+QUOTE_INPUT = quote_input_config(QUOTES)
 
 
 def _output(fields: list[str], port: str) -> dict[str, Any]:
@@ -101,7 +103,7 @@ def _priced_graph(
 ) -> PipelineGraph:
     """Quotes -> Edge Join with ``rates`` -> [a Polars node running *after*] -> response."""
     nodes = [
-        _node("quotes", "apiInput", {"path": ""}),
+        _node("quotes", "apiInput", QUOTE_INPUT),
         _lookup("rates", remap["rates__rates.parquet"], rates_code),
         _node("priced", "edgeJoin", join),
     ]
@@ -142,7 +144,7 @@ def _score(
 ) -> pl.DataFrame:
     return score_graph(
         graph=graph,
-        input_df=quotes,
+        input_df=quote_request(quotes),
         input_node_ids=["quotes"],
         output_node_id="out",
         artifact_paths=remap,
@@ -167,7 +169,7 @@ def _two_join_graph(remap: dict[str, str]) -> PipelineGraph:
         "df = df.with_columns((pl.col('rate') * pl.col('loading')).alias('premium'))"
     )
     nodes = [
-        _node("quotes", "apiInput", {"path": ""}),
+        _node("quotes", "apiInput", QUOTE_INPUT),
         _lookup("rates", remap["rates__rates.parquet"]),
         _lookup("bands", remap["bands__bands.parquet"]),
         _node("priced", "edgeJoin", ORDERED_LEFT),
@@ -224,7 +226,6 @@ def test_the_batch_worker_answers_in_request_order_and_counts(tmp_path, remap):
         output_fields=None,
         input_path=str(input_path),
         result_path=str(tmp_path / "result.parquet"),
-        input_schema=dict(QUOTES.schema),
         request_rows=rows,
     )
     context = admit_deploy_execution(operation="deploy_quote", row_count=QUOTES.height)
@@ -251,7 +252,6 @@ def _databricks_model(
         "input_node_ids": ["quotes"],
         "output_node_id": "out",
         "input_schema": QUOTE_SCHEMA,
-        "omittable_inputs": [],
         "output_fields": None,
         "request_rows": rows.to_manifest(),
         "artifacts": dict.fromkeys(remap, ""),
@@ -273,17 +273,17 @@ def test_the_databricks_model_answers_in_request_order_or_quote_by_quote(tmp_pat
 
     graph = _two_join_graph(remap)
     covered = load(graph, request_rows(graph, ["quotes"], "out", remap))
-    answer = covered.predict(MagicMock(), QUOTES.to_pandas())
-    _assert_expected(pl.from_pandas(answer).to_dicts())
+    answer = covered.predict(MagicMock(), QUOTES.to_dicts())
+    _assert_expected(answer)
 
     # A real sort: in one frame it answers in rate order; quote by quote, in request order.
     sorted_graph = _priced_graph(ORDERED_LEFT, remap, after="df = priced.sort('rate')")
     rows = request_rows(sorted_graph, ["quotes"], "out", remap)
     assert rows.multi_quote == "quote_by_quote"
     uncovered = load(sorted_graph, rows)
-    answers = pl.from_pandas(uncovered.predict(MagicMock(), QUOTES.to_pandas()))
-    assert answers["quote_id"].to_list() == QUOTES["quote_id"].to_list()
-    one = uncovered.predict(MagicMock(), pd.DataFrame(QUOTES.head(1).to_dicts()))
+    answers = uncovered.predict(MagicMock(), QUOTES.to_dicts())
+    assert [row["quote_id"] for row in answers] == QUOTES["quote_id"].to_list()
+    one = uncovered.predict(MagicMock(), QUOTES.head(1).to_dicts())
     assert len(one) == 1
 
 
@@ -303,7 +303,7 @@ def test_the_databricks_model_refuses_an_infinite_answer_naming_its_quote(tmp_pa
     model = _databricks_model(tmp_path, remap, graph, request_rows(graph, ["quotes"], "out", remap))
 
     with pytest.raises(NonFiniteOutputError) as caught:
-        model.predict(MagicMock(), QUOTES.to_pandas())
+        model.predict(MagicMock(), QUOTES.to_dicts())
 
     assert (caught.value.column, caught.value.quote) == ("rate", 1)
 
@@ -354,7 +354,7 @@ def test_the_build_reads_a_snapshot_lookup_across_its_bundled_parts(tmp_path):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 lookup,
                 _node("priced", "edgeJoin", ORDERED_LEFT),
                 _node("out", "output", _output(["quote_id", "rate"], "priced")),
@@ -503,7 +503,7 @@ def test_the_proof_refuses_naming_node_and_operation(join, after, operation, eff
 def _branches(join: dict[str, Any], *, right_code: str) -> PipelineGraph:
     """The request split into two branches and joined back on ``quote_id``."""
     nodes = [
-        _node("quotes", "apiInput", {"path": ""}),
+        _node("quotes", "apiInput", QUOTE_INPUT),
         _node(
             "left", "polars", {"code": "df = quotes.with_columns((pl.col('age') * 2).alias('a2'))"}
         ),
@@ -546,7 +546,9 @@ def test_a_join_of_two_parts_of_the_request_is_refused_whatever_it_declares():
     )
     answer = score_graph(
         graph=_branches({**REJOIN, "validate": "m:1"}, right_code=shifted),
-        input_df=pl.DataFrame({"quote_id": [1, 2], "region": ["N", "S"], "age": [30, 40]}),
+        input_df=quote_request(
+            pl.DataFrame({"quote_id": [1, 2], "region": ["N", "S"], "age": [30, 40]})
+        ),
         input_node_ids=["quotes"],
         output_node_id="out",
     )
@@ -594,7 +596,7 @@ def _single(node: dict[str, Any], *, handles: dict[str, str] | None = None) -> P
     return PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 node,
                 _node("out", "output", _output(["quote_id"], node["id"])),
             ],
@@ -669,7 +671,7 @@ def test_a_constant_cross_join_keeps_each_quote():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("params", "constant", {"values": [{"name": "loading", "value": "1.15"}]}),
                 _node("joined", "edgeJoin", cross),
                 _node("out", "output", _output(["quote_id", "loading"], "joined")),
@@ -694,7 +696,7 @@ def test_a_cross_join_with_several_rows_answers_one_quote_per_request(tmp_path):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("tiers", str(tiers)),
                 _node(
                     "joined",
@@ -759,7 +761,6 @@ def test_a_deployment_the_proof_does_not_cover_answers_a_batch_quote_by_quote(tm
         output_node_id="out",
         artifact_paths=remap,
         output_fields=None,
-        input_schema=QUOTES.schema,
         request_rows=SORTED,
     )
     try:
@@ -797,7 +798,7 @@ def test_a_batch_answered_quote_by_quote_holds_its_caller_s_admission_to_the_end
     def answer(context: Any, *, retain: bool) -> pl.DataFrame:
         return score_graph(
             graph=graph,
-            input_df=QUOTES,
+            input_df=quote_request(QUOTES),
             input_node_ids=["quotes"],
             output_node_id="out",
             artifact_paths=remap,
@@ -824,7 +825,7 @@ def test_a_batch_answered_quote_by_quote_is_never_one_lazy_plan(remap):
     with pytest.raises(ValueError, match="one quote at a time"):
         score_graph_lazy(
             graph=graph,
-            input_df=QUOTES,
+            input_df=quote_request(QUOTES),
             input_node_ids=["quotes"],
             output_node_id="out",
             artifact_paths=remap,
@@ -851,7 +852,6 @@ def test_two_quotes_whose_answers_coincide_are_answered_with_a_row_each(tmp_path
         output_fields=None,
         input_path=str(input_path),
         result_path=str(tmp_path / "result.parquet"),
-        input_schema=dict(QUOTES.schema),
         request_rows=rows,
     )
     context = admit_deploy_execution(operation="deploy_quote", row_count=2)
@@ -868,7 +868,6 @@ def _load_app(tmp_path: Path, rows: RequestRows, graph: PipelineGraph) -> Any:
         "input_node_ids": ["quotes"],
         "output_node_id": "out",
         "input_schema": QUOTE_SCHEMA,
-        "omittable_inputs": [],
         "request_rows": rows.to_manifest(),
         "artifacts": {},
         "output_fields": None,
@@ -895,7 +894,7 @@ def test_the_container_shows_the_record_and_names_a_quote_a_batch_cannot_answer(
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("calc", "polars", {"code": "df = quotes.filter(pl.col('age') > 30)"}),
                 _node("out", "output", _output(["quote_id", "age"], "calc")),
             ],
@@ -948,7 +947,6 @@ def test_a_covered_deployment_fails_an_answer_whose_row_count_changes(tmp_path, 
         output_fields=None,
         input_path=str(input_path),
         result_path=str(tmp_path / "result.parquet"),
-        input_schema=dict(QUOTES.schema),
         request_rows=claimed,
     )
     context = admit_deploy_execution(operation="deploy_quote", row_count=QUOTES.height)
@@ -977,7 +975,6 @@ def test_a_deployment_answering_quote_by_quote_scores_its_test_quotes_one_reques
         output_node_id="out",
         artifacts={name: Path(path) for name, path in remap.items()},
         request_rows=SORTED,
-        input_schema=QUOTE_SCHEMA,
     )
 
     [result] = score_test_quotes(resolved, quotes_dir)
@@ -1091,7 +1088,7 @@ def test_a_select_reading_no_quote_column_answers_each_quote_alone():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("calc", "polars", {"code": code}),
                 _node("out", "output", _output(["premium"], "calc")),
             ],
@@ -1133,7 +1130,7 @@ def test_a_live_switch_still_holding_two_inputs_is_not_proved():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("other", "polars", {"code": "df = quotes"}),
                 _node("switch", "liveSwitch", {"input_scenario_map": {"quotes": "live"}}),
                 _node("out", "output", _output(["quote_id"], "switch")),
@@ -1159,26 +1156,6 @@ def test_a_data_input_with_an_input_of_its_own_is_not_proved():
     assert _verdict(graph) == (
         "quote_by_quote",
         [RowRefusal("odd", "odd", "dataInput", "unproven")],
-    )
-
-
-def test_a_promoted_data_input_proves_its_post_load_code(remap):
-    def graph(code: str) -> PipelineGraph:
-        return PipelineGraph.model_validate(
-            {
-                "nodes": [
-                    _lookup("rates", remap["rates__rates.parquet"], code),
-                    _node("out", "output", _output(["rate"], "rates")),
-                ],
-                "edges": [_edge("rates", "out")],
-            }
-        )
-
-    for code in ("", "df = df.with_columns((pl.col('rate') * 2).alias('r2'))"):
-        assert _verdict(graph(code), inputs=("rates",)) == ("in_request_order", [])
-    assert _verdict(graph("df = df.filter(pl.col('rate') > 1)"), inputs=("rates",)) == (
-        "quote_by_quote",
-        [RowRefusal("rates", "rates", "filter", "drops")],
     )
 
 
@@ -1221,7 +1198,7 @@ def test_an_optimiser_read_from_mlflow_cannot_be_a_checked_lookup(join, operatio
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("rates", remap["rates__rates.parquet"]),
                 _node("served", "optimiserApply", {"source_type": "run", "run_id": "abc"}),
                 _node("priced", "edgeJoin", join),
@@ -1249,7 +1226,7 @@ def _response_graph(mapping: list[dict[str, Any]], remap: dict[str, str]) -> Pip
     return PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("rates", remap["rates__rates.parquet"]),
                 _node("out", "output", {"output_mapping": mapping}),
             ],
@@ -1305,7 +1282,7 @@ def test_a_right_join_ordered_by_the_quotes_on_its_right_answers_in_order(remap)
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("rates", remap["rates__rates.parquet"]),
                 _node(
                     "priced",
@@ -1344,7 +1321,7 @@ def test_a_join_driven_by_another_input_answers_with_its_rows(remap):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("rates", remap["rates__rates.parquet"]),
                 _node("calc", "polars", {"code": code}),
                 _node("out", "output", _output(["quote_id"], "calc")),
@@ -1368,7 +1345,7 @@ def test_a_lookup_joined_twice_is_checked_once(remap):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("rates", remap["rates__rates.parquet"]),
                 _node("calc", "polars", {"code": code}),
                 _node("out", "output", _output(["quote_id"], "calc")),
@@ -1387,7 +1364,7 @@ def test_a_left_join_against_one_row_needs_no_check():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("params", "constant", {"values": [{"name": "loading", "value": "1"}]}),
                 _node("more", "constant", {"values": [{"name": "tax", "value": "0.1"}]}),
                 _node(
@@ -1422,7 +1399,7 @@ def test_input_names_the_executor_would_refuse_are_not_proved():
 
 def test_a_carried_branch_the_parser_cannot_read_is_still_checked(remap):
     nodes = [
-        _node("quotes", "apiInput", {"path": ""}),
+        _node("quotes", "apiInput", QUOTE_INPUT),
         _lookup("rates", remap["rates__rates.parquet"]),
         _node("shaped", "polars", {"code": "df = rates.pipe(len)"}),
         _node("priced", "edgeJoin", ORDERED_LEFT),
@@ -1445,7 +1422,7 @@ def test_a_graph_with_a_cycle_is_refused():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("a", "polars", {"code": "df = quotes"}),
                 _node("b", "polars", {"code": "df = a"}),
                 _node("out", "output", _output(["quote_id"], "b")),
@@ -1507,7 +1484,7 @@ def test_an_empty_cross_join_side_drops_the_quotes(tmp_path):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("tiers", str(empty)),
                 _node(
                     "joined", "edgeJoin", {"how": "cross", "suffix": "_t", "maintain_order": "left"}
@@ -1535,7 +1512,7 @@ def test_a_one_row_cross_join_side_passes_its_check(tmp_path):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("tax", str(single)),
                 _node(
                     "joined", "edgeJoin", {"how": "cross", "suffix": "_t", "maintain_order": "left"}
@@ -1586,7 +1563,7 @@ def test_an_optimiser_whose_input_has_no_name_scores_its_first_input():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("opt", "optimiser", {"data_input": "quotes"}),
                 _node("out", "output", _output(["quote_id"], "opt")),
             ],
@@ -1611,7 +1588,7 @@ def test_a_cross_join_with_a_request_branch_is_refused():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("branch", "polars", {"code": "df = quotes.select('age')"}),
                 _node(
                     "joined", "edgeJoin", {"how": "cross", "suffix": "_b", "maintain_order": "left"}
@@ -1637,7 +1614,7 @@ def test_a_constant_s_one_row_is_lost_to_a_sort_and_then_checked():
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _node("params", "constant", {"values": [{"name": "loading", "value": "1"}]}),
                 _node("sorted", "polars", {"code": "df = params.sort('loading')"}),
                 _node(
@@ -1661,7 +1638,7 @@ def test_a_constant_s_one_row_is_lost_to_a_sort_and_then_checked():
 
 def test_a_carried_branch_through_any_node_is_still_a_lookup(remap):
     nodes = [
-        _node("quotes", "apiInput", {"path": ""}),
+        _node("quotes", "apiInput", QUOTE_INPUT),
         _lookup("rates", remap["rates__rates.parquet"]),
         _node("expanded", "scenarioExpander"),
         _node("priced", "edgeJoin", {**ORDERED_LEFT, "on": ["region"]}),
@@ -1694,7 +1671,7 @@ def test_the_build_s_lookup_check_stages_what_a_quote_would_keep_in_memory(remap
         "entries": [{"region": region, "value": 1.0} for region in "NSEW"],
     }
     nodes = [
-        _node("quotes", "apiInput", {"path": ""}),
+        _node("quotes", "apiInput", QUOTE_INPUT),
         _lookup("rates", remap["rates__rates.parquet"]),
         _node("rated", "ratingStep", {"tables": [table]}),
         _node("priced", "edgeJoin", {**ORDERED_LEFT, "on": ["region"]}),
@@ -1727,7 +1704,7 @@ def test_a_response_that_is_not_the_request_s_rows_is_refused(remap):
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                _node("quotes", "apiInput", {"path": ""}),
+                _node("quotes", "apiInput", QUOTE_INPUT),
                 _lookup("rates", remap["rates__rates.parquet"]),
                 _node("out", "polars", {"code": "df = rates"}),
             ],

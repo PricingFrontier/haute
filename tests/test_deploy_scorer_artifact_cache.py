@@ -41,6 +41,7 @@ from haute.modelling._feature_contract import (
     build_contract,
     save_contract,
 )
+from tests._deploy_internals_helpers import quote_input_config, quote_request
 from tests._process_state import clear_deploy_artifact_caches, clear_source_signatures
 from tests._project import use_project
 from tests.conftest import make_graph, make_output_config
@@ -66,7 +67,8 @@ def _fresh_artifact_caches():
     clear()
 
 
-def _model_score_graph() -> Any:
+def _model_score_graph(x_type: str = "float") -> Any:
+    """Quote Input ``src`` (its ``x`` declared *x_type*) -> Model Scoring -> response."""
     return make_graph(
         {
             "nodes": [
@@ -75,7 +77,7 @@ def _model_score_graph() -> Any:
                     "data": {
                         "label": "src",
                         "nodeType": "apiInput",
-                        "config": {"path": ""},
+                        "config": quote_input_config({"x": x_type}, label="src"),
                     },
                 },
                 {
@@ -185,7 +187,7 @@ def _score_once(graph: Any, remap: dict[str, str]) -> pl.DataFrame:
     # artifact cache.
     return score_graph(
         graph=graph,
-        input_df=pl.DataFrame({"x": [3.0]}),
+        input_df=quote_request([{"x": 3.0}]),
         input_node_ids=["src"],
         output_node_id="out",
         artifact_paths=remap,
@@ -206,8 +208,8 @@ class TestModelLoadedOncePerArtifact:
     def test_a_resolution_loads_each_bundled_model_once(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # DEP-R13: the omittable-input read, the policy and schema dry runs and the
-        # lookup checks all bind the model through the one stat-gated cache.
+        # DEP-R13: the policy and schema dry runs and the lookup checks all bind the
+        # model through the one stat-gated cache.
         import json
         import shutil
 
@@ -750,10 +752,12 @@ class TestResponsesByteEqual:
 
             from haute.deploy._scorer import score_graph
 
+            # The same bundle behind a Quote Input that declares ``x`` text: the cached
+            # contract is still held against this request's schema.
             with pytest.raises(FeatureMismatchError):
                 score_graph(
-                    graph=graph,
-                    input_df=pl.DataFrame({"x": ["not a float"]}),
+                    graph=_model_score_graph(x_type="str"),
+                    input_df=quote_request([{"x": "not a float"}]),
                     input_node_ids=["src"],
                     output_node_id="out",
                     artifact_paths=_remap(cbm_path, contract_path),

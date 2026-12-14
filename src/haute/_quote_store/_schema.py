@@ -21,7 +21,7 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -182,10 +182,6 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
 )
 STORE_COLUMN_NAMES: frozenset[str] = frozenset(name for name, _, _ in STORE_COLUMNS)
 
-#: What a column the store keeps holds, as the schema editor shows it: a whole number, text
-#: or a moment.
-StoreColumnKind = Literal["int", "str", "datetime"]
-
 
 def _named(kind: str, table_name: str) -> str:
     """A constraint's or index's name made from its table's name when Haute creates the
@@ -278,23 +274,6 @@ def structure(form: FormSpec) -> dict[str, Any]:
             }
             for table in form.data_schema.tables
         ],
-    }
-
-
-def _kind(sql_type: TypeEngine[Any]) -> StoreColumnKind:
-    if isinstance(sql_type, UtcDateTime):
-        return "datetime"
-    return "int" if isinstance(sql_type, Integer) else "str"
-
-
-def store_columns(form: FormSpec) -> dict[str, list[tuple[str, StoreColumnKind]]]:
-    """The columns the store keeps in each of *form*'s tables that the form does not, by
-    table name, each by its name and what it holds: ``quote_details``' own
-    (:data:`STORE_COLUMNS`); a many-row table's rows are numbered by its index, the form's."""
-    return {
-        table.name: [(name, _kind(made())) for name, made, _ in STORE_COLUMNS]
-        for table in form.data_schema.tables
-        if table.name == QUOTE_DETAILS_NAME
     }
 
 

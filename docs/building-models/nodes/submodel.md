@@ -1,25 +1,41 @@
 # Submodel
 
-As your pipeline grows, the canvas gets crowded. Submodels let you collapse a group of nodes into a single block. Double-click to step inside; click the breadcrumb to come back out. **Save** works inside a submodel and saves the whole pipeline. If the pipeline changes on disk while you are inside, the submodel stays open and shows the change; if the submodel was removed, you are returned to the main pipeline.
+As your pipeline grows, the canvas gets crowded. Submodels let you collapse a group of nodes into a single block. Double-click to step inside; click the breadcrumb to come back out.
 
 !!! info "When to use"
-    Use this when your canvas is getting crowded and you want to group related nodes into a single collapsible block. Also useful for reusing the same logic across multiple pipelines.
+    Use this when your canvas is getting crowded and you want to group related nodes into a single collapsible block. Also useful for reusing the same logic: an instance runs a submodel again on other inputs (see [Reusing a submodel](#reusing-a-submodel)).
 
 This node takes multiple inputs and produces multiple outputs, defined by its ports.
 
+## Terms
+
+This page and [Reusing a node](instances.md) use these words:
+
+- **Definition**: the nodes inside a submodel, together with its ports. It is kept in its own file, `modules/<name>.py`.
+- **Occurrence**: a submodel block on the canvas. It runs a definition on its own inputs, and one definition can have several occurrences.
+- **Owner**: the occurrence through which you edit the definition. Each definition has one, the block made when the submodel was created.
+- **Instance**: any other occurrence of the same definition. It runs the same nodes on its own inputs, and it opens read-only.
+- **Port**: a named input or output of the definition, where data passes between the pipeline and the nodes inside. A public input is an input port, and a public output is an output port.
+- **Boundary**: the Input and Output nodes shown inside a submodel. They stand for its input ports and its output ports.
+- **Frame**: a table of data. Each connection carries one frame, and each output of a submodel is one. A frame has a name, and the node that reads it knows it by that name.
+
 ## Creating a submodel
 
-Select two or more nodes on the canvas, then click **Submodel** in the toolbar (or press Ctrl+G). In the **Create Submodel** dialog, type a **Submodel name** and click **Create**. Haute creates the ports from the existing connections. The graph changes immediately; **Save** writes the definition file.
+1. Select two or more nodes on the canvas.
+2. Click **Submodel** in the toolbar (or press Ctrl+G).
+3. In the **Create Submodel** dialog, type a **Submodel name** and click **Create**.
+
+Haute creates the ports from the existing connections. The canvas changes immediately, and **Save** writes the definition file.
+
+Inside a submodel:
+
+- **Save** works, and saves the whole pipeline.
+- If the pipeline changes on disk while you are inside, the submodel stays open and shows the change.
+- If the submodel was removed, you are returned to the main pipeline.
 
 ## Reusing one node
 
-Select one Transform, Load File, Data Input, Constant, Banding, Rating Step, Model Score, Edge Join, Scenario Expander, Model Training, Explore, Optimiser or Apply Optimisation node in the parent pipeline and click **Instance**. Haute wraps it in a one-node definition and places an unbound instance beside it, in one Undo step. Nothing is written until **Save**.
-
-The owner keeps the node's name, position, connections and output name. The inner node is renamed `<name>_node`, suffixed if needed, and its config file follows that name. Public inputs keep the original incoming frame names; a name that conflicts with the output takes a suffix while the code continues reading its old name. The definition and module take the original name, suffixed when occupied, and the new instance normally becomes `<name>_2`.
-
-Connect a different frame to the instance's public input to preview it through the shared definition. Edit through the owner to change every occurrence. After deleting or dissolving the instances, dissolving the owner returns a plain node under its inner name. See [Reusing a node](instances.md) for the supported types and a complete example.
-
-A Data Output cannot be reused: two writers to the same destination are refused.
+To reuse a single node with different inputs, select it in the parent pipeline and click **Instance**. Haute wraps the node in a one-node submodel and places an instance beside it. [Reusing a node](instances.md) has the steps, how the pieces are named, the node types that support it and an example.
 
 ## The panel
 
@@ -28,43 +44,70 @@ A submodel's panel has no tabs. It shows:
 - **Submodel** and the number of nodes inside it.
 - **FILE**: the definition's file, `modules/<name>.py`.
 - **INPUTS**: every public input, with a selector of this occurrence's incoming connections or **not connected**. Choosing a connection moves it to that input. If another connection already feeds the input, that connection is removed. The edit takes one Undo.
-- **OUTPUTS**: the definition's public output ports, in the order the node shows them. On the occurrence that owns the definition, drag an output to move it, or select it and press Alt+Up or Alt+Down. The new order applies to every occurrence, and the first output is the one a preview opens on. Connections stay with their outputs. The move takes one Undo.
+- **OUTPUTS**: the definition's public output ports, in the order the node shows them. On the owner, drag an output to move it, or select it and press Alt+Up or Alt+Down. The new order applies to every occurrence, and the first output is the one a preview opens on. Connections stay with their outputs. The move takes one Undo.
 - **MISSING COLUMNS**, on an instance after preview: the columns its inputs lack compared with the owner's, listed by public input. Only inputs connected on both occurrences are compared. If an input's schema cannot be resolved, its error appears instead. The section is absent when there are no warnings.
 
-Double-click the node on the canvas to step inside. The input selectors remain editable on an instance; its internal definition is read-only. These selectors are the instance's input mapping: each public input can receive any incoming frame, even when their names differ. The bindings belong to the occurrence and do not change the shared definition.
+Double-click the node on the canvas to step inside.
+
+On an instance you can still change the **INPUTS** selectors, although the nodes inside it are read-only. The selectors set which incoming connection feeds each public input, and the connection's name does not have to match the input's. These choices belong to that occurrence alone and do not change the shared definition.
 
 ## Previewing outputs
 
-Click an owner or instance on the canvas to preview its first declared output. The preview uses that occurrence's inputs and shows the output's name. When it has several outputs, choose another from the preview's frame selector. Outputs from different frames of the same internal node show their respective rows.
+Click an owner or instance on the canvas to preview its first output, the first in its panel's **OUTPUTS** list. The preview uses that occurrence's inputs and shows the output's name. When the occurrence has several outputs, choose another from the list of outputs in the preview's header. When two outputs come from the same node inside the submodel, because that node produces several tables, each output shows the rows of its own table.
 
-**Refresh** re-runs the output currently shown. Each output keeps its own cached preview and shows its own errors. Click a cell to trace that output and frame. A submodel with no public outputs has no preview. The Input and Output boundary nodes inside a submodel do not offer Refresh.
+**Refresh** re-runs the output currently shown. Each output keeps its own cached preview and shows its own errors. Click a cell to trace its value in the output shown. A submodel with no public outputs has no preview. The Input and Output boundary nodes inside a submodel do not offer Refresh.
 
 `haute run` reports the columns of each expanded internal node it runs. Missing-column warnings appear in the instance's panel; the CLI does not print them or add a separate result row for the occurrence.
 
 ## Ports
 
-Input ports define what data flows into the submodel from the parent pipeline. An owner's outputs keep their public port names. An instance with one declared output names its frame after the instance, such as `rating_ie`. With several declared outputs, each frame is named `<instance>_<port>`, such as `rating_ie_premium`. Unconnected outputs count too. The card shows these executable names.
+Input ports define what data flows into the submodel from the parent pipeline. The frame from each output goes by a name that depends on the occurrence:
 
-Renaming an instance, adding a second output or removing all but one updates its consumers' input names, including Quote Response mappings, in the same undoable edit. Code keeps its logical input names. A rename that would give a consumer duplicate names is refused.
+| Occurrence | What its output frame is called |
+|---|---|
+| The owner | Each output's public port name. |
+| An instance of a definition with one output | The instance's name, such as `rating_ie`. |
+| An instance of a definition with several outputs | `<instance>_<port>` for each, such as `rating_ie_premium`. |
 
-You can add ports afterwards on the occurrence that owns the definition. A collapsed submodel has a single `inputs` socket: dropping a new connection on it adds an input port. Inside the submodel, wiring a node to the Output boundary adds an output port. To remove an input, select the Input boundary inside the submodel: its panel lists the **INPUTS**, and each input's **×** removes that public input, with its internal routes and every occurrence's connection.
+An output counts even when nothing is connected to it. The submodel's block on the canvas labels each output with this name, which is the name the nodes that read the output use.
 
-An instance opens as a read-only view of the shared definition, and it can only use the ports the definition already has. Edit the definition through the occurrence that owns it.
+Renaming an instance, adding a second output or removing all but one changes what its outputs are called. Haute updates the input names of the nodes that read them, including Quote Response mappings, in the same undoable edit. Code in those nodes keeps the input names it was written with. A rename that would give one of those nodes two inputs with the same name is refused.
 
-Drop a connection on an instance's `inputs` socket to bind the public input with the same name as the incoming frame. If that input is already connected, the drop is refused. Otherwise, when no name matches, Haute binds the sole unbound input or shows a picker of the unbound inputs at the drop. When every input is connected, the drop is refused. An instance never creates a new public input.
+You can add and remove ports afterwards, on the owner:
+
+- **To add an input port**, drop a new connection on the collapsed submodel's single `inputs` socket.
+- **To add an output port**, wire a node to the Output boundary inside the submodel.
+- **To remove an input**, select the Input boundary inside the submodel. Its panel lists the **INPUTS**, and each input's **×** removes that public input, with its internal routes and every occurrence's connection.
+
+An instance opens as a read-only view of the shared definition, and it can only use the ports the definition already has. Edit the definition through the owner.
+
+Drop a connection on an instance's `inputs` socket to connect it to one of the definition's public inputs. An instance never creates a new public input.
+
+| When you drop a connection | What happens |
+|---|---|
+| A public input has the same name as the incoming frame, and is not connected | The connection feeds that input. |
+| A public input has the same name, but is already connected | The drop is refused. |
+| No public input has that name, and one input is not connected | The connection feeds that input. |
+| No public input has that name, and several are not connected | A picker of those inputs appears at the drop. |
+| Every input is connected | The drop is refused. |
 
 ## Dissolving a submodel
 
-To ungroup a submodel and expand its nodes back into the parent pipeline, select the submodel node on its own and click **Dissolve** in the toolbar (the **Submodel** button reads **Dissolve** while a single submodel is selected), or right-click the submodel node and choose **Dissolve Submodel**. The occurrence that owns the definition cannot be dissolved while instances still reference it: delete or dissolve the instances first.
+To ungroup a submodel and expand its nodes back into the parent pipeline, either:
 
-Dissolving an instance names its children `<instance>__<child>` and preserves the input names their code reads. Dissolving the owner keeps its children's names. A name collision must be resolved before saving.
+- select the submodel node on its own and click **Dissolve** in the toolbar (the **Submodel** button reads **Dissolve** while a single submodel is selected), or
+- right-click the submodel node and choose **Dissolve Submodel**.
 
-## Reuse across pipelines
+The owner cannot be dissolved while instances still reference it: delete or dissolve the instances first.
 
-Each submodel's definition lives in its own `modules/<name>.py` file. To use the same logic again, create another instance of the submodel on the canvas (right-click it and choose **Create Instance**, or select it and click **Instance** in the toolbar): every instance shares the one definition, so editing the submodel updates them all. See [Reusing a node](instances.md).
+Dissolving an instance names the nodes that were inside it `<instance>__<child>` and preserves the input names their code reads. Dissolving the owner keeps its nodes' names. A name collision must be resolved before saving.
+
+## Reusing a submodel
+
+Each submodel's definition lives in its own `modules/<name>.py` file. To use the same logic again, create another instance of the submodel on the canvas: right-click it and choose **Create Instance**, or select it and click **Instance** in the toolbar. See [Reusing a node](instances.md).
 
 !!! warning "Shared definitions"
-    Because reused submodels share a single definition file, changes made in one pipeline will affect every pipeline that references it.
+    Every instance shares the one definition, so editing the submodel changes them all.
 
 ## Example
 
@@ -83,7 +126,7 @@ Grouping the scoring steps:
     pipeline.submodel(model_scoring.submodel, "model_scoring")
     ```
 
-    The first argument is the imported definition, the second the occurrence's name on the canvas. An instance adds `instance_of="<name of the owning occurrence>"`. Because it's an ordinary import, your editor's go-to-definition and type checker follow it, and `python main.py` runs the submodel. Haute writes the import and the registrations when it saves; a submodel registered by its file path, `pipeline.submodel("modules/model_scoring.py", ...)`, is no longer read.
+    The first argument is the imported definition, the second the occurrence's name on the canvas. An instance adds `instance_of="<name of the owning occurrence>"`. Because it's an ordinary import, your editor's go-to-definition and type checker follow it, and `python main.py` runs the submodel. Haute writes the import and the registrations when it saves; a submodel registered by its file path, `pipeline.submodel("modules/model_scoring.py", ...)`, is no longer read. Another pipeline file in the same folder can import the same module and register an occurrence of it with these two lines; the editor has no control for that, and a change to the definition then changes both pipelines.
 
     | Setting in the editor | Stored as |
     |---|---|

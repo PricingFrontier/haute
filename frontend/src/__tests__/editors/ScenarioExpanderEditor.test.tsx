@@ -1,9 +1,9 @@
 /**
  * Render tests for ScenarioExpanderEditor.
  *
- * Tests: row key label, select vs text input, value column, range section,
- * default values, editing min, editing and refusing steps, step column,
- * preview line, selecting a column, InputSourcesBar rendering.
+ * Tests: no row key field, value column, range section, default values,
+ * editing min, editing and refusing steps, step column, preview line,
+ * InputSourcesBar rendering.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, fireEvent, cleanup } from "@testing-library/react"
@@ -28,7 +28,6 @@ const DEFAULT_PROPS = {
   config: {},
   onUpdate: vi.fn(),
   inputSources: [] as { sourceNodeId: string; name: string; edgeId: string; sourceLabel: string }[],
-  upstreamColumns: [] as { name: string; dtype: string }[],
   accentColor: "#2dd4bf",
 }
 
@@ -61,7 +60,6 @@ function recordConfigUpdate(
 describe("ScenarioExpanderEditor", () => {
   it("renders core fields and labels", () => {
     render(<ScenarioExpanderEditor {...DEFAULT_PROPS} />)
-    expect(screen.getByText("Row Key")).toBeTruthy()
     expect(screen.getByText("Index Column")).toBeTruthy()
     expect(screen.getByText("Steps")).toBeTruthy()
     expect(screen.getByText("Value Column")).toBeTruthy()
@@ -81,31 +79,10 @@ describe("ScenarioExpanderEditor", () => {
     expect(screen.getByText("Step Size")).toBeTruthy()
   })
 
-  it("shows select dropdown when upstreamColumns provided", () => {
-    const columns = [
-      { name: "quote_id", dtype: "Utf8" },
-      { name: "product", dtype: "Utf8" },
-    ]
-    const { container } = render(
-      <ScenarioExpanderEditor {...DEFAULT_PROPS} upstreamColumns={columns} />,
-    )
-    const select = container.querySelector("select")
-    expect(select).toBeTruthy()
-    expect(screen.getByText("quote_id")).toBeTruthy()
-    expect(screen.getByText("product")).toBeTruthy()
-    // Should show the placeholder option too
-    expect(screen.getByText("-- select column --")).toBeTruthy()
-  })
-
-  it("falls back to text input when no upstream columns", () => {
-    const { container } = render(
-      <ScenarioExpanderEditor {...DEFAULT_PROPS} upstreamColumns={[]} />,
-    )
-    const select = container.querySelector("select")
-    expect(select).toBeNull()
-    // Row key renders as a text input when no upstream columns
-    const textInputs = container.querySelectorAll('input[type="text"]')
-    expect(textInputs.length).toBeGreaterThan(0)
+  it("asks for no row key: the expansion repeats every row, and the Optimisation names its own Row ID", () => {
+    const { container } = render(<ScenarioExpanderEditor {...DEFAULT_PROPS} />)
+    expect(screen.queryByText("Row Key")).toBeNull()
+    expect(container.querySelector("select")).toBeNull()
   })
 
   it("buffers min edits locally and commits the parsed number once on blur (undo-atomicity)", () => {
@@ -419,24 +396,6 @@ describe("ScenarioExpanderEditor", () => {
     expect(screen.getByTestId("input-sources").textContent).toContain("0 inputs")
   })
 
-  it("selecting a row key column calls onUpdate", () => {
-    const onUpdate = vi.fn()
-    const columns = [
-      { name: "quote_id", dtype: "Utf8" },
-      { name: "product", dtype: "Utf8" },
-    ]
-    const { container } = render(
-      <ScenarioExpanderEditor
-        {...DEFAULT_PROPS}
-        onUpdate={onUpdate}
-        upstreamColumns={columns}
-      />,
-    )
-    const select = container.querySelector("select")!
-    fireEvent.change(select, { target: { value: "product" } })
-    expect(onUpdate).toHaveBeenCalledWith("quote_id", "product")
-  })
-
   it("commits column_name once on blur", () => {
     const onUpdate = vi.fn()
     render(<ScenarioExpanderEditor {...DEFAULT_PROPS} onUpdate={onUpdate} config={{ column_name: "scenario_value" }} />)
@@ -461,7 +420,6 @@ describe("ScenarioExpanderEditor", () => {
 
   it("uses config values instead of defaults when provided", () => {
     const config = {
-      quote_id: "my_quote",
       column_name: "custom_col",
       min_value: 0.5,
       max_value: 2.0,
@@ -482,20 +440,5 @@ describe("ScenarioExpanderEditor", () => {
     expect(text).not.toContain("Polars Code")
     expect(text).not.toContain("expanded data")
     expect(screen.queryByTestId("code-editor")).not.toBeInTheDocument()
-  })
-})
-
-describe("ScenarioExpanderEditor saved quote id", () => {
-  afterEach(cleanup)
-
-  it("marks a saved quote id the upstream columns lack", () => {
-    render(
-      <ScenarioExpanderEditor
-        {...DEFAULT_PROPS}
-        config={{ quote_id: "old_id" }}
-        upstreamColumns={[{ name: "quote_id", dtype: "Utf8" }]}
-      />,
-    )
-    expect(screen.getByDisplayValue("old_id (not in input)")).toBeInTheDocument()
   })
 })

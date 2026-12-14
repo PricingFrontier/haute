@@ -6,13 +6,13 @@ refuses incomplete or inconsistent deploy settings.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from haute.deploy._request_rows import RequestRows
 from haute.errors import DeployError
 from tests._deploy_internals_helpers import (
     PIPELINE_FILE,
@@ -64,6 +64,77 @@ _STUB_EXECUTION_POLICY = {
 }
 
 
+#: The one refusal of a pipeline no request input leads to the response of (specs/deploy).
+NO_REQUEST_INPUT = (
+    "The pipeline has no Quote Input or Workbench Input leading to its response, so there is "
+    "no request to price. Add a Quote Input (@pipeline.api_input(...)) or a Workbench Input "
+    "(@pipeline.workbench_input(...)) and connect it through to the response."
+)
+
+
+def _constant_only_project(root: Path) -> None:
+    """A project whose response reads a Constant and nothing else."""
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "rates.json").write_text('{"values": {"rate": 1.5}}', encoding="utf-8")
+    (root / "config" / "output.json").write_text(
+        json.dumps(
+            {
+                "output_mapping": [
+                    {
+                        "source_port": "rates",
+                        "source_column": "rate",
+                        "output_path": "$[:].rate",
+                        "enabled": True,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "pipeline.py").write_text(
+        "import haute\n\n"
+        'pipeline = haute.Pipeline("constant_only")\n\n\n'
+        '@pipeline.constant(config="config/rates.json")\n'
+        "def rates(): ...\n\n\n"
+        '@pipeline.output(config="config/output.json")\n'
+        "def quote_response(rates): ...\n",
+        encoding="utf-8",
+    )
+    (root / "haute.toml").write_text('[project]\npipeline = "pipeline.py"\n', encoding="utf-8")
+
+
+#: A pipeline with no request input, by what its response reads instead: the shipped example
+#: holding it, or the function that writes it.
+_NO_REQUEST_INPUT_PROJECTS = {
+    "a sole Data Input": "minimal_batch",
+    "two Data Inputs": "reference_join",
+    "a Constant alone": _constant_only_project,
+}
+
+
+@pytest.mark.parametrize("sources", list(_NO_REQUEST_INPUT_PROJECTS))
+def test_a_pipeline_with_no_request_input_is_refused_in_one_message(
+    tmp_path: Path, sources: str
+) -> None:
+    """A request goes to a Quote Input or a Workbench Input and to nothing else: a Data
+    Input is never taken for the request, whether the pipeline has one, two or none."""
+    from haute.assistant._assets import materialize_example_bundle
+    from haute.deploy._config import DeployConfig, resolve_config
+
+    root = tmp_path / "p"
+    project = _NO_REQUEST_INPUT_PROJECTS[sources]
+    if isinstance(project, str):
+        materialize_example_bundle(project, root)
+    else:
+        project(root)
+    use_project(root)
+
+    with pytest.raises(ValueError) as refused:
+        resolve_config(DeployConfig(pipeline_file=root / "pipeline.py", model_name="test-model"))
+
+    assert str(refused.value) == NO_REQUEST_INPUT
+
+
 class TestResolveConfigEdgeCases:
     """Tests for resolve_config() edge cases."""
 
@@ -86,93 +157,6 @@ class TestResolveConfigEdgeCases:
         graph.edges = []
         graph.preamble = ""
         return graph
-
-    def test_resolve_config_no_source_nodes_raises(self):
-        """Graph with no source nodes at all should raise ValueError."""
-        from haute.deploy._config import DeployConfig, resolve_config
-
-        config = DeployConfig(
-            pipeline_file=PIPELINE_FILE,
-            model_name="test-model",
-        )
-
-        mock_graph = MagicMock()
-        mock_graph.nodes = [MagicMock()]
-
-        # Top-level imports in _config.py are bound to the module, so we patch them there.
-        # Local imports in resolve_config() are patched at the source module.
-        with (
-            patch("haute.parser.parse_pipeline_file", return_value=mock_graph),
-            patch("haute.deploy._config.find_output_node", return_value="out"),
-            patch("haute.deploy._config.prune_for_deploy", return_value=(mock_graph, ["out"], [])),
-            patch("haute.deploy._config.find_deploy_input_nodes", return_value=[]),
-            patch("haute.deploy._config.find_source_nodes", return_value=[]),
-        ):
-            with pytest.raises(ValueError, match="No source nodes"):
-                resolve_config(config)
-
-    def test_resolve_config_multiple_unnamed_sources_raises(self):
-        """Multiple source nodes with no apiInput nodes should raise ValueError."""
-        from haute.deploy._config import DeployConfig, resolve_config
-
-        config = DeployConfig(
-            pipeline_file=PIPELINE_FILE,
-            model_name="test-model",
-        )
-
-        mock_graph = MagicMock()
-        mock_graph.nodes = [MagicMock()]
-
-        with (
-            patch("haute.parser.parse_pipeline_file", return_value=mock_graph),
-            patch("haute.deploy._config.find_output_node", return_value="out"),
-            patch("haute.deploy._config.prune_for_deploy", return_value=(mock_graph, ["out"], [])),
-            patch("haute.deploy._config.find_deploy_input_nodes", return_value=[]),
-            patch("haute.deploy._config.find_source_nodes", return_value=["src1", "src2"]),
-        ):
-            with pytest.raises(ValueError, match="Multiple source nodes"):
-                resolve_config(config)
-
-    def test_resolve_config_single_source_fallback(self):
-        """Single source node is used as deploy input when no apiInput exists."""
-        from haute.deploy._config import DeployConfig, resolve_config
-
-        config = DeployConfig(
-            pipeline_file=PIPELINE_FILE,
-            model_name="test-model",
-        )
-
-        from haute._types import NodeType
-
-        mock_graph = MagicMock()
-        source = MagicMock()
-        source.id = "single_src"
-        source.data.nodeType = NodeType.DATA_INPUT
-        mock_graph.nodes = [source]
-        mock_graph.preamble = ""
-
-        with (
-            patch("haute.parser.parse_pipeline_file", return_value=mock_graph),
-            patch("haute.deploy._config.find_output_node", return_value="out"),
-            patch("haute.deploy._config.prune_for_deploy", return_value=(mock_graph, ["out"], [])),
-            patch("haute.deploy._config.find_deploy_input_nodes", return_value=[]),
-            patch("haute.deploy._config.find_source_nodes", return_value=["single_src"]),
-            patch("haute.deploy._bundler.prepare_deploy_snapshots"),
-            patch("haute.deploy._bundler.collect_artifacts", return_value={}),
-            patch("haute.deploy._schema.infer_input_schema", return_value={"col": "Int64"}),
-            patch(
-                "haute.deploy._schema.infer_deploy_execution_policy",
-                return_value=_STUB_EXECUTION_POLICY,
-            ),
-            patch("haute.deploy._schema.infer_output_schema", return_value={"out": "Float64"}),
-            patch(
-                "haute.deploy._request_rows.request_rows",
-                return_value=RequestRows("in_request_order"),
-            ),
-        ):
-            resolved = resolve_config(config)
-
-        assert resolved.input_node_ids == ["single_src"]
 
     @staticmethod
     def _conservative_deploy_graph(tmp_path):
@@ -270,29 +254,6 @@ class TestResolveConfigEdgeCases:
             patch("haute.deploy._schema.run_isolated_worker", forbidden_runner),
         ):
             with pytest.raises(DeployError, match="serving process"):
-                resolve_config(config)
-
-    def test_resolve_config_rejects_a_sole_non_data_input_source(self):
-        """A constant must never be promoted to the live deploy input."""
-        from haute._types import NodeType
-        from haute.deploy._config import DeployConfig, resolve_config
-
-        config = DeployConfig(pipeline_file=PIPELINE_FILE, model_name="test-model")
-        source = MagicMock()
-        source.id = "constant"
-        source.data.nodeType = NodeType.CONSTANT
-        source.data.config = {}
-        graph = MagicMock()
-        graph.nodes = [source]
-
-        with (
-            patch("haute.parser.parse_pipeline_file", return_value=graph),
-            patch("haute.deploy._config.find_output_node", return_value="out"),
-            patch("haute.deploy._config.prune_for_deploy", return_value=(graph, ["out"], [])),
-            patch("haute.deploy._config.find_deploy_input_nodes", return_value=[]),
-            patch("haute.deploy._config.find_source_nodes", return_value=["constant"]),
-        ):
-            with pytest.raises(ValueError, match="not a dataInput"):
                 resolve_config(config)
 
     @pytest.mark.parametrize("pipeline_kind", ["relative", "absolute"])

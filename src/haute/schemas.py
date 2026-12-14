@@ -281,14 +281,6 @@ class WorkbenchStatusResponse(BaseModel):
     environments: list[str] = []
 
 
-class WorkbenchStoreColumn(BaseModel):
-    """A column the quote store keeps in a table that the form does not, which the schema
-    editor shows locked: its name and what it holds."""
-
-    name: str
-    kind: Literal["int", "str", "datetime"]
-
-
 class WorkbenchTablesResponse(BaseModel):
     """The workbench's tables, as the pipeline holds them, as its form defines them now.
 
@@ -300,8 +292,6 @@ class WorkbenchTablesResponse(BaseModel):
     tables: list[WorkbenchTable]
     sample: dict[str, Any] = Field(default_factory=dict)
     response_tables: list[WorkbenchTable] = Field(default_factory=list)
-    #: The columns the quote store keeps in each table that the form does not, by table name.
-    store_columns: dict[str, list[WorkbenchStoreColumn]] = Field(default_factory=dict)
 
 
 class WorkbenchExportRequest(BaseModel):
@@ -6148,6 +6138,9 @@ class GitWorkingBranchResponse(BaseModel):
     # A git action changed requirements.lock.txt since the server started and nobody has
     # dismissed it (a local session's alone; haute._lock_notice).
     lock_notice: GitLockNotice | None = None
+    # The editor offers to have CI make the package lock: a local session on a computer with
+    # no uv, in a project with CI and [ci] requirements_lock off (haute._ci_lock_offer).
+    ci_lock_offer: bool = False
 
 
 class GitBindStorageRequest(BaseModel):
@@ -6701,6 +6694,35 @@ class GitCiPipeline(BaseModel):
     problem: str | None = None
 
 
+class GitPackageLock(BaseModel):
+    # The package lock a CI run of the branch kept, which a Push in a project whose computers
+    # bar uv brings in (specs/git-integration, The package lock CI made). `committed`:
+    # recorded and committed on its own, so the push sends it; `saved`: recorded as a save,
+    # which goes with the next Commit; `not-taken`: not brought in, *reason* saying why and
+    # what to do, the push going ahead. *reason* is set with `not-taken` alone.
+    state: Literal["committed", "saved", "not-taken"]
+    reason: str | None
+
+    @model_validator(mode="after")
+    def _reason_only_when_not_taken(self) -> GitPackageLock:
+        if (self.state == "not-taken") != (self.reason is not None):
+            raise ValueError("reason is set when, and only when, the lock was not taken")
+        return self
+
+
+class GitCiLockRequest(BaseModel):
+    # Have CI make it from a tab showing this working branch, refused as a save from it is
+    # when another tab or a terminal has moved the project since (refuse_another_branch).
+    working_branch: BoundedName
+
+
+class GitCiLockResponse(BaseModel):
+    # Have CI make it: each path recorded, written or removed, as one save, and the haute
+    # requirement written to pyproject.toml when it was raised (haute._ci_lock_offer).
+    files: list[str]
+    haute_requirement: str | None
+
+
 class GitPushResponse(BaseModel):
     remote: str
     working_branch: str
@@ -6713,6 +6735,8 @@ class GitPushResponse(BaseModel):
     ci_secrets: GitCiSecrets | None = None
     # Null for a remote no Azure DevOps pipeline applies to (not Azure Repos, say).
     ci_pipeline: GitCiPipeline | None = None
+    # Null unless this Push brought in the package lock a CI run kept, or could not.
+    package_lock: GitPackageLock | None = None
 
 
 class GitBranchAwayRequest(BaseModel):

@@ -63,7 +63,6 @@ class ArtifactKeys(dict[str, Path]):
 
 def collect_artifacts(
     pruned_graph: PipelineGraph,
-    input_node_ids: list[str],
     pipeline_dir: Path,
     *,
     project_root: Path | None = None,
@@ -80,11 +79,11 @@ def collect_artifacts(
     - ``optimiserApply`` nodes: optimiser artifact files
     - ``modelScore`` nodes: model files (downloaded from MLflow, or copied from
       the project for a file source) and the feature contracts they score under
-    - ``dataInput`` nodes that are NOT deploy inputs: static data inputs
+    - ``dataInput`` nodes: the data each one reads (its snapshot, or its direct
+      Parquet file)
 
     Args:
         pruned_graph: Pruned React Flow graph JSON.
-        input_node_ids: Source node IDs that receive live input (excluded).
         pipeline_dir: Directory containing the pipeline file (for resolving
             relative paths).
 
@@ -113,7 +112,6 @@ def collect_artifacts(
     with model_resolution_scope():
         return _collect_artifacts(
             pruned_graph,
-            set(input_node_ids),
             pipeline_dir,
             project_root=(project_root or pipeline_dir).resolve(),
             resources=resources,
@@ -125,7 +123,6 @@ def collect_artifacts(
 
 def _collect_artifacts(
     pruned_graph: PipelineGraph,
-    input_set: set[str],
     pipeline_dir: Path,
     *,
     project_root: Path,
@@ -268,7 +265,7 @@ def _collect_artifacts(
             if explicit_contract is None and fetched.contract is not None:
                 artifacts.add(nid, f"{nid}__feature_contract.json", fetched.contract)
 
-        elif artifact == "dataset" and nid not in input_set:
+        elif artifact == "dataset":
             _collect_static_data_input(
                 nid,
                 config,
@@ -575,17 +572,14 @@ def shipped_snapshot_config(
     return {**validated, "mode": "read"}
 
 
-def _shipped_file_inputs(
-    graph: PipelineGraph, input_node_ids: list[str]
-) -> list[tuple[str, dict[str, Any]]]:
-    """The retained file-based Data Inputs deploy ships: each one but a request input."""
+def _shipped_file_inputs(graph: PipelineGraph) -> list[tuple[str, dict[str, Any]]]:
+    """The retained file-based Data Inputs, each of which deploy ships."""
     from haute._polars_io_registry import validate_data_input_config
 
     return [
         (node.id, validate_data_input_config(node.data.config))
         for node in graph.nodes
         if DEPLOY_ARTIFACTS[node.data.nodeType] == "dataset"
-        and node.id not in input_node_ids
         and node.data.config.get("input_type") in _FILE_INPUT_TYPES
     ]
 
@@ -644,7 +638,7 @@ def _project_path(path: Path, project_root: Path) -> str:
 
 
 def refuse_data_outside_pipeline_folder(
-    graph: PipelineGraph, input_node_ids: list[str], pipeline_dir: Path, project_root: Path
+    graph: PipelineGraph, pipeline_dir: Path, project_root: Path
 ) -> None:
     """Refuse a file the quote output reads that lies outside the pipeline folder.
 
@@ -666,7 +660,7 @@ def refuse_data_outside_pipeline_folder(
     root = project_root.resolve()
     # not contained_path: names the folder by its project path when it has one
     shown = folder.relative_to(root).as_posix() if folder.is_relative_to(root) else folder.name
-    for node_id, validated in _shipped_file_inputs(graph, input_node_ids):
+    for node_id, validated in _shipped_file_inputs(graph):
         raw_path = validated.get("path", "")
         source = _resolve_path(raw_path, pipeline_dir, project_root, node_id, "path")
         read = (source.resolve(), *named_source_files(validated, source))
@@ -697,13 +691,10 @@ def refuse_data_outside_pipeline_folder(
         )
 
 
-def prepare_deploy_snapshots(
-    graph: PipelineGraph, input_node_ids: list[str], pipeline_dir: Path, project_root: Path
-) -> None:
+def prepare_deploy_snapshots(graph: PipelineGraph, pipeline_dir: Path, project_root: Path) -> None:
     """Build or refresh the snapshot of every file-based or inline Data Input deploy reads.
 
-    Those deploy ships, and a request input's, whose first rows are the sample the
-    schemas are inferred from. A clean checkout (CI) holds no input snapshot, and an
+    Those deploy ships. A clean checkout (CI) holds no input snapshot, and an
     edited file leaves its snapshot stale, so deploy prepares them itself, as an
     execution's automatic preparation does: a missing snapshot is built, a stale one
     refreshed, inside a hard memory cap. A shipped snapshot preparation could only
@@ -712,11 +703,11 @@ def prepare_deploy_snapshots(
     imported, and database and Databricks inputs are left alone.
     """
     from haute._input_preparation import prepare_snapshots_before_reading
-    from haute._polars_io_registry import data_input_is_direct, validate_data_input_config
+    from haute._polars_io_registry import validate_data_input_config
 
     prepared: dict[str, dict[str, Any]] = {}
     configured: dict[str, str] = {}
-    for node_id, validated in _shipped_file_inputs(graph, input_node_ids):
+    for node_id, validated in _shipped_file_inputs(graph):
         snapshot_config = shipped_snapshot_config(node_id, validated, pipeline_dir, project_root)
         if snapshot_config is not None:
             # The path as deploy resolves it, so the snapshot prepared is the one bundled.
@@ -732,16 +723,9 @@ def prepare_deploy_snapshots(
             continue
         validated = validate_data_input_config(node.data.config)
         if validated["input_type"] == "inline":
-            # Its records are its source: shipped or read as the sample, its snapshot is
-            # built from them, with no file to resolve.
+            # Its records are its source: its snapshot is built from them, with no file
+            # to resolve.
             prepared[node.id] = validated
-        elif (
-            node.id in input_node_ids
-            and validated["input_type"] in _FILE_INPUT_TYPES
-            and not data_input_is_direct(validated)
-        ):
-            source = _resolve_path(validated["path"], pipeline_dir, project_root, node.id, "path")
-            prepared[node.id] = {**validated, "path": str(source)}
     if not prepared:
         return
     records = prepare_snapshots_before_reading(

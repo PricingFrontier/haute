@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import polars as pl
 
-from haute._api_input_schema import ApiInputSchemaError, is_json_api_input_path
+from haute._api_input_schema import ApiInputSchemaError
 from haute._cardinality import join_cardinality_upper_bound, normalise_join_validation
 from haute._column_lineage import RowCardinalityAnalysis, analyze_polars_cardinality
 from haute._edge_join import (
@@ -774,17 +774,13 @@ def _json_api_input_port_metadata(node: GraphNode, port: str) -> _DetailedSource
 
 
 def _request_input_source_metadata(node: GraphNode) -> _DetailedSourceMetadata | None:
-    path = node.data.config.get("path", "")
-    if not path:
-        return None
-    if isinstance(path, str) and is_json_api_input_path(path):
-        # v2 per-frame caches are one parquet per emit-true table,
-        # so there's no single (row_count, column_count) summary
-        # to return. Conservative None lets the caller fall back
-        # to its "unknown source size" branch.
-        return None
-    if Path(path).exists():
-        return _source_scoped_metadata(_detailed_parquet_metadata(path), node.id)
+    """A request input has no single size to read: None, the caller's "unknown source
+    size" branch.
+
+    A Quote Input's tables are one Parquet file per emitting table, each sized by the port
+    an edge carries; a Workbench Input reads no file.
+    """
+    del node
     return None
 
 

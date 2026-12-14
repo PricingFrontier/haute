@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from haute._types import GraphNode, NodeData, PipelineGraph
+from tests._deploy_internals_helpers import quote_input_config
 from tests._project import project_app, use_project
 from tests._source_files import source_files
 from tests.conftest import make_ready_file_input_config
@@ -166,22 +167,6 @@ def test_an_expected_output_is_compared_to_the_nanosecond() -> None:
 
 
 # ---------------------------------------------------------------------------
-# A request's date-time
-# ---------------------------------------------------------------------------
-
-
-def test_a_requests_date_time_reaches_the_frame_whole_and_finer_is_refused() -> None:
-    from haute._json_values import JsonValueError, json_value
-
-    nanosecond = pl.Datetime("ns")
-    assert json_value(_TEXTS["at"][0], nanosecond) == _BASE + 100
-    assert json_value(_TEXTS["at"][1], nanosecond) == _BASE + 200
-    with pytest.raises(JsonValueError) as refused:
-        json_value(_TEXTS["at"][0], pl.Datetime("us"))
-    assert refused.value.finer
-
-
-# ---------------------------------------------------------------------------
 # The schema dry run, the traced formula and a Rating Step's misses
 # ---------------------------------------------------------------------------
 
@@ -194,7 +179,15 @@ def test_a_deploy_schema_dry_run_sends_its_sample_with_all_nine_digits(monkeypat
     graph = PipelineGraph.model_validate(
         {
             "nodes": [
-                {"id": "quotes", "data": {"label": "quotes", "nodeType": "apiInput", "config": {}}},
+                {
+                    "id": "quotes",
+                    "data": {
+                        "label": "quotes",
+                        "nodeType": "apiInput",
+                        # A Quote Input's table holds a date-time as the text it was sent in.
+                        "config": quote_input_config({"at": "str"}),
+                    },
+                },
                 {
                     "id": "out",
                     "data": {
@@ -234,7 +227,7 @@ def test_a_deploy_schema_dry_run_sends_its_sample_with_all_nine_digits(monkeypat
     )
 
     assert sent == [[{"at": _TEXTS["at"][0]}]]
-    assert schema == {"at": str(pl.Datetime("ns"))}
+    assert schema == {"at": "String"}
 
 
 def test_a_traced_formulas_result_keeps_all_nine_digits() -> None:
@@ -267,16 +260,6 @@ def test_a_reported_lookups_missing_temporal_keys_are_logged_with_all_nine_digit
     # A factor is keyed by its text (``rating_key_of``), which Polars writes whole.
     misses = [log for log in logs if log["event"] == "rating_table_lookup_misses"]
     assert [miss["missing_keys"] for miss in misses] == [[{"at": "2001-09-09 01:46:40.000000200"}]]
-
-
-def test_a_numpy_date_time_in_a_hand_built_table_keeps_its_nanoseconds() -> None:
-    import numpy as np
-
-    from haute.deploy._model_code import _plain
-
-    table = {"events": [{"at": np.datetime64(_TEXTS["at"][0], "ns")}, {"at": np.datetime64("NaT")}]}
-
-    assert _plain(table) == {"events": [{"at": _TEXTS["at"][0]}, {"at": None}]}
 
 
 # ---------------------------------------------------------------------------
@@ -321,9 +304,6 @@ _DRIVEN: dict[str, tuple[str, ...]] = {
     ),
     "src/haute/deploy/_impact.py": (
         f"{_HERE}::test_an_impact_dataset_is_sent_with_all_nine_digits",
-    ),
-    "src/haute/deploy/_model_code.py": (
-        f"{_HERE}::test_a_numpy_date_time_in_a_hand_built_table_keeps_its_nanoseconds",
     ),
     "src/haute/_trace_correlation.py": (_TRACED, _TRACED_SPANS),
     "src/haute/trace.py": (_TRACED, _TRACED_SPANS),
@@ -518,9 +498,6 @@ _READING_CALLS: dict[str, dict[str, int]] = {
     },
     "src/haute/deploy/_impact.py": {
         "_segment_breakdown:iter_rows": 1,
-    },
-    "src/haute/deploy/_model_code.py": {
-        "_plain:item": 1,
     },
     "src/haute/deploy/_request_rows.py": {
         "check_lookups:item": 1,

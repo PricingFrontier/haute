@@ -461,8 +461,11 @@ class TestBugB16ValidateDeployCall:
             assert received_resolved is resolved
             calls.append("validate")
 
-        def fake_deploy_to_mlflow(received_resolved: object, *, keep_build: bool) -> object:
+        def fake_deploy_to_mlflow(
+            received_resolved: object, progress: object, *, keep_build: bool
+        ) -> object:
             assert received_resolved is resolved
+            assert progress is None
             assert keep_build is False
             calls.append("deploy")
             return deployed

@@ -46,7 +46,12 @@ _TRUTHY_ENV = frozenset({"true", "1"})
 
 
 class MlflowDestinationUnconfigured(MlflowConfigError):  # noqa: N818
-    """Raised when a destination is not configured in the workspace environment."""
+    """Raised when a destination is not configured in the workspace environment: *destination*
+    names which (``"databricks"`` or ``"server"``), so what to add says the right credentials."""
+
+    def __init__(self, message: str, *, destination: str) -> None:
+        super().__init__(message)
+        self.destination = destination
 
 
 @dataclass(frozen=True)
@@ -374,12 +379,14 @@ def _resolve_databricks() -> TrackingConfig:
         verb = "is" if len(missing) == 1 else "are"
         raise MlflowDestinationUnconfigured(
             f"Databricks MLflow tracking is not configured: {' and '.join(missing)} {verb} "
-            f"not set in the environment (.env).{_general_pair_hint()}"
+            f"not set in the environment (.env).{_general_pair_hint()}",
+            destination="databricks",
         )
     raise MlflowDestinationUnconfigured(
         "Databricks is not configured for MLflow: set MLFLOW_TRACKING_URI=databricks://<profile> "
         "or both DATABRICKS_MLFLOW_HOST and DATABRICKS_MLFLOW_TOKEN in the environment (.env)."
-        f"{_general_pair_hint()}"
+        f"{_general_pair_hint()}",
+        destination="databricks",
     )
 
 
@@ -392,7 +399,8 @@ def _resolve_server(stored: MlflowSettings | None) -> TrackingConfig:
         return TrackingConfig("server", form[1], redact_uri(form[1]), "env")
     raise MlflowDestinationUnconfigured(
         "MLflow server is not configured: set [mlflow] tracking_uri in haute.toml "
-        "or an http(s) MLFLOW_TRACKING_URI in the environment (.env)."
+        "or an http(s) MLFLOW_TRACKING_URI in the environment (.env).",
+        destination="server",
     )
 
 

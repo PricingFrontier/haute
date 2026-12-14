@@ -1,9 +1,8 @@
-"""MLflow packaging for a deployment: status, signature and environment.
+"""MLflow packaging for a deployment: status, request and environment.
 
-``get_deploy_status`` reports a deployment's status, model versions compare numerically,
-``_build_signature`` builds the Databricks signature (where only an exposure may be omitted), the
-conda environment and pip requirements come from the served lock, and Databricks connectivity is
-checked before a deploy.
+``get_deploy_status`` reports a deployment's status, model versions compare numerically, a
+Databricks request's quotes reach ``predict`` as they were sent, the conda environment and pip
+requirements come from the served lock, and Databricks connectivity is checked before a deploy.
 """
 
 from __future__ import annotations
@@ -12,19 +11,16 @@ import urllib.error
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-import numpy as np
 import polars as pl
 import pytest
 
-from haute.deploy._request_frame import RequestReader
 from tests._deploy_helpers import make_resolved_deploy as _make_resolved
-from tests.conftest import make_graph as _g
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 
 
 # ===========================================================================
-# 5. _mlflow.py — get_deploy_status, _build_signature, _conda_env, etc.
+# 5. _mlflow.py — get_deploy_status, the request's quotes, _conda_env, etc.
 # ===========================================================================
 
 
@@ -101,149 +97,20 @@ class TestGetDeployStatus:
         assert "ws.pricing.my-model" in call_args[0][0]
 
 
-class TestBuildSignature:
-    """Tests for _build_signature()."""
-
-    @staticmethod
-    def _input_type_map(sig):
-        """Extract {col_name: DataType} from a ModelSignature's inputs."""
-        return {col.name: col.type for col in sig.inputs.inputs}
-
-    def test_basic_types(self):
-        from mlflow.models import ModelSignature
-        from mlflow.types import DataType
-
-        from haute.deploy._mlflow import _build_signature
-
-        resolved = _make_resolved(
-            input_schema={"age": "Int32", "name": "String", "premium": "Float64"},
-            output_schema={"result": "Float64"},
-        )
-
-        sig = _build_signature(resolved)
-
-        assert isinstance(sig, ModelSignature)
-        type_map = self._input_type_map(sig)
-        assert type_map["age"] == DataType.integer, "Int32 must map to integer"
-        assert type_map["name"] == DataType.string, "String must map to string"
-        assert type_map["premium"] == DataType.double, "Float64 must map to double"
-        out_map = {col.name: col.type for col in sig.outputs.inputs}
-        assert out_map["result"] == DataType.double
-
-    def test_parameterized_datetime_type(self):
-        """Datetime('us', 'UTC') should map to datetime DataType."""
-        from mlflow.types import DataType
-
-        from haute.deploy._mlflow import _build_signature
-
-        resolved = _make_resolved(
-            input_schema={"ts": "Datetime('us', 'UTC')"},
-            output_schema={"val": "Float64"},
-        )
-
-        sig = _build_signature(resolved)
-        type_map = self._input_type_map(sig)
-        assert type_map["ts"] == DataType.datetime, "Parameterized Datetime must map to datetime"
-
-    @pytest.mark.parametrize(
-        "dtype",
-        ["Categorical", 'Categorical(Categories("lexical"))', "Enum(categories=['a', 'b'])"],
-    )
-    def test_categorical_types_map_to_string(self, dtype):
-        from mlflow.types import DataType
-
-        from haute.deploy._mlflow import _build_signature
-
-        resolved = _make_resolved(
-            input_schema={"category": dtype},
-            output_schema={"val": "Float64"},
-        )
-
-        sig = _build_signature(resolved)
-
-        assert self._input_type_map(sig)["category"] == DataType.string
-
-    @pytest.mark.parametrize("dtype", ["Decimal(12, 2)", "List(Decimal(12, 2))", "Object"])
-    def test_unknown_dtype_fails_loudly(self, dtype):
-        """Unsupported Polars dtypes must not be misdeclared as strings, in a list too."""
-        from haute.deploy._mlflow import _build_signature
-        from haute.errors import DeployError
-
-        resolved = _make_resolved(
-            input_schema={"exotic": dtype},
-            output_schema={"val": "Float64"},
-        )
-
-        with pytest.raises(DeployError, match="exotic") as exc_info:
-            _build_signature(resolved)
-
-        assert dtype in str(exc_info.value)
-
-    @pytest.mark.parametrize("schema", ["input_schema", "output_schema"])
-    @pytest.mark.parametrize(
-        "dtype", ["Int128", "UInt128", "List(Int128)", "Struct({'a': UInt128})"]
-    )
-    def test_a_column_holding_a_128_bit_integer_fails_with_the_cast(self, schema, dtype):
-        """No MLflow type or Arrow conversion takes a 128-bit integer, at any depth."""
-        from haute.deploy._mlflow import _build_signature
-        from haute.errors import DeployError
-
-        schemas = {"input_schema": {"x": "Float64"}, "output_schema": {"val": "Float64"}}
-        schemas[schema] = {"policy_key": dtype}
-        resolved = _make_resolved(**schemas)
-
-        with pytest.raises(DeployError, match="Column 'policy_key' is ") as exc_info:
-            _build_signature(resolved)
-
-        assert "cast it upstream to Int64" in str(exc_info.value)
-
-    def test_a_workbench_pipelines_tables_are_maps_and_arrays_of_them(self):
-        """A one-row table is a map of anything and a many-row table an array of them, a
-        table left out of a request allowed; a flat column is as it was. The columns are the
-        reader's to hold the request to, not the signature's."""
-        from haute.deploy._mlflow import _build_signature
-
-        resolved = _make_resolved(
-            input_schema={
-                "policy": "Struct({'limit': Int64, 'start': Date})",
-                "items": "List(Struct({'item_id': String, 'value': Float64}))",
-                "when": "Date",
-            },
-            output_schema={
-                "pricing": "Struct({'premium': Float64, 'referral': String})",
-                "layers": "List(Struct({'layer': Int32, 'ok': Boolean}))",
-            },
-        )
-
-        sig = _build_signature(resolved)
-
-        table = {"type": "map", "values": {"type": "any"}}
-        assert [spec.to_dict() for spec in sig.inputs.inputs] == [
-            {**table, "name": "policy", "required": False},
-            {"type": "array", "items": table, "name": "items", "required": False},
-            {"type": "datetime", "name": "when", "required": True},
-        ]
-        assert [spec.to_dict() for spec in sig.outputs.inputs] == [
-            {**table, "name": "pricing", "required": False},
-            {"type": "array", "items": table, "name": "layers", "required": False},
-        ]
+class TestRequestQuotes:
+    """A Databricks request is its quotes, which MLflow hands ``predict`` as they were sent."""
 
     def test_a_request_mlflow_lets_through_is_one_the_workbench_input_reads(self):
-        """What MLflow's enforcement passes to ``predict`` is what the container's reader
-        takes: a column the tables do not name, of mixed types across rows even, a table
-        left out, an empty many-row table and a null one all reach the Workbench Input and
-        read as the records would; a misfit reaches it too, to be refused naming the spot,
-        as the container refuses it. The records are handed over as sent, numpy's values
-        made plain, never a frame inferred from them."""
-        import pandas as pd
-        from mlflow.models.utils import _enforce_schema
+        """What MLflow hands ``predict``, held to its type hints by MLflow's own validation, is
+        each quote as it was sent, which the Workbench Input reads as the container's reader
+        does: a column the tables do not name, of mixed types across rows even, a table left
+        out, an empty many-row table and a null one all read as the records would; a misfit
+        reaches it too, to be refused naming the spot, as the container refuses it."""
         from polars.testing import assert_frame_equal
 
+        from haute._project_context import current_project
         from haute._workbench_input import WorkbenchInputError, workbench_request_frames
-        from haute._workbench_tables import parse_workbench_tables, quote_schema
-        from haute.deploy._mlflow import _build_signature
-        from haute.deploy._model_code import _request
-        from haute.deploy._scorer import QuoteRequest
+        from haute.deploy._model_code import HauteModel
 
         config = {
             "tables": [
@@ -273,35 +140,20 @@ class TestBuildSignature:
                 },
             ]
         }
-        tables = parse_workbench_tables(config["tables"], owner="Workbench Input")
-        resolved = _make_resolved(
-            input_schema={name: str(dtype) for name, dtype in quote_schema(tables).items()},
-            output_schema={"pricing": "Struct({'premium': Float64})"},
-        )
-        signature = _build_signature(resolved)
-        graph = _g(
-            {
-                "nodes": [
-                    {
-                        "id": "request",
-                        "data": {
-                            "label": "request",
-                            "nodeType": "workbenchInput",
-                            "config": config,
-                        },
-                    }
-                ],
-                "edges": [],
-            }
-        )
+        model = HauteModel()
+        model._project = current_project()
 
         def served(quote: dict) -> dict:
-            # The pandas frame MLflow hands ``predict`` after enforcing the signature, taken
-            # as ``HauteModel.predict`` takes it: the records, for the reader.
-            enforced = _enforce_schema(pd.DataFrame([quote]), signature.inputs)
-            request = _request(RequestReader.of(graph, ["request"], {}), enforced)
-            assert isinstance(request, QuoteRequest)
-            frames = workbench_request_frames(config, request.records)
+            handed: list[list[dict]] = []
+
+            def scored(self: HauteModel, quotes: list[dict]) -> list[dict]:
+                handed.append(quotes)
+                return []
+
+            with patch.object(HauteModel, "_predict", scored):
+                model.predict(None, [quote])
+            assert handed == [[quote]]
+            frames = workbench_request_frames(config, handed[0])
             # The frames are the input sides, by port, ``<table>_input``.
             return {port.removesuffix("_input"): frame.to_dicts() for port, frame in frames.items()}
 
@@ -342,88 +194,6 @@ class TestBuildSignature:
         ]
         with pytest.raises(WorkbenchInputError, match="items\\[1\\].value is 'x', not 'float'"):
             served({"items": [{"item_id": "A", "value": 1.0}, {"item_id": "B", "value": "x"}]})
-        # A frame built by hand, numpy's values inside its tables, reads as JSON's would.
-        by_hand = pd.DataFrame(
-            {
-                "policy": [{"limit": np.int64(100), "start": "2026-01-02"}],
-                "items": [np.array([{"item_id": "Z", "value": np.float64(1.5)}], dtype=object)],
-            }
-        )
-        assert _request(RequestReader.of(graph, ["request"], {}), by_hand) == QuoteRequest(
-            (
-                {
-                    "policy": {"limit": 100, "start": "2026-01-02"},
-                    "items": [{"item_id": "Z", "value": 1.5}],
-                },
-            )
-        )
-        # A Quote Input takes the frame, as before.
-        flat = _g(
-            {
-                "nodes": [
-                    {
-                        "id": "quotes",
-                        "data": {"label": "quotes", "nodeType": "apiInput", "config": {}},
-                    }
-                ],
-                "edges": [],
-            }
-        )
-        limits = pd.DataFrame({"limit": [100]})
-        assert _request(
-            RequestReader.of(
-                flat, ["quotes"], {"input_schema": {"limit": "Int64"}, "omittable_inputs": []}
-            ),
-            limits,
-        ).to_dicts() == [{"limit": 100}]
-
-    def test_all_numeric_types(self):
-        """All supported numeric types should produce correct MLflow type mappings."""
-        from mlflow.types import DataType
-
-        from haute.deploy._mlflow import _build_signature
-
-        all_types = {
-            "a_i8": "Int8",
-            "b_i16": "Int16",
-            "c_i32": "Int32",
-            "d_i64": "Int64",
-            "e_u8": "UInt8",
-            "f_u16": "UInt16",
-            "g_u32": "UInt32",
-            "h_u64": "UInt64",
-            "i_f32": "Float32",
-            "j_f64": "Float64",
-            "k_str": "String",
-            "l_utf8": "Utf8",
-            "m_bool": "Boolean",
-            "n_date": "Date",
-        }
-        resolved = _make_resolved(
-            input_schema=all_types,
-            output_schema={"val": "Float64"},
-        )
-
-        sig = _build_signature(resolved)
-        type_map = self._input_type_map(sig)
-
-        # Integer types (Int8, Int16, Int32, UInt8, UInt16) -> integer
-        for col in ("a_i8", "b_i16", "c_i32", "e_u8", "f_u16"):
-            assert type_map[col] == DataType.integer, f"{col} must map to integer"
-        # Long types (Int64, UInt32, UInt64) -> long
-        for col in ("d_i64", "g_u32", "h_u64"):
-            assert type_map[col] == DataType.long, f"{col} must map to long"
-        # Float32 -> float
-        assert type_map["i_f32"] == DataType.float, "Float32 must map to float"
-        # Float64 -> double
-        assert type_map["j_f64"] == DataType.double, "Float64 must map to double"
-        # String / Utf8 -> string
-        assert type_map["k_str"] == DataType.string
-        assert type_map["l_utf8"] == DataType.string
-        # Boolean -> boolean
-        assert type_map["m_bool"] == DataType.boolean
-        # Date -> datetime
-        assert type_map["n_date"] == DataType.datetime
 
 
 class TestCondaEnvAndPipRequirements:
@@ -663,83 +433,3 @@ class TestBugB10LexicographicVersionComparison:
         assert result == "11"
         # The bug: max(versions) without int() gives "9"
         assert max(versions) == "9"  # proves the bug exists in string comparison
-
-
-class TestOmittableRequestColumns:
-    """A quote may leave out a bundled model's exposure, and nothing else."""
-
-    def test_the_databricks_signature_requires_every_column_but_an_exposure(
-        self, tmp_path, monkeypatch
-    ):
-        monkeypatch.setenv("MLFLOW_ALLOW_FILE_STORE", "true")
-        import mlflow
-        import pandas as pd
-        from mlflow.exceptions import MlflowException
-
-        from haute.deploy._mlflow import _build_signature
-        from haute.graph_utils import PipelineGraph
-        from tests._deploy_helpers import make_resolved_deploy
-
-        resolved = make_resolved_deploy(
-            pruned_graph=PipelineGraph(),
-            input_schema={"age": "Int64", "exposure": "Float64"},
-            output_schema={"premium": "Float64"},
-            omittable_inputs=["exposure"],
-        )
-        signature = _build_signature(resolved)
-        required = {spec.name: spec.required for spec in signature.inputs.inputs}
-        assert required == {"age": True, "exposure": False}
-        assert all(spec.required for spec in signature.outputs.inputs)
-
-        # Through MLflow's own enforcement, as Model Serving applies it.
-        class Echo(mlflow.pyfunc.PythonModel):
-            def predict(self, context, model_input, params=None):  # type: ignore[no-untyped-def]
-                del context, params
-                return model_input
-
-        from haute._mlflow_utils import mlflow_fluent_operation
-
-        with mlflow_fluent_operation():
-            mlflow.set_tracking_uri((tmp_path / "mlruns").as_uri())
-            with mlflow.start_run():
-                info = mlflow.pyfunc.log_model(
-                    name="echo", python_model=Echo(), signature=signature
-                )
-            served = mlflow.pyfunc.load_model(info.model_uri)
-        assert served.predict(pd.DataFrame({"age": [30]})).to_dict("records") == [{"age": 30}]
-        with pytest.raises(MlflowException, match="missing inputs"):
-            served.predict(pd.DataFrame({"exposure": [1.0]}))
-
-    def test_a_bundled_model_s_exposure_the_request_carries_is_omittable(self, monkeypatch):
-        from haute.deploy._scorer import omittable_request_columns
-        from haute.graph_utils import PipelineGraph
-
-        graph = PipelineGraph.model_validate(
-            {
-                "nodes": [
-                    {
-                        "id": node_id,
-                        "data": {
-                            "label": node_id,
-                            "nodeType": "modelScore",
-                            "config": {"source_type": "file", "model_path": f"{node_id}.cbm"},
-                        },
-                    }
-                    for node_id in ("freq", "sev", "unbundled")
-                ]
-            }
-        )
-        models = {
-            "freq__freq.cbm": MagicMock(offset_column="exposure", offset_link="log"),
-            "sev__sev.cbm": MagicMock(offset_column="premium", offset_link="identity"),
-        }
-        monkeypatch.setattr(
-            "haute.deploy._scorer.load_local_model_cached",
-            lambda path, task, contract: models[path],
-        )
-        artifacts = {name: name for name in models}
-
-        carried = {"age": "Int64", "exposure": "Float64", "premium": "Float64"}
-        assert omittable_request_columns(graph, artifacts, carried) == ["exposure"]
-        # An exposure the request does not carry is nothing a quote can leave out.
-        assert omittable_request_columns(graph, artifacts, {"age": "Int64"}) == []

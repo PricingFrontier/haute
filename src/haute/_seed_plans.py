@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Literal
 import polars as pl
 
 import haute.projection as projection_planner
-from haute._api_input_schema import is_json_api_input_path
+from haute._api_input_schema import quote_input_reads_tables
 from haute._builders import pass_through_selected_edge
 from haute._cache import GraphFingerprintMemo, canonical_json, graph_fingerprint
 from haute._data_points import DataPoint, DataPointResolver, point_kind
@@ -646,9 +646,10 @@ class _Resolver:
         if source_cost == "cheap":
             return True, True
         if source_cost == "request_file":
+            # A Quote Input's tables are read from their snapshots; one with no file
+            # chosen has nothing to read, and is costly so nothing is planned around it.
             cfg = self.effective_node_map[node_id].data.config
-            path = cfg.get("path") if isinstance(cfg, dict) else None
-            if isinstance(path, str) and is_json_api_input_path(path):
+            if isinstance(cfg, dict) and quote_input_reads_tables(cfg):
                 return True, True
             return False, False
         return False, False
@@ -1502,10 +1503,9 @@ def preview_lineage_admitted(graph: PipelineGraph, target_node_id: str, *, sourc
 
     Decided per source of the target's lineage, before anything is prepared.
     A Data Input executes from a Parquet scan or from its prepared snapshot, and
-    a structured (JSON, NDJSON, XML) API Input from its tables' prepared
-    snapshots, exactly as a bounded run reads them; an API Input
-    reading a flat file is admitted when a schema-only bounded read of that file
-    succeeds (for a CSV, its header, which must declare its dtypes).
+    a Quote Input from its tables' prepared snapshots, exactly as a bounded run
+    reads them. A Quote Input with no file chosen has nothing to read: its lineage
+    is not admitted, and the preview's own read reports it at the node.
     """
     from haute._execute_lazy import PreparedExecutionRequest, _prepare_execution
 
@@ -1521,47 +1521,10 @@ def preview_lineage_admitted(graph: PipelineGraph, target_node_id: str, *, sourc
     node_map = prepared.graph_plan.node_map
     # A Workbench Input reads no file: its tables are a quote's rows, so always bounded.
     return all(
-        _flat_file_api_input_is_bounded(node_map[node_id].data.config)
+        quote_input_reads_tables(node_map[node_id].data.config)
         for node_id in prepared.graph_plan.order
         if _SOURCE_COST[node_map[node_id].data.nodeType] == "request_file"
     )
-
-
-def _flat_file_api_input_is_bounded(config: Mapping[str, object]) -> bool:
-    """A schema-only bounded read of a flat-file API Input's file.
-
-    Only a bounded refusal decides admission. Any other failure — a missing
-    file, a bad path — is the preview's own read's to report at the node, so
-    the lineage is simply not admitted and the preview runs exactly as before.
-    """
-    from haute._api_input_schema import is_json_api_input_path
-    from haute._node_apply import resolve_api_input_from_config
-    from haute.errors import BoundedMemoryUnsupportedError, HauteError
-
-    path = config.get("path")
-    if isinstance(path, str) and is_json_api_input_path(path):
-        return True
-    try:
-        frame = resolve_api_input_from_config(
-            dict(config),
-            base_dir=current_project().pipeline_dir,
-            profile=ExecutionProfile.LAZY_SINK.value,
-        )
-        if isinstance(frame, dict):
-            for port_frame in frame.values():
-                port_frame.collect_schema()
-        else:
-            frame.collect_schema()
-    except BoundedMemoryUnsupportedError:
-        return False
-    except (OSError, ValueError, pl.exceptions.PolarsError, HauteError) as exc:
-        logger.info(
-            "preview_admission_probe_failed",
-            error_type=type(exc).__name__,
-            error=str(exc),
-        )
-        return False
-    return True
 
 
 def preview_input_node_ids(

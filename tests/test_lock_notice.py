@@ -352,8 +352,9 @@ _LEAVES_THE_FILES = frozenset(
         "working_milestones",
     }
 )
-# The hosted session's upstream pull, called as _project_storage.pull_upstream.
-_STORAGE_REWRITES = frozenset({"pull_upstream"})
+# Called from outside haute._git: the hosted session's upstream pull
+# (_project_storage.pull_upstream), and Have CI make the package lock (haute._ci_lock_offer).
+_OTHER_REWRITES = frozenset({"pull_upstream", "turn_on_ci_lock"})
 
 
 def _routes_source() -> str:
@@ -415,9 +416,7 @@ def test_every_git_function_the_routes_call_is_classed() -> None:
 
 
 def test_every_call_that_rewrites_the_files_runs_inside_the_one_place_that_sees_it() -> None:
-    outside, calling = _outside_the_wrapper(
-        _routes_source(), _REWRITES_THE_FILES | _STORAGE_REWRITES
-    )
+    outside, calling = _outside_the_wrapper(_routes_source(), _REWRITES_THE_FILES | _OTHER_REWRITES)
     assert outside == []
     assert len({name for name in calling if name.startswith("git_")}) >= 10, calling
 
@@ -436,7 +435,7 @@ def test_the_guard_finds_a_call_moved_out_of_the_wrapper_or_into_its_items() -> 
         "def _helper(root):\n"
         "    _project_storage.pull_upstream(root)\n"
     )
-    outside, _calling = _outside_the_wrapper(moved, _REWRITES_THE_FILES | _STORAGE_REWRITES)
+    outside, _calling = _outside_the_wrapper(moved, _REWRITES_THE_FILES | _OTHER_REWRITES)
     assert outside == [
         "git_bring_in calls bring_in outside _rewriting_tree",
         "git_spin_off calls spin_off_from_snapshot outside _rewriting_tree",
@@ -624,3 +623,75 @@ def test_retry_says_so(client: TestClient, tmp_path: Path) -> None:
 
     assert res.status_code == 200, res.text
     _changed_to(client, tmp_path, "a==2\n")
+
+
+# ---------------------------------------------------------------------------
+# Push bringing in the package lock CI made
+# ---------------------------------------------------------------------------
+
+
+def test_push_brings_in_the_lock_ci_made_sends_it_and_raises_the_notice(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A project whose computers bar uv (specs/git-integration, The package lock CI made):
+    CI's Package lock run of the pushed commit kept a lock, and the next Push brings it in,
+    commits it on its own and sends it, the pip laptop told its lock file changed."""
+    from haute import _ci_lock_run
+    from tests.test_package_lock import _ci_keeps, _kept_run_lock
+
+    monkeypatch.setattr(_ci_lock_run, "run_lock", _kept_run_lock)
+    (tmp_path / "haute.toml").write_bytes(
+        b'[project]\nname = "pricing"\n\n[ci]\nprovider = "github"\nrequirements_lock = true\n'
+    )
+    (tmp_path / "pyproject.toml").write_bytes(
+        b'[project]\nname = "pricing"\nversion = "0.1.0"\ndependencies = ["haute"]\n'
+    )
+    _git(tmp_path, "add", "haute.toml", "pyproject.toml")
+    _git(tmp_path, "commit", "-q", "-m", "a project made with pip")
+    _adopt(client)
+    origin = tmp_path.parent / f"{tmp_path.name}-origin.git"
+    _git(tmp_path, "init", "--bare", str(origin))
+    _git(tmp_path, "remote", "add", "origin", str(origin))
+    first = client.post("/api/git/push", json={"remote": "origin"})
+    assert first.status_code == 200, first.text
+    assert first.json()["package_lock"] is None
+    # CI's Package lock run of what was pushed.
+    _ci_keeps(tmp_path, origin, {"uv.lock": b"version = 1\n", LOCK: b"haute==0.8.6\n"}, branch=DEV)
+
+    second = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert second.status_code == 200, second.text
+    assert second.json()["package_lock"] == {"state": "committed", "reason": None}
+    assert (tmp_path / LOCK).read_bytes() == b"haute==0.8.6\n"
+    assert _git(tmp_path, "show", f"origin/{DEV}:{LOCK}") == "haute==0.8.6"
+    assert _notice(client) == {"state": "changed", "detail": None}
+
+
+@pytest.mark.parametrize("hosted", [True, False], ids=["hosted session", "lock unreadable"])
+def test_a_lock_that_is_not_taken_never_stops_the_push(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hosted: bool
+) -> None:
+    """A hosted session takes none, its packages being its app's; a lock that could not be
+    read is said, logged, and the push goes ahead."""
+    from haute._ci_lock_run import CiLockNotTakenError
+
+    unread = "GitHub could not be reached, so the package lock CI made was not read."
+
+    def refuses(*args: object, **kwargs: object) -> object:
+        if hosted:
+            raise AssertionError("a hosted session reads no run's lock")
+        raise CiLockNotTakenError(unread)
+
+    monkeypatch.setattr("haute.routes.git.prepare_ci_lock", refuses)
+    monkeypatch.setattr("haute.routes.git._project_storage.state_volume_configured", lambda: hosted)
+    _adopt(client)
+    origin = tmp_path.parent / f"{tmp_path.name}-origin.git"
+    _git(tmp_path, "init", "--bare", str(origin))
+    _git(tmp_path, "remote", "add", "origin", str(origin))
+
+    pushed = client.post("/api/git/push", json={"remote": "origin"})
+
+    assert pushed.status_code == 200, pushed.text
+    expected = None if hosted else {"state": "not-taken", "reason": unread}
+    assert pushed.json()["package_lock"] == expected
+    assert DEV in pushed.json()["pushed_refs"]

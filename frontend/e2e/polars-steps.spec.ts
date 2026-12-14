@@ -427,7 +427,6 @@ test.describe("Transform step builder journey", () => {
           label: "browser_grid",
           nodeType: "scenarioExpander",
           config: {
-            quote_id: "id",
             column_name: "scenario_value",
             min_value: 0.8,
             max_value: 1.2,

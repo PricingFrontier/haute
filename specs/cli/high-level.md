@@ -123,7 +123,13 @@ Out of scope, owned elsewhere:
   pipeline keeps its input and output nodes, so the summary names the ones to replace (a
   Quote Input and a Quote Response by a Workbench Input and a Workbench Output, or the
   reverse). The `haute` requirement in `pyproject.toml` gains each extra the answers need
-  that it lacks, keeping its version, marker and other extras; none is taken away.
+  that it lacks, keeping its version, marker and other extras; none is taken away. When the
+  CI files it writes run the lock check (`[ci] requirements_lock`, on for a new GitHub project
+  started where uv is not on `PATH` and kept as the project has it on a re-run), an existing
+  `pyproject.toml`'s haute requirements are readied for it as `haute ci update` readies
+  them: raised to this Haute where one does not allow it or `uv.lock` locks an older one,
+  with the same refusals, made before anything is written. A new project's requirement,
+  `haute` with no version, allows this Haute and is left as it is.
   `connections.toml` is written, the sign-in asked, when there is none or when one of its
   `dev`, `staging` or `prod` connections, those of the environments the new
   `haute.toml` declares, is on another database than the one answered (SQLite
@@ -184,13 +190,28 @@ Out of scope, owned elsewhere:
   frontend has priority. Wheel installs and source checkouts without frontend dependencies use
   production mode with the pre-built static bundle. It binds to `localhost` by default so the
   browser session works with a bare `haute serve`.
-- `haute deploy [pipeline_file] [--model-name] [--dry-run] [--keep-build] [--endpoint-suffix]`
-  validates a pipeline, scores its test quotes, and deploys it to the configured target. Each
+- `haute deploy [pipeline_file] [--model-name] [--dry-run] [--keep-build] [--endpoint-suffix] [--record FILE] [--from-staging RECORD [--release-code CODE]]`
+  validates a pipeline, scores its test quotes, and deploys it to the configured target. While
+  the target works, the command prints each step as it happens (the image built and pushed, the
+  model logged, the endpoint's state, the revision started and taking requests), so a CI log,
+  the one place a release is watched, shows where a long deploy is and how far a failed one
+  got; the outcome is worded once, after them. Each
   deploy stages its build in a directory of its own under the project's `.haute_build`, removed
   once it has shipped or failed; `--keep-build` keeps it and names it. Non-dry-run deploys are blocked
   outside a recognised CI environment, and one whose target's credentials are not all set stops
   before any other work, naming every missing one. A Databricks deploy returns once its endpoint
-  serves the new version, or fails with Databricks' reason when it cannot. A workbench project
+  serves the new version, or fails with Databricks' reason when it cannot. For a target whose
+  production releases what staging's checks passed, `--record FILE` writes the run's release
+  record of what the deploy put into service, which the smoke test takes next. With
+  `--from-staging RECORD` the command releases to production the artefact the impact
+  analysis's record names: on Azure Container Apps its image, on Databricks a new copy of its
+  model version (see [deploy](../deploy/high-level.md), Production releases what the approved
+  run checked); `--record` then writes the release it made. `--release-code` holds the
+  release to the code its impact report shows: an empty code is refused saying how to give
+  one, a code that is not the record's is refused, and the option is refused without
+  `--from-staging`. It builds or logs nothing,
+  resolves no pipeline and scores no quote, is refused for any other target, and takes neither
+  `--dry-run` nor `--endpoint-suffix`. A workbench project
   hosts no scoring API, so in one `haute deploy` refuses before anything else, a dry run
   included, naming `haute app build`, which validates and builds what it releases.
 - `haute ci secrets [--check] [--no-verify]` sets the CI secrets the deploy target needs, or in
@@ -211,9 +232,23 @@ Out of scope, owned elsewhere:
   changed `[ci.staging] endpoint_suffix`, a `[ci.production] environment` whose reviewers
   then gate production, a `[ci] runner` its jobs then run on, the `[ci]
   service_connection` its Azure DevOps pipeline signs in to Azure through, or a `[ci]
-  requirements_lock` whose check its lint job then runs, without being initialised again.
-  With `requirements_lock` on and no `requirements.lock.txt` yet, it prints the command that
-  exports one. A runner or a connection whose name the files cannot hold is refused,
+  requirements_lock` under which its checks lock the packages and its lint job runs `haute
+  ci lock`, without being initialised again; it refuses `requirements_lock` with Azure
+  DevOps and GitLab, whose CI lock the editor could not tell from a planted one. With `requirements_lock` on and no
+  `requirements.lock.txt` yet, it says CI makes one at the next push (its Package lock
+  run) and Push
+  brings it in. With it on, the lint job runs this Haute's `haute ci lock`, so where
+  `pyproject.toml`'s haute requirement does not allow this Haute, or `uv.lock` locks an
+  older one, it raises the requirement's lower bound to this Haute's version, keeping the
+  rest of it (an upper bound, an exclusion, its extras and marker), every haute requirement
+  a project splits by markers among them, and says what `pyproject.toml` now asks for; one
+  that needs no raise is left as it is. This is the same preparation the editor's offer to
+  have CI make the lock makes ([git integration](../git-integration/high-level.md)), and it
+  refuses in words, writing nothing, where it cannot be made: a `pyproject.toml` that does
+  not read, lists no haute or takes it from a path or a link, a project that locks or asks for a newer Haute
+  than this one, a requirement that would still exclude this Haute with its lower bound
+  raised, and a development build of Haute, which no package index serves, where a raise is
+  needed (where none is, a checkout's own Haute writes the files as before). A runner or a connection whose name the files cannot hold is refused,
   as is an Azure DevOps project that signs in to Azure and names no connection
   ([pipeline-config](../pipeline-config/high-level.md)). A workbench project's are the
   workbench's set, for its `[workbench.app] host`, which it refuses to run without, the dev
@@ -234,18 +269,55 @@ Out of scope, owned elsewhere:
 - `haute ci registry-host` prints the host of the registry a container target, or a
   workbench project's app image, pushes to, for the login step its generated jobs run
   before `haute deploy` or `haute app build --push`. Where that push needs a registry, a
-  workbench project's app image and a build-and-push-only target's scoring image, an empty
+  workbench project's app image and a container platform target's scoring image, an empty
   `[deploy.container] registry` is refused in the push's own words, so the job stops at its
   login step; a `container` target's image without one stays local, and it prints an empty
   line.
-- `haute smoke [--endpoint-suffix]` sends each test quote in `tests/quotes/` to a live
+- `haute ci lock` is the lint job's lock check in a project whose computers bar uv (`[ci]
+  requirements_lock`), where CI is the one place uv runs. It locks the packages and exports
+  `requirements.lock.txt`, and passes when the commit holds both files as it made them.
+  Otherwise it writes the two files, with the key of the committed state they were made
+  for, to the folder `haute-lock/`, which the Package lock workflow keeps with its run, and fails saying
+  to press Push in the editor, which reads them from the run and takes them in
+  ([pipeline-config](../pipeline-config/high-level.md)). It installs nothing, pushes nothing,
+  reads no kept lock, and refuses an Azure DevOps or GitLab project, which has no CI lock.
+- `haute ci check-run` is the first step of a generated staging job on GitHub Actions and
+  Azure DevOps: it passes when the provider's own record shows this run has never published
+  a `checked-release` artifact (on GitHub, no earlier attempt of the run started the staging
+  job's publishing step and the run holds no such artifact; on Azure DevOps, likewise, no
+  earlier attempt of the staging job in the build's timeline started it and the build holds
+  no such artifact), and refuses when it has,
+  saying to start a new run, or when the provider gives any other answer (a token refused, an
+  error, none at all). It reads the
+  run from the provider's own variables and the token the step is given (`GITHUB_TOKEN`, or
+  `SYSTEM_ACCESSTOKEN`), and refuses anywhere else, naming the two providers: GitLab binds a
+  release by its release code instead ([deploy](../deploy/high-level.md), One checked release
+  per run).
+- `haute ci release-tag [RECORD]` prints the git tag a generated production job pushes: from
+  the production step's record, `deploy/v<version>` for a Databricks model version and
+  `deploy/<short commit>` for a container image; without one, for a target whose production
+  job builds, `deploy/<short commit>` of the commit checked out. A record of another step is
+  refused, as the steps refuse it.
+- `haute smoke [--endpoint-suffix] [--staged RECORD] [--record FILE]` sends each test quote in `tests/quotes/` to a live
   serving endpoint as a request of its own, as a pipeline reading one quote per request takes it, and
   holds each quote with an `expected` output to it as the deploy check does, walked into a
   Workbench Output's tables: one answer row, an object of output columns, each expected
   value within tolerance. A failed request or mismatch is reported by its row in the file
   and the other quotes are still priced. HTTP health accepts any decodable 2xx JSON.
+  On an HTTP target the service that answers must be the build of the commit checked out:
+  its `/health` names the commit its image was built from, and a service naming another, or
+  none, is refused before any quote is sent, naming both. A target whose deploy starts
+  nothing (the plain `container` target) is otherwise answered by the release before until
+  IT runs the new image, and a smoke test priced there passes on the wrong release.
   An endpoint suffix is a Databricks naming override; HTTP targets reject it and direct operators
-  to configure the complete staging endpoint URL instead.
+  to configure the complete staging endpoint URL instead, but an `azure-container-apps`
+  project, whose staging app is named with `[ci.staging] endpoint_suffix` and whose address
+  is read from Azure (`endpoint_suffix_refusal`).
+  With `--staged RECORD` (the staging deploy's record of the run) it prices staging's
+  recorded artefact: refused unless staging serves exactly it, before and after the quotes
+  are priced, and on Azure Container Apps priced at the recorded revision's own address;
+  `--record FILE` then writes the smoke test's record, which the impact analysis takes. A
+  smoke test that fails writes none.
 - `haute app build [OUTPUT] [--image TAG | --push]` builds the workbench project's release for
   the underwriter app into `OUTPUT` (`.haute/app/release` by default, which git
   ignores): the pipeline resolved,
@@ -268,7 +340,9 @@ Out of scope, owned elsewhere:
   A directory that is or holds the
   project or the working
   directory, a file, and a directory holding anything but an earlier release are refused,
-  as are a project without a workbench and sheets never saved; an earlier release is
+  as are a project without a workbench, sheets never saved and a project whose `haute.toml`
+  declares no environment of the quote store (`[workbench.store.<name>]`), which the build
+  says to declare; an earlier release is
   replaced only once the new one has built beside it, so a build that fails leaves it as
   it was.
 - `haute app rollout ENVIRONMENT (--image REFERENCE | --from ENVIRONMENT)` rolls a
@@ -306,14 +380,18 @@ Out of scope, owned elsewhere:
   they fit the release's form. No command changes any environment's
   tables: the people who own its database change them in SQL, starting from the SQL the
   Workbench view's schema pane writes ([workbench](../workbench/high-level.md)).
-- `haute status [model_name] [--version-only]` looks up a model's latest version/stage in the MLflow
-  Model Registry.
-- `haute impact [--sample] [--batch-size] [--endpoint-suffix]` scores a configured safety dataset,
+- `haute status [model_name]` looks up a model's latest version/stage in the MLflow
+  Model Registry. (Its `--version-only`, which the Databricks release tag read the newest
+  version with, went when the tag took the version the production step recorded.)
+- `haute impact [--sample] [--batch-size] [--endpoint-suffix] [--staged RECORD] [--record FILE]` scores a configured safety dataset,
   or the test quotes when none is configured,
   through both the staging and production endpoints and reports the pricing differences, writing a
-  markdown report and, on GitHub Actions, appending to the job step summary. `smoke` and `impact`
-  reach Databricks endpoints with the serving pair `deploy` uses, the credentials the generated
-  workflows give them.
+  markdown report and, on GitHub Actions, appending to the job step summary. With
+  `--staged RECORD` (the smoke test's record of the run, and no other) it scores staging's
+  recorded artefact with the smoke test's reads around it, refuses a dataset of no rows, and
+  `--record FILE` writes the impact analysis's record, which the production step takes.
+  `smoke` and `impact` reach Databricks endpoints with the serving pair `deploy` uses, the
+  credentials the generated workflows give them.
 
 Invariants that hold across every command:
 - Every command states what it needs of the project, and the command line finds it from
@@ -323,10 +401,10 @@ Invariants that hold across every command:
 
   | Need | Commands | Where it runs |
   |---|---|---|
-  | none | `init`, `gpu-setup` | the shell's folder; no project is looked for |
+  | none | `init`, `gpu-setup`, `ci check-run`, `ci release-tag` | the shell's folder; no project is looked for (the two `ci` commands read the CI run and the record, or git, in the job's checkout) |
   | the pipeline file's project | `run`, `lint` | the project holding the pipeline file, found from the file's folder; the file's folder when no `haute.toml` is above it |
   | a project if there is one | `status`, `deploy`, `train` | the project holding the shell's folder, from any folder inside it; the shell's folder when no `haute.toml` is above it (`status` and `deploy` then need the model named on the command line) |
-  | a project | `serve`, `smoke`, `impact`, `ci secrets`, `ci update`, `ci registry-host`, `app build`, `app rollout`, `app impact`, `app serve`, `app test` | the project holding the shell's folder, from any folder inside it; refused without one |
+  | a project | `serve`, `smoke`, `impact`, `ci secrets`, `ci update`, `ci lock`, `ci registry-host`, `app build`, `app rollout`, `app impact`, `app serve`, `app test` | the project holding the shell's folder, from any folder inside it; refused without one |
 
   A command that needs a project and finds none is refused in one sentence, the same for
   each: no `haute.toml` in the folder or above it, run inside a Haute project or make one
@@ -352,9 +430,7 @@ Invariants that hold across every command:
   a mark it cannot hold as `?`. None of it raises.
 - Command handlers use exit code 1 for their handled operational failures; Click uses exit
   code 2 for argument/choice/range parsing errors. One informational outcome intentionally
-  succeeds: ordinary `status` reports a missing registered model and exits 0.
-  `status --version-only` makes the same missing-model case an exit-1 `ClickException` for
-  scripts.
+  succeeds: `status` reports a missing registered model and exits 0.
 - Every command that reads the project's deploy settings refuses a `[deploy] target` no
   deploy can go to (one Haute does not know, a typo say, or one planned and not yet
   implemented) in the same words, naming the key as it is written (`HAUTE_TARGET` when the
@@ -465,8 +541,8 @@ Invariants that hold across every command:
 ## Failure model
 
 Expected operational failures explicitly caught by a handler normally raise `SystemExit(1)`
-after explanatory stderr; Click's own invocation errors exit 2, and `status --version-only`
-uses `ClickException` (exit 1). Every other failure ends at the `haute` group in one line and
+after explanatory stderr; Click's own invocation errors exit 2. Every other failure ends at
+the `haute` group in one line and
 exit 1, as below.
 A missing `haute.toml` where the command requires one (`smoke`/`impact`), an unresolvable
 required model name, a missing frontend build, a missing training `job` variable, a failed

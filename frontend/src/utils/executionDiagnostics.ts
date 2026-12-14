@@ -108,17 +108,6 @@ export function executionProjectionWarning(
   }
 }
 
-function strategyLabel(status: ExecutionStrategyDiagnostic["status"]): string {
-  return {
-    projected: "Projection strategy applied",
-    boundary: "Execution boundary required",
-    admitted_eager: "Eager execution admitted",
-    warned: "Execution continued under a reserved memory envelope",
-    rejected: "Execution strategy rejected",
-    not_planned: "Execution strategy was not planned",
-  }[status]
-}
-
 /**
  * The node the metrics name under `key`, as their own addresses give it: its label, and a
  * child's with its occurrence's, which the metrics address too ("Banding 1 in pricing").
@@ -145,22 +134,20 @@ function rawCollectionDetail<T>(name: string, collection: { state: string; total
   return `${name}: ${availability}; ${collection.total_count === null ? "count unavailable" : `${collection.total_count} total`}; ${JSON.stringify(collection.items)}`
 }
 
-export function buildExecutionStrategyDiagnostic(
+/**
+ * The diagnostic for a `warned` strategy, the only strategy status shown as a diagnostic;
+ * every other status gives none (a limited projection has its own preview indicator). A
+ * warned run is one with no memory estimate, so it names no cost.
+ */
+function warnedStrategyDiagnostic(
   metrics: ExecutionMetrics | null | undefined,
 ): ExecutionDiagnostic | null {
   const strategy = metrics?.execution_strategy
-  if (!strategy) return null
+  if (!strategy || strategy.status !== "warned") return null
   const details = [`Profile ${profileLabel(strategy.profile)}`]
   if (strategy.blocking_node_id) details.push(`Blocking node ${metricsNodeName(metrics, strategy.blocking_node_id)}`)
   if (strategy.blocking_operator) details.push(`Operator ${strategy.blocking_operator}`)
-  if (strategy.estimated_peak_bytes !== undefined && strategy.estimated_peak_bytes !== null) details.push(`Estimated materialisation cost ${formatBytes(strategy.estimated_peak_bytes)}`)
-  if (strategy.headroom_bytes !== undefined && strategy.headroom_bytes !== null) {
-    details.push(
-      strategy.status === "warned"
-        ? `Reserved envelope ${formatBytes(strategy.headroom_bytes)}`
-        : `Available headroom ${formatBytes(strategy.headroom_bytes)}`,
-    )
-  }
+  if (strategy.headroom_bytes !== undefined && strategy.headroom_bytes !== null) details.push(`Reserved envelope ${formatBytes(strategy.headroom_bytes)}`)
   details.push(`Reason ${strategy.reason_code}`)
   if (strategy.remediation) details.push(`Remediation ${strategy.remediation}`)
   const cause = strategy.projection_cause
@@ -174,10 +161,11 @@ export function buildExecutionStrategyDiagnostic(
   details.push(rawCollectionDetail("Boundaries", strategy.boundaries))
   details.push(rawCollectionDetail("Reasons", strategy.reasons))
   details.push(rawCollectionDetail("Provenance", strategy.provenance))
-  const message = strategy.status === "warned"
-    ? `Execution ran without a memory estimate${executionStrategyLocation(strategy, metrics)}`
-    : strategyLabel(strategy.status)
-  return { message, details, kind: "strategy" }
+  return {
+    message: `Execution ran without a memory estimate${executionStrategyLocation(strategy, metrics)}`,
+    details,
+    kind: "strategy",
+  }
 }
 
 function rawErrorDetail(error: unknown): unknown {
@@ -452,21 +440,15 @@ export function buildMemoryPressureDiagnostic(
 }
 
 /**
- * The diagnostic a surface should render for this execution. A rejected
- * strategy outranks everything; memory pressure (including a terminal
- * memory-limit failure) outranks a warned strategy, which is informational.
+ * The diagnostic a surface should render for this execution. Memory pressure
+ * (including a terminal memory-limit failure) outranks a warned strategy,
+ * which is informational.
  */
 export function buildExecutionDiagnostic(
   metrics: ExecutionMetrics | null | undefined,
   options: ExecutionDiagnosticOptions = {},
 ): ExecutionDiagnostic | null {
-  const strategyDiagnostic = buildExecutionStrategyDiagnostic(metrics)
-  const strategyStatus = metrics?.execution_strategy?.status
-  if (strategyStatus === "rejected" && strategyDiagnostic) return strategyDiagnostic
-  const pressureDiagnostic = buildMemoryPressureDiagnostic(metrics, options)
-  if (pressureDiagnostic) return pressureDiagnostic
-  if (strategyStatus === "warned" && strategyDiagnostic) return strategyDiagnostic
-  return null
+  return buildMemoryPressureDiagnostic(metrics, options) ?? warnedStrategyDiagnostic(metrics)
 }
 
 export function buildExecutionFailureMessage(

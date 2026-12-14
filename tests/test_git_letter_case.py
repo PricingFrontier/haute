@@ -15,6 +15,7 @@ import pytest
 
 import haute._git_transactions as git_transactions
 from haute._git import GitDomainError, commit_save, set_working_branch
+from haute._git_transactions import save_project_files
 from haute.routes._save_pipeline import capture_save_in_ledger
 
 WORKING = "pricing-dev"
@@ -144,6 +145,104 @@ def test_a_capture_that_records_nothing_for_a_changed_file_says_so(
     )
     assert captured.git_sha is None and captured.uncaptured == ["Rating/main.py"]
     assert warnings == [f"Changes saved; version capture failed: {refused.value}"]
+
+
+_NEW_CI = b"name: ci\n# the setting on\n"
+
+
+def _github_respelled(project: Path) -> tuple[str, str]:
+    """Haute's two workflows recorded under ``.github``, then the folder renamed ``.GitHub``:
+    the save history's tip, and the index's entry for the workflow the save rewrites."""
+    workflows = project / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yml").write_bytes(b"name: ci\n")
+    (workflows / "release.yml").write_bytes(b"name: release\n")
+    commit_save([".github/workflows/ci.yml", ".github/workflows/release.yml"], WORKING, cwd=project)
+    _respell(project, ".github", ".GitHub")
+    entry = _git(project, "ls-files", "-s", "--", ".github/workflows/ci.yml")
+    return _git(project, "rev-parse", f"{WORKING}-save"), entry
+
+
+def _saving_the_workflows() -> dict[str, object]:
+    """What Have CI make it asks of the save, in the caller's spelling, ``.GitHub``."""
+    return {
+        "writes": {".GitHub/workflows/ci.yml": _NEW_CI},
+        "removes": [".GitHub/workflows/release.yml"],
+    }
+
+
+def test_a_save_of_the_projects_own_files_names_each_path_as_git_spells_it(
+    project: Path,
+) -> None:
+    """Second branch review P04-4: the path rules, the save and the files git writes all hold
+    git's spelling, the folder git keeps, so nothing is recorded under ``.GitHub/``."""
+    _github_respelled(project)
+    asked = _saving_the_workflows()
+
+    saved = save_project_files(
+        asked["writes"],  # type: ignore[arg-type]
+        asked["removes"],  # type: ignore[arg-type]
+        WORKING,
+        operation="ci-lock",
+        message="Have CI make the package lock",
+        cwd=project,
+    )
+
+    assert saved is not None
+    assert _git(project, "diff", "--name-status", f"{saved}^", saved).splitlines() == [
+        "M\t.github/workflows/ci.yml",
+        "D\t.github/workflows/release.yml",
+    ]
+    for listed in (_git(project, "ls-files"), _git(project, "ls-tree", "-r", "--name-only", saved)):
+        assert not [name for name in listed.splitlines() if name.startswith(".GitHub/")]
+    assert _git(project, "hash-object", "--", ".github/workflows/ci.yml") == _git(
+        project, "rev-parse", f"{saved}:.github/workflows/ci.yml"
+    )
+    assert not (project / ".github" / "workflows" / "release.yml").exists()
+    assert _tracked_changes(project) == ""
+
+
+@pytest.mark.parametrize("finished", [True, False], ids=["after-the-ledger-moved", "before"])
+def test_a_save_of_the_projects_own_files_killed_part_way_is_recovered_under_gits_spelling(
+    project: Path, tmp_path: Path, finished: bool
+) -> None:
+    """Killed in a child process (as ``TestSavesThatWriteTheProjectsOwnFiles`` kills one): after
+    the ledger moved, Retry writes the file through git's spelling; before, Retry leaves the
+    file and its index entry as they were. Nothing is left staged under either spelling."""
+    from haute._git import retry_interrupted
+    from haute._git_state import read_operation
+    from tests._project import use_project
+    from tests.test_git_operations import ROOT, _Call, _kill
+
+    tip, entry = _github_respelled(project)
+    workflow = (project / ".github" / "workflows" / "ci.yml").read_bytes()
+    asked = _saving_the_workflows()
+    call = _Call(
+        "save_project_files",
+        (asked["writes"], asked["removes"], WORKING),
+        {"operation": "ci-lock", "message": "Have CI make the package lock", "cwd": ROOT},
+        module="haute._git_transactions",
+    )
+
+    _kill(call, project, "ci-lock", tmp_path, after=1 if finished else 0)
+    use_project(project)
+    retry_interrupted(project)
+
+    assert read_operation(project) is None
+    assert _git(project, "diff", "--cached", "--name-only") == ""
+    assert _tracked_changes(project) == ""
+    if finished:
+        saved = _git(project, "rev-parse", f"{WORKING}-save")
+        assert _git(project, "rev-parse", f"{saved}^") == tip
+        assert _git(project, "hash-object", "--", ".github/workflows/ci.yml") == _git(
+            project, "rev-parse", f"{saved}:.github/workflows/ci.yml"
+        )
+        assert not (project / ".github" / "workflows" / "release.yml").exists()
+    else:
+        assert _git(project, "rev-parse", f"{WORKING}-save") == tip
+        assert (project / ".github" / "workflows" / "ci.yml").read_bytes() == workflow
+        assert _git(project, "ls-files", "-s", "--", ".github/workflows/ci.yml") == entry
+        assert (project / ".github" / "workflows" / "release.yml").exists()
 
 
 def test_files_whose_names_differ_only_in_case_stay_two_where_the_disk_keeps_them_apart(

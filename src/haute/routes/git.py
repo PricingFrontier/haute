@@ -19,14 +19,20 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 
-from haute import _lock_notice, _project_storage
-from haute._artifact_paths import ordinary_path_problem
+from haute import _ci_lock_offer, _lock_notice, _project_storage
+from haute._artifact_paths import ProjectWriteRefusedError, ordinary_path_problem
+from haute._ci_lock_offer import CiLockError, turn_on_ci_lock
+from haute._ci_lock_run import CiLockNotTakenError
 from haute._ci_secrets import CiSecretsError, push_with_ci_secrets, set_missing_ci_secrets
 from haute._event_bus import default_bus
 from haute._git import (
+    GitDomainError,
+    GitError,
+    GitInterruptedError,
     GitMilestoneForkError,
     GitPushRejectedError,
     archive_working_pair,
@@ -69,6 +75,8 @@ from haute._git import (
     working_milestones,
 )
 from haute._git_lock import repository_mutation
+from haute._git_package_lock import prepare_ci_lock, take_in_ci_lock
+from haute._git_state import read_operation
 from haute._logging import get_logger
 from haute._project_context import current_project
 from haute._project_layout import pipeline_folder
@@ -98,6 +106,8 @@ from haute.schemas import (
     GitBringInRequest,
     GitBringInResponse,
     GitCaptureRequest,
+    GitCiLockRequest,
+    GitCiLockResponse,
     GitCiSecrets,
     GitCiSecretsRequest,
     GitCommitContext,
@@ -115,6 +125,7 @@ from haute.schemas import (
     GitLedgerSavesResponse,
     GitMilestoneFork,
     GitMilestonesResponse,
+    GitPackageLock,
     GitPrefs,
     GitPushRejection,
     GitPushRequest,
@@ -153,9 +164,9 @@ router = APIRouter(prefix="/api/git", tags=["git"])
 
 
 def _with_storage_state(status: GitWorkingBranchResponse) -> GitWorkingBranchResponse:
-    """Attach durable-storage state, and the project's lock notice
-    (``haute._lock_notice``), to a readiness response: every readiness answer goes through
-    here, so none drops the notice.
+    """Attach durable-storage state, the project's lock notice (``haute._lock_notice``) and
+    whether the editor offers to have CI make the package lock (``haute._ci_lock_offer``), to
+    a readiness response: every readiness answer goes through here, so none drops either.
 
     Never raises: storage is additive to git readiness, and a storage
     fault must not blank the branch indicator. The failure surfaces
@@ -167,6 +178,7 @@ def _with_storage_state(status: GitWorkingBranchResponse) -> GitWorkingBranchRes
     bind = _project_storage.bind_task().status()
     return status.model_copy(
         update={
+            "ci_lock_offer": _ci_lock_offer.offered(current_project().root),
             "lock_notice": _lock_notice.pending(current_project().root),
             "storage": _project_storage.storage_state(),
             "storage_remote": binding.remote_url if binding is not None else None,
@@ -232,6 +244,41 @@ def git_dismiss_lock_notice(background: BackgroundTasks) -> GitWorkingBranchResp
 
 
 # ---------------------------------------------------------------------------
+# POST /api/git/ci-lock — Have CI make the package lock
+# ---------------------------------------------------------------------------
+
+
+@router.post("/ci-lock", response_model=GitCiLockResponse)
+def git_turn_on_ci_lock(body: GitCiLockRequest, background: BackgroundTasks) -> GitCiLockResponse:
+    """Have CI make the package lock (``haute._ci_lock_offer.turn_on_ci_lock``): the setting,
+    the CI files for it and, where the project locks an older Haute, the requirement raised,
+    recorded as one save. A refusal is 400 in its words, with nothing written, but for one
+    that stopped part-way, which leaves the clone interrupted for Retry; a project that
+    another tab or a terminal has moved off the working branch the asking tab shows is 409
+    ``branch_changed``, checked under the repository lock before anything is written, as a
+    save is. Every tab is told to read its readiness again, so the offer leaves them too."""
+    root = current_project().root
+    try:
+        with _rewriting_tree(
+            background, None, lambda: refuse_another_branch(root, body.working_branch)
+        ):
+            turned_on = turn_on_ci_lock(root)
+    except CiLockError as exc:
+        raise InvalidRequestError(str(exc)) from exc
+    background.add_task(default_bus.publish, "git.branch.changed", {"ci_lock_offer": True})
+    return GitCiLockResponse(files=turned_on.files, haute_requirement=turned_on.haute_requirement)
+
+
+@router.post("/ci-lock/dismiss", response_model=GitWorkingBranchResponse)
+def git_dismiss_ci_lock_offer(background: BackgroundTasks) -> GitWorkingBranchResponse:
+    """Not now: the offer to have CI make the package lock is not made again until the server
+    restarts. Answers the readiness without it; every other tab is told to read it again."""
+    _ci_lock_offer.decline(current_project().root)
+    background.add_task(default_bus.publish, "git.branch.changed", {"ci_lock_offer": True})
+    return _with_storage_state(working_branch_status(current_project().root))
+
+
+# ---------------------------------------------------------------------------
 # POST /api/git/interrupted/retry — finish or put back an operation that stopped
 # ---------------------------------------------------------------------------
 
@@ -256,6 +303,8 @@ def _rewriting_tree(
     background: BackgroundTasks,
     settle: GitSettleUnrecorded | None = None,
     before_settle: Callable[[], None] | None = None,
+    *,
+    announce_now: bool = False,
 ) -> Iterator[None]:
     """Run a git action that may rewrite the files, with the watcher paused through
     it; once the response is sent, the server broadcasts what is on disk
@@ -274,7 +323,12 @@ def _rewriting_tree(
     before anything runs and again once the action has answered or failed: a change is kept
     as the project's lock notice (``haute._lock_notice``), and every tab is told to read its
     readiness again. Bytes on disk, not HEAD's: a restore over an unrecorded edit, a Put back
-    or a Retry change the file with HEAD the same."""
+    or a Retry change the file with HEAD the same.
+
+    *announce_now* announces the change as the block ends rather than with the response: an
+    action that goes on after the block (Push's take-in of CI's lock) may fail, and a failed
+    response runs no background task, though the files changed (second branch review
+    P06-2)."""
     root = current_project().root
     if settle is not None:
         for path in settle.files:
@@ -318,6 +372,11 @@ def _rewriting_tree(
         if noticed:
             default_bus.publish("git.branch.changed", {"lock_notice": True})
         raise
+    if announce_now:
+        default_bus.publish("git.tree.changed", {"pipelines_before": before})
+        if noticed:
+            default_bus.publish("git.branch.changed", {"lock_notice": True})
+        return
     background.add_task(default_bus.publish, "git.tree.changed", {"pipelines_before": before})
     if noticed:
         background.add_task(default_bus.publish, "git.branch.changed", {"lock_notice": True})
@@ -685,7 +744,7 @@ def git_commit_context(sha: str, base: str | None = Query(None)) -> GitCommitCon
     response_model=GitPushResponse,
     responses={409: {"model": GitPushRejection}},
 )
-def git_push(body: GitPushRequest) -> GitPushResponse:
+def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushResponse:
     """Deliberately publish managed history to a chosen existing remote.
 
     An advertised-empty remote first receives its resolved default branch on its
@@ -699,12 +758,78 @@ def git_push(body: GitPushRequest) -> GitPushResponse:
 
     On a GitHub remote the response's ``ci_secrets`` reports the deploy's secrets
     there; a first publication sets the missing ones before the default branch is
-    created (:func:`haute._ci_secrets.push_with_ci_secrets`)."""
+    created (:func:`haute._ci_secrets.push_with_ci_secrets`).
+
+    First, the package lock a CI run of the branch kept is brought in
+    (:func:`_bring_in_package_lock`), so the push sends it; the response's ``package_lock``
+    says what became of it."""
+    root = current_project().root
+    package_lock = _bring_in_package_lock(body.remote, root, background)
     try:
-        return push_with_ci_secrets(body.remote, current_project().root)
+        response = push_with_ci_secrets(body.remote, root)
     except GitPushRejectedError as e:
         logger.warning("git_push_rejected", remote=body.remote, message=e.rejection.message)
         raise ConflictError(e.rejection.model_dump())
+    return response.model_copy(update={"package_lock": package_lock})
+
+
+#: What Push says of a lock it could not read or write when git's own words, which may hold
+#: paths and addresses, are not shown: the log keeps them.
+_LOCK_NOT_READ = (
+    "Git could not read the project's package files, so the package lock CI made was not "
+    "brought in. Push again to try once more."
+)
+_LOCK_NOT_WRITTEN = (
+    "Git could not write the package lock CI made, so neither file was changed. Push again to "
+    "try once more."
+)
+
+
+def _lock_not_taken(remote: str, failure: Exception, reason: str) -> GitPackageLock:
+    """``not-taken`` with *reason*, *failure* logged: the push goes ahead (X4-5)."""
+    logger.warning("package_lock_not_taken", remote=remote, error=str(failure))
+    return GitPackageLock(state="not-taken", reason=reason)
+
+
+def _bring_in_package_lock(
+    remote: str, root: Path, background: BackgroundTasks
+) -> GitPackageLock | None:
+    """The package lock a CI run of a commit the working branch holds kept, saved and
+    written, and committed on its own when nothing else waits (``haute._git_package_lock``),
+    with the lock notice raised when ``requirements.lock.txt`` changed. The take-in announces
+    the tree change and the notice as its block ends, so a push that then fails still does
+    (second branch review P06-2). A hosted session takes none, its packages being its app's.
+
+    A lock that could not be read or was made for other files (``CiLockNotTakenError``), and
+    a take-in refused with nothing changed (a lock file that is a link, one another program
+    holds open), answer ``not-taken`` with the reason, logged, and never stop the push
+    (second branch review X4-5); so does a git failure reading or writing the files, in
+    Haute's words, git's kept in the log. But for an operation's record there, before the
+    take-in or after it (``read_operation``): a clone already interrupted, or a take-in
+    stopped part-way, refuses the Push here with ``GitInterruptedError``, before anything is
+    published or any secret set. Any other failure is a defect and propagates."""
+    record = read_operation(root)
+    if record is not None:
+        raise GitInterruptedError(record)
+    if _project_storage.state_volume_configured():
+        return None
+    try:
+        lock = prepare_ci_lock(remote, root)
+    except (CiLockNotTakenError, GitDomainError) as exc:
+        return _lock_not_taken(remote, exc, str(exc))
+    except (GitError, OSError) as exc:
+        return _lock_not_taken(remote, exc, _LOCK_NOT_READ)
+    if lock is None:
+        return None
+    try:
+        with _rewriting_tree(background, announce_now=True):
+            return take_in_ci_lock(lock, root)
+    except (ProjectWriteRefusedError, GitError, OSError) as exc:
+        record = read_operation(root)
+        if record is not None:
+            raise GitInterruptedError(record) from exc
+        said = isinstance(exc, ProjectWriteRefusedError | GitDomainError)
+        return _lock_not_taken(remote, exc, str(exc) if said else _LOCK_NOT_WRITTEN)
 
 
 # ---------------------------------------------------------------------------

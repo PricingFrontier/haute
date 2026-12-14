@@ -361,6 +361,28 @@ def test_a_hosted_app_reads_a_connection_from_the_variables_named_for_it() -> No
         hosted_source("crm url", environ)
 
 
+def test_a_hosted_database_without_a_login_is_reached_by_managed_identity_on_sql_server_alone() -> (
+    None
+):
+    """With no username, a SQL Server database is signed in to with the app's managed identity.
+    PostgreSQL takes a managed identity's token only beside the role mapped to it, which the
+    app does not know, so its connection is refused naming the variables to set, never sent
+    with no user."""
+    environ = {
+        "HAUTE_CONNECTION_LEDGER_URL": "mssql+mssqlpython://ledger.example.com/ledger",
+        "HAUTE_CONNECTION_POLICY_DB_URL": "postgresql+psycopg://db.example.com/policies",
+    }
+
+    ledger = hosted_source("ledger", environ)
+
+    assert (ledger.provider, ledger.sign_in.auth) == ("sqlserver", "managed-identity")
+    with pytest.raises(
+        ImportRefusedError,
+        match="HAUTE_CONNECTION_POLICY_DB_USERNAME and HAUTE_CONNECTION_POLICY_DB_PASSWORD",
+    ):
+        hosted_source("policy-db", environ)
+
+
 # ── Through the routes ─────────────────────────────────────────────────────
 
 

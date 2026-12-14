@@ -32,7 +32,6 @@ BEHAVIOUR_NAMES = {
     "tests/test_check_critical_coverage.py": "tests scripts/check_critical_coverage.py",
     "tests/test_meta_marker_coverage.py": "every repository scan carries the meta marker",
     "tests/test_workflow_coverage.py": "tests the workflow coverage ledger",
-    "tests/test_apiinput_flat_output_dry_run.py": "the OUTPUT dry run of a flat API Input",
 }
 
 

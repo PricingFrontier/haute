@@ -251,7 +251,7 @@ def _bundle(store: _Store, source: Any) -> dict[str, Path]:
     from haute.deploy._bundler import collect_artifacts
 
     graph = _graph(_config(source))
-    return collect_artifacts(graph, ["src"], store.root, project_root=store.root)
+    return collect_artifacts(graph, store.root, project_root=store.root)
 
 
 def _image_distributions(config: dict[str, Any], artifacts: dict[str, Path]) -> set[str]:
@@ -374,7 +374,7 @@ class TestEveryCallerScoresOneModel:
         # With the run and registered cases above, the dependency list of every source type.
         store.models["contracted"].save_model(str(store.root / "file_model.cbm"))
         config = {"source_type": "file", "model_path": "file_model.cbm", "task": "regression"}
-        bundled = collect_artifacts(_graph(config), ["src"], store.root, project_root=store.root)
+        bundled = collect_artifacts(_graph(config), store.root, project_root=store.root)
         assert sorted(bundled) == ["ms__file_model.cbm"]
         distributions = _image_distributions(config, bundled)
         assert "catboost" in distributions
@@ -989,7 +989,6 @@ class TestAnOptimiserResultFromMlflowIsBundled:
         with ExitStack() as resources:
             artifacts = collect_artifacts(
                 _optimiser_graph(config),
-                ["src"],
                 store.root,
                 project_root=store.root,
                 resources=resources,
@@ -1026,7 +1025,6 @@ class TestAnOptimiserResultFromMlflowIsBundled:
         with ExitStack() as resources:
             artifacts = collect_artifacts(
                 _optimiser_graph(config),
-                ["src"],
                 store.root,
                 project_root=store.root,
                 resources=resources,
@@ -1048,12 +1046,12 @@ class TestAnOptimiserResultFromMlflowIsBundled:
         from haute.deploy._bundler import collect_artifacts
 
         unfilled = _optimiser_graph({"source_type": "run", "run_id": ""})
-        assert collect_artifacts(unfilled, ["src"], store.root, project_root=store.root) == {}
+        assert collect_artifacts(unfilled, store.root, project_root=store.root) == {}
 
         run_id, _logged = self._logged_result(store, tmp_path)
         chosen = _optimiser_graph({"source_type": "run", "run_id": run_id})
         with pytest.raises(ValueError, match="needs the resolution's resources"):
-            collect_artifacts(chosen, ["src"], store.root, project_root=store.root)
+            collect_artifacts(chosen, store.root, project_root=store.root)
 
 
 # ---------------------------------------------------------------------------

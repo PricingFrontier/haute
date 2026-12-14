@@ -5,7 +5,7 @@ import type { ExecutionMetrics } from "../../api/types"
 import { makeExecutionMetricsFixture } from "../../testSupport/executionMetricsFixture"
 
 function strategyMetrics(
-  status: "projected" | "boundary" | "admitted_eager" | "warned" | "rejected" | "not_planned",
+  status: "projected" | "boundary" | "admitted_eager" | "warned" | "not_planned",
   nodeAddresses: ExecutionMetrics["node_addresses"] = {},
 ) {
   const strategyByStatus = {
@@ -13,7 +13,6 @@ function strategyMetrics(
     boundary: "materialisation-boundary",
     admitted_eager: "full-width-admitted-eager",
     warned: "full-width-conservative",
-    rejected: "unsupported",
     not_planned: "not-planned",
   } as const
   return makeExecutionMetricsFixture({
@@ -45,22 +44,11 @@ describe("ExecutionDiagnosticsSummary", () => {
   it.each(["projected", "boundary", "admitted_eager", "not_planned"] as const)(
     "does not turn the successful or informational %s strategy into a warning banner",
     (status) => {
-      render(<ExecutionDiagnosticsSummary metrics={strategyMetrics(status)} />)
+      const { container } = render(<ExecutionDiagnosticsSummary metrics={strategyMetrics(status)} />)
 
-      expect(screen.queryByText(/Execution|Projection|Eager/)).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Execution strategy technical details")).not.toBeInTheDocument()
+      expect(container).toBeEmptyDOMElement()
     },
   )
-
-  it("renders a rejected strategy with its actionable details", () => {
-    const status = "rejected"
-    render(<ExecutionDiagnosticsSummary metrics={strategyMetrics(status)} />)
-
-    expect(screen.getByText("Execution strategy rejected")).toBeInTheDocument()
-    expect(screen.getByLabelText("Execution strategy technical details")).toBeInTheDocument()
-    expect(screen.getByText(/Estimated materialisation cost/)).toBeInTheDocument()
-    expect(screen.getByText(/Remediation Use a bounded aggregation/)).toBeInTheDocument()
-  })
 
   it("renders a warned strategy with its reserved-envelope details", () => {
     render(<ExecutionDiagnosticsSummary metrics={strategyMetrics("warned")} />)

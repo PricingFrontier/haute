@@ -242,7 +242,7 @@ class TestBundledPathsAreAbsolute:
         # User wrote a pipeline-relative path.  This is what matters.
         graph = _make_datasource_graph("static_ds", "lookup.parquet")
 
-        artifacts = collect_artifacts(graph, [], pipeline_dir)
+        artifacts = collect_artifacts(graph, pipeline_dir)
 
         assert len(artifacts) == 1
         [(_name, resolved_path)] = artifacts.items()
@@ -267,7 +267,7 @@ class TestBundledPathsAreAbsolute:
             "haute._input_providers.source_cache_identity", source_cache_must_not_run
         )
 
-        assert collect_artifacts(graph, [], pipeline_dir) == {"lookup__lookup.parquet": source}
+        assert collect_artifacts(graph, pipeline_dir) == {"lookup__lookup.parquet": source}
 
     def test_collect_artifacts_resolves_against_pipeline_dir_not_cwd(
         self,
@@ -295,7 +295,7 @@ class TestBundledPathsAreAbsolute:
         use_project(cwd_dir)
 
         graph = _make_datasource_graph("static_ds", "lookup.parquet")
-        artifacts = collect_artifacts(graph, [], pipeline_dir)
+        artifacts = collect_artifacts(graph, pipeline_dir)
 
         [(_name, resolved_path)] = artifacts.items()
         assert resolved_path.is_absolute()
@@ -315,7 +315,7 @@ class TestBundledPathsAreAbsolute:
         pl.DataFrame({"x": [1]}).write_parquet(pipeline_dir / "lookup.parquet")
 
         graph = _make_datasource_graph("static_ds", "lookup.parquet")
-        artifacts = collect_artifacts(graph, [], pipeline_dir)
+        artifacts = collect_artifacts(graph, pipeline_dir)
 
         resolved = make_resolved_deploy(
             pipeline_file=pipeline_dir / "main.py",
@@ -348,7 +348,7 @@ class TestBundledPathsAreAbsolute:
         # Build the manifest from the pipeline directory as CWD.
         use_project(pipeline_dir)
         graph = _make_datasource_graph("static_ds", "lookup.parquet")
-        artifacts = collect_artifacts(graph, [], pipeline_dir)
+        artifacts = collect_artifacts(graph, pipeline_dir)
         resolved = make_resolved_deploy(
             pipeline_file=pipeline_dir / "main.py",
             model_name="svc",
@@ -429,7 +429,7 @@ class TestArtifactContainmentAndModelContracts:
             patch("haute._mlflow_utils.pinned_client", new=no_store),
             pytest.raises(error, match="artifact_path"),
         ):
-            collect_artifacts(graph, [], tmp_path)
+            collect_artifacts(graph, tmp_path)
 
     def test_explicit_feature_contract_wins_and_missing_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -446,19 +446,19 @@ class TestArtifactContainmentAndModelContracts:
                 "feature_contract_path": "chosen.json",
             }
         )
-        artifacts = collect_artifacts(graph, [], tmp_path)
+        artifacts = collect_artifacts(graph, tmp_path)
         assert artifacts["model__feature_contract.json"] == explicit
         assert artifacts["model__model.cbm"].read_bytes() == b"model"
 
         graph.nodes[0].data.config["feature_contract_path"] = "missing.json"
         with pytest.raises(FileNotFoundError, match="feature contract"):
-            collect_artifacts(graph, [], tmp_path)
+            collect_artifacts(graph, tmp_path)
 
     @pytest.mark.parametrize("raw_path", ["../outside.parquet", "C:/outside.parquet"])
     def test_local_artifact_escape_is_rejected(self, tmp_path: Path, raw_path: str) -> None:
         graph = _make_datasource_graph("static", raw_path)
         with pytest.raises(DeployError, match="path"):
-            collect_artifacts(graph, [], tmp_path)
+            collect_artifacts(graph, tmp_path)
 
     def test_symlinked_local_artifact_escape_is_rejected(self, tmp_path: Path) -> None:
         project = tmp_path / "project"
@@ -473,7 +473,7 @@ class TestArtifactContainmentAndModelContracts:
 
         graph = _make_datasource_graph("static", "linked.parquet")
         with pytest.raises(DeployError, match="outside.*project"):
-            collect_artifacts(graph, [], project, project_root=project)
+            collect_artifacts(graph, project, project_root=project)
 
 
 class TestSnapshotGenerationLease:
@@ -501,15 +501,15 @@ class TestSnapshotGenerationLease:
         use_project(tmp_path)
         resources = ExitStack()
         try:
-            artifacts = collect_artifacts(graph, [], tmp_path, resources=resources)
+            artifacts = collect_artifacts(graph, tmp_path, resources=resources)
             assert artifacts["drivers__snapshot.part-00000.parquet"] == generation.data_paths[0]
             assert artifacts["drivers__snapshot.meta.json"] == generation.metadata_path
         finally:
             resources.close()
 
     def test_inline_inputs_are_prepared_from_an_unpublished_store(self, tmp_path: Path) -> None:
-        """An inline Data Input is snapshot-backed: deploy builds its snapshot on a clean
-        checkout, as the request input's sample and as a shipped lookup alike (DPL-05)."""
+        """An inline Data Input is snapshot-backed: deploy builds the snapshot of every
+        one on a clean checkout (DPL-05)."""
         from haute._input_providers import source_cache_identity
         from haute._source_cache import SourceCacheStore
         from haute.deploy._bundler import prepare_deploy_snapshots
@@ -534,7 +534,7 @@ class TestSnapshotGenerationLease:
         )
         use_project(tmp_path)
 
-        prepare_deploy_snapshots(graph, ["quotes"], tmp_path, tmp_path)
+        prepare_deploy_snapshots(graph, tmp_path, tmp_path)
 
         store = SourceCacheStore(tmp_path)
         for config in (quotes, drivers):
@@ -589,7 +589,6 @@ class TestSnapshotGenerationLease:
 
         artifacts = collect_artifacts(
             graph,
-            [],
             project_dir,
             resources=resources,
             snapshot_provenance=provenance,
@@ -677,7 +676,7 @@ class TestSnapshotGenerationLease:
         use_project(tmp_path)
         resources = ExitStack()
         try:
-            artifacts = collect_artifacts(graph, [], tmp_path, resources=resources)
+            artifacts = collect_artifacts(graph, tmp_path, resources=resources)
             assert artifacts["drivers__snapshot.part-00000.parquet"] == generation.data_paths[0]
             assert artifacts["drivers__snapshot.part-00001.parquet"] == generation.data_paths[1]
             assert artifacts["drivers__snapshot.meta.json"] == generation.metadata_path

@@ -29,7 +29,6 @@ class TestCodegen:
         from haute._types import PipelineGraph
 
         config = {
-            "quote_id": "quote_id",
             "column_name": "scenario_value",
             "min_value": 0.8,
             "max_value": 1.2,

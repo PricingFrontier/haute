@@ -32,6 +32,7 @@ from haute._graph_utils import _edge_id, _sanitize_func_name, executable_input_n
 from haute._logging import get_logger
 from haute._node_specs import (
     DEFAULT_NODE_TYPE,
+    NO_REQUEST_INPUT,
     REQUEST_INPUT_NODE_TYPES,
     RESPONSE_NODE_TYPES,
     SOURCE_NODE_TYPES,
@@ -70,6 +71,12 @@ def _is_workbench_input(node_type: NodeType) -> bool:
     """Whether *node_type* is the request input given its tables by the workbench's form."""
     spec = node_spec(node_type)
     return spec.request_input and spec.workbench
+
+
+def _is_workbench_output(node_type: NodeType) -> bool:
+    """Whether *node_type* is the response given its tables by the workbench's form."""
+    spec = node_spec(node_type)
+    return spec.response and spec.workbench
 
 
 @dataclass
@@ -121,17 +128,13 @@ class Node:
 
     @property
     def is_deploy_input(self) -> bool:
-        """Whether this node is the live API input seeded by :meth:`Pipeline.score`.
+        """Whether this node is the live input :meth:`Pipeline.score` seeds: a request
+        input, registered with ``@pipeline.api_input`` or ``@pipeline.workbench_input``.
 
-        True when the node was registered as a request input, with the
-        ``@pipeline.api_input`` or ``@pipeline.workbench_input`` decorator, or
-        was explicitly flagged with ``api_input=True``.  The decorator alone is
-        sufficient — a user must not have to *also* pass ``api_input=True``
-        for the node to be recognised as the deploy seed.
+        Its type alone says so. No keyword marks a node of another type as one: a Data
+        Input reads its own data and never takes the frame a request input takes.
         """
-        if self.config.get("_node_type") in REQUEST_INPUT_NODE_TYPES:
-            return True
-        return bool(self.config.get("api_input"))
+        return self.node_type in REQUEST_INPUT_NODE_TYPES
 
     @property
     def runs_unconnected(self) -> bool:
@@ -783,9 +786,12 @@ class Pipeline(NodeRegistry):
         the one subgraph a run runs and seeds, as the graph walker prunes a Source Switch's
         inactive inputs and then runs a target's ancestors. A branch beside the response
         (an Explore, a Model Training, an Optimisation) and a node only an *inactive* edge
-        leads from are neither run nor seeded. A Workbench Input is always read: the
-        response gives every table its quote's identity."""
-        read = {response.name} | {n.name for n in order if _is_workbench_input(n.node_type)}
+        leads from are neither run nor seeded. A Workbench Output also reads the Workbench
+        Input, through no edge: it gives every table its quote's identity. A Workbench Input
+        no other response reads is not read, so a request given to it would be ignored."""
+        read = {response.name}
+        if _is_workbench_output(response.node_type):
+            read |= {n.name for n in order if _is_workbench_input(n.node_type)}
         for node in reversed(order):
             if node.name in read:
                 read.update(
@@ -1082,17 +1088,14 @@ class Pipeline(NodeRegistry):
     def score(self, df: pl.DataFrame | dict[str, pl.DataFrame]) -> pl.DataFrame:
         """Run the pipeline on an input DataFrame, seeding the live input.
 
-        Sources marked as the live API input — via the ``@pipeline.api_input``
-        or ``@pipeline.workbench_input`` decorator or an explicit
-        ``api_input=True`` — are seeded with *df*;
-        every other source runs its own load logic (e.g. static rating
-        tables).
+        The pipeline's request input, its Quote Input (``@pipeline.api_input``) or
+        Workbench Input (``@pipeline.workbench_input``), is seeded with *df*; every
+        other source runs its own load logic (e.g. static rating tables).
 
-        When *no* source is marked, *df* seeds the source only if there is
-        exactly one (unambiguous).  With multiple unmarked sources the seed
-        target cannot be inferred, so we raise rather than silently seed every
-        source with the same frame — mark the live input with
-        ``@pipeline.api_input`` or ``@pipeline.workbench_input``.
+        *df* goes to a request input and to nothing else, as a deployment's request
+        does. A pipeline whose response no request input leads to is refused in
+        deploy's sentence, whatever its sources are: a Data Input reads its own data
+        and is never given *df*. :meth:`run` runs such a pipeline.
         """
         from haute._model_scorer import _scenario_ctx
 
@@ -1114,24 +1117,20 @@ class Pipeline(NodeRegistry):
 
                 # A source only a switch's inactive branch reads is neither seeded nor run.
                 sources = [n for n in order if n.is_source]
-                deploy_inputs = [n for n in sources if n.is_deploy_input]
-                if len(deploy_inputs) > 1:
+                seed_nodes = [n for n in sources if n.is_deploy_input]
+                if not seed_nodes:
                     raise ExecutionError(
-                        "score() found multiple live input sources. Mark exactly "
-                        "one source with @pipeline.api_input, @pipeline.workbench_input "
-                        "or api_input=True.",
-                        sources=[n.name for n in deploy_inputs],
-                    )
-                if not deploy_inputs and len(sources) > 1:
-                    raise ExecutionError(
-                        "score() cannot infer which source receives the input "
-                        "DataFrame: no source is marked as the live input and there "
-                        "is more than one. Mark exactly one source with "
-                        "@pipeline.api_input or @pipeline.workbench_input.",
+                        f"{NO_REQUEST_INPUT} score() gives its frame to that input; to "
+                        "run the pipeline on what its own inputs read, call "
+                        "pipeline.run(source=...).",
                         sources=[n.name for n in sources],
                     )
-
-                seed_nodes = deploy_inputs or sources
+                if len(seed_nodes) > 1:
+                    raise ExecutionError(
+                        "score() found multiple live inputs. Only one Quote Input or "
+                        "Workbench Input node is allowed per pipeline.",
+                        sources=[n.name for n in seed_nodes],
+                    )
                 seed_names = {n.name for n in seed_nodes}
                 seeded_tables = [
                     table
@@ -1185,7 +1184,7 @@ class Pipeline(NodeRegistry):
                     if n.name in seed_names:
                         outputs[n.name] = n.output(seed_value)
                     else:
-                        # Not a deploy input - run its own load logic.
+                        # Not the request input: it runs its own load logic.
                         outputs[n.name] = n.output(n._invoke((), constants))
 
                 for n in order:

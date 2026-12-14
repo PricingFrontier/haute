@@ -127,6 +127,12 @@ _ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 # Reviewed references. Every entry asserts: the module reads/writes/mentions
 # the NAME but never surfaces the VALUE through the API or logs.
 _REVIEWED_SECRET_ENV_REFERENCES: set[tuple[str, str]] = {
+    # haute ci check-run reads the CI run's own token to ask its provider about the run: it is
+    # sent only as the Authorization header to the provider's API address (no redirect is
+    # followed), every message redacts it, and a token holding a space or a control character
+    # is refused without being shown (tests/test_ci_run.py holds each).
+    ("_ci_run.py", "GITHUB_TOKEN"),
+    ("_ci_run.py", "SYSTEM_ACCESSTOKEN"),
     # The workbench's rollout signs in to Azure as the CI service principal: the secret is read
     # only into azure-identity's ClientSecretCredential, and the missing-credentials refusal
     # lists variable names, never values (haute._workbench_rollout.credentials).

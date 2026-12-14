@@ -95,7 +95,6 @@ def _pricing_graph(tmp_path) -> object:
                     "scenarios",
                     NodeType.SCENARIO_EXPANDER,
                     {
-                        "quote_id": "quote_id",
                         "column_name": "scenario_value",
                         "step_column": "scenario_index",
                         "min_value": 0.9,

@@ -1,0 +1,53 @@
+{
+  "path": "examples/reference/data/quotes.json",
+  "tables": [
+    {
+      "path": "$[:]",
+      "label": "quotes",
+      "emit": true,
+      "row_id_column": "quote_id",
+      "columns": [
+        {
+          "name": "quote_id",
+          "path": "$[:].quote_id",
+          "type": "str",
+          "status": "Confirmed",
+          "selected": true,
+          "levels": null
+        },
+        {
+          "name": "driver_age",
+          "path": "$[:].driver_age",
+          "type": "int",
+          "status": "Confirmed",
+          "selected": true,
+          "levels": null
+        },
+        {
+          "name": "vehicle_year",
+          "path": "$[:].vehicle_year",
+          "type": "int",
+          "status": "Confirmed",
+          "selected": true,
+          "levels": null
+        },
+        {
+          "name": "region",
+          "path": "$[:].region",
+          "type": "str",
+          "status": "Confirmed",
+          "selected": true,
+          "levels": null
+        },
+        {
+          "name": "sum_insured",
+          "path": "$[:].sum_insured",
+          "type": "int",
+          "status": "Confirmed",
+          "selected": true,
+          "levels": null
+        }
+      ]
+    }
+  ]
+}

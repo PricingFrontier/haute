@@ -55,7 +55,7 @@ def _project_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_validate_runtime_input_paths_rejects_project_escape_for_file_backed_nodes(
     node_type: NodeType,
 ) -> None:
-    config: dict[str, object] = {"path": "../escape.parquet"}
+    config: dict[str, object] = {"path": "../escape.json"}
     if node_type == NodeType.DATA_INPUT:
         config.update(
             {
@@ -94,7 +94,7 @@ def test_validate_runtime_input_paths_maps_embedded_null_byte_to_400() -> None:
                 data=NodeData(
                     label="n1",
                     nodeType=NodeType.API_INPUT,
-                    config={"path": "bad\x00name.parquet"},
+                    config={"path": "bad\x00name.json"},
                 ),
             )
         ],
@@ -907,6 +907,45 @@ def test_a_data_output_path_with_a_drive_letter_is_never_written_inside_the_proj
     # Nothing named ``C:`` or ``files`` appeared in the project (on Windows ``C:`` joined
     # to a folder names a drive, so the project's listing is the one test of every system).
     assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize(
+    ("path", "remedy"),
+    [
+        ("<absolute>", "root: files/outputs/priced_table."),
+        ("Files/outputs/new_table", "Write files/outputs/new_table."),
+        ("Priced_table", "Write files/outputs/priced_table."),
+        ("priced_table", None),
+        ("exports/new_table", None),
+    ],
+    ids=["absolute", "folder-case", "bare-name-case", "as-on-disk", "new-folder"],
+)
+def test_a_save_holds_the_folder_a_lakehouse_output_writes_to_one_spelling(
+    tmp_path: Path, path: str, remedy: str | None
+) -> None:
+    """A Lakehouse output's table is a folder its writer resolves as it resolves a file,
+    from the project root (2026-12-11), so a save holds it to the same rule: no extension is
+    added, and the rest is the file's."""
+    (tmp_path / "files" / "outputs" / "priced_table").mkdir(parents=True)
+    if path == "<absolute>":
+        path = str(tmp_path / "files" / "outputs" / "priced_table")
+    sink = GraphNode(
+        id="priced",
+        data=NodeData(
+            label="priced",
+            nodeType=NodeType.DATA_OUTPUT,
+            config={"output_type": "lakehouse", "format": "delta", "path": path},
+        ),
+    )
+    svc = SavePipelineService(tmp_path)
+
+    if remedy is None:
+        svc._validate_portable_paths(PipelineGraph(nodes=[sink]), tmp_path / "main.py")
+        return
+    with pytest.raises(RequestRefusedError) as refusal:
+        svc._validate_portable_paths(PipelineGraph(nodes=[sink]), tmp_path / "main.py")
+    assert f"Data Output node 'priced' (path): Path {path!r}" in refusal.value.detail
+    assert remedy in refusal.value.detail
 
 
 @pytest.mark.parametrize(

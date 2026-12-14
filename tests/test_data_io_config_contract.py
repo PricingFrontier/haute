@@ -70,9 +70,9 @@ def test_valid_data_input_branches(config: dict[str, object]) -> None:
         },
         {
             "output_type": "lakehouse",
-            "format": "iceberg",
+            "format": "delta",
             "mode": "sink",
-            "path": "catalog.schema.results",
+            "path": "exports/results",
         },
     ],
     ids=["file", "database", "lakehouse"],
