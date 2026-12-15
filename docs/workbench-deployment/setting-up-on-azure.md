@@ -39,7 +39,7 @@ These are shared pieces of your company's Azure that Haute builds on. For each o
 
 - **A virtual network** that the agents, the Container Apps environment (step 4) and the registry's and databases' private endpoints are on or reach. It needs room for a subnet of the environment's own, `/27` or more.
 - **Underwriters' and your team's machines** reach it, from the office or over its VPN.
-- **Private DNS** that the agents, the environment and those machines all resolve. It covers `privatelink.azurecr.io` for the registry, and a zone for the environment's domain, which step 4 makes. Where your company holds its private DNS zones centrally, they are linked or forwarded there.
+- **Private DNS.** The agents and the environment resolve `privatelink.azurecr.io`, for the registry. The agents and those machines resolve a zone for the environment's domain, which step 4 makes. Where your company holds its private DNS zones centrally, they are linked or forwarded there.
 - **Azure Policy** that allows what the steps make: a Container Apps environment, a private DNS zone or record for its domain, and a route table on its subnet. Some companies have yet to approve Container Apps.
 
 ### The container registry
@@ -47,6 +47,7 @@ These are shared pieces of your company's Azure that Haute builds on. For each o
 - **Premium**, the only tier that takes a private endpoint, with **Public network access** set to **Disabled**.
 - **A private endpoint** in a subnet that both the agents and the Container Apps environment reach.
 - **Its DNS.** The private DNS zone `privatelink.azurecr.io` holds the endpoint's two A records: one for the registry, `<registry>`, and one for its data endpoint, `<registry>.<region>.data`. A private DNS zone group on the endpoint writes both: check they are there. Without them, neither the agents nor the apps reach the registry.
+- **Its Role assignment permissions mode** (`az acr show --name <registry> --query roleAssignmentMode`). Steps 4 and 6 give the apps **AcrPull** and the pipeline **AcrPush**, which only **RBAC Registry Permissions** honours. Under **RBAC Registry + ABAC Repository Permissions**, give Microsoft's equivalents in their place: **Container Registry Repository Reader** with **Container Registry Repository Catalog Lister** for AcrPull, and **Container Registry Repository Writer** for AcrPush ([Microsoft's ABAC repository permissions](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions)).
 
 ### The SQL server
 
@@ -86,7 +87,7 @@ These rules are new even where the foundations exist, since they reach Haute's o
 
 Microsoft recommends the Redirect connection policy for an Azure SQL Database reached through a private endpoint, and gives the port range it needs ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)).
 
-The agents, the environment and underwriters' machines must resolve `privatelink.azurecr.io` and the environment's own zone (step 4), through links to their virtual networks or through your company's DNS.
+The agents and the environment must resolve `privatelink.azurecr.io`. The agents and underwriters' and your team's machines must resolve the environment's own zone (step 4). Each resolves them through links to its virtual network or through your company's DNS.
 
 Outbound traffic to the internet is in step 4 for the apps and step 6 for the agents.
 
