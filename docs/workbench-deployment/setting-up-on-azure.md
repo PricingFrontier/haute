@@ -96,7 +96,7 @@ Haute's jobs download packages and images directly from the internet: PyPI, Dock
     - the project's Python version, the `versionSpec` in `azure-pipelines.yml`, for the agents' tool cache;
     - whether only some underwriters may change quotes, and if so the app role's value, such as `Quotes.Edit` ([Signing underwriters in](targets/azure-container-apps.md#signing-underwriters-in));
     - the hosts each Import in your workbench reaches, if any, and its connection variables ([An Import's connections](database/quote-store.md#an-imports-connections));
-    - whether your pipeline takes a model or an optimiser result from MLflow on Databricks.
+    - whether your pipeline takes a model or an optimiser result from MLflow on Databricks, and if so the Databricks workspace's host, which the agents must reach.
 
 ## 2. The apps' identities
 
@@ -111,7 +111,9 @@ With system-assigned identities instead, skip this section. An app's system-assi
 
 The environment's subnet comes first: the rules name it, and the environment's static IP address is taken from it.
 
-1. **Allocate the environment's subnet** on a virtual network that reaches the databases and the registry's private endpoint. It is `/27` or more, delegated to `Microsoft.App/environments` ([Microsoft's virtual network requirements](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)). Neither the network nor the subnet's size can be changed once section 5 makes the environment on it.
+1. **Choose the environment's subnet.**
+    - **To use a Container Apps environment your company already has**, use its subnet. The environment must meet section 5, step 1: its network, its accessibility and its type can't be changed once it is made.
+    - **Otherwise allocate one** on a virtual network that reaches the databases and the registry's private endpoint. It is `/27` or more, delegated to `Microsoft.App/environments` ([Microsoft's virtual network requirements](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)). Neither the network nor the subnet's size can be changed once section 5 makes the environment on it.
 2. **Allow the traffic inside your network**, all of it TCP:
 
     | From | To | Port | For |
@@ -138,6 +140,7 @@ The environment's subnet comes first: the rules name it, and the environment's s
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
     | The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com` on HTTP 80, and `esm.ubuntu.com` and `packages.microsoft.com` on HTTPS 443 | Each source's own |
     | Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` | HTTPS 443 |
+    | A model or optimiser result from MLflow on Databricks, when the pricing team named one in section 1 | The Databricks workspace's host | HTTPS 443 |
 
     The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it. A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache.
 
@@ -162,7 +165,7 @@ The environment's subnet comes first: the rules name it, and the environment's s
 
 ## 5. The Container Apps environment
 
-The apps can go in an environment your company already has, if it meets step 1: its network, its accessibility and its type can't be changed once it is made. Otherwise make one.
+When the apps go in an environment your company already has (section 3, step 1), check it meets step 1 and go on to step 2. Otherwise make one.
 
 1. **Make the environment** on the subnet from section 3, step 1:
     - a workload profiles environment, Azure's default type, which a route table to a firewall needs;
@@ -205,7 +208,7 @@ The apps can go in an environment your company already has, if it meets step 1: 
 
     The client ID's variable is the one the pricing team names in `client_id_env` (section 9): agree the name with them. A workbench with Imports also needs each Import's connection variables ([An Import's connections](database/quote-store.md#an-imports-connections)).
 
-4. **Note each app's address**, `https://<app>.<default domain>`, for section 7.
+4. **Note each app's address**, `<app>.<default domain>`, for section 7.
 
 With system-assigned identities, turn on each app's identity in step 1, then give it AcrPull and its database user (section 4, step 3). In step 2, give `--identity system`, and leave out `QUOTES_IDENTITY_CLIENT_ID` in step 3.
 
@@ -215,8 +218,9 @@ With system-assigned identities, turn on each app's identity in step 1, then giv
     - a redirect URI for each app, `https://<the app's address>/.auth/login/aad/callback`, with ID tokens issued;
     - version 2 access tokens (`api.requestedAccessTokenVersion` 2 in its manifest), so that a token CI asks for names the registration's client ID as its audience;
     - a client secret, which the apps' built-in authentication holds. It expires, so note the date ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after)).
-2. **Decide who may change quotes.** When the pricing team named an app role in section 1, make it on the registration and assign it to the underwriters who quote ([Setting up the app role](targets/azure-container-apps.md#setting-up-the-app-role)). Without one, everyone the apps sign in can change quotes.
-3. **Turn on built-in authentication on each app**, with Microsoft as its identity provider:
+2. **Decide who may sign in.** To admit only some people, turn on **Assignment required** on the registration's enterprise application, and assign the underwriters' and your team's users or groups to it. CI's identities then need assigning too (section 8, step 4). Without it, anyone in your Microsoft Entra ID tenant can sign in.
+3. **Decide who may change quotes.** When the pricing team named an app role in section 1, make it on the registration and assign it to the underwriters who quote ([Setting up the app role](targets/azure-container-apps.md#setting-up-the-app-role)). Without one, everyone the apps sign in can change quotes.
+4. **Turn on built-in authentication on each app**, with Microsoft as its identity provider:
     - the registration's client ID and secret, with the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`;
     - allowed token audiences: the client ID and `api://<client ID>`;
     - **Restrict access** set to **Require authentication**, with a request that isn't signed in redirected to the sign-in page, and HTTPS required. In the Azure CLI, that is `az containerapp auth update --action RedirectToLoginPage --require-https true`.
@@ -234,14 +238,14 @@ CI signs in through this registration too, to check each rollout and to compare 
     - **It has no app roles:** the default access role, `00000000-0000-0000-0000-000000000000`.
     - **It has app roles, such as the one for changing quotes:** give it an app role that applications can hold, and assign that one. Don't assign the role for changing quotes: CI only prices and reads quotes.
 
-    With Microsoft Graph PowerShell, as a Cloud Application Administrator, for each connection's identity:
+    With Microsoft Graph PowerShell, as a Cloud Application Administrator, for each connection's identity. `AppRoleId` is the role chosen above: `00000000-0000-0000-0000-000000000000` for default access, or the app role's ID.
 
     ```powershell
     Connect-MgGraph -Scopes "AppRoleAssignment.ReadWrite.All", "Application.Read.All"
     New-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId "<the registration's service principal ID>" -BodyParameter @{
       PrincipalId = "<the connection identity's service principal ID>"
       ResourceId  = "<the registration's service principal ID>"
-      AppRoleId   = "00000000-0000-0000-0000-000000000000"
+      AppRoleId   = "<the role's ID>"
     }
     ```
 
@@ -249,7 +253,8 @@ CI signs in through this registration too, to check each rollout and to compare 
 6. **Make the pipeline** from `azure-pipelines.yml` ([Step 3](../deployment/ci/azure-devops.md#step-3-create-the-pipeline) under API Deployment):
     - On Azure Repos, the editor's Push may already have made it, with the build validation branch policy on `main` that checks pull requests. Where it couldn't, add the policy as Step 3 describes, or pull requests aren't checked.
     - Skip Step 3's release-tag permission: a workbench release is recorded on the app, not as a Git tag.
-    - When the pricing team takes models from MLflow on Databricks (section 1), add the pipeline variables `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, with **Keep this value secret** ticked on each.
+    - When the pipeline takes a model or an optimiser result from MLflow on Databricks (section 1), add the pipeline variables `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, with **Keep this value secret** ticked on each.
+    - Save it without running it: its first run is the first release, in section 10.
 7. **Let the pipeline use** both service connections, the three environments and the agent pool, under each one's **Security** settings. Otherwise the first run asks for each.
 
 The full detail of each item is on [Azure DevOps Pipelines](ci/azure-devops.md#setting-up).
@@ -262,13 +267,13 @@ The full detail of each item is on [Azure DevOps Pipelines](ci/azure-devops.md#s
     |---|---|---|
     | The registry's login server, with a repository name for the image, such as `pricingacr.azurecr.io/pricing` | `registry` in `[deploy.container]` in `haute.toml` ([The image](targets/azure-container-apps.md#the-image)) | Your IT team |
     | Each app's name and resource group | `container_app` and `resource_group` in `[workbench.app.dev]`, `[workbench.app.staging]` and `[workbench.app.prod]` in `haute.toml` ([The apps](targets/azure-container-apps.md#the-apps)) | Section 6 |
-    | The variable that holds each app's identity's client ID, such as `QUOTES_IDENTITY_CLIENT_ID` | `client_id_env` in each `[workbench.store.<environment>]` in `haute.toml` ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)) | Section 6, step 3 |
+    | With user-assigned identities, the variable that holds each app's identity's client ID, such as `QUOTES_IDENTITY_CLIENT_ID`. Leave it out with system-assigned identities | `client_id_env` in each `[workbench.store.<environment>]` in `haute.toml` ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)) | Section 6, step 3 |
     | The app role's value, when only some underwriters may change quotes | `edit_role` in `[workbench.app]` in `haute.toml` | Section 7 |
     | The service connections' names, when they aren't `haute-azure` and `haute-azure-dev` | `service_connection` in `[ci]`, and in `[ci.dev]` for the dev app's, in `haute.toml` | Section 8 |
     | The agent pool's name | `runner` in `[ci]` in `haute.toml` | Your IT team |
     | Each database's server address and name, and its schema when environments share a database | `server`, `database` and `schema` in `[dev]`, `[staging]` and `[prod]` in `connections.toml` ([On your machine](database/quote-store.md#on-your-machine)) | Section 4 |
 
-2. **Update the pipeline file.** After changing `[ci]` or `[ci.dev]`, run `haute ci update` ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)). Commit `haute.toml`, `connections.toml` and `azure-pipelines.yml`.
+2. **Update the pipeline file.** After changing `[ci]` or `[ci.dev]`, run `haute ci update` ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)). Commit `haute.toml`, `connections.toml` and `azure-pipelines.yml` on a branch: merging it is the first release, in section 10.
 3. **Make the tables** before the first release:
     1. Open **Schema** in the editor and choose `dev` in **Database**.
     2. Press **Export SQL** and download the script.
@@ -280,7 +285,8 @@ The full detail of each item is on [Azure DevOps Pipelines](ci/azure-devops.md#s
 
 ## 10. The first release
 
-1. **Merge a change to `main`.** The run builds the image, pushes it, rolls the staging app out to it and checks it. Its impact report says there is nothing to compare yet, since production has no release.
-2. **Start the production stage** from the run's page ([Releasing](ci/azure-devops.md#releasing)).
-3. **Open the staging and production apps' addresses** and sign in as an underwriter would.
-4. **Try a branch on the dev app.** Choose **Run pipeline**, pick the branch and tick **Deploy this branch to the dev app** ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). The branch must hold `haute.toml` with `[workbench.app.dev]` filled in: merge `main` into a branch made before that change. Then open the dev app's address.
+1. **Merge the settings to `main`** through a pull request. The pull request's run validates them. The merge's run builds the image, pushes it, rolls the staging app out to it and checks it. Its impact report says there is nothing to compare yet, since production has no release.
+2. **Check staging.** Open the staging app's address and sign in as an underwriter would.
+3. **Start the production stage** from the run's page ([Releasing](ci/azure-devops.md#releasing)).
+4. **Check production.** Open the production app's address and sign in.
+5. **Try a branch on the dev app.** Choose **Run pipeline**, pick the branch and tick **Deploy this branch to the dev app** ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). The branch must hold `haute.toml` with `[workbench.app.dev]` filled in: merge `main` into a branch made before that change. Then open the dev app's address.
