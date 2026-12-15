@@ -1,58 +1,64 @@
 # Setting Up on Azure
 
-What a workbench project needs on Azure DevOps, Azure Container Apps and Azure SQL before its first release. Your company's Azure foundations are usually in place already: the numbered steps make what is new for Haute, in the order to make it. Your IT team does most of it, once. Each step links to the page that explains it.
+A workbench project is released as an app. The app is a container that serves the underwriters' quote screens, prices each quote with the project's pricing calculation, and keeps the quotes in a SQL database. Each of the project's three environments, `dev`, `staging` and `prod`, has an app and a database of its own. Azure DevOps builds each release, rolls the staging app out to it, compares staging with production on saved quotes, and rolls production out when someone starts it. The pricing team tries a branch on the dev app before merging it.
 
-| Step | Who does it |
+This page sets all of that up on Azure Container Apps, Azure SQL and Azure DevOps, in the order to do it. Each section is one team's work, in numbered steps.
+
+| Section | Who does it |
 |---|---|
+| [What your company may already have](#what-your-company-may-already-have) | Your IT team checks it |
 | 1. The project | The pricing team |
-| 2. The registry | The pricing team names your company's registry in `haute.toml` |
-| 3. The databases | Your database's owners, with your IT team for the network |
-| 4. The Container Apps environment and the apps | Your IT team. The pricing team names the apps in `haute.toml` |
-| 5. Underwriters' sign-in | Your IT team |
-| 6. Azure DevOps | Your IT team |
-| 7. The databases' users | Your database's owners |
-| 8. Your machine and the tables | The pricing team |
-| 9. The first release | The pricing team |
+| 2. The apps' identities | Your IT team |
+| 3. The network | Your IT team's network engineers |
+| 4. The databases | Your database's owners |
+| 5. The Container Apps environment | Your IT team |
+| 6. The apps | Your IT team |
+| 7. Underwriters' sign-in | Your IT team, with a Microsoft Entra ID administrator |
+| 8. Azure DevOps | Your IT team, with an Azure DevOps administrator |
+| 9. The project's settings and the tables | The pricing team |
+| 10. The first release | The pricing team |
 
-- **Your company's foundations.** [What your company may already have](#what-your-company-may-already-have) lists the shared pieces Haute builds on: the network, the registry, the SQL server, and Azure DevOps with its agents. Your IT team checks them once against what Haute needs, and makes what's missing. Once they have, skip to [step 1](#1-the-project).
-- **Before step 3**, read [The network Haute needs](#the-network-haute-needs): the Container Apps environment's network can't be changed once it is made.
-- **When your IT team has finished**, the pricing team needs the names and addresses in [What the pricing team fills in](#what-the-pricing-team-fills-in).
+Three things on this page are called environments: the project's own (`dev`, `staging`, `prod`); Azure DevOps' environments (`dev`, `staging`, `production`), which the pipeline deploys to; and the one Container Apps environment that holds the three apps.
 
-Each environment, `dev`, `staging` and `prod`, has a database and an app of its own. The examples name the apps `marine-dev`, `marine-staging` and `marine`: use your own names.
+The examples name the apps `marine-dev`, `marine-staging` and `marine`, and their identities `id-marine-dev`, `id-marine-staging` and `id-marine`: use your own names.
 
 !!! note "On GitHub or GitLab"
     These steps follow a repository on Azure DevOps. On GitHub or GitLab, CI signs in as two
-    service principals held in the repository's secrets or variables, in place of step 6's
+    service principals held in the repository's secrets or variables, in place of section 8's
     service connections ([What your IT team sets up](targets/azure-container-apps.md#what-your-it-team-sets-up)),
     and the workflows are set up as [GitHub Actions](ci/github-actions.md) or
     [GitLab](ci/gitlab.md) says. Their jobs run on runners of your own on your network,
-    in place of step 6's agents ([GitHub](../deployment/ci/github-actions.md#running-the-jobs-on-your-own-runners),
+    in place of section 8's agents ([GitHub](../deployment/ci/github-actions.md#running-the-jobs-on-your-own-runners),
     [GitLab](../deployment/ci/gitlab.md#running-the-jobs-on-your-own-runners)).
 
 ---
 
 ## What your company may already have
 
-These are shared pieces of your company's Azure that Haute builds on. For each one you have, check it has what Haute needs. Make any you don't have as described. Once all are in place, skip to [step 1](#1-the-project).
+These are shared pieces of your company's Azure that Haute builds on. For each one you have, check it has what Haute needs. Make any you don't have as described. Once all are in place, skip to [section 1](#1-the-project).
+
+### Downloads from the internet: check this first
+
+Haute's jobs download packages and images directly from the internet: PyPI, Docker Hub, Debian's and Ubuntu's package sources, and Microsoft's container registry ([section 3](#3-the-network), step 4). Haute has no setting for a proxy or an internal package mirror. Where your company allows downloads only through a mirror, the agents need an exception for these hosts. Arrange it before you start, since it may take longest.
 
 ### Your virtual network and DNS
 
-- **A virtual network** that the agents, the Container Apps environment (step 4) and the registry's and databases' private endpoints are on or reach. It needs room for a subnet of the environment's own, `/27` or more.
+- **A virtual network** that the agents and the Container Apps environment are on or reach, and that reaches the registry's and the databases' private endpoints. It needs room for a subnet of the environment's own, `/27` or more ([section 3](#3-the-network)).
 - **Underwriters' and your team's machines** reach it, from the office or over its VPN.
-- **Private DNS.** The agents and the environment resolve `privatelink.azurecr.io`, for the registry. The agents and those machines resolve a zone for the environment's domain, which step 4 makes. Where your company holds its private DNS zones centrally, they are linked or forwarded there.
-- **Azure Policy** that allows what the steps make: a Container Apps environment, a private DNS zone or record for its domain, and a route table on its subnet. Some companies have yet to approve Container Apps.
+- **Private DNS.** The agents and the environment resolve `privatelink.azurecr.io`, for the registry. The agents and those machines resolve a zone for the environment's domain, which section 5 makes. Where your company holds its private DNS zones centrally, they are linked or forwarded there.
+- **Azure Policy** that allows what the sections below make: a Container Apps environment, a private DNS zone or record for its domain, and a route table on its subnet. Some companies have yet to approve Container Apps.
 
 ### The container registry
 
 - **Premium**, the only tier that takes a private endpoint, with **Public network access** set to **Disabled**.
 - **A private endpoint** in a subnet that both the agents and the Container Apps environment reach.
 - **Its DNS.** The private DNS zone `privatelink.azurecr.io` holds the endpoint's two A records: one for the registry, `<registry>`, and one for its data endpoint, `<registry>.<region>.data`. A private DNS zone group on the endpoint writes both: check they are there. Without them, neither the agents nor the apps reach the registry.
-- **Its Role assignment permissions mode** (`az acr show --name <registry> --query roleAssignmentMode`). Steps 4 and 6 give the apps **AcrPull** and the pipeline **AcrPush**, which only **RBAC Registry Permissions** honours. Under **RBAC Registry + ABAC Repository Permissions**, give Microsoft's equivalents in their place: **Container Registry Repository Reader** with **Container Registry Repository Catalog Lister** for AcrPull, and **Container Registry Repository Writer** for AcrPush ([Microsoft's ABAC repository permissions](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions)).
+- **Its Role assignment permissions mode** (`az acr show --name <registry> --query roleAssignmentMode`). Sections 2 and 8 give the apps **AcrPull** and the pipeline **AcrPush**, which only **RBAC Registry Permissions** honours. Under **RBAC Registry + ABAC Repository Permissions**, give Microsoft's equivalents in their place: **Container Registry Repository Reader** with **Container Registry Repository Catalog Lister** for AcrPull, and **Container Registry Repository Writer** for AcrPush ([Microsoft's ABAC repository permissions](https://learn.microsoft.com/azure/container-registry/container-registry-rbac-abac-repository-permissions)).
 
 ### The SQL server
 
 - **An Azure SQL Managed Instance, or an Azure SQL logical server**, with a Microsoft Entra ID administrator ([Azure SQL Managed Instance](database/access.md#azure-sql-managed-instance)). **Microsoft Entra-only authentication** can be on ([Signing in on Azure](database/access.md#signing-in-on-azure)).
-- **On a Managed Instance, a managed identity for the instance, holding the Directory Readers role** in Microsoft Entra ID or the Microsoft Graph permissions it stands for. Step 7's `CREATE USER ... FROM EXTERNAL PROVIDER` needs it to find the apps' identities in Microsoft Entra ID, and an instance long in use can still lack it. An instance made from the Azure CLI or a template has no identity unless one is asked for: `az sql mi update --assign-identity` gives it a system-assigned one. Without an identity, `CREATE USER` fails with "Server identity is not configured"; with one that holds neither, with "Server identity does not have Azure Active Directory Readers permission".
+- **On a Managed Instance, a managed identity for the instance, holding the Directory Readers role** in Microsoft Entra ID, or the lower-level permissions Microsoft lists in its place. A Privileged Role Administrator assigns it ([Microsoft's Directory Readers for Azure SQL](https://learn.microsoft.com/azure/azure-sql/database/authentication-aad-directory-readers-role)). Section 4's `CREATE USER ... FROM EXTERNAL PROVIDER` needs it to find the apps' identities, and an instance long in use can still lack it. An instance made from the Azure CLI or a template has no identity unless one is asked for: `az sql mi update --assign-identity` gives it a system-assigned one. Without an identity, `CREATE USER` fails with "Server identity is not configured"; with one that holds neither, with "Server identity does not have Azure Active Directory Readers permission".
 - **On a logical server, Public network access set to Disabled**, with its databases reached through private endpoints. Adding a private endpoint leaves public access on ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview#disable-public-access-to-your-logical-server)).
 
 ### Azure DevOps and its agents
@@ -62,38 +68,18 @@ These are shared pieces of your company's Azure that Haute builds on. For each o
 - **An agent pool of self-hosted agents** on your network: Microsoft-hosted agents can't reach the registry or the apps. Each agent needs ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)):
     - Ubuntu or Debian, with Docker, which the agent's user can run without `sudo`;
     - permission to install packages unattended, with `sudo apt-get`;
-    - the project's Python version in the agent's tool cache;
+    - the project's Python version in the agent's tool cache, which the pricing team gives you in section 1 ([Python in the agent's tool cache](../deployment/ci/azure-devops.md#python-in-the-agents-tool-cache));
     - the Azure CLI.
 
     A shared pool locked down without Docker or `sudo` can't run Haute's jobs: give Haute a pool of its own.
 
 ### Logs
 
-- **A Log Analytics workspace** for the Container Apps environment's logs (step 4).
-
-## The network Haute needs
-
-These rules are new even where the foundations exist, since they reach Haute's own environment and databases. Steps 3, 4 and 6 say the same: this puts them in one place for whoever writes the rules. All of it is TCP, inside your network:
-
-| From | To | Port | For |
-|---|---|---|---|
-| The Container Apps environment's subnet | A Managed Instance: its whole subnet, at its VNet-local endpoint, or its private endpoint | 1433 | The apps' quotes |
-| The Container Apps environment's subnet | An Azure SQL Database's private endpoint | 1433 to 65535, with the Redirect connection policy | The apps' quotes |
-| The Container Apps environment's subnet | The registry's private endpoint | 443 | Pulling each release's image |
-| The agents | The registry's private endpoint | 443 | Pushing each release's image |
-| The agents | The Container Apps environment's static IP address | 443 | Checking each rollout, and comparing staging with production |
-| Your team's machines | The databases, as the apps reach them | As for the apps | **Schema**, the tables' SQL, and `haute app serve` |
-| Underwriters' and your team's machines | The Container Apps environment's static IP address | 443 | Opening the apps |
-
-Microsoft recommends the Redirect connection policy for an Azure SQL Database reached through a private endpoint, and gives the port range it needs ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)).
-
-The agents and the environment must resolve `privatelink.azurecr.io`. The agents and underwriters' and your team's machines must resolve the environment's own zone (step 4). Each resolves them through links to its virtual network or through your company's DNS.
-
-Outbound traffic to the internet is in step 4 for the apps and step 6 for the agents.
+- **A Log Analytics workspace** for the Container Apps environment's logs (section 5).
 
 ## 1. The project
 
-- Run `haute init` and answer:
+1. **Make the project.** Run `haute init` and answer:
 
     | It asks | Answer |
     |---|---|
@@ -105,143 +91,196 @@ Outbound traffic to the internet is in step 4 for the apps and step 6 for the ag
 
     It writes `haute.toml`, `connections.toml`, `.env.example` and `azure-pipelines.yml`.
 
-- Push the project to its repository in Azure Repos.
+2. **Push it** to its repository in Azure Repos.
+3. **Tell your IT team:**
+    - the project's Python version, the `versionSpec` in `azure-pipelines.yml`, for the agents' tool cache;
+    - whether only some underwriters may change quotes, and if so the app role's value, such as `Quotes.Edit` ([Signing underwriters in](targets/azure-container-apps.md#signing-underwriters-in));
+    - the hosts each Import in your workbench reaches, if any, and its connection variables ([An Import's connections](database/quote-store.md#an-imports-connections));
+    - whether your pipeline takes a model or an optimiser result from MLflow on Databricks.
 
-## 2. The registry
+## 2. The apps' identities
 
-- Each release's image is pushed to your company's registry ([The container registry](#the-container-registry)), in a repository of its own that the first push creates. In `haute.toml`, name both in `[deploy.container]` as `registry`, such as `pricingacr.azurecr.io/pricing` ([The image](targets/azure-container-apps.md#the-image)).
-- The pipeline's identities get their roles on it in step 6, and each app's identity in step 4.
+Each app signs in to the registry and to its database as a user-assigned managed identity. Your IT team makes it apart from the app, so it can be given its access before the app exists, and it is kept if the app is made again.
 
-## 3. The databases
+1. **Make three user-assigned managed identities**, one for each app: `id-marine-dev`, `id-marine-staging` and `id-marine`. Note each one's client ID and resource ID: section 6 uses both.
+2. **Give each one AcrPull** on the registry, or its equivalents under ABAC repository permissions ([The container registry](#the-container-registry)).
 
-- **A database for each environment**, `dev`, `staging` and `prod`, on your company's SQL server ([The SQL server](#the-sql-server)). Environments can instead share a database, each in a SQL schema of its own (`HAUTE_STORE_SCHEMA`).
-- **Network access from your team's machines**, over your network or its VPN, to `dev`, and to each database they run the schema's SQL on or compare in **Schema** ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)).
-- **Network access from the apps' Container Apps environment.** Decide how now, since step 4 fixes the environment's network when it makes it. Make the rule once the environment exists ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)):
-    - **A Managed Instance at its VNet-local endpoint**, `<instance>.<dns-zone>.database.windows.net`: an inbound rule on the network security group of the instance's subnet, from the environment's subnet, on TCP port 1433, to the instance's whole subnet. That is all either connection type needs, Redirect as well as Proxy ([Microsoft's connection types](https://learn.microsoft.com/azure/azure-sql/managed-instance/connection-types-overview)).
-    - **A Managed Instance through a private endpoint**: TCP port 1433 to the endpoint's address ([Microsoft's private endpoints](https://learn.microsoft.com/azure/azure-sql/managed-instance/private-endpoint-overview)).
-    - **An Azure SQL Database**: a private endpoint, on the ports [The network Haute needs](#the-network-haute-needs) gives.
+With system-assigned identities instead, skip this section. An app's system-assigned identity exists only once section 6 makes the app: give it AcrPull and its database user (section 4, step 3) then.
 
-## 4. The Container Apps environment and the apps
+## 3. The network
 
-**The Container Apps environment.** The apps can go in one your company already has, if it meets everything below: its network, its accessibility and its type can't be changed once it is made. Otherwise make one.
+The environment's subnet comes first: the rules name it, and the environment's static IP address is taken from it.
 
-- **Its network.** A subnet of your virtual network that reaches the databases and the registry's private endpoint. That subnet is delegated to `Microsoft.App/environments`, and is at least `/27` for a workload profiles environment ([Microsoft's virtual network requirements](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)). Neither the network nor the subnet's size can be changed once the environment is made.
-- **Internal.** **Internal** accessibility, so its apps have no public address. It can't be changed later either. Its apps are then reached at the environment's static IP address. Give it a private DNS zone named for the environment's default domain, holding two A records to that address: a wildcard, `*`, and one for the domain itself, `@`. Make it resolvable as [The network Haute needs](#the-network-haute-needs) says.
-- **Outbound through a firewall.** Sending the environment's outbound traffic through a firewall needs a workload profiles environment, Azure's default type, and a route table on its subnet that sends `0.0.0.0/0` to the firewall ([Microsoft's outbound traffic control](https://learn.microsoft.com/azure/container-apps/user-defined-routes)). Allow what Microsoft's [Use Azure Firewall with Azure Container Apps](https://learn.microsoft.com/azure/container-apps/use-azure-firewall) lists for every environment and for managed identity. When the logs go to Log Analytics, also allow the `AzureMonitor` service tag on TCP port 443 ([Microsoft's network requirements](https://learn.microsoft.com/azure/container-apps/firewall-integration#outbound)). The apps reach nothing else outside your network, apart from an Import's connections.
-- **Its logs.** Send them to your Log Analytics workspace, and keep them. When the app gives an underwriter an incident id, the details of that incident are only in the app's log.
+1. **Allocate the environment's subnet** on a virtual network that reaches the databases and the registry's private endpoint. It is `/27` or more, delegated to `Microsoft.App/environments` ([Microsoft's virtual network requirements](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)). Neither the network nor the subnet's size can be changed once section 5 makes the environment on it.
+2. **Allow the traffic inside your network**, all of it TCP:
 
-**Three Container Apps**, one for each environment: `marine-dev`, `marine-staging` and `marine`. Your team tries a branch on the dev app before merging it ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). Each app has:
+    | From | To | Port | For |
+    |---|---|---|---|
+    | The environment's subnet | A Managed Instance's whole subnet, at its VNet-local endpoint: an inbound rule on the network security group of the instance's subnet | 1433 | The apps' quotes |
+    | The environment's subnet | A Managed Instance's private endpoint | 1433 | The apps' quotes |
+    | The environment's subnet | An Azure SQL Database's private endpoint | 1433 to 65535, with the Redirect connection policy | The apps' quotes |
+    | The environment's subnet | The registry's private endpoint | 443 | Pulling each release's image |
+    | The agents | The registry's private endpoint | 443 | Pushing each release's image |
+    | The agents | The environment's subnet | 443 | Checking each rollout, and comparing staging with production |
+    | Underwriters' and your team's machines | The environment's subnet | 443 | Opening the apps |
+    | Your team's machines | The databases, as the apps reach them | As for the apps | **Schema**, the tables' SQL, and `haute app serve` |
 
-| Setting | Value |
-|---|---|
-| Image | Any image to start from: the first rollout replaces it |
-| Ingress | Enabled and external. In an internal environment, external means reachable from your virtual network, outside the Container Apps environment, not from the internet. The CI jobs must reach the app's address, and each release's own address beside it under the environment's domain. Its target port is the `port` in `[deploy.container]` (8080 as `haute init` writes it) |
-| Revision mode | Single |
-| Identity | A managed identity: its system-assigned one, or a user-assigned one attached to it |
-| Registry | **AcrPull** on the registry for that identity, and the registry set on the app to pull with that same identity, as below. Without it a new release never starts |
-| Environment variables | `HAUTE_ENVIRONMENT` (`dev`, `staging` or `prod`), `HAUTE_STORE_SERVER` and `HAUTE_STORE_DATABASE` ([Where the database is](database/quote-store.md#where-the-database-is)). Also `HAUTE_STORE_SCHEMA` when environments share a database, and, with a user-assigned identity, the variable that holds its client ID ([What the pricing team fills in](#what-the-pricing-team-fills-in)). A workbench with Imports also needs each Import's connection variables ([An Import's connections](database/quote-store.md#an-imports-connections)) |
-| CPU and memory | Enough for your pipeline's models. An app may scale to zero: its first request then waits while a replica starts |
-| Scale | At most **one** replica: a minimum of 0 or 1 and a maximum of 1. Single revision mode doesn't limit replicas, and Azure allows up to ten by default. The app keeps who is editing each quote in its own memory, so a second replica would let two underwriters edit the same quote at once |
+    At a Managed Instance's VNet-local endpoint, port 1433 to the instance's whole subnet is all either connection type needs, Redirect as well as Proxy ([Microsoft's connection types](https://learn.microsoft.com/azure/azure-sql/managed-instance/connection-types-overview)). Microsoft recommends the Redirect connection policy for an Azure SQL Database reached through a private endpoint, and gives the port range it needs ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)).
 
-Set each app's registry to pull with the app's identity. With its system-assigned identity:
+3. **The environment's outbound traffic**, when it goes through a firewall. Put a route table on its subnet that sends `0.0.0.0/0` to the firewall ([Microsoft's outbound traffic control](https://learn.microsoft.com/azure/container-apps/user-defined-routes)). Allow what Microsoft's [Use Azure Firewall with Azure Container Apps](https://learn.microsoft.com/azure/container-apps/use-azure-firewall) lists for every environment and for managed identity. When the logs go to Log Analytics, also allow the `AzureMonitor` service tag on TCP port 443 ([Microsoft's network requirements](https://learn.microsoft.com/azure/container-apps/firewall-integration#outbound)). The apps reach nothing else outside your network, apart from the hosts the pricing team named for its Imports (section 1).
+4. **The agents' outbound traffic**, when it goes through a firewall. Allow what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url), and for Haute's jobs:
 
-```bash
-az containerapp registry set --name <app> --resource-group <resource group> \
-  --server <registry>.azurecr.io --identity system
-```
+    | For | Hosts | Port |
+    |---|---|---|
+    | Python packages | `pypi.org`, `files.pythonhosted.org` | HTTPS 443 |
+    | The image's base image | Its registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io` and the hosts Docker serves image layers from. Docker's own list names `production.cloudfront.docker.com` and Microsoft's names `production.cloudflare.docker.com`: allow both | HTTPS 443 |
+    | Packages the image installs | `deb.debian.org` | HTTP 80 |
+    | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
+    | The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com` on HTTP 80, and `esm.ubuntu.com` and `packages.microsoft.com` on HTTPS 443 | Each source's own |
+    | Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` | HTTPS 443 |
 
-With a user-assigned identity, give the identity's resource ID in place of `system`.
+    The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it. A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache.
 
-In `haute.toml`, name each app and its resource group in `[workbench.app.dev]`, `[workbench.app.staging]` and `[workbench.app.prod]` ([The apps](targets/azure-container-apps.md#the-apps)).
+## 4. The databases
 
-## 5. Underwriters' sign-in
+1. **Make a database for each environment** on your company's SQL server ([The SQL server](#the-sql-server)), such as `marine_dev`, `marine_staging` and `marine_prod`. Environments can instead share a database, each in a SQL schema of its own (`HAUTE_STORE_SCHEMA`).
+2. **Check the way in.** Section 3's rules let the environment's subnet and your team's machines reach the databases. A Managed Instance's VNet-local endpoint name is in public DNS and resolves to its address inside your network, so it needs no private DNS zone. A private endpoint needs its private DNS zone set up as Microsoft describes, for a [Managed Instance](https://learn.microsoft.com/azure/azure-sql/managed-instance/private-endpoint-overview) or an [Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview).
+3. **Make a user for each app's identity** in its environment's database, as a Microsoft Entra ID administrator of the server. The user takes the identity's name:
 
-One app registration in Microsoft Entra ID signs underwriters and your team in to all three apps. It has:
+    ```sql
+    CREATE USER [id-marine-staging] FROM EXTERNAL PROVIDER;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON SCHEMA::dbo TO [id-marine-staging];
+    ```
 
-- a redirect URI for each app, `https://<the app's address>/.auth/login/aad/callback`, with ID tokens issued;
-- version 2 access tokens (`api.requestedAccessTokenVersion` 2 in its manifest), so that a token CI asks for names the registration's client ID as its audience;
-- a client secret, which the apps' built-in authentication holds. It expires, so note the date ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after));
-- if you set `edit_role`: the app role it names, which users and groups can hold, assigned to the underwriters who quote ([Signing underwriters in](targets/azure-container-apps.md#signing-underwriters-in)).
+    The grant is on the whole schema: more than the app needs, and it covers tables added later. The least the app needs is in [What the database's owners set up](database/access.md#what-the-databases-owners-set-up). An environment in a schema of its own takes that schema in place of `dbo`. The app checks every permission as it starts, and names each one it lacks.
 
-On each app, turn on built-in authentication with Microsoft as its identity provider:
+4. **Give your team access** through a Microsoft Entra ID group, `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER;` in each database ([Signing in on Azure](database/access.md#signing-in-on-azure)). The group has:
+    - on `dev`, what the apps' users have;
+    - on staging and production, read access to their tables, to compare the schema with them;
+    - on every database, the right to create and change its tables, when the pricing team runs the tables' SQL in section 9. Otherwise you run it.
+5. **Give the pricing team** the server's address, `tcp:<instance>.<dns-zone>.database.windows.net,1433` for a Managed Instance, and each database's name, with its schema when environments share one.
 
-- the registration's client ID and secret, with the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`;
-- allowed token audiences: the client ID and `api://<client ID>`;
-- **Restrict access** set to **Require authentication**, with a request that isn't signed in redirected to the sign-in page, and HTTPS required. In the Azure CLI, that is `az containerapp auth update --action RedirectToLoginPage --require-https true`.
+## 5. The Container Apps environment
 
-**CI signs in through the registration too**, to check each rollout and to compare staging with production. If the registration's enterprise application requires assignment, assign CI's two identities to it as well: the service principals or managed identities behind step 6's two service connections. Do it through Microsoft Graph or PowerShell. Without the assignment, CI gets no token to check the app. The role to assign depends on the registration:
+The apps can go in an environment your company already has, if it meets step 1: its network, its accessibility and its type can't be changed once it is made. Otherwise make one.
 
-- **It has no app roles:** assign the default access role.
-- **It has app roles, such as the one `edit_role` names:** give it an app role that applications can hold, and assign that one. Don't assign `edit_role`'s role: CI only prices and reads quotes.
+1. **Make the environment** on the subnet from section 3, step 1:
+    - a workload profiles environment, Azure's default type, which a route table to a firewall needs;
+    - **Internal** accessibility, so its apps have no public address;
+    - its logs sent to your Log Analytics workspace.
+2. **Note its static IP address and its default domain.**
+3. **Give its domain a private DNS zone**, named for the environment's default domain, holding two A records to the static IP address: a wildcard, `*`, and one for the domain itself, `@`. The agents and underwriters' and your team's machines must resolve it, through links to their virtual networks or through your company's DNS.
+4. **Keep its logs** as your company keeps other applications' logs. When the app gives an underwriter an incident id, the details of that incident are only in the app's log.
 
-## 6. Azure DevOps
+## 6. The apps
 
-Your IT team creates, in your Azure DevOps project ([Azure DevOps and its agents](#azure-devops-and-its-agents)):
+1. **Make three Container Apps** in the environment, `marine-dev`, `marine-staging` and `marine`, each with:
 
-- **Two service connections.** `haute-azure` rolls out staging and production, and `haute-azure-dev` rolls out the dev app alone. The dev stage runs on any branch, whose pipeline file whoever pushes the branch can change. So it has a connection of its own, and a branch control check on `haute-azure` lets only `main`'s runs use that one.
-- **Three environments**, `dev`, `staging` and `production`, which the pipeline's stages deploy to. They are Azure DevOps' own: not Haute's environments, nor step 4's Container Apps environment. `staging` and `production` must exist before the first run on `main`.
-- **The pipeline**, run on your agent pool.
+    | Setting | Value |
+    |---|---|
+    | Identity | Its user-assigned identity from section 2 |
+    | Image | Any image to start from, such as Microsoft's sample `mcr.microsoft.com/dotnet/samples:aspnetapp`: the first rollout replaces it |
+    | Ingress | Enabled and external. In an internal environment, external means reachable from your virtual network, outside the Container Apps environment, not from the internet. The CI jobs must reach the app's address, and each release's own address beside it under the environment's domain |
+    | Target port | `8080`, the `port` in `[deploy.container]` as `haute init` writes it |
+    | Revision mode | Single |
+    | CPU and memory | Enough for the pricing calculation's models, as the pricing team asks. An app may scale to zero: its first request then waits while a replica starts |
+    | Scale | At most **one** replica: a minimum of 0 or 1 and a maximum of 1. Single revision mode doesn't limit replicas, and Azure allows up to ten by default. The app keeps who is editing each quote in its own memory, so a second replica would let two underwriters edit the same quote at once |
 
-They give each connection's identity its roles, assign both identities to step 5's sign-in registration where that registration requires assignment, and give the pipeline permission to use each of these and the agent pool. [Setting up](ci/azure-devops.md#setting-up) and [A dev app](ci/azure-devops.md#a-dev-app) on the Azure DevOps Pipelines page are the full list, with each item's settings.
+2. **Set each app to pull from the registry as its identity.** Without it, a new release never starts:
 
-**When the agents' outbound traffic goes through a firewall**, allow what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url), and for Haute's jobs:
+    ```bash
+    az containerapp registry set --name <app> --resource-group <resource group> \
+      --server <registry>.azurecr.io --identity <the identity's resource ID>
+    ```
 
-| For | Hosts | Port |
-|---|---|---|
-| Python packages | `pypi.org`, `files.pythonhosted.org` | HTTPS 443 |
-| The image's base image | Its registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io` and the hosts Docker serves image layers from. Docker's own list names `production.cloudfront.docker.com` and Microsoft's names `production.cloudflare.docker.com`: allow both | HTTPS 443 |
-| Packages the image installs | `deb.debian.org` | HTTP 80 |
-| The packaged app test's SQL Server | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
-| The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com` on HTTP 80, and `esm.ubuntu.com` and `packages.microsoft.com` on HTTPS 443 | Each source's own |
-| Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` | HTTPS 443 |
+3. **Set each app's environment variables** ([Where the database is](database/quote-store.md#where-the-database-is)):
 
-The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it.
+    | Variable | `marine-dev` | `marine-staging` | `marine` |
+    |---|---|---|---|
+    | `HAUTE_ENVIRONMENT` | `dev` | `staging` | `prod` |
+    | `HAUTE_STORE_SERVER` | The server's address, from section 4 | The same | The same |
+    | `HAUTE_STORE_DATABASE` | `dev`'s database | Staging's database | Production's database |
+    | `QUOTES_IDENTITY_CLIENT_ID` | `id-marine-dev`'s client ID | `id-marine-staging`'s client ID | `id-marine`'s client ID |
+    | `HAUTE_STORE_SCHEMA` | Only when environments share a database: `dev`'s schema | Staging's schema | Production's schema |
 
-A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache.
+    The client ID's variable is the one the pricing team names in `client_id_env` (section 9): agree the name with them. A workbench with Imports also needs each Import's connection variables ([An Import's connections](database/quote-store.md#an-imports-connections)).
 
-**No proxy or package mirror.** Haute has no setting for either, so the jobs reach these hosts directly. Where your company lets its agents download only through an internal mirror, allow these hosts for Haute's agents.
+4. **Note each app's address**, `https://<app>.<default domain>`, for section 7.
 
-## 7. The databases' users
+With system-assigned identities, turn on each app's identity in step 1, then give it AcrPull and its database user (section 4, step 3). In step 2, give `--identity system`, and leave out `QUOTES_IDENTITY_CLIENT_ID` in step 3.
 
-- In each environment's database, a user for its app's identity, with the privileges the app checks for as it starts ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)). On a Managed Instance, making it needs the instance's own identity ([The SQL server](#the-sql-server)).
-- Your team's access, best given to a Microsoft Entra ID group ([Signing in on Azure](database/access.md#signing-in-on-azure)).
+## 7. Underwriters' sign-in
 
-## 8. Your machine and the tables
+1. **Make one app registration** in Microsoft Entra ID, which signs underwriters and your team in to all three apps. It has:
+    - a redirect URI for each app, `https://<the app's address>/.auth/login/aad/callback`, with ID tokens issued;
+    - version 2 access tokens (`api.requestedAccessTokenVersion` 2 in its manifest), so that a token CI asks for names the registration's client ID as its audience;
+    - a client secret, which the apps' built-in authentication holds. It expires, so note the date ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after)).
+2. **Decide who may change quotes.** When the pricing team named an app role in section 1, make it on the registration and assign it to the underwriters who quote ([Setting up the app role](targets/azure-container-apps.md#setting-up-the-app-role)). Without one, everyone the apps sign in can change quotes.
+3. **Turn on built-in authentication on each app**, with Microsoft as its identity provider:
+    - the registration's client ID and secret, with the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`;
+    - allowed token audiences: the client ID and `api://<client ID>`;
+    - **Restrict access** set to **Require authentication**, with a request that isn't signed in redirected to the sign-in page, and HTTPS required. In the Azure CLI, that is `az containerapp auth update --action RedirectToLoginPage --require-https true`.
 
-- Fill in each server and database in `connections.toml`: `dev` first, and the staging and production databases if you compare your schema with them ([On your machine](database/quote-store.md#on-your-machine)). A Managed Instance's server is `tcp:<instance>.<dns-zone>.database.windows.net,1433`.
-- Make the tables before the first release:
+CI signs in through this registration too, to check each rollout and to compare staging with production. Section 8, step 4, lets it.
 
-    1. Open **Schema** and choose `dev` in **Database**.
+## 8. Azure DevOps
+
+1. **Make the service connection `haute-azure`**, which rolls out staging and production: **Azure Resource Manager**, signing in by **Workload identity federation**, scoped to the subscription the registry and the apps are in ([Signing in to Azure](../deployment/ci/azure-devops.md#signing-in-to-azure)). Give its identity:
+    - **AcrPush** and **Reader** on the registry;
+    - **Container Apps Contributor** on `marine-staging` and `marine`.
+2. **Make the service connection `haute-azure-dev`** the same way, for the dev app alone. Give its identity **AcrPush** and **Reader** on the registry, and **Container Apps Contributor** on `marine-dev` alone.
+3. **Allow only `main` to use `haute-azure`.** Under its **Approvals and checks**, add a branch control check allowing `refs/heads/main` alone. The dev stage runs on any branch, whose pipeline file whoever pushes the branch can change, so it uses `haute-azure-dev` instead.
+4. **Let both identities sign in to the apps**, where the sign-in registration's enterprise application requires assignment. Without the assignment, CI gets no token to check the app. The role to assign depends on the registration:
+    - **It has no app roles:** the default access role, `00000000-0000-0000-0000-000000000000`.
+    - **It has app roles, such as the one for changing quotes:** give it an app role that applications can hold, and assign that one. Don't assign the role for changing quotes: CI only prices and reads quotes.
+
+    With Microsoft Graph PowerShell, as a Cloud Application Administrator, for each connection's identity:
+
+    ```powershell
+    Connect-MgGraph -Scopes "AppRoleAssignment.ReadWrite.All", "Application.Read.All"
+    New-MgServicePrincipalAppRoleAssignedTo -ServicePrincipalId "<the registration's service principal ID>" -BodyParameter @{
+      PrincipalId = "<the connection identity's service principal ID>"
+      ResourceId  = "<the registration's service principal ID>"
+      AppRoleId   = "00000000-0000-0000-0000-000000000000"
+    }
+    ```
+
+5. **Make three Azure DevOps environments**, `dev`, `staging` and `production`, under **Pipelines** → **Environments** → **New environment**, each with Resource **None**. Under each one's **Approvals and checks**, add an **Exclusive lock**, so one rollout of it runs at a time. Add an **Approvals** check on `production` if someone other than whoever starts the stage must approve it. Make `staging` and `production` before the first run on `main`: a run that a push starts can't make them.
+6. **Make the pipeline** from `azure-pipelines.yml` ([Step 3](../deployment/ci/azure-devops.md#step-3-create-the-pipeline) under API Deployment):
+    - On Azure Repos, the editor's Push may already have made it, with the build validation branch policy on `main` that checks pull requests. Where it couldn't, add the policy as Step 3 describes, or pull requests aren't checked.
+    - Skip Step 3's release-tag permission: a workbench release is recorded on the app, not as a Git tag.
+    - When the pricing team takes models from MLflow on Databricks (section 1), add the pipeline variables `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, with **Keep this value secret** ticked on each.
+7. **Let the pipeline use** both service connections, the three environments and the agent pool, under each one's **Security** settings. Otherwise the first run asks for each.
+
+The full detail of each item is on [Azure DevOps Pipelines](ci/azure-devops.md#setting-up).
+
+## 9. The project's settings and the tables
+
+1. **Fill in the project's two files** with what your IT team made:
+
+    | What | Where it goes | From |
+    |---|---|---|
+    | The registry's login server, with a repository name for the image, such as `pricingacr.azurecr.io/pricing` | `registry` in `[deploy.container]` in `haute.toml` ([The image](targets/azure-container-apps.md#the-image)) | Your IT team |
+    | Each app's name and resource group | `container_app` and `resource_group` in `[workbench.app.dev]`, `[workbench.app.staging]` and `[workbench.app.prod]` in `haute.toml` ([The apps](targets/azure-container-apps.md#the-apps)) | Section 6 |
+    | The variable that holds each app's identity's client ID, such as `QUOTES_IDENTITY_CLIENT_ID` | `client_id_env` in each `[workbench.store.<environment>]` in `haute.toml` ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)) | Section 6, step 3 |
+    | The app role's value, when only some underwriters may change quotes | `edit_role` in `[workbench.app]` in `haute.toml` | Section 7 |
+    | The service connections' names, when they aren't `haute-azure` and `haute-azure-dev` | `service_connection` in `[ci]`, and in `[ci.dev]` for the dev app's, in `haute.toml` | Section 8 |
+    | The agent pool's name | `runner` in `[ci]` in `haute.toml` | Your IT team |
+    | Each database's server address and name, and its schema when environments share a database | `server`, `database` and `schema` in `[dev]`, `[staging]` and `[prod]` in `connections.toml` ([On your machine](database/quote-store.md#on-your-machine)) | Section 4 |
+
+2. **Update the pipeline file.** After changing `[ci]` or `[ci.dev]`, run `haute ci update` ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)). Commit `haute.toml`, `connections.toml` and `azure-pipelines.yml`.
+3. **Make the tables** before the first release:
+    1. Open **Schema** in the editor and choose `dev` in **Database**.
     2. Press **Export SQL** and download the script.
-    3. Run it on `dev`, staging and production.
+    3. Run it on `dev`, staging and production, or give it to your database's owners to run.
 
-    One script serves all three when their tables are in the same SQL schema. An environment with a schema of its own needs its own script ([Changing an environment's tables](database/changes.md#changing-an-environments-tables)).
+    One script serves all three when their tables are in the same SQL schema. An environment with a schema of its own needs its own script ([Changing an environment's tables](database/changes.md#changing-an-environments-tables)). A release whose database lacks its tables opens no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 
-    A release whose database lacks its tables opens no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
+4. **Try the app on your machine.** `haute app serve` opens it on `dev`'s database, signed in as you ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
 
-- `haute app serve` then opens the app on `dev`'s database, signed in as you ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
+## 10. The first release
 
-## 9. The first release
-
-- Merge a change to `main`. The run builds the image, pushes it, rolls the staging app out to it and checks it. Its impact report says there is nothing to compare yet, since production has no release.
-- Start the production stage from the run's page ([Releasing](ci/azure-devops.md#releasing)).
-- Open the staging and production apps' addresses and sign in as an underwriter would.
-- Try a branch on the dev app: choose **Run pipeline**, pick the branch and tick **Deploy this branch to the dev app** ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). The branch must hold `haute.toml` with `[workbench.app.dev]` filled in: merge `main` into a branch made before that change. Then open the dev app's address.
-
----
-
-## What the pricing team fills in
-
-What your IT team makes in the steps above, the pricing team names in the project's two files:
-
-| What | Where it goes | Step |
-|---|---|---|
-| The registry's login server, with a repository name for the image, such as `pricingacr.azurecr.io/pricing` | `registry` in `[deploy.container]` in `haute.toml` | 2 |
-| Each database's server address and name, and its SQL schema when environments share a database | `server`, `database` and `schema` in `[dev]`, `[staging]` and `[prod]` in `connections.toml` | 3, 8 |
-| Each app's name and resource group | `container_app` and `resource_group` in `[workbench.app.dev]`, `[workbench.app.staging]` and `[workbench.app.prod]` in `haute.toml` | 4 |
-| With user-assigned identities: the name of the environment variable that holds the identity's client ID on the app, such as `QUOTES_IDENTITY_CLIENT_ID`. Your IT team sets the variable, under the name you agree | `client_id_env` in each `[workbench.store.<environment>]` in `haute.toml` ([What the database's owners set up](database/access.md#what-the-databases-owners-set-up)) | 4 |
-| The app role's value, when only some underwriters may change quotes | `edit_role` in `[workbench.app]` in `haute.toml` | 5 |
-| The service connections' names, when they aren't `haute-azure` and `haute-azure-dev` | `service_connection` in `[ci]`, and in `[ci.dev]` for the dev app's, in `haute.toml` | 6 |
-| The agent pool's name | `runner` in `[ci]` in `haute.toml` | 6 |
-
-After changing `[ci]` or `[ci.dev]`, run `haute ci update` and commit `azure-pipelines.yml` ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)).
+1. **Merge a change to `main`.** The run builds the image, pushes it, rolls the staging app out to it and checks it. Its impact report says there is nothing to compare yet, since production has no release.
+2. **Start the production stage** from the run's page ([Releasing](ci/azure-devops.md#releasing)).
+3. **Open the staging and production apps' addresses** and sign in as an underwriter would.
+4. **Try a branch on the dev app.** Choose **Run pipeline**, pick the branch and tick **Deploy this branch to the dev app** ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). The branch must hold `haute.toml` with `[workbench.app.dev]` filled in: merge `main` into a branch made before that change. Then open the dev app's address.

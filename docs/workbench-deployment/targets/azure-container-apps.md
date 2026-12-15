@@ -53,7 +53,7 @@ edit_role = "Quotes.Edit"
 
 Your IT team makes the app role and gives it to the underwriters who quote, in Microsoft Entra ID. Azure's built-in authentication then passes each signed-in person's roles to the app with every request, and the app reads them from there.
 
-1. **Make the role.** In the Microsoft Entra admin center, open **App registrations** and choose the registration that signs underwriters in ([step 5](../setting-up-on-azure.md#5-underwriters-sign-in)). Under **App roles**, choose **Create app role** and fill in:
+1. **Make the role.** In the Microsoft Entra admin center, open **App registrations** and choose the registration that signs underwriters in ([section 7](../setting-up-on-azure.md#7-underwriters-sign-in)). Under **App roles**, choose **Create app role** and fill in:
 
     | Field | What to enter |
     |---|---|
@@ -65,7 +65,7 @@ Your IT team makes the app role and gives it to the underwriters who quote, in M
 2. **Give it to the underwriters who quote.** Open **Enterprise apps**, choose the same application, and under **Users and groups** choose **Add user/group**. Pick the people or a group, choose the role under **Select a role**, and press **Assign**. Giving the role to a group needs Microsoft Entra ID P1 or P2.
 3. **Check each app.** One registration signs underwriters in to every app, so the role holds on all of them. Sign in as someone who holds the role and as someone who doesn't: the first can change a quote, and the second can only read it.
 
-Once the registration has an app role, CI's identity needs an app role of its own wherever the application requires assignment ([step 5](../setting-up-on-azure.md#5-underwriters-sign-in)).
+Once the registration has an app role, CI's identity needs an app role of its own wherever the application requires assignment ([section 8](../setting-up-on-azure.md#8-azure-devops)).
 
 ## The image
 
@@ -87,25 +87,25 @@ The image installs the scoring runtime and the quote store's packages, with the 
 
 ## What your IT team sets up
 
-Your IT team sets these up once, in the order [Setting Up on Azure](../setting-up-on-azure.md) gives. This table says why each is needed. Where a step of Setting Up on Azure sets an item, the table names the step.
+Your IT team sets these up once, in the order [Setting Up on Azure](../setting-up-on-azure.md) gives. This table says why each is needed. Where a section of Setting Up on Azure sets an item, the table names the section.
 
 | What | Why |
 |---|---|
-| An identity for CI. On Azure DevOps, a service connection, so the pipeline holds no secret ([step 6](../setting-up-on-azure.md#6-azure-devops)). On GitHub and GitLab, one service principal, its tenant, client ID, secret and subscription in the CI secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and `AZURE_SUBSCRIPTION_ID` | CI pushes the image, rolls the apps out and compares them as this identity |
+| An identity for CI. On Azure DevOps, a service connection, so the pipeline holds no secret ([section 8](../setting-up-on-azure.md#8-azure-devops)). On GitHub and GitLab, one service principal, its tenant, client ID, secret and subscription in the CI secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and `AZURE_SUBSCRIPTION_ID` | CI pushes the image, rolls the apps out and compares them as this identity |
 | AcrPush on the registry, and Container Apps Contributor on both apps, for that identity. A service connection's identity needs Reader on the registry too | To push the image, and to change and tag the apps |
-| Revision mode: Single ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | One release takes requests at a time |
-| Scale: at most one replica ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The app keeps who is editing each quote in its own memory, so a second replica would let two underwriters edit the same quote at once. Single revision mode doesn't limit replicas |
-| Ingress: external ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The check asks the new release at its own address, then at the app's |
-| Built-in authentication on each app ([step 5](../setting-up-on-azure.md#5-underwriters-sign-in)), which CI's identity signs in through too ([step 6](../setting-up-on-azure.md#6-azure-devops)) | Underwriters sign in through it, and so do the check and the comparison |
-| Identity and Registry ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The app pulls each release's image as itself: without it a new release never starts |
-| Ingress target port ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The image serves the app on that port |
-| Environment variables ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | Which environment the app is, and where its database is ([Where the database is](../database/quote-store.md#where-the-database-is)) |
+| Revision mode: Single ([section 6](../setting-up-on-azure.md#6-the-apps)) | One release takes requests at a time |
+| Scale: at most one replica ([section 6](../setting-up-on-azure.md#6-the-apps)) | The app keeps who is editing each quote in its own memory, so a second replica would let two underwriters edit the same quote at once. Single revision mode doesn't limit replicas |
+| Ingress: external ([section 6](../setting-up-on-azure.md#6-the-apps)) | The check asks the new release at its own address, then at the app's |
+| Built-in authentication on each app ([section 7](../setting-up-on-azure.md#7-underwriters-sign-in)), which CI's identity signs in through too ([section 8](../setting-up-on-azure.md#8-azure-devops)) | Underwriters sign in through it, and so do the check and the comparison |
+| Identity and Registry ([section 6](../setting-up-on-azure.md#6-the-apps)) | The app pulls each release's image as itself: without it a new release never starts |
+| Ingress target port ([section 6](../setting-up-on-azure.md#6-the-apps)) | The image serves the app on that port |
+| Environment variables ([section 6](../setting-up-on-azure.md#6-the-apps)) | Which environment the app is, and where its database is ([Where the database is](../database/quote-store.md#where-the-database-is)) |
 
 For a dev app, also:
 
 | What | Why |
 |---|---|
-| The dev app ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | Branches are tried on it |
+| The dev app ([section 6](../setting-up-on-azure.md#6-the-apps)) | Branches are tried on it |
 | A second identity for CI, the dev stage's own, with AcrPush on the registry and Container Apps Contributor on the dev app alone. It signs in to the dev app as the first does to the others. On GitHub and GitLab its values go in the secrets `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID`, `DEV_AZURE_CLIENT_SECRET` and `DEV_AZURE_SUBSCRIPTION_ID`. On Azure DevOps it is the service connection `[ci.dev] service_connection` names ([A dev app](../ci/azure-devops.md#a-dev-app)) | The dev stage runs on any branch, whose workflow whoever pushes the branch can change, so it holds no rights on staging or production |
 | The first identity restricted to `main`'s runs, where your CI provider can do that: protected variables on GitLab, a branch control check on the service connection on Azure DevOps | Only `main`'s runs should roll out staging and production. GitHub gives repository secrets to a workflow on any branch, so there the first identity stays within reach of a branch |
 
