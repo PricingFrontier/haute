@@ -60,6 +60,7 @@ Your IT team makes the app role and gives it to the underwriters who quote, in M
     | **Display name** | A name people will recognise, such as `Quote editors` |
     | **Allowed member types** | **Users/Groups** |
     | **Value** | Exactly what `edit_role` holds, such as `Quotes.Edit`. It can't contain spaces |
+    | **Description** | What the role allows, such as `Changes quotes` |
     | **Do you want to enable this app role?** | Ticked |
 
 2. **Give it to the underwriters who quote.** Open **Enterprise apps**, choose the same application, and under **Users and groups** choose **Add user/group**. Pick the people or a group, choose the role under **Select a role**, and press **Assign**. Giving the role to a group needs Microsoft Entra ID P1 or P2.

@@ -52,7 +52,7 @@ Haute's jobs download packages and images directly from the internet: PyPI, Dock
 
 Open the registry in the Azure portal.
 
-- **Its tier is Premium**, the only tier that takes a private endpoint.
+- **Settings** → **Properties**: **Pricing plan** is **Premium**, the only tier that takes a private endpoint.
 - **Settings** → **Networking** → **Public access**: **Public network access** is **Disabled**.
 - **Settings** → **Networking** → **Private access**: it has a private endpoint, in a subnet that both the agents and the Container Apps environment reach. Without one, choose **Create a private endpoint connection**, and on its **DNS** tab leave **Integrate with private DNS zone** at **Yes**, with the zone `privatelink.azurecr.io`.
 - **The zone `privatelink.azurecr.io`** holds the endpoint's two A records: one for the registry, `<registry>`, and one for its data endpoint, `<registry>.<region>.data`. Without them, neither the agents nor the apps reach the registry.
@@ -115,7 +115,7 @@ Each app signs in to the registry and to its database as a user-assigned managed
 2. **Note each one's client ID**, from its **Overview** page. Section 6 uses it.
 3. **Give all three AcrPull** on the registry. Open the registry, **Access control (IAM)** → **Add** → **Add role assignment**. On **Role**, choose **AcrPull**. On **Members**, choose **Managed identity**, then **Select members**, and pick the three identities. Then **Review + assign**. Under ABAC repository permissions, give their equivalents instead ([The container registry](#the-container-registry)).
 
-With system-assigned identities instead, skip this section. An app's system-assigned identity exists only once section 6 makes the app: give it AcrPull and its database user (section 4, step 3) then.
+With system-assigned identities instead, skip this section. An app's system-assigned identity exists only once the app is made, in section 5 or 6: give it AcrPull and its database user (section 4, step 3) then.
 
 ## 3. The network
 
@@ -123,7 +123,7 @@ The environment's subnet comes first: the rules name it, and the environment's s
 
 1. **Choose the environment's subnet.**
     - **To use a Container Apps environment your company already has**, use its subnet. The environment must meet section 5, step 1: its network, its accessibility and its type can't be changed once it is made.
-    - **Otherwise make one** on a virtual network that reaches the databases and the registry's private endpoint. Open the virtual network, **Subnets** → **+ Subnet**. Give it a name and an address range of `/27` or more, set **Subnet delegation** to `Microsoft.App/environments`, and save ([Microsoft's virtual network requirements](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)). Neither the network nor the subnet's size can be changed once section 5 makes the environment on it.
+    - **Otherwise make one** on a virtual network that reaches the databases and the registry's private endpoint. Open the virtual network, **Settings** → **Subnets** → **+ Subnet**. Give it a **Name**, and a **Starting address** and a **Size** of `/27` or more. Under **Subnet Delegation**, set **Delegate subnet to a service** to `Microsoft.App/environments`. Then **Add** ([Microsoft's virtual network requirements](https://learn.microsoft.com/azure/container-apps/custom-virtual-networks)). Leave **Enable private subnet (no default outbound access)** as the portal sets it: Microsoft says private subnets don't apply to a subnet delegated to a service, which manages its own outbound traffic ([Microsoft's default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access)). Neither the network nor the subnet's size can be changed once section 5 makes the environment on it.
 2. **Allow the traffic inside your network,** where your company blocks it. Azure's default network security group rules already allow all traffic between a virtual network's subnets, and from the networks peered or connected to it. Change nothing where those defaults still hold. Where your network security groups deny traffic between subnets, or a firewall sits between your networks, allow this, all of it TCP:
 
     | From | To | Port | For |
@@ -137,16 +137,16 @@ The environment's subnet comes first: the rules name it, and the environment's s
     | Underwriters' and your team's machines | The environment's subnet | 443 | Opening the apps |
     | Your team's machines | The databases, as the apps reach them | As for the apps | **Schema**, the tables' SQL, and `haute app serve` |
 
-    For a rule on a network security group, such as the one on a Managed Instance's subnet: open the group, **Inbound security rules** → **+ Add**. Set **Source** to **IP Addresses** with the source's address range, **Destination** to **IP Addresses** with the destination's, **Service** to **Custom**, **Destination port ranges** to the port, **Protocol** to **TCP** and **Action** to **Allow**, with a **Priority** ahead of the rule that denies the traffic. Then **Add**.
+    For a rule on a network security group, such as the one on a Managed Instance's subnet: open the group, **Settings** → **Inbound security rules** → **+ Add**. Set **Source** to **IP Addresses** with the source's address range, **Destination** to **IP Addresses** with the destination's, **Service** to **Custom**, **Destination port ranges** to the port, **Protocol** to **TCP** and **Action** to **Allow**, with a **Priority** ahead of the rule that denies the traffic, and give it a **Name**. Then **Add**.
 
     At a Managed Instance's VNet-local endpoint, port 1433 to the instance's whole subnet is all either connection type needs, Redirect as well as Proxy ([Microsoft's connection types](https://learn.microsoft.com/azure/azure-sql/managed-instance/connection-types-overview)). Microsoft recommends the Redirect connection policy for an Azure SQL Database reached through a private endpoint, and gives the port range it needs ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview)).
 
 3. **The environment's outbound traffic**, when it goes through a firewall. Send it to the firewall with a route table on its subnet ([Microsoft's outbound traffic control](https://learn.microsoft.com/azure/container-apps/user-defined-routes)):
-    1. Search for **Route tables** and choose **Create**. Give the region and a name, and set **Propagate gateway routes** to **No**.
-    2. In the route table, **Routes** → **Add**: **Address prefix** `0.0.0.0/0`, **Next hop type** **Virtual appliance**, and **Next hop address** the firewall's private IP address, from the firewall's **Overview**.
-    3. **Subnets** → **Associate**: the environment's virtual network and subnet.
+    1. Search for **Route tables** and choose **Create**. Give the subscription, resource group, region and a name, and set **Propagate gateway routes** to **No**. Then **Review + create** and **Create**.
+    2. In the route table, **Settings** → **Routes** → **+ Add**: a **Route name**, **Destination type** **IP Addresses**, **Destination IP addresses/CIDR ranges** `0.0.0.0/0`, **Next hop type** **Virtual appliance**, and **Next hop address** the firewall's private IP address, from the firewall's **Overview**. Then **Add**.
+    3. **Settings** → **Subnets** → **+ Associate**: the environment's virtual network and subnet.
 
-    On the firewall, allow what Microsoft's [Use Azure Firewall with Azure Container Apps](https://learn.microsoft.com/azure/container-apps/use-azure-firewall) lists for every environment and for managed identity. When the logs go to Log Analytics, also allow the `AzureMonitor` service tag on TCP port 443 ([Microsoft's network requirements](https://learn.microsoft.com/azure/container-apps/firewall-integration#outbound)). The apps reach nothing else outside your network, apart from the hosts the pricing team named for its Imports (section 1).
+    On the firewall, allow what Microsoft's [Use Azure Firewall with Azure Container Apps](https://learn.microsoft.com/azure/container-apps/use-azure-firewall) lists for every environment and for managed identity. For the environment's logs (section 5, step 2), also allow the `AzureMonitor` service tag on TCP port 443 ([Microsoft's network requirements](https://learn.microsoft.com/azure/container-apps/firewall-integration#outbound)). The apps reach nothing else outside your network, apart from the hosts the pricing team named for its Imports (section 1).
 4. **The agents' outbound traffic**, when it goes through a firewall. Allow what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url), and for Haute's jobs:
 
     | For | Hosts | Port |
@@ -163,7 +163,7 @@ The environment's subnet comes first: the rules name it, and the environment's s
 
 ## 4. The databases
 
-1. **Make a database for each environment** on your company's SQL server ([The SQL server](#the-sql-server)), such as `marine_dev`, `marine_staging` and `marine_prod`: on the server's **Overview** page in the Azure portal, choose **New database**. Environments can instead share a database, each in a SQL schema of its own (`HAUTE_STORE_SCHEMA`).
+1. **Make a database for each environment** on your company's SQL server ([The SQL server](#the-sql-server)), such as `marine_dev`, `marine_staging` and `marine_prod`: on the server's **Overview** page in the Azure portal, choose **New database** on a Managed Instance, or **Create database** on a logical server. Environments can instead share a database, each in a SQL schema of its own (`HAUTE_STORE_SCHEMA`).
 2. **Check the way in.** On a Managed Instance there is nothing to do: its VNet-local endpoint's name is in public DNS and resolves to its address inside your network. A private endpoint needs its private DNS zone, as Microsoft describes for a [Managed Instance](https://learn.microsoft.com/azure/azure-sql/managed-instance/private-endpoint-overview) or an [Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview).
 3. **Make a user for each app's identity** in its environment's database. Run this as a Microsoft Entra ID administrator of the server, in SQL Server Management Studio or Visual Studio Code's SQL Server extension, on a machine inside your network: the portal's query editor is for Azure SQL Database alone. The user takes the identity's name:
 
@@ -178,31 +178,34 @@ The environment's subnet comes first: the rules name it, and the environment's s
     - on `dev`, what the apps' users have;
     - on staging and production, read access to their tables, to compare the schema with them;
     - on every database, the right to create and change its tables, when the pricing team runs the tables' SQL in section 9. Otherwise you run it.
-5. **Give the pricing team** the server's address, `tcp:<instance>.<dns-zone>.database.windows.net,1433` for a Managed Instance, and each database's name, with its schema when environments share one.
+5. **Give the pricing team** the server's address and each database's name, with its schema when environments share one. A Managed Instance's address is `tcp:<host>,1433`, with the **Host** its **Overview** shows, such as `<instance>.<dns-zone>.database.windows.net`.
 
 ## 5. The Container Apps environment
 
-When the apps go in an environment your company already has (section 3, step 1), check it is a workload profiles environment with **Internal** accessibility, and go on to step 2. Otherwise make one.
+The portal makes an environment only along with an app, so you make it with the first app, `marine-dev`.
 
-1. **Make the environment.** In the Azure portal, search for **Container Apps Environments** and choose **Create**:
-    - **Basics:** its name, and the region of its virtual network. Leave its type at **Workload profiles**, the default: a route to a firewall needs it.
-    - **Monitoring:** **Logs Destination** **Azure Log Analytics**, with your Log Analytics workspace. When the app gives an underwriter an incident id, the details of that incident are only in the app's log there.
-    - **Networking:** **Use your own virtual network** **Yes**, then the virtual network and the subnet from section 3, step 1. Set **Virtual IP** to **Internal**, so its apps have no public address.
+When the apps go in an environment your company already has (section 3, step 1), check it instead: its **Overview** shows **Environment type** **Workload profiles**, and its **Settings** → **Networking** shows **Virtual IP** **Internal**. Then skip steps 1 and 2, and make all three apps in section 6. Come back for steps 3 and 4 where its domain has no DNS zone yet, with the first of those apps in place of `marine-dev`.
 
-    Then **Review + create** and **Create**.
-2. **Note its static IP address and its default domain**, from its **Overview** page.
-3. **Give its domain a private DNS zone.** The agents and underwriters' and your team's machines must resolve it. Where your company's DNS is held centrally, add the zone and its records there instead.
-    1. Search for **Private DNS zones** and choose **Create**. Its **Name** is the environment's default domain. Then **Review + create** and **Create**.
-    2. In the zone, **Recordsets** → **+ Add**: **Name** `*`, an A record, with **IP Address** the environment's static IP address. Then **OK**.
+1. **Make the environment with `marine-dev`.** In the Azure portal, search for **Container Apps**, choose **Create** → **Container App**, and fill in its **Basics** as section 6, step 1, describes for `marine-dev`, with **Region** your virtual network's. Then, under **Container Apps environment**, choose **Create new environment**. The environment is made in the app's subscription, resource group and region. Fill in:
+    - **Basics:** its **Environment name**.
+    - **Monitoring:** leave **Logs Destination** at **Azure Monitor**, which step 2 sends to your Log Analytics workspace. Microsoft calls **Azure Log Analytics** a legacy destination ([Microsoft's announcement](https://aka.ms/aca/azure-log-analytics-announcement)).
+    - **Networking:** **Use your own virtual network** **Yes**, then the **Virtual network** and the **Subnet** from section 3, step 1. Set **Virtual IP** to **Internal**, so its apps have no public address.
+
+    Leave its **Workload profiles** tab as it is: the environment has the type a route to a firewall needs. Choose **Create**, which takes you back to the app. Fill in the app's **Container** and **Ingress** tabs as section 6, step 1, describes, then **Review + create** and **Create**. The environment is made with the app.
+2. **Send its logs to your Log Analytics workspace.** Open the environment: `marine-dev`'s **Overview** links it, under **Container Apps Environment**. **Monitoring** → **Diagnostic settings** → **+ Add diagnostic setting**, refreshing the page if it isn't there yet. Give a **Diagnostic setting name**, tick **allLogs** under **Category groups**, and tick **Send to Log Analytics workspace** with your workspace. Then **Save** ([Microsoft's log options](https://learn.microsoft.com/azure/container-apps/log-options)). When the app gives an underwriter an incident id, the details of that incident are only in the app's log there.
+3. **Note its static IP address and its default domain.** The environment's **Overview** shows its **Static IP**. Its default domain is `marine-dev`'s **Application Url**, on the app's **Overview**, without `https://marine-dev.`: for `https://marine-dev.purplesea-1a2b3c4d.uksouth.azurecontainerapps.io`, it is `purplesea-1a2b3c4d.uksouth.azurecontainerapps.io`.
+4. **Give its domain a private DNS zone.** The agents and underwriters' and your team's machines must resolve it. Where your company's DNS is held centrally, add the zone and its records there instead.
+    1. Search for **Private DNS zones** and choose **Create**. Give the subscription and resource group, and as its **Name** the environment's default domain. Then **Review + create** and **Create**.
+    2. In the zone, **DNS Management** → **Recordsets** → **+ Add**: **Name** `*`, **Type** **A**, and **IP address** the environment's static IP address. Then **Add**.
     3. Add a second A record the same way, with **Name** `@`.
-    4. **Virtual Network Links** → **+ Add**: a link name and the virtual network. Add a link for each virtual network the agents and those machines resolve names from.
+    4. **DNS Management** → **Virtual Network Links** → **+ Add**: a **Link name** and the **Virtual Network**. Then **Create**. Add a link for each virtual network the agents and those machines resolve names from.
 
 ## 6. The apps
 
-1. **Make three Container Apps**, `marine-dev`, `marine-staging` and `marine`. In the Azure portal, search for **Container Apps**, choose **Create** → **Container App**, and fill in only these. Leave everything else as it is.
-    - **Basics:** the resource group and the app's name. **Deployment source** **Container image**, and **Container Apps environment** the one from section 5.
-    - **Container:** untick **Use quickstart image**. Set **Image source** to **Docker Hub or other registries**, **Image type** to **Public**, **Registry login server** to `mcr.microsoft.com`, and **Image and tag** to `dotnet/samples:aspnetapp`. This is Microsoft's sample, which serves on port 8080 like Haute's app, and the first rollout replaces it. Set CPU and memory to what the pricing calculation's models need, as the pricing team asks. Under **Environment variables**, add the app's variables from the table below ([Where the database is](database/quote-store.md#where-the-database-is)).
-    - **Ingress:** **Enabled**, with **Ingress traffic** **Accepting traffic from anywhere**. In an internal environment, that means from your virtual network, never the internet: the CI jobs reach the app's address, and each release's own address under the environment's domain. Set **Target port** to `8080`, the `port` in `[deploy.container]` as `haute init` writes it. Leave **Insecure connections** unticked: sign-in needs HTTPS.
+1. **Make the other two Container Apps**, `marine-staging` and `marine`: section 5 made `marine-dev` with the environment. In an environment your company already had, make all three. In the Azure portal, search for **Container Apps**, choose **Create** → **Container App**, and fill in only these. Leave everything else as it is.
+    - **Basics:** the subscription, the resource group and the app's name. Leave **Deployment source** at **Container image**. Set **Region** to the environment's, and **Container Apps environment** to the one from section 5.
+    - **Container:** make sure **Use quickstart image** is unticked, and give the container a **Name**, such as the app's. Set **Image source** to **Docker Hub or other registries**, **Image type** to **Public**, **Registry login server** to `mcr.microsoft.com`, and **Image and tag** to `dotnet/samples:aspnetapp`. This is Microsoft's sample, which serves on port 8080 like Haute's app, and the first rollout replaces it. Set **CPU and memory** to what the pricing calculation's models need, as the pricing team asks. Under **Environment variables**, add the app's variables from the table below ([Where the database is](database/quote-store.md#where-the-database-is)).
+    - **Ingress:** tick **Ingress**, and set **Ingress traffic** to **Accepting traffic from anywhere**. In an internal environment, that means from your virtual network, never the internet: the CI jobs reach the app's address, and each release's own address under the environment's domain. Set **Target port** to `8080`, the `port` in `[deploy.container]` as `haute init` writes it. Leave **Insecure connections** unticked: sign-in needs HTTPS.
 
     Then **Review + create** and **Create**.
 
@@ -216,7 +219,7 @@ When the apps go in an environment your company already has (section 3, step 1),
 
     The client ID's variable is the one the pricing team names in `client_id_env` (section 9): agree the name with them. A workbench with Imports also needs each Import's connection variables ([An Import's connections](database/quote-store.md#an-imports-connections)).
 
-2. **Give each app its identity.** In the app, **Settings** → **Identity** → **User assigned** → **Add**, pick its identity from section 2, and **Add**.
+2. **Give each app its identity.** In the app, **Security** → **Identity** → **User assigned** → **+ Add**, pick its identity from section 2, and **Add**.
 3. **Set each app to pull from the registry as its identity, and to run at most one replica.** The portal sets an app's registry only along with an image already in it, and the registry holds none until the first release. So open **Cloud Shell** from the portal's top bar, in Bash, and run this for each app, with its own name and its identity's. The second command sets the replicas, which saves a trip to each app's **Scale** page:
 
     ```bash
@@ -232,7 +235,7 @@ When the apps go in an environment your company already has (section 3, step 1),
 
 4. **Note each app's address**, its **Application Url** on its **Overview** page, for section 7.
 
-With system-assigned identities, in step 2 choose **System assigned** and set **Status** to **On**, then give the identity AcrPull and its database user (section 4, step 3). In step 3, give `--identity system`, and leave out `QUOTES_IDENTITY_CLIENT_ID` in step 1.
+With system-assigned identities, in step 2 choose **System assigned**, set **Status** to **On** and **Save**, then give the identity AcrPull and its database user (section 4, step 3). In step 3, give `--identity system`, and leave out `QUOTES_IDENTITY_CLIENT_ID` in step 1.
 
 ## 7. Underwriters' sign-in
 
@@ -244,12 +247,12 @@ One app registration in Microsoft Entra ID signs underwriters and your team in t
     - tick **ID tokens (used for implicit and hybrid flows)**, on the **Settings** tab where the page has tabs, and save.
 3. **Give it version 2 access tokens.** **Manifest**: in `api`, set `"requestedAccessTokenVersion": 2`, and save. A token CI asks for then names the registration's client ID as its audience, which every app accepts.
 4. **Give it a client secret.** **Certificates & secrets** → **New client secret**: choose when it expires, and **Add**. Copy its **Value** now: it is shown only once. Note the expiry date: the apps stop signing anyone in when the secret expires ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after)).
-5. **Turn on sign-in on each app.** In the Azure portal, open the app, **Security** → **Authentication** → **Add identity provider** → **Microsoft**. Under **App registration type**, choose **Provide the details of an existing app registration**, and fill in:
+5. **Turn on sign-in on each app.** In the Azure portal, open the app, **Security** → **Authentication** → **Add identity provider**, and choose **Microsoft** as the **Identity provider**. Leave **Tenant type** at **Workforce**. Under **App registration type**, choose **Provide the details of an existing app registration**, and fill in:
     - **Application (client) ID**: the registration's, from its **Overview**;
-    - **Client secret**: the value from step 4;
-    - **Issuer URL**: `https://login.microsoftonline.com/<tenant ID>/v2.0`, with the **Directory (tenant) ID** from the registration's **Overview**.
+    - **Client secret (recommended)**: the value from step 4;
+    - **Issuer URL**: replace what the portal fills in with `https://login.microsoftonline.com/<tenant ID>/v2.0`, with the **Directory (tenant) ID** from the registration's **Overview**.
 
-    Leave **Allowed token audiences** empty: the client ID is always allowed. Under the authentication settings, set **Restrict access** to **Require authentication**, with requests that aren't signed in redirected to sign in, where they aren't already. Then **Add**.
+    Leave **Allowed token audiences** empty: the client ID is always allowed. Under **Additional checks**, set **Client application requirement** to **Allow requests from any application (Not recommended)**. CI asks for its token as its own identity, and the portal's default, **Allow requests only from this application itself**, accepts only tokens the registration obtained itself. Step 6 then limits who can get a token at all: without it, any person and any application in your Microsoft Entra ID tenant can. Leave **Identity requirement**, and under **Container App authentication settings**, **Restrict access** at **Require authentication** and **Unauthenticated requests** at **HTTP 302 Found redirect**. Then **Add**.
 6. **Decide who may sign in.** Without this step, anyone in your Microsoft Entra ID tenant can sign in. To admit only some people:
     1. In the Microsoft Entra admin center, **Enterprise apps** → **All applications** → the registration's application → **Properties**. Set **Assignment required?** to **Yes**, and save.
     2. **Users and groups** → **Add user/group**: pick the underwriters' and your team's users or groups, and **Assign**.
@@ -265,11 +268,12 @@ CI signs in through this registration too, to check each rollout and to compare 
 1. **Make the two service connections.** `haute-azure` rolls out staging and production, and `haute-azure-dev` the dev app alone. In Azure DevOps, **Project settings** → **Service connections** → **New service connection** → **Azure Resource Manager** → **Next**, then:
     - **App registration (automatic)**, with the credential **Workload identity federation**;
     - **Scope level** **Subscription**, and the subscription the registry and the apps are in;
-    - **Service connection name** `haute-azure`, and the second time `haute-azure-dev`;
+    - **Resource group** left empty;
+    - **Service Connection Name** `haute-azure`, and the second time `haute-azure-dev`;
     - **Grant access permission to all pipelines** left unticked: step 8 lets this pipeline alone use them.
 
     Then **Save** ([Signing in to Azure](../deployment/ci/azure-devops.md#signing-in-to-azure)). The automatic option needs you to be an Owner of the subscription. Without that, an Owner makes the connections, or you make them with Microsoft's manual option ([Microsoft's manual workload identity federation](https://learn.microsoft.com/azure/devops/pipelines/release/configure-workload-identity)), which gives the identity no role: skip step 2, and in step 3 give it the roles there in place of the Contributor role Microsoft's page suggests.
-2. **Replace their Contributor role.** Azure DevOps makes each connection's identity a Contributor on the subscription. That is far more than Haute needs, and on `haute-azure-dev`, which any branch's run uses, it would reach production. In the Azure portal, open the subscription's **Access control (IAM)** → **Role assignments**, and remove the Contributor assignment of each connection's identity. Its name is its app registration's, which the connection's page in Azure DevOps links to.
+2. **Replace their Contributor role.** Azure DevOps makes each connection's identity a Contributor on the subscription. That is far more than Haute needs, and on `haute-azure-dev`, which any branch's run uses, it would reach production. In the Azure portal, open the subscription's **Access control (IAM)** → **Role assignments**, and remove the Contributor assignment of each connection's identity. Its name is its app registration's: the connection's page in Azure DevOps links to it as **Manage App registration**.
 3. **Give each identity its roles.** On each resource, **Access control (IAM)** → **Add** → **Add role assignment**: choose the role, then on **Members** choose **User, group, or service principal**, **Select members**, and pick the connection's identity. Then **Review + assign**.
 
     | Role | On | `haute-azure` | `haute-azure-dev` |
@@ -279,14 +283,14 @@ CI signs in through this registration too, to check each rollout and to compare 
     | **Container Apps Contributor** | `marine-staging` and `marine` | ✓ | |
     | **Container Apps Contributor** | `marine-dev` | | ✓ |
 
-4. **Allow only `main` to use `haute-azure`.** In Azure DevOps, open the connection, choose **⋮** → **Approvals and checks** → **+** → **Branch control**, allow `refs/heads/main` alone, and **Create**. The dev stage runs on any branch, whose pipeline file whoever pushes the branch can change, so it uses `haute-azure-dev` instead.
+4. **Allow only `main` to use `haute-azure`.** In Azure DevOps, open the connection, and on its **Approvals and checks** tab choose **+** → **Branch control**. Allow `refs/heads/main` alone, and **Create**. The dev stage runs on any branch, whose pipeline file whoever pushes the branch can change, so it uses `haute-azure-dev` instead.
 5. **Let both identities sign in to the apps**, where section 7, step 6, required assignment. Without it, CI gets no token to check the app.
-    1. **Make a role for CI.** In the Microsoft Entra admin center, **App registrations** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a display name and a value, such as `Quotes.Check`. Leave **Do you want to enable this app role?** ticked, and **Apply**.
+    1. **Make a role for CI.** In the Microsoft Entra admin center, **App registrations** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a **Display name**, a **Value**, such as `Quotes.Check`, and a **Description**. Leave **Do you want to enable this app role?** ticked, and **Apply**.
     2. **Give it to each connection's identity.** Open the connection's own app registration → **API permissions** → **Add a permission** → **My APIs**, or **APIs my organization uses** searching its name, and pick the sign-in registration. Under **Application permissions**, tick the role, and **Add permissions**.
     3. **Grant admin consent for** your tenant, on the same page, and **Yes**, as at least a Cloud Application Administrator.
 
     The role only lets CI sign in: CI prices and reads quotes, and never changes one.
-6. **Make three Azure DevOps environments**, `dev`, `staging` and `production`: **Pipelines** → **Environments** → **New environment** (**Create environment** in a project with none). Give the name, leave **Resource** at **None**, and **Create**. Then on each one, **⋮** → **Approvals and checks** → **+** → **Exclusive lock** → **Create**, so one rollout of it runs at a time. Add an **Approvals** check on `production` if someone other than whoever starts the stage must approve it. Make `staging` and `production` before the first run on `main`: a run that a push starts can't make them.
+6. **Make three Azure DevOps environments**, `dev`, `staging` and `production`: **Pipelines** → **Environments** → **New environment** (**Create environment** in a project with none). Give the **Name**, leave **Resource** at **None**, and **Create**. Then on each one's **Approvals and checks** tab, choose **+** → **Exclusive lock** → **Create**, so one rollout of it runs at a time. Add an **Approvals** check on `production` if someone other than whoever starts the stage must approve it. Make `staging` and `production` before the first run on `main`: a run that a push starts can't make them.
 7. **Make the pipeline**, unless the editor's Push made it: on Azure Repos it may have, with the build validation policy below. Look under **Pipelines** first.
     1. **Pipelines** → **New pipeline** → **Azure Repos Git** → the repository → **Existing Azure Pipelines YAML file**, and choose `/azure-pipelines.yml` on `main`. Then, from **Run**'s menu, **Save**, without running it: its first run is the first release, in section 10.
     2. **Check pull requests.** **Repos** → **Branches** → `main`'s **More options** → **Branch policies** → **+** beside **Build validation**: choose the pipeline as its **Build pipeline**, and **Save**. Without it, pull requests aren't checked.
