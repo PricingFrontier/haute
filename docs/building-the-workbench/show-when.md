@@ -39,14 +39,14 @@ With two or more conditions, choose whether **all** or **any** of them must hold
 
 **Add group** adds a group of conditions that counts as one, with its own **Add condition** and its own **all**, **any** or **at least**. Use it to mix them.
 
-For example, take a section shown while the cover is Comprehensive and either a driver is under 25 or the claims count is at least 2. It needs **all** of two things: the cover's condition, and a group needing **any** of the other two.
+For example, take a section shown while the cover is Hull and Machinery and either a vessel is over 25 years old or the claims count is at least 2. It needs **all** of two things: the cover's condition, and a group needing **any** of the other two.
 
 - A new group starts needing the opposite of the Show when around it, since one needing the same would change nothing.
 - Removing a group's last condition removes the group.
 
 ## Testing a many-row table
 
-A many-row table, such as the drivers on a motor quote, is tested by its rows:
+A many-row table, such as the vessels on a marine fleet quote, is tested by its rows:
 
 1. Choose **Rows of** the table.
 2. Choose which rows (the table below).
@@ -56,8 +56,8 @@ A row must pass all of its tests at once. So a section for a covered earthquake 
 
 | Which rows | Example |
 |---|---|
-| **Any row** or **Every row** passing the tests | A young drivers section shown while any driver is under 25 |
-| **Number of rows** passing the tests, every row when there are no tests | A section shown while at least 2 perils have their cover ticked, or a second vehicle section while the vehicles table has at least 2 rows |
+| **Any row** or **Every row** passing the tests | A condition survey section shown while any vessel is over 25 years old |
+| **Number of rows** passing the tests, every row when there are no tests | A section shown while at least 2 perils have their cover ticked, or a fleet section while the vessels table has at least 2 rows |
 | **Sum**, **Smallest**, **Largest** or **Average** of a number column over the rows passing the tests | A large schedules section shown while the jobsites' hard costs add up past a figure |
 
 - Only rows with something typed in them count.
