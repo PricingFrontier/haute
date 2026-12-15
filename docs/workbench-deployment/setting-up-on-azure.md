@@ -18,7 +18,7 @@ Everything a workbench project needs on Azure DevOps, Azure Container Apps and A
 - **If the registry, the databases or the apps are to have no public access**, read [Before you start: the network](#before-you-start-the-network) first. Some of the Container Apps environment's network settings can't be changed once it is made.
 - **When your IT team has finished**, the pricing team needs the names and addresses in [What the pricing team fills in](#what-the-pricing-team-fills-in).
 
-The examples name the staging app `motor-staging` and the production app `motor`, as `haute.toml`'s examples do: use your own names.
+The examples name the staging app `marine-staging` and the production app `marine`, as `haute.toml`'s examples do: use your own names.
 
 !!! note "On GitHub or GitLab"
     These steps follow a repository on Azure DevOps. On GitHub or GitLab, CI signs in as a
@@ -201,7 +201,7 @@ A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does 
 
 A dev app lets your team try a branch on a hosted app before merging it ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)):
 
-- A third Container App, `motor-dev`, made as step 4's are, with `HAUTE_ENVIRONMENT` `dev` and `dev`'s database. Add its address as a redirect URI on step 5's registration, and set its built-in authentication as the others'.
+- A third Container App, `marine-dev`, made as step 4's are, with `HAUTE_ENVIRONMENT` `dev` and `dev`'s database. Add its address as a redirect URI on step 5's registration, and set its built-in authentication as the others'.
 - In `dev`'s database, a user for the dev app's identity (step 7).
 - The second service connection, a branch control check on `haute-azure`, and the `dev` environment ([A dev app](ci/azure-devops.md#a-dev-app)).
 - In `haute.toml`, name the app and its resource group in `[workbench.app.dev]`, commit, and merge to `main`; then merge `main` into the branches you want to try. The pipeline already holds the dev stage.

@@ -15,11 +15,11 @@ container_app = ""
 
 [workbench.app.staging]
 resource_group = "pricing-rg"
-container_app = "motor-staging"
+container_app = "marine-staging"
 
 [workbench.app.prod]
 resource_group = "pricing-rg"
-container_app = "motor"
+container_app = "marine"
 ```
 
 The dev app is optional: it lets you try a branch on a hosted app before you merge it ([Trying a branch on the dev app](../releasing.md#trying-a-branch-on-the-dev-app)).
