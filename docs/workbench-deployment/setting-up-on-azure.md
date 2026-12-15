@@ -198,8 +198,8 @@ A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does 
 
 - Merge a change to `main`. The run builds the image, pushes it, rolls the staging app out to it and checks it. Its impact report says there is nothing to compare yet, since production has no release.
 - Start the production stage from the run's page ([Releasing](ci/azure-devops.md#releasing)).
-- Open each app's address and sign in as an underwriter would.
-- Try a branch on the dev app: choose **Run pipeline**, pick the branch and tick **Deploy this branch to the dev app** ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)).
+- Open the staging and production apps' addresses and sign in as an underwriter would.
+- Try a branch on the dev app: choose **Run pipeline**, pick the branch and tick **Deploy this branch to the dev app** ([Trying a branch on the dev app](releasing.md#trying-a-branch-on-the-dev-app)). The branch must hold `haute.toml` with `[workbench.app.dev]` filled in: merge `main` into a branch made before that change. Then open the dev app's address.
 
 ---
 
