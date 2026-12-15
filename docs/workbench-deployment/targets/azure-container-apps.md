@@ -93,19 +93,19 @@ Your IT team sets these up once, in the order [Setting Up on Azure](../setting-u
 |---|---|
 | An identity for CI. On Azure DevOps, a service connection, so the pipeline holds no secret ([step 6](../setting-up-on-azure.md#6-azure-devops)). On GitHub and GitLab, one service principal, its tenant, client ID, secret and subscription in the CI secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and `AZURE_SUBSCRIPTION_ID` | CI pushes the image, rolls the apps out and compares them as this identity |
 | AcrPush on the registry, and Container Apps Contributor on both apps, for that identity. A service connection's identity needs Reader on the registry too | To push the image, and to change and tag the apps |
-| Revision mode: Single ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | One release takes requests at a time |
-| Scale: at most one replica ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | The app keeps who is editing each quote in its own memory, so a second replica would let two underwriters edit the same quote at once. Single revision mode doesn't limit replicas |
-| Ingress: external ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | The check asks the new release at its own address, then at the app's |
+| Revision mode: Single ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | One release takes requests at a time |
+| Scale: at most one replica ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The app keeps who is editing each quote in its own memory, so a second replica would let two underwriters edit the same quote at once. Single revision mode doesn't limit replicas |
+| Ingress: external ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The check asks the new release at its own address, then at the app's |
 | Built-in authentication on each app ([step 5](../setting-up-on-azure.md#5-underwriters-sign-in)), which CI's identity signs in through too ([step 6](../setting-up-on-azure.md#6-azure-devops)) | Underwriters sign in through it, and so do the check and the comparison |
-| Identity and Registry ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | The app pulls each release's image as itself: without it a new release never starts |
-| Ingress target port ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | The image serves the app on that port |
-| Environment variables ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-two-apps)) | Which environment the app is, and where its database is ([Where the database is](../database/quote-store.md#where-the-database-is)) |
+| Identity and Registry ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The app pulls each release's image as itself: without it a new release never starts |
+| Ingress target port ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | The image serves the app on that port |
+| Environment variables ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | Which environment the app is, and where its database is ([Where the database is](../database/quote-store.md#where-the-database-is)) |
 
 For a dev app, also:
 
 | What | Why |
 |---|---|
-| The dev app ([step 10](../setting-up-on-azure.md#10-a-dev-app-if-you-want-one)) | Branches are tried on it |
+| The dev app ([step 4](../setting-up-on-azure.md#4-the-container-apps-environment-and-the-apps)) | Branches are tried on it |
 | A second identity for CI, the dev stage's own, with AcrPush on the registry and Container Apps Contributor on the dev app alone. It signs in to the dev app as the first does to the others. On GitHub and GitLab its values go in the secrets `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID`, `DEV_AZURE_CLIENT_SECRET` and `DEV_AZURE_SUBSCRIPTION_ID`. On Azure DevOps it is the service connection `[ci.dev] service_connection` names ([A dev app](../ci/azure-devops.md#a-dev-app)) | The dev stage runs on any branch, whose workflow whoever pushes the branch can change, so it holds no rights on staging or production |
 | The first identity restricted to `main`'s runs, where your CI provider can do that: protected variables on GitLab, a branch control check on the service connection on Azure DevOps | Only `main`'s runs should roll out staging and production. GitHub gives repository secrets to a workflow on any branch, so there the first identity stays within reach of a branch |
 
