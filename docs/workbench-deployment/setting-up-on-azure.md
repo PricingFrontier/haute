@@ -236,18 +236,20 @@ With system-assigned identities, in step 2 choose **System assigned** and set **
 
 ## 7. Underwriters' sign-in
 
-One app registration in Microsoft Entra ID signs underwriters and your team in to all three apps. The first app's built-in authentication makes it; the other two use it.
+One app registration in Microsoft Entra ID signs underwriters and your team in to all three apps.
 
-1. **Turn on sign-in on `marine-dev`.** In the app, **Security** → **Authentication** → **Add identity provider** → **Microsoft**:
-    - Leave **Create new app registration** chosen, and give the registration a name for all three apps, such as `marine-sign-in`. Leave its supported account types as they are.
-    - Choose the **Client secret expiration**, and note the date: the apps stop signing anyone in when the secret expires ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after)).
-    - Leave the authentication settings as they are: they require everyone to sign in, and send anyone not signed in to sign in.
+1. **Make the registration.** In the Microsoft Entra admin center, **App registrations** → **New registration**. Give it a name for all three apps, such as `marine-sign-in`, and leave its supported account types as they are. Under **Redirect URI**, choose **Web** and enter `https://<marine-dev's address>/.auth/login/aad/callback`. Then **Register**.
+2. **Finish its sign-in settings.** In the registration, **Authentication**:
+    - **Add Redirect URI** → **Web**, once for `marine-staging` and once for `marine`, the same way, so each app has one;
+    - tick **ID tokens (used for implicit and hybrid flows)**, on the **Settings** tab where the page has tabs, and save.
+3. **Give it version 2 access tokens.** **Manifest**: in `api`, set `"requestedAccessTokenVersion": 2`, and save. A token CI asks for then names the registration's client ID as its audience, which every app accepts.
+4. **Give it a client secret.** **Certificates & secrets** → **New client secret**: choose when it expires, and **Add**. Copy its **Value** now: it is shown only once. Note the expiry date: the apps stop signing anyone in when the secret expires ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after)).
+5. **Turn on sign-in on each app.** In the Azure portal, open the app, **Security** → **Authentication** → **Add identity provider** → **Microsoft**. Under **App registration type**, choose **Provide the details of an existing app registration**, and fill in:
+    - **Application (client) ID**: the registration's, from its **Overview**;
+    - **Client secret**: the value from step 4;
+    - **Issuer URL**: `https://login.microsoftonline.com/<tenant ID>/v2.0`, with the **Directory (tenant) ID** from the registration's **Overview**.
 
-    Then **Add**.
-2. **Check the issuer.** On the same **Authentication** page, edit the Microsoft provider. Its **Issuer URL** must be `https://login.microsoftonline.com/<tenant ID>/v2.0`: change it if not, and save.
-3. **Give the registration version 2 access tokens.** In the Microsoft Entra admin center, **App registrations** → the registration → **Manifest**. In `api`, set `"requestedAccessTokenVersion": 2`, and save. A token CI asks for then names the registration's client ID as its audience, which every app accepts.
-4. **Turn on sign-in on `marine-staging` and `marine`** the same way, but under **App registration type** choose **Pick an existing app registration in this directory** and pick the registration. Then check each one's issuer as in step 2.
-5. **Check the redirect URIs.** In the registration, **Authentication**, under **Web**, there is one redirect URI for each app: `https://<the app's address>/.auth/login/aad/callback`. Add any that are missing with **Add Redirect URI** → **Web**.
+    Leave **Allowed token audiences** empty: the client ID is always allowed. Under the authentication settings, set **Restrict access** to **Require authentication**, with requests that aren't signed in redirected to sign in, where they aren't already. Then **Add**.
 6. **Decide who may sign in.** Without this step, anyone in your Microsoft Entra ID tenant can sign in. To admit only some people:
     1. In the Microsoft Entra admin center, **Enterprise apps** → **All applications** → the registration's application → **Properties**. Set **Assignment required?** to **Yes**, and save.
     2. **Users and groups** → **Add user/group**: pick the underwriters' and your team's users or groups, and **Assign**.
@@ -266,7 +268,7 @@ CI signs in through this registration too, to check each rollout and to compare 
     - **Service connection name** `haute-azure`, and the second time `haute-azure-dev`;
     - **Grant access permission to all pipelines** left unticked: step 8 lets this pipeline alone use them.
 
-    Then **Save** ([Signing in to Azure](../deployment/ci/azure-devops.md#signing-in-to-azure)).
+    Then **Save** ([Signing in to Azure](../deployment/ci/azure-devops.md#signing-in-to-azure)). The automatic option needs you to be an Owner of the subscription. Without that, an Owner makes the connections, or you make them with Microsoft's manual option ([Microsoft's manual workload identity federation](https://learn.microsoft.com/azure/devops/pipelines/release/configure-workload-identity)), which gives the identity no role: skip step 2, and in step 3 give it the roles there in place of the Contributor role Microsoft's page suggests.
 2. **Replace their Contributor role.** Azure DevOps makes each connection's identity a Contributor on the subscription. That is far more than Haute needs, and on `haute-azure-dev`, which any branch's run uses, it would reach production. In the Azure portal, open the subscription's **Access control (IAM)** → **Role assignments**, and remove the Contributor assignment of each connection's identity. Its name is its app registration's, which the connection's page in Azure DevOps links to.
 3. **Give each identity its roles.** On each resource, **Access control (IAM)** → **Add** → **Add role assignment**: choose the role, then on **Members** choose **User, group, or service principal**, **Select members**, and pick the connection's identity. Then **Review + assign**.
 
