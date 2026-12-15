@@ -69,7 +69,7 @@ Who looks after the databases differs from company to company. These pages assum
 
 Which pages you need depends on who you are:
 
-- **You, the pricing team:** this page first. Then your steps in [Setting Up on Azure](setting-up-on-azure.md), whose first table says which steps are yours. After that, [Releasing](releasing.md) and the CI/CD page for where your repository is cover each release. Read [Database Changes](database/changes.md) each time your schema changes, and [Reading Quotes with SQL](database/reading-quotes.md) for your reports.
+- **You, the pricing team:** this page first. Then your steps in [Setting Up on Azure](setting-up-on-azure.md), whose first table says which sections are yours. After that, [Releasing](releasing.md) and the CI/CD page for where your repository is cover each release. Read [Database Changes](database/changes.md) each time your schema changes, and [Reading Quotes with SQL](database/reading-quotes.md) for your reports.
 - **Your IT team, setting up once:** [Setting Up on Azure](setting-up-on-azure.md), from the top. It gives every step in order and links to the page that explains each one. From then on, [What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after) lists what needs upkeep.
 - **Your database's owners:** [Database Access](database/access.md), once. If they run your scripts for you, [Running it](database/changes.md#running-it) too.
 
