@@ -317,7 +317,7 @@ The environment's subnet comes first: the rules name it, and the environment's s
         On a logical server, make them in the portal: see the **Browser** pane.
 
 2. **Check the way in.** On a Managed Instance there is nothing to do: its VNet-local endpoint's name is in public DNS and resolves to its address inside your network. A private endpoint needs its private DNS zone, as Microsoft describes for a [Managed Instance](https://learn.microsoft.com/azure/azure-sql/managed-instance/private-endpoint-overview) or an [Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview).
-3. **Make a user for each app's identity** in its environment's database. Run this as a Microsoft Entra ID administrator of the server, in SQL Server Management Studio or Visual Studio Code's SQL Server extension, on a machine inside your network: the portal's query editor is for Azure SQL Database alone. The user takes the identity's name:
+3. **Make a user for each app's identity** in its environment's database. Run this as a Microsoft Entra ID administrator of the server, in SQL Server Management Studio or Visual Studio Code's SQL Server extension, on a machine inside your network. The portal's query editor doesn't work here: it connects over the server's public access, which this page leaves off. The user takes the identity's name:
 
     ```sql
     CREATE USER [id-marine-staging] FROM EXTERNAL PROVIDER;
@@ -326,7 +326,7 @@ The environment's subnet comes first: the rules name it, and the environment's s
 
     The grant is on the whole schema: more than the app needs, and it covers tables added later. The least the app needs is in [What the database's owners set up](database/access.md#what-the-databases-owners-set-up). An environment in a schema of its own takes that schema in place of `dbo`. The app checks every permission as it starts, and names each one it lacks.
 
-4. **Give your team access** through a Microsoft Entra ID group, `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER;` in each database ([Signing in on Azure](database/access.md#signing-in-on-azure)). The group has:
+4. **Give your team access** through a Microsoft Entra ID group, `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER WITH DEFAULT_SCHEMA = dbo;` in each database ([Signing in on Azure](database/access.md#signing-in-on-azure)). The default schema is where the tables' SQL makes its tables. Without it, SQL Server refuses that SQL from a member of the group, naming a schema after them. An environment in a schema of its own takes that schema in place of `dbo`. The group has:
     - on `dev`, what the apps' users have;
     - on staging and production, read access to their tables, to compare the schema with them;
     - on every database, the right to create and change its tables, when the pricing team runs the tables' SQL in section 9. Otherwise you run it.
@@ -525,7 +525,7 @@ The client ID's variable is the one the pricing team names in `client_id_env` (s
         echo "https://$(az containerapp show --resource-group $RG --name marine-staging --query properties.configuration.ingress.fqdn --output tsv)"
         ```
 
-With system-assigned identities, in step 2 choose **System assigned**, set **Status** to **On** and **Save**, then give the identity AcrPull and its database user (section 4, step 3). In step 3, give `--identity system`, and leave out `QUOTES_IDENTITY_CLIENT_ID` in step 1.
+With system-assigned identities, in step 2 choose **System assigned**, set **Status** to **On**, **Save** and **Yes**, then give the identity AcrPull and its database user (section 4, step 3). In step 3, give `--identity system`, and leave out `QUOTES_IDENTITY_CLIENT_ID` in step 1.
 
 ## 7. Underwriters' sign-in
 
@@ -629,7 +629,7 @@ One app registration in Microsoft Entra ID signs underwriters and your team in t
 
         1. In the Microsoft Entra admin center, **Enterprise apps** → **All applications** → the registration's application → **Properties**. Set **Assignment required?** to **Yes**, and save.
         2. **Users and groups** → **Add user/group**: pick the underwriters' and your team's users or groups, and **Assign**.
-        3. **Security** → **Permissions** → **Grant admin consent**.
+        3. **App registrations** → the registration → **API permissions** → **Grant admin consent for** your organisation, and **Yes**.
 
     === "Terminal"
 

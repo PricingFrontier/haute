@@ -17,7 +17,7 @@ On Azure, nobody need hold a database password. The hosted app signs in with its
 
 - **A user-assigned identity** is made by your IT team apart from the app, so it can be given its database user before the app exists, and is kept when the app is made again. Either kind of identity works.
 
-- **Your team's own access** is simplest given to a Microsoft Entra ID group rather than to each person: `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER;`. Give the group:
+- **Your team's own access** is simplest given to a Microsoft Entra ID group rather than to each person: `CREATE USER [Pricing Analysts] FROM EXTERNAL PROVIDER WITH DEFAULT_SCHEMA = dbo;`. A group has no default schema unless it is given one, and without it SQL Server refuses the schema's SQL from a member of the group, naming a schema after them. An environment in a schema of its own takes that schema in place of `dbo`. Give the group:
     - **on `dev`:** what the app's user needs ([What the database's owners set up](#what-the-databases-owners-set-up));
     - **on staging and production:** read access to their tables, to compare your schema with them in **Schema**;
     - **on every database:** the right to create and change its tables, since your team runs the schema's SQL ([Database Changes](changes.md)).
