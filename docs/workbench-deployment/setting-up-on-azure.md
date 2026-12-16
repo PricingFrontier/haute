@@ -39,8 +39,8 @@ Section 8's commands also need Azure DevOps' extension and defaults:
 
 ```bash
 az extension add --name azure-devops
-az devops configure --defaults organization=https://dev.azure.com/<organization> project=<project>
-ADO_URL=https://dev.azure.com/<organization>/<project>
+az devops configure --defaults organization=https://dev.azure.com/<organization> project="<project>"
+ADO_URL=https://dev.azure.com/<organization>/$(az devops project show --project "<project>" --query id --output tsv)
 ADO=499b84ac-1321-427f-aa17-267ca6975798  # Azure DevOps' own ID, for az rest to sign in to it
 ```
 
@@ -101,29 +101,30 @@ The registry is Premium, the only tier that takes a private endpoint, with publi
 
 ### The SQL server
 
-An **Azure SQL Managed Instance** needs a Microsoft Entra ID administrator, a system-assigned managed identity, and the Directory Readers role in Microsoft Entra ID for that identity. **Microsoft Entra-only authentication** can be on ([Signing in on Azure](database/access.md#signing-in-on-azure)). Azure gives an instance its identity when it is made, but an instance made from the Azure CLI or a template may have none, and an instance long in use can still lack either.
+An **Azure SQL Managed Instance** needs a Microsoft Entra ID administrator and a managed identity of its own, which holds the Directory Readers role in Microsoft Entra ID, or the three Microsoft Graph permissions Microsoft gives in its place ([Microsoft's managed identities for Azure SQL](https://learn.microsoft.com/azure/azure-sql/database/authentication-azure-ad-user-assigned-managed-identity)). The identity is system-assigned, as Azure gives an instance when it is made, or user-assigned. **Microsoft Entra-only authentication** can be on ([Signing in on Azure](database/access.md#signing-in-on-azure)). An instance made from the Azure CLI or a template may have no identity, and an instance long in use can still lack the role. Haute reaches the instance at its VNet-local endpoint, never at its public endpoint.
 
 === "Browser"
 
     Open the instance in the Azure portal:
 
     - **Settings** → **Microsoft Entra ID** names a Microsoft Entra ID administrator. Without one, choose **Set admin**, pick a user or group, and save.
-    - **Security** → **Identity**: **System assigned managed identity** has **Status** **On**. Without it, set **Status** to **On** and save.
-    - **The identity holds the Directory Readers role.** Where it doesn't, **Settings** → **Microsoft Entra ID** shows a banner asking for it: a Privileged Role Administrator selects it and chooses **Grant permissions** ([Microsoft's Directory Readers for Azure SQL](https://learn.microsoft.com/azure/azure-sql/database/authentication-aad-directory-readers-role)).
+    - **Security** → **Identity**: **System assigned managed identity** has **Status** **On**, or the instance has a user-assigned identity as its primary identity. Without either, set **Status** to **On** and save.
+    - **The identity holds the Directory Readers role**, unless it holds Microsoft's Graph permissions instead. Where it holds neither, **Settings** → **Microsoft Entra ID** shows a banner asking for the role: a Privileged Role Administrator selects it and chooses **Grant permissions** ([Microsoft's Directory Readers for Azure SQL](https://learn.microsoft.com/azure/azure-sql/database/authentication-aad-directory-readers-role)).
+    - **Security** → **Networking**: **Public endpoint (data)** is at **Disable**. Where it is enabled for another of your company's systems, leave it to that system's owners: Haute doesn't use it.
 
 === "Terminal"
 
     ```bash
     az sql mi ad-admin list --resource-group $SQL_RG --managed-instance $INSTANCE --query "[].login" --output tsv
-    az sql mi show --resource-group $SQL_RG --name $INSTANCE \
-      --query "{identity:identity.type, entraOnly:administrators.azureAdOnlyAuthentication}" --output json
+    az sql mi show --resource-group $SQL_RG --name $INSTANCE --output json \
+      --query "{identity:identity.type, entraOnly:administrators.azureAdOnlyAuthentication, publicEndpoint:publicDataEndpointEnabled}"
     az rest --method get --query "value[].displayName" --output tsv \
       --url "https://graph.microsoft.com/v1.0/servicePrincipals/$(az sql mi show --resource-group $SQL_RG --name $INSTANCE --query identity.principalId --output tsv)/transitiveMemberOf"
     ```
 
-    Expect an administrator, an identity of type `SystemAssigned`, and **Directory Readers** in the last list. Set whatever is missing in the portal: see the **Browser** pane.
+    Expect an administrator, an identity of type `SystemAssigned`, `publicEndpoint` `false`, and **Directory Readers** in the last list. With a user-assigned identity, the type is `UserAssigned`, and the last command takes that identity's principal ID. Without the role, the identity holds Microsoft's Graph permissions instead. Set whatever is missing in the portal: see the **Browser** pane.
 
-Section 4's `CREATE USER ... FROM EXTERNAL PROVIDER` needs both the identity and the role to find the apps' identities. Without an identity, `CREATE USER` fails with "Server identity is not configured"; with one that lacks Directory Readers, with "Server identity does not have Azure Active Directory Readers permission".
+Section 4's `CREATE USER ... FROM EXTERNAL PROVIDER` needs both the identity and its directory permissions to find the apps' identities. Without an identity, `CREATE USER` fails with "Server identity is not configured"; with one that lacks Directory Readers, with "Server identity does not have Azure Active Directory Readers permission".
 
 On an **Azure SQL logical server** (Azure SQL Database), open the server in the portal: it has a Microsoft Entra ID administrator, and under **Security** → **Networking** → **Public access**, **Public network access** is set to **Disable**, with its databases reached through private endpoints. Adding a private endpoint leaves public access on ([Microsoft's Private Link for Azure SQL Database](https://learn.microsoft.com/azure/azure-sql/database/private-endpoint-overview#disable-public-access-to-your-logical-server)).
 
@@ -242,6 +243,8 @@ The environment's subnet comes first: the rules name it, and the environment's s
     | The agents | The environment's subnet | 443 | Checking each rollout, and comparing staging with production |
     | Underwriters' and your team's machines | The environment's subnet | 443 | Opening the apps |
     | Your team's machines | The databases, as the apps reach them | As for the apps | **Schema**, the tables' SQL, and `haute app serve` |
+
+    A firewall between your networks sees the apps' traffic on port 443. A network security group on the environment's own subnet sees it after the environment's internal load balancer, where its edge proxy answers on 31443: allow 443 and 31443 from the agents and those machines, and the Azure Load Balancer's probes, as [Microsoft's inbound rules](https://learn.microsoft.com/azure/container-apps/firewall-integration#inbound) for a workload profiles environment list. Azure's default rules allow the probes.
 
     A rule on a network security group, such as the one on a Managed Instance's subnet, needs a priority ahead of the rule that denies the traffic:
 
@@ -529,53 +532,58 @@ With system-assigned identities, in step 2 choose **System assigned**, set **Sta
 
 ## 7. Underwriters' sign-in
 
-One app registration in Microsoft Entra ID signs underwriters and your team in to all three apps. It has a web redirect URI for each app, `https://<app's address>/.auth/login/aad/callback`, issues ID tokens, and gives version 2 access tokens: a token CI asks for then names the registration's client ID as its audience, which every app accepts.
+Two app registrations in Microsoft Entra ID sign underwriters and your team in: one for `marine-staging` and `marine`, and one for `marine-dev` alone. The dev app has its own because the dev stage's identity, which a run from any branch uses, can read the dev app's settings, its copy of its registration's client secret among them. With one registration for all three apps, a branch could sign in to production as the registration itself. Each registration has a web redirect URI for each of its apps, `https://<app's address>/.auth/login/aad/callback`, issues ID tokens, and gives version 2 access tokens: a token CI asks for then names the registration's client ID as its audience, which its apps accept. Do each step for both registrations.
 
-1. **Make the registration**, such as `marine-sign-in`, for your organisation's accounts alone.
+1. **Make the registrations**, such as `marine-sign-in` and `marine-dev-sign-in`, for your organisation's accounts alone.
 
     === "Browser"
 
-        In the Microsoft Entra admin center, **App registrations** → **New registration**. Give it a name for all three apps, and leave its supported account types as they are. Under **Redirect URI**, choose **Web** and enter `marine-dev`'s. Then **Register**.
+        In the Microsoft Entra admin center, **App registrations** → **New registration**. Give it its name, and leave its supported account types as they are. Under **Redirect URI**, choose **Web** and enter its first app's: `marine-staging`'s for `marine-sign-in`, and `marine-dev`'s for `marine-dev-sign-in`. Then **Register**.
 
     === "Terminal"
 
         ```bash
-        URIS=$(for APP in marine-dev marine-staging marine; do
-          echo "https://$(az containerapp show --resource-group $RG --name $APP --query properties.configuration.ingress.fqdn --output tsv)/.auth/login/aad/callback"
-        done)
+        uris() {  # the sign-in redirect URI of each app named
+          for APP in "$@"; do
+            echo "https://$(az containerapp show --resource-group $RG --name $APP --query properties.configuration.ingress.fqdn --output tsv)/.auth/login/aad/callback"
+          done
+        }
         SIGN_IN_APP=$(az ad app create --display-name marine-sign-in --sign-in-audience AzureADMyOrg \
-          --web-redirect-uris $URIS --enable-id-token-issuance true --requested-access-token-version 2 \
-          --query appId --output tsv)
+          --web-redirect-uris $(uris marine-staging marine) --enable-id-token-issuance true \
+          --requested-access-token-version 2 --query appId --output tsv)
+        DEV_SIGN_IN_APP=$(az ad app create --display-name marine-dev-sign-in --sign-in-audience AzureADMyOrg \
+          --web-redirect-uris $(uris marine-dev) --enable-id-token-issuance true \
+          --requested-access-token-version 2 --query appId --output tsv)
         az ad sp create --id $SIGN_IN_APP --output none
-        echo $SIGN_IN_APP
+        az ad sp create --id $DEV_SIGN_IN_APP --output none
         ```
 
-        This also does steps 2 and 3. The second command makes the registration's application in **Enterprise apps**, which the portal makes along with the registration. `SIGN_IN_APP` is the registration's client ID: the later steps use it.
+        This also does steps 2 and 3. The last two commands make each registration's application in **Enterprise apps**, which the portal makes along with the registration. `SIGN_IN_APP` and `DEV_SIGN_IN_APP` are the registrations' client IDs: the later steps use them.
 
-2. **Finish its sign-in settings.**
+2. **Finish their sign-in settings.**
 
     === "Browser"
 
-        In the registration, **Authentication**:
+        In each registration, **Authentication**:
 
-        - **Add Redirect URI** → **Web**, once for `marine-staging` and once for `marine`, the same way, so each app has one;
+        - on `marine-sign-in`, **Add Redirect URI** → **Web** for `marine`, the same way, so each app has one;
         - tick **ID tokens (used for implicit and hybrid flows)**, on the **Settings** tab where the page has tabs, and save.
 
     === "Terminal"
 
-        Step 1's command did this.
+        Step 1's commands did this.
 
-3. **Give it version 2 access tokens.**
+3. **Give them version 2 access tokens.**
 
     === "Browser"
 
-        **Manifest**: in `api`, set `"requestedAccessTokenVersion": 2`, and save.
+        In each registration, **Manifest**: in `api`, set `"requestedAccessTokenVersion": 2`, and save.
 
     === "Terminal"
 
-        Step 1's command did this.
+        Step 1's commands did this.
 
-4. **Give it a client secret.** Note when it expires: the apps stop signing anyone in when the secret expires ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after)).
+4. **Give each a client secret.** Note when they expire: an app stops signing anyone in when its registration's secret expires ([What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after)).
 
     === "Browser"
 
@@ -586,19 +594,23 @@ One app registration in Microsoft Entra ID signs underwriters and your team in t
         ```bash
         SECRET=$(az ad app credential reset --id $SIGN_IN_APP --display-name container-apps-sign-in --years 1 \
           --append --query password --output tsv)
-        az ad app credential list --id $SIGN_IN_APP --query "[].{name:displayName, expires:endDateTime}" --output table
+        DEV_SECRET=$(az ad app credential reset --id $DEV_SIGN_IN_APP --display-name container-apps-sign-in --years 1 \
+          --append --query password --output tsv)
+        for APP_ID in $SIGN_IN_APP $DEV_SIGN_IN_APP; do
+          az ad app credential list --id $APP_ID --query "[].{name:displayName, expires:endDateTime}" --output table
+        done
         ```
 
-        The secret stays in the shell variable, for step 5: nothing prints it.
+        The secrets stay in the shell variables, for step 5: nothing prints them.
 
-5. **Turn on sign-in on each app**, with the registration's client ID and secret, and the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`. Unsigned-in visitors are sent to sign in. Each app then accepts only tokens that the registration obtained itself, which is how underwriters sign in. CI asks for its token as its own identity, which section 8, step 5, adds to each app.
+5. **Turn on sign-in on each app**, with its registration's client ID and secret, and the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`. Unsigned-in visitors are sent to sign in. Each app then accepts only tokens that its registration obtained itself, which is how underwriters sign in. CI asks for its token as its own identity, which section 8, step 5, adds to each app.
 
     === "Browser"
 
         In the Azure portal, open the app, **Security** → **Authentication** → **Add identity provider**, and choose **Microsoft** as the **Identity provider**. Leave **Tenant type** at **Workforce**. Under **App registration type**, choose **Provide the details of an existing app registration**, and fill in:
 
-        - **Application (client) ID**: the registration's, from its **Overview**;
-        - **Client secret (recommended)**: the value from step 4;
+        - **Application (client) ID**: its registration's, from the registration's **Overview**: `marine-dev-sign-in`'s for `marine-dev`, and `marine-sign-in`'s for the other two;
+        - **Client secret (recommended)**: that registration's value from step 4;
         - **Issuer URL**: replace what the portal fills in with `https://login.microsoftonline.com/<tenant ID>/v2.0`, with the **Directory (tenant) ID** from the registration's **Overview**.
 
         Leave **Allowed token audiences** empty: the client ID is always allowed. Leave **Additional checks** as they are, with **Client application requirement** at **Allow requests only from this application itself**. Under **Container App authentication settings**, leave **Restrict access** at **Require authentication** and **Unauthenticated requests** at **HTTP 302 Found redirect**. Then **Add**.
@@ -608,48 +620,58 @@ One app registration in Microsoft Entra ID signs underwriters and your team in t
     === "Terminal"
 
         ```bash
-        for APP in marine-dev marine-staging marine; do
-          az containerapp auth microsoft update --resource-group $RG --name $APP \
-            --client-id $SIGN_IN_APP --client-secret "$SECRET" \
+        sign_in() {  # the app, its registration's client ID, and that registration's secret
+          az containerapp auth microsoft update --resource-group $RG --name $1 --client-id $2 --client-secret "$3" \
             --issuer "https://login.microsoftonline.com/$(az account show --query tenantId --output tsv)/v2.0" \
             --yes --output none
-          az containerapp auth update --resource-group $RG --name $APP --enabled true \
+          az containerapp auth update --resource-group $RG --name $1 --enabled true \
             --unauthenticated-client-action RedirectToLoginPage --redirect-provider azureactivedirectory --output none
-          az containerapp auth update --resource-group $RG --name $APP --output none \
-            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$SIGN_IN_APP]"
-        done
-        unset SECRET
+          az containerapp auth update --resource-group $RG --name $1 --output none \
+            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$2]"
+        }
+        sign_in marine-dev $DEV_SIGN_IN_APP "$DEV_SECRET"
+        sign_in marine-staging $SIGN_IN_APP "$SECRET"
+        sign_in marine $SIGN_IN_APP "$SECRET"
+        unset SECRET DEV_SECRET
         ```
 
-        The last command does what the portal's **Client application requirement** does by default. Without it, the app accepts tokens from any application.
+        The function's last command does what the portal's **Client application requirement** does by default. Without it, the app accepts tokens from any application.
 
-6. **Decide who may sign in.** Without this step, anyone in your Microsoft Entra ID tenant can sign in. To admit only some people, the registration's application requires assignment, the underwriters and your team are assigned to it, and an administrator grants consent for everyone, as at least a Cloud Application Administrator. With assignment required, nobody can consent for themselves, and they are asked for an administrator's approval instead of signing in ([Microsoft's admin consent](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent)). Assigning a group, rather than users one by one, needs Microsoft Entra ID P1 or P2.
+6. **Decide who may sign in.** Without this step, anyone in your Microsoft Entra ID tenant can sign in. To admit only some people, each registration's application requires assignment, the underwriters and your team are assigned to the applications of the apps they use, and an administrator grants consent for everyone, as at least a Cloud Application Administrator. With assignment required, nobody can consent for themselves, and they are asked for an administrator's approval instead of signing in ([Microsoft's admin consent](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent)). Assigning a group, rather than users one by one, needs Microsoft Entra ID P1 or P2.
 
     === "Browser"
 
+        For each registration:
+
         1. In the Microsoft Entra admin center, **Enterprise apps** → **All applications** → the registration's application → **Properties**. Set **Assignment required?** to **Yes**, and save.
-        2. **Users and groups** → **Add user/group**: pick the underwriters' and your team's users or groups, and **Assign**.
+        2. **Users and groups** → **Add user/group**: pick the users or groups who use its apps, and **Assign**.
         3. **App registrations** → the registration → **API permissions** → **Grant admin consent for** your organisation, and **Yes**.
 
     === "Terminal"
 
         ```bash
-        SIGN_IN_SP=$(az ad sp show --id $SIGN_IN_APP --query id --output tsv)
-        az ad sp update --id $SIGN_IN_SP --set appRoleAssignmentRequired=true
-        # For each underwriter and member of your team, or each group with P1 or P2:
-        az rest --method post --url "https://graph.microsoft.com/v1.0/servicePrincipals/$SIGN_IN_SP/appRoleAssignedTo" \
-          --body "{\"principalId\": \"$(az ad user show --id <sign-in name> --query id --output tsv)\", \"resourceId\": \"$SIGN_IN_SP\", \"appRoleId\": \"00000000-0000-0000-0000-000000000000\"}"
-        az ad app permission add --id $SIGN_IN_APP --api 00000003-0000-0000-c000-000000000000 \
-          --api-permissions e1fe6dd8-ba31-4d61-89e7-88639da4683d=Scope
-        az ad app permission admin-consent --id $SIGN_IN_APP
+        for APP_ID in $SIGN_IN_APP $DEV_SIGN_IN_APP; do
+          az ad sp update --id "$(az ad sp show --id $APP_ID --query id --output tsv)" --set appRoleAssignmentRequired=true
+          az ad app permission add --id $APP_ID --api 00000003-0000-0000-c000-000000000000 \
+            --api-permissions e1fe6dd8-ba31-4d61-89e7-88639da4683d=Scope
+          az ad app permission admin-consent --id $APP_ID
+        done
         ```
 
-        The permission is Microsoft Graph's **User.Read**, which the portal gives every registration it makes, and which the consent then grants.
+        The permission is Microsoft Graph's **User.Read**, which the portal gives every registration it makes, and which the consent then grants. Then assign each person, or each group with P1 or P2, to the registration of the apps they use, `$SIGN_IN_APP` or `$DEV_SIGN_IN_APP`:
+
+        ```bash
+        SP=$(az ad sp show --id $SIGN_IN_APP --query id --output tsv)
+        PRINCIPAL=$(az ad user show --id <sign-in name> --query id --output tsv)
+        # or, for a group: PRINCIPAL=$(az ad group show --group "<group>" --query id --output tsv)
+        az rest --method post --url "https://graph.microsoft.com/v1.0/servicePrincipals/$SP/appRoleAssignedTo" \
+          --body "{\"principalId\": \"$PRINCIPAL\", \"resourceId\": \"$SP\", \"appRoleId\": \"00000000-0000-0000-0000-000000000000\"}"
+        ```
 
     CI's identities then need access too (section 8, step 5).
-7. **Decide who may change quotes.** When the pricing team named an app role in section 1, make it on the registration and assign it to the underwriters who quote ([Setting up the app role](targets/azure-container-apps.md#setting-up-the-app-role)). Without one, everyone the apps sign in can change quotes.
+7. **Decide who may change quotes.** When the pricing team named an app role in section 1, make it on both registrations, with the same value, and assign it to the underwriters who quote ([Setting up the app role](targets/azure-container-apps.md#setting-up-the-app-role)). Without one, everyone the apps sign in can change quotes.
 
-CI signs in through this registration too, to check each rollout and to compare staging with production. Section 8, step 5, lets it.
+CI signs in through these registrations too, to check each rollout and to compare staging with production. Section 8, step 5, lets it.
 
 ## 8. Azure DevOps
 
@@ -692,7 +714,7 @@ CI signs in through this registration too, to check each rollout and to compare 
             "creationMode": "Manual"
           },
           "serviceEndpointProjectReferences": [
-            {"name": "$NAME", "projectReference": {"id": "$(az devops project show --project <project> --query id --output tsv)", "name": "<project>"}}
+            {"name": "$NAME", "projectReference": {"id": "$(az devops project show --project "<project>" --query id --output tsv)", "name": "<project>"}}
           ]
         }
         EOF
@@ -767,44 +789,49 @@ CI signs in through this registration too, to check each rollout and to compare 
           --url "$ADO_URL/_apis/pipelines/checks/configurations?api-version=7.1-preview.1" --output none
         ```
 
-5. **Let both identities sign in to the apps.** Each app accepts tokens from the sign-in registration alone until its connection's identity is added: `haute-azure`'s to `marine-staging` and `marine`, and `haute-azure-dev`'s to `marine-dev` alone, so a branch's run can't sign in to production. Where section 7, step 6, required assignment, CI also needs an app role for applications on the sign-in registration, such as `Quotes.Check`, given to each connection's identity with an administrator's consent, as at least a Cloud Application Administrator: without it, CI gets no token. The role only lets CI sign in: CI prices and reads quotes, and never changes one.
+5. **Let each identity sign in to its apps.** Each app accepts tokens from its own registration alone until its connection's identity is added: `haute-azure`'s to `marine-staging` and `marine`, and `haute-azure-dev`'s to `marine-dev`. Where section 7, step 6, required assignment, each identity also needs an app role for applications on its apps' registration, such as `Quotes.Check`, given with an administrator's consent, as at least a Cloud Application Administrator: without it, CI gets no token. The role only lets CI sign in: CI prices and reads quotes, and never changes one. Neither identity is given anything on the other's registration, so a branch's run can't sign in to staging or production.
 
     === "Browser"
 
-        In the Azure portal, open each app, **Security** → **Authentication**, and the Microsoft provider's **Edit**. Set **Client application requirement** to **Allow requests from specific client applications**, and choose the pencil beside **Allowed client applications**. Keep the registration's own client ID, which section 7, step 5, left there, and add the connection identity's **Application (client) ID**, from the **Overview** of its app registration, which **Manage App registration**, on the connection's page, opens. Then **OK**, and **Save**.
+        In the Azure portal, open each app, **Security** → **Authentication**, and the Microsoft provider's **Edit**. Set **Client application requirement** to **Allow requests from specific client applications**, and choose the pencil beside **Allowed client applications**. Keep its registration's own client ID, which section 7, step 5, left there, and add its connection identity's **Application (client) ID**, from the **Overview** of that identity's app registration, which **Manage App registration**, on the connection's page, opens. Then **OK**, and **Save**.
 
-        Where section 7, step 6, required assignment:
+        Where section 7, step 6, required assignment, for each registration:
 
         1. **Make a role for CI.** In the Microsoft Entra admin center, **App registrations** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a **Display name**, a **Value**, such as `Quotes.Check`, and a **Description**. Leave **Do you want to enable this app role?** ticked, and **Apply**.
-        2. **Give it to each connection's identity.** Open the connection's own app registration → **API permissions** → **Add a permission** → **APIs my organization uses**, search for the sign-in registration's name, and pick it: **My APIs** may not list it. Under **Application permissions**, tick the role, and **Add permissions**.
+        2. **Give it to its connection's identity**: `haute-azure`'s for `marine-sign-in`, and `haute-azure-dev`'s for `marine-dev-sign-in`. Open the connection's own app registration → **API permissions** → **Add a permission** → **APIs my organization uses**, search for the sign-in registration's name, and pick it: **My APIs** may not list it. Under **Application permissions**, tick the role, and **Add permissions**.
         3. **Grant admin consent for** your tenant, on the same page, and **Yes**.
 
     === "Terminal"
 
         ```bash
         SIGN_IN_APP=$(az ad app list --display-name marine-sign-in --query "[0].appId" --output tsv)
-        CI_APP=$(az devops service-endpoint list --query "[?name=='haute-azure'].authorization.parameters.serviceprincipalid" --output tsv)
-        for APP in marine-staging marine; do
-          az containerapp auth update --resource-group $RG --name $APP --output none \
-            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$SIGN_IN_APP,$CI_APP]"
-        done
+        DEV_SIGN_IN_APP=$(az ad app list --display-name marine-dev-sign-in --query "[0].appId" --output tsv)
+        ci_app() {  # the client ID of a service connection's identity
+          az devops service-endpoint list --query "[?name=='$1'].authorization.parameters.serviceprincipalid" --output tsv
+        }
+        allow() {  # the app, its registration's client ID, and its connection's name
+          az containerapp auth update --resource-group $RG --name $1 --output none \
+            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$2,$(ci_app $3)]"
+        }
+        allow marine-staging $SIGN_IN_APP haute-azure
+        allow marine $SIGN_IN_APP haute-azure
+        allow marine-dev $DEV_SIGN_IN_APP haute-azure-dev
         ```
 
-        Then the same for `haute-azure-dev`, with `marine-dev` alone in the loop. The list replaces the one section 7, step 5, set.
-
-        Where section 7, step 6, required assignment:
+        Each list replaces the one section 7, step 5, set. Where section 7, step 6, required assignment:
 
         ```bash
-        az ad app update --id $SIGN_IN_APP --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]'
-        ROLE_ID=$(az ad app show --id $SIGN_IN_APP --query "appRoles[?value=='Quotes.Check'].id" --output tsv)
-        for NAME in haute-azure haute-azure-dev; do
-          CI_APP=$(az devops service-endpoint list --query "[?name=='$NAME'].authorization.parameters.serviceprincipalid" --output tsv)
-          az ad app permission add --id $CI_APP --api $SIGN_IN_APP --api-permissions $ROLE_ID=Role
-          az ad app permission admin-consent --id $CI_APP
-        done
+        check_role() {  # a registration's client ID, and the connection whose identity it lets in
+          az ad app update --id $1 --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]'
+          ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv)
+          az ad app permission add --id "$(ci_app $2)" --api $1 --api-permissions $ROLE_ID=Role
+          az ad app permission admin-consent --id "$(ci_app $2)"
+        }
+        check_role $SIGN_IN_APP haute-azure
+        check_role $DEV_SIGN_IN_APP haute-azure-dev
         ```
 
-        `--app-roles` replaces the registration's roles, and refuses to drop one that is still enabled. Where the registration already has a role, such as section 7, step 7's, make this one in the portal: see the **Browser** pane.
+        `--app-roles` replaces a registration's roles, and refuses to drop one that is still enabled. Where a registration already has a role, such as section 7, step 7's, make this one in the portal: see the **Browser** pane.
 
 6. **Make three Azure DevOps environments**, `dev`, `staging` and `production`, each with an Exclusive Lock check, so one rollout of it runs at a time. Add an **Approvals** check on `production` if someone other than whoever starts the stage must approve it. Make `staging` and `production` before the first run on `main`: a run that a push starts can't make them.
 
@@ -840,6 +867,12 @@ CI signs in through this registration too, to check each rollout and to compare 
           --branch main --build-definition-id $PIPELINE_ID --display-name <pipeline> \
           --blocking true --enabled true --queue-on-source-update-only true --manual-queue-only false \
           --valid-duration 720 --output none
+        ```
+
+        Where the editor's Push made the pipeline, take its ID in place of the first command, for step 8, and make the policy only if `main` has none:
+
+        ```bash
+        PIPELINE_ID=$(az pipelines show --name <pipeline> --query id --output tsv)
         ```
 
     **When the pipeline takes a model or an optimiser result from MLflow on Databricks** (section 1), open it with **Edit** → **Variables** → **New variable**, and add `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, with **Keep this value secret** ticked on each. Then save.

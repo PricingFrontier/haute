@@ -34,7 +34,7 @@ The production stage is started by hand, which needs Azure DevOps Services: Azur
 What your IT team creates in Azure DevOps, once:
 
 - **The service connection** `haute-azure`, signing in by workload identity federation and scoped to the subscription the registry and the apps are in ([Signing in to Azure](../../deployment/ci/azure-devops.md#signing-in-to-azure)). Its identity has AcrPush and Reader on the registry and Container Apps Contributor on each app, and signs in to each app through its built-in authentication. A workbench project needs no variable group.
-- **Its access to the sign-in registration**, where the registration that signs underwriters in requires assignment. [Azure DevOps](../setting-up-on-azure.md#8-azure-devops), step 5, on Setting Up on Azure says how to assign the connection's identity and which role to give it.
+- **Its access to its apps' sign-in registration**: each app lets in the connection's identity by name, and where the registration requires assignment the identity needs a role on it too. The dev app has a registration of its own, which only the dev connection's identity is given. [Azure DevOps](../setting-up-on-azure.md#8-azure-devops), step 5, on Setting Up on Azure says how.
 - **Two environments**, `staging` and `production`, under **Pipelines** → **Environments** → **New environment**, each with Resource **None**. Create both before the first run on main: a run that a push starts can't create them.
 - **An Exclusive lock on each environment**, under the environment's **Approvals and checks**, so one rollout of an environment runs at a time.
 - **An Approvals check on `production`**, if someone other than whoever starts the stage must approve it.

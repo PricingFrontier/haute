@@ -53,7 +53,7 @@ edit_role = "Quotes.Edit"
 
 Your IT team makes the app role and gives it to the underwriters who quote, in Microsoft Entra ID. Azure's built-in authentication then passes each signed-in person's roles to the app with every request, and the app reads them from there.
 
-1. **Make the role.** In the Microsoft Entra admin center, open **App registrations** and choose the registration that signs underwriters in ([section 7](../setting-up-on-azure.md#7-underwriters-sign-in)). Under **App roles**, choose **Create app role** and fill in:
+1. **Make the role** on each registration that signs underwriters in: one for staging and production, and one for the dev app ([section 7](../setting-up-on-azure.md#7-underwriters-sign-in)). In the Microsoft Entra admin center, open **App registrations** and choose the registration. Under **App roles**, choose **Create app role** and fill in:
 
     | Field | What to enter |
     |---|---|
@@ -64,9 +64,9 @@ Your IT team makes the app role and gives it to the underwriters who quote, in M
     | **Do you want to enable this app role?** | Ticked |
 
 2. **Give it to the underwriters who quote.** Open **Enterprise apps**, choose the same application, and under **Users and groups** choose **Add user/group**. Pick the people or a group, choose the role under **Select a role**, and press **Assign**. Giving the role to a group needs Microsoft Entra ID P1 or P2.
-3. **Check each app.** One registration signs underwriters in to every app, so the role holds on all of them. Sign in as someone who holds the role and as someone who doesn't: the first can change a quote, and the second can only read it.
+3. **Check each app.** `edit_role` names one role for every app, so both registrations hold it with the same value. Sign in as someone who holds the role and as someone who doesn't: the first can change a quote, and the second can only read it.
 
-Once the registration has an app role, CI's identity needs an app role of its own wherever the application requires assignment ([section 8](../setting-up-on-azure.md#8-azure-devops)).
+Once a registration has an app role, CI's identity needs an app role of its own wherever the application requires assignment ([section 8](../setting-up-on-azure.md#8-azure-devops)).
 
 ## The image
 
@@ -107,6 +107,7 @@ For a dev app, also:
 | What | Why |
 |---|---|
 | The dev app ([section 6](../setting-up-on-azure.md#6-the-apps)) | Branches are tried on it |
+| A sign-in registration of the dev app's own ([section 7](../setting-up-on-azure.md#7-underwriters-sign-in)) | The dev stage's identity can read the dev app's settings, its registration's client secret among them. With the registration staging and production use, a branch could sign in to them as that registration |
 | A second identity for CI, the dev stage's own, with AcrPush on the registry and Container Apps Contributor on the dev app alone. It signs in to the dev app as the first does to the others. On GitHub and GitLab its values go in the secrets `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID`, `DEV_AZURE_CLIENT_SECRET` and `DEV_AZURE_SUBSCRIPTION_ID`. On Azure DevOps it is the service connection `[ci.dev] service_connection` names ([A dev app](../ci/azure-devops.md#a-dev-app)) | The dev stage runs on any branch, whose workflow whoever pushes the branch can change, so it holds no rights on staging or production |
 | The first identity restricted to `main`'s runs, where your CI provider can do that: protected variables on GitLab, a branch control check on the service connection on Azure DevOps | Only `main`'s runs should roll out staging and production. GitHub gives repository secrets to a workflow on any branch, so there the first identity stays within reach of a branch |
 
@@ -116,7 +117,7 @@ From then on, your IT team looks after:
 
 | What | Why |
 |---|---|
-| The client secret of the sign-in registration, which each app's built-in authentication holds | It expires on the date your IT team gave it. Once it has, nobody can sign in to the app until it is renewed and set on each app again |
+| The client secret of each sign-in registration, which its apps' built-in authentication holds | It expires on the date your IT team gave it. Once it has, nobody can sign in to its apps until it is renewed and set on each of them again |
 | The secret of a service connection or service principal CI signs in with, if it has one | It expires too. A connection that signs in by workload identity federation has none |
 | `base_image` in `[deploy.container]` | It is pinned to one Python patch release, which stops receiving fixes: raise it from time to time and release |
 | The registry's images | An app starts each new replica from the image it runs, and a failed release is replaced by the image before it: a clean-up rule must leave both |
