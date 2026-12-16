@@ -1817,11 +1817,11 @@ Out of scope:
   taken in capitals, staying shown until another choice; while the label is in a position,
   a new address for the cell takes its label with it to the same position, in one change,
   the label left where it is when the new address has no such cell; while Label position
-  is not None, Label, the text written there, in a text field showing the column's name
-  while it has none of its own, committed on blur or Enter, trimmed, a blank one going back
-  to the column's name, kept while Label position is None and taken away when the cell is
-  given another column, as it named the last (decided 16 December 2026); and, while its column
-  is True/false or it holds True/False text, True/False: a select of
+  is not None, Label, the text written there (decided 16 December 2026), in a text field
+  showing the column's name while it has none of its own, committed on blur or Enter,
+  trimmed, a blank one going back to the column's name, kept while Label position is None
+  and taken away when the cell is given another column, as it named the last; and, while
+  its column is True/false or it holds True/False text, True/False: a select of
   TRUE / FALSE (Excel's own), X / blank, blank / X, Yes / No and Custom, Custom showing a
   True and a False text field committed on blur or Enter, Custom chosen from TRUE / FALSE
   writing the blank True and False its fields show, a cell given a column that is not
