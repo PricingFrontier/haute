@@ -596,6 +596,26 @@ def _check_once(widget_id: str, things: str, keys: list[str]) -> None:
         seen.add(key)
 
 
+def _check_column_texts(widget_id: str, block: ExportBlock) -> None:
+    """Refuse a block's texts for a column it does not write, a second entry for one column,
+    or an entry whose texts are both blank, as a column without texts of its own has none."""
+    seen: set[str] = set()
+    for texts in block.column_texts:
+        name = f"{block.table}.{texts.column}"
+        if texts.column not in block.columns:
+            raise ValueError(
+                f"widget {widget_id} has texts for {name}, which its table does not write"
+            )
+        if texts.column in seen:
+            raise ValueError(f"widget {widget_id} has texts for {name} twice")
+        seen.add(texts.column)
+        if not texts.label.strip() and not texts.empty_text.strip():
+            raise ValueError(
+                f"widget {widget_id}'s texts for {name} are both blank: a column without "
+                "texts of its own has none"
+            )
+
+
 class CsvImport(_Strict):
     """A CSV the underwriter picks as they press the Import, its fields split by its
     ``delimiter``, found from the file while ``auto``."""
@@ -726,18 +746,34 @@ class TrueFalseText(_Strict):
 class ExportCell(_Strict):
     """A cell an Excel workbook of cells holds: the value of a one-row table's column, by
     ``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the
-    sheet named ``sheet``, and the column's name in the cell at ``label_cell`` of that
-    sheet. The addresses and the name are the form's as typed: their problems are the
-    view's to show and the export's to refuse (:mod:`haute._workbench_export`)."""
+    sheet named ``sheet``, and its ``label``, or the column's name while that is blank, in
+    the cell at ``label_cell`` of that sheet; where the value is empty, its ``empty_text``
+    in its place. The addresses and the name are the form's as
+    typed: their problems are the view's to show and the export's to refuse
+    (:mod:`haute._workbench_export`)."""
 
     table: str
     column: str
     sheet: str
     cell: str
-    #: Where the column's name is written, an address such as ``A3``; blank for none.
+    #: Where its label is written, an address such as ``A3``; blank for none.
     label_cell: str
+    #: The text written there; blank for the column's name.
+    label: str = ""
+    #: The text written in place of an empty value; blank to leave the cell empty.
+    empty_text: str = ""
     #: The text a True/false column is written as; None for TRUE and FALSE.
     true_false: TrueFalseText | None = None
+
+
+class ExportColumnText(_Strict):
+    """The texts of its own one of a block's columns has, by the column's name: its
+    ``label``, which heads it in place of what the block's ``header`` gives it, and its
+    ``empty_text``, written in place of an empty value; each blank for none."""
+
+    column: str
+    label: str = ""
+    empty_text: str = ""
 
 
 class ExportBlock(_Strict):
@@ -745,7 +781,8 @@ class ExportBlock(_Strict):
     the table ``table``, by name in the order chosen, rightward from the cell at ``cell``
     (an address such as ``A12``) of the sheet named ``sheet``, the block's top-left corner,
     under a ``header`` of their labels or their names, or none, and a row for each of the
-    table's rows in the quote. Its names and address are the form's as typed: their
+    table's rows in the quote, a column with texts of its own headed and written as its
+    ``column_texts`` entry says. Its names and address are the form's as typed: their
     problems are the view's to show and the export's to refuse
     (:mod:`haute._workbench_export`)."""
 
@@ -756,6 +793,8 @@ class ExportBlock(_Strict):
     header: ExportHeader
     #: The text each of its True/false columns is written as; None for TRUE and FALSE.
     true_false: TrueFalseText | None = None
+    #: Its columns' own texts, one entry for each column that has any.
+    column_texts: list[ExportColumnText] = Field(default_factory=list)
 
 
 class ExcelCellsExport(_Strict):
@@ -797,6 +836,13 @@ class ExportWidget(_Placed):
         _check_once(self.id, "tables", self.tables)
         if isinstance(self.target, ExcelCellsExport) and self.tables:
             raise ValueError(f"widget {self.id} writes cells, so it exports no tables")
+        return self
+
+    @model_validator(mode="after")
+    def _texts_of_its_blocks_columns(self) -> ExportWidget:
+        if isinstance(self.target, ExcelCellsExport):
+            for block in self.target.blocks:
+                _check_column_texts(self.id, block)
         return self
 
 

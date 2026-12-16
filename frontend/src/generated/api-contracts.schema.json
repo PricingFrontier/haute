@@ -10128,11 +10128,18 @@
     },
     "ExportBlock": {
       "additionalProperties": false,
-      "description": "A table's rows an Excel workbook of cells holds as a block: the chosen ``columns`` of\nthe table ``table``, by name in the order chosen, rightward from the cell at ``cell``\n(an address such as ``A12``) of the sheet named ``sheet``, the block's top-left corner,\nunder a ``header`` of their labels or their names, or none, and a row for each of the\ntable's rows in the quote. Its names and address are the form's as typed: their\nproblems are the view's to show and the export's to refuse\n(:mod:`haute._workbench_export`).",
+      "description": "A table's rows an Excel workbook of cells holds as a block: the chosen ``columns`` of\nthe table ``table``, by name in the order chosen, rightward from the cell at ``cell``\n(an address such as ``A12``) of the sheet named ``sheet``, the block's top-left corner,\nunder a ``header`` of their labels or their names, or none, and a row for each of the\ntable's rows in the quote, a column with texts of its own headed and written as its\n``column_texts`` entry says. Its names and address are the form's as typed: their\nproblems are the view's to show and the export's to refuse\n(:mod:`haute._workbench_export`).",
       "properties": {
         "cell": {
           "title": "Cell",
           "type": "string"
+        },
+        "column_texts": {
+          "items": {
+            "$ref": "#/$defs/ExportColumnText"
+          },
+          "title": "Column Texts",
+          "type": "array"
         },
         "columns": {
           "items": {
@@ -10176,14 +10183,15 @@
         "sheet",
         "cell",
         "header",
-        "true_false"
+        "true_false",
+        "column_texts"
       ],
       "title": "ExportBlock",
       "type": "object"
     },
     "ExportCell": {
       "additionalProperties": false,
-      "description": "A cell an Excel workbook of cells holds: the value of a one-row table's column, by\n``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the\nsheet named ``sheet``, and the column's name in the cell at ``label_cell`` of that\nsheet. The addresses and the name are the form's as typed: their problems are the\nview's to show and the export's to refuse (:mod:`haute._workbench_export`).",
+      "description": "A cell an Excel workbook of cells holds: the value of a one-row table's column, by\n``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the\nsheet named ``sheet``, and its ``label``, or the column's name while that is blank, in\nthe cell at ``label_cell`` of that sheet; where the value is empty, its ``empty_text``\nin its place. The addresses and the name are the form's as\ntyped: their problems are the view's to show and the export's to refuse\n(:mod:`haute._workbench_export`).",
       "properties": {
         "cell": {
           "title": "Cell",
@@ -10191,6 +10199,16 @@
         },
         "column": {
           "title": "Column",
+          "type": "string"
+        },
+        "empty_text": {
+          "default": "",
+          "title": "Empty Text",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "title": "Label",
           "type": "string"
         },
         "label_cell": {
@@ -10223,9 +10241,38 @@
         "sheet",
         "cell",
         "label_cell",
+        "label",
+        "empty_text",
         "true_false"
       ],
       "title": "ExportCell",
+      "type": "object"
+    },
+    "ExportColumnText": {
+      "additionalProperties": false,
+      "description": "The texts of its own one of a block's columns has, by the column's name: its\n``label``, which heads it in place of what the block's ``header`` gives it, and its\n``empty_text``, written in place of an empty value; each blank for none.",
+      "properties": {
+        "column": {
+          "title": "Column",
+          "type": "string"
+        },
+        "empty_text": {
+          "default": "",
+          "title": "Empty Text",
+          "type": "string"
+        },
+        "label": {
+          "default": "",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "column",
+        "label",
+        "empty_text"
+      ],
+      "title": "ExportColumnText",
       "type": "object"
     },
     "ExportWidget": {

@@ -16,6 +16,7 @@ import {
   addBlockColumn,
   addExportBlock,
   addExportCellTo,
+  blockColumnText,
   cellClashes,
   cellColumns,
   cellsBySheet,
@@ -36,6 +37,7 @@ import {
   removeExportBlock,
   removeExportCell,
   renameExportSheet,
+  setBlockColumnText,
   setExcelLayout,
   setExportBlockTrueFalse,
   setExportCellColumn,
@@ -47,6 +49,7 @@ import {
   updateExportBlock,
   updateExportCell,
   updateExportTarget,
+  type BlockColumnText,
   type ExcelLayout,
   type ExportHeader,
   EXPORT_FORMATS,
@@ -610,7 +613,7 @@ function CellRow({
           aria-expanded={open}
           aria-controls={open ? settingsId : undefined}
           aria-label={`Cell ${number} settings`}
-          title="Field, cell, label and True/False"
+          title="Field, cell, label, empty text and True/False"
           style={{ color: open ? "var(--text-primary)" : "var(--text-muted)" }}
         />
       </div>
@@ -619,14 +622,16 @@ function CellRow({
   )
 }
 
-/** The Label select's Custom: the label at an address typed in Label cell. */
+/** The Label position select's Custom: the label at an address typed in Label cell. */
 const LABEL_CUSTOM = "custom"
 type LabelChoice = LabelPosition | "none" | typeof LABEL_CUSTOM
 
 /**
- * A cell's settings, mounted only while open: its Field and Cell, its Label (None, a
- * position next to the cell, or Custom showing Label cell), a tick's True/False, and Remove
- * cell, which asks first. A new address for the cell takes a label in a position with it.
+ * A cell's settings, mounted only while open: its Field and Cell, its Label position (None,
+ * a position next to the cell, or Custom showing Label cell), while that is not None its
+ * Label, its column's name until it has its own, its When empty, the text an empty value is
+ * written as, unless it is a tick holding none, a tick's True/False, and Remove cell, which
+ * asks first. A new address for the cell takes a label in a position with it.
  */
 function CellSettings({
   id,
@@ -702,7 +707,7 @@ function CellSettings({
           style={INPUT_STYLE}
         />
       </LabelledRow>
-      <SelectRow label="Label" name={`Cell ${number} label`} value={placed} choices={labelChoices} onChange={placeLabel} />
+      <SelectRow label="Label position" name={`Cell ${number} label position`} value={placed} choices={labelChoices} onChange={placeLabel} />
       {placed === LABEL_CUSTOM && (
         <LabelledRow label="Label cell">
           <CommittedTextField
@@ -710,6 +715,29 @@ function CellSettings({
             value={cell.label_cell}
             onCommit={(address) => write((spec) => updateExportCell(spec, widget.id, index, { label_cell: address.trim().toUpperCase() }))}
             className={`${FIELD_CLASS} min-w-0 flex-1 font-mono`}
+            style={INPUT_STYLE}
+          />
+        </LabelledRow>
+      )}
+      {placed !== "none" && (
+        <LabelledRow label="Label">
+          <CommittedTextField
+            aria-label={`Cell ${number} label`}
+            value={cell.label}
+            placeholder={cell.column}
+            onCommit={(label) => write((spec) => updateExportCell(spec, widget.id, index, { label: label.trim() }))}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
+            style={INPUT_STYLE}
+          />
+        </LabelledRow>
+      )}
+      {(found?.column.type !== "bool" || cell.empty_text !== "") && (
+        <LabelledRow label="When empty">
+          <CommittedTextField
+            aria-label={`Cell ${number} text when empty`}
+            value={cell.empty_text}
+            onCommit={(text) => write((spec) => updateExportCell(spec, widget.id, index, { empty_text: text.trim() }))}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
             style={INPUT_STYLE}
           />
         </LabelledRow>
@@ -861,15 +889,20 @@ function BlockRow({ form, widget, block, index }: { form: FormSpec; widget: Expo
 }
 
 /**
- * A block's columns in its order, each by its label or Missing column, with a cross, moved
- * by dragging or Alt+Up and Alt+Down; then Add a column, a select of its table's columns as
- * a sheet shows them that it does not hold, held at its first option.
+ * A block's columns in its order, each by its label or Missing column, with its settings
+ * button and a cross, moved by dragging its line or by Alt+Up and Alt+Down on its row; then
+ * Add a column, a select of its table's columns as a sheet shows them that it does not hold,
+ * held at its first option. One column's settings (`BlockColumnSettings`) are open at a
+ * time, held by its name, so they stay open as it moves; a column they would show nothing
+ * for, a tick under no header, has no button.
  */
 function BlockColumns({ form, widget, block, index }: { form: FormSpec; widget: ExportWidget; block: ExportBlock; index: number }) {
   const change = useWorkbenchFormStore((s) => s.change)
   const dragFor = useListReorder((from, to) => change((spec) => moveBlockColumn(spec, widget.id, index, from, to)))
   // A column moved by Alt+arrows takes the focus again in its new place.
   const refocus = useRefocusAfterMove<HTMLDivElement>()
+  const [open, setOpen] = useState<string | null>(null)
+  const settingsId = useId()
   const table = form.schema.tables.find((held) => held.name === block.table)
   const shown = table === undefined ? [] : sheetColumns(table)
   const number = index + 1
@@ -882,7 +915,12 @@ function BlockColumns({ form, widget, block, index }: { form: FormSpec; widget: 
             const label = column === undefined ? "Missing column" : columnLabel(column)
             const drag = dragFor(place)
             const rowKey = `${place}-${name}`
+            const title = `Table ${number} ${label}`
+            const settable = blockColumnSettable(block, name, column)
+            const opened = settable && open === name
             const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+              // The row's own keys: Alt+arrows in its settings' fields stay theirs.
+              if (event.target !== event.currentTarget) return
               const to = altArrowMove(event, "vertical", place, block.columns.length)
               if (to === null) return
               refocus.moved(`${to}-${name}`)
@@ -896,28 +934,40 @@ function BlockColumns({ form, widget, block, index }: { form: FormSpec; widget: 
                 role="listitem"
                 aria-label={label}
                 aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                draggable
-                onDragStart={drag.onStart}
                 onDragOver={drag.onOver}
                 onDrop={drag.onDrop}
-                onDragEnd={drag.onEnd}
                 onKeyDown={onKeyDown}
                 data-drop-target={drag.target ? "true" : undefined}
-                className="group focus-ring flex cursor-grab items-center gap-1.5 rounded px-1 py-0.5 hover-bg active:cursor-grabbing"
+                className="group focus-ring flex flex-col rounded"
                 style={{ opacity: drag.dragging ? 0.5 : 1, boxShadow: drag.target ? "0 -2px 0 0 var(--accent)" : undefined }}
               >
-                <GripVertical size={12} aria-hidden="true" className="shrink-0" style={{ color: "var(--text-muted)" }} />
-                <span className="min-w-0 flex-1 truncate" style={column === undefined ? { color: "var(--warning)" } : undefined}>
-                  {label}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => change((spec) => removeBlockColumn(spec, widget.id, index, place))}
-                  aria-label={`Remove ${label} from table ${number}`}
-                  className={REMOVE_CLASS}
-                >
-                  <X size={12} aria-hidden="true" />
-                </button>
+                {/* Only the line is dragged, so selecting a setting's text never starts a drag. */}
+                <div draggable onDragStart={drag.onStart} onDragEnd={drag.onEnd} className="flex cursor-grab items-center gap-1.5 rounded px-1 py-0.5 hover-bg active:cursor-grabbing">
+                  <GripVertical size={12} aria-hidden="true" className="shrink-0" style={{ color: "var(--text-muted)" }} />
+                  <span className="min-w-0 flex-1 truncate" style={column === undefined ? { color: "var(--warning)" } : undefined}>
+                    {label}
+                  </span>
+                  {settable && (
+                    <IconButton
+                      icon={SlidersHorizontal}
+                      onClick={() => setOpen(opened ? null : name)}
+                      aria-expanded={opened}
+                      aria-controls={opened ? `${settingsId}-${place}` : undefined}
+                      aria-label={`${title} settings`}
+                      title="Label and empty text"
+                      style={{ color: opened ? "var(--text-primary)" : "var(--text-muted)" }}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => change((spec) => removeBlockColumn(spec, widget.id, index, place))}
+                    aria-label={`Remove ${label} from table ${number}`}
+                    className={REMOVE_CLASS}
+                  >
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                </div>
+                {opened && <BlockColumnSettings id={`${settingsId}-${place}`} widget={widget} block={block} index={index} name={name} column={column} title={title} />}
               </div>
             )
           })}
@@ -942,6 +992,64 @@ function BlockColumns({ form, widget, block, index }: { form: FormSpec; widget: 
             </option>
           ))}
       </select>
+    </div>
+  )
+}
+
+/** Whether a block's column's settings would show a field: its Label under a header, or its When empty, which a tick has only while it holds one. */
+const blockColumnSettable = (block: ExportBlock, name: string, column: SchemaColumn | undefined): boolean =>
+  block.header !== "none" || column?.type !== "bool" || blockColumnText(block, name).empty_text !== ""
+
+/**
+ * A block's column's settings, mounted only while open: while the block has a header its
+ * Label, the text heading the column, what the header gives it until it has its own; and its
+ * When empty, the text an empty value is written as, unless it is a tick holding none.
+ */
+function BlockColumnSettings({
+  id,
+  widget,
+  block,
+  index,
+  name,
+  column,
+  title,
+}: {
+  id: string
+  widget: ExportWidget
+  block: ExportBlock
+  index: number
+  name: string
+  column: SchemaColumn | undefined
+  title: string
+}) {
+  const change = useWorkbenchFormStore((s) => s.change)
+  const texts = blockColumnText(block, name)
+  const set = (patch: Partial<BlockColumnText>) => change((spec) => setBlockColumnText(spec, widget.id, index, name, patch))
+  return (
+    <div id={id} role="group" aria-label={`${title} settings`} className="ml-4 flex flex-col gap-1 border-l py-1 pl-2" style={{ borderColor: "var(--border)" }}>
+      {block.header !== "none" && (
+        <LabelledRow label="Label">
+          <CommittedTextField
+            aria-label={`${title} label`}
+            value={texts.label}
+            placeholder={block.header === "names" || column === undefined ? name : columnLabel(column)}
+            onCommit={(label) => set({ label: label.trim() })}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
+            style={INPUT_STYLE}
+          />
+        </LabelledRow>
+      )}
+      {(column?.type !== "bool" || texts.empty_text !== "") && (
+        <LabelledRow label="When empty">
+          <CommittedTextField
+            aria-label={`${title} text when empty`}
+            value={texts.empty_text}
+            onCommit={(text) => set({ empty_text: text.trim() })}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
+            style={INPUT_STYLE}
+          />
+        </LabelledRow>
+      )}
     </div>
   )
 }

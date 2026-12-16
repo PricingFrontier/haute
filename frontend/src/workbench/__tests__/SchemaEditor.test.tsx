@@ -994,8 +994,8 @@ describe("SchemaEditor", () => {
       format: "excel_cells",
       values: "formatted",
       file_name: "slip",
-      cells: [{ table: "policy_details", column: "state", sheet: "Slip", cell: "B3", label_cell: "", true_false: null }],
-      blocks: [{ table: "layers", columns: ["limit"], sheet: "Slip", cell: "A12", header: "labels", true_false: null }],
+      cells: [{ table: "policy_details", column: "state", sheet: "Slip", cell: "B3", label_cell: "", label: "", empty_text: "", true_false: null }],
+      blocks: [{ table: "layers", columns: ["limit"], sheet: "Slip", cell: "A12", header: "labels", true_false: null, column_texts: [] }],
     }
     used.pages[0].sections[0].widgets = [
       { ...createWidget("import", { x: 0, y: 0, w: 160, h: 40 }, used), id: "w_in", table: "policy_details" },

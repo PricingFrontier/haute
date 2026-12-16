@@ -6348,17 +6348,29 @@ export interface ExcelCellsExport {
  * the table ``table``, by name in the order chosen, rightward from the cell at ``cell``
  * (an address such as ``A12``) of the sheet named ``sheet``, the block's top-left corner,
  * under a ``header`` of their labels or their names, or none, and a row for each of the
- * table's rows in the quote. Its names and address are the form's as typed: their
+ * table's rows in the quote, a column with texts of its own headed and written as its
+ * ``column_texts`` entry says. Its names and address are the form's as typed: their
  * problems are the view's to show and the export's to refuse
  * (:mod:`haute._workbench_export`).
  */
 export interface ExportBlock {
   cell: string;
+  column_texts: ExportColumnText[];
   columns: string[];
   header: 'labels' | 'names' | 'none';
   sheet: string;
   table: string;
   true_false: TrueFalseText | null;
+}
+/**
+ * The texts of its own one of a block's columns has, by the column's name: its
+ * ``label``, which heads it in place of what the block's ``header`` gives it, and its
+ * ``empty_text``, written in place of an empty value; each blank for none.
+ */
+export interface ExportColumnText {
+  column: string;
+  empty_text: string;
+  label: string;
 }
 /**
  * What an Excel workbook of cells writes for a True/false column in place of Excel's
@@ -6372,13 +6384,17 @@ export interface TrueFalseText {
 /**
  * A cell an Excel workbook of cells holds: the value of a one-row table's column, by
  * ``table`` and ``column``, in the cell at ``cell`` (an address such as ``B3``) of the
- * sheet named ``sheet``, and the column's name in the cell at ``label_cell`` of that
- * sheet. The addresses and the name are the form's as typed: their problems are the
- * view's to show and the export's to refuse (:mod:`haute._workbench_export`).
+ * sheet named ``sheet``, and its ``label``, or the column's name while that is blank, in
+ * the cell at ``label_cell`` of that sheet; where the value is empty, its ``empty_text``
+ * in its place. The addresses and the name are the form's as
+ * typed: their problems are the view's to show and the export's to refuse
+ * (:mod:`haute._workbench_export`).
  */
 export interface ExportCell {
   cell: string;
   column: string;
+  empty_text: string;
+  label: string;
   label_cell: string;
   sheet: string;
   table: string;

@@ -45,9 +45,18 @@ def column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
     return {"name": name, "type": type_, **rest}
 
 
-def cell(field: str, sheet: str, address: str, label: str = "") -> dict[str, str]:
+def cell(
+    field: str, sheet: str, address: str, label_cell: str = "", *, label: str = ""
+) -> dict[str, Any]:
     table, name = field.split(".")
-    return {"table": table, "column": name, "sheet": sheet, "cell": address, "label_cell": label}
+    return {
+        "table": table,
+        "column": name,
+        "sheet": sheet,
+        "cell": address,
+        "label_cell": label_cell,
+        "label": label,
+    }
 
 
 def block(
@@ -866,6 +875,56 @@ def test_a_label_cell_holds_its_column_s_name_as_text() -> None:
         assert "<f>" not in archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
 
 
+def test_a_cell_s_own_label_is_written_in_place_of_its_column_s_name_as_text() -> None:
+    form = with_cells(
+        cell("quote_details.insured", "Slip", "B3", "A3", label="Name of assured"),
+        cell("policy.limit", "Slip", "B4", "A4", label="=Total"),
+        # Blank is none of its own: its column's name.
+        cell("pricing.premium", "Slip", "B5", "A5", label=" "),
+        # A label with no label cell is written nowhere.
+        cell("policy.note", "Slip", "B6", "", label="Notes"),
+    )
+
+    _, data = export(form)
+
+    slip = load_workbook(io.BytesIO(data))["Slip"]
+    assert [(slip[at].value, slip[at].data_type) for at in ("A3", "A4", "A5")] == [
+        ("Name of assured", "s"),
+        ("=Total", "s"),
+        ("premium", "s"),
+    ]
+    assert "Notes" not in [value for row in slip.values for value in row]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert "<f>" not in archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("label", "message"),
+    [
+        (
+            "bell\x07",
+            "The label of policy.limit holds a character Excel cannot hold in a cell, such as a "
+            "control character: take it out of the Export's settings.",
+        ),
+        (
+            "x" * (CELL_TEXT_LIMIT + 1),
+            "The label of policy.limit is 32,768 characters long; an Excel cell holds at most "
+            "32,767: shorten it in the Export's settings.",
+        ),
+    ],
+    ids=["control-character", "too-long"],
+)
+def test_a_cell_s_own_label_excel_cannot_hold_is_refused_naming_the_export_s_settings(
+    label: str, message: str
+) -> None:
+    form = with_cells(cell("policy.limit", "Slip", "B4", "A4", label=label))
+
+    with pytest.raises(ExportRefusedError) as refused:
+        export(form)
+
+    assert refused.value.message == message
+
+
 @pytest.mark.parametrize(
     ("name", "label", "expected"),
     [
@@ -1145,6 +1204,213 @@ def test_true_false_text_excel_cannot_hold_is_refused_naming_the_export_s_settin
     assert refused.value.message == (
         "The True/False text of policy.sprinklered holds a character Excel cannot hold in a "
         "cell, such as a control character: take it out of the Export's settings."
+    )
+
+
+def emptied(field: str, sheet: str, address: str, text: str) -> dict[str, Any]:
+    """A cell of *field* writing *text* where its value is empty."""
+    return {**cell(field, sheet, address), "empty_text": text}
+
+
+def test_an_empty_value_takes_its_cell_s_empty_text_as_text_and_a_filled_one_its_value() -> None:
+    form = with_cells(
+        # Nothing typed, an input the sheets hide, an output pricing did not give and text
+        # that is blank.
+        emptied("policy.vehicles", "Slip", "B1", "Not Covered"),
+        emptied("policy.secret", "Slip", "B2", "=None"),
+        emptied("pricing.band", "Slip", "B3", "Not Covered"),
+        emptied("pricing.grade", "Slip", "B4", "Not Covered"),
+        # A value, and a 0, are written as they are.
+        emptied("policy.limit", "Slip", "B5", "Not Covered"),
+        emptied("pricing.rate", "Slip", "B6", "Not Covered"),
+        # A blank text is none, as no text is: the cell is left empty.
+        emptied("policy.vehicles", "Slip", "B7", " "),
+        cell("policy.vehicles", "Slip", "B8"),
+    )
+    form["schema"]["tables"][2]["outputs"].append(column("grade"))
+    tables = {"pricing": [{**PRICED["pricing"][0], "rate": 0.0, "grade": " "}]}
+
+    _, data = export(form, tables)
+
+    slip = load_workbook(io.BytesIO(data))["Slip"]
+    assert [(slip[f"B{row}"].value, slip[f"B{row}"].data_type) for row in range(1, 9)] == [
+        ("Not Covered", "s"),
+        ("=None", "s"),
+        ("Not Covered", "s"),
+        ("Not Covered", "s"),
+        (1000000, "n"),
+        (0, "n"),
+        (None, "n"),
+        (None, "n"),
+    ]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert "<f>" not in archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+
+def test_a_block_column_s_empty_text_is_written_down_its_column_alone() -> None:
+    form = with_blocks(
+        {
+            **block("items", ["item", "value", "item_premium"], "Slip", "A1"),
+            "column_texts": [
+                {"column": "value", "empty_text": "Not Covered"},
+                {"column": "item_premium", "empty_text": "TBC"},
+            ],
+        }
+    )
+    # The second item has no value, and pricing gives the first alone.
+    form["schema"]["tables"][3]["inputs"].append(column("make"))
+    form["sample"]["items"] = [{"value": "100", "make": "A"}, {"make": "B"}]
+    tables = {**PRICED, "items": [ITEMS_PRICED["items"][1]]}
+
+    _, data = export(form, tables)
+
+    slip = load_workbook(io.BytesIO(data))["Slip"]
+    assert values_of(slip, "A1:C3") == [
+        ["Item", "Value", "Item premium"],
+        [1, 100, 10],
+        [2, "Not Covered", "TBC"],
+    ]
+    assert [slip[at].data_type for at in ("B2", "B3", "C3")] == ["n", "s", "s"]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "bell\x07",
+            "The text of policy.vehicles when empty holds a character Excel cannot hold in a "
+            "cell, such as a control character: take it out of the Export's settings.",
+        ),
+        (
+            "x" * (CELL_TEXT_LIMIT + 1),
+            "The text of policy.vehicles when empty is 32,768 characters long; an Excel cell "
+            "holds at most 32,767: shorten it in the Export's settings.",
+        ),
+    ],
+    ids=["control-character", "too-long"],
+)
+def test_an_empty_text_excel_cannot_hold_is_refused_naming_the_export_s_settings(
+    text: str, message: str
+) -> None:
+    form = with_cells(emptied("policy.vehicles", "Slip", "B4", text))
+
+    with pytest.raises(ExportRefusedError) as refused:
+        export(form)
+
+    assert refused.value.message == message
+
+
+@pytest.mark.parametrize(
+    ("cells", "blocks", "problem"),
+    [
+        (
+            [emptied("policy.sprinklered", "Slip", "B3", "None")],
+            [],
+            "writes policy.sprinklered with a text for when it is empty, but it is a "
+            "True/false column",
+        ),
+        # Of a block's columns with an empty text, the True/false one alone.
+        (
+            [],
+            [
+                {
+                    **block("items", ["item", "insured_item"], "Slip", "A1"),
+                    "column_texts": [
+                        {"column": "item", "empty_text": "None"},
+                        {"column": "insured_item", "empty_text": "None"},
+                    ],
+                }
+            ],
+            "writes items.insured_item with a text for when it is empty, but it is a "
+            "True/false column",
+        ),
+        # A column the schema no longer holds is its own problem alone.
+        (
+            [emptied("policy.nope", "Slip", "B3", "None")],
+            [],
+            "writes policy.nope, which is no longer in the schema",
+        ),
+        (
+            [],
+            [
+                {
+                    **block("items", ["nope", "insured_item"], "Slip", "A1"),
+                    "column_texts": [{"column": "insured_item", "empty_text": "None"}],
+                }
+            ],
+            "writes items.nope, which is no longer in the schema",
+        ),
+    ],
+)
+def test_an_empty_text_on_a_true_false_column_is_a_problem_named_as_the_view_names_it(
+    cells: list[dict[str, Any]], blocks: list[dict[str, Any]], problem: str
+) -> None:
+    form = with_blocks(*blocks, cells=tuple(cells))
+    form["schema"]["tables"][3]["inputs"].append(column("insured_item", "bool"))
+    spec = with_quote_details(spec_of(form))
+
+    # The same words `cellsProblems` gives in the view (workbenchForm.test.ts).
+    assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [problem]
+
+    with pytest.raises(ExportRefusedError):
+        export(form)
+
+
+def test_an_empty_text_on_a_tick_follows_its_true_false_text_s_place_and_precedes_its_sheet_s() -> (
+    None
+):
+    form = with_cells(emptied("policy.sprinklered", "History", "B3", "None"))
+    spec = with_quote_details(spec_of(form))
+
+    assert cells_problems(spec, spec.pages[0].sections[0].widgets[1].target) == [
+        "writes policy.sprinklered with a text for when it is empty, but it is a True/false column",
+        'writes to the sheet "History", which is a name Excel keeps for itself',
+    ]
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("labels", [["Item", "=Sum"], [1, 100]]),
+        ("names", [["item", "=Sum"], [1, 100]]),
+        ("none", [[1, 100], [2, 250.5]]),
+    ],
+)
+def test_a_block_column_s_own_label_heads_it_over_labels_and_names_and_not_under_none(
+    header: str, expected: list[list[Any]]
+) -> None:
+    form = with_blocks(
+        {
+            **block("items", ["item", "value"], "Slip", "A1", header),
+            "column_texts": [{"column": "value", "label": "=Sum"}],
+        }
+    )
+
+    _, data = export(form, ITEMS_PRICED)
+
+    slip = load_workbook(io.BytesIO(data))["Slip"]
+    assert values_of(slip, "A1:B2") == expected
+    assert slip["B1"].data_type == ("s" if header != "none" else "n")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert "<f>" not in archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+
+def test_a_block_column_s_own_label_excel_cannot_hold_is_refused_naming_the_export_s_settings() -> (
+    None
+):
+    form = with_blocks(
+        {
+            **block("items", ["item"], "Slip", "A1"),
+            "column_texts": [{"column": "item", "label": "bell\x07"}],
+        }
+    )
+
+    with pytest.raises(ExportRefusedError) as refused:
+        export(form, ITEMS_PRICED)
+
+    assert refused.value.message == (
+        "The label of items.item holds a character Excel cannot hold in a cell, such as a "
+        "control character: take it out of the Export's settings."
     )
 
 

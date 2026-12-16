@@ -759,12 +759,18 @@ Out of scope:
   `delimiter` that splits its fields (`comma`, `semicolon` or `tab`); or an Excel workbook
   of cells (`excel_cells`), with its `file_name` and its `cells`, each a column of a
   one-row table by `table` and `column`, written into the cell `cell` (an address such as
-  `B3`) of the sheet named `sheet`, and its column's name into the cell `label_cell` of
-  that sheet (`A3`, say; empty for none), in the order chosen, a column in as many cells as
-  it is given; its `blocks`, each a table's rows written from a cell, in the order chosen:
-  the `table` by name, its `columns` by name in the order chosen, the cell `cell` of the
-  sheet named `sheet` at the block's top-left corner, and its `header`, its columns headed
-  by their `labels`, their `names` or, with `none`, not at all; and no `tables`, since its
+  `B3`) of the sheet named `sheet`, and its `label`, or its column's name while that is
+  blank, into the cell `label_cell` of that sheet (`A3`, say; empty for none), and its
+  `empty_text`, the text written in place of an empty value, blank for none, in the order
+  chosen, a column in as many cells as it is given; its `blocks`, each a table's rows
+  written from a cell, in the order chosen: the `table` by name, its `columns` by name in the order chosen, the cell `cell` of the
+  sheet named `sheet` at the block's top-left corner, its `header`, its columns headed
+  by their `labels`, their `names` or, with `none`, not at all, and its `column_texts`,
+  the texts of its own one of its columns has, by its `column`, none twice: its `label`,
+  heading it in place of its label or name, and its `empty_text`, as a cell's, at least
+  one of the two not blank, a column renamed in the schema taking its texts with it,
+  over any the block still holds under that name for a column the schema no longer has;
+  and no `tables`, since its
   cells and blocks say what it writes), an Export writing a file alone, since a saved quote
   is in the store's database already (decided 22 November 2026),
   each placed in its section by its `x`, `y`, `w`, `h`, measured from the section's top-left
@@ -1808,7 +1814,7 @@ Out of scope:
   `table.column` with its label and its type, searched by any of them, a column the schema
   no longer holds, or no longer of a
   one-row table, shown and marked but never offered; Cell, in a text field committed on
-  blur or Enter, the address trimmed and taken in capitals; Label, a select of
+  blur or Enter, the address trimmed and taken in capitals; Label position, a select of
   None, Above, Under, Left, Right and Custom, read from where the label is (None while it
   has none, one of the four while it is that cell next to the cell, Custom anywhere else),
   a position past the sheet's edge, or any while the cell's address is not a cell,
@@ -1816,8 +1822,16 @@ Out of scope:
   shows Label cell, its address in a text field committed on blur or Enter, trimmed and
   taken in capitals, staying shown until another choice; while the label is in a position,
   a new address for the cell takes its label with it to the same position, in one change,
-  the label left where it is when the new address has no such cell; and, while its column
-  is True/false or it holds True/False text, True/False: a select of
+  the label left where it is when the new address has no such cell; while Label position
+  is not None, Label, the text written there (decided 16 December 2026), in a text field
+  showing the column's name while it has none of its own, committed on blur or Enter,
+  trimmed, a blank one going back to the column's name, kept while Label position is None
+  and taken away when the cell is given another column, as it named the last; while its
+  column is not True/false or it holds one, When empty, the text written in place of an
+  empty value (decided 16 December 2026), in a text field committed on blur or Enter,
+  trimmed, a blank one leaving the cell empty, taken away too when the cell is given
+  another column; and, while
+  its column is True/false or it holds True/False text, True/False: a select of
   TRUE / FALSE (Excel's own), X / blank, blank / X, Yes / No and Custom, Custom showing a
   True and a False text field committed on blur or Enter, Custom chosen from TRUE / FALSE
   writing the blank True and False its fields show, a cell given a column that is not
@@ -1833,8 +1847,14 @@ Out of scope:
   address of its top-left corner, in text fields as a cell's are; its Header, a select of
   Labels, Names or None; while one of its columns is True/false or it holds True/False text,
   its True/False, as a cell's, for every True/false column it writes; its columns in order, each by its label, or "Missing column",
-  with a cross that takes it out, dragged or moved with Alt+Up and Alt+Down into a new
-  order; and Add a column, a select of its table's columns as a sheet shows them (the
+  with a settings button and a cross that takes it out, its texts with it, dragged or
+  moved with Alt+Up and Alt+Down into a new order; the settings button opens, one
+  column's at a time, the column's texts (decided 16 December 2026): while the block's
+  Header is not None, Label, the text heading it, in a text field showing what the Header
+  gives it, its label or its name, while it has none of its own, committed on blur or
+  Enter, trimmed, a blank one going back to that, and kept while the Header is None; and,
+  while the column is not True/false or it holds one, When empty, as a cell's; a column
+  neither is shown for has no settings button; and Add a column, a select of its table's columns as a sheet shows them (the
   index among them) that it does not hold yet. Under them Add a table, a select of the
   schema's tables, a table chosen adding a block of it with no columns, headed by labels,
   at `A1` of a sheet named by the table. At the pane's foot, held there as the pane scrolls,
@@ -2240,10 +2260,18 @@ Out of scope:
   False text for one unticked or empty, a blank text leaving the cell empty; and text is always
   text, never read as a formula or an error value, whatever it starts with; a whole number
   past 2^53, which Excel cannot hold exactly as a number, is written as its digits, as text,
-  so no digit is lost. A cell's label cell holds its column's name as the schema holds
-  it (`sum_insured`), whatever label the sheets give it, always as text (decided
-  1 December 2026). A block writes its header, but for `none`, along its top-left cell's
-  row, each column's label as the sheets label it (its label, else its name made
+  so no digit is lost. A value that is none leaves its cell empty. Where its cell, or its
+  column's texts in its block, give an `empty_text`, an empty value, one that is none or
+  text that is blank, holds that text in its place, as typed, as text (decided
+  16 December 2026: a slip reads "Not Covered" where a limit is not given), a 0 still
+  the number; a True/false column takes none, its
+  True/False text saying what an empty box holds, so an `empty_text` on one is a problem
+  naming it. A cell's label cell holds the cell's own `label`, as
+  typed, or, while that is blank, its column's name as the schema holds it (`sum_insured`),
+  whatever label the sheets give it (decided 1 December 2026; a label of its own,
+  16 December 2026), always as text. A block writes its header, but for `none`, along its top-left cell's
+  row, each column's own `label` where its texts give it one, as typed (decided
+  16 December 2026), else its label as the sheets label it (its label, else its name made
   readable, `sum_insured` as `Sum insured`), or its name, as text, and under it a row for
   each of its table's rows in the quote, its columns in turn rightward, each value as a
   cell holds it: a one-row table's one row; an input table's rows as the server typed the

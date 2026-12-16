@@ -15,6 +15,7 @@ import type {
   ExcelImport,
   ExportBlock,
   ExportCell,
+  ExportColumnText,
   ExportWidget,
   FieldRef,
   FormSchema,
@@ -488,6 +489,17 @@ function renameTableUses(draft: FormSpec, from: string, to: string): void {
  * written into, and its sample values; and, for a column of quote_details, which alone an
  * Export's file is named by, its `{name}` in every Export's file name.
  */
+/**
+ * A block's columns' texts once its column `from` is renamed `to`: the column's own go with
+ * it. Texts the block still holds under `to`, for a column the schema no longer has, give
+ * way to them, since both columns are now the one and the server refuses two entries for a
+ * column (`_check_column_texts`); with none of its own, the renamed column has those.
+ */
+function renamedColumnTexts(texts: readonly ExportColumnText[], from: string, to: string): ExportColumnText[] {
+  const carried = texts.some((held) => held.column === from)
+  return texts.filter((held) => !(carried && held.column === to)).map((held) => (held.column === from ? { ...held, column: to } : held))
+}
+
 function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: string): void {
   const own = (name: string): string => (name === from ? to : name)
   const field = <T extends FieldRef>(ref: T): T => (ref.table === tableName && ref.column === from ? { ...ref, column: to } : ref)
@@ -502,7 +514,9 @@ function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: 
     }
     if (widget.type === "export" && widget.target.format === "excel_cells") {
       widget.target.cells = widget.target.cells.map(field)
-      widget.target.blocks = widget.target.blocks.map((block) => (block.table === tableName ? { ...block, columns: block.columns.map(own) } : block))
+      widget.target.blocks = widget.target.blocks.map((block) =>
+        block.table === tableName ? { ...block, columns: block.columns.map(own), column_texts: renamedColumnTexts(block.column_texts, from, to) } : block,
+      )
     }
     if (widget.type === "export" && tableName === QUOTE_DETAILS_NAME) {
       // A token is a name in braces, so `{from}` is it and nothing else.
@@ -2248,7 +2262,7 @@ export function addExportCell(spec: FormSpec, id: string, field: FieldRef): Form
   const cell = (last === undefined ? null : nextCellAddress(last.cell)) ?? "A1"
   const label_cell = (last === undefined ? null : nextCellAddress(last.label_cell)) ?? ""
   return edit(spec, (draft) => {
-    cellsExportOf(draft, id).cells.push({ table: field.table, column: field.column, sheet, cell, label_cell, true_false: null })
+    cellsExportOf(draft, id).cells.push({ table: field.table, column: field.column, sheet, cell, label_cell, label: "", empty_text: "", true_false: null })
   })
 }
 
@@ -2258,13 +2272,13 @@ function cellAt(target: ExcelCellsExport, id: string, index: number): ExportCell
   return cell
 }
 
-/** The column an Export's cell writes; its True/False text taken away while that column is not True/false. */
+/** The column an Export's cell writes; its label and its empty text taken away, as they were the last column's, and its True/False text while the new one is not True/false. */
 export function setExportCellColumn(spec: FormSpec, id: string, index: number, field: FieldRef): FormSpec {
   const cell = cellAt(cellsExportOf(spec, id), id, index)
   if (cell.table === field.table && cell.column === field.column) return spec
   const keepsText = fieldColumn(spec, field)?.column.type === "bool"
   return edit(spec, (draft) => {
-    Object.assign(cellAt(cellsExportOf(draft, id), id, index), { table: field.table, column: field.column, ...(keepsText ? {} : { true_false: null }) })
+    Object.assign(cellAt(cellsExportOf(draft, id), id, index), { table: field.table, column: field.column, label: "", empty_text: "", ...(keepsText ? {} : { true_false: null }) })
   })
 }
 
@@ -2291,8 +2305,8 @@ export function setExportCellTrueFalse(spec: FormSpec, id: string, index: number
   })
 }
 
-/** The sheet an Export's cell is on, its address or its label's address, as typed. */
-export function updateExportCell(spec: FormSpec, id: string, index: number, patch: Partial<Pick<ExportCell, "sheet" | "cell" | "label_cell">>): FormSpec {
+/** The sheet an Export's cell is on, its address, its label's address, its label or its empty text, as typed; a blank label is its column's name and a blank empty text none. */
+export function updateExportCell(spec: FormSpec, id: string, index: number, patch: Partial<Pick<ExportCell, "sheet" | "cell" | "label_cell" | "label" | "empty_text">>): FormSpec {
   const cell = cellAt(cellsExportOf(spec, id), id, index)
   const keys = Object.keys(patch) as Array<keyof typeof patch>
   if (keys.every((key) => patch[key] === undefined || patch[key] === cell[key])) return spec
@@ -2380,6 +2394,8 @@ export function addExportCellTo(spec: FormSpec, id: string, sheet: string, field
     sheet: above?.sheet ?? sheet,
     cell: (above === undefined ? null : nextCellAddress(above.cell)) ?? "A1",
     label_cell: (above === undefined ? null : nextCellAddress(above.label_cell)) ?? "",
+    label: "",
+    empty_text: "",
     true_false: null,
   }
   return edit(grouped, (draft) => {
@@ -2413,10 +2429,10 @@ export function removeExportCell(spec: FormSpec, id: string, index: number): For
 /** What heads a block's columns: their labels, their names, or nothing, its rows starting at its top-left cell. */
 export type ExportHeader = ExportBlock["header"]
 
-/** Add a block of a table to an Export's workbook of cells: no columns yet, headed by their labels, at `A1` of a sheet named by the table. */
+/** Add a block of a table to an Export's workbook of cells: no columns yet, nor any texts of theirs, headed by their labels, at `A1` of a sheet named by the table. */
 export const addExportBlock = (spec: FormSpec, id: string, table: string): FormSpec =>
   edit(spec, (draft) => {
-    cellsExportOf(draft, id).blocks.push({ table, columns: [], sheet: table, cell: "A1", header: "labels", true_false: null })
+    cellsExportOf(draft, id).blocks.push({ table, columns: [], sheet: table, cell: "A1", header: "labels", true_false: null, column_texts: [] })
   })
 
 function blockAt(target: ExcelCellsExport, id: string, index: number): ExportBlock {
@@ -2471,11 +2487,44 @@ export function moveBlockColumn(spec: FormSpec, id: string, index: number, from:
   })
 }
 
-/** Take the column at `place` out of a block. */
+/** Take the column at `place` out of a block, and its texts with it, as a block holds texts only for its columns. */
 export function removeBlockColumn(spec: FormSpec, id: string, index: number, place: number): FormSpec {
   if (blockAt(cellsExportOf(spec, id), id, index).columns[place] === undefined) throw new Error(`Block ${index} of ${id} has no column ${place}`)
   return edit(spec, (draft) => {
-    blockAt(cellsExportOf(draft, id), id, index).columns.splice(place, 1)
+    const block = blockAt(cellsExportOf(draft, id), id, index)
+    block.columns.splice(place, 1)
+    block.column_texts = block.column_texts.filter((texts) => block.columns.includes(texts.column))
+  })
+}
+
+/** A block's column's own texts, its header label and its empty text, without its name. */
+export type BlockColumnText = Omit<ExportColumnText, "column">
+
+/** The texts of its own a block's column has: its label and its empty text, each blank while it has none. */
+export function blockColumnText(block: ExportBlock, column: string): BlockColumnText {
+  const held = block.column_texts.find((texts) => texts.column === column)
+  return { label: held?.label ?? "", empty_text: held?.empty_text ?? "" }
+}
+
+/**
+ * A block's column, one it holds, given the label that heads it or its empty text, as typed,
+ * over those it has; its entry taken away once both are blank, as the server refuses one
+ * that says nothing (`_check_column_texts`), and a new one put after the others. The form
+ * as given while nothing changes.
+ */
+export function setBlockColumnText(spec: FormSpec, id: string, index: number, column: string, patch: Partial<BlockColumnText>): FormSpec {
+  const block = blockAt(cellsExportOf(spec, id), id, index)
+  if (!block.columns.includes(column)) throw new Error(`Block ${index} of ${id} does not write ${column}`)
+  const was = blockColumnText(block, column)
+  const next = { ...was, ...patch }
+  if (next.label === was.label && next.empty_text === was.empty_text) return spec
+  return edit(spec, (draft) => {
+    const held = blockAt(cellsExportOf(draft, id), id, index).column_texts
+    const at = held.findIndex((texts) => texts.column === column)
+    if (next.label.trim() === "" && next.empty_text.trim() === "") {
+      if (at >= 0) held.splice(at, 1)
+    } else if (at >= 0) held[at] = { column, ...next }
+    else held.push({ column, ...next })
   })
 }
 
@@ -2899,17 +2948,31 @@ function blockTrueFalseProblems(spec: FormSpec, block: ExportBlock): string[] {
   return [`writes the table ${block.table} with True/False text, but none of its columns is True/false`]
 }
 
+/** An empty text on a True/false column, whose True/False text says what an empty box holds (the server's `_empty_text_problem`). */
+const emptyTextProblem = (field: string): string => `writes ${field} with a text for when it is empty, but it is a True/false column`
+
+/** An empty text on each of a block's True/false columns, while the schema holds all its columns (the server's `_block_empty_text_problems`). */
+function blockEmptyTextProblems(spec: FormSpec, block: ExportBlock): string[] {
+  const table = spec.schema.tables.find((held) => held.name === block.table)
+  if (table === undefined) return []
+  const shown = new Map(sheetColumns(table).map((column) => [column.name, column]))
+  if (block.columns.some((name) => !shown.has(name))) return []
+  return block.column_texts.filter((texts) => texts.empty_text.trim() !== "" && shown.get(texts.column)?.type === "bool").map((texts) => emptyTextProblem(`${block.table}.${texts.column}`))
+}
+
 /**
  * What stops an Excel workbook of cells being written, worded as the server's
  * `cells_problems` words it, each once in its order: the file name's problems, no cells or
  * blocks, and each cell's: a column no longer in the schema or of a many-row table, a sheet
  * with no name, one Excel refuses or one named as another in another case, an address that
  * is not a cell, and a cell already written, True/False text on a column the schema holds
- * that is not True/false coming after its column's own; then its label's, while its label's address is
+ * that is not True/false coming after its column's own, and an empty text on one that is
+ * after that; then its label's, while its label's address is
  * not blank: one that is not a cell, and a cell already written. A cell already written is
  * one any value or label before it on its sheet took. Then each block's: its table's and its
  * columns' (`blockColumnProblems`), True/False text where none of its columns is True/false
- * (`blockTrueFalseProblems`), its sheet's, an address that is not a cell, its columns
+ * (`blockTrueFalseProblems`), an empty text on a True/false column
+ * (`blockEmptyTextProblems`), its sheet's, an address that is not a cell, its columns
  * past XFD, and the first value or label, else the first block, it lies over, a block
  * taking its columns from its top-left cell's row to the sheet's last.
  */
@@ -2929,6 +2992,7 @@ export function cellsProblems(spec: FormSpec, target: ExcelCellsExport): string[
     if (found === null) problems.push(`writes ${field}, which is no longer in the schema`)
     else if (found.table.rows === "many") problems.push(`writes ${field}, a column of a many-row table`)
     if (found !== null && cell.true_false !== null && found.column.type !== "bool") problems.push(`writes ${field} with True/False text, but it is not a True/false column`)
+    if (found !== null && cell.empty_text.trim() !== "" && found.column.type === "bool") problems.push(emptyTextProblem(field))
     problems.push(...sheetProblems(cell.sheet, sheets))
     if (cellAddress(cell.cell) === null) problems.push(`writes to "${cell.cell}" on "${cell.sheet}", which is not a cell like B3`)
     else if (taken(cell.sheet, cell.cell, { cell: index, label: false })) problems.push(`writes more than once to ${cell.cell} on "${cell.sheet}"`)
@@ -2937,7 +3001,7 @@ export function cellsProblems(spec: FormSpec, target: ExcelCellsExport): string[
     else if (taken(cell.sheet, cell.label_cell, { cell: index, label: true })) problems.push(`writes more than once to ${cell.label_cell} on "${cell.sheet}"`)
   })
   target.blocks.forEach((block, index) => {
-    problems.push(...blockColumnProblems(spec, block), ...blockTrueFalseProblems(spec, block), ...sheetProblems(block.sheet, sheets))
+    problems.push(...blockColumnProblems(spec, block), ...blockTrueFalseProblems(spec, block), ...blockEmptyTextProblems(spec, block), ...sheetProblems(block.sheet, sheets))
     const address = cellAddress(block.cell)
     if (address === null) {
       problems.push(`writes the table ${block.table} to "${block.cell}" on "${block.sheet}", which is not a cell like B3`)

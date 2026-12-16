@@ -4,8 +4,8 @@ memory from what Preview's last pricing gave.
 The workbook is Haute's own: a sheet for each sheet name the Export's cells and blocks
 give, in the order first given, each cell holding its column's value as the quote holds
 it, typed by its column, text always as text, and a number in its column's format as the
-sheets show it, each label cell its column's name, as text, and each block its table's
-rows under its header. Nothing is written to disk.
+sheets show it, each label cell its cell's label, else its column's name, as text, and
+each block its table's rows under its header. Nothing is written to disk.
 """
 
 from __future__ import annotations
@@ -214,6 +214,26 @@ def _block_true_false_problems(spec: FormSpec, block: ExportBlock) -> list[str]:
     ]
 
 
+def _empty_text_problem(field: str) -> str:
+    """An empty text on the True/false column *field*: its True/False text says what an
+    empty box holds."""
+    return f"writes {field} with a text for when it is empty, but it is a True/false column"
+
+
+def _block_empty_text_problems(spec: FormSpec, block: ExportBlock) -> list[str]:
+    """An empty text on each of *block*'s True/false columns, while the schema holds all its
+    columns: a block whose table or a column is gone has that problem alone."""
+    held = _block_columns(spec, block)
+    if held is None:
+        return []
+    ticks = {column.name for column in held[1] if column.type == "bool"}
+    return [
+        _empty_text_problem(f"{block.table}.{texts.column}")
+        for texts in block.column_texts
+        if texts.empty_text.strip() and texts.column in ticks
+    ]
+
+
 def cells_problems(spec: FormSpec, target: ExcelCellsExport) -> list[str]:
     """What stops an Excel workbook of cells being written, as ``cellsProblems`` in the view
     words them: its file name's problems, then its cells', then its blocks', each once, in
@@ -222,7 +242,8 @@ def cells_problems(spec: FormSpec, target: ExcelCellsExport) -> list[str]:
     its columns from its top-left cell's row to the sheet's last, against every value,
     label and block before it, the first it lies over named. True/False text is a problem on
     a cell whose column the schema holds but not as True/false, after that column's own, and
-    on a block none of whose columns is True/false, after its columns' own."""
+    on a block none of whose columns is True/false, after its columns' own; an empty text
+    is one on a True/false column, a cell's or a block's, after its True/False text's."""
     problems = _file_name_problems(spec, target.file_name)
     if not target.cells and not target.blocks:
         problems.append("writes no cells or tables")
@@ -240,6 +261,8 @@ def cells_problems(spec: FormSpec, target: ExcelCellsExport) -> list[str]:
             problems.append(
                 f"writes {field} with True/False text, but it is not a True/false column"
             )
+        if found is not None and cell.empty_text.strip() and found[1].type == "bool":
+            problems.append(_empty_text_problem(field))
         problems += _sheet_problems(cell.sheet, sheets)
         if cell_address(cell.cell) is None:
             problems.append(
@@ -266,6 +289,7 @@ def cells_problems(spec: FormSpec, target: ExcelCellsExport) -> list[str]:
     for block in target.blocks:
         problems += _block_column_problems(spec, block)
         problems += _block_true_false_problems(spec, block)
+        problems += _block_empty_text_problems(spec, block)
         problems += _sheet_problems(block.sheet, sheets)
         address = cell_address(block.cell)
         if address is None:
@@ -393,25 +417,35 @@ def _refuse_long_text(text: str, what: str, where: str) -> None:
         )
 
 
-def _write_true_false(cell: Any, text: TrueFalseText, value: Any, field: str) -> None:
-    """*text*'s True text for a ticked *value*, its False text for one unticked or empty,
-    into the openpyxl *cell* as text; a blank text leaves the cell empty."""
+def _write_text(cell: Any, text: str, what: str, where: str) -> None:
+    """*text*, *what* is, into the openpyxl *cell*, held as text, so neither a leading ``=``
+    nor an error value is read; one Excel cannot hold refused, saying *where* it is set."""
     # Imported here: only an export loads openpyxl.
     from openpyxl.utils.exceptions import IllegalCharacterError
 
-    written = text.true if value is True else text.false
-    if written.strip() == "":
-        return
-    what = f"The True/False text of {field}"
-    _refuse_long_text(written, what, "the Export's settings")
+    _refuse_long_text(text, what, where)
     try:
-        cell.value = written
+        cell.value = text
     except IllegalCharacterError:
         raise ExportRefusedError(
             f"{what} holds a character Excel cannot hold in a cell, such as a control "
-            "character: take it out of the Export's settings."
+            f"character: take it out of {where}."
         ) from None
     cell.data_type = "s"
+
+
+def _write_true_false(cell: Any, text: TrueFalseText, value: Any, field: str) -> None:
+    """*text*'s True text for a ticked *value*, its False text for one unticked or empty,
+    into the openpyxl *cell* as text; a blank text leaves the cell empty."""
+    written = text.true if value is True else text.false
+    if written.strip() == "":
+        return
+    _write_text(cell, written, f"The True/False text of {field}", "the Export's settings")
+
+
+def _is_empty(value: Any) -> bool:
+    """Whether *value* is empty, as an empty text counts it: none, or text that is blank."""
+    return value is None or (isinstance(value, str) and value.strip() == "")
 
 
 def _write(
@@ -420,6 +454,7 @@ def _write(
     value: Any,
     field: str,
     true_false: TrueFalseText | None = None,
+    empty_text: str = "",
     *,
     formatted: bool = True,
 ) -> None:
@@ -428,13 +463,14 @@ def _write(
     2**53, as its numbers are doubles) written as its digits, as text, so none is lost; a
     date shown ``yyyy-mm-dd``; a number in its column's format while *formatted*, else in
     Excel's General format, as it is; a True/false value given
-    *true_false* that text (:func:`_write_true_false`), even when it is none; none else
-    leaving the cell empty."""
-    # Imported here: only an export loads openpyxl.
-    from openpyxl.utils.exceptions import IllegalCharacterError
-
+    *true_false* that text (:func:`_write_true_false`), even when it is none; an empty
+    value (:func:`_is_empty`) given an *empty_text* that is not blank that text, as text;
+    none else leaving the cell empty."""
     if true_false is not None and column.type == "bool":
         _write_true_false(cell, true_false, value, field)
+        return
+    if empty_text.strip() and _is_empty(value):
+        _write_text(cell, empty_text, f"The text of {field} when empty", "the Export's settings")
         return
     if value is None:
         return
@@ -443,38 +479,13 @@ def _write(
         cell.data_type = "s"
         return
     if column.type == "str":
-        _refuse_long_text(str(value), field, "the sample")
-        try:
-            cell.value = value
-        except IllegalCharacterError:
-            raise ExportRefusedError(
-                f"{field} holds a character Excel cannot hold in a cell, such as a control "
-                "character: take it out of the sample."
-            ) from None
-        cell.data_type = "s"
+        _write_text(cell, str(value), field, "the sample")
         return
     cell.value = value
     if column.type == "date":
         cell.number_format = "yyyy-mm-dd"
     elif column.type in ("int", "float") and formatted:
         cell.number_format = number_format(column, value)
-
-
-def _write_label(cell: Any, label: str, field: str) -> None:
-    """*label*, the label or the name of the column *field*, into the openpyxl *cell*, held
-    as text, so neither a leading ``=`` nor an error value is read."""
-    # Imported here: only an export loads openpyxl.
-    from openpyxl.utils.exceptions import IllegalCharacterError
-
-    _refuse_long_text(label, f"The label of {field}", "the column's label in the schema")
-    try:
-        cell.value = label
-    except IllegalCharacterError:
-        raise ExportRefusedError(
-            f"The label of {field} holds a character Excel cannot hold in a cell, such as a "
-            "control character: take it out of the column's label in the schema."
-        ) from None
-    cell.data_type = "s"
 
 
 def cells_workbook(
@@ -486,11 +497,13 @@ def cells_workbook(
     release: str | None = None,
 ) -> bytes:
     """The workbook of *target*'s cells, each holding ``value_of`` it and its label cell its
-    column's name, and its blocks, each its header, but for ``none``, along its top-left
-    cell's row and under it ``rows_of`` it, a value for each of its columns, its sheets in
-    the order their names are first given; *target* has no :func:`cells_problems`. Its
-    numbers are in their columns' formats while its ``values`` are ``formatted``, and as they
-    are, in General, while ``raw``. A block whose rows run past the sheet's last row is
+    label, else its column's name, and its blocks, each its header, but for ``none``, along
+    its top-left cell's row, a column headed by its own label where it has one, and under
+    it ``rows_of`` it, a value for each of its columns, its
+    sheets in the order their names are first given; *target* has no :func:`cells_problems`.
+    An empty value holds its cell's, or its column's, empty text where it has one.
+    Its numbers are in their columns' formats while its ``values`` are ``formatted``, and as
+    they are, in General, while ``raw``. A block whose rows run past the sheet's last row is
     refused, naming it. *release*, the release that priced the quote, is the workbook's
     :data:`RELEASE_PROPERTY`."""
     # Imported here: only an export loads openpyxl.
@@ -527,6 +540,7 @@ def cells_workbook(
             value_of(cell),
             field,
             cell.true_false,
+            cell.empty_text,
             formatted=formatted,
         )
         if cell.label_cell.strip() == "":
@@ -535,9 +549,14 @@ def cells_workbook(
         if label_address is None:
             raise AssertionError(f"{cell!r} has a problem cells_problems names")
         label_column, label_row = label_address
-        # Its name as the schema holds it, never its label: what reads the workbook finds
-        # the column by it.
-        _write_label(sheet.cell(row=label_row, column=label_column), found[1].name, field)
+        # With no label of its own, the column's name as the schema holds it, never the
+        # schema's label: what reads the workbook finds the column by it.
+        _write_text(
+            sheet.cell(row=label_row, column=label_column),
+            cell.label if cell.label.strip() else found[1].name,
+            f"The label of {field}",
+            "the Export's settings",
+        )
     for block in target.blocks:
         sheet = sheet_of(block.sheet)
         held = _block_columns(spec, block)
@@ -546,11 +565,18 @@ def cells_workbook(
             raise AssertionError(f"{block!r} has a problem cells_problems names")
         table, columns = held
         first, row = address
+        labels = {entry.column: entry.label for entry in block.column_texts}
+        empty_texts = {entry.column: entry.empty_text for entry in block.column_texts}
         if block.header != "none":
             for offset, column in enumerate(columns):
-                label = column_label(column) if block.header == "labels" else column.name
                 at = sheet.cell(row=row, column=first + offset)
-                _write_label(at, label, f"{table.name}.{column.name}")
+                what = f"The label of {table.name}.{column.name}"
+                own = labels.get(column.name, "")
+                if own.strip():
+                    _write_text(at, own, what, "the Export's settings")
+                    continue
+                label = column_label(column) if block.header == "labels" else column.name
+                _write_text(at, label, what, "the column's label in the schema")
             row += 1
         rows = rows_of(block)
         if rows and row + len(rows) - 1 > _LAST_ROW:
@@ -567,6 +593,7 @@ def cells_workbook(
                     value,
                     f"{table.name}.{column.name}",
                     block.true_false,
+                    empty_texts.get(column.name, ""),
                     formatted=formatted,
                 )
             row += 1

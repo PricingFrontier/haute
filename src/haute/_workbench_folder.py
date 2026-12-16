@@ -391,6 +391,8 @@ def _component_file(widget: Any) -> BaseModel:
                     "sheet": cell.sheet,
                     "cell": cell.cell,
                     "label_cell": cell.label_cell,
+                    "label": cell.label,
+                    "empty_text": cell.empty_text,
                     "true_false": _true_false(cell.true_false),
                 }
                 for cell in widget.target.cells
@@ -845,6 +847,8 @@ def _component(component: Any, placed: PlacementFile) -> dict[str, Any]:
                     "sheet": cell.sheet,
                     "cell": cell.cell,
                     "label_cell": cell.label_cell,
+                    "label": cell.label,
+                    "empty_text": cell.empty_text,
                     "true_false": _true_false(cell.true_false),
                 }
                 for cell in component.target.cells
