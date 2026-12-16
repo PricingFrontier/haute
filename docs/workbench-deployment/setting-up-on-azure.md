@@ -272,7 +272,7 @@ Everyone does steps 1 and 4. Steps 2 and 3 are only for companies that control t
     - ports 443 **and 31443**, from the build agents and from underwriters' and the pricing team's computers. The group sees the traffic after Azure's internal load balancer, which passes it on to port 31443;
     - the Azure Load Balancer's probes, as [Microsoft's inbound rules](https://learn.microsoft.com/azure/container-apps/firewall-integration#inbound) for a workload profiles environment list. Azure's default rules allow them already.
 
-3. **Send the apps' outbound traffic through your firewall, only if your company requires it.** Otherwise go to step 4. The apps need nothing from the internet except what Microsoft lists below, and the hosts of any Imports the pricing team named in section 1.
+3. **Send the apps' outbound traffic through your firewall, only if your company requires it.** Otherwise go to step 4: Container Apps gives the apps their own way out, so there is nothing to set up. The apps need nothing from the internet except what Microsoft lists below, and the hosts of any Imports the pricing team named in section 1.
 
     Put a route table on the apps' subnet, with a route for `0.0.0.0/0` to the firewall's private IP address, and gateway route propagation off ([Microsoft's outbound traffic control](https://learn.microsoft.com/azure/container-apps/user-defined-routes)):
 
@@ -297,7 +297,7 @@ Everyone does steps 1 and 4. Steps 2 and 3 are only for companies that control t
 
     On the firewall, allow what Microsoft's [Use Azure Firewall with Azure Container Apps](https://learn.microsoft.com/azure/container-apps/use-azure-firewall) lists for every environment and for managed identity. For the apps' logs, also allow the `AzureMonitor` service tag on TCP port 443 ([Microsoft's network requirements](https://learn.microsoft.com/azure/container-apps/firewall-integration#outbound)).
 
-4. **Give the build agents a way out to the internet.** A new subnet has none by default ([Microsoft's default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access)). Either:
+4. **Give the build agents a way out to the internet.** A subnet made in the portal has none until you add one, and Microsoft recommends adding one however the subnet was made ([Microsoft's default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access)). This is for the build agents' subnet alone. Either:
 
     - route the agents' subnet to your company's firewall, as step 3 does for the apps' subnet; or
     - put a NAT gateway on it, which lets the agents call out without giving them a public address ([Microsoft's NAT gateway](https://learn.microsoft.com/azure/nat-gateway/quickstart-create-nat-gateway)).
