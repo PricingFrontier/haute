@@ -861,7 +861,7 @@ A workbench with Imports also needs the variables the pricing team sent in secti
           --logs '[{"categoryGroup": "allLogs", "enabled": true}]' --output none
         ```
 
-**Check:** on a build agent and on an underwriter's computer, run `nslookup check.<default domain>`. Any name under the domain works. It should answer with the static IP address. If it doesn't, that machine can't look the name up. On a virtual network with Azure's own DNS, look at step 3's links. Anywhere else, look at section 2, step 5.
+**Check:** on a build agent and on an underwriter's computer, run `nslookup check.<default domain>`. Any name under the domain works. It should answer with the static IP address. You can't sign in to a [fresh machine](#a-fresh-machine-for-each-job), so run the command there as a script step, in a small pipeline that uses the pool. If it doesn't, that machine can't look the name up. On a virtual network with Azure's own DNS, look at step 3's links. Anywhere else, look at section 2, step 5.
 
 ## 10. The apps
 
@@ -1564,7 +1564,7 @@ What a failed release leaves running is on [Releasing](releasing.md#rolling-out)
 
 [What your IT team looks after](targets/azure-container-apps.md#what-your-it-team-looks-after) lists what needs upkeep. From then on, [Releasing](releasing.md) covers each release.
 
-The build agents keep every image they build, so clear old ones from time to time, or their disks fill ([What an agent of your own keeps](../deployment/ci/azure-devops.md#what-an-agent-of-your-own-keeps)).
+A build machine you keep holds on to every image it builds, so clear old ones from time to time, or its disk fills ([What an agent of your own keeps](../deployment/ci/azure-devops.md#what-an-agent-of-your-own-keeps)).
 
 ### Renewing a sign-in secret
 
