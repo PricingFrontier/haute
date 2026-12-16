@@ -2248,7 +2248,7 @@ export function addExportCell(spec: FormSpec, id: string, field: FieldRef): Form
   const cell = (last === undefined ? null : nextCellAddress(last.cell)) ?? "A1"
   const label_cell = (last === undefined ? null : nextCellAddress(last.label_cell)) ?? ""
   return edit(spec, (draft) => {
-    cellsExportOf(draft, id).cells.push({ table: field.table, column: field.column, sheet, cell, label_cell, true_false: null })
+    cellsExportOf(draft, id).cells.push({ table: field.table, column: field.column, sheet, cell, label_cell, label: "", true_false: null })
   })
 }
 
@@ -2258,13 +2258,13 @@ function cellAt(target: ExcelCellsExport, id: string, index: number): ExportCell
   return cell
 }
 
-/** The column an Export's cell writes; its True/False text taken away while that column is not True/false. */
+/** The column an Export's cell writes; its label taken away, as it named the last column, and its True/False text while the new one is not True/false. */
 export function setExportCellColumn(spec: FormSpec, id: string, index: number, field: FieldRef): FormSpec {
   const cell = cellAt(cellsExportOf(spec, id), id, index)
   if (cell.table === field.table && cell.column === field.column) return spec
   const keepsText = fieldColumn(spec, field)?.column.type === "bool"
   return edit(spec, (draft) => {
-    Object.assign(cellAt(cellsExportOf(draft, id), id, index), { table: field.table, column: field.column, ...(keepsText ? {} : { true_false: null }) })
+    Object.assign(cellAt(cellsExportOf(draft, id), id, index), { table: field.table, column: field.column, label: "", ...(keepsText ? {} : { true_false: null }) })
   })
 }
 
@@ -2291,8 +2291,8 @@ export function setExportCellTrueFalse(spec: FormSpec, id: string, index: number
   })
 }
 
-/** The sheet an Export's cell is on, its address or its label's address, as typed. */
-export function updateExportCell(spec: FormSpec, id: string, index: number, patch: Partial<Pick<ExportCell, "sheet" | "cell" | "label_cell">>): FormSpec {
+/** The sheet an Export's cell is on, its address, its label's address or its label, as typed; a blank label is its column's name. */
+export function updateExportCell(spec: FormSpec, id: string, index: number, patch: Partial<Pick<ExportCell, "sheet" | "cell" | "label_cell" | "label">>): FormSpec {
   const cell = cellAt(cellsExportOf(spec, id), id, index)
   const keys = Object.keys(patch) as Array<keyof typeof patch>
   if (keys.every((key) => patch[key] === undefined || patch[key] === cell[key])) return spec
@@ -2380,6 +2380,7 @@ export function addExportCellTo(spec: FormSpec, id: string, sheet: string, field
     sheet: above?.sheet ?? sheet,
     cell: (above === undefined ? null : nextCellAddress(above.cell)) ?? "A1",
     label_cell: (above === undefined ? null : nextCellAddress(above.label_cell)) ?? "",
+    label: "",
     true_false: null,
   }
   return edit(grouped, (draft) => {

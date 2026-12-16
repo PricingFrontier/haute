@@ -291,7 +291,7 @@ test.describe("workbench", () => {
     await expect(page.getByRole("textbox", { name: "Cell 2 address" })).toHaveValue("B5")
 
     // Its label, saved left of it, reads as Left; put Right, it goes with the cell to a new address.
-    const label = page.getByRole("combobox", { name: "Cell 2 label" })
+    const label = page.getByRole("combobox", { name: "Cell 2 label position" })
     await expect(label).toHaveValue("left")
     await expect(page.getByRole("textbox", { name: "Cell 2 label address" })).toHaveCount(0)
     await label.selectOption("right")
@@ -307,6 +307,13 @@ test.describe("workbench", () => {
     await page.getByRole("combobox", { name: "Search Cell 2 field" }).fill("regi")
     await page.keyboard.press("Enter")
     await expect.poll(names).toEqual(["Cell 1 Limit", "Cell 2 Region", "Cell 3 Region"])
+
+    // Its label, its field's name until given a text of its own.
+    const text = page.getByRole("textbox", { name: "Cell 2 label", exact: true })
+    await expect(text).toHaveValue("")
+    await expect(text).toHaveAttribute("placeholder", "region")
+    await text.fill("Where it is")
+    await page.keyboard.press("Enter")
 
     // The sheet's Add a cell searched the same way, the new cell under its last.
     await page.getByRole("button", { name: "Add a cell to Slip" }).click()
@@ -354,7 +361,7 @@ test.describe("workbench", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: "Saved → rating/workbench" })).toBeVisible()
     expect(readFormFile("components/export_1.json").target.cells).toEqual([
-      { field: "policy.region", sheet: "Slip", cell: "B6", label_cell: "C6" },
+      { field: "policy.region", sheet: "Slip", cell: "B6", label_cell: "C6", label: "Where it is" },
       cell("pricing.premium", 3),
       { ...cell("policy.sprinklered", 4), true_false: { true: "X", false: "" } },
       { ...cell("policy.limit", 1), sheet: "Summary" },

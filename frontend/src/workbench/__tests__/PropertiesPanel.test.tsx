@@ -1572,8 +1572,8 @@ describe("PropertiesPanel", () => {
     pick("Add a cell to Sheet1", "policy.state")
     pick("Add a cell to Sheet1", "policy.year")
     expect(cells()).toEqual([
-      { table: "policy", column: "state", sheet: "Sheet1", cell: "A1", label_cell: "", true_false: null },
-      { table: "policy", column: "year", sheet: "Sheet1", cell: "A2", label_cell: "", true_false: null },
+      { table: "policy", column: "state", sheet: "Sheet1", cell: "A1", label_cell: "", label: "", true_false: null },
+      { table: "policy", column: "year", sheet: "Sheet1", cell: "A2", label_cell: "", label: "", true_false: null },
     ])
     expect(screen.getByText("2 written")).toBeInTheDocument()
     expect(sheet("Sheet1")).toHaveTextContent("2 cells")
@@ -1597,8 +1597,8 @@ describe("PropertiesPanel", () => {
     expect(screen.queryByRole("region", { name: "Clashes" })).not.toBeInTheDocument()
     expect(screen.queryByRole("img", { name: "Clashes on Sheet1" })).not.toBeInTheDocument()
 
-    // Label: None to start, a position past the sheet's edge disabled, Label cell only for Custom.
-    const label = (number: number) => screen.getByRole("combobox", { name: `Cell ${number} label` })
+    // Label position: None to start, a position past the sheet's edge disabled, Label cell only for Custom.
+    const label = (number: number) => screen.getByRole("combobox", { name: `Cell ${number} label position` })
     const disabled = (select: HTMLElement) => [...select.querySelectorAll("option")].filter((option) => option.disabled).map((option) => option.value)
     expect(label(2)).toHaveValue("none")
     expect(choices(label(2))).toEqual([["none", "None"], ["above", "Above"], ["under", "Under"], ["left", "Left"], ["right", "Right"], ["custom", "Custom"]])
@@ -1629,6 +1629,20 @@ describe("PropertiesPanel", () => {
     // Opened again, a label next to its cell reads as its position.
     fireEvent.click(settings(2))
     expect(label(2)).toHaveValue("left")
+
+    // Label: the text written there, its column's name until it has its own, shown while it has a position.
+    const text = () => screen.queryByRole("textbox", { name: "Cell 2 label" })
+    expect(text()).toHaveValue("")
+    expect(text()).toHaveAttribute("placeholder", "year")
+    commit("Cell 2 label", " Year of account ")
+    expect(cells()[1]).toMatchObject({ label_cell: "A7", label: "Year of account" })
+    expect(text()).toHaveValue("Year of account")
+    fireEvent.change(label(2), { target: { value: "none" } })
+    expect(text()).not.toBeInTheDocument()
+    fireEvent.change(label(2), { target: { value: "left" } })
+    expect(text()).toHaveValue("Year of account")
+    commit("Cell 2 label", " ")
+    expect(cells()[1]).toMatchObject({ label_cell: "A7", label: "" })
     fireEvent.click(settings(1))
 
     // Alt+Down on a row moves it within its sheet, its settings open with it and the focus on it; not in a field.
@@ -1673,13 +1687,13 @@ describe("PropertiesPanel", () => {
 
     pick("Cell 1 field", "policy.year")
     expect(cells()).toEqual([
-      { table: "policy", column: "year", sheet: "Sheet1", cell: "A1", label_cell: "", true_false: null },
-      { table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", true_false: null },
+      { table: "policy", column: "year", sheet: "Sheet1", cell: "A1", label_cell: "", label: "", true_false: null },
+      { table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", label: "", true_false: null },
     ])
 
     // A sheet's next cell goes under its last, its label under that cell's label.
     pick("Add a cell to Slip", "policy.state")
-    expect(cells()[2]).toEqual({ table: "policy", column: "state", sheet: "Slip", cell: "B8", label_cell: "A8", true_false: null })
+    expect(cells()[2]).toEqual({ table: "policy", column: "state", sheet: "Slip", cell: "B8", label_cell: "A8", label: "", true_false: null })
     // A cell is taken away from its settings, once Remove is confirmed.
     expect(screen.queryByRole("button", { name: "Remove cell 3" })).not.toBeInTheDocument()
     fireEvent.click(settings(3))
@@ -1696,7 +1710,7 @@ describe("PropertiesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove cell 1" }))
     expect(asked()?.text).toBe("It stops writing to Sheet1!A1.")
     await answerQuestion("confirm")
-    expect(cells()).toEqual([{ table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", true_false: null }])
+    expect(cells()).toEqual([{ table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", label: "", true_false: null }])
     expect(sheet("Sheet1")).toHaveTextContent("0 cells")
     fireEvent.click(screen.getByRole("button", { name: "Remove sheet Sheet1" }))
     expect(screen.queryByRole("group", { name: "Sheet Sheet1" })).not.toBeInTheDocument()
@@ -1743,7 +1757,7 @@ describe("PropertiesPanel", () => {
     const form = sheetForm()
     addTo(form, { ...createWidget("export", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_out" })
     const widget = findWidget(form, "w_out")!.widget as ExportWidget
-    const cell = (column: string, sheet: string, address: string) => ({ table: "policy", column, sheet, cell: address, label_cell: "", true_false: null })
+    const cell = (column: string, sheet: string, address: string) => ({ table: "policy", column, sheet, cell: address, label_cell: "", label: "", true_false: null })
     widget.target = { format: "excel_cells", file_name: "slip", values: "formatted", cells: [cell("state", "Slip", "B1"), cell("year", "Other", "B1"), cell("year", "SLIP", "B2")], blocks: [] }
     form.schema.tables.find((held) => held.name === "policy")!.inputs.find((held) => held.name === "state")!.label = "Risk state"
     loadForm(form)
@@ -1775,7 +1789,7 @@ describe("PropertiesPanel", () => {
       format: "excel_cells",
       values: "formatted",
       file_name: "slip",
-      cells: [{ table: "policy", column: "state", sheet: "Slip", cell: "B1", label_cell: "", true_false: null }],
+      cells: [{ table: "policy", column: "state", sheet: "Slip", cell: "B1", label_cell: "", label: "", true_false: null }],
       blocks: [block("Sheet1", "A1"), block("Slip", "D1")],
     }
     loadForm(form)
@@ -1820,8 +1834,8 @@ describe("PropertiesPanel", () => {
       values: "formatted",
       file_name: "slip",
       cells: [
-        { table: "policy", column: "state", sheet: "First", cell: "B1", label_cell: "", true_false: null },
-        { table: "policy", column: "year", sheet: "Second", cell: "B2", label_cell: "A2", true_false: null },
+        { table: "policy", column: "state", sheet: "First", cell: "B1", label_cell: "", label: "", true_false: null },
+        { table: "policy", column: "year", sheet: "Second", cell: "B2", label_cell: "A2", label: "", true_false: null },
       ],
       blocks: [],
     }
@@ -1829,7 +1843,7 @@ describe("PropertiesPanel", () => {
     select("w_out")
     render(<PropertiesPanel />)
     const cells = () => ((findWidget(currentForm(), "w_out")!.widget as ExportWidget).target as ExcelCellsExport).cells
-    const label = (number: number) => screen.getByRole("combobox", { name: `Cell ${number} label` })
+    const label = (number: number) => screen.getByRole("combobox", { name: `Cell ${number} label position` })
 
     // Second's cell given Custom, its label left of it; First's one cell moved into Second, First emptied.
     fireEvent.click(screen.getByRole("button", { name: "Cell 2 settings" }))

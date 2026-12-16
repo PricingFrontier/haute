@@ -45,9 +45,18 @@ def column(name: str, type_: str = "str", **rest: Any) -> dict[str, Any]:
     return {"name": name, "type": type_, **rest}
 
 
-def cell(field: str, sheet: str, address: str, label: str = "") -> dict[str, str]:
+def cell(
+    field: str, sheet: str, address: str, label_cell: str = "", *, label: str = ""
+) -> dict[str, Any]:
     table, name = field.split(".")
-    return {"table": table, "column": name, "sheet": sheet, "cell": address, "label_cell": label}
+    return {
+        "table": table,
+        "column": name,
+        "sheet": sheet,
+        "cell": address,
+        "label_cell": label_cell,
+        "label": label,
+    }
 
 
 def block(
@@ -864,6 +873,56 @@ def test_a_label_cell_holds_its_column_s_name_as_text() -> None:
     assert (slip["B3"].value, slip["B4"].value, slip["B5"].value) == ("Acme Ltd", 1e6, 1234.5)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         assert "<f>" not in archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+
+def test_a_cell_s_own_label_is_written_in_place_of_its_column_s_name_as_text() -> None:
+    form = with_cells(
+        cell("quote_details.insured", "Slip", "B3", "A3", label="Name of assured"),
+        cell("policy.limit", "Slip", "B4", "A4", label="=Total"),
+        # Blank is none of its own: its column's name.
+        cell("pricing.premium", "Slip", "B5", "A5", label=" "),
+        # A label with no label cell is written nowhere.
+        cell("policy.note", "Slip", "B6", "", label="Notes"),
+    )
+
+    _, data = export(form)
+
+    slip = load_workbook(io.BytesIO(data))["Slip"]
+    assert [(slip[at].value, slip[at].data_type) for at in ("A3", "A4", "A5")] == [
+        ("Name of assured", "s"),
+        ("=Total", "s"),
+        ("premium", "s"),
+    ]
+    assert "Notes" not in [value for row in slip.values for value in row]
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        assert "<f>" not in archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+
+
+@pytest.mark.parametrize(
+    ("label", "message"),
+    [
+        (
+            "bell\x07",
+            "The label of policy.limit holds a character Excel cannot hold in a cell, such as a "
+            "control character: take it out of the Export's settings.",
+        ),
+        (
+            "x" * (CELL_TEXT_LIMIT + 1),
+            "The label of policy.limit is 32,768 characters long; an Excel cell holds at most "
+            "32,767: shorten it in the Export's settings.",
+        ),
+    ],
+    ids=["control-character", "too-long"],
+)
+def test_a_cell_s_own_label_excel_cannot_hold_is_refused_naming_the_export_s_settings(
+    label: str, message: str
+) -> None:
+    form = with_cells(cell("policy.limit", "Slip", "B4", "A4", label=label))
+
+    with pytest.raises(ExportRefusedError) as refused:
+        export(form)
+
+    assert refused.value.message == message
 
 
 @pytest.mark.parametrize(

@@ -759,10 +759,10 @@ Out of scope:
   `delimiter` that splits its fields (`comma`, `semicolon` or `tab`); or an Excel workbook
   of cells (`excel_cells`), with its `file_name` and its `cells`, each a column of a
   one-row table by `table` and `column`, written into the cell `cell` (an address such as
-  `B3`) of the sheet named `sheet`, and its column's name into the cell `label_cell` of
-  that sheet (`A3`, say; empty for none), in the order chosen, a column in as many cells as
-  it is given; its `blocks`, each a table's rows written from a cell, in the order chosen:
-  the `table` by name, its `columns` by name in the order chosen, the cell `cell` of the
+  `B3`) of the sheet named `sheet`, and its `label`, or its column's name while that is
+  blank, into the cell `label_cell` of that sheet (`A3`, say; empty for none), in the order
+  chosen, a column in as many cells as it is given; its `blocks`, each a table's rows
+  written from a cell, in the order chosen: the `table` by name, its `columns` by name in the order chosen, the cell `cell` of the
   sheet named `sheet` at the block's top-left corner, and its `header`, its columns headed
   by their `labels`, their `names` or, with `none`, not at all; and no `tables`, since its
   cells and blocks say what it writes), an Export writing a file alone, since a saved quote
@@ -1808,7 +1808,7 @@ Out of scope:
   `table.column` with its label and its type, searched by any of them, a column the schema
   no longer holds, or no longer of a
   one-row table, shown and marked but never offered; Cell, in a text field committed on
-  blur or Enter, the address trimmed and taken in capitals; Label, a select of
+  blur or Enter, the address trimmed and taken in capitals; Label position, a select of
   None, Above, Under, Left, Right and Custom, read from where the label is (None while it
   has none, one of the four while it is that cell next to the cell, Custom anywhere else),
   a position past the sheet's edge, or any while the cell's address is not a cell,
@@ -1816,7 +1816,11 @@ Out of scope:
   shows Label cell, its address in a text field committed on blur or Enter, trimmed and
   taken in capitals, staying shown until another choice; while the label is in a position,
   a new address for the cell takes its label with it to the same position, in one change,
-  the label left where it is when the new address has no such cell; and, while its column
+  the label left where it is when the new address has no such cell; while Label position
+  is not None, Label, the text written there, in a text field showing the column's name
+  while it has none of its own, committed on blur or Enter, trimmed, a blank one going back
+  to the column's name, kept while Label position is None and taken away when the cell is
+  given another column, as it named the last (decided 16 December 2026); and, while its column
   is True/false or it holds True/False text, True/False: a select of
   TRUE / FALSE (Excel's own), X / blank, blank / X, Yes / No and Custom, Custom showing a
   True and a False text field committed on blur or Enter, Custom chosen from TRUE / FALSE
@@ -2240,9 +2244,10 @@ Out of scope:
   False text for one unticked or empty, a blank text leaving the cell empty; and text is always
   text, never read as a formula or an error value, whatever it starts with; a whole number
   past 2^53, which Excel cannot hold exactly as a number, is written as its digits, as text,
-  so no digit is lost. A cell's label cell holds its column's name as the schema holds
-  it (`sum_insured`), whatever label the sheets give it, always as text (decided
-  1 December 2026). A block writes its header, but for `none`, along its top-left cell's
+  so no digit is lost. A cell's label cell holds the cell's own `label`, as
+  typed, or, while that is blank, its column's name as the schema holds it (`sum_insured`),
+  whatever label the sheets give it (decided 1 December 2026; a label of its own,
+  16 December 2026), always as text. A block writes its header, but for `none`, along its top-left cell's
   row, each column's label as the sheets label it (its label, else its name made
   readable, `sum_insured` as `Sum insured`), or its name, as text, and under it a row for
   each of its table's rows in the quote, its columns in turn rightward, each value as a

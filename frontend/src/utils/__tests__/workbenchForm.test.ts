@@ -3006,15 +3006,15 @@ describe("Imports and Exports", () => {
     it("adds a cell under the last on its sheet, its label under the last's label, the first on Sheet1 at A1 with no label", () => {
       let spec = cells()
       expect(cellsOf(spec)).toEqual([
-        { ...insured, sheet: FIRST_CELL_SHEET, cell: "A1", label_cell: "", true_false: null },
-        { ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", true_false: null },
+        { ...insured, sheet: FIRST_CELL_SHEET, cell: "A1", label_cell: "", label: "", true_false: null },
+        { ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", label: "", true_false: null },
       ])
 
       spec = updateExportCell(spec, "w_out", 1, { sheet: "Slip", cell: "AB99" })
       spec = addExportCell(spec, "w_out", insured)
-      expect(cellsOf(spec)[2]).toEqual({ ...insured, sheet: "Slip", cell: "AB100", label_cell: "", true_false: null })
+      expect(cellsOf(spec)[2]).toEqual({ ...insured, sheet: "Slip", cell: "AB100", label_cell: "", label: "", true_false: null })
       const labelled = updateExportCell(spec, "w_out", 2, { label_cell: "AA100" })
-      expect(cellsOf(addExportCell(labelled, "w_out", total))[3]).toEqual({ ...total, sheet: "Slip", cell: "AB101", label_cell: "AA101", true_false: null })
+      expect(cellsOf(addExportCell(labelled, "w_out", total))[3]).toEqual({ ...total, sheet: "Slip", cell: "AB101", label_cell: "AA101", label: "", true_false: null })
       // Under a label's address that is no cell, or on the last row: no label.
       for (const label_cell of ["Insured", `A${LAST_CELL_ROW}`]) {
         expect(cellsOf(addExportCell(updateExportCell(spec, "w_out", 2, { label_cell }), "w_out", total))[3].label_cell).toBe("")
@@ -3035,16 +3035,22 @@ describe("Imports and Exports", () => {
       expect(setExportCellColumn(spec, "w_out", 0, insured)).toBe(spec)
       spec = setExportCellColumn(spec, "w_out", 0, { table: QUOTE_DETAILS_NAME, column: "quote_reference" })
       spec = updateExportCell(spec, "w_out", 0, { sheet: "Slip", cell: "B3", label_cell: "A3" })
-      expect(cellsOf(spec)[0]).toEqual({ table: QUOTE_DETAILS_NAME, column: "quote_reference", sheet: "Slip", cell: "B3", label_cell: "A3", true_false: null })
+      expect(cellsOf(spec)[0]).toEqual({ table: QUOTE_DETAILS_NAME, column: "quote_reference", sheet: "Slip", cell: "B3", label_cell: "A3", label: "", true_false: null })
       expect(updateExportCell(spec, "w_out", 0, { cell: "B3", label_cell: "A3" })).toBe(spec)
+      // A label of its own, taken away with the column it named.
+      const named = updateExportCell(spec, "w_out", 0, { label: "Our reference" })
+      expect(cellsOf(named)[0]).toMatchObject({ label_cell: "A3", label: "Our reference" })
+      expect(updateExportCell(named, "w_out", 0, { label: "Our reference" })).toBe(named)
+      expect(setExportCellColumn(named, "w_out", 0, { table: QUOTE_DETAILS_NAME, column: "quote_reference" })).toBe(named)
+      expect(cellsOf(setExportCellColumn(named, "w_out", 0, insured))[0]).toMatchObject({ ...insured, label_cell: "A3", label: "" })
       spec = removeExportCell(spec, "w_out", 0)
-      expect(cellsOf(spec)).toEqual([{ ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", true_false: null }])
+      expect(cellsOf(spec)).toEqual([{ ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", label: "", true_false: null }])
       expect(() => removeExportCell(spec, "w_out", 3)).toThrow("has no cell 3")
       expect(() => addExportCell(buttons(), "w_out", insured)).toThrow("which writes no cells")
     })
 
     it("groups an Export's cells by sheet, whatever its case, in the order first named, and writes them grouped as it places, adds and renames", () => {
-      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, true_false: null })
+      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, label: "", true_false: null })
       const holding = (list: ExcelCellsExport["cells"], blocks: ExportBlock[] = []): FormSpec => {
         const spec = structuredClone(cells())
         const target = exported(spec).target as ExcelCellsExport
@@ -3088,7 +3094,7 @@ describe("Imports and Exports", () => {
 
     it("says what a workbook of cells writes to one place twice: cells, labels, a sheet in another case, and tables running over them", () => {
       const spec = cells()
-      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, true_false: null })
+      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, label: "", true_false: null })
       const block = (sheet: string, cell: string, columns: string[]): ExportBlock => ({ table: "layers", sheet, cell, header: "labels", columns, true_false: null })
       const found = (cells: ExcelCellsExport["cells"], blocks: ExportBlock[] = []) => cellClashes(spec, { ...(exported(spec).target as ExcelCellsExport), cells, blocks })
       const clashes = (cells: ExcelCellsExport["cells"], blocks: ExportBlock[] = []) => found(cells, blocks).map((clash) => clash.text)
@@ -3610,8 +3616,8 @@ describe("the quote's reference under the project's own name", () => {
           file_name: `{${reference}}_{insured}_{${reference}}-${reference}-{${reference}_2}-{${kept}_old}`,
           values: "formatted",
           cells: [
-            { ...ref, sheet: "Slip", cell: "B3", label_cell: "A3", true_false: null },
-            { ...own, sheet: "Slip", cell: "B4", label_cell: "", true_false: null },
+            { ...ref, sheet: "Slip", cell: "B3", label_cell: "A3", label: "", true_false: null },
+            { ...own, sheet: "Slip", cell: "B4", label_cell: "", label: "", true_false: null },
           ],
           blocks: [
             { table: QUOTE_DETAILS_NAME, columns: [reference, "insured"], sheet: "Slip", cell: "D1", header: "names", true_false: null },

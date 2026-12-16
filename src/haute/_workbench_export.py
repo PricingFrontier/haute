@@ -4,8 +4,8 @@ memory from what Preview's last pricing gave.
 The workbook is Haute's own: a sheet for each sheet name the Export's cells and blocks
 give, in the order first given, each cell holding its column's value as the quote holds
 it, typed by its column, text always as text, and a number in its column's format as the
-sheets show it, each label cell its column's name, as text, and each block its table's
-rows under its header. Nothing is written to disk.
+sheets show it, each label cell its cell's label, else its column's name, as text, and
+each block its table's rows under its header. Nothing is written to disk.
 """
 
 from __future__ import annotations
@@ -460,19 +460,20 @@ def _write(
         cell.number_format = number_format(column, value)
 
 
-def _write_label(cell: Any, label: str, field: str) -> None:
-    """*label*, the label or the name of the column *field*, into the openpyxl *cell*, held
-    as text, so neither a leading ``=`` nor an error value is read."""
+def _write_label(cell: Any, label: str, field: str, where: str) -> None:
+    """*label*, what the column *field* is labelled, into the openpyxl *cell*, held as text,
+    so neither a leading ``=`` nor an error value is read; one Excel cannot hold refused,
+    saying *where* it is set."""
     # Imported here: only an export loads openpyxl.
     from openpyxl.utils.exceptions import IllegalCharacterError
 
-    _refuse_long_text(label, f"The label of {field}", "the column's label in the schema")
+    _refuse_long_text(label, f"The label of {field}", where)
     try:
         cell.value = label
     except IllegalCharacterError:
         raise ExportRefusedError(
             f"The label of {field} holds a character Excel cannot hold in a cell, such as a "
-            "control character: take it out of the column's label in the schema."
+            f"control character: take it out of {where}."
         ) from None
     cell.data_type = "s"
 
@@ -486,11 +487,11 @@ def cells_workbook(
     release: str | None = None,
 ) -> bytes:
     """The workbook of *target*'s cells, each holding ``value_of`` it and its label cell its
-    column's name, and its blocks, each its header, but for ``none``, along its top-left
-    cell's row and under it ``rows_of`` it, a value for each of its columns, its sheets in
-    the order their names are first given; *target* has no :func:`cells_problems`. Its
-    numbers are in their columns' formats while its ``values`` are ``formatted``, and as they
-    are, in General, while ``raw``. A block whose rows run past the sheet's last row is
+    label, else its column's name, and its blocks, each its header, but for ``none``, along
+    its top-left cell's row and under it ``rows_of`` it, a value for each of its columns, its
+    sheets in the order their names are first given; *target* has no :func:`cells_problems`.
+    Its numbers are in their columns' formats while its ``values`` are ``formatted``, and as
+    they are, in General, while ``raw``. A block whose rows run past the sheet's last row is
     refused, naming it. *release*, the release that priced the quote, is the workbook's
     :data:`RELEASE_PROPERTY`."""
     # Imported here: only an export loads openpyxl.
@@ -535,9 +536,14 @@ def cells_workbook(
         if label_address is None:
             raise AssertionError(f"{cell!r} has a problem cells_problems names")
         label_column, label_row = label_address
-        # Its name as the schema holds it, never its label: what reads the workbook finds
-        # the column by it.
-        _write_label(sheet.cell(row=label_row, column=label_column), found[1].name, field)
+        # With no label of its own, the column's name as the schema holds it, never the
+        # schema's label: what reads the workbook finds the column by it.
+        _write_label(
+            sheet.cell(row=label_row, column=label_column),
+            cell.label if cell.label.strip() else found[1].name,
+            field,
+            "the Export's settings",
+        )
     for block in target.blocks:
         sheet = sheet_of(block.sheet)
         held = _block_columns(spec, block)
@@ -550,7 +556,12 @@ def cells_workbook(
             for offset, column in enumerate(columns):
                 label = column_label(column) if block.header == "labels" else column.name
                 at = sheet.cell(row=row, column=first + offset)
-                _write_label(at, label, f"{table.name}.{column.name}")
+                _write_label(
+                    at,
+                    label,
+                    f"{table.name}.{column.name}",
+                    "the column's label in the schema",
+                )
             row += 1
         rows = rows_of(block)
         if rows and row + len(rows) - 1 > _LAST_ROW:

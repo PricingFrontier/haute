@@ -619,14 +619,15 @@ function CellRow({
   )
 }
 
-/** The Label select's Custom: the label at an address typed in Label cell. */
+/** The Label position select's Custom: the label at an address typed in Label cell. */
 const LABEL_CUSTOM = "custom"
 type LabelChoice = LabelPosition | "none" | typeof LABEL_CUSTOM
 
 /**
- * A cell's settings, mounted only while open: its Field and Cell, its Label (None, a
- * position next to the cell, or Custom showing Label cell), a tick's True/False, and Remove
- * cell, which asks first. A new address for the cell takes a label in a position with it.
+ * A cell's settings, mounted only while open: its Field and Cell, its Label position (None,
+ * a position next to the cell, or Custom showing Label cell), while that is not None its
+ * Label, its column's name until it has its own, a tick's True/False, and Remove cell, which
+ * asks first. A new address for the cell takes a label in a position with it.
  */
 function CellSettings({
   id,
@@ -702,7 +703,7 @@ function CellSettings({
           style={INPUT_STYLE}
         />
       </LabelledRow>
-      <SelectRow label="Label" name={`Cell ${number} label`} value={placed} choices={labelChoices} onChange={placeLabel} />
+      <SelectRow label="Label position" name={`Cell ${number} label position`} value={placed} choices={labelChoices} onChange={placeLabel} />
       {placed === LABEL_CUSTOM && (
         <LabelledRow label="Label cell">
           <CommittedTextField
@@ -710,6 +711,18 @@ function CellSettings({
             value={cell.label_cell}
             onCommit={(address) => write((spec) => updateExportCell(spec, widget.id, index, { label_cell: address.trim().toUpperCase() }))}
             className={`${FIELD_CLASS} min-w-0 flex-1 font-mono`}
+            style={INPUT_STYLE}
+          />
+        </LabelledRow>
+      )}
+      {placed !== "none" && (
+        <LabelledRow label="Label">
+          <CommittedTextField
+            aria-label={`Cell ${number} label`}
+            value={cell.label}
+            placeholder={cell.column}
+            onCommit={(label) => write((spec) => updateExportCell(spec, widget.id, index, { label: label.trim() }))}
+            className={`${FIELD_CLASS} min-w-0 flex-1`}
             style={INPUT_STYLE}
           />
         </LabelledRow>

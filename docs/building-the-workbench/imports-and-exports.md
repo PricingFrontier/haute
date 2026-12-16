@@ -106,8 +106,9 @@ Under each sheet, the pane lists the fields that go on it. Each row of the list 
 - The row's settings button opens:
     - its **Field**
     - the **Cell** it goes in
-    - where its **Label** goes: **None**, **Above**, **Under**, **Left** or **Right** of the cell, or **Custom**. **Custom** shows **Label cell** for an address of your own, such as `A3`.
-- A label above, under, left or right moves with the cell when you change the cell's address. The label written is the field's name in the schema, such as `sum_insured`.
+    - its **Label position**: **None**, **Above**, **Under**, **Left** or **Right** of the cell, or **Custom**. **Custom** shows **Label cell** for an address of your own, such as `A3`.
+    - its **Label**: the text written there, once it has a position. It is the field's name in the schema, such as `sum_insured`, until you type your own. Clear it to go back to the field's name.
+- A label above, under, left or right moves with the cell when you change the cell's address. Picking another **Field** clears a label you typed, since it named the last one.
 - **Remove cell** at the foot of the settings takes the row away once you confirm.
 - Drag a row by its grip, or use Alt+Up and Alt+Down, to change the order. Past a sheet's first or last row it goes into the sheet before or after.
 - A field can go in more than one cell, but a cell holds one field or one label.

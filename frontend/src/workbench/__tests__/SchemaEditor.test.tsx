@@ -994,7 +994,7 @@ describe("SchemaEditor", () => {
       format: "excel_cells",
       values: "formatted",
       file_name: "slip",
-      cells: [{ table: "policy_details", column: "state", sheet: "Slip", cell: "B3", label_cell: "", true_false: null }],
+      cells: [{ table: "policy_details", column: "state", sheet: "Slip", cell: "B3", label_cell: "", label: "", true_false: null }],
       blocks: [{ table: "layers", columns: ["limit"], sheet: "Slip", cell: "A12", header: "labels", true_false: null }],
     }
     used.pages[0].sections[0].widgets = [

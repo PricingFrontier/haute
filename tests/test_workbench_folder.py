@@ -2099,6 +2099,21 @@ def test_an_export_of_cells_keeps_true_false_text_and_leaves_it_out_while_it_has
     assert form_files(document.spec, form_folder(project)) == files
 
 
+def test_an_export_of_cells_keeps_a_cell_s_own_label_and_leaves_it_out_while_blank(
+    project: Path,
+) -> None:
+    form = _cells_form()
+    widget_of(form, EXPORTER)["target"]["cells"][0]["label"] = "Name of assured"
+    files = write_form(project, form)
+
+    written = json.loads(files["components/export.json"])["target"]["cells"]
+    assert [cell.get("label") for cell in written] == ["Name of assured", None, None]
+    assert ["label" in cell for cell in written] == [True, False, False]
+    document = read_form_document(config(project))
+    assert document.spec == spec_of(form)
+    assert form_files(document.spec, form_folder(project)) == files
+
+
 def test_an_export_of_cells_keeps_raw_values_and_leaves_formatted_out(project: Path) -> None:
     form = _cells_form()
     # Formatted, as every Export of cells written before Values was: no key in its file.
