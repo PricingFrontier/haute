@@ -108,7 +108,8 @@ Under each sheet, the pane lists the fields that go on it. Each row of the list 
     - the **Cell** it goes in
     - its **Label position**: **None**, **Above**, **Under**, **Left** or **Right** of the cell, or **Custom**. **Custom** shows **Label cell** for an address of your own, such as `A3`.
     - its **Label**: the text written there, once it has a position. It is the field's name in the schema, such as `sum_insured`, until you type your own. Clear it to go back to the field's name.
-- A label above, under, left or right moves with the cell when you change the cell's address. Picking another **Field** clears a label you typed, since it named the last one.
+    - **When empty**: a text to write when the field holds nothing, such as `Not Covered`. Leave it blank to leave the cell empty. A True/false field has none, because its **True/False** text says what an empty box writes.
+- A label above, under, left or right moves with the cell when you change the cell's address. Picking another **Field** clears a label and a **When empty** text you typed, since they were for the last one.
 - **Remove cell** at the foot of the settings takes the row away once you confirm.
 - Drag a row by its grip, or use Alt+Up and Alt+Down, to change the order. Past a sheet's first or last row it goes into the sheet before or after.
 - A field can go in more than one cell, but a cell holds one field or one label.
@@ -124,7 +125,7 @@ Each cell of the workbook holds the field's value as the workbench's sheets hold
     - **Custom**: a **True** and a **False** text of your own
 - A box that is empty, such as one on a hidden cover, writes the False text. A blank text leaves the cell empty.
 - A whole number too long for Excel to hold exactly (over 9,007,199,254,740,992) is written as its digits, as text, so none is lost.
-- A field that holds nothing leaves its cell empty.
+- A field that holds nothing leaves its cell empty, or writes its **When empty** text, as text. A 0 is a value, so it is written as 0.
 - In the underwriter app, the `quote_details` columns the app sets ([Quote details](schema.md#quote-details)) hold what the saved quote holds: its **stage**, its **assignee**, whether it passed its checks, and the rest.
 - In Preview the sample is not a saved quote, so the columns the app sets are empty, and a True/false one with a **True/False** text writes its False text. The exceptions are the quote's reference and option, which are `PREVIEW` and 1, and **validation_passed**, which is written as its box shows on the sheet.
 
@@ -137,6 +138,13 @@ Under **Tables**, an Export of cells writes whole tables, a row for each row of 
 - **Header**: the columns' **Labels**, their **Names**, or **None**, which starts the rows at that cell;
 - **True/False**, for a table with a True/false column: the same choices as a cell has, applied to every True/false column the table writes;
 - columns: pick them under **Add a column**, the index among them, and drag them (or use Alt+Up and Alt+Down) into their order, left to right.
+
+A column's settings button opens the texts of its own:
+
+- **Label**: the text that heads the column, in place of its label or name. It shows what **Header** gives the column until you type your own, and it isn't shown while **Header** is **None**.
+- **When empty**: a text to write in the rows where the column holds nothing, as a cell has. A True/false column has none.
+
+Taking a column out of the table takes its texts with it.
 
 Which rows are written depends on the table:
 

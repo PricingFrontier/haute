@@ -2114,6 +2114,64 @@ def test_an_export_of_cells_keeps_a_cell_s_own_label_and_leaves_it_out_while_bla
     assert form_files(document.spec, form_folder(project)) == files
 
 
+def test_an_export_of_cells_keeps_its_empty_texts_and_a_block_column_s_texts_and_leaves_them_out(
+    project: Path,
+) -> None:
+    form = _cells_form()
+    target = widget_of(form, EXPORTER)["target"]
+    files = write_form(project, form)
+
+    # Left out of the file while a cell has no empty text and a block no column's texts.
+    written = json.loads(files["components/export.json"])["target"]
+    assert ["empty_text" in cell for cell in written["cells"]] == [False, False, False]
+    assert "column_texts" not in written["blocks"][0]
+
+    target["cells"][1]["empty_text"] = "Not Covered"
+    target["blocks"][0]["column_texts"] = [
+        {"column": "layer", "label": "Layer number"},
+        {"column": "limit", "label": "Layer limit", "empty_text": "Not Covered"},
+    ]
+    files = write_form(project, form)
+
+    written = json.loads(files["components/export.json"])["target"]
+    assert [cell.get("empty_text") for cell in written["cells"]] == [None, "Not Covered", None]
+    # Each entry as the form holds it, a blank text of its two left out.
+    assert written["blocks"][0]["column_texts"] == [
+        {"column": "layer", "label": "Layer number"},
+        {"column": "limit", "label": "Layer limit", "empty_text": "Not Covered"},
+    ]
+    document = read_form_document(config(project))
+    assert document.spec == spec_of(form)
+    assert form_files(document.spec, form_folder(project)) == files
+
+
+@pytest.mark.parametrize(
+    ("texts", "refusal"),
+    [
+        (
+            [{"column": "premium", "label": "Premium"}],
+            "has texts for layers.premium, which its table does not write",
+        ),
+        (
+            [{"column": "limit", "label": "Limit"}, {"column": "limit", "empty_text": "None"}],
+            "has texts for layers.limit twice",
+        ),
+        (
+            [{"column": "limit", "label": " ", "empty_text": ""}],
+            "texts for layers.limit are both blank",
+        ),
+    ],
+)
+def test_a_block_s_texts_for_a_column_it_does_not_write_twice_or_both_blank_are_refused(
+    texts: list[dict[str, str]], refusal: str
+) -> None:
+    form = _cells_form()
+    widget_of(form, EXPORTER)["target"]["blocks"][0]["column_texts"] = texts
+
+    with pytest.raises(ValueError, match=refusal):
+        spec_of(form)
+
+
 def test_an_export_of_cells_keeps_raw_values_and_leaves_formatted_out(project: Path) -> None:
     form = _cells_form()
     # Formatted, as every Export of cells written before Values was: no key in its file.

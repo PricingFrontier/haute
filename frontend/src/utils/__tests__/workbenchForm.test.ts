@@ -10,6 +10,7 @@ import {
   addExportBlock,
   addExportCell,
   addExportCellTo,
+  blockColumnText,
   cellsBySheet,
   cellSheets,
   groupExportCells,
@@ -111,6 +112,7 @@ import {
   sectionName,
   sectionProblems,
   setColumnLook,
+  setBlockColumnText,
   setColumnName,
   setExcelLayout,
   setExportBlockTrueFalse,
@@ -3006,15 +3008,15 @@ describe("Imports and Exports", () => {
     it("adds a cell under the last on its sheet, its label under the last's label, the first on Sheet1 at A1 with no label", () => {
       let spec = cells()
       expect(cellsOf(spec)).toEqual([
-        { ...insured, sheet: FIRST_CELL_SHEET, cell: "A1", label_cell: "", label: "", true_false: null },
-        { ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", label: "", true_false: null },
+        { ...insured, sheet: FIRST_CELL_SHEET, cell: "A1", label_cell: "", label: "", empty_text: "", true_false: null },
+        { ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", label: "", empty_text: "", true_false: null },
       ])
 
       spec = updateExportCell(spec, "w_out", 1, { sheet: "Slip", cell: "AB99" })
       spec = addExportCell(spec, "w_out", insured)
-      expect(cellsOf(spec)[2]).toEqual({ ...insured, sheet: "Slip", cell: "AB100", label_cell: "", label: "", true_false: null })
+      expect(cellsOf(spec)[2]).toEqual({ ...insured, sheet: "Slip", cell: "AB100", label_cell: "", label: "", empty_text: "", true_false: null })
       const labelled = updateExportCell(spec, "w_out", 2, { label_cell: "AA100" })
-      expect(cellsOf(addExportCell(labelled, "w_out", total))[3]).toEqual({ ...total, sheet: "Slip", cell: "AB101", label_cell: "AA101", label: "", true_false: null })
+      expect(cellsOf(addExportCell(labelled, "w_out", total))[3]).toEqual({ ...total, sheet: "Slip", cell: "AB101", label_cell: "AA101", label: "", empty_text: "", true_false: null })
       // Under a label's address that is no cell, or on the last row: no label.
       for (const label_cell of ["Insured", `A${LAST_CELL_ROW}`]) {
         expect(cellsOf(addExportCell(updateExportCell(spec, "w_out", 2, { label_cell }), "w_out", total))[3].label_cell).toBe("")
@@ -3035,7 +3037,7 @@ describe("Imports and Exports", () => {
       expect(setExportCellColumn(spec, "w_out", 0, insured)).toBe(spec)
       spec = setExportCellColumn(spec, "w_out", 0, { table: QUOTE_DETAILS_NAME, column: "quote_reference" })
       spec = updateExportCell(spec, "w_out", 0, { sheet: "Slip", cell: "B3", label_cell: "A3" })
-      expect(cellsOf(spec)[0]).toEqual({ table: QUOTE_DETAILS_NAME, column: "quote_reference", sheet: "Slip", cell: "B3", label_cell: "A3", label: "", true_false: null })
+      expect(cellsOf(spec)[0]).toEqual({ table: QUOTE_DETAILS_NAME, column: "quote_reference", sheet: "Slip", cell: "B3", label_cell: "A3", label: "", empty_text: "", true_false: null })
       expect(updateExportCell(spec, "w_out", 0, { cell: "B3", label_cell: "A3" })).toBe(spec)
       // A label of its own, taken away with the column it named.
       const named = updateExportCell(spec, "w_out", 0, { label: "Our reference" })
@@ -3044,13 +3046,13 @@ describe("Imports and Exports", () => {
       expect(setExportCellColumn(named, "w_out", 0, { table: QUOTE_DETAILS_NAME, column: "quote_reference" })).toBe(named)
       expect(cellsOf(setExportCellColumn(named, "w_out", 0, insured))[0]).toMatchObject({ ...insured, label_cell: "A3", label: "" })
       spec = removeExportCell(spec, "w_out", 0)
-      expect(cellsOf(spec)).toEqual([{ ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", label: "", true_false: null }])
+      expect(cellsOf(spec)).toEqual([{ ...total, sheet: FIRST_CELL_SHEET, cell: "A2", label_cell: "", label: "", empty_text: "", true_false: null }])
       expect(() => removeExportCell(spec, "w_out", 3)).toThrow("has no cell 3")
       expect(() => addExportCell(buttons(), "w_out", insured)).toThrow("which writes no cells")
     })
 
     it("groups an Export's cells by sheet, whatever its case, in the order first named, and writes them grouped as it places, adds and renames", () => {
-      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, label: "", true_false: null })
+      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, label: "", empty_text: "", true_false: null })
       const holding = (list: ExcelCellsExport["cells"], blocks: ExportBlock[] = []): FormSpec => {
         const spec = structuredClone(cells())
         const target = exported(spec).target as ExcelCellsExport
@@ -3067,7 +3069,7 @@ describe("Imports and Exports", () => {
       expect(groupExportCells(grouped, "w_out")).toBe(grouped)
       expect(exportCellsOf(grouped, "w_out")).toBe(cellsOf(grouped))
       // Grouped, each sheet under the spelling its cells first name it by, a table written to it too.
-      const layers: ExportBlock = { table: "layers", sheet: "SLIP", cell: "D1", header: "labels", columns: ["limit"], true_false: null }
+      const layers: ExportBlock = { table: "layers", sheet: "SLIP", cell: "D1", header: "labels", columns: ["limit"], true_false: null, column_texts: [] }
       const regrouped = groupExportCells(holding(interleaved, [layers]), "w_out")
       expect(where(regrouped)).toEqual(["Slip!B1", "Slip!B2", "Other!C1"])
       expect((exported(regrouped).target as ExcelCellsExport).blocks[0].sheet).toBe("Slip")
@@ -3094,8 +3096,8 @@ describe("Imports and Exports", () => {
 
     it("says what a workbook of cells writes to one place twice: cells, labels, a sheet in another case, and tables running over them", () => {
       const spec = cells()
-      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, label: "", true_false: null })
-      const block = (sheet: string, cell: string, columns: string[]): ExportBlock => ({ table: "layers", sheet, cell, header: "labels", columns, true_false: null })
+      const at = (field: FieldRef, sheet: string, cell: string, label_cell = "") => ({ ...field, sheet, cell, label_cell, label: "", empty_text: "", true_false: null })
+      const block = (sheet: string, cell: string, columns: string[]): ExportBlock => ({ table: "layers", sheet, cell, header: "labels", columns, true_false: null, column_texts: [] })
       const found = (cells: ExcelCellsExport["cells"], blocks: ExportBlock[] = []) => cellClashes(spec, { ...(exported(spec).target as ExcelCellsExport), cells, blocks })
       const clashes = (cells: ExcelCellsExport["cells"], blocks: ExportBlock[] = []) => found(cells, blocks).map((clash) => clash.text)
 
@@ -3185,7 +3187,7 @@ describe("Imports and Exports", () => {
       spec = updateSchemaTable(spec, "premiums", { name: "price" })
       expect(cellsOf(spec)[1]).toMatchObject({ table: "price", column: "gross" })
       spec = updateSchemaTable(updateSchemaColumn(spec, "layers", "limit", { name: "cover" }), "layers", { name: "tiers" })
-      expect(blocksOf(spec)).toEqual([{ table: "tiers", columns: ["cover"], sheet: "layers", cell: "A1", header: "labels", true_false: null }])
+      expect(blocksOf(spec)).toEqual([{ table: "tiers", columns: ["cover"], sheet: "layers", cell: "A1", header: "labels", true_false: null, column_texts: [] }])
       expect(named(spec)).toEqual([])
 
       // Removed, a column or a table stays where it was written, each a problem until changed.
@@ -3208,7 +3210,7 @@ describe("Imports and Exports", () => {
 
     it("adds a block of a table with no columns, headed by labels, at A1 of a sheet named by it, and changes and takes it away, each the form as given while nothing changes", () => {
       let spec = addExportBlock(cells(), "w_out", "layers")
-      expect(blocksOf(spec)).toEqual([{ table: "layers", columns: [], sheet: "layers", cell: "A1", header: "labels", true_false: null }])
+      expect(blocksOf(spec)).toEqual([{ table: "layers", columns: [], sheet: "layers", cell: "A1", header: "labels", true_false: null, column_texts: [] }])
       expect(cellsOf(spec)).toEqual(cellsOf(cells()))
 
       expect(updateExportBlock(spec, "w_out", 0, { sheet: "layers", header: "labels" })).toBe(spec)
@@ -3279,13 +3281,71 @@ describe("Imports and Exports", () => {
       expect(blocksOf(setExportBlockTrueFalse(blocked, "w_out", 0, null))[0].true_false).toBeNull()
     })
 
+    it("keeps a cell's empty text and a block's column's own texts, takes them away with what they were for, and names an empty text on a tick as the server does", () => {
+      const declined = { table: "premiums", column: "declined" }
+      // A tick the pricing gives and one typed into the layers.
+      const withTicks = (spec: FormSpec): FormSpec => {
+        const next = structuredClone(spec)
+        next.schema.tables.find((held) => held.name === "premiums")!.outputs.push(column("declined", { type: "bool" }))
+        next.schema.tables.find((held) => held.name === "layers")!.inputs.push(column("covered", { type: "bool" }))
+        return next
+      }
+      // A cell's empty text, as typed, the form as given while nothing changes, taken away
+      // with the column it was for.
+      let spec = withTicks(cells())
+      expect(cellsOf(spec)[1].empty_text).toBe("")
+      expect(updateExportCell(spec, "w_out", 1, { empty_text: "" })).toBe(spec)
+      spec = updateExportCell(spec, "w_out", 1, { empty_text: "Not Covered" })
+      expect(cellsOf(spec)[1]).toMatchObject({ ...total, empty_text: "Not Covered" })
+      expect(named(spec)).toEqual([])
+      expect(cellsOf(setExportCellColumn(spec, "w_out", 1, insured))[1]).toMatchObject({ ...insured, empty_text: "" })
+      // On a tick it is a problem, after its column's own and before its sheet's, as the
+      // server names them (tests/test_workbench_export.py).
+      const ticked = updateExportCell(setExportCellColumn(spec, "w_out", 1, declined), "w_out", 1, { empty_text: "None" })
+      expect(named(ticked)).toEqual(["writes premiums.declined with a text for when it is empty, but it is a True/false column"])
+      expect(named(updateExportCell(ticked, "w_out", 1, { sheet: "History" }))).toEqual([
+        "writes premiums.declined with a text for when it is empty, but it is a True/false column",
+        'writes to the sheet "History", which is a name Excel keeps for itself',
+      ])
+      expect(named(removeSchemaColumn(ticked, "premiums", "declined"))).toEqual(["writes premiums.declined, which is no longer in the schema"])
+
+      // A block's column's texts: none until set, each kept over the other, for a column it holds.
+      let blocked = addExportBlock(spec, "w_out", "layers")
+      for (const name of ["limit", "covered"]) blocked = addBlockColumn(blocked, "w_out", 0, name)
+      expect(blockColumnText(blocksOf(blocked)[0], "limit")).toEqual({ label: "", empty_text: "" })
+      expect(setBlockColumnText(blocked, "w_out", 0, "limit", { label: "" })).toBe(blocked)
+      expect(() => setBlockColumnText(blocked, "w_out", 0, "layer_premium", { label: "Premium" })).toThrow("does not write layer_premium")
+      blocked = setBlockColumnText(blocked, "w_out", 0, "limit", { label: "Layer limit" })
+      blocked = setBlockColumnText(blocked, "w_out", 0, "covered", { label: "Cover given" })
+      blocked = setBlockColumnText(blocked, "w_out", 0, "limit", { empty_text: "Not Covered" })
+      const texts = [
+        { column: "limit", label: "Layer limit", empty_text: "Not Covered" },
+        { column: "covered", label: "Cover given", empty_text: "" },
+      ]
+      expect(blocksOf(blocked)[0].column_texts).toEqual(texts)
+      expect(blockColumnText(blocksOf(blocked)[0], "limit")).toEqual({ label: "Layer limit", empty_text: "Not Covered" })
+      expect(setBlockColumnText(blocked, "w_out", 0, "limit", { label: "Layer limit" })).toBe(blocked)
+      expect(named(blocked)).toEqual([])
+      // A move keeps them, a rename carries them, a column taken out takes its own, and an
+      // entry goes once both its texts are blank.
+      expect(blocksOf(moveBlockColumn(blocked, "w_out", 0, 1, 0))[0]).toMatchObject({ columns: ["covered", "limit"], column_texts: texts })
+      expect(blocksOf(updateSchemaColumn(blocked, "layers", "limit", { name: "cover" }))[0]).toMatchObject({ columns: ["cover", "covered"], column_texts: [{ ...texts[0], column: "cover" }, texts[1]] })
+      expect(blocksOf(removeBlockColumn(blocked, "w_out", 0, 0))[0]).toMatchObject({ columns: ["covered"], column_texts: [texts[1]] })
+      const cleared = setBlockColumnText(setBlockColumnText(blocked, "w_out", 0, "limit", { label: " " }), "w_out", 0, "limit", { empty_text: "" })
+      expect(blocksOf(cleared)[0].column_texts).toEqual([texts[1]])
+      // An empty text on a block's tick is a problem naming it; a column gone is its own alone.
+      const tickedBlock = setBlockColumnText(blocked, "w_out", 0, "covered", { empty_text: "None" })
+      expect(named(tickedBlock)).toEqual(["writes layers.covered with a text for when it is empty, but it is a True/false column"])
+      expect(named(removeSchemaColumn(tickedBlock, "layers", "limit"))).toEqual(["writes layers.limit, which is no longer in the schema"])
+    })
+
     it("names each problem of a block as the server does, after the cells', each against all before it", () => {
       const withBlocks = (spec: FormSpec, ...blocks: ExportBlock[]): FormSpec => {
         const next = structuredClone(spec)
         ;(exported(next).target as ExcelCellsExport).blocks = blocks
         return next
       }
-      const block = (table: string, columns: string[], sheet: string, cell: string): ExportBlock => ({ table, columns, sheet, cell, header: "labels", true_false: null })
+      const block = (table: string, columns: string[], sheet: string, cell: string): ExportBlock => ({ table, columns, sheet, cell, header: "labels", true_false: null, column_texts: [] })
       const layersA12 = block("layers", ["limit", "excess"], "Slip", "A12")
       // The insured's name at Slip!B3, the total at Sheet1!A2.
       const slip = updateExportCell(cells(), "w_out", 0, { sheet: "Slip", cell: "B3" })
@@ -3616,12 +3676,12 @@ describe("the quote's reference under the project's own name", () => {
           file_name: `{${reference}}_{insured}_{${reference}}-${reference}-{${reference}_2}-{${kept}_old}`,
           values: "formatted",
           cells: [
-            { ...ref, sheet: "Slip", cell: "B3", label_cell: "A3", label: "", true_false: null },
-            { ...own, sheet: "Slip", cell: "B4", label_cell: "", label: "", true_false: null },
+            { ...ref, sheet: "Slip", cell: "B3", label_cell: "A3", label: "", empty_text: "", true_false: null },
+            { ...own, sheet: "Slip", cell: "B4", label_cell: "", label: "", empty_text: "", true_false: null },
           ],
           blocks: [
-            { table: QUOTE_DETAILS_NAME, columns: [reference, "insured"], sheet: "Slip", cell: "D1", header: "names", true_false: null },
-            { table: "legacy", columns: [kept, "note"], sheet: "Slip", cell: "G1", header: "names", true_false: null },
+            { table: QUOTE_DETAILS_NAME, columns: [reference, "insured"], sheet: "Slip", cell: "D1", header: "names", true_false: null, column_texts: [] },
+            { table: "legacy", columns: [kept, "note"], sheet: "Slip", cell: "G1", header: "names", true_false: null, column_texts: [] },
           ],
         },
       })

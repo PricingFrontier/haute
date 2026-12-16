@@ -190,6 +190,7 @@ export type {
   ExcelImport,
   ExportBlock,
   ExportCell,
+  ExportColumnText,
   ExportWidget,
   FieldRef,
   FormSchema,

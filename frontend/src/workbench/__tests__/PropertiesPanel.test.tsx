@@ -1572,8 +1572,8 @@ describe("PropertiesPanel", () => {
     pick("Add a cell to Sheet1", "policy.state")
     pick("Add a cell to Sheet1", "policy.year")
     expect(cells()).toEqual([
-      { table: "policy", column: "state", sheet: "Sheet1", cell: "A1", label_cell: "", label: "", true_false: null },
-      { table: "policy", column: "year", sheet: "Sheet1", cell: "A2", label_cell: "", label: "", true_false: null },
+      { table: "policy", column: "state", sheet: "Sheet1", cell: "A1", label_cell: "", label: "", empty_text: "", true_false: null },
+      { table: "policy", column: "year", sheet: "Sheet1", cell: "A2", label_cell: "", label: "", empty_text: "", true_false: null },
     ])
     expect(screen.getByText("2 written")).toBeInTheDocument()
     expect(sheet("Sheet1")).toHaveTextContent("2 cells")
@@ -1643,6 +1643,15 @@ describe("PropertiesPanel", () => {
     expect(text()).toHaveValue("Year of account")
     commit("Cell 2 label", " ")
     expect(cells()[1]).toMatchObject({ label_cell: "A7", label: "" })
+
+    // When empty: the text an empty value is written as, trimmed, a blank one none.
+    const whenEmpty = () => screen.getByRole("textbox", { name: "Cell 2 text when empty" })
+    expect(whenEmpty()).toHaveValue("")
+    commit("Cell 2 text when empty", " Not Covered ")
+    expect(cells()[1].empty_text).toBe("Not Covered")
+    expect(whenEmpty()).toHaveValue("Not Covered")
+    commit("Cell 2 text when empty", " ")
+    expect(cells()[1].empty_text).toBe("")
     fireEvent.click(settings(1))
 
     // Alt+Down on a row moves it within its sheet, its settings open with it and the focus on it; not in a field.
@@ -1687,13 +1696,13 @@ describe("PropertiesPanel", () => {
 
     pick("Cell 1 field", "policy.year")
     expect(cells()).toEqual([
-      { table: "policy", column: "year", sheet: "Sheet1", cell: "A1", label_cell: "", label: "", true_false: null },
-      { table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", label: "", true_false: null },
+      { table: "policy", column: "year", sheet: "Sheet1", cell: "A1", label_cell: "", label: "", empty_text: "", true_false: null },
+      { table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", label: "", empty_text: "", true_false: null },
     ])
 
     // A sheet's next cell goes under its last, its label under that cell's label.
     pick("Add a cell to Slip", "policy.state")
-    expect(cells()[2]).toEqual({ table: "policy", column: "state", sheet: "Slip", cell: "B8", label_cell: "A8", label: "", true_false: null })
+    expect(cells()[2]).toEqual({ table: "policy", column: "state", sheet: "Slip", cell: "B8", label_cell: "A8", label: "", empty_text: "", true_false: null })
     // A cell is taken away from its settings, once Remove is confirmed.
     expect(screen.queryByRole("button", { name: "Remove cell 3" })).not.toBeInTheDocument()
     fireEvent.click(settings(3))
@@ -1710,7 +1719,7 @@ describe("PropertiesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove cell 1" }))
     expect(asked()?.text).toBe("It stops writing to Sheet1!A1.")
     await answerQuestion("confirm")
-    expect(cells()).toEqual([{ table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", label: "", true_false: null }])
+    expect(cells()).toEqual([{ table: "policy", column: "year", sheet: "Slip", cell: "B7", label_cell: "A7", label: "", empty_text: "", true_false: null }])
     expect(sheet("Sheet1")).toHaveTextContent("0 cells")
     fireEvent.click(screen.getByRole("button", { name: "Remove sheet Sheet1" }))
     expect(screen.queryByRole("group", { name: "Sheet Sheet1" })).not.toBeInTheDocument()
@@ -1757,7 +1766,7 @@ describe("PropertiesPanel", () => {
     const form = sheetForm()
     addTo(form, { ...createWidget("export", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_out" })
     const widget = findWidget(form, "w_out")!.widget as ExportWidget
-    const cell = (column: string, sheet: string, address: string) => ({ table: "policy", column, sheet, cell: address, label_cell: "", label: "", true_false: null })
+    const cell = (column: string, sheet: string, address: string) => ({ table: "policy", column, sheet, cell: address, label_cell: "", label: "", empty_text: "", true_false: null })
     widget.target = { format: "excel_cells", file_name: "slip", values: "formatted", cells: [cell("state", "Slip", "B1"), cell("year", "Other", "B1"), cell("year", "SLIP", "B2")], blocks: [] }
     form.schema.tables.find((held) => held.name === "policy")!.inputs.find((held) => held.name === "state")!.label = "Risk state"
     loadForm(form)
@@ -1784,12 +1793,12 @@ describe("PropertiesPanel", () => {
     const form = sheetForm()
     addTo(form, { ...createWidget("export", { x: 16, y: 380, w: 160, h: 40 }, form), id: "w_out" })
     const widget = findWidget(form, "w_out")!.widget as ExportWidget
-    const block = (sheet: string, address: string): ExportBlock => ({ table: "equipment", sheet, cell: address, header: "labels", columns: ["value"], true_false: null })
+    const block = (sheet: string, address: string): ExportBlock => ({ table: "equipment", sheet, cell: address, header: "labels", columns: ["value"], true_false: null, column_texts: [] })
     widget.target = {
       format: "excel_cells",
       values: "formatted",
       file_name: "slip",
-      cells: [{ table: "policy", column: "state", sheet: "Slip", cell: "B1", label_cell: "", label: "", true_false: null }],
+      cells: [{ table: "policy", column: "state", sheet: "Slip", cell: "B1", label_cell: "", label: "", empty_text: "", true_false: null }],
       blocks: [block("Sheet1", "A1"), block("Slip", "D1")],
     }
     loadForm(form)
@@ -1834,8 +1843,8 @@ describe("PropertiesPanel", () => {
       values: "formatted",
       file_name: "slip",
       cells: [
-        { table: "policy", column: "state", sheet: "First", cell: "B1", label_cell: "", label: "", true_false: null },
-        { table: "policy", column: "year", sheet: "Second", cell: "B2", label_cell: "A2", label: "", true_false: null },
+        { table: "policy", column: "state", sheet: "First", cell: "B1", label_cell: "", label: "", empty_text: "", true_false: null },
+        { table: "policy", column: "year", sheet: "Second", cell: "B2", label_cell: "A2", label: "", empty_text: "", true_false: null },
       ],
       blocks: [],
     }
@@ -1916,7 +1925,7 @@ describe("PropertiesPanel", () => {
     expect(choices(add)).toEqual([["", "Add a table"], ["policy", "policy"], ["equipment", "equipment"], ["premiums", "premiums"]])
     fireEvent.change(add, { target: { value: "equipment" } })
     expect(screen.getByRole("combobox", { name: "Add a table" })).toHaveValue("")
-    expect(blocks()).toEqual([{ table: "equipment", columns: [], sheet: "equipment", cell: "A1", header: "labels", true_false: null }])
+    expect(blocks()).toEqual([{ table: "equipment", columns: [], sheet: "equipment", cell: "A1", header: "labels", true_false: null, column_texts: [] }])
     expect(screen.getByText("1 written")).toBeInTheDocument()
 
     commit("Table 1 sheet", "Slip")
@@ -1938,12 +1947,52 @@ describe("PropertiesPanel", () => {
     const rows = () => within(screen.getByRole("list", { name: "Table 1 columns" })).getAllByRole("listitem")
     expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["Value", "Item"])
 
+    // A column's settings, one column's open at a time: its Label, what the Header gives it
+    // until it has its own, and its When empty, each trimmed.
+    const columnSettings = (label: string) => screen.getByRole("button", { name: `Table 1 ${label} settings` })
+    const header = (value: string) => fireEvent.change(screen.getByRole("combobox", { name: "Table 1 header" }), { target: { value } })
+    expect(blocks()[0].column_texts).toEqual([])
+    fireEvent.click(columnSettings("Value"))
+    expect(columnSettings("Value")).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("textbox", { name: "Table 1 Value label" })).toHaveAttribute("placeholder", "value")
+    commit("Table 1 Value label", " Sum insured ")
+    commit("Table 1 Value text when empty", " Not Covered ")
+    expect(blocks()[0].column_texts).toEqual([{ column: "value", label: "Sum insured", empty_text: "Not Covered" }])
+    expect(screen.getByRole("textbox", { name: "Table 1 Value label" })).toHaveValue("Sum insured")
+    fireEvent.click(columnSettings("Item"))
+    expect(columnSettings("Value")).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByRole("textbox", { name: "Table 1 Value label" })).not.toBeInTheDocument()
+    header("labels")
+    expect(screen.getByRole("textbox", { name: "Table 1 Item label" })).toHaveAttribute("placeholder", "Item")
+    // Under no header a column has no Label, and keeps the one it was given.
+    header("none")
+    expect(screen.queryByRole("textbox", { name: "Table 1 Item label" })).not.toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Table 1 Item text when empty" })).toHaveValue("")
+    expect(blocks()[0].column_texts).toEqual([{ column: "value", label: "Sum insured", empty_text: "Not Covered" }])
+    header("names")
+    // Alt+arrows in a setting's field are the field's own.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Table 1 Item label" }), { key: "ArrowUp", altKey: true })
+    expect(blocks()[0].columns).toEqual(["value", "item"])
+
     // Alt+Up moves a column up the order, which is the order left to right; its cross takes it out.
     fireEvent.keyDown(rows()[1], { key: "ArrowUp", altKey: true })
     expect(blocks()[0].columns).toEqual(["item", "value"])
     expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["Item", "Value"])
+    // Dragged by its line onto another column's row, a column goes to that row's place.
+    const drag = (from: number, to: number) => {
+      fireEvent.dragStart(rows()[from].firstElementChild!)
+      fireEvent.dragOver(rows()[to])
+      fireEvent.drop(rows()[to])
+    }
+    drag(1, 0)
+    expect(blocks()[0].columns).toEqual(["value", "item"])
+    drag(1, 0)
+    expect(blocks()[0].columns).toEqual(["item", "value"])
+    // Moved, a column's settings stay open; taken out, it takes its texts with it.
+    expect(columnSettings("Item")).toHaveAttribute("aria-expanded", "true")
     fireEvent.click(screen.getByRole("button", { name: "Remove Value from table 1" }))
     expect(blocks()[0].columns).toEqual(["item"])
+    expect(blocks()[0].column_texts).toEqual([])
 
     // A column, then a table, gone from the schema stays, shown as missing.
     change((spec) => removeSchemaColumn(spec, "equipment", "item"))
@@ -1980,7 +2029,10 @@ describe("PropertiesPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cell 1 settings" }))
     expect(screen.getByRole("textbox", { name: "Cell 1 address" })).toBeInTheDocument()
     expect(screen.queryByRole("combobox", { name: "Cell 1 True/False" })).not.toBeInTheDocument()
+    // And only a cell that is not a tick's has a When empty.
+    expect(screen.getByRole("textbox", { name: "Cell 1 text when empty" })).toHaveValue("")
     fireEvent.click(screen.getByRole("button", { name: "Cell 2 settings" }))
+    expect(screen.queryByRole("textbox", { name: "Cell 2 text when empty" })).not.toBeInTheDocument()
     const preset = () => screen.getByRole("combobox", { name: "Cell 2 True/False" })
     expect(preset()).toHaveValue("excel")
     expect(choices(preset())).toEqual([
@@ -2015,6 +2067,11 @@ describe("PropertiesPanel", () => {
     pick("Cell 2 field", "policy.year")
     expect(target().cells[1].true_false).toBeNull()
     expect(screen.queryByRole("combobox", { name: "Cell 2 True/False" })).not.toBeInTheDocument()
+    // It has a When empty now, which another field takes away, as it was the last one's.
+    commit("Cell 2 text when empty", "Not Covered")
+    expect(target().cells[1].empty_text).toBe("Not Covered")
+    pick("Cell 2 field", "policy.state")
+    expect(target().cells[1]).toMatchObject({ column: "state", empty_text: "" })
 
     // A block has one once it writes a tick, for every tick it writes.
     fireEvent.change(screen.getByRole("combobox", { name: "Add a table" }), { target: { value: "equipment" } })
@@ -2023,6 +2080,14 @@ describe("PropertiesPanel", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Table 1 add a column" }), { target: { value: "insured" } })
     fireEvent.change(screen.getByRole("combobox", { name: "Table 1 True/False" }), { target: { value: "x" } })
     expect(target().blocks[0].true_false).toEqual({ true: "X", false: "" })
+    // A block's tick has a Label and no When empty, so under no header it has no settings.
+    fireEvent.click(screen.getByRole("button", { name: "Table 1 Insured settings" }))
+    expect(screen.getByRole("textbox", { name: "Table 1 Insured label" })).toHaveAttribute("placeholder", "Insured")
+    expect(screen.queryByRole("textbox", { name: "Table 1 Insured text when empty" })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole("combobox", { name: "Table 1 header" }), { target: { value: "none" } })
+    expect(screen.queryByRole("button", { name: "Table 1 Insured settings" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Table 1 Item settings" })).toBeInTheDocument()
+    fireEvent.change(screen.getByRole("combobox", { name: "Table 1 header" }), { target: { value: "labels" } })
     // Text a block keeps once it writes no tick still shows, so it can be taken away.
     fireEvent.click(screen.getByRole("button", { name: "Remove Insured from table 1" }))
     expect(screen.getByRole("combobox", { name: "Table 1 True/False" })).toHaveValue("x")
