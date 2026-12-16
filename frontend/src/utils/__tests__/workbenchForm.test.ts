@@ -3333,6 +3333,18 @@ describe("Imports and Exports", () => {
       expect(blocksOf(removeBlockColumn(blocked, "w_out", 0, 0))[0]).toMatchObject({ columns: ["covered"], column_texts: [texts[1]] })
       const cleared = setBlockColumnText(setBlockColumnText(blocked, "w_out", 0, "limit", { label: " " }), "w_out", 0, "limit", { empty_text: "" })
       expect(blocksOf(cleared)[0].column_texts).toEqual([texts[1]])
+      // A column renamed onto a name the block still holds, for a column the schema has lost:
+      // its own texts go with it and that name's give way, so no column has two entries,
+      // which the server refuses, and the block is whole once one of the two is taken out.
+      const reused = updateSchemaColumn(removeSchemaColumn(blocked, "layers", "limit"), "layers", "covered", { name: "limit" })
+      expect(blocksOf(reused)[0]).toMatchObject({ columns: ["limit", "limit"], column_texts: [{ ...texts[1], column: "limit" }] })
+      expect(named(reused)).toEqual(["writes layers.limit more than once in its table"])
+      const single = removeBlockColumn(reused, "w_out", 0, 0)
+      expect(blocksOf(single)[0]).toMatchObject({ columns: ["limit"], column_texts: [{ ...texts[1], column: "limit" }] })
+      expect(named(single)).toEqual([])
+      // With no texts of its own, the renamed column has those the name holds.
+      const bare = setBlockColumnText(blocked, "w_out", 0, "covered", { label: "" })
+      expect(blocksOf(updateSchemaColumn(removeSchemaColumn(bare, "layers", "limit"), "layers", "covered", { name: "limit" }))[0]).toMatchObject({ columns: ["limit", "limit"], column_texts: [texts[0]] })
       // An empty text on a block's tick is a problem naming it; a column gone is its own alone.
       const tickedBlock = setBlockColumnText(blocked, "w_out", 0, "covered", { empty_text: "None" })
       expect(named(tickedBlock)).toEqual(["writes layers.covered with a text for when it is empty, but it is a True/false column"])

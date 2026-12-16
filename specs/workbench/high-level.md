@@ -768,7 +768,9 @@ Out of scope:
   by their `labels`, their `names` or, with `none`, not at all, and its `column_texts`,
   the texts of its own one of its columns has, by its `column`, none twice: its `label`,
   heading it in place of its label or name, and its `empty_text`, as a cell's, at least
-  one of the two not blank; and no `tables`, since its
+  one of the two not blank, a column renamed in the schema taking its texts with it,
+  over any the block still holds under that name for a column the schema no longer has;
+  and no `tables`, since its
   cells and blocks say what it writes), an Export writing a file alone, since a saved quote
   is in the store's database already (decided 22 November 2026),
   each placed in its section by its `x`, `y`, `w`, `h`, measured from the section's top-left

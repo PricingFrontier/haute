@@ -489,6 +489,17 @@ function renameTableUses(draft: FormSpec, from: string, to: string): void {
  * written into, and its sample values; and, for a column of quote_details, which alone an
  * Export's file is named by, its `{name}` in every Export's file name.
  */
+/**
+ * A block's columns' texts once its column `from` is renamed `to`: the column's own go with
+ * it. Texts the block still holds under `to`, for a column the schema no longer has, give
+ * way to them, since both columns are now the one and the server refuses two entries for a
+ * column (`_check_column_texts`); with none of its own, the renamed column has those.
+ */
+function renamedColumnTexts(texts: readonly ExportColumnText[], from: string, to: string): ExportColumnText[] {
+  const carried = texts.some((held) => held.column === from)
+  return texts.filter((held) => !(carried && held.column === to)).map((held) => (held.column === from ? { ...held, column: to } : held))
+}
+
 function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: string): void {
   const own = (name: string): string => (name === from ? to : name)
   const field = <T extends FieldRef>(ref: T): T => (ref.table === tableName && ref.column === from ? { ...ref, column: to } : ref)
@@ -504,7 +515,7 @@ function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: 
     if (widget.type === "export" && widget.target.format === "excel_cells") {
       widget.target.cells = widget.target.cells.map(field)
       widget.target.blocks = widget.target.blocks.map((block) =>
-        block.table === tableName ? { ...block, columns: block.columns.map(own), column_texts: block.column_texts.map((texts) => ({ ...texts, column: own(texts.column) })) } : block,
+        block.table === tableName ? { ...block, columns: block.columns.map(own), column_texts: renamedColumnTexts(block.column_texts, from, to) } : block,
       )
     }
     if (widget.type === "export" && tableName === QUOTE_DETAILS_NAME) {

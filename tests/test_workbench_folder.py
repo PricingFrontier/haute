@@ -2127,6 +2127,8 @@ def test_an_export_of_cells_keeps_its_empty_texts_and_a_block_column_s_texts_and
     assert "column_texts" not in written["blocks"][0]
 
     target["cells"][1]["empty_text"] = "Not Covered"
+    # Spaces alone are kept as typed, though the export reads them as blank.
+    target["cells"][2]["empty_text"] = " "
     target["blocks"][0]["column_texts"] = [
         {"column": "layer", "label": "Layer number"},
         {"column": "limit", "label": "Layer limit", "empty_text": "Not Covered"},
@@ -2134,7 +2136,7 @@ def test_an_export_of_cells_keeps_its_empty_texts_and_a_block_column_s_texts_and
     files = write_form(project, form)
 
     written = json.loads(files["components/export.json"])["target"]
-    assert [cell.get("empty_text") for cell in written["cells"]] == [None, "Not Covered", None]
+    assert [cell.get("empty_text") for cell in written["cells"]] == [None, "Not Covered", " "]
     # Each entry as the form holds it, a blank text of its two left out.
     assert written["blocks"][0]["column_texts"] == [
         {"column": "layer", "label": "Layer number"},
@@ -2170,6 +2172,22 @@ def test_a_block_s_texts_for_a_column_it_does_not_write_twice_or_both_blank_are_
 
     with pytest.raises(ValueError, match=refusal):
         spec_of(form)
+
+
+def test_a_block_writing_a_column_twice_takes_its_one_entry_of_texts() -> None:
+    # As the view leaves a block once a column is renamed onto a name it still holds: the
+    # column twice, which is the export's problem to name, and its texts once.
+    form = _cells_form()
+    block = widget_of(form, EXPORTER)["target"]["blocks"][0]
+    block["columns"] = ["limit", "limit"]
+    block["column_texts"] = [{"column": "limit", "label": "Layer limit"}]
+
+    held = component(spec_of(form), EXPORTER).target.blocks[0]
+
+    assert held.columns == ["limit", "limit"]
+    assert [(texts.column, texts.label) for texts in held.column_texts] == [
+        ("limit", "Layer limit")
+    ]
 
 
 def test_an_export_of_cells_keeps_raw_values_and_leaves_formatted_out(project: Path) -> None:
