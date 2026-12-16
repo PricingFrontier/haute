@@ -25,7 +25,7 @@ Each workbench runs as three apps. Underwriters quote in the production app. The
 |---|---|---|
 | Three subnets | Private addresses: one subnet for the apps, one for private endpoints, one for the build agents | 2 |
 | A container registry | Stores each release as an image: the app, packaged | 3 |
-| A SQL server | Holds every workbench's databases | 4 |
+| A SQL server. You need one already: this page checks it | Holds every workbench's databases | 4 |
 | A Log Analytics workspace | Keeps the apps' logs | 5 |
 | Build agents | Machines on your network that build and check each release | 6 |
 | A Container Apps environment, with a private DNS zone | Runs the apps, and lets people open them by name | 9 |
@@ -53,7 +53,9 @@ If the answer to any of these is no, sort it out before you make anything.
 |---|---|
 | Your code is in **Azure DevOps Services**, not Azure DevOps Server | Someone starts the production release by hand, which Azure DevOps Server doesn't offer |
 | Someone can change your Azure network: add subnets, private endpoints and private DNS zones | Sections 2, 3 and 9 need it. If you buy Azure through a reseller, ask whether they do this or you can |
+| You have an Azure SQL server, or someone who will make one | Section 4 checks the server but doesn't make it, because its size, cost and backups are for whoever will own it to decide |
 | Underwriters' and the pricing team's computers reach that network, from the office or over its VPN | The apps have no public address, so nobody can open them otherwise. The network the apps are on can't be changed later. In the portal, a `GatewaySubnet` among the network's subnets, or an entry under its **Peerings**, suggests a way in: ask whoever runs the network to confirm it |
+| Someone can change your company's DNS servers, if it runs its own | Computers in the office or on the VPN look the apps' names up there, so those servers must pass the names on to Azure ([section 2](#2-the-network), step 5) |
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
 
@@ -91,7 +93,7 @@ Each of these may need someone's approval. Nobody needs to hold them all.
 | 13. The project's settings and the tables | The pricing team |
 | 14. The first release | The pricing team |
 
-Sections 2 to 6 are the shared pieces. Do them once. Where your company already has one, its section says how to check it, and you move on. For your second workbench, see [Adding another workbench](#adding-another-workbench).
+Sections 2 to 6 are the shared pieces. Do them once. Where your company already has one, its section says how to check it, and you move on. The SQL server has to be there already. For your second workbench, see [Adding another workbench](#adding-another-workbench).
 
 ### How to follow the steps
 
@@ -167,6 +169,8 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     If you made the project with these answers, go to step 2. If you gave other answers, run `haute init` again: it never changes `rating/` or `tests/`, but it writes `haute.toml` afresh, so put back any settings of your own ([Changing your answers later](../deployment/index.md#changing-your-answers-later)).
 
+    Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
+
     If your company's computers can't run `uv`, read [Computers without uv](ci/azure-devops.md#computers-without-uv) as well.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
@@ -199,12 +203,12 @@ You need a virtual network that underwriters' and the pricing team's computers c
 |---|---|---|---|
 | `snet-container-apps` | The running apps, and nothing else | `/27` | `Microsoft.App/environments` |
 | `snet-private-endpoints` | Private endpoints: the registry's, and the database's if it has one | `/28` | Nothing |
-| `snet-build-agents` | The build agents | `/28` | Nothing |
+| `snet-build-agents` | The build agents | `/28` | Nothing, unless you choose fresh machines in [section 6](#6-the-build-agents) |
 
 - **Delegating a subnet** hands it to one Azure service. The apps' subnet must be delegated, and Azure then refuses to put anything else in it. That is why the others are separate.
 - **A private endpoint** gives a service such as the registry a private address on your network, so nothing reaches it over the internet.
 
-Everyone does steps 1 and 4. Steps 2 and 3 are only for companies that control traffic inside their network, or on its way out.
+Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that control traffic inside their network, or on its way out.
 
 1. **Make the three subnets**, or choose ones you have.
 
@@ -316,6 +320,19 @@ Everyone does steps 1 and 4. Steps 2 and 3 are only for companies that control t
 
     The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it. A job may also ask `api.github.com`; refusing it does no harm.
 
+5. **Let every computer look the private names up.** The names of the apps, the registry, and a database behind a private endpoint are held in private DNS zones, which sections 3, 4 and 9 make. Who can look them up depends on the DNS they use:
+
+    - **A virtual network on Azure's own DNS** only has to be linked to each zone, which those sections do. To check yours, open the virtual network, **Settings** → **DNS servers**: it says **Default (Azure-provided)**.
+    - **Anything else** asks your company's own DNS servers: computers in the office, computers on the VPN, and a virtual network set to **Custom**. A link does nothing for them. Those DNS servers must pass these names on to Azure:
+
+    | Names ending in | Who looks them up |
+    |---|---|
+    | `azurecontainerapps.io` | The build agents, and underwriters' and the pricing team's computers |
+    | `azurecr.io` | The build agents and the apps |
+    | `database.windows.net`, if your database has a private endpoint | The apps and the pricing team's computers |
+
+    On each DNS server, add a conditional forwarder for those names. In the office, it points at an Azure DNS Private Resolver in a virtual network that is linked to the zones ([Microsoft's Private Resolver](https://learn.microsoft.com/azure/dns/private-resolver-hybrid-dns)). On a DNS server that runs in such a network, it points at Azure's DNS, `168.63.129.16` ([Microsoft's DNS for private endpoints](https://learn.microsoft.com/azure/private-link/private-endpoint-dns-integration)).
+
 **Write down:** the virtual network's name, resource group and region, and the names of the three subnets.
 
 ## 3. The container registry
@@ -413,6 +430,8 @@ The registry stores each release as an image. It isn't a container itself, and i
 
 Azure has two kinds of SQL server. Either works. Find out which yours is, then do step 1 or step 2, not both.
 
+**None yet?** Whoever will own it makes one first, in your virtual network's region. A logical server is the simpler of the two ([Microsoft's steps](https://learn.microsoft.com/azure/azure-sql/database/single-database-create-quickstart), where you can leave the sample data out). A Managed Instance needs a subnet of its own ([Microsoft's steps](https://learn.microsoft.com/azure/azure-sql/managed-instance/instance-create-quickstart)). Then check it here.
+
 | Kind | In the portal it is called | Its address |
 |---|---|---|
 | A Managed Instance | **SQL managed instance** | `tcp:<instance>.<dns-zone>.database.windows.net,1433` |
@@ -488,9 +507,20 @@ The apps' logs go to a Log Analytics workspace. When an app gives an underwriter
 
 *IT does this section, with an administrator of the Azure DevOps project.*
 
-Azure DevOps runs each release's jobs on machines called agents. Microsoft's own agents can't reach your private registry or apps, so you need at least one on your network. The steps below make one. Repeat steps 2 to 5 for each more you want.
+Azure DevOps runs each release's jobs on machines called agents. Microsoft's own agents can't reach your private registry or apps, so you need your own, on your network.
 
-**Already have a pool of agents on your network?** It will do if each agent has ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)) Ubuntu or Debian, Docker that the agent's user can run without `sudo`, unattended `sudo apt-get`, the Azure CLI, and the project's Python (step 5). A shared pool locked down without Docker or `sudo` can't run Haute's jobs.
+**Choose the kind first.** The same machines run the jobs of every branch and the releases to production.
+
+| Kind | How it works | Choose it when |
+|---|---|---|
+| A machine you keep | You make one and look after it. The steps below do this | Everyone who can push a branch is also trusted with production |
+| A fresh machine for each job | Microsoft makes a machine for each job and discards it afterwards ([A fresh machine for each job](#a-fresh-machine-for-each-job)) | Some people can push a branch but must not be able to reach production |
+
+The difference matters because whoever pushes a branch decides what its jobs run. On a machine you keep, a job could change the machine itself, and so take over a later release to production. The checks in section 12 don't stop that.
+
+The steps below make one machine. Repeat steps 2 to 5 for each more you want.
+
+**Already have a pool of agents on your network?** It will do if each agent has ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)) Ubuntu or Debian, Docker that the agent's user can run without `sudo`, unattended `sudo apt-get`, the Azure CLI, and the project's Python (step 5). A shared pool locked down without Docker or `sudo` can't run Haute's jobs. If other projects use the pool too, whoever can push to those can reach its machines as well.
 
 1. **Make an agent pool.** In Azure DevOps, open **Project settings** → **Agent pools** → **Add pool**, and make a new self-hosted pool with a name such as `pricing-linux`. If your organisation already has a pool for this, add that one instead.
 
@@ -790,12 +820,14 @@ A workbench with Imports also needs the variables the pricing team sent in secti
 
     If your company's DNS is held centrally, ask that team to add the zone and both records there. Send them the domain and the static IP address, and ask that the build agents, underwriters' and the pricing team's computers can all look them up.
 
+    Link the zone to each virtual network that the build agents use, or that your company's DNS servers or Private Resolver are in. Computers in the office or on the VPN also need section 2, step 5.
+
     === "Browser"
 
         1. Search for **Private DNS zones** and choose **Create**. Give the subscription and resource group, and as its **Name** the environment's default domain. Then **Review + create** and **Create**.
         2. In the zone, **DNS Management** → **Recordsets** → **+ Add**: **Name** `*`, **Type** **A**, and **IP address** the environment's static IP address. Then **Add**.
         3. Add a second A record the same way, with **Name** `@`.
-        4. **DNS Management** → **Virtual Network Links** → **+ Add**: a **Link name** and the **Virtual Network**. Then **Create**. Add a link for each virtual network that the build agents or people's computers look names up from.
+        4. **DNS Management** → **Virtual Network Links** → **+ Add**: a **Link name** and the **Virtual Network**. Then **Create**. Do this for each network.
 
     === "Terminal"
 
@@ -812,7 +844,7 @@ A workbench with Imports also needs the variables the pricing team sent in secti
           --registration-enabled false --output none
         ```
 
-        Run the last command again for each other virtual network that the build agents or people's computers look names up from.
+        Run the last command again for each other network.
 
 4. **Send its logs to your Log Analytics workspace** from section 5 ([Microsoft's log options](https://learn.microsoft.com/azure/container-apps/log-options)).
 
@@ -829,7 +861,7 @@ A workbench with Imports also needs the variables the pricing team sent in secti
           --logs '[{"categoryGroup": "allLogs", "enabled": true}]' --output none
         ```
 
-**Check:** on a build agent and on an underwriter's computer, run `nslookup check.<default domain>`. Any name under the domain works. It should answer with the static IP address. If it doesn't, that machine isn't using the DNS zone: look at step 3's links.
+**Check:** on a build agent and on an underwriter's computer, run `nslookup check.<default domain>`. Any name under the domain works. It should answer with the static IP address. If it doesn't, that machine can't look the name up. On a virtual network with Azure's own DNS, look at step 3's links. Anywhere else, look at section 2, step 5.
 
 ## 10. The apps
 
@@ -923,7 +955,7 @@ A workbench with Imports also needs the variables the pricing team sent in secti
     done
     ```
 
-- On an underwriter's computer, open each app's address. Microsoft's sample page appears. If the name isn't found, go back to section 9, step 3. If it is found but nothing answers, go back to section 2, step 2.
+- On an underwriter's computer, open each app's address. Microsoft's sample page appears. If the name isn't found, go back to section 9's check. If it is found but nothing answers, go back to section 2, step 2.
 
 **Write down** each app's address. It is the **Application Url** on its **Overview**, such as `https://marine.purplesea-1a2b3c4d.uksouth.azurecontainerapps.io`. Section 11 and the pricing team need all three.
 
@@ -1110,7 +1142,7 @@ The pipeline signs in to Azure through two service connections, with no password
 | `haute-azure` | `marine-staging` and `marine` | Runs of `main` only |
 | `haute-azure-dev` | `marine-dev` | Runs of any branch |
 
-Keep the two apart in every step below. Giving `haute-azure-dev` anything on staging or production would let any branch change them.
+Keep the two apart in every step below. Giving `haute-azure-dev` anything on staging or production would let any branch change them directly.
 
 ??? note "How this keeps the dev app away from production, for a security review"
     Any branch can be tried on the dev app, and whoever pushes a branch can change its pipeline
@@ -1123,6 +1155,10 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
     `haute-azure` can change staging and production, and only `main`'s runs can use it. So whoever
     can merge to `main` can reach production: require a reviewer on `main`.
+
+    This holds only when each job gets a fresh machine. On a build machine you keep, a branch's job
+    could change the machine, and so take over a later run of `main`. There, everyone who can push a
+    branch has to be trusted with production (section 6).
 
 === "Browser"
 
@@ -1515,7 +1551,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | The quotes are closed, and the run names a table or a column | The tables: section 13, step 3 |
 | The quotes are closed, and the run names a permission | The app's database user: section 8, step 2 |
 | The quotes are closed because the database could not be reached, or refused the sign-in | The app's variables (section 9), its database user (section 8, step 2), or the way to the database (section 2, step 2) |
-| Your browser can't find the app's address | The DNS zone: section 9, step 3 |
+| Your browser can't find the app's address | The DNS zone (section 9, step 3), or how your computer reaches it (section 2, step 5) |
 | Your browser finds the address, but nothing answers | Section 2, step 2 |
 | Signing in asks for an administrator's approval | Section 11, step 6 |
 | You can read quotes but not change them | You need the role: section 11, step 7 |
@@ -1552,12 +1588,15 @@ Do this before the secret expires. For each registration:
 The shared pieces are already there, so you only make what belongs to the new workbench. Give it a name of its own, and use it wherever these steps say `marine`.
 
 1. Do section 1.
-2. Skip sections 2 to 6. Check that the build agents have the new project's Python version (section 6, step 5).
+2. Skip sections 2 to 6, except for what the new project needs of its own:
+    - its Python version on the build agents (section 6, step 5);
+    - if a firewall limits the apps, the hosts its Imports reach (section 2, step 3);
+    - if a firewall limits the build agents, its Databricks workspace's host, and its base image's registry if that differs (section 2, step 4).
 3. Do sections 7 and 8.
 4. Skip section 9, and make all three apps in section 10. In the browser, use section 9's form, choosing `cae-pricing` as the environment.
 5. Do sections 11 to 14.
 
-Give each workbench service connections of its own, so one workbench's pipeline can't change another's production app. An Azure DevOps project for each workbench keeps everything in section 12 apart. If two share a project, their connections need different names, which go in `haute.toml` (section 13, step 1), and both pipelines use the same three Azure DevOps environments.
+Give each workbench service connections of its own, so one workbench's pipeline has no rights on another's production app. If they share a build machine you keep, anyone who can push a branch to one can still reach the other through it: give each workbench its own agent pool, or use [fresh machines](#a-fresh-machine-for-each-job). An Azure DevOps project for each workbench keeps everything in section 12 apart. If two share a project, their connections need different names, which go in `haute.toml` (section 13, step 1), and both pipelines use the same three Azure DevOps environments.
 
 ## If your setup is different
 
@@ -1571,6 +1610,14 @@ Still make the `marine_dev` database, and the pricing team's access to it: they 
 
 In the browser, section 9 then makes the environment along with `marine-staging`.
 
+### A fresh machine for each job
+
+Microsoft's Managed DevOps Pools makes a build machine for each job and discards it afterwards, so nothing one job does is there for the next ([Microsoft's overview](https://learn.microsoft.com/azure/devops/managed-devops-pools/overview)). It can use the same machine images as Microsoft's own agents, which is what Haute's pipeline is written for, so there is nothing to install.
+
+1. In section 2, delegate `snet-build-agents` to `Microsoft.DevOpsInfrastructure/pools`, and keep it for this pool alone. It needs an address for each machine that runs at once. Do steps 4 and 5 for it as usual. If a firewall limits where the agents can go, also allow the hosts in [Microsoft's networking page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-networking), which says too which roles Microsoft's service needs on your virtual network.
+2. In place of section 6's steps, make the pool as [Microsoft's quickstart](https://learn.microsoft.com/azure/devops/managed-devops-pools/quickstart-azure-portal) says. Choose an Ubuntu 24.04 **Azure Pipelines image**, the setting **Fresh agent every time**, and your virtual network and `snet-build-agents`.
+3. Where a later section asks for the agent pool's name, give this pool's.
+
 ### A Container Apps environment you already have
 
 It can hold Haute's apps if all of these are true. None of the first three can be changed once an environment is made, so if one is wrong, make a new environment:
@@ -1578,7 +1625,7 @@ It can hold Haute's apps if all of these are true. None of the first three can b
 - its **Virtual IP** is **Internal**;
 - its type is **Workload profiles**;
 - it is on a network that reaches the registry's private endpoint and the databases, and that the build agents and people's computers reach;
-- its logs go to a Log Analytics workspace. If they don't, do section 9, step 4.
+- its logs go to a Log Analytics workspace. This one you can change: see step 4 below.
 
 === "Browser"
 
@@ -1598,6 +1645,7 @@ Then, in place of the usual route:
 1. In section 2, use its subnet as the apps' subnet, and don't make one.
 2. In section 9, skip step 1, and make all three apps in section 10, choosing this environment. If it is in another resource group than the apps, make them in the browser: the **Terminal** commands look for it in `$RG`.
 3. Do section 9's steps 2 and 3 unless its domain already has a DNS zone. In the browser, do them once the first app is made, since the domain is part of its address.
+4. If its logs don't go to a workspace, ask its owner, then set where they go. In the portal, open the environment, **Monitoring** → **Logging options**, choose **Azure Monitor** and **Save**. In a terminal, run `az containerapp env update --resource-group <its resource group> --name <environment> --logs-destination azure-monitor`. Then do section 9, step 4.
 
 ### One database for all three environments
 
