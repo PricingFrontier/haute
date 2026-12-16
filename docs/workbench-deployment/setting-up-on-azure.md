@@ -591,7 +591,7 @@ One app registration in Microsoft Entra ID signs underwriters and your team in t
 
         The secret stays in the shell variable, for step 5: nothing prints it.
 
-5. **Turn on sign-in on each app**, with the registration's client ID and secret, and the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`. Unsigned-in visitors are sent to sign in. Each app accepts tokens from any application: CI asks for its token as its own identity, which the portal's default refuses, since it accepts only tokens the registration obtained itself. Step 6 then limits who can get a token at all: without it, any person and any application in your Microsoft Entra ID tenant can.
+5. **Turn on sign-in on each app**, with the registration's client ID and secret, and the issuer `https://login.microsoftonline.com/<tenant ID>/v2.0`. Unsigned-in visitors are sent to sign in. Each app then accepts only tokens that the registration obtained itself, which is how underwriters sign in. CI asks for its token as its own identity, which section 8, step 5, adds to each app.
 
     === "Browser"
 
@@ -601,7 +601,7 @@ One app registration in Microsoft Entra ID signs underwriters and your team in t
         - **Client secret (recommended)**: the value from step 4;
         - **Issuer URL**: replace what the portal fills in with `https://login.microsoftonline.com/<tenant ID>/v2.0`, with the **Directory (tenant) ID** from the registration's **Overview**.
 
-        Leave **Allowed token audiences** empty: the client ID is always allowed. Under **Additional checks**, set **Client application requirement** to **Allow requests from any application (Not recommended)**. Leave **Identity requirement**, and under **Container App authentication settings**, **Restrict access** at **Require authentication** and **Unauthenticated requests** at **HTTP 302 Found redirect**. Then **Add**.
+        Leave **Allowed token audiences** empty: the client ID is always allowed. Leave **Additional checks** as they are, with **Client application requirement** at **Allow requests only from this application itself**. Under **Container App authentication settings**, leave **Restrict access** at **Require authentication** and **Unauthenticated requests** at **HTTP 302 Found redirect**. Then **Add**.
 
         To change these later, the provider's **Edit** on the same page opens them again.
 
@@ -615,11 +615,13 @@ One app registration in Microsoft Entra ID signs underwriters and your team in t
             --yes --output none
           az containerapp auth update --resource-group $RG --name $APP --enabled true \
             --unauthenticated-client-action RedirectToLoginPage --redirect-provider azureactivedirectory --output none
+          az containerapp auth update --resource-group $RG --name $APP --output none \
+            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$SIGN_IN_APP]"
         done
         unset SECRET
         ```
 
-        These commands leave the apps accepting tokens from any application.
+        The last command does what the portal's **Client application requirement** does by default. Without it, the app accepts tokens from any application.
 
 6. **Decide who may sign in.** Without this step, anyone in your Microsoft Entra ID tenant can sign in. To admit only some people, the registration's application requires assignment, the underwriters and your team are assigned to it, and an administrator grants consent for everyone, as at least a Cloud Application Administrator. With assignment required, nobody can consent for themselves, and they are asked for an administrator's approval instead of signing in ([Microsoft's admin consent](https://learn.microsoft.com/entra/identity/enterprise-apps/grant-admin-consent)). Assigning a group, rather than users one by one, needs Microsoft Entra ID P1 or P2.
 
@@ -765,9 +767,13 @@ CI signs in through this registration too, to check each rollout and to compare 
           --url "$ADO_URL/_apis/pipelines/checks/configurations?api-version=7.1-preview.1" --output none
         ```
 
-5. **Let both identities sign in to the apps**, where section 7, step 6, required assignment. Without it, CI gets no token to check the app. The sign-in registration gets an app role for applications, such as `Quotes.Check`, and each connection's identity is given it, with an administrator's consent, as at least a Cloud Application Administrator. The role only lets CI sign in: CI prices and reads quotes, and never changes one.
+5. **Let both identities sign in to the apps.** Each app accepts tokens from the sign-in registration alone until its connection's identity is added: `haute-azure`'s to `marine-staging` and `marine`, and `haute-azure-dev`'s to `marine-dev` alone, so a branch's run can't sign in to production. Where section 7, step 6, required assignment, CI also needs an app role for applications on the sign-in registration, such as `Quotes.Check`, given to each connection's identity with an administrator's consent, as at least a Cloud Application Administrator: without it, CI gets no token. The role only lets CI sign in: CI prices and reads quotes, and never changes one.
 
     === "Browser"
+
+        In the Azure portal, open each app, **Security** → **Authentication**, and the Microsoft provider's **Edit**. Set **Client application requirement** to **Allow requests from specific client applications**, and choose the pencil beside **Allowed client applications**. Keep the registration's own client ID, which section 7, step 5, left there, and add the connection identity's **Application (client) ID**, from the **Overview** of its app registration, which **Manage App registration**, on the connection's page, opens. Then **OK**, and **Save**.
+
+        Where section 7, step 6, required assignment:
 
         1. **Make a role for CI.** In the Microsoft Entra admin center, **App registrations** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a **Display name**, a **Value**, such as `Quotes.Check`, and a **Description**. Leave **Do you want to enable this app role?** ticked, and **Apply**.
         2. **Give it to each connection's identity.** Open the connection's own app registration → **API permissions** → **Add a permission** → **APIs my organization uses**, search for the sign-in registration's name, and pick it: **My APIs** may not list it. Under **Application permissions**, tick the role, and **Add permissions**.
@@ -777,6 +783,18 @@ CI signs in through this registration too, to check each rollout and to compare 
 
         ```bash
         SIGN_IN_APP=$(az ad app list --display-name marine-sign-in --query "[0].appId" --output tsv)
+        CI_APP=$(az devops service-endpoint list --query "[?name=='haute-azure'].authorization.parameters.serviceprincipalid" --output tsv)
+        for APP in marine-staging marine; do
+          az containerapp auth update --resource-group $RG --name $APP --output none \
+            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$SIGN_IN_APP,$CI_APP]"
+        done
+        ```
+
+        Then the same for `haute-azure-dev`, with `marine-dev` alone in the loop. The list replaces the one section 7, step 5, set.
+
+        Where section 7, step 6, required assignment:
+
+        ```bash
         az ad app update --id $SIGN_IN_APP --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]'
         ROLE_ID=$(az ad app show --id $SIGN_IN_APP --query "appRoles[?value=='Quotes.Check'].id" --output tsv)
         for NAME in haute-azure haute-azure-dev; do
