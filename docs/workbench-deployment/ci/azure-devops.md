@@ -66,4 +66,4 @@ What your IT team adds, once you want a dev app ([The apps](../targets/azure-con
 
 A project whose computers bar uv (and ruff) needs its package lock, `uv.lock` and `requirements.lock.txt`, made somewhere that may run uv: before its first pull request, and again each time `pyproject.toml` changes. A build machine can do it, so that nobody needs uv on their own computer. The steps, and the commands for someone who does have uv, are on [Azure DevOps Pipelines](../../deployment/ci/azure-devops.md#computers-without-uv) under API Deployment.
 
-Nothing in the pipeline checks that the lock is up to date: it installs what `uv.lock` names.
+Nothing in the pipeline tells you when the lock is out of date: each job updates a copy of its own and throws it away.

@@ -395,8 +395,8 @@ uv makes both, so make them somewhere that may run uv: before the project's firs
     uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
     ```
 
-!!! warning "Nothing checks that the lock is up to date"
-    The jobs install what `uv.lock` names, even when `pyproject.toml` has changed since. A package you added is then missing, and one whose version you changed stays as it was. Make the lock again whenever you change `pyproject.toml`.
+!!! warning "Nothing tells you the lock is out of date"
+    If you change `pyproject.toml` and forget the lock, each job updates its own copy of `uv.lock`, uses it and throws it away. The checks can pass while your laptops, which install from the old `requirements.lock.txt`, have different packages. Make the lock again whenever you change `pyproject.toml`.
 
 The editor can't bring the files in for you, as it does on GitHub. On Azure DevOps anyone who can contribute to the project can attach files to any run, so Haute couldn't tell a lock this CI made from one somebody else put there. `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.
 

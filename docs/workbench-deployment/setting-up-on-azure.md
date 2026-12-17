@@ -172,7 +172,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
 
-    If your company's computers can't run `uv`, a build machine makes the project's package lock instead. That comes once the machine and the pipeline exist, in section 13, step 6.
+    If your company's computers can't run `uv`, a build machine makes the project's package lock instead. That comes once the machine and the pipeline exist, in section 13, step 3.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
 
@@ -1529,18 +1529,20 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 2. **Update the pipeline file.** Run `haute ci update`, which copies `[ci]` and `[ci.dev]` into `azure-pipelines.yml`.
 
-3. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
+3. **Make the package lock, if your computers can't run uv.** The steps after this need it: until you install from the lock, your computer has no SQL Server driver. The first pull request's checks need it too.
+
+    Commit and push your branch. Then follow [Making the lock on a build machine](../deployment/ci/azure-devops.md#making-the-lock-on-a-build-machine), which has you add a small pipeline, run it on your branch and install from the lock it makes. Its first run waits until IT lets it use the agent pool.
+
+4. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 
     1. Open **Schema** in the editor and choose `dev` in **Database**. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
     2. Press **Export SQL** and download the script. The same script does for all three databases.
     3. Run it on each database. Open SQL Server Management Studio, or Visual Studio Code's SQL Server extension, and connect to the server's address with your work account. Choose the database, open the script and run it. Where the database's owners run your SQL, send them the script.
     4. Back in **Schema**, choose each environment in **Database** and press **Refresh**. Every field says **Matches**.
 
-4. **Try the app on your machine.** Run `haute app serve`. It opens your browser for you to sign in to the database, and then the app, on `dev`'s database ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
+5. **Try the app on your machine.** Run `haute app serve`. It opens your browser for you to sign in to the database, and then the app, on `dev`'s database ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
 
-5. **Commit and push your branch**, with `haute.toml`, `connections.toml` and `azure-pipelines.yml` in it. Merging it is the first release, in the next section.
-
-6. **Make the package lock, if your computers can't run uv.** The first pull request's checks can't install the project without it. Follow [Making the lock on a build machine](../deployment/ci/azure-devops.md#making-the-lock-on-a-build-machine), which has you add a small pipeline and run it on your branch. Its first run waits until IT lets it use the agent pool.
+6. **Commit and push your branch**, with `haute.toml`, `connections.toml` and `azure-pipelines.yml` in it. Merging it is the first release, in the next section.
 
 ## 14. The first release
 
@@ -1564,13 +1566,13 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | The run waits for permission to use something | Section 12, step 8, for what it names |
 | The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). The agent is **Online** (section 6) |
 | "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python: section 6, step 5 |
-| `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 6 |
+| `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 3 |
 | A download is refused, or times out | The agents can't reach the host it names: section 2, step 4 |
 | A test or a test quote fails in **Validate** | Your project. Fix it on the branch and push again |
 | The run can't sign in to Azure, or can't push the image | Section 12, steps 1 and 3 |
 | The new release never starts, and the run fails after ten minutes | The app's registry (section 10, step 3), its identity's role on the registry (section 7, step 2), or port 443 to the registry (section 2, step 2) |
 | The check can't sign in to the app | Section 12, step 5 |
-| The quotes are closed, and the run names a table or a column | The tables: section 13, step 3 |
+| The quotes are closed, and the run names a table or a column | The tables: section 13, step 4 |
 | The quotes are closed, and the run names a permission | The app's database user: section 8, step 2 |
 | The quotes are closed because the database could not be reached, or refused the sign-in | The app's variables (section 9), its database user (section 8, step 2), or the way to the database (section 2, step 2) |
 | Your browser can't find the app's address | The DNS zone (section 9, step 3), or how your computer reaches it (section 2, step 5) |

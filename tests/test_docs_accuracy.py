@@ -375,13 +375,16 @@ def test_the_lock_pipeline_azure_devops_gives_runs_what_haute_does() -> None:
     # A kept agent still holds the last run's package-lock folder, which mkdir would refuse.
     assert checkout == {"checkout": "self", "clean": True}
     assert python["task"] == "UsePythonVersion@0"
-    commands = make["script"].splitlines()
-    assert commands[0] == "set -e"
     uv_install = 'pip install "uv>=0.5,<1"'
-    assert commands[1] == uv_install
     assert f"{uv_install} && uv sync --frozen" in azure_devops_yml("container")
-    assert commands[2:4] == ["uv lock", REQUIREMENTS_LOCK_EXPORT]
-    assert f"uv.lock {REQUIREMENTS_LOCK_FILE} package-lock/" in commands[-1]
+    assert make["script"].splitlines() == [
+        "set -e",
+        uv_install,
+        "uv lock",
+        REQUIREMENTS_LOCK_EXPORT,
+        "mkdir package-lock",
+        f"cp uv.lock {REQUIREMENTS_LOCK_FILE} package-lock/",
+    ]
     assert publish == {"publish": "package-lock", "artifact": "package-lock"}
     assert "`package-lock` row" in section
 
