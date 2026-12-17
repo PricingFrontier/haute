@@ -183,7 +183,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
     | What IT needs to know | Where to find it | Used in |
     |---|---|---|
     | A short name for the workbench, such as `marine` | You choose | Everywhere |
-    | The project's Python version | `versionSpec` in `azure-pipelines.yml`, such as `3.12` | 6 |
+    | The project's Python version | `versionSpec` in `azure-pipelines.yml`, such as `3.14` | 2 and 6 |
     | Who in the pricing team needs the databases and the apps: their names, or a group your company already has | You decide | 8 and 11 |
     | Who runs the SQL that makes the tables: the pricing team, or the database's owners | Agree it with the database's owners | 8 and 13 |
     | Which underwriters may open the apps | You decide | 11 |
@@ -311,6 +311,7 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
     | For | Hosts | Port |
     |---|---|---|
     | Python packages | `pypi.org`, `files.pythonhosted.org` | HTTPS 443 |
+    | Python itself, unless the project's version is 3.12 (section 6, step 5) | `raw.githubusercontent.com`, `github.com`, `release-assets.githubusercontent.com` | HTTPS 443 |
     | The image's base image | Its registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io`, and both `production.cloudfront.docker.com` and `production.cloudflare.docker.com`, which serve the images' layers | HTTPS 443 |
     | Packages the image installs | `deb.debian.org` | HTTP 80 |
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
@@ -563,17 +564,34 @@ The steps below make one machine. Repeat steps 2 to 5 for each more you want.
 
     [Microsoft's Linux agent](https://learn.microsoft.com/azure/devops/pipelines/agents/linux-agent) page has more on each.
 
-5. **Put the project's Python where the jobs look for it.** Without it, every job stops at its first task. Ubuntu 24.04 comes with Python 3.12. If that is the version the pricing team sent you in section 1, run this on the machine:
+5. **Give the jobs the project's Python.** Without it, every job stops at its first task. What to run depends on the version the pricing team sent you in section 1.
 
-    ```bash
-    TOOLS=/opt/azagent/_work/_tool
-    VERSION=$(python3 -c 'import platform; print(platform.python_version())')
-    sudo python3 -m venv --copies "$TOOLS/Python/$VERSION/x64"
-    sudo touch "$TOOLS/Python/$VERSION/x64.complete"
-    sudo chown -R azagent:azagent /opt/azagent/_work
-    ```
+    === "Python 3.12"
 
-    For another version, see [Python in the agent's tool cache](../deployment/ci/azure-devops.md#python-in-the-agents-tool-cache).
+        Ubuntu 24.04 comes with Python 3.12. These commands put it where the jobs look:
+
+        ```bash
+        TOOLS=/opt/azagent/_work/_tool
+        VERSION=$(python3 -c 'import platform; print(platform.python_version())')
+        sudo python3 -m venv --copies "$TOOLS/Python/$VERSION/x64"
+        sudo touch "$TOOLS/Python/$VERSION/x64.complete"
+        sudo chown -R azagent:azagent /opt/azagent/_work
+        ```
+
+    === "Any other version"
+
+        The first job downloads the version it needs from GitHub and keeps it on the machine for later jobs. GitHub's copies of Python only start from the folder `/opt/hostedtoolcache`, so make that folder, tell the agent to use it, and restart the agent:
+
+        ```bash
+        sudo mkdir -p /opt/hostedtoolcache
+        sudo chown azagent:azagent /opt/hostedtoolcache
+        echo 'AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache' | sudo tee -a /opt/azagent/.env
+        cd /opt/azagent && sudo ./svc.sh stop && sudo ./svc.sh start
+        ```
+
+        If a firewall limits where the agents can go, it must allow the three GitHub hosts in section 2, step 4.
+
+        On a machine already set up for Python 3.12 the other way, the jobs no longer look where that copy is. They download 3.12 from GitHub too.
 
 **Check:** in Azure DevOps, the pool's **Agents** tab shows the agent **Online**.
 
@@ -1591,7 +1609,7 @@ The shared pieces are already there, so you only make what belongs to the new wo
 2. Skip sections 2 to 6, except for what the new project needs of its own:
     - its Python version on the build agents (section 6, step 5);
     - if a firewall limits the apps, the hosts its Imports reach (section 2, step 3);
-    - if a firewall limits the build agents, its Databricks workspace's host, and its base image's registry if that differs (section 2, step 4).
+    - if a firewall limits the build agents, its Databricks workspace's host, its base image's registry if that differs, and the hosts its Python comes from (section 2, step 4).
 3. Do sections 7 and 8.
 4. Skip section 9, and make all three apps in section 10. In the browser, use section 9's form, choosing `cae-pricing` as the environment.
 5. Do sections 11 to 14.

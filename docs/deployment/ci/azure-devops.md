@@ -412,6 +412,7 @@ You need your own pool when the registry, the hosted apps or anything else the p
 - Outbound access, on HTTPS port 443 unless marked, to:
     - Azure DevOps itself: what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url)
     - the Python package index: `pypi.org` and `files.pythonhosted.org`
+    - when the jobs download Python themselves ([Python in the agent's tool cache](#python-in-the-agents-tool-cache)): `raw.githubusercontent.com`, `github.com` and `release-assets.githubusercontent.com`
     - your base image's registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io` and the hosts Docker serves image layers from. Docker's own list names `production.cloudfront.docker.com` and Microsoft's names `production.cloudflare.docker.com`: allow both
     - Microsoft's container registry (the test database's image): `mcr.microsoft.com` and `*.data.mcr.microsoft.com`
     - the Debian package mirrors, which the image build installs from: `deb.debian.org`, on HTTP port 80
@@ -423,7 +424,7 @@ You need your own pool when the registry, the hosted apps or anything else the p
 
 The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it.
 
-A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm once the project's Python is in the agent's tool cache.
+A job's `UsePythonVersion` step may also ask `api.github.com`; refusing it does no harm.
 
 **No proxy or package mirror.** Haute has no settings for an internal package mirror or a proxy, so the jobs reach these hosts directly.
 
@@ -437,7 +438,9 @@ A paid parallel job, or an agent pool of your own (above), gives the job its who
 
 A Microsoft-hosted agent comes with several Python versions. An agent of your own has none until you put one where the `UsePythonVersion` task looks. That is a folder named for the full version, under the agent's tool folder, with a marker file beside it ([Microsoft's description](https://learn.microsoft.com/azure/devops/pipelines/tasks/reference/use-python-version-v0)).
 
-When the machine's own Python is the version your project uses (Ubuntu 24.04 ships Python 3.12), it is enough to run this once as an administrator, with the agent's own path and user in place of the two placeholders:
+The version must be the one `azure-pipelines.yml` asks for (such as `versionSpec: "3.14"`). There are two ways to put it there. Run either once as an administrator, with the agent's own path and user in place of the placeholders.
+
+**The machine's own Python**, when that is the version your project uses. Ubuntu 24.04 comes with Python 3.12:
 
 ```bash
 sudo apt-get install -y python3-venv
@@ -448,7 +451,18 @@ sudo touch "$TOOLS/Python/$VERSION/x64.complete"
 sudo chown -R "the agent's user" "$TOOLS"
 ```
 
-The first two parts of the version must be the ones `azure-pipelines.yml` asks for (`versionSpec: "3.12"`).
+**Any other version**, on Ubuntu 24.04: let the task download it. The first job that asks for a version gets it from [GitHub's builds of Python](https://github.com/actions/python-versions), and later jobs find it in the tool cache. Those builds only start from the folder `/opt/hostedtoolcache`, so the agent's tool cache has to be there:
+
+```bash
+sudo mkdir -p /opt/hostedtoolcache
+sudo chown "the agent's user" /opt/hostedtoolcache
+echo 'AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache' | sudo tee -a /path/to/the/agent/.env
+cd /path/to/the/agent && sudo ./svc.sh stop && sudo ./svc.sh start
+```
+
+- The last line restarts the agent, which reads `.env` only when it starts.
+- The setting moves the tool cache for every pipeline that uses this agent. A version you put in the old folder is no longer found, and is downloaded instead.
+- The machine must be able to reach the three GitHub hosts in [Where the jobs run](#where-the-jobs-run). Without them the job stops with the same "did not match any version" error.
 
 ### What an agent of your own keeps
 
