@@ -1106,7 +1106,10 @@ succeeded (probed on the rehearsal organisation, 2026-12-13), so neither a build
 nor its timeline say which job produced a lock. `requirements_lock` with `provider =
 "azure-devops"` or `"gitlab"` is refused by `haute ci update`, never written by `haute init`,
 and never offered by the editor; such a project whose computers bar uv has its `uv.lock` and
-`requirements.lock.txt` made where uv is installed, and committed.
+`requirements.lock.txt` made where uv is installed, and committed. On Azure DevOps that can be a
+build machine: the docs give a pipeline a person adds and runs by hand, then downloads the two
+files from a run they started themselves. Haute writes no such pipeline and
+reads nothing from it, so the decision above stands.
 
 `haute init` turns the setting on when it is run on a computer with no uv, for GitHub. The
 editor offers to turn it on when it runs on a computer with no uv in a project whose CI is

@@ -201,7 +201,7 @@ A project you made yourself, with `uv init` and `haute init` as in [Installing H
 
 6. **Commit a milestone, then push from the editor.** A pull request holds your work only up to your last milestone, so make one first: with your pipeline and test quotes saved, press **Commit** in the toolbar ([Versions](../../building-models/versions.md#saves-and-milestones)). Then click **Push** in the Git panel. If the panel says **Not signed in to** and the site's name, press **Sign in** first ([Signing in to your remote](../../building-models/versions.md#signing-in-to-your-remote)). The first Push to an empty repository publishes `main` on its own, then your working branch. It then creates the pipeline, and the policy that runs it on pull requests, where they are missing.
 
-7. **Open your first pull request**, from your working branch into `main`. The pipeline checks it; merging it runs the staging deploy.
+7. **Open your first pull request**, from your working branch into `main`. If your computers can't run uv, [make the package lock](#computers-without-uv) first: the checks can't install without it. The pipeline checks it; merging it runs the staging deploy.
 
 These seven steps also do most of [Step 3](#step-3-create-the-pipeline), below: the first Push publishes `azure-pipelines.yml` with the rest of your project and creates the pipeline. Its last part, letting the production stage push its release tag, is still yours to do.
 
@@ -300,7 +300,7 @@ When the pipeline reaches the production stage, it will pause and send a notific
 
 ### Step 3: Create the Pipeline
 
-**1. Commit the pipeline file.** `azure-pipelines.yml` must be committed with `pyproject.toml` and `uv.lock`. Every stage installs with `uv sync --frozen`, which needs the lock file. `uv add` creates it. If it is missing, run `uv sync` once first. If you commit from the editor, Haute records these files itself: a new project's first version holds them, and each save takes any that are new. If you commit from a terminal, add them yourself.
+**1. Commit the pipeline file.** `azure-pipelines.yml` must be committed with `pyproject.toml` and `uv.lock`. Every stage installs with `uv sync --frozen`, which needs the lock file. `uv add` creates it. If it is missing, run `uv sync` once first, or, where your computers can't run uv, [make it another way](#computers-without-uv). If you commit from the editor, Haute records these files itself: a new project's first version holds them, and each save takes any that are new. If you commit from a terminal, add them yourself.
 
 **2. Create the pipeline.** If your code is in Azure Repos Git, the editor's Push does this:
 
@@ -380,14 +380,82 @@ A federated connection's sign-in is short, and that is enough: each step that re
 
 ## Computers without uv
 
-CI can't make the package lock here, because on Azure DevOps anyone who can contribute to the project can attach files to any run, so Haute couldn't tell a lock this CI made from one somebody else put there. So a project whose computers bar uv (and ruff) needs someone with uv, IT or a maintainer, to make `uv.lock` and `requirements.lock.txt` from the project folder and commit them, each time `pyproject.toml` changes:
+Some companies bar uv (and ruff) from their staff's computers. The project still needs its package lock, which is two files:
 
-```powershell
-uv lock
-uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
-```
+- `uv.lock`, which the pipeline's jobs install from
+- `requirements.lock.txt`, which each laptop installs from with pip ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred))
 
-Each laptop then installs from `requirements.lock.txt` ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.
+uv makes both, so make them somewhere that may run uv: before the project's first pull request, and again each time `pyproject.toml` changes. There are two ways:
+
+- **On a build machine**, with a small pipeline you run by hand. Nobody needs uv on their own computer ([below](#making-the-lock-on-a-build-machine)).
+- **On the computer of someone who has uv**, such as IT or a maintainer. They run these from the project folder, then commit both files:
+
+    ```powershell
+    uv lock
+    uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
+    ```
+
+!!! warning "Nothing checks that the lock is up to date"
+    The jobs install what `uv.lock` names, even when `pyproject.toml` has changed since. A package you added is then missing, and one whose version you changed stays as it was. Make the lock again whenever you change `pyproject.toml`.
+
+The editor can't bring the files in for you, as it does on GitHub. On Azure DevOps anyone who can contribute to the project can attach files to any run, so Haute couldn't tell a lock this CI made from one somebody else put there. `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.
+
+### Making the lock on a build machine
+
+**Set it up once**, after the project's own pipeline exists ([Step 3](#step-3-create-the-pipeline)):
+
+1. **Make the file.** In your project folder, beside `azure-pipelines.yml`, make `lock-packages.yml`:
+
+    ```yaml
+    # Makes uv.lock and requirements.lock.txt, for a project whose computers can't run uv.
+    # Run it by hand, on the branch whose packages changed.
+    trigger: none
+    pr: none
+
+    pool:
+      name: "pricing-linux"
+
+    steps:
+      - checkout: self
+        clean: true
+      - task: UsePythonVersion@0
+        inputs:
+          versionSpec: "3.14"
+      - script: |
+          set -e
+          pip install "uv>=0.5,<1"
+          uv lock
+          uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
+          mkdir package-lock
+          cp uv.lock requirements.lock.txt package-lock/
+        displayName: Make the package lock
+      - publish: package-lock
+        artifact: package-lock
+    ```
+
+    Copy two values from your `azure-pipelines.yml`: what is under `pool`, and `versionSpec`.
+
+2. **Commit it.** The editor's Commit takes the files Haute wrote, and this one isn't among them. Add it once yourself, in the VS Code terminal:
+
+    ```powershell
+    git add lock-packages.yml
+    git commit -m "Add the package lock pipeline"
+    ```
+
+    Then press **Commit** and **Push** in the editor.
+
+3. **Make the pipeline.** In Azure DevOps, open **Pipelines** → **New pipeline** → **Azure Repos Git** → your repository → **Existing Azure Pipelines YAML file**. Choose your **Branch** and the **Path** `/lock-packages.yml`, then **Continue** and **Run**.
+
+    If the run waits for permission to use the agent pool, whoever runs the pool allows it from the run's page.
+
+**Each time you need a lock:**
+
+1. **Push your branch**, with the change to `pyproject.toml` in it.
+2. **Run the pipeline.** Open it in Azure DevOps, choose **Run pipeline**, pick your branch and **Run**. The set-up's last step has already done this for the first lock. A branch made before `lock-packages.yml` was added doesn't have it: merge `main` into the branch first.
+3. **Download the files.** On the run's page, choose **1 published**, then **Download artifacts** from the menu at the end of the `package-lock` row. Take them only from a run you started yourself, since others can attach files to a run.
+4. **Put them in your project.** Unzip the download, and copy `uv.lock` and `requirements.lock.txt` into your project folder, replacing the ones there.
+5. **Commit and Push** in the editor, which takes both files.
+6. **Install from the new lock** on each laptop ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)).
 
 ## Where the jobs run
 
@@ -408,6 +476,7 @@ You need your own pool when the registry, the hosted apps or anything else the p
 - Ubuntu or Debian, with Docker, which the agent's user can run without `sudo` (on Ubuntu, a member of the `docker` group). The image is built on the agent, and a workbench project's packaged app is tested against a database in a container
 - Permission to install packages unattended (`sudo apt-get`), for the libraries SQL Server's driver loads
 - Your project's Python version in the agent's tool cache, where the `UsePythonVersion` task looks for it. Without it every job stops at that task ("Version spec ... did not match any version in Agent.ToolsDirectory"): see [Python in the agent's tool cache](#python-in-the-agents-tool-cache)
+- Permission to run uv. Each job installs it with pip, and uses it to install your project's packages. The agents need it even when [your staff's computers can't have it](#computers-without-uv)
 - The Azure CLI, when the pipeline [signs in to Azure](#signing-in-to-azure)
 - Outbound access, on HTTPS port 443 unless marked, to:
     - Azure DevOps itself: what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url)

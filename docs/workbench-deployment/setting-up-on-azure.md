@@ -58,6 +58,7 @@ If the answer to any of these is no, sort it out before you make anything.
 | Someone can change your company's DNS servers, if it runs its own | Computers in the office or on the VPN look the apps' names up there, so those servers must pass the names on to Azure ([section 2](#2-the-network), step 5) |
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
+| The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it |
 
 ### Ask for this access now
 
@@ -171,7 +172,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
 
-    If your company's computers can't run `uv`, read [Computers without uv](ci/azure-devops.md#computers-without-uv) as well.
+    If your company's computers can't run `uv`, a build machine makes the project's package lock instead. That comes once the machine and the pipeline exist, in section 13, step 6.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
 
@@ -521,7 +522,7 @@ The difference matters because whoever pushes a branch decides what its jobs run
 
 The steps below make one machine. Repeat steps 2 to 5 for each more you want.
 
-**Already have a pool of agents on your network?** It will do if each agent has ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)) Ubuntu or Debian, Docker that the agent's user can run without `sudo`, unattended `sudo apt-get`, the Azure CLI, and the project's Python (step 5). A shared pool locked down without Docker or `sudo` can't run Haute's jobs. If other projects use the pool too, whoever can push to those can reach its machines as well.
+**Already have a pool of agents on your network?** It will do if each agent has ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)) Ubuntu or Debian, Docker that the agent's user can run without `sudo`, unattended `sudo apt-get`, the Azure CLI, the project's Python (step 5), and permission to run uv, which the jobs install themselves. A shared pool locked down without Docker or `sudo` can't run Haute's jobs. If other projects use the pool too, whoever can push to those can reach its machines as well.
 
 1. **Make an agent pool.** In Azure DevOps, open **Project settings** → **Agent pools** → **Add pool**, and make a new self-hosted pool with a name such as `pricing-linux`. If your organisation already has a pool for this, add that one instead.
 
@@ -1539,6 +1540,8 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 5. **Commit and push your branch**, with `haute.toml`, `connections.toml` and `azure-pipelines.yml` in it. Merging it is the first release, in the next section.
 
+6. **Make the package lock, if your computers can't run uv.** The first pull request's checks can't install the project without it. Follow [Making the lock on a build machine](../deployment/ci/azure-devops.md#making-the-lock-on-a-build-machine), which has you add a small pipeline and run it on your branch. Its first run waits until IT lets it use the agent pool.
+
 ## 14. The first release
 
 *The pricing team does this section.*
@@ -1561,6 +1564,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | The run waits for permission to use something | Section 12, step 8, for what it names |
 | The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). The agent is **Online** (section 6) |
 | "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python: section 6, step 5 |
+| `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 6 |
 | A download is refused, or times out | The agents can't reach the host it names: section 2, step 4 |
 | A test or a test quote fails in **Validate** | Your project. Fix it on the branch and push again |
 | The run can't sign in to Azure, or can't push the image | Section 12, steps 1 and 3 |

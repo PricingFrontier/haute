@@ -166,7 +166,7 @@ A project you start on a computer without uv is set up for this already ([Starti
 
 **Not now** hides the banner until you restart `haute serve`. CI needs no permission set up to keep the two files, and Push reads them from the repository itself, not a fork ([GitHub Actions](../deployment/ci/github-actions.md#computers-without-uv)).
 
-**Making the lock without CI.** On Azure DevOps and GitLab, CI can't make the lock for the editor to bring in: Haute couldn't tell a lock their CI made from one somebody else put there ([Azure DevOps](../deployment/ci/azure-devops.md#computers-without-uv), [GitLab](../deployment/ci/gitlab.md#computers-without-uv)). Someone with uv, IT or a maintainer, makes the two files from the project folder and commits them, each time `pyproject.toml` changes:
+**Making the lock without CI.** On Azure DevOps and GitLab, CI can't make the lock for the editor to bring in: Haute couldn't tell a lock their CI made from one somebody else put there ([Azure DevOps](../deployment/ci/azure-devops.md#computers-without-uv), [GitLab](../deployment/ci/gitlab.md#computers-without-uv)). On Azure DevOps, a build machine that may run uv can make the two files, with a small pipeline you run by hand ([Making the lock on a build machine](../deployment/ci/azure-devops.md#making-the-lock-on-a-build-machine)). Otherwise someone with uv, IT or a maintainer, makes them from the project folder and commits them. Either way, do it each time `pyproject.toml` changes:
 
 ```powershell
 uv lock
@@ -237,7 +237,7 @@ git init
 
 - `git init` makes the folder a Git repository, which Haute needs before it will open a project. (`uv init` does this for you, which is why the commands at the top of this page have no such line.)
 - `haute init` writes the version of the approved Python to `.python-version`. The project's CI jobs and its deployed model run that version too.
-- `haute init` sees that uv is not installed. With GitHub, the default, it sets the project up so that CI makes `uv.lock` and `requirements.lock.txt` (`requirements_lock = true` under `[ci]` in `haute.toml`); with `--ci azure-devops` or `--ci gitlab` it says that someone with uv makes them ([Making the lock without CI](#when-uv-itself-is-barred)). Its next steps start the editor as the last line above does.
+- `haute init` sees that uv is not installed. With GitHub, the default, it sets the project up so that CI makes `uv.lock` and `requirements.lock.txt` (`requirements_lock = true` under `[ci]` in `haute.toml`); with `--ci azure-devops` or `--ci gitlab` it says to make them where uv is installed ([Making the lock without CI](#when-uv-itself-is-barred)). Its next steps start the editor as the last line above does.
 
 The project has no lock yet. On GitHub, CI makes it at the first push, and the next Push brings it in ([How the lock is made on GitHub](#when-uv-itself-is-barred)). A banner in the editor then says `requirements.lock.txt` changed: run the first two lines of the laptop setup above, so the laptop has the versions the lock names.
 

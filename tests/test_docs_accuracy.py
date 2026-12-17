@@ -13,6 +13,7 @@ import fnmatch
 import importlib
 import re
 import subprocess
+import textwrap
 import tomllib
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -21,6 +22,7 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+import yaml
 
 from haute._edge_join import _ALLOWED_HOW
 from haute._node_specs import NODE_TYPE_TO_FOLDER
@@ -355,6 +357,33 @@ def test_setup_without_uv_has_ci_make_the_lock_and_installs_it_by_hash() -> None
         ".\\.venv\\Scripts\\python.exe -m haute serve",
     ):
         assert f"\n{line}\n" in without_uv, line
+
+
+def test_the_lock_pipeline_azure_devops_gives_runs_what_haute_does() -> None:
+    """The pipeline the Azure DevOps page gives for a project whose computers bar uv installs
+    the uv the generated jobs install and makes the lock with the export CI's check runs. It
+    runs only by hand, and keeps the two files under the name the steps download."""
+    from haute._scaffold import REQUIREMENTS_LOCK_EXPORT, REQUIREMENTS_LOCK_FILE, azure_devops_yml
+
+    page = (ROOT / "docs" / "deployment" / "ci" / "azure-devops.md").read_text(encoding="utf-8")
+    section = page.split("### Making the lock on a build machine", 1)[1].split("\n## ", 1)[0]
+    fenced = section.split("```yaml\n", 1)[1].split("```", 1)[0]
+    pipeline = yaml.safe_load(textwrap.dedent(fenced))
+
+    assert (pipeline["trigger"], pipeline["pr"]) == ("none", "none")
+    checkout, python, make, publish = pipeline["steps"]
+    # A kept agent still holds the last run's package-lock folder, which mkdir would refuse.
+    assert checkout == {"checkout": "self", "clean": True}
+    assert python["task"] == "UsePythonVersion@0"
+    commands = make["script"].splitlines()
+    assert commands[0] == "set -e"
+    uv_install = 'pip install "uv>=0.5,<1"'
+    assert commands[1] == uv_install
+    assert f"{uv_install} && uv sync --frozen" in azure_devops_yml("container")
+    assert commands[2:4] == ["uv lock", REQUIREMENTS_LOCK_EXPORT]
+    assert f"uv.lock {REQUIREMENTS_LOCK_FILE} package-lock/" in commands[-1]
+    assert publish == {"publish": "package-lock", "artifact": "package-lock"}
+    assert "`package-lock` row" in section
 
 
 def test_edge_join_guide_matches_runtime_and_canvas_contract() -> None:

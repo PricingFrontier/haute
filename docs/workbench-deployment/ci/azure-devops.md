@@ -64,11 +64,6 @@ What your IT team adds, once you want a dev app ([The apps](../targets/azure-con
 
 ## Computers without uv
 
-CI can't make the package lock here, because on Azure DevOps anyone who can contribute to the project can attach files to any run, so Haute couldn't tell a lock this CI made from one somebody else put there. So a project whose computers bar uv (and ruff) needs someone with uv, IT or a maintainer, to make `uv.lock` and `requirements.lock.txt` from the project folder and commit them, each time `pyproject.toml` changes:
+A project whose computers bar uv (and ruff) needs its package lock, `uv.lock` and `requirements.lock.txt`, made somewhere that may run uv: before its first pull request, and again each time `pyproject.toml` changes. A build machine can do it, so that nobody needs uv on their own computer. The steps, and the commands for someone who does have uv, are on [Azure DevOps Pipelines](../../deployment/ci/azure-devops.md#computers-without-uv) under API Deployment.
 
-```powershell
-uv lock
-uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
-```
-
-Each laptop then installs from `requirements.lock.txt` ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.
+Nothing in the pipeline checks that the lock is up to date: it installs what `uv.lock` names.
