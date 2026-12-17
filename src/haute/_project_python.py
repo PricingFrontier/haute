@@ -9,11 +9,12 @@ model's conda environment and a container's base image all run the same version,
 the precision the project declares it: ``3.13`` matches any 3.13 release, ``3.13.11``
 only that one.
 
-A version is written at minor precision only when every release of that minor is one
-the project admits; a ``requires-python`` that admits part of a minor (``>=3.13.5``,
-``==3.12.8``) yields its lowest admitted release instead, so a runtime that takes any
-patch of the minor can never land outside the constraint. A declaration Haute cannot
-read, or one the other contradicts, is an error, never treated as absent.
+A version Haute chooses is written at minor precision only when every release of that
+minor is one the project admits; where ``requires-python`` admits part of it (``>=3.13.5``,
+``==3.12.8``) the exact release is written, the running one or the lowest admitted, so a
+runtime that takes any patch of the minor can never land outside the constraint. A
+declaration Haute cannot read, or one the other contradicts, is an error, never treated
+as absent.
 """
 
 from __future__ import annotations

@@ -2469,7 +2469,8 @@ Out of scope:
   panel beside the sheets listing them by name:
   - **Priced as saved.** Test quotes are priced on the project as saved, resolved as
     `haute app build` resolves it (the pipeline file, the form folder and the allowed
-    values its params files give) but without deploy's dry run, so each quote prices or
+    values its params files give, and refused as it refuses, a base image on a Python other
+    than the project's included) but without deploy's dry run, so each quote prices or
     fails on its own, through the scorer the underwriter app prices with, one
     quote a request and its answer whole: no row limit, and a quote too large for a
     request, or one that runs out of memory or time, fails, named so. While the project
