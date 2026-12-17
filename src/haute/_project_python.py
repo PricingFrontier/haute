@@ -1,8 +1,10 @@
 """The project's Python: one version for local development, CI, and the deployed model.
 
-A project declares its Python in ``.python-version`` (which uv reads first) or, failing
-that, in ``[project].requires-python``. ``haute init`` writes ``.python-version`` when
-the project has none, so uv's local environment, the generated CI jobs, a Databricks
+A project's Python is the one ``.python-version`` pins (which uv reads first). When it
+pins none, ``haute init`` and ``haute ci update`` pin the one Haute is running on, which
+the project's environment was made from, or, where ``[project].requires-python`` excludes
+that, the lowest it admits (:func:`project_python_version`, the one place a version is
+chosen). So uv's local environment, the generated CI jobs, a Databricks
 model's conda environment and a container's base image all run the same version, at
 the precision the project declares it: ``3.13`` matches any 3.13 release, ``3.13.11``
 only that one.
@@ -25,7 +27,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 
 from haute.errors import ConfigError
 
-#: The lowest Python Haute runs on, and a project's version when it declares none.
+#: The lowest Python Haute runs on.
 DEFAULT_PYTHON = "3.11"
 
 _MIN_MINOR = 11
@@ -133,8 +135,21 @@ def declared_python_version(project_dir: Path) -> str | None:
 
 
 def project_python_version(project_dir: Path) -> str:
-    """The Python *project_dir* runs on: the one it declares, else :data:`DEFAULT_PYTHON`."""
-    return declared_python_version(project_dir) or DEFAULT_PYTHON
+    """The Python *project_dir* runs on: ``.python-version``'s pin, else the one Haute is
+    running on, else, when ``requires-python`` excludes that, the lowest it admits.
+
+    The project's environment was made from the running Python, so it is the one the
+    computer is known to have: without uv nothing can fetch another, and a pin on one the
+    computer lacks has ``haute app build`` and ``haute deploy`` refuse to run there. A
+    caller that generates files on the version writes it to ``.python-version`` when there
+    is none, so it is chosen once and not again on the next computer.
+    """
+    declared = declared_python_version(project_dir)
+    if declared is None:
+        return _running_minor()
+    if pinned_python_version(project_dir) is not None:
+        return declared
+    return _running_admitted(required_python(project_dir) or SpecifierSet()) or declared
 
 
 def python_version_matches(declared: str, actual: str) -> bool:
@@ -148,6 +163,23 @@ def running_python_version() -> str:
     return ".".join(str(part) for part in sys.version_info[:3])
 
 
+def _running_minor() -> str:
+    return running_python_version().rpartition(".")[0]
+
+
+def _running_admitted(allowed: SpecifierSet) -> str | None:
+    """The running interpreter as *allowed* admits it: its ``major.minor`` when every
+    release of that minor is admitted, its exact release when only that is, else ``None``."""
+    return next(
+        (
+            version
+            for version in (_running_minor(), running_python_version())
+            if admits(allowed, version)
+        ),
+        None,
+    )
+
+
 def deployed_python_version(project_dir: Path) -> str:
     """The Python a deployed model runs: the one the deploy itself was validated on.
 
@@ -159,11 +191,8 @@ def deployed_python_version(project_dir: Path) -> str:
     pinned = pinned_python_version(project_dir)
     if pinned is not None:
         return pinned
-    running_minor = ".".join(str(part) for part in sys.version_info[:2])
-    allowed = required_python(project_dir)
-    if allowed is None or admits(allowed, running_minor):
-        return running_minor
-    return running_python_version()
+    allowed = required_python(project_dir) or SpecifierSet()
+    return _running_admitted(allowed) or running_python_version()
 
 
 def deploy_python_mismatch(project_dir: Path) -> str | None:

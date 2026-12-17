@@ -227,7 +227,8 @@ Out of scope, owned elsewhere:
   repository lacks, and the command is how a changed value reaches CI.
 - `haute ci update` rewrites the CI files `haute init` generated, and no others (it removes
   only a CI file Haute wrote, as the re-run does), and `.env.example`, with
-  the variables `connections.toml` names when the project has one, for the
+  the variables `connections.toml` names when the project has one, and writes
+  `.python-version` when the project has none, for the
   installed Haute and the project's `[ci]` table, so a project takes up fixed workflows, a
   changed `[ci.staging] endpoint_suffix`, a `[ci.production] environment` whose reviewers
   then gate production, a `[ci] runner` its jobs then run on, the `[ci]

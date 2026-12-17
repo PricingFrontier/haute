@@ -160,9 +160,9 @@ def handle_ci_update() -> None:
     ``[ci.staging] endpoint_suffix`` and the production job under its ``[ci.production]
     environment``; every other generated file (another provider's, or the other kind of
     project's) is removed, and every other file is left alone, but for the
-    ``.python-version`` a GitHub project without one gains, since its jobs run the Python uv
-    reads there. Reports each file as written, updated, unchanged or removed, a GitHub
-    project's existing ``.python-version`` among them, and records those Git does not track
+    ``.python-version`` a project without one gains, the Python the files were generated on.
+    Reports each file as written, updated, unchanged or removed, an existing
+    ``.python-version`` among them, and records those Git does not track
     yet in version history: Commit would never take them. One :class:`FileReport` holds what
     it prints and what it records. The files are :func:`haute._ci_update.ci_update`'s, which
     the editor's offer to have CI make the package lock writes too. With ``[ci]
@@ -188,7 +188,8 @@ def handle_ci_update() -> None:
     # Every generated file, not only those just changed: one written by an earlier run and
     # never committed is recorded now.
     report.write_generated(project_dir, files)
-    if update.python_pin and ".python-version" not in files:
+    # A pin already there must reach the repository too: every computer and CI read it.
+    if ".python-version" not in files:
         report.add(".python-version", "unchanged")
     report.echo()
     report.capture(project_dir)

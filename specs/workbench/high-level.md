@@ -2558,8 +2558,9 @@ Out of scope:
   working directory, a file, or a folder holding anything but an earlier release is
   refused, and an earlier release is replaced only once the new one has built beside it,
   so a build that fails leaves it as it was.
-  With `[deploy.container] base_image` set, pinned as a container deploy pins it, the
-  release is also the image's build context, the container's Dockerfile copying it,
+  With `[deploy.container] base_image` set, pinned as a container deploy pins it and on the
+  project's Python, which the checks ran on (another is refused, as a container deploy refuses
+  it), the release is also the image's build context, the container's Dockerfile copying it,
   and `haute app build --image TAG` builds the image with Docker; the image installs
   what a scoring container installs and the quote store's packages, SQLAlchemy and
   Alembic, with the driver of each provider the release's environments declare (mssql-python,

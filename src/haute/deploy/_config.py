@@ -701,7 +701,9 @@ def _load_env(project_root: Path) -> None:
     load_dotenv(env_path, override=False)
 
 
-def _validate_python_versions(config: DeployConfig, project_root: Path) -> None:
+def _validate_python_versions(
+    config: DeployConfig, project_root: Path, runtime_target: str | None = None
+) -> None:
     """Refuse a deploy whose Python differs from the project's (haute._project_python).
 
     The deployed model runs ``deployed_python_version``: the project's
@@ -711,7 +713,8 @@ def _validate_python_versions(config: DeployConfig, project_root: Path) -> None:
     run one its ``requires-python`` admits (every release a minor-only tag can float
     to). A project that pins no Python (one ``haute init`` predates) otherwise keeps
     the base image it chose; an image Haute cannot read a version from (a custom
-    image, a digest pin) is the project's to keep in step.
+    image, a digest pin) is the project's to keep in step. *runtime_target* is the target
+    whose runtime is built when it is not *config*'s own, as in :func:`resolve_config`.
     """
     from haute._project_python import (
         admits,
@@ -726,7 +729,7 @@ def _validate_python_versions(config: DeployConfig, project_root: Path) -> None:
     mismatch = deploy_python_mismatch(project_root)
     if mismatch is not None:
         raise DeployError(mismatch, project_root=str(project_root))
-    if config.target not in _CONTAINER_BASED_TARGETS:
+    if (runtime_target or config.target) not in _CONTAINER_BASED_TARGETS:
         return
     base_image = config.container.base_image
     image_python = base_image_python_version(base_image)
@@ -867,10 +870,11 @@ def resolve_config(
     *dry_run* says.
 
     The packages the served code imports are pinned unless the runtime the release runs on
-    pins them itself (``runtime_pins``): *runtime_target*'s, the target whose runtime is
-    built, which is *config*'s own unless the caller builds another (a workbench release's
-    image is a container's whatever ``[deploy] target`` says, and a workbench project names
-    none).
+    pins them itself (``runtime_pins``), and a container's base image must run the project's
+    Python (``_validate_python_versions``): both read *runtime_target*, the target whose
+    runtime is built, which is *config*'s own unless the caller builds another (a workbench
+    release's image is a container's whatever ``[deploy] target`` says, and a workbench
+    project names none).
     """
     from haute._project import resolve_pipeline_file
     from haute._project_context import ProjectContext, project_scope
@@ -917,7 +921,7 @@ def resolve_config(
         pipeline_file = resolve_pipeline_file(config.pipeline_file)
         project_root = pipeline_file.parent
     _load_env(project_root)
-    _validate_python_versions(config, project_root)
+    _validate_python_versions(config, project_root, runtime_target)
 
     # Everything below works in the deployed project, whoever calls: its root anchors
     # every relative path, the pipeline settings and the project's `utility`.

@@ -3412,7 +3412,7 @@ no longer has; and `InputSource` in
   is built; a
   pinned base image making the release the image's build context (the Dockerfile
   copying the form and the release, the release's entry point, the same id) and an
-  unpinned one refused; `--image` building it with Docker, refused without a
+  unpinned one refused, as is one on a Python other than the project's; `--image` building it with Docker, refused without a
   Dockerfile or without Docker; `--push` refused without a registry, or outside a
   repository where git names no commit, before anything is built, and otherwise building the image as `image_reference` names it, pushing it and
   printing the reference by digest Docker holds for that repository

@@ -2404,17 +2404,15 @@ def test_ci_pages_give_the_deploy_jobs_their_time_limits(provider: str) -> None:
 
 
 def test_gitlab_page_shows_the_image_the_project_python_selects() -> None:
-    from haute._scaffold import DEFAULT_CI_PYTHON, gitlab_ci_yml
+    from haute._scaffold import gitlab_ci_yml
 
     shown = re.search(
-        r"^\s*image: (python:\S+)  # the Python your project declares; "
-        r"(\S+) when it declares none$",
+        r"^\s*image: (python:\S+)  # your project's Python, from \.python-version$",
         CI_PAGES["gitlab"].read_text(encoding="utf-8"),
         flags=re.MULTILINE,
     )
     assert shown is not None
     assert f"  image: {shown.group(1)}\n" in gitlab_ci_yml("databricks")
-    assert shown.group(2) == DEFAULT_CI_PYTHON
     assert "  image: python:3.13\n" in gitlab_ci_yml("databricks", python_version="3.13")
 
 

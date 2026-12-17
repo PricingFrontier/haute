@@ -284,14 +284,42 @@ def test_update_names_the_sign_ins_connections_toml_reads_in_env_example(
     assert (project / ".env.example").read_text(encoding="utf-8") == written
 
 
-def test_update_gives_a_github_project_the_python_its_jobs_read(runner, project: Path) -> None:
+@pytest.mark.parametrize(
+    ("provider", "file", "names"),
+    [
+        # GitHub's jobs name no Python: uv reads the pin.
+        ("github", ".github/workflows/ci.yml", None),
+        ("gitlab", ".gitlab-ci.yml", "image: python:3.14\n"),
+        ("azure-devops", "azure-pipelines.yml", 'versionSpec: "3.14"'),
+    ],
+)
+def test_update_pins_the_running_python_for_a_project_with_no_pin(
+    runner,
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    file: str,
+    names: str | None,
+) -> None:
+    """The version is chosen once and written down, so a later run on a computer with
+    another Python generates the same files."""
     (project / ".python-version").unlink()
+    _to_provider(project, provider)
+    monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.14.6")
 
     result = runner.invoke(cli, ["ci", "update"])
 
     assert result.exit_code == 0, result.output
-    assert (project / ".python-version").read_text(encoding="utf-8") == "3.11\n"
+    assert (project / ".python-version").read_text(encoding="utf-8") == "3.14\n"
     assert "written    .python-version" in result.output
+    generated = (project / file).read_text(encoding="utf-8")
+    assert names is None or names in generated
+
+    monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.12.8")
+    again = runner.invoke(cli, ["ci", "update"])
+    assert again.exit_code == 0, again.output
+    assert "The CI files are up to date." in again.output
+    assert (project / file).read_text(encoding="utf-8") == generated
 
 
 def test_update_leaves_a_python_version_the_project_has(runner, project: Path) -> None:
@@ -303,17 +331,6 @@ def test_update_leaves_a_python_version_the_project_has(runner, project: Path) -
     assert (project / ".python-version").read_text(encoding="utf-8") == "3.12.8\n"
     # Named, since the pin is recorded in version history when Git does not track it.
     assert "  unchanged  .python-version\n" in result.output
-
-
-def test_update_writes_no_python_version_for_another_provider(runner, project: Path) -> None:
-    # GitLab's and Azure DevOps' jobs name their Python in the file generated.
-    (project / ".python-version").unlink()
-    _to_provider(project, "gitlab")
-
-    result = runner.invoke(cli, ["ci", "update"])
-
-    assert result.exit_code == 0, result.output
-    assert not (project / ".python-version").exists()
 
 
 def test_update_follows_a_change_of_provider(runner, project: Path) -> None:

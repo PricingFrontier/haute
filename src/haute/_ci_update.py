@@ -112,14 +112,12 @@ class HauteRequirementError(CiUpdateError):
 @dataclass(frozen=True)
 class CiUpdate:
     """What ``haute ci update`` writes: *generated*, the provider's CI files, and *files*,
-    those with ``.env.example``, on a GitHub project with none ``.python-version``, and
+    those with ``.env.example``, ``.python-version`` in a project with none, and
     ``pyproject.toml`` when its haute requirement was raised for the lock check;
-    *python_pin* is true on GitHub, whose jobs run the Python uv reads from that file, and
     *haute_requirement* is the requirement written when it was raised."""
 
     generated: dict[str, str]
     files: dict[str, str]
-    python_pin: bool
     haute_requirement: str | None
 
 
@@ -415,9 +413,9 @@ def ci_update(
         else env_example(credentials, variables, ci=provider)
     )
     files = {**generated, ".env.example": env_text}
-    # GitHub's jobs name no Python: the pin they run on must exist and reach the repository.
-    python_pin = provider == "github"
-    if python_pin and not (project_dir / ".python-version").exists():
+    # The Python these files were generated on, chosen once: GitHub's jobs read it there, and
+    # an update from a computer with another Python generates the same files.
+    if not (project_dir / ".python-version").exists():
         files[".python-version"] = f"{python_version}\n"
     haute_requirement: str | None = None
     # The lock check runs only in CI files: a project with none has no requirement to ready.
@@ -435,7 +433,6 @@ def ci_update(
     return CiUpdate(
         generated=generated,
         files=files,
-        python_pin=python_pin,
         haute_requirement=haute_requirement,
     )
 

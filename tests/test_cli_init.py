@@ -1457,11 +1457,12 @@ class TestInitWorkbench:
         import yaml
 
         use_project(tmp_path)
+        monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.14.6")
         result = runner.invoke(cli, ["init", *WORKBENCH, "--ci", ci], catch_exceptions=False)
         assert result.exit_code == 0, result.output
 
         generated = workbench_ci_files(
-            "azure-container-apps", ci, store="sqlserver", python_version="3.11"
+            "azure-container-apps", ci, store="sqlserver", python_version="3.14"
         )
         text = ""
         for relative, content in generated.items():
@@ -1955,15 +1956,20 @@ class TestInitCiRunsTheProjectsPython:
     @pytest.mark.parametrize(
         ("files", "expected"),
         [
-            ({}, "3.11"),
-            ({"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.13"\n'}, "3.13"),
-            # A range that splits a minor (3.12.0 is out) names its lowest release.
+            # Nothing declares one: the Python Haute is running on, 3.14 here.
+            ({}, "3.14"),
+            ({"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.12"\n'}, "3.14"),
+            # A range that excludes it names the lowest release it admits, a release where the
+            # range splits a minor (3.12.0 is out).
             (
                 {"pyproject.toml": '[project]\nname = "p"\nrequires-python = "~=3.12.1"\n'},
                 "3.12.1",
             ),
-            # Below Haute's own floor, the lowest Python Haute runs on.
-            ({"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.9"\n'}, "3.11"),
+            # Never below Haute's own floor.
+            (
+                {"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.9,<3.14"\n'},
+                "3.11",
+            ),
             # .python-version decides first, as it does for uv.
             (
                 {
@@ -1973,7 +1979,7 @@ class TestInitCiRunsTheProjectsPython:
                 "3.13",
             ),
         ],
-        ids=["no-pyproject", "floor", "compatible", "below-haute", "python-version-file"],
+        ids=["no-pyproject", "admitted", "compatible", "below-haute", "python-version-file"],
     )
     @pytest.mark.parametrize("ci_option", ["github", "gitlab", "azure-devops"])
     @pytest.mark.parametrize("workbench", [False, True], ids=["automated", "workbench"])
@@ -1988,6 +1994,7 @@ class TestInitCiRunsTheProjectsPython:
         workbench: bool,
     ):
         use_project(tmp_path)
+        monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.14.6")
         for name, content in files.items():
             (tmp_path / name).write_text(content, encoding="utf-8")
 
