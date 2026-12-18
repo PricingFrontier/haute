@@ -16,9 +16,8 @@ The existing `scripts/preflight.sh` already mirrors most of the backend split
 interpreter), plus the two frontend jobs (`frontend-static`, `frontend-tests`)
 and `init-smoke` wholesale. This procedure
 covers the remaining `ci.yml` jobs (`dependency-floors`, `backend-compat`,
-the non-blocking `backend-314-probe`, `perf`, both optional-deps smokes,
-`package-smoke`, `platform-smoke`, `docs-build`, `mutation-config-smoke`,
-`browser-e2e`)
+`perf`, both optional-deps smokes, `package-smoke`, `no-uv-laptop`,
+`platform-smoke`, `docs-build`, `mutation-config-smoke`, `browser-e2e`)
 plus the conditional `mutation.yml` and `docs.yml` workflows, and states the
 residual deficiencies explicitly.
 
@@ -35,13 +34,13 @@ matters for a PR if it runs on `pull_request: branches: [main]`.
 | `ci.yml` | `backend-static` | push+PR | **Yes** | `uv sync --group dev --locked` (py3.12) → ruff lint + ruff format-check + mypy (`src/haute/` and `scripts/`) + `scripts/lint_pins.py` (dependency-pin doctrine: floor+cap for published deps, exact for tooling, no `npx` on executable surfaces, actions pinned by commit) + `HAUTE_BUILD_FRONTEND=1 uv build` |
 | `ci.yml` | `backend-coverage-shard` (×4 shards) | push+PR | **Yes** | full suite (py3.12) split 4-way by test module (`--shard=K/4 --shard-lane=coverage`, `tests/_ci_shards.py`, balanced by `scripts/test_file_durations.json`), coverage collected per shard (`--cov-fail-under=0`) and uploaded with a JUnit report (xunit1) and the shard's write-sandbox census (`HAUTE_TEST_WRITE_SANDBOX_CENSUS_OUT`), all whether the shard's tests passed or not |
 | `ci.yml` | `backend-coverage-gate` | push+PR | **Yes** | needs `backend-coverage-shard` and runs whatever its result (`!cancelled()`); a shard that did not pass fails the gate's first step, and the later steps still run → `coverage combine` the four shards → `coverage report --fail-under=90` → per-file critical floors → 100% changed statement/branch coverage for the safety-critical modules, with other changed files reported in the job summary → the write-sandbox census check (`scripts/check_write_sandbox_census.py` over every shard's census: a class of out-of-sandbox write not listed in `tests/write_sandbox.toml`, a listed class no shard recorded, or a missing shard record fails) |
-| `ci.yml` | `backend-compat` (×6: py3.11 and py3.13, 3 shards each) | push+PR | **Yes** | full suite split 3-way by test module (`--shard=K/3 --shard-lane=compat`, balanced on the compatibility lane's own durations, each shard uploading a JUnit report), no coverage collected |
+| `ci.yml` | `backend-compat` (×9: py3.11, py3.13 and py3.14, 3 shards each) | push+PR | **Yes** | full suite split 3-way by test module (`--shard=K/3 --shard-lane=compat`, balanced on the compatibility lane's own durations, each shard uploading a JUnit report), no coverage collected |
 | `ci.yml` | `backend-process-mode` | push+PR | **Yes** | the route slice (`test_interactive_route_isolation.py`, `test_server_pipeline_routes.py`, `test_server_submodels.py`, `test_server_websocket.py`, `test_server_file_watcher.py`, `test_server_infrastructure.py`, `test_trace_api.py`, `test_trace_multi_frame.py`, `test_adversarial_inputs.py`, `test_security_hardening.py`) with `HAUTE_TEST_INTERACTIVE_EXECUTION_MODE=process`, so previews, traces, free-code steps and the optimiser estimate run in worker processes as in production; an `in_process`-marked test stays in threads |
-| `ci.yml` | `backend-314-probe` | push+PR | **No** (`continue-on-error: true`; advisory only) | py3.14 forward-looking probe: `uv sync` (expected to fail until catboost ships cp314 wheels) → full suite if sync succeeds |
 | `ci.yml` | `perf` | push+PR | **Yes** | `uv run python scripts/run_perf_suite.py --output-dir .cache/perf` |
 | `ci.yml` | `optional-deps-smoke` | push+PR | **Yes** | core install with the test harness alone (`uv sync --locked --no-default-groups --group test-harness`) → a step asserting core MLflow is present and the Databricks SQL connector absent → `uv run --no-sync pytest tests/test_optional_dependency_matrix.py -q` |
 | `ci.yml` | `optional-deps-present-smoke` | push+PR | **Yes** | `uv sync --group dev --locked` → `pytest tests/test_optional_dependency_extras.py -q` |
-| `ci.yml` | `package-smoke` | push+PR | **Yes** | `HAUTE_BUILD_FRONTEND=1 uv build --sdist --wheel` → `scripts/package_install_smoke.py`: wheel, then sdist, each into a fresh venv, compiled → `package_smoke_check.py` + `haute --help` |
+| `ci.yml` | `package-smoke` | push+PR | **Yes** | `HAUTE_BUILD_FRONTEND=1 uv build --sdist --wheel` → `scripts/package_install_smoke.py`: wheel, then sdist, each into a fresh venv, compiled → `package_smoke_check.py` + `haute --help` → `scripts/no_uv_install_smoke.py lock`: a workbench project scaffolded with uv off PATH, then `haute ci lock` making its `uv.lock` and `requirements.lock.txt`, uploaded as the `no-uv-project` artifact |
+| `ci.yml` | `no-uv-laptop` (windows-latest, py3.14, no uv installed) | push+PR | **Yes** | needs `package-smoke` → `python scripts/no_uv_install_smoke.py laptop`: refuses a runner with uv on PATH; a new project by pip alone (`python -m venv`, `python -m pip install` of the wheel, `python -m haute init`, `python -m haute serve` answering); then the `no-uv-project` artifact installed with `python -m pip install --require-hashes --only-binary=:all: -r requirements.lock.txt` and served |
 | `ci.yml` | `platform-smoke` (×2: windows-latest, macos-latest) | push+PR | **Yes** | `pytest tests/test_path_resolution.py tests/test_pipeline_runtime_path_validation.py tests/test_test_debt.py tests/test_file_ops.py tests/test_write_sandbox_guard.py tests/test_data_io_roundtrips.py -q` |
 | `ci.yml` | `docs-build` | push+PR | **Yes** | `uv sync --group dev --locked` → `uv run mkdocs build --strict` |
 | `ci.yml` | `mutation-config-smoke` | push+PR | **Yes** | `uv run python scripts/run_mutation_suite.py --dry-run --output-dir .mutation-plan --run-id ci` |
@@ -73,8 +72,8 @@ matters for a PR if it runs on `pull_request: branches: [main]`.
    half is covered from either entry point. **Gap vs CI:** CI splits this across parallel jobs
    (static gates + build on py3.12; four coverage shards; a gate job that
    combines them and enforces 90%) rather than one job, and separately runs
-   `backend-compat` (full suite, **no** coverage) on py3.11 and py3.13 in
-   three shards each, plus a non-blocking `backend-314-probe`. The shards
+   `backend-compat` (full suite, **no** coverage) on py3.11, py3.13 and
+   py3.14 in three shards each. The shards
    together run exactly the unsharded suite, so one local run covers all of
    them; to reproduce a single CI shard, pass its `--shard`, e.g.
    `uv run pytest tests/ -q -n 4 --shard=2/4 --shard-lane=coverage` (add
@@ -256,13 +255,12 @@ matters for a PR if it runs on `pull_request: branches: [main]`.
    but it is not mirrored.
 5. **Multi-Python matrix.** `preflight.sh` runs one interpreter (3.12,
    matching `backend-coverage-shard`/`backend-coverage-gate`). CI additionally
-   runs the full suite **without coverage** on py3.11 and py3.13
-   (`backend-compat`), re-resolves and tests at the published dependency
-   floors on py3.11 (`dependency-floors` — mirrored above, gate 5), and runs a
-   **non-blocking** py3.14 probe (`backend-314-probe`, excluded — see
-   Justifications). uv can fetch 3.11/3.13 locally; to mirror `backend-compat`,
+   runs the full suite **without coverage** on py3.11, py3.13 and py3.14
+   (`backend-compat`), and re-resolves and tests at the published dependency
+   floors on py3.11 (`dependency-floors` — mirrored above, gate 5). uv can
+   fetch 3.11/3.13/3.14 locally; to mirror `backend-compat`,
    re-run the suite under each (see runlist Step A-matrix). Running the *full*
-   backend preflight (including the 90% coverage gate) under 3.11/3.13, as the
+   backend preflight (including the 90% coverage gate) under each, as the
    runlist does, is a **stricter** check than `backend-compat` itself performs
    (which drops coverage) — that's fine, just not an exact 1:1 mirror. Cost: 2×
    the backend test time. **Residual risk if skipped:** version-conditional
@@ -386,12 +384,12 @@ bash scripts/preflight.sh --frontend-only     # dependency pins, tsc, eslint, vi
 # --- A-matrix. backend-compat: full suite, no coverage, on the supported version edges (ci.yml backend-compat) ---
 # ruff/mypy/format/build are config-pinned to py311 semantics (ruff target-version=py311,
 # mypy python_version=3.11) → interpreter-invariant; only the test suite varies by interpreter.
-# CI's backend-compat DROPS coverage on 3.11/3.13 (coverage is enforced once, on 3.12, by
+# CI's backend-compat DROPS coverage on 3.11/3.13/3.14 (coverage is enforced once, on 3.12, by
 # backend-coverage-gate). Running the *full backend preflight* (incl. coverage) under each below
 # is therefore a superset of backend-compat, not an exact 1:1 mirror — the stricter check is
 # harmless. Each interpreter gets its OWN env (never the ambient .venv, or you clobber the env
 # gates A–D depend on):
-for PY in 3.11 3.13; do
+for PY in 3.11 3.13 3.14; do
   UV_PROJECT_ENVIRONMENT=.venv-$PY uv sync --group dev --locked --python $PY \
     || { echo "sync FAIL $PY"; break; }
   UV_PROJECT_ENVIRONMENT=.venv-$PY uv run --no-sync bash scripts/preflight.sh --backend-only \
@@ -399,7 +397,7 @@ for PY in 3.11 3.13; do
 done
 # To match backend-compat exactly (full suite, no coverage) rather than the stricter superset above:
 #   UV_PROJECT_ENVIRONMENT=.venv-$PY uv run --no-sync pytest tests/ -q -n 4 --timeout=60 --timeout-method=signal
-# A bare `pytest tests/` loop with no coverage is what backend-compat itself runs on 3.11/3.13 —
+# A bare `pytest tests/` loop with no coverage is what backend-compat itself runs on 3.11/3.13/3.14 —
 # but it is NOT an acceptable substitute on 3.12, the reference interpreter backend-coverage-gate
 # enforces 90% + critical-coverage against.
 
@@ -463,16 +461,17 @@ uv run python scripts/run_mutation_suite.py --output-dir mutation-artifacts --ch
 - **Artifact-upload steps across all jobs** — `actions/upload-artifact` /
   `upload-pages-artifact` are post-hoc (`if: always()`); they cannot fail the
   underlying check. Excluded.
-- **Multi-Python matrix** — *not* passed over; `backend-compat` (3.11/3.13) is
-  mirrored in A-matrix and `dependency-floors` (3.11, re-resolved) in
-  A-floors. Listed as a deficiency only in the sense that the default
-  `preflight.sh` runs one interpreter, so both must be run explicitly.
-- **`backend-314-probe`** — excluded because it is **non-blocking**
-  (`continue-on-error: true`): it can go red without failing the PR check. It
-  exists to give early warning of a cp314 wheel gap (catboost is the likely
-  blocker), not to gate anything. If you have Python 3.14 locally, `uv sync
-  --group dev --locked --python 3.14` reproduces the same fail-fast signal;
-  not added to the runlist since a red result can never block a push.
+- **Multi-Python matrix** — *not* passed over; `backend-compat`
+  (3.11/3.13/3.14) is mirrored in A-matrix and `dependency-floors` (3.11,
+  re-resolved) in A-floors. Listed as a deficiency only in the sense that the
+  default `preflight.sh` runs one interpreter, so each must be run explicitly.
+- **`no-uv-laptop`** — a Windows runner on Python 3.14 with no uv installed,
+  fed the project `package-smoke` locked on Linux. Not mirrored: it needs both
+  systems. On Windows, with a Python 3.14 and a PATH that holds no uv, its two
+  halves run from one computer: `uv run --no-project python
+  scripts/no_uv_install_smoke.py lock --dist dist-smoke --project <folder>`,
+  then, in a shell whose PATH leaves uv out, `python
+  scripts/no_uv_install_smoke.py laptop --project <folder> --python 3.14`.
 - **`dependencies.yml` (`unlocked-resolve`)** — excluded because it is **not a
   PR gate** (`workflow_dispatch` + weekly cron only). Like `performance.yml`,
   it deliberately tests the *index's* state, not the *diff's*, so it must not
