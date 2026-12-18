@@ -46,7 +46,7 @@ import time
 from pathlib import Path
 
 try:
-    from scripts import init_smoke
+    import scripts.init_smoke as init_smoke
 except ModuleNotFoundError:  # Direct ``python scripts/no_uv_install_smoke.py`` execution.
     import init_smoke  # type: ignore[import-not-found,no-redef]
 
