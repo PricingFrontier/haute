@@ -110,7 +110,8 @@ def test_reaper_skips_symlink_and_reaps_exact_stale_cutoff(
     assert report["skipped"] == 1
     assert not stale.exists()
     assert target.exists()
-    assert link.is_symlink()
+    # By lstat, which the Windows stand-in answers: Python 3.14's is_symlink() no longer asks it.
+    assert stat.S_ISLNK(link.lstat().st_mode)
 
 
 def test_reaper_does_not_resolve_ordinary_direct_child(

@@ -144,6 +144,11 @@ def _serve_and_check(python: Path, project: Path, log_path: Path, env: dict[str,
     serve_env.pop("HAUTE_DISABLE_LOCAL_SESSION_AUTH", None)
     serve_env.pop("HAUTE_TRUSTED_HOSTS", None)
     _log(f"python -m haute serve on {base_url}")
+    # Named by its literal, as init_smoke does: mypy checks a platform's own names by it.
+    if sys.platform == "win32":
+        creationflags = subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        creationflags = 0
     with log_path.open("wb") as log_file:
         server = subprocess.Popen(
             [str(python), "-m", "haute", "serve", "--no-browser", "--port", str(port)],
@@ -151,7 +156,7 @@ def _serve_and_check(python: Path, project: Path, log_path: Path, env: dict[str,
             env=serve_env,
             stdout=log_file,
             stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if IS_WINDOWS else 0,
+            creationflags=creationflags,
         )
         try:
             init_smoke._wait_until_ready(base_url, server)

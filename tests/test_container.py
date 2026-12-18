@@ -12,6 +12,7 @@ import threading
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import polars as pl
@@ -653,14 +654,30 @@ class TestGenerateAppSource:
         assert record.getMessage() == f"deploy_request_failed request_id={body['request_id']}"
 
     @pytest.mark.parametrize(
-        "body",
-        [b'{"age": ' + b"9" * 4400 + b"}", b"[" * 100_000 + b"]" * 100_000],
+        ("body", "recurses_out"),
+        [
+            (b'{"age": ' + b"9" * 4400 + b"}", False),
+            (b"[" * 100_000 + b"]" * 100_000, True),
+        ],
         ids=["integer-past-the-digit-limit", "nesting-past-the-recursion-limit"],
     )
     def test_json_python_cannot_read_is_an_invalid_json_422(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: bytes
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: bytes, recurses_out: bool
     ) -> None:
+        """Where Python's reader gives up on nesting differs by version: at its recursion
+        limit before 3.14, and from 3.14 at the stack it has left, where a Linux process
+        reads these 100,000 levels. So the reader is made to recurse out on this body, as it
+        does at its real limit, whatever the version."""
         module = _load_generated_app(tmp_path, monkeypatch, pl.DataFrame({"premium": [100.0]}))
+        if recurses_out:
+            loads = json.loads
+
+            def recursing(raw: Any, *args: Any, **kwargs: Any) -> Any:
+                if raw == body:
+                    raise RecursionError("maximum recursion depth exceeded while decoding")
+                return loads(raw, *args, **kwargs)
+
+            monkeypatch.setattr(json, "loads", recursing)
 
         response = TestClient(module.app).post(
             "/quote", content=body, headers={"Content-Type": "application/json"}
