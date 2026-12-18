@@ -685,7 +685,8 @@ levels use (`run_synchronous_analysis` inside `run_until_disconnected`):
   label's text, and a member finer than its column's unit, or a time member with an offset, is
   refused. `tests/test_temporal_text.py` checks `temporal_text` against
   Python's own `isoformat()` and `str(timedelta)` wherever Python holds the value, across
-  units and zones, and pins the nine-digit forms and an offset with seconds. An invalid card answers HTTP 400 naming its field; each formula failure kind answers
+  units and zones, and pins the nine-digit forms, an offset with seconds, and the
+  spellings the supported Pythons read apart, which it refuses. An invalid card answers HTTP 400 naming its field; each formula failure kind answers
   its exact message; a memory limit during a formula pivot ends `memory_limited`; and a copied
   Explore node served the first node's cached matrix is answered under its own id. The four hard
   bounds (row groups, column groups, displayed cells, and filter members) are each pinned at and

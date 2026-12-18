@@ -1180,12 +1180,18 @@ is no eager dataframe or collect-then-write fallback.
   seconds left out), read as Python reads it, its date found as Python finds it
   (`_date_length`), with the digits past the sixth of the fraction ending its clock (after
   `.` or `,`) added rather than cut, and a fraction inside an offset (`+01:00:00.5`) the
-  offset's. A fraction is read only after seconds: a clock that stops at its hours or its
-  minutes and then carries one (`09:30.5`, `0930,5`, `09.5`) is refused as malformed on
-  every Python, by Haute's own rule ahead of Python's reader. ISO 8601 makes such a
-  fraction one of the minute or the hour, Python before 3.14 read it as one of a second
-  (`09:30.5` as 09:30:00.5) and Python from 3.14 refuses it, so no reading of it is the
-  same value everywhere. For a time, any spelling `time.fromisoformat` accepts, likewise; for a
+  offset's. The same text is the same value, or the same refusal, on every supported
+  Python: what `fromisoformat` reads one way on one Python and another way, or not at all,
+  on the next is refused as malformed by Haute's own rules ahead of Python's reader
+  (`_refuse_what_pythons_read_apart`). A fraction is read only after seconds: after a
+  clock's or an offset's hours or minutes (`09:30.5`, `0930,5`, `09.5`, `+01:00.5`) ISO
+  8601 makes it a fraction of the minute or the hour, Python before 3.14 read it as one
+  of a second (`09:30.5` as 09:30:00.5) and Python from 3.14 refuses it. Hours run from
+  00 to 23: `24:00`, a day's end, is the next day's midnight to Python from 3.14 and no
+  time to Python before it. `tests/test_temporal_text_spellings.py` holds every supported
+  Python to one record of what some eleven thousand spellings read as
+  (`tests/temporal_text_spellings.json`), CI running it on each. For a time, any spelling
+  `time.fromisoformat` accepts (it may open with `T`), likewise; for a
   duration, the text `temporal_text` writes. `moment_nanoseconds(text)` is a date or
   date-time text's moment so read, in nanoseconds from 1970 (an aware one's instant in UTC,
   a naive one's wall clock), and whether it is aware, which orders boundaries no column

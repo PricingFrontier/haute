@@ -279,6 +279,13 @@ def test_a_spelling_python_reads_is_read_as_python_reads_it(text: str) -> None:
         ("0930.5", pl.Time()),
         ("09.5", pl.Time()),
         ("09:30.0000002", pl.Time()),
+        # A time may open with T, and the rule is the same behind it.
+        ("T09:30.5", pl.Time()),
+        ("t09,5", pl.Time()),
+        # An offset's fraction after its hours or minutes, whatever the clock holds.
+        ("2024-03-01T09:30:00+01:00.5", pl.Datetime("us", "UTC")),
+        ("2024-03-01T09:30:00.25+01.5", pl.Datetime("us", "UTC")),
+        ("2024-03-01T09:30:00-0130,5", pl.Datetime("us", "UTC")),
     ],
 )
 def test_a_fraction_after_the_hours_or_minutes_is_refused_on_every_python(
@@ -288,6 +295,32 @@ def test_a_fraction_after_the_hours_or_minutes_is_refused_on_every_python(
         temporal_physical(text, dtype)
 
     assert refused.value.reason == "malformed"
+
+
+@pytest.mark.parametrize(
+    ("text", "dtype"),
+    [
+        # Python from 3.14 reads each as the next day's midnight; Python before it reads none.
+        ("2024-03-01T24:00", pl.Datetime("us")),
+        ("2024-03-01T24:00:00", pl.Datetime("us")),
+        ("2024-03-01 2400", pl.Datetime("us")),
+        ("2024-03-01T24:00:00.000+01:00", pl.Datetime("us", "UTC")),
+        ("24:00", pl.Time()),
+        ("T24:00:00", pl.Time()),
+    ],
+)
+def test_hour_twenty_four_is_refused_on_every_python(text: str, dtype: pl.DataType) -> None:
+    with pytest.raises(TemporalTextError, match="its hours run from 00 to 23") as refused:
+        temporal_physical(text, dtype)
+
+    assert refused.value.reason == "malformed"
+
+
+def test_an_hour_that_only_holds_the_digits_of_twenty_four_is_read() -> None:
+    assert temporal_physical("02:24:00", pl.Time()) == (2 * 60 + 24) * 60 * 10**9
+    assert temporal_physical("2024-03-01T12:24", pl.Datetime("us")) == temporal_physical(
+        "2024-03-01T12:24:00", pl.Datetime("us")
+    )
 
 
 def test_a_moment_with_a_fraction_after_its_minutes_is_refused_on_every_python() -> None:
