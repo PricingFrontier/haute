@@ -931,15 +931,10 @@ def _provider(project: Path, provider: str) -> None:
     toml.write_text(text.replace(line, f'provider = "{provider}"', 1), encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
-)
-def test_update_refuses_requirements_lock_where_ci_cannot_make_it(
-    runner, project: Path, provider: str, named: str
-) -> None:
-    """Azure DevOps and GitLab have no CI lock: the editor could not tell a lock their CI
-    made from a planted one (specs/pipeline-config, ``[ci] requirements_lock``)."""
-    _provider(project, provider)
+def test_update_refuses_requirements_lock_where_ci_cannot_make_it(runner, project: Path) -> None:
+    """GitLab has no CI lock: the sign-in Git holds for it may not read a pipeline's
+    artifacts (specs/pipeline-config, ``[ci] requirements_lock``)."""
+    _provider(project, "gitlab")
     _set_under_ci(project, "requirements_lock = true")
     before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
 
@@ -948,25 +943,41 @@ def test_update_refuses_requirements_lock_where_ci_cannot_make_it(
     assert result.exit_code == 1
     said = " ".join(result.output.split())
     assert (
-        f"[ci] requirements_lock is for GitHub: CI cannot make the package lock on {named}" in said
+        "[ci] requirements_lock is for GitHub and Azure DevOps: CI cannot make the package "
+        "lock on GitLab" in said
     )
     assert "Traceback" not in result.output
     after = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
     assert after == before
 
 
-@pytest.mark.parametrize(
-    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
-)
-def test_lock_refuses_a_project_whose_ci_cannot_make_it(
-    runner, project: Path, provider: str, named: str
+def test_update_on_azure_devops_writes_the_lock_run_and_says_push_starts_it(
+    runner, project: Path
 ) -> None:
-    _provider(project, provider)
+    """On Azure DevOps no push starts a run for a working branch: the pipeline takes a run
+    parameter, and the editor's Push starts the run that makes the lock."""
+    _provider(project, "azure-devops")
+    _set_under_ci(project, "requirements_lock = true")
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    pipeline = (project / "azure-pipelines.yml").read_text(encoding="utf-8")
+    assert "  - name: packageLock\n" in pipeline
+    assert "uv run haute ci lock" in pipeline
+    said = " ".join(result.output.split())
+    assert "in the Package lock run the editor's Push starts" in said
+    assert "a Push once that run has finished brings both in" in said
+    assert _CI_MAKES_IT not in said
+
+
+def test_lock_refuses_a_project_whose_ci_cannot_make_it(runner, project: Path) -> None:
+    _provider(project, "gitlab")
 
     result = runner.invoke(cli, ["ci", "lock"])
 
     assert result.exit_code == 1
-    assert f"CI cannot make the package lock on {named}" in " ".join(result.output.split())
+    assert "CI cannot make the package lock on GitLab" in " ".join(result.output.split())
     assert not (project / "haute-lock").exists()
 
 

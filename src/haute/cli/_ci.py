@@ -203,10 +203,15 @@ def handle_ci_update() -> None:
     else:
         click.echo("The CI files are up to date.")
     if requirements_lock and not (project_dir / REQUIREMENTS_LOCK_FILE).exists():
+        made = (
+            "in the Package lock run the editor's Push starts, and a Push once that run has "
+            "finished brings both in."
+            if deploy_config.ci.provider == "azure-devops"
+            else "at the next push, in its Package lock run, and Push in the editor brings both in."
+        )
         click.echo(
             f"[ci] requirements_lock is on and there is no {REQUIREMENTS_LOCK_FILE} yet. CI "
-            "makes it, with uv.lock, at the next push, in its Package lock run, and Push in the "
-            "editor brings both in."
+            f"makes it, with uv.lock, {made}"
         )
 
 

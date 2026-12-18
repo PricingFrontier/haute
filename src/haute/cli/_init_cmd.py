@@ -1013,8 +1013,9 @@ def handle_init(config: InitConfig) -> None:
         requirement = "haute[azure]" if answers.target in SERVICE_UPDATED_TARGETS else "haute"
     # A project started where uv is not on PATH has its lock made by CI (``[ci]
     # requirements_lock``), the one place uv runs, where the editor can read what CI made:
-    # GitHub's alone (CI_LOCK_PROVIDERS). A re-run keeps the setting the project has, whose
-    # computer runs it saying nothing of the team's, unless it moves the project off GitHub.
+    # GitHub's and Azure DevOps' (CI_LOCK_PROVIDERS). A re-run keeps the setting the project
+    # has, whose computer runs it saying nothing of the team's, unless it moves the project to
+    # a provider with no CI lock.
     if previous is not None:
         previous_ci = previous.get("ci")
         lock_in_ci = (
@@ -1227,10 +1228,16 @@ def handle_init(config: InitConfig) -> None:
             click.echo("  cp .env.example .env   # fill in credentials")
         click.echo("  python -m haute serve  # with this environment's Python")
         if lock_in_ci:
+            made = (
+                "Push in the editor starts its Package lock run, and a Push once that run"
+                " has finished brings them in."
+                if ci == "azure-devops"
+                else "at the first push, in its Package lock run, and Push in the editor"
+                " brings them in."
+            )
             click.echo(
                 "\nuv is not on PATH, so CI makes uv.lock and requirements.lock.txt"
-                " ([ci] requirements_lock): at the first push, in its Package lock run,"
-                " and Push in the editor brings them in."
+                f" ([ci] requirements_lock): {made}"
             )
         elif ci != "none" and ci not in CI_LOCK_PROVIDERS:
             click.echo(

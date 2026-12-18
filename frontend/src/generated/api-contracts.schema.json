@@ -12244,7 +12244,8 @@
           "enum": [
             "committed",
             "saved",
-            "not-taken"
+            "not-taken",
+            "pending"
           ],
           "title": "State",
           "type": "string"

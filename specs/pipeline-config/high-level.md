@@ -1071,7 +1071,7 @@ checks lock the packages first when `uv.lock` is missing or no longer matches
 `pyproject.toml`, so every check still runs, and the lint job then holds the branch to its
 own files (`haute ci lock`): when `uv.lock` or `requirements.lock.txt` as committed is not
 what locking and exporting `pyproject.toml` gives, it fails, saying to press Push in the
-editor. A workflow of its own, Package lock (`lock.yml`), runs the same check on each push to a
+editor. On GitHub a workflow of its own, Package lock (`lock.yml`), runs the same check on each push to a
 branch other than `main` and the editor's save branches that changes `pyproject.toml`, `uv.lock` or `requirements.lock.txt`,
 or the workflow and its setup (so the push that brings the workflow in starts its first run),
 and when the lock is stale keeps the two files it made with the run, as the run's artifact
@@ -1093,27 +1093,49 @@ save history (a commit CI added would leave Catch up refusing, and Spin off a co
 on, once the analyst had saved again), and because GitHub and GitLab start no checks for a
 commit a pipeline pushes with its own token. Keeping an artifact needs nothing a run lacks, so
 the lint job is given no permission to push. Reading it needs the sign-in Git holds for github.com, which may read
-the repository's workflow runs. The setting is GitHub's alone: GitHub writes a run's artifacts
+the repository's workflow runs. That proof is GitHub's alone: GitHub writes a run's artifacts
 from that run's own jobs and nowhere else.
 
-Azure DevOps and GitLab have no CI lock (Ralph, 2026-12-13), since the editor could not tell a
-lock their CI made from one put there by someone else. On GitLab the sign-in Git Credential
-Manager holds may read and write the repository and nothing else, and a pipeline's artifacts
-need API access. On Azure DevOps any project Contributor may attach an artifact to any build
-(Update build information, which Contributors hold by default), and a job of any pipeline,
-which any Contributor can run, may add records to any build's timeline and mark a skipped step
-succeeded (probed on the rehearsal organisation, 2026-12-13), so neither a build's artifacts
-nor its timeline say which job produced a lock. `requirements_lock` with `provider =
-"azure-devops"` or `"gitlab"` is refused by `haute ci update`, never written by `haute init`,
-and never offered by the editor; such a project whose computers bar uv has its `uv.lock` and
-`requirements.lock.txt` made where uv is installed, and committed. On Azure DevOps that can be a
-build machine: the docs give a pipeline a person adds and runs by hand, then downloads the two
-files from a run they started themselves. Haute writes no such pipeline and
-reads nothing from it, so the decision above stands.
+GitLab has no CI lock (Ralph, 2026-12-13): the sign-in Git Credential Manager holds for it
+may read and write the repository and nothing else, and a pipeline's artifacts need API
+access. `requirements_lock` with `provider = "gitlab"` is refused by `haute ci update`, never
+written by `haute init`, and never offered by the editor; such a project whose computers bar
+uv has its `uv.lock` and `requirements.lock.txt` made where uv is installed, and committed.
 
-`haute init` turns the setting on when it is run on a computer with no uv, for GitHub. The
+Azure DevOps has one, without GitHub's proof of which job made it (Ralph, 2026-12-17: "yes
+reverse it [...] The priority is making haute easy to get working", reversing his decision of
+2026-12-13 that it have none). On Azure DevOps any project Contributor may attach an artifact
+to any build (Update build information, which Contributors hold by default), and a job of any
+pipeline, which any Contributor can run, may add records to any build's timeline and mark a
+skipped step succeeded (probed on the rehearsal organisation, 2026-12-13), so neither a
+build's artifacts nor its timeline say which job produced a lock. Someone allowed to
+contribute to the project could therefore put a lock of their choosing on an analyst's run,
+and the analyst's Push would commit it as the analyst's. That is accepted: such a person may
+as a rule push to the branch itself, the lock reaches the default branch through a pull
+request either way, and a pricing team that cannot run uv otherwise makes no lock at all. The
+docs say whom the setting trusts.
+
+Its lock has no workflow of its own, since Azure DevOps gives a file one trigger and a second
+pipeline would need its own permission on the project's agent pool. `azure-pipelines.yml`
+takes a run parameter instead, `packageLock` ("Make the package lock"). Template expressions
+put a run's stages in it as it is queued: a run started with the parameter on holds the one
+stage Package lock, and every other run the stages it held before, so a Package lock run
+names no environment or service connection and deploys nothing, on any branch. Its job
+checks the commit out clean (a kept agent's folder holds what the last run left, and the lock
+is made from the commit's files alone), locks the packages and runs `haute ci lock`; when
+that finds the lock stale, the folder it wrote is kept as the run's artifact
+`haute-lock-<attempt>`. No push starts such a run. The editor's Push starts one once its push
+has landed, and a later Push reads the lock from it
+([git integration](../git-integration/high-level.md)); a person starts one from the
+pipeline's Run pipeline and downloads the artifact, the way for a computer whose sign-ins
+cannot read runs. The Validate stage's jobs lock before they install and its lint job runs
+`haute ci lock`, as GitHub's checks do, so a pull request whose lock is stale fails saying
+so; the stages that deploy install the lock their commit holds.
+
+`haute init` turns the setting on when it is run on a computer with no uv, for GitHub and
+Azure DevOps. The
 editor offers to turn it on when it runs on a computer with no uv in a project whose CI is
-GitHub's and the setting off
+GitHub's or Azure DevOps' and the setting off
 ([git integration](../git-integration/high-level.md)), which covers a project started where uv
 is installed and worked on from computers where it is not (Ralph, 2026-12-12). Turning it on
 there writes the setting and the CI files `haute ci update` would write with it. Whichever of the three writes CI files with the setting on

@@ -20,6 +20,7 @@ follows no redirect and is redacted from every message.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -246,11 +247,11 @@ def access_token(az: str, project_dir: Path) -> str:
     return token
 
 
-def _redacted(text: str, token: str) -> str:
-    """*text* with *token* and anything credential-shaped taken out."""
+def _redacted(text: str, *secrets: str) -> str:
+    """*text* with each of *secrets* and anything credential-shaped taken out."""
     from haute._credential_security import redact_sensitive_text
 
-    return redact_sensitive_text(text, known_secrets=(token,) if token else ())
+    return redact_sensitive_text(text, known_secrets=tuple(s for s in secrets if s))
 
 
 # ── Azure DevOps' REST API ──────────────────────────────────────────
@@ -258,10 +259,27 @@ def _redacted(text: str, token: str) -> str:
 
 @dataclass(frozen=True)
 class _Session:
-    """One repository's project on Azure DevOps, asked as *token*'s account."""
+    """One repository's project on Azure DevOps, asked as *token*'s account: the Azure CLI's
+    token, sent as a bearer token, or with *git_user* the password Git holds for the remote,
+    sent as Git sends it (``haute._azure_lock_run``)."""
 
     repository: AzureRepository
     token: str
+    git_user: str | None = None
+
+    @property
+    def _pair(self) -> str:
+        return base64.b64encode(f"{self.git_user}:{self.token}".encode()).decode("ascii")
+
+    @property
+    def authorization(self) -> str:
+        """The ``Authorization`` header's value."""
+        return f"Bearer {self.token}" if self.git_user is None else f"Basic {self._pair}"
+
+    @property
+    def secrets(self) -> tuple[str, ...]:
+        """Every form of the credential a message could repeat."""
+        return (self.token,) if self.git_user is None else (self.token, self._pair)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -275,6 +293,11 @@ def _refusal(session: _Session, exc: urllib.error.HTTPError) -> _RefusedError:
     """What Azure DevOps' refusal *exc* says, in its own message where it gave one."""
     organization = session.repository.organization
     if exc.code in _NOT_SIGNED_IN:
+        if session.git_user is not None:
+            return _RefusedError(
+                f"Azure DevOps did not accept the sign-in Git holds for {organization}.",
+                exc.code,
+            )
         return _RefusedError(
             f"Azure DevOps did not accept the Azure CLI's sign-in for {organization}: run "
             "`az login` as an account of that organization.",
@@ -287,7 +310,7 @@ def _refusal(session: _Session, exc: urllib.error.HTTPError) -> _RefusedError:
             message = answer["message"].strip()
     except (OSError, ValueError):
         message = ""
-    said = f": {_redacted(message, session.token)}" if message else "."
+    said = f": {_redacted(message, *session.secrets)}" if message else "."
     return _RefusedError(f"Azure DevOps answered HTTP {exc.code}{said}", exc.code)
 
 
@@ -310,7 +333,7 @@ def _ask(
     asked = urlencode({**(query or {}), "api-version": _API_VERSION})
     url = f"https://{_API_HOST}/{organization}/{project}/_apis/{resource}?{asked}"
     headers = {
-        "Authorization": f"Bearer {session.token}",
+        "Authorization": session.authorization,
         "Accept": "application/json",
         # A token Azure DevOps does not accept is then answered 401, not a sign-in page.
         "X-TFS-FedAuthRedirect": "Suppress",
@@ -329,7 +352,7 @@ def _ask(
     except urllib.error.HTTPError as exc:
         raise _refusal(session, exc) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        reason = _redacted(str(getattr(exc, "reason", exc)), session.token)
+        reason = _redacted(str(getattr(exc, "reason", exc)), *session.secrets)
         raise CiPipelineError(f"Azure DevOps could not be reached: {reason}") from exc
     try:
         return json.loads(answer.decode("utf-8")), more or None

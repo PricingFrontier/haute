@@ -2005,7 +2005,7 @@ export interface GitCiSecrets {
 }
 export interface GitPackageLock {
   reason: string | null;
-  state: 'committed' | 'saved' | 'not-taken';
+  state: 'committed' | 'saved' | 'not-taken' | 'pending';
 }
 export interface GitCiLockResponse {
   files: string[];

@@ -1335,10 +1335,20 @@ _GITHUB_SETUP_LOCKING = f"{_GITHUB_SETUP}        with:\n          lock: true\n"
 _GITHUB_READS_RUNS = "    permissions:\n      actions: read\n      contents: read\n"
 
 #: The providers whose runs keep the package lock CI makes where the editor's Push can read
-#: it (specs/pipeline-config, ``[ci] requirements_lock``): GitHub alone. The sign-in Git
-#: Credential Manager holds for GitLab may not read a pipeline's artifacts, and on Azure
-#: DevOps nothing proves which pipeline's job kept an artifact, so neither has a CI lock.
-CI_LOCK_PROVIDERS = frozenset({"github"})
+#: it (specs/pipeline-config, ``[ci] requirements_lock``): GitHub and Azure DevOps. The
+#: sign-in Git Credential Manager holds for GitLab may not read a pipeline's artifacts, so it
+#: has no CI lock. On Azure DevOps nothing proves which pipeline's job kept an artifact, which
+#: is accepted there (Ralph, 2026-12-17).
+CI_LOCK_PROVIDERS = frozenset({"github", "azure-devops"})
+#: The run parameter of an Azure DevOps pipeline whose box, ticked when the pipeline is run by
+#: hand or set by the editor's Push, makes the run a Package lock run: the one stage
+#: :data:`AZURE_DEVOPS_LOCK_STAGE` and no other (:func:`_azure_devops_with_lock_run`).
+AZURE_DEVOPS_LOCK_PARAMETER = "packageLock"
+AZURE_DEVOPS_LOCK_STAGE = "PackageLock"
+#: How every generated Azure DevOps and GitLab job installs the project, and how a check of a
+#: project whose computers bar uv does: the packages locked first.
+_PIP_UV_SYNC = 'pip install "uv>=0.5,<1" && uv sync --frozen'
+_PIP_UV_LOCK_AND_SYNC = 'pip install "uv>=0.5,<1" && uv lock && uv sync --frozen'
 
 _CI_PROVIDER_NAMES = {"github": "GitHub", "gitlab": "GitLab", "azure-devops": "Azure DevOps"}
 
@@ -1355,21 +1365,24 @@ def ci_lock_refused(provider: str) -> str | None:
     if provider in CI_LOCK_PROVIDERS or provider not in _CI_PROVIDER_NAMES:
         return None
     return (
-        f"[ci] requirements_lock is for GitHub: CI cannot make the package lock on "
-        f"{_CI_PROVIDER_NAMES[provider]}, since the editor's Push cannot read a lock its runs "
+        "[ci] requirements_lock is for GitHub and Azure DevOps: CI cannot make the package lock "
+        f"on {_CI_PROVIDER_NAMES[provider]}, since the editor's Push cannot read a lock its runs "
         "keep. Make uv.lock and requirements.lock.txt where uv is installed and commit them, "
         "and take requirements_lock out of haute.toml."
     )
 
 
-def _with_ci_lock(files: dict[str, str], ci: str) -> dict[str, str]:
-    """*files*, GitHub's generated set, for a project whose computers bar uv, where CI makes
-    ``uv.lock`` and :data:`REQUIREMENTS_LOCK_FILE` (specs/pipeline-config, ``[ci]
-    requirements_lock``): every check locks before it installs, the lint job's ruff block
-    is :data:`_LOCK_AND_RUFF_CHECKS`, and the Package lock workflow (:func:`github_lock_yml`)
-    keeps the lock a push's run makes. No other job locks: a deploy installs the lock its
-    commit holds, and no job may push. ``"none"`` has no files; a provider whose runs keep
-    no lock Push reads (:data:`CI_LOCK_PROVIDERS`) raises ``ValueError``."""
+def _with_ci_lock(files: dict[str, str], ci: str, *, python_version: str) -> dict[str, str]:
+    """*files*, GitHub's or Azure DevOps' generated set, for a project whose computers bar
+    uv, where CI makes ``uv.lock`` and :data:`REQUIREMENTS_LOCK_FILE` (specs/pipeline-config,
+    ``[ci] requirements_lock``): every check locks before it installs, the lint job's ruff
+    block is :data:`_LOCK_AND_RUFF_CHECKS`, and a run keeps the lock it makes: on GitHub a
+    push's run of the Package lock workflow (:func:`github_lock_yml`), on Azure DevOps a run
+    of the pipeline started with :data:`AZURE_DEVOPS_LOCK_PARAMETER` on, whose job runs
+    *python_version* (:func:`_azure_devops_with_lock_run`). No other job locks: a deploy
+    installs the lock its commit holds, and no job may push. ``"none"`` has no files; a
+    provider whose runs keep no lock Push reads (:data:`CI_LOCK_PROVIDERS`) raises
+    ``ValueError``."""
     if not files:
         return files
     if ci not in CI_LOCK_PROVIDERS:
@@ -1379,10 +1392,113 @@ def _with_ci_lock(files: dict[str, str], ci: str) -> dict[str, str]:
         raise RuntimeError(f"{ci}'s generated files do not hold one lint job's ruff checks")
     checks = _lint_block(ci, _LOCK_AND_RUFF_CHECKS, _LOCK_AND_RUFF_STEP_NAME)
     files = {path: text.replace(ruff, checks) for path, text in files.items()}
+    if ci == "azure-devops":
+        return {
+            path: _azure_devops_with_lock_run(text, python_version) for path, text in files.items()
+        }
     files[f"{_GITHUB_SETUP_ACTION_DIR}/action.yml"] = github_setup_action_yml(lock=True)
     files[_GITHUB_CHECKS] = files[_GITHUB_CHECKS].replace(_GITHUB_SETUP, _GITHUB_SETUP_LOCKING)
     files[_GITHUB_LOCK_WORKFLOW] = github_lock_yml()
     return files
+
+
+#: The sibling that ends the Validate stage of an Azure DevOps pipeline: the next stage, its
+#: comment, or a template expression that inserts one, each at the stages' own depth.
+_AZURE_NEXT_STAGE = re.compile(r"^  (?:# ──|- )", re.MULTILINE)
+
+
+def _azure_devops_lock_stage(python_version: str) -> str:
+    """The Package lock stage of an Azure DevOps pipeline, in a run only when it is started
+    with :data:`AZURE_DEVOPS_LOCK_PARAMETER` on. Its job checks the commit out clean, since a
+    kept agent's folder holds what the last run left and the lock is made from the commit's
+    files alone; locks and installs, on *python_version*; and runs ``haute ci lock``. When
+    that wrote a lock (the commit's is stale), the folder is kept as the run's artifact,
+    named for the attempt so a run again never collides with an earlier one, and the job
+    fails; a failure that wrote none keeps nothing."""
+    from haute._package_lock import CI_LOCK_FOLDER
+
+    return f"""\
+  # ── Package lock (a run with the box ticked, by hand or by the editor's Push) ──
+  # Such a run holds this stage alone, and every other run the stages after it: template
+  # expressions put a run's stages in it as it is queued, so this one names no environment
+  # or service connection and deploys nothing, on any branch. It keeps the lock it makes
+  # with the run, for the editor's Push to bring in.
+  - ${{{{ if eq(parameters.{AZURE_DEVOPS_LOCK_PARAMETER}, true) }}}}:
+    - stage: {AZURE_DEVOPS_LOCK_STAGE}
+      displayName: Package lock
+      jobs:
+        - job: lock
+          displayName: Package lock
+          timeoutInMinutes: 10
+          pool:
+            vmImage: ubuntu-latest
+          steps:
+            - checkout: self
+              clean: true
+            - task: UsePythonVersion@0
+              inputs:
+                versionSpec: "{python_version}"
+            - script: {_PIP_UV_LOCK_AND_SYNC}
+              displayName: Install dependencies
+            - script: |
+                {_LOCK_CHECK_COMMAND} && exit 0
+                [ -d {CI_LOCK_FOLDER} ] && echo "##vso[task.setvariable variable=lockMade]true"
+                exit 1
+              displayName: Lock file check
+            - publish: {CI_LOCK_FOLDER}
+              artifact: {CI_LOCK_FOLDER}-$(System.JobAttempt)
+              displayName: Keep the lock CI made
+              condition: and(failed(), eq(variables['lockMade'], 'true'))
+  - ${{{{ if ne(parameters.{AZURE_DEVOPS_LOCK_PARAMETER}, true) }}}}:
+"""
+
+
+_AZURE_DEVOPS_LOCK_PARAMETER_ENTRY = f"""\
+  # Ticked, the run makes the package lock (uv.lock and requirements.lock.txt) and does
+  # nothing else. Haute's Push starts such a run itself.
+  - name: {AZURE_DEVOPS_LOCK_PARAMETER}
+    displayName: Make the package lock
+    type: boolean
+    default: false
+"""
+
+
+def _azure_devops_with_lock_run(text: str, python_version: str) -> str:
+    """*text*, an Azure DevOps pipeline whose lint job already holds the lock check, for a
+    project whose computers bar uv: the Validate stage's jobs lock before they install, the
+    pipeline takes :data:`AZURE_DEVOPS_LOCK_PARAMETER`, and a run holds the Package lock
+    stage (:func:`_azure_devops_lock_stage`) when it is on and the stages *text* held when it
+    is off, each nested under its template expression. A text that is not the generated
+    pipeline's shape raises ``RuntimeError``."""
+
+    def unexpected(what: str) -> RuntimeError:
+        return RuntimeError(f"Azure DevOps' generated pipeline {what}")
+
+    validate = text.find("  - stage: Validate\n")
+    if validate < 0:
+        raise unexpected("has no Validate stage")
+    after = _AZURE_NEXT_STAGE.search(text, validate + 1)
+    end = len(text) if after is None else after.start()
+    stage = text[validate:end]
+    if _PIP_UV_SYNC not in stage:
+        raise unexpected("installs nothing in its Validate stage")
+    text = text[:validate] + stage.replace(_PIP_UV_SYNC, _PIP_UV_LOCK_AND_SYNC) + text[end:]
+
+    head, marker, stages = text.partition("\nstages:\n")
+    if not marker or any(line and not line.startswith(" ") for line in stages.splitlines()):
+        raise unexpected("does not end with its stages")
+    declared = head.find("parameters:\n")
+    if declared < 0:
+        trigger = head.find("trigger:\n")
+        if trigger < 0:
+            raise unexpected("has no trigger")
+        entry = f"parameters:\n{_AZURE_DEVOPS_LOCK_PARAMETER_ENTRY}\n"
+        head = head[:trigger] + entry + head[trigger:]
+    else:
+        # After the parameters the pipeline has already: the block ends at its blank line.
+        block_end = head.index("\n\n", declared) + 1
+        head = head[:block_end] + _AZURE_DEVOPS_LOCK_PARAMETER_ENTRY + head[block_end:]
+    return head + marker + _azure_devops_lock_stage(python_version) + textwrap.indent(stages, "  ")
 
 
 def github_lock_yml() -> str:
@@ -3046,7 +3162,7 @@ def ci_files(
         service_connection=service_connection,
     )
     if requirements_lock:
-        files = _with_ci_lock(files, ci)
+        files = _with_ci_lock(files, ci, python_version=python_version)
     return _marked(_on_runner(files, ci, runner))
 
 
@@ -3706,7 +3822,7 @@ def workbench_ci_files(
         dev_service_connection=dev_service_connection,
     )
     if requirements_lock:
-        files = _with_ci_lock(files, ci)
+        files = _with_ci_lock(files, ci, python_version=python_version)
     return _marked(_on_runner(files, ci, runner))
 
 

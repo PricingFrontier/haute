@@ -287,13 +287,13 @@ class _GitHub:
             raise _unreachable(exc, "GitHub's storage") from None
 
 
-def _field(entry: Any, name: str, kind: type) -> Any:
+def _field(entry: Any, name: str, kind: type, *, who: str = "GitHub") -> Any:
     """*entry*'s *name*, of *kind*; one missing or of another type is
-    :class:`CiLockNotTakenError`. A bool is not an int."""
+    :class:`CiLockNotTakenError`, naming *who* answered. A bool is not an int."""
     value = entry.get(name) if isinstance(entry, dict) else None
     if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
         raise CiLockNotTakenError(
-            f"GitHub answered without the {name} Push reads, or with one of another kind, "
+            f"{who} answered without the {name} Push reads, or with one of another kind, "
             f"{_NOT_READ}."
         )
     return value
@@ -339,15 +339,21 @@ def _of_the_branch(run: Any, repository: str, working: str) -> bool:
     )
 
 
+def _attempt(name: str) -> int | None:
+    """The attempt *name*, an artifact's, was kept by: the *n* of ``haute-lock-<n>``;
+    ``None`` for an artifact of any other name."""
+    named = _ARTIFACT.fullmatch(name)
+    return None if named is None else int(named[1])
+
+
 def _lock_artifact(artifacts: list[Any]) -> int | None:
     """The id of the lock among a run's *artifacts*: of those named ``haute-lock-<n>`` and
     not expired, the one of the highest *n*, its latest attempt's."""
     best: tuple[int, int] | None = None
     for artifact in artifacts:
-        named = _ARTIFACT.fullmatch(_field(artifact, "name", str))
-        if named is None or _field(artifact, "expired", bool):
+        attempt = _attempt(_field(artifact, "name", str))
+        if attempt is None or _field(artifact, "expired", bool):
             continue
-        attempt = int(named[1])
         if best is None or attempt > best[0]:
             best = (attempt, _field(artifact, "id", int))
     return None if best is None else best[1]
@@ -415,12 +421,14 @@ def _github_run_lock(github: _GitHub, working: str, project_root: Path) -> RunLo
 # ── The artifact ───────────────────────────────────────────────────
 
 
-def _lock_files(data: bytes, run: str) -> tuple[str, dict[str, bytes]]:
+def _lock_files(data: bytes, run: str, *, under: str = "") -> tuple[str, dict[str, bytes]]:
     """The key and the two lock files *data*, an artifact's zip, holds: exactly what
-    ``haute ci lock`` writes, ``uv.lock``, ``requirements.lock.txt`` and ``key`` at its root,
-    each once, each a file of at most :data:`_FILE_LIMIT` as it inflates, the lock files
+    ``haute ci lock`` writes, ``uv.lock``, ``requirements.lock.txt`` and ``key``, at its root
+    or in the one folder *under* where the provider zips an artifact inside a folder of its
+    name, each once, each a file of at most :data:`_FILE_LIMIT` as it inflates, the lock files
     UTF-8 and the key 64 lowercase hex digits and a newline. Anything else is
     :class:`CiLockNotTakenError`, with nothing written."""
+    held_as = {f"{under}/{name}" if under else name: name for name in _MEMBERS}
 
     def wrong() -> CiLockNotTakenError:
         return CiLockNotTakenError(
@@ -432,7 +440,7 @@ def _lock_files(data: bytes, run: str) -> tuple[str, dict[str, bytes]]:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             members = archive.infolist()
-            if sorted(member.filename for member in members) != sorted(_MEMBERS):
+            if sorted(member.filename for member in members) != sorted(held_as):
                 raise wrong()
             for member in members:
                 kind = (member.external_attr >> 16) & _FILE_TYPE
@@ -443,7 +451,7 @@ def _lock_files(data: bytes, run: str) -> tuple[str, dict[str, bytes]]:
                     held = content.read(_FILE_LIMIT + 1)
                 if len(held) > _FILE_LIMIT:
                     raise wrong()
-                read[member.filename] = held
+                read[held_as[member.filename]] = held
     # RuntimeError is zipfile's word for an encrypted member, NotImplementedError among it.
     except (zipfile.BadZipFile, zlib.error, EOFError, OSError, RuntimeError) as exc:
         raise wrong() from exc

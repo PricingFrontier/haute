@@ -1060,6 +1060,17 @@ describe("RemotePushControl", () => {
       expect(said.indexOf("Pushed 2 branches to origin")).toBeLessThan(said.indexOf(warning))
       expect(said.indexOf("Pushed 2 branches to origin")).toBeGreaterThanOrEqual(0)
     })
+
+    it("says what is awaited where the Push itself started CI's Package lock run", async () => {
+      // Azure DevOps: no push starts a run for a working branch, so the Push does.
+      const reason = "Push started CI's Package lock run (run 12 of acme/Pricing/marine). Push again once it has finished, in a few minutes, to bring the lock in."
+      mockGitPush.mockResolvedValue(pushed({ package_lock: { state: "pending", reason } }))
+      render(<RemotePushControl pendingSaveCount={0} />)
+      await pushOnce()
+
+      await waitFor(() => expect(mockAddToast).toHaveBeenCalledWith("info", reason))
+      expect(mockAddToast).not.toHaveBeenCalledWith("warning", expect.anything())
+    })
   })
 
   // Catch up and Spin off a copy rewrite the project's files from the remote: like a

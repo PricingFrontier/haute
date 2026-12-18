@@ -79,10 +79,10 @@ def clear() -> None:
 
 def offered(project_root: Path) -> bool:
     """Whether the editor offers to have CI make the package lock: a local session on a
-    computer with no uv, a working branch chosen, settings that read with GitHub's CI, whose
-    runs keep a lock Push reads, and the setting off, no Not now since the server started,
-    and no operation's record there: an interrupted clone is offered nothing until Retry,
-    which may leave the setting on. Never raises."""
+    computer with no uv, a working branch chosen, settings that read with GitHub's or Azure
+    DevOps' CI, whose runs keep a lock Push reads, and the setting off, no Not now since the
+    server started, and no operation's record there: an interrupted clone is offered nothing
+    until Retry, which may leave the setting on. Never raises."""
     from haute import _project_storage
     from haute._git_state import read_working_branch
     from haute._scaffold import CI_LOCK_PROVIDERS
@@ -102,7 +102,7 @@ def offered(project_root: Path) -> bool:
             return False
         # [ci] alone: the deploy settings, which may refuse a deploy, are not this question.
         ci = CIConfig.from_settings(settings)
-        # Only GitHub's runs keep a lock Push reads: Azure DevOps and GitLab have no CI lock.
+        # GitHub's and Azure DevOps' runs keep a lock Push reads: GitLab has no CI lock.
         if ci.provider not in CI_LOCK_PROVIDERS or ci.requirements_lock:
             return False
         return read_working_branch(project_root) is not None
