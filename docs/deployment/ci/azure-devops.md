@@ -189,7 +189,7 @@ A project you made yourself, with `uv init` and `haute init` as in [Installing H
     git remote add origin https://dev.azure.com/yourcompany/motor-pricing/_git/motor-pricing
     ```
 
-    The generated pipeline runs for a branch called `main`, but Git may have named your project's first branch `master`. If `git branch --list master` prints `master`, rename it:
+    The generated pipeline runs for a branch called `main`, but Git may have named your project's first branch `master`. If `git branch --show-current` prints `master`, rename it:
 
     ```powershell
     git branch -m master main
@@ -197,7 +197,7 @@ A project you made yourself, with `uv init` and `haute init` as in [Installing H
 
 4. **Set up what the pipeline signs in with.** Do [Step 1](#step-1-create-a-variable-group-for-credentials) and [Step 2](#step-2-create-the-staging-and-production-environments), below, or ask your IT team to. Haute stores no credentials in Azure DevOps. For Azure Container Apps, [Signing in to Azure](#signing-in-to-azure) takes Step 1's place.
 
-5. **Sign in to the Azure CLI**, once, with `az login`, as an account of your Azure DevOps organization. The editor's Push can then create the pipeline for you ([Step 3](#step-3-create-the-pipeline)) and, where your computers can't run uv, start the run that makes the package lock.
+5. **Sign in to the Azure CLI**, once, with `az login`, as an account of your Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead. The editor's Push can then create the pipeline for you ([Step 3](#step-3-create-the-pipeline)) and, where your computers can't run uv, start the run that makes the package lock.
 
 6. **Commit a milestone, then push from the editor.** A pull request holds your work only up to your last milestone, so make one first: with your pipeline and test quotes saved, press **Commit** in the toolbar ([Versions](../../building-models/versions.md#saves-and-milestones)). Then click **Push** in the Git panel. If the panel says **Not signed in to** and the site's name, press **Sign in** first ([Signing in to your remote](../../building-models/versions.md#signing-in-to-your-remote)). The first Push to an empty repository publishes `main` on its own, then your working branch. It then creates the pipeline, and the policy that runs it on pull requests, where they are missing.
 
@@ -304,7 +304,7 @@ When the pipeline reaches the production stage, it will pause and send a notific
 
 **2. Create the pipeline.** If your code is in Azure Repos Git, the editor's Push does this:
 
-1. Sign in to the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) once with `az login`, as an account of your Azure DevOps organization
+1. Sign in to the [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) once with `az login`, as an account of your Azure DevOps organization (`az login --allow-no-subscriptions` if it stops with **No subscriptions found**)
 2. Push from the editor
 
 Each Push from the editor then looks at the repository and creates what is missing:
@@ -401,7 +401,7 @@ Do the same each time `pyproject.toml` changes. Push starts a run when the branc
 Push needs three things:
 
 - **The project's pipeline** ([Step 3](#step-3-create-the-pipeline)).
-- **A sign-in on your computer that may start and read the pipeline's runs.** Push tries the sign-in Git holds for Azure Repos first. The one Git Credential Manager makes by itself is for code alone, so Push then uses the Azure CLI's: sign in once with `az login`, as an account of your Azure DevOps organization. It is the sign-in that lets Push create the pipeline.
+- **A sign-in on your computer that may start and read the pipeline's runs.** Push tries the sign-in Git holds for Azure Repos first. The one Git Credential Manager makes by itself is for code alone, so Push then uses the Azure CLI's: sign in once with `az login`, as an account of your Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead. It is the sign-in that lets Push create the pipeline.
 - **An agent that may run uv and has the project's Python** ([Where the jobs run](#where-the-jobs-run)). A pipeline's first run on a pool of your own waits until whoever runs the pool allows it, from the run's page.
 
 When Push brings no lock in, it says why:
@@ -411,8 +411,9 @@ When Push brings no lock in, it says why:
 | It started CI's Package lock run | Wait for the run, then Push again |
 | The run has not finished | Wait, then Push again |
 | The run has not started | No agent has taken it yet, or it waits for permission to use the agent pool. Open the run in Azure DevOps to see which |
+| The run has not started, `azure-pipelines.yml` has changed since, so Push started another | The earlier run was waiting on the agent pool the file named before you changed it. Wait for the new run, then Push again. The earlier run stays queued in Azure DevOps: cancel it there if you like |
 | The run failed before it made a lock, so Push started another | The failed run's log says why. Most often `pyproject.toml` names a package that can't be found, or the agent can't reach the package index. Fix what it names, then Commit and Push |
-| It could not use the pipeline's runs with a sign-in on this computer | Run `az login`, then Push again. If Push quotes Azure DevOps saying your account needs **Queue builds**, ask whoever runs the Azure DevOps project for that permission on the pipeline. With no Azure CLI, [make the lock by hand](#making-the-lock-by-hand) |
+| It could not use the pipeline's runs with a sign-in on this computer | Run `az login`, then Push again (`az login --allow-no-subscriptions` if it stops with **No subscriptions found**). If Push quotes Azure DevOps saying your account needs **Queue builds**, ask whoever runs the Azure DevOps project for that permission on the pipeline. With no Azure CLI, [make the lock by hand](#making-the-lock-by-hand) |
 | Azure DevOps answered **HTTP** and a number | Azure DevOps refused to start or list the run, and Push quotes its reason. Fix what it names, then Push again |
 | No pipeline runs `azure-pipelines.yml` yet | Create the pipeline ([Step 3](#step-3-create-the-pipeline)), then Push again |
 | The pipeline is paused or disabled | Enable it in Azure DevOps, then Push again |

@@ -14,7 +14,7 @@
 
 - **Banding factor** (`dict`): `{"banding": "breakpoints"|"categorical", "column": str, "output_column": str, "rules": [...] | {...}, "default": str|null, "right_closed"?: bool}`. `rules` is a list of row dicts in the canonical in-memory shape; sidecars persist it as a `{key: value}` map instead.
   - `categorical` rule row: `{"value": scalar, "assignment": str}` (sidecar map: `{value: assignment}`); the value is read as a value of the banded column's dtype (`typed_level_keys`).
-  - `breakpoints` rule row: `{"boundary": str, "label": str}` — empty `boundary` marks the open-ended tail (sidecar map: `{boundary: label}`). `parse_breakpoint_boundary` reads a boundary as a finite number, a `date` (`YYYY-MM-DD`) or a naive `datetime` (`YYYY-MM-DD[T ]HH:MM[:SS[.ffffff]]`), rejecting anything else, including a UTC offset; `breakpoints_kind` names the one kind (`"number"`, `"date"`, `"datetime"`) a factor's bounded breakpoints share and rejects a mix.
+  - `breakpoints` rule row: `{"boundary": str, "label": str}` — empty `boundary` marks the open-ended tail (sidecar map: `{boundary: label}`). `parse_breakpoint_boundary` reads a boundary as a finite number, a `date` (`YYYY-MM-DD`) or a naive `datetime` (`YYYY-MM-DD[T ]HH:MM[:SS[.ffffff]]`, its hours 00 to 23, read by `_temporal_text.read_datetime` so every Python reads it alike), rejecting anything else, including a UTC offset; `breakpoints_kind` names the one kind (`"number"`, `"date"`, `"datetime"`) a factor's bounded breakpoints share and rejects a mix.
   Every factor, draft or configured, names one of those two types; there is no
   default type, and any other value (the removed `continuous`, a pseudo-type such
   as `"age"`, or none) is rejected by `validate_banding_config`, by runtime

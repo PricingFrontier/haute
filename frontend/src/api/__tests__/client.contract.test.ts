@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { loadUiContractFixture } from "../../testSupport/uiContractFixtures"
 import { nodeTarget, preparedGraph } from "../../test-utils/factories"
 import { ApiResponseValidationError } from "../responseValidation"
+import { ApiTimeoutError } from "../transportErrors"
 import type { FormSpec, OptimiserApplyQuery, WorkbenchCatalogueTable, WorkbenchStoreCompareResponse, WorkbenchStoreRename } from "../types"
 import { fetchStoreCatalogue, fetchStoreCompare } from "../workbench"
 import { setWorkbenchSample } from "../workbenchSample"
@@ -149,6 +150,38 @@ describe("client runtime contracts", () => {
 
     mockFetch.mockReturnValue(jsonResponse({ environment: "dev", tables: [] }))
     await expect(fetchStoreCatalogue("dev", false)).rejects.toThrow("WorkbenchStoreCatalogueResponse: invalid contract at /checked_at: required")
+  })
+  it("lets a database read wait out the analyst's sign-in, and keeps the deadline on the comparison", async () => {
+    // The first read of a process opens the analyst's browser to sign in to the database,
+    // which the server waits on for up to five minutes; the comparison reads no database.
+    const { form, tables, renames, answer } = loadUiContractFixture<{
+      form: FormSpec; tables: WorkbenchCatalogueTable[]; renames: WorkbenchStoreRename[]; answer: WorkbenchStoreCompareResponse
+    }>("workbench_store_review")
+    vi.useFakeTimers()
+    try {
+      const snapshot = { environment: "dev", tables: [], target: "a".repeat(64), checked_at: 1700000000000 }
+      // Each request is answered as its own contract has it, four minutes on: only a deadline refuses one.
+      mockFetch.mockImplementation(
+        (url: string, options?: RequestInit) =>
+          new Promise((resolve, reject) => {
+            const signal = options?.signal as AbortSignal | undefined
+            signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true })
+            setTimeout(() => resolve(jsonResponse(url === "/api/workbench/store-compare" ? answer : snapshot)), 4 * 60 * 1000)
+          }),
+      )
+      const saved = fetchStoreCatalogue("dev", false)
+      const refreshed = fetchStoreCatalogue("dev", true)
+      const compared = fetchStoreCompare(form, "dev", tables, renames, "a".repeat(64))
+        .then(() => "answered", (error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(4 * 60 * 1000)
+      await expect(saved).resolves.toEqual(snapshot)
+      await expect(refreshed).resolves.toEqual(snapshot)
+      const refused = await compared
+      expect(refused).toBeInstanceOf(ApiTimeoutError)
+      expect((refused as ApiTimeoutError).timeoutMs).toBe(30_000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("savePipeline rejects malformed 200 payloads", async () => {

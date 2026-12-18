@@ -187,7 +187,7 @@ A project you made yourself, with `uv init` and `haute init` as in [Installing H
     git remote add origin https://github.com/yourcompany/motor-pricing.git
     ```
 
-    The generated workflows run for a branch called `main`, but Git may have named your project's first branch `master`. If `git branch --list master` prints `master`, rename it:
+    The generated workflows run for a branch called `main`, but Git may have named your project's first branch `master`. If `git branch --show-current` prints `master`, rename it:
 
     ```powershell
     git branch -m master main

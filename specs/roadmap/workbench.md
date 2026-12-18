@@ -67,6 +67,7 @@ without stopping Mark final.
 | WB-74 | Planned | P3 | A password corrected in `.env` is used by the running editor's next Refresh. |
 | WB-77 | Planned | P3 | A PostgreSQL quote store whose server keeps the connection open but never answers is refused within the statement deadline, as one that stops acknowledging is. |
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
+| WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 
 ## Planned improvements
 
@@ -674,3 +675,29 @@ that stops is refused as now.
 **Evidence:** `src/haute/_workbench_checks.py::quote_checks`;
 `src/haute/_quote_store/_book.py` (`QuoteBook.finalise`);
 `frontend/src/workbench/ValidationButton.tsx`.
+
+### WB-80 — An Import's request and the analyst's sign-in
+**Why:** Found in Codex's review of 18 December 2026. An Import from a database whose
+connection signs in with `auth = "entra"` takes a token from the analyst's own
+credential, and the first such request of the editor's process opens their browser
+and is waited on for up to five minutes. The Import's request carries a 90-second
+browser deadline (`IMPORT_TIMEOUT_MS`), which the underwriter app's Import shares, so
+an Import run in Preview before any Schema check can report a timeout while the
+sign-in window is still open. The Schema pane's read had the same cause and now sets
+no browser deadline; the Import was left because what bounds each of its other
+sources on the server has not been checked.
+
+**Plan:** Check what bounds each Import source on the server (a file, an API, a
+database, Databricks SQL). Then either give the builder's Import request no browser
+deadline, where the server bounds every source, or sign the analyst in before the
+Import is sent. The underwriter app's Import signs in no one in a browser and keeps
+its deadline.
+
+**Acceptance:** In the editor, an Import from a database run as the process's first
+database request answers once the sign-in is finished, within the server's own wait.
+
+**Dependencies:** None.
+
+**Evidence:** `frontend/src/api/workbenchImport.ts` (`IMPORT_TIMEOUT_MS`);
+`src/haute/_workbench_import.py::_source_engine`;
+`src/haute/_quote_store/_providers.py::_analyst_credential`.

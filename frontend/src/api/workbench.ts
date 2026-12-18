@@ -74,6 +74,12 @@ export async function fetchStoreSql(form: FormSpec, start: "branch" | "none"): P
   )
 }
 
+/** The server bounds a read of an environment's database itself: the analyst's first
+ * sign-in of the process opens their browser and is waited on for up to five minutes
+ * (azure-identity's own wait), then the connection and each statement have their deadlines.
+ * A browser deadline would report a failed check while the sign-in window is still open. */
+const DATABASE_READ = { timeout: null } as const
+
 /**
  * The tables `environment`'s database holds, read through its connection in connections.toml
  * under the analyst's own sign-in, with the quotes holding values in each table and column.
@@ -81,6 +87,7 @@ export async function fetchStoreSql(form: FormSpec, start: "branch" | "none"): P
  */
 export async function fetchStoreCatalogue(environment: string, refresh: boolean): Promise<WorkbenchStoreCatalogueResponse> {
   const data = await request<unknown>("/api/workbench/store-catalogue", {
+    ...DATABASE_READ,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ environment, refresh }),

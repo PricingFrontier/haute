@@ -644,6 +644,79 @@ def test_a_run_of_the_same_package_files_still_under_way_is_awaited_and_none_sta
     assert "If it makes a lock, the next Push after it has finished brings it in" in answer.reason
 
 
+def _another_pool() -> bytes:
+    """The project's pipeline file with its jobs sent to a pool of the company's own, as
+    ``haute ci update`` writes it once ``[ci] runner`` is set."""
+    made = ci_files("databricks", "azure-devops", requirements_lock=True, runner="haute-private")
+    return made["azure-pipelines.yml"].encode("utf-8")
+
+
+def test_a_run_not_started_whose_pipeline_file_the_branch_has_changed_has_another_started(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    """A run queued for a pool it may not use, or one no build machine serves, never starts,
+    and Azure DevOps runs it by its own commit's pipeline file: the pool the branch now
+    names is not the one it waits on."""
+    devops.builds.append(build(7, _tip(project), branch=WORKING, status="notStarted", result=None))
+    assert _another_pool() != _pipeline_file()
+    tip = _commit(project, "azure-pipelines.yml", _another_pool())
+
+    said = _after_push(project)
+
+    assert devops.started == [_started(devops, tip)]
+    assert said is not None and said.state == "pending"
+    assert said.reason == (
+        f"CI's Package lock run (run 7 of {_REPOSITORY}) has not started, and "
+        "azure-pipelines.yml has changed since the commit it is of, so Push started another "
+        f"(run 101 of {_REPOSITORY}). Push again once it has finished, in a few minutes, to "
+        "bring the lock in."
+    )
+
+    # The run just started is the branch's newest, of this pipeline file: awaited, and the
+    # earlier one neither cancelled nor asked about again.
+    devops.builds.insert(0, build(101, tip, branch=WORKING, status="notStarted", result=None))
+    again = _after_push(project)
+
+    assert devops.started == [_started(devops, tip)]
+    assert again is not None and again.reason is not None
+    assert f"(run 101 of {_REPOSITORY}) has not started: no build machine" in again.reason
+    assert not [asked for _, asked, _ in devops.requests if asked.startswith(("PATCH", "DELETE"))]
+
+
+def test_a_run_under_way_is_awaited_whatever_the_pipeline_file_became(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    """An agent has it, and it locks the same three files."""
+    devops.builds.append(build(7, _tip(project), branch=WORKING, status="inProgress", result=None))
+    _commit(project, "azure-pipelines.yml", _another_pool())
+
+    said = _after_push(project)
+
+    assert devops.started == []
+    assert said is not None and said.reason is not None
+    assert f"(run 7 of {_REPOSITORY}) has not finished." in said.reason
+
+
+def test_the_lock_of_the_run_started_in_its_place_is_read_past_an_earlier_one_that_started_late(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    """The earlier run is left queued, so it may yet be given its pool and keep a lock of
+    the same three files: the newest finished run's is the one a Push brings in."""
+    first = _tip(project)
+    tip = _commit(project, "azure-pipelines.yml", _another_pool())
+    late = {name: content + b"# the earlier run's\n" for name, content in _FILES.items()}
+    devops.keeps(build(7, first, branch=WORKING), lock_zip(_KEY, late))
+    devops.keeps(build(101, tip, branch=WORKING), lock_zip(_KEY, _FILES))
+    devops.builds.sort(key=lambda run: -int(run["id"]))
+
+    read = run_lock(URL, WORKING, project)
+
+    assert read is not None and read.files == _FILES
+
+
 @pytest.mark.parametrize("outcome", ["found the lock current", "kept a lock"])
 def test_a_finished_run_of_the_same_package_files_leaves_nothing_to_say(
     project: Path,

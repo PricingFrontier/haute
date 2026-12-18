@@ -303,9 +303,11 @@ class TemporalTextError(ValueError):
         self.reason: Refusal = reason
 
 
-#: The fraction ending a clock, ``.`` or ``,`` and its digits: Python reads it as a fraction
-#: of a second wherever the clock stops (``09:30.5`` is 09:30:00.5).
+#: The fraction ending a clock or an offset, ``.`` or ``,`` and its digits.
 _CLOCK_FRACTION = re.compile(r"[.,](?P<digits>[0-9]+)\Z")
+#: Hours, or hours and minutes, extended or basic: a clock or an offset that stops short of
+#: its seconds.
+_WITHOUT_SECONDS = re.compile(r"[0-9]{2}(?::?[0-9]{2})?")
 #: Where a time's offset begins: ``Z`` or a sign, neither of which a clock holds.
 _OFFSET_START = re.compile(r"[Zz+-]")
 #: A duration as :func:`temporal_text` writes one.
@@ -322,13 +324,15 @@ def _below_a_microsecond(text: str, kind: str, *, clock_start: int) -> tuple[str
     The clock runs from *clock_start* (the character after a date-time's ``T`` or space, the
     start of a time) to its offset, if any, so a fraction inside an offset
     (``+01:00:00.5``) is the offset's, read by Python as it stands. A fraction of more than
-    nine digits is finer than any column holds.
+    nine digits is finer than any column holds. The spellings the supported Pythons read
+    apart are refused first (:func:`_refuse_what_pythons_read_apart`).
     """
     if clock_start >= len(text):
         return text, 0
-    offset = _OFFSET_START.search(text, clock_start)
-    clock_end = len(text) if offset is None else offset.start()
-    fraction = _CLOCK_FRACTION.search(text[clock_start:clock_end])
+    clock_end = _clock_end(text, clock_start)
+    clock = text[clock_start:clock_end]
+    _refuse_what_pythons_read_apart(text, kind, clock, text[clock_end:])
+    fraction = _CLOCK_FRACTION.search(clock)
     if fraction is None:
         return text, 0
     digits = fraction["digits"]
@@ -340,6 +344,37 @@ def _below_a_microsecond(text: str, kind: str, *, clock_start: int) -> tuple[str
         return text, 0
     cut = clock_start + fraction.start("digits") + 6
     return text[:cut] + text[clock_end:], int(digits[6:].ljust(3, "0"))
+
+
+def _clock_end(text: str, clock_start: int) -> int:
+    """Where the clock *text* holds from *clock_start* ends: at its offset, or at the end."""
+    offset = _OFFSET_START.search(text, clock_start)
+    return len(text) if offset is None else offset.start()
+
+
+def _refuse_what_pythons_read_apart(text: str, kind: str, clock: str, offset: str) -> None:
+    """Refuse *text* for a *clock* or an *offset* that ``fromisoformat`` reads one way on one
+    supported Python and another way, or not at all, on the next, so the same text is the
+    same value, or the same refusal, whichever Python runs.
+
+    A fraction is read only after seconds. After a clock's or an offset's hours or minutes
+    (``09:30.5``, ``0930,5``, ``+01:00.5``) ISO 8601 makes it a fraction of the minute or
+    the hour, Python before 3.14 read it as one of a second and Python from 3.14 refuses it.
+    Hours run from 00 to 23: ``24:00``, the end of a day, is the next day's midnight to
+    Python from 3.14 and no time to Python before it. A time may open with ``T``.
+    """
+    start = 1 if clock[:1] in ("T", "t") else 0
+    if clock.startswith("24", start):
+        raise TemporalTextError(
+            f"{text!r} is not a {kind}: its hours run from 00 to 23.", reason="malformed"
+        )
+    for part, begin in ((clock, start), (offset, 1)):
+        fraction = _CLOCK_FRACTION.search(part)
+        if fraction is not None and _WITHOUT_SECONDS.fullmatch(part, begin, fraction.start()):
+            raise TemporalTextError(
+                f"{text!r} is not a {kind}: a fraction is read only after seconds.",
+                reason="malformed",
+            )
 
 
 _DIGITS = frozenset("0123456789")
@@ -367,6 +402,36 @@ def _date_length(text: str) -> int:
             return end
         return 7 if end % 2 == 0 else 8
     return 8
+
+
+def read_datetime(text: str) -> datetime:
+    """*text*, a date-time Haute did not write, as ``datetime.fromisoformat`` reads it on
+    every supported Python: what they read apart is refused first
+    (:func:`_refuse_what_pythons_read_apart`). The one way such text reaches Python's reader
+    outside this module, so a breakpoint, a pivot member and a kept column read alike
+    whichever Python runs. :class:`TemporalTextError`, a ``ValueError`` as Python's own
+    refusal is, when it is no date-time."""
+    clock_start = _date_length(text) + 1
+    if clock_start < len(text):
+        clock_end = _clock_end(text, clock_start)
+        _refuse_what_pythons_read_apart(
+            text, "date-time", text[clock_start:clock_end], text[clock_end:]
+        )
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        raise TemporalTextError(f"{text!r} is not a date-time.", reason="malformed") from None
+
+
+def read_time(text: str) -> time:
+    """*text*, a time Haute did not write, as ``time.fromisoformat`` reads it on every
+    supported Python, as :func:`read_datetime` reads a date-time."""
+    clock_end = _clock_end(text, 0)
+    _refuse_what_pythons_read_apart(text, "time", text[:clock_end], text[clock_end:])
+    try:
+        return time.fromisoformat(text)
+    except ValueError:
+        raise TemporalTextError(f"{text!r} is not a time.", reason="malformed") from None
 
 
 def _date_time_parts(text: str) -> tuple[datetime, int]:

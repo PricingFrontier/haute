@@ -5,10 +5,11 @@ from __future__ import annotations
 import copy
 import math
 import re
-from datetime import date, datetime, time
+from datetime import date
 from typing import Any
 
 from haute._graph_utils import _sanitize_func_name
+from haute._temporal_text import read_datetime, read_time
 from haute.errors import ConfigError
 
 EXPLORE_PIVOT_CONFIG_VERSION = 1
@@ -210,16 +211,14 @@ def _is_valid_temporal_member(kind: str, value: Any) -> bool:
                 _DATE_PATTERN.fullmatch(value) is not None and date.fromisoformat(value) is not None
             )
         if kind == "time":
-            return (
-                _TIME_PATTERN.fullmatch(value) is not None and time.fromisoformat(value) is not None
-            )
+            return _TIME_PATTERN.fullmatch(value) is not None and read_time(value) is not None
         if kind == "datetime":
             date_value, separator, time_value = value.partition("T")
             return (
                 separator == "T"
                 and _DATE_PATTERN.fullmatch(date_value) is not None
                 and _TIME_PATTERN.fullmatch(time_value) is not None
-                and datetime.fromisoformat(value) is not None
+                and read_datetime(value) is not None
             )
     except ValueError:
         return False

@@ -1178,9 +1178,33 @@ is no eager dataframe or collect-then-write fallback.
   datetime, any spelling `datetime.fromisoformat` accepts (any one character between the date
   and the clock, `T`, `t`, a space or another, a week date, `Z` or an offset, minutes or
   seconds left out), read as Python reads it, its date found as Python finds it
-  (`_date_length`), with the digits past the sixth of the fraction ending its clock (after `.` or `,`, wherever the clock stops, so `09:30.5` is
-  09:30:00.5) added rather than cut, and a fraction inside an offset (`+01:00:00.5`) the
-  offset's; for a time, any spelling `time.fromisoformat` accepts, likewise; for a
+  (`_date_length`), with the digits past the sixth of the fraction ending its clock (after
+  `.` or `,`) added rather than cut, and a fraction inside an offset (`+01:00:00.5`) the
+  offset's. The same text is the same value, or the same refusal, on every supported
+  Python: what `fromisoformat` reads one way on one Python and another way, or not at all,
+  on the next is refused as malformed by Haute's own rules ahead of Python's reader
+  (`_refuse_what_pythons_read_apart`). A fraction is read only after seconds: after a
+  clock's or an offset's hours or minutes (`09:30.5`, `0930,5`, `09.5`, `+01:00.5`) ISO
+  8601 makes it a fraction of the minute or the hour, Python before 3.14 read it as one
+  of a second (`09:30.5` as 09:30:00.5) and Python from 3.14 refuses it. Hours run from
+  00 to 23: `24:00`, a day's end, is the next day's midnight to Python from 3.14 and no
+  time to Python before it. Every reader of a date-time or a time Haute did not write
+  goes through the same refusals: `read_datetime(text)` and `read_time(text)` are Python's
+  readers behind them, a `TemporalTextError` (a `ValueError`) for text that is none, and
+  they are how a rating breakpoint (`_rating.parse_breakpoint_boundary`), a pivot member
+  (`_explore_pivots._is_valid_temporal_member`), a kept column of the quote store
+  (`_quote_store._rows._typed_kept`) and a split boundary's neighbouring day
+  (`_train_config._day_beside`) read theirs, each behind its own narrower pattern where it
+  has one. No other module calls `datetime.fromisoformat` or `time.fromisoformat` but to
+  read what Haute or a service wrote for it (a response's own timestamp, a cursor, a
+  training run's `trained_at`, GitHub's `created_at`, a claim's heartbeat).
+  `tests/test_temporal_text_spellings.py` holds every supported Python to one record of
+  what some eleven thousand spellings read as (`tests/temporal_text_spellings.json`:
+  `temporal_physical`, `read_datetime` and `read_time`), CI running it on each, shows
+  each of those readers refusing what the Pythons read apart, and counts the calls to
+  Python's readers module by module against the list of those that read their own
+  writing, so a new direct call fails. For a time, any spelling
+  `time.fromisoformat` accepts (it may open with `T`), likewise; for a
   duration, the text `temporal_text` writes. `moment_nanoseconds(text)` is a date or
   date-time text's moment so read, in nanoseconds from 1970 (an aware one's instant in UTC,
   a naive one's wall clock), and whether it is aware, which orders boundaries no column

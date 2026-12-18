@@ -18,12 +18,13 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import timedelta
 from types import MappingProxyType
 from typing import Any
 
 from haute._config_validation import reject_removed_config_keys
 from haute._project_layout import LOCAL_OUTPUTS_FOLDER
+from haute._temporal_text import read_datetime
 from haute._types import NodeType
 from haute.errors import ConfigError, HauteValidationError
 from haute.modelling._descriptors import DESCRIPTORS, algorithm_descriptor
@@ -411,7 +412,7 @@ def _day_beside(boundary: object, days: int) -> object:
     if not isinstance(boundary, str):
         return boundary
     try:
-        parsed = datetime.fromisoformat(boundary.replace("Z", "+00:00"))
+        parsed = read_datetime(boundary)
     except ValueError:
         return boundary
     return (parsed + timedelta(days=days)).isoformat()

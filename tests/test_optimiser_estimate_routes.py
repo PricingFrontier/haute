@@ -6,7 +6,6 @@ auto-range job reports its status, cancels and projects the inputs it reads.
 
 from __future__ import annotations
 
-import functools
 import json
 import threading
 import time
@@ -38,6 +37,7 @@ from tests._training_helpers import PREPARATION_JOIN_TIMEOUT_S
 from tests.conftest import make_edge, make_graph
 from tests.job_store_support import seed_job
 from tests.optimiser_fixtures import (
+    InlineThread,
     optimiser_request,
     setup_grid_stub,
     solve_launch_stand_in,
@@ -1635,17 +1635,6 @@ class TestEstimateRoute:
         from haute.routes._job_store import JobStore
         from haute.routes._optimiser_service import OptimiserSolveService
         from haute.schemas import OptimiserFrontierAutoRangeRequest
-
-        class InlineThread:
-            def __init__(self, *, target, daemon, args=(), kwargs=None, name=None):
-                self.target = functools.partial(target, *args, **(kwargs or {}))
-                self.daemon = daemon
-
-            def start(self) -> None:
-                self.target()
-
-            def is_alive(self) -> bool:
-                return False
 
         def stopped(_body, job_id, **_kwargs):
             raise BackgroundJobStoppedError(job_id, "cancelled")

@@ -77,6 +77,6 @@ Azure DevOps starts no run when you push a working branch, so the editor's **Pus
 
 Do the same each time `pyproject.toml` changes.
 
-Push needs the project's pipeline, an agent that may run uv, and a sign-in on your computer that may start and read the pipeline's runs. The one Git Credential Manager makes by itself is for code alone, so Push uses the Azure CLI's: sign in once with `az login`, as an account of your Azure DevOps organization.
+Push needs the project's pipeline, an agent that may run uv, and a sign-in on your computer that may start and read the pipeline's runs. The one Git Credential Manager makes by itself is for code alone, so Push uses the Azure CLI's: sign in once with `az login`, as an account of your Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead.
 
 [Bringing the lock in](../../deployment/ci/azure-devops.md#bringing-the-lock-in), under API Deployment, has what Push says when it brings no lock in, and how to make the lock by hand where no sign-in on your computer may use the runs.

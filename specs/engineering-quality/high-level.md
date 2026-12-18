@@ -393,10 +393,13 @@ by, a scripted result.
   failures are surfaced rather than replaced with a passing fallback. GitHub
   branch protection, rather than these workflow files, decides which checks are
   required before a merge.
-- The Python 3.14 probe uses `continue-on-error`, so it is intentionally
-  informative rather than blocking. Scheduled dependency and frontend-shuffle
-  failures are also monitoring signals, with issue-creation logic rather than a
-  claim that every historical run blocks a pull request.
+- Python 3.14 is held as 3.11 and 3.13 are: the whole suite runs on it in the
+  compatibility lane, and a failure there makes the check red. A computer
+  where uv is barred is held too: a Windows job on Python 3.14 with no uv
+  installs a project from the package lock CI made and serves it.
+- Scheduled dependency and frontend-shuffle failures are monitoring signals,
+  with issue-creation logic rather than a claim that every historical run
+  blocks a pull request.
 - Strict pytest configuration fails unknown markers/configuration and unexpected
   xpasses; configured warning filters turn most runtime warnings into errors.
 - The test-health gate fails on an unreviewed backend/frontend debt site, a

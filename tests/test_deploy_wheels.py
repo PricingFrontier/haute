@@ -31,7 +31,7 @@ from haute.deploy._lock import lock_requirements
 pytestmark = pytest.mark.index
 
 _REPO = Path(__file__).resolve().parents[1]
-_PYTHONS = ("3.11", "3.12", "3.13")
+_PYTHONS = ("3.11", "3.12", "3.13", "3.14")
 
 
 def _every_scoring_root() -> list[str]:

@@ -420,8 +420,6 @@
       "with_fields"
     ],
     "polars_function": [
-      "CredentialProviderFunction",
-      "CredentialProviderFunctionReturn",
       "align_frames",
       "any",
       "approx_n_unique",

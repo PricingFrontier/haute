@@ -12,7 +12,7 @@ the registry or the list is reviewed.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, get_origin
 
 import polars as pl
 
@@ -55,13 +55,20 @@ def operation_exists(receiver: str, namespace: str | None, name: str) -> bool:
     raise ValueError(f"unknown receiver {receiver!r}")
 
 
+def _is_a_type(value: object) -> bool:
+    """Whether *value* is a class or a typing alias (``X | Y``, ``tuple[X, Y]``), which name
+    types rather than operations. Whether an alias is callable depends on the running
+    Python (a union was until 3.14), so ``callable`` alone cannot tell."""
+    return isinstance(value, type) or get_origin(value) is not None
+
+
 def public_operations() -> dict[str, frozenset[str]]:
     """Every public callable on each surface the registry classifies."""
     surfaces = {
         "expr": _callables(pl.Expr) - EXPRESSION_NAMESPACE_NAMES,
         "frame": _callables(pl.LazyFrame) | _callables(pl.DataFrame),
         "polars_function": frozenset(
-            name for name in _callables(pl) if not isinstance(getattr(pl, name), type)
+            name for name in _callables(pl) if not _is_a_type(getattr(pl, name))
         ),
     }
     expression = pl.col("x")
