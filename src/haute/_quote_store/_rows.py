@@ -23,6 +23,7 @@ from typing import Any
 from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
+from haute._temporal_text import read_datetime
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
@@ -117,7 +118,7 @@ def _typed_kept(value: Any, kind: str) -> Any:
     if kind == "date" and isinstance(value, str):
         return date.fromisoformat(value)
     if kind == "datetime" and isinstance(value, str):
-        return datetime.fromisoformat(value)
+        return read_datetime(value)
     raise ValueError(value)
 
 

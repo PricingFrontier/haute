@@ -43,6 +43,7 @@ from haute._rating_step_config import (
     rating_default_value,
     validate_unique_rating_table_outputs,
 )
+from haute._temporal_text import read_datetime
 from haute._typed_numbers import read_typed_number, read_typed_whole, setting_number, trim_typed
 from haute._types import NodeType, _Frame
 from haute._validation_error import ConfigSettingError
@@ -130,7 +131,7 @@ def parse_breakpoint_boundary(boundary: str) -> float | date | datetime:
         if _DATE_BOUNDARY.fullmatch(text):
             return date.fromisoformat(text)
         if _DATETIME_BOUNDARY.fullmatch(text):
-            return datetime.fromisoformat(text)
+            return read_datetime(text)
     except ValueError:
         pass
     raise ConfigSettingError(

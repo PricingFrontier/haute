@@ -329,8 +329,7 @@ def _below_a_microsecond(text: str, kind: str, *, clock_start: int) -> tuple[str
     """
     if clock_start >= len(text):
         return text, 0
-    offset = _OFFSET_START.search(text, clock_start)
-    clock_end = len(text) if offset is None else offset.start()
+    clock_end = _clock_end(text, clock_start)
     clock = text[clock_start:clock_end]
     _refuse_what_pythons_read_apart(text, kind, clock, text[clock_end:])
     fraction = _CLOCK_FRACTION.search(clock)
@@ -345,6 +344,12 @@ def _below_a_microsecond(text: str, kind: str, *, clock_start: int) -> tuple[str
         return text, 0
     cut = clock_start + fraction.start("digits") + 6
     return text[:cut] + text[clock_end:], int(digits[6:].ljust(3, "0"))
+
+
+def _clock_end(text: str, clock_start: int) -> int:
+    """Where the clock *text* holds from *clock_start* ends: at its offset, or at the end."""
+    offset = _OFFSET_START.search(text, clock_start)
+    return len(text) if offset is None else offset.start()
 
 
 def _refuse_what_pythons_read_apart(text: str, kind: str, clock: str, offset: str) -> None:
@@ -397,6 +402,36 @@ def _date_length(text: str) -> int:
             return end
         return 7 if end % 2 == 0 else 8
     return 8
+
+
+def read_datetime(text: str) -> datetime:
+    """*text*, a date-time Haute did not write, as ``datetime.fromisoformat`` reads it on
+    every supported Python: what they read apart is refused first
+    (:func:`_refuse_what_pythons_read_apart`). The one way such text reaches Python's reader
+    outside this module, so a breakpoint, a pivot member and a kept column read alike
+    whichever Python runs. :class:`TemporalTextError`, a ``ValueError`` as Python's own
+    refusal is, when it is no date-time."""
+    clock_start = _date_length(text) + 1
+    if clock_start < len(text):
+        clock_end = _clock_end(text, clock_start)
+        _refuse_what_pythons_read_apart(
+            text, "date-time", text[clock_start:clock_end], text[clock_end:]
+        )
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        raise TemporalTextError(f"{text!r} is not a date-time.", reason="malformed") from None
+
+
+def read_time(text: str) -> time:
+    """*text*, a time Haute did not write, as ``time.fromisoformat`` reads it on every
+    supported Python, as :func:`read_datetime` reads a date-time."""
+    clock_end = _clock_end(text, 0)
+    _refuse_what_pythons_read_apart(text, "time", text[:clock_end], text[clock_end:])
+    try:
+        return time.fromisoformat(text)
+    except ValueError:
+        raise TemporalTextError(f"{text!r} is not a time.", reason="malformed") from None
 
 
 def _date_time_parts(text: str) -> tuple[datetime, int]:
