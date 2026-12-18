@@ -4,7 +4,7 @@ sign-ins a computer may hold, stood in at their seams for ``haute._azure_lock_ru
 credential of this computer: the opener urllib builds is this module's, ``git credential
 fill`` is answered before git runs (``tests/_github_runs.py``'s ``sign_in``), and ``az``
 where its process is run. The answers are in the shapes the real service gave (captured
-17 December 2026)."""
+17 December 2026, and again on the 18th from runs the editor's Push started)."""
 
 from __future__ import annotations
 
@@ -92,7 +92,11 @@ def build(
         "queueTime": f"2026-12-17T10:{run_id % 60:02d}:00.0000000Z",
         "definition": {"id": definition, "name": "motor"},
         "repository": {"id": repository, "type": "TfsGit"},
-        "templateParameters": {"packageLock": "true"} if parameters is None else parameters,
+        # As the service lists a run the editor started of a workbench's pipeline: every
+        # parameter, the ones left at their defaults too.
+        "templateParameters": (
+            {"deployToDev": "False", "packageLock": "true"} if parameters is None else parameters
+        ),
     }
     if result is not None:
         listed["result"] = result
@@ -154,6 +158,10 @@ class AzureDevOps:
         self.again: str | None = None
         #: The artifact host's own refusal.
         self.host_refuses: int | None = None
+        #: The artifact host out of reach.
+        self.host_unreachable = False
+        #: Azure DevOps answering an artifact's zip itself, with no redirect.
+        self.direct = False
         self.unreachable = False
         self.requests: list[tuple[str | None, str, str | None]] = []
         #: What each listing of runs asked for.
@@ -168,6 +176,8 @@ class AzureDevOps:
         if url.hostname == ARTIFACT_HOST:
             self.requests.append((url.hostname, "GET the zip", credential))
             assert url.scheme == "https"
+            if self.host_unreachable:
+                raise urllib.error.URLError(f"[Errno 10054] reset while sending {credential}")
             if self.host_refuses is not None:
                 raise refusal(request.full_url, self.host_refuses)
             taken = self.runs_take if self.zip_takes is None else self.zip_takes
@@ -228,6 +238,8 @@ class AzureDevOps:
             return _json({"count": len(listed), "value": listed})
         assert query.pop("$format") == "zip"
         name = query.pop("artifactName")
+        if self.direct:
+            return _Answer(self.zips[run_id, name])
         where = self.redirect.get(
             (run_id, name), f"https://{ARTIFACT_HOST}/Aabc/_apis/content?run={run_id}&name={name}"
         )

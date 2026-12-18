@@ -58,7 +58,7 @@ If the answer to any of these is no, sort it out before you make anything.
 | Someone can change your company's DNS servers, if it runs its own | Computers in the office or on the VPN look the apps' names up there, so those servers must pass the names on to Azure ([section 2](#2-the-network), step 5) |
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
-| The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it |
+| The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it: where they can't run it, the agents make the project's package lock too |
 
 ### Ask for this access now
 
@@ -172,7 +172,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
 
-    If your company's computers can't run `uv`, a build machine makes the project's package lock instead. That comes once the machine and the pipeline exist, in section 13, step 3.
+    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3. Until then Push may say the Package lock run couldn't be started, or failed: carry on.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
 
@@ -1529,9 +1529,14 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 2. **Update the pipeline file.** Run `haute ci update`, which copies `[ci]` and `[ci.dev]` into `azure-pipelines.yml`.
 
-3. **Make the package lock, if your computers can't run uv.** The steps after this need it: until you install from the lock, your computer has no SQL Server driver. The first pull request's checks need it too.
+3. **Bring in the package lock, if your computers can't run uv.** The steps after this need it: until you install from the lock, your computer has no SQL Server driver. The first pull request's checks need it too.
 
-    Commit and push your branch. Then follow [Making the lock on a build machine](../deployment/ci/azure-devops.md#making-the-lock-on-a-build-machine), which has you add a small pipeline, run it on your branch and install from the lock it makes. Its first run waits until IT lets it use the agent pool.
+    1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization.
+    2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8).
+    3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them.
+    4. Install from the lock on your computer ([When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)).
+
+    If Push says anything else, or your computer has no Azure CLI, see [Bringing the lock in](../deployment/ci/azure-devops.md#bringing-the-lock-in).
 
 4. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 
@@ -1567,6 +1572,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). The agent is **Online** (section 6) |
 | "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python: section 6, step 5 |
 | `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 3 |
+| **Lock file and ruff checks** fails, saying the lock is missing or out of date | The package lock: section 13, step 3 |
 | A download is refused, or times out | The agents can't reach the host it names: section 2, step 4 |
 | A test or a test quote fails in **Validate** | Your project. Fix it on the branch and push again |
 | The run can't sign in to Azure, or can't push the image | Section 12, steps 1 and 3 |

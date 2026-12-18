@@ -422,9 +422,12 @@ def _after_push(
         if status != "completed":
             # True of a run that makes a lock and of one that checks the lock a Push has
             # just brought in, which the branch's files alone do not tell apart.
+            # Azure DevOps answers notStarted alike for a run no build machine has taken
+            # and one waiting for permission to use the pool (rehearsed 2026-12-18).
             waits = (
-                "has not started. If it waits for permission to use the agent pool, someone "
-                "who looks after the pool allows it on the run's page"
+                "has not started: no build machine has taken it yet, or it waits for "
+                "permission to use the agent pool, which someone who looks after the pool "
+                "gives on the run's page"
                 if status == "notStarted"
                 else "has not finished"
             )

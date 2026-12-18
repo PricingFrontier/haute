@@ -13,7 +13,6 @@ import fnmatch
 import importlib
 import re
 import subprocess
-import textwrap
 import tomllib
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -22,7 +21,6 @@ from functools import cache
 from pathlib import Path
 
 import pytest
-import yaml
 
 from haute._edge_join import _ALLOWED_HOW
 from haute._node_specs import NODE_TYPE_TO_FOLDER
@@ -331,22 +329,31 @@ def test_managed_windows_setup_uses_the_module_entrypoint_and_approved_python() 
 
 
 def test_setup_without_uv_has_ci_make_the_lock_and_installs_it_by_hash() -> None:
-    """Without uv, CI makes the lock on GitHub and Push brings it in, so the guide gives no
-    command that makes it there; on Azure DevOps and GitLab, which have no CI lock, someone
-    with uv makes it with the very export CI's check runs. Its laptop setup installs that
-    file by hash from a cleared environment through Python's own modules."""
-    from haute._scaffold import REQUIREMENTS_LOCK_EXPORT, REQUIREMENTS_LOCK_FILE
+    """Without uv, CI makes the lock on GitHub and Azure DevOps and Push brings it in, so the
+    guide gives no command that makes it there; on GitLab, which has no CI lock, someone with
+    uv makes it with the very export CI's check runs. Its laptop setup installs that file by
+    hash from a cleared environment through Python's own modules."""
+    from haute._scaffold import (
+        CI_LOCK_PROVIDERS,
+        REQUIREMENTS_LOCK_EXPORT,
+        REQUIREMENTS_LOCK_FILE,
+        ci_lock_refused,
+    )
 
     install_guide = INSTALLING_HAUTE_DOC.read_text(encoding="utf-8")
     without_uv = install_guide.split("### When uv itself is barred", 1)[1].split("\n### ", 1)[0]
-    on_github, by_hand = without_uv.split("**Making the lock without CI.**", 1)
+    made_by_ci, by_hand = without_uv.split("**Making the lock without CI.**", 1)
     by_hand = by_hand.split("\n**", 1)[0]
 
-    assert REQUIREMENTS_LOCK_EXPORT not in on_github
-    assert "uv lock" not in on_github.replace("`uv.lock`", "")
-    assert "Lock file and ruff checks" in on_github
-    assert "**Push**" in on_github
-    assert "Azure DevOps" in by_hand and "GitLab" in by_hand
+    assert CI_LOCK_PROVIDERS == {"github", "azure-devops"}
+    assert ci_lock_refused("gitlab") is not None
+    assert REQUIREMENTS_LOCK_EXPORT not in made_by_ci
+    assert "uv lock" not in made_by_ci.replace("`uv.lock`", "")
+    for provider in ("GitHub", "Azure DevOps"):
+        how = made_by_ci.split(f"**How the lock is made on {provider}.**", 1)[1].split("\n\n", 1)[0]
+        assert "Lock file and ruff checks" in how, provider
+        assert "**Push**" in how, provider
+    assert "GitLab" in by_hand and "Azure DevOps" not in by_hand
     assert "\nuv lock\n" in by_hand
     assert f"\n{REQUIREMENTS_LOCK_EXPORT}\n" in by_hand
     assert "requirements_lock = true" in without_uv
@@ -359,34 +366,71 @@ def test_setup_without_uv_has_ci_make_the_lock_and_installs_it_by_hash() -> None
         assert f"\n{line}\n" in without_uv, line
 
 
-def test_the_lock_pipeline_azure_devops_gives_runs_what_haute_does() -> None:
-    """The pipeline the Azure DevOps page gives for a project whose computers bar uv installs
-    the uv the generated jobs install and makes the lock with the export CI's check runs. It
-    runs only by hand, and keeps the two files under the name the steps download."""
-    from haute._scaffold import REQUIREMENTS_LOCK_EXPORT, REQUIREMENTS_LOCK_FILE, azure_devops_yml
+def test_the_azure_devops_pages_name_the_lock_run_as_haute_generates_and_reports_it() -> None:
+    """What the Azure DevOps pages tell a project whose computers bar uv to look for is what
+    Haute writes and says: the box on Run pipeline, the stage, the artifact and the check as
+    the generated file names them, the commit Push makes, and each line of the page's table
+    against the words Push reports."""
+    import inspect
 
-    page = (ROOT / "docs" / "deployment" / "ci" / "azure-devops.md").read_text(encoding="utf-8")
-    section = page.split("### Making the lock on a build machine", 1)[1].split("\n## ", 1)[0]
-    fenced = section.split("```yaml\n", 1)[1].split("```", 1)[0]
-    pipeline = yaml.safe_load(textwrap.dedent(fenced))
+    from haute import _azure_lock_run, _git_package_lock
+    from haute._package_lock import CI_LOCK_FOLDER
+    from haute._scaffold import ci_files, workbench_ci_files
 
-    assert (pipeline["trigger"], pipeline["pr"]) == ("none", "none")
-    checkout, python, make, publish = pipeline["steps"]
-    # A kept agent still holds the last run's package-lock folder, which mkdir would refuse.
-    assert checkout == {"checkout": "self", "clean": True}
-    assert python["task"] == "UsePythonVersion@0"
-    uv_install = 'pip install "uv>=0.5,<1"'
-    assert f"{uv_install} && uv sync --frozen" in azure_devops_yml("container")
-    assert make["script"].splitlines() == [
-        "set -e",
-        uv_install,
-        "uv lock",
-        REQUIREMENTS_LOCK_EXPORT,
-        "mkdir package-lock",
-        f"cp uv.lock {REQUIREMENTS_LOCK_FILE} package-lock/",
+    api = (ROOT / "docs" / "deployment" / "ci" / "azure-devops.md").read_text(encoding="utf-8")
+    section = api.split("\n## Computers without uv\n", 1)[1].split("\n## ", 1)[0]
+    workbench = (ROOT / "docs" / "workbench-deployment" / "ci" / "azure-devops.md").read_text(
+        encoding="utf-8"
+    )
+    workbench_section = workbench.split("\n## Computers without uv\n", 1)[1].split("\n## ", 1)[0]
+    generated = [
+        ci_files("container", "azure-devops", requirements_lock=True)["azure-pipelines.yml"],
+        workbench_ci_files(
+            "azure-container-apps", "azure-devops", store="sqlserver", requirements_lock=True
+        )["azure-pipelines.yml"],
     ]
-    assert publish == {"publish": "package-lock", "artifact": "package-lock"}
-    assert "`package-lock` row" in section
+
+    for file in generated:
+        assert "    displayName: Make the package lock\n" in file
+        assert "      displayName: Package lock\n" in file
+        assert f"artifact: {CI_LOCK_FOLDER}-$(System.JobAttempt)" in file
+        assert "displayName: Lock file and ruff checks" in file
+        assert "uv run haute ci lock" in file
+    for page in (section, workbench_section):
+        assert "**Make the package lock**" in page
+        assert "**Package lock**" in page
+        assert f"`{CI_LOCK_FOLDER}-1`" in page
+        assert "**Lock file and ruff checks**" in page
+        assert "requirements_lock = true" in page
+        assert '"Lock the project\'s packages"' in page
+        assert "`az login`" in page
+    assert "Lock the project's packages" in inspect.getsource(_git_package_lock)
+    assert f"`{CI_LOCK_FOLDER}-1` row" in section
+
+    said = " ".join(inspect.getsource(_azure_lock_run).split())
+    said = said.replace('" "', "").replace('" f"', "").replace('f"', "").replace('"', "")
+    rows = section.split("| Push says | What to do |", 1)[1].split("\n\n", 1)[0]
+    for row, words in {
+        "| It started CI's Package lock run |": "Push started {started}",
+        "| The run has not finished |": "has not finished",
+        "| The run has not started |": (
+            "has not started: no build machine has taken it yet, or it waits"
+        ),
+        "| The run failed before it made a lock, so Push started another |": (
+            "failed before it made a lock, as its log on Azure DevOps says, so"
+        ),
+        "| It could not use the pipeline's runs with a sign-in on this computer |": (
+            "Push could not use the pipeline's runs on {repository.label} with a sign-in on this "
+            "computer."
+        ),
+        "| No pipeline runs `azure-pipelines.yml` yet |": "No pipeline runs {path} on {label} yet",
+        "| The pipeline is paused or disabled |": "is {pipelines[0].status}, so CI's",
+        "| `azure-pipelines.yml` was written before `requirements_lock` was on |": (
+            "was written before [ci] requirements_lock was on"
+        ),
+    }.items():
+        assert row in rows, row
+        assert words in said, words
 
 
 def test_edge_join_guide_matches_runtime_and_canvas_contract() -> None:

@@ -209,6 +209,45 @@ def test_with_no_sign_in_from_git_the_azure_clis_reads_the_run(
 
 
 @pytest.mark.parametrize(
+    "remote",
+    [
+        "git@ssh.dev.azure.com:v3/acme/Pricing%20Models/motor",
+        "https://dev.azure.com/acme/Pricing%20Models/_git/motor",
+    ],
+)
+def test_git_is_asked_for_the_https_sign_in_of_the_remotes_repository(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+    sign_in: SignIn,  # noqa: F811
+    remote: str,
+) -> None:
+    """An ssh remote's repository is asked for at its https address, and no user name is
+    asked for where the remote's address holds none."""
+    devops.keeps(build(7, _tip(project), branch=WORKING), lock_zip(_KEY, _FILES))
+
+    assert run_lock(remote, WORKING, project) is not None
+
+    assert sign_in.asked == [
+        "protocol=https\nhost=dev.azure.com\npath=acme/Pricing Models/_git/motor\n\n"
+    ]
+
+
+def test_azure_devops_own_refusal_of_the_azure_clis_sign_in_is_said_in_its_words(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+    sign_in: SignIn,  # noqa: F811
+) -> None:
+    """A refusal that is not of the sign-in is not answered with how to sign in."""
+    sign_in.code = 1
+    devops.refuse["GET build/definitions"] = (500, "TF400898: An Internal Error Occurred.")
+
+    said = _not_taken(project)
+
+    assert "TF400898: An Internal Error Occurred." in said
+    assert "az login" not in said and "Make the package lock ticked" not in said
+
+
+@pytest.mark.parametrize(
     ("gits", "clis", "said"),
     [
         ("none", "absent", ["Git holds no sign-in", "The Azure CLI (az) is not installed"]),
@@ -253,10 +292,10 @@ def _disqualified(root: Path) -> dict[str, dict[str, Any]]:
     _git(root, "checkout", "-q", WORKING)
     return {
         "a run that deploys the branch": build(
-            7, commit, branch=WORKING, parameters={"deployToDev": "true"}
+            7, commit, branch=WORKING, parameters={"deployToDev": "true", "packageLock": "False"}
         ),
         "a run with the box unticked": build(
-            7, commit, branch=WORKING, parameters={"packageLock": "false"}
+            7, commit, branch=WORKING, parameters={"deployToDev": "False", "packageLock": "False"}
         ),
         "a run with no parameters": build(7, commit, branch=WORKING, parameters={}),
         "another pipeline's run": build(7, commit, branch=WORKING, definition=8),
@@ -296,7 +335,9 @@ def test_a_run_started_by_hand_with_the_box_ticked_is_read(
     project: Path,
     devops: AzureDevOps,  # noqa: F811
 ) -> None:
-    """Azure DevOps' own Run pipeline records the ticked box as ``True``."""
+    """Azure DevOps records a box ticked on its Run pipeline panel as ``true`` and one left at
+    its default with a capital (``False``), so a lock run is one whose box reads true in
+    either spelling."""
     ticked = build(7, _tip(project), branch=WORKING, parameters={"packageLock": "True"})
     devops.keeps(ticked, lock_zip(_KEY, _FILES))
 
@@ -459,6 +500,48 @@ def test_a_second_redirect_is_not_followed(
     assert devops.asked.count("GET the zip") == 1
 
 
+def test_an_artifact_host_out_of_reach_is_said_without_the_credential(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    devops.keeps(build(7, _tip(project), branch=WORKING), lock_zip(_KEY, _FILES))
+    devops.host_unreachable = True
+
+    said = _not_taken(project)
+
+    assert f"The lock CI kept with run 7 of {_REPOSITORY} could not be downloaded" in said
+    assert "[Errno 10054] reset while sending" in said
+
+
+def test_a_zip_azure_devops_answers_with_itself_is_read(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    devops.keeps(build(7, _tip(project), branch=WORKING), lock_zip(_KEY, _FILES))
+    devops.direct = True
+
+    kept = run_lock(URL, WORKING, project)
+
+    assert kept is not None and dict(kept.files) == _FILES
+    assert set(devops.hosts) == {"dev.azure.com"}
+
+
+def test_an_artifact_of_another_name_beside_the_lock_is_passed_over(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    """The lock is the highest attempt's, wherever it is listed among the run's artifacts."""
+    older = {"uv.lock": b"version = 1\n", "requirements.lock.txt": b"older==1\n"}
+    listed = build(7, _tip(project), branch=WORKING)
+    devops.keeps(listed, lock_zip(_KEY, _FILES, name="haute-lock-2"), "haute-lock-2")
+    devops.keeps(listed, b"not a lock", "impact-report-1")
+    devops.keeps(listed, lock_zip(_KEY, older))
+
+    kept = run_lock(URL, WORKING, project)
+
+    assert kept is not None and dict(kept.files) == _FILES
+
+
 def test_the_artifact_hosts_refusal_is_said(
     project: Path,
     devops: AzureDevOps,  # noqa: F811
@@ -537,7 +620,7 @@ def test_a_branch_with_no_lock_run_has_one_started_of_the_commit_pushed(
     ("status", "said"),
     [
         ("inProgress", "has not finished."),
-        ("notStarted", "has not started. If it waits for permission to use the agent pool"),
+        ("notStarted", "has not started: no build machine has taken it yet, or it waits for"),
     ],
 )
 def test_a_run_of_the_same_package_files_still_under_way_is_awaited_and_none_started(

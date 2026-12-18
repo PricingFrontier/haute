@@ -32,7 +32,7 @@
 | `src/haute/_scaffold.py` | `haute init` template strings: `haute.toml` (`haute_toml` for an automated project, `workbench_haute_toml` for a workbench one), `.env.example` (`env_example`, `app_env_example`), `connections.toml` (`connections_toml`), CI YAML for 3 providers × 7 deploy targets (`ci_files`, which `haute ci update` also writes) and a workbench project's for 3 providers (`workbench_ci_files`, likewise), the CI secrets a target or an app host needs and their `.env.example` placeholders (`ci_secret_names`, `env_example_placeholders`), whose of the two a project's CI reads (`ci_credentials`), starter pipeline/tests/utilities, pre-commit hook. |
 | `src/haute/_ci_environment.py` | A CI job's environment read as its provider means it: `drop_unexpanded_macros` removes each variable whose value is its own Azure DevOps macro, `$(NAME)`, which a step given `NAME: $(NAME)` holds for a variable the pipeline lacks, and `missing_credentials_hint` words what a CI job with no MLflow credentials has to add (**What resolving a pipeline reads**, below). |
 | `src/haute/_scaffold_files.py` | How `haute init` writes a project's files (READ-03): `lf_bytes` and `write_lf` write UTF-8 text with LF line endings whatever the platform, and `ensure_gitattributes` adds to the project's `.gitattributes` each of `GITATTRIBUTES_ENTRIES` it lacks (LF for the Python, JSON, TOML, YAML and Markdown files, the LightGBM model text (`*.lgbm`), the pre-commit hook and `.env.example` Haute writes, and `requirements.lock.txt` (`REQUIREMENTS_LOCK_FILE`), CSV left out, `uv.lock` and `requirements.lock.txt` marked generated), answering what it added. |
-| `src/haute/_package_lock.py` | `haute ci lock`, CI's half of the package lock of a project whose computers bar uv (`[ci] requirements_lock`): `check_lock(project_root, say, provider=...)` locks with uv (`haute.deploy._lock.run_uv`), exports `requirements.lock.txt` (`REQUIREMENTS_LOCK_EXPORT`), compares both with HEAD and, when either differs, writes them with their key to `CI_LOCK_FOLDER` (`haute-lock/`) for the Package lock workflow (`lock.yml`) to keep as its run's artifact, and says what to press in the editor; it refuses an Azure DevOps or GitLab project, which has no CI lock. |
+| `src/haute/_package_lock.py` | `haute ci lock`, CI's half of the package lock of a project whose computers bar uv (`[ci] requirements_lock`): `check_lock(project_root, say, provider=...)` locks with uv (`haute.deploy._lock.run_uv`), exports `requirements.lock.txt` (`REQUIREMENTS_LOCK_EXPORT`), compares both with HEAD and, when either differs, writes them with their key to `CI_LOCK_FOLDER` (`haute-lock/`) for the Package lock run (GitHub's `lock.yml` workflow, the Azure DevOps pipeline's Package lock stage) to keep as its artifact, and says what to press in the editor; a folder an earlier run left is removed before uv runs; it refuses a GitLab project, which has no CI lock. |
 | `src/haute/_without_uv.py` | What a message suggesting a uv command adds for a computer whose policy bars uv: `ADD_WITHOUT_UV` after a `uv add` (add it to `pyproject.toml`, which CI locks) and `SYNC_WITHOUT_UV` after a `uv sync` (reinstall from `requirements.lock.txt`), so no hint offers a pip command as doing what the uv one does. |
 | `src/haute/_project_python.py` | The project's Python, one version for local development, CI and the deployed model: `.python-version`'s pin, else the Python Haute is running on, else, when `requires-python` excludes that, the lowest release it admits, the last two at minor precision only when it admits the whole minor (`project_python_version`, which `haute init` and `haute ci update` write to `.python-version` when there is none and pin CI to, and `haute init` a container's base image), the deployed model's Python (`deployed_python_version`), the checks deploy runs on the interpreter and a container's base image (`deploy_python_mismatch`, `admits`, `base_image_python_version`), and `ProjectPythonError` for a declaration it cannot read or that contradicts the other. |
 | `src/haute/_project_settings.py` | The one parse of `haute.toml`: `read_project_settings(folder)` (the file read now, none without one) returns `ProjectSettings` (`path`, `text` with a leading byte-order mark taken off, `table(name)` a copy of a top-level table, `document()`, `path_setting(table, key)` a path setting by the node-path rule (`PATH_SETTINGS`: `[project].pipeline`, `[test_quotes].dir`, `[mlflow].folder`; a backslash a separator), `configured_pipeline`); a file that is not UTF-8 (named by byte position), malformed TOML (TOML's line and column), an unknown table or key across the whole file (`_schema`, the assistant's and the workbench's key sets imported from their readers, a sub-table the project names, a workbench environment's, checked against one schema, a key refused in its reader's own words), a table that is not one, a path that is not text or starts or ends with a space, or a configured pipeline outside the project raises `ProjectSettingsError` (a `ConfigError` carrying `path`, `text`, `line`, `column`). `settings_path`/`has_settings` name the file; `write_settings_text` (a whole file, checked) and `write_settings_table` (one table replaced through tomlkit, the rest kept) are its writers; `settings_text_with(folder, table, key, value)` is the text with one key of a top-level table set through tomlkit, in the shape the file gives the table (a header, only its sub-tables' headers, a header other tables split from its sub-tables, whose first part takes the key, or inline) and the table made where there is none, the rest of the file, the table's other keys, its sub-tables and comments kept, checked by the one parse and refused when the key does not read back set and written by no one here (the editor's offer to have CI make the package lock writes it with the files it goes with). Nothing is cached: each call reads the file. |
@@ -1175,11 +1175,14 @@ written quoted, and no other step's, an empty one raising `ValueError` as an emp
 under `[ci.dev]` beside `[ci] service_connection` for an Azure DevOps project, and
 `haute ci update` passes the project's after `service_connection_problem` has passed it.
 Both `ci_files` and `workbench_ci_files` take `requirements_lock` (`[ci] requirements_lock`,
-`CIConfig.requirements_lock`, a bool, default false). When it is true, `_with_ci_lock`
-changes GitHub's generated set in three ways, and raises `ValueError` for Azure DevOps and
-GitLab, which have no CI lock (`haute ci update` refuses the setting with either first, in
-words: specs/cli). Their generated files hold no lock check, no lock step and no credential
-kept for one.
+`CIConfig.requirements_lock`, a bool, default false). When it is true,
+`_with_ci_lock(files, ci, python_version=...)` changes GitHub's generated set in the three
+ways below and Azure DevOps' in the three after them, and raises `ValueError` for GitLab,
+which has no CI lock (`haute ci update` refuses the setting there first, in words:
+specs/cli). GitLab's generated files hold no lock check, no lock step and no credential kept
+for one. `CI_LOCK_PROVIDERS` is `{"github", "azure-devops"}` (Ralph, 2026-12-17, reversing
+the 13 December decision that left Azure DevOps out: "The priority is making haute easy to
+get working").
 
 1. **The checks lock first** (`uv lock` ahead of their `uv sync --frozen`, which fails without
    a lock and installs a stale one as it is). The setup action
@@ -1214,9 +1217,51 @@ kept for one.
    2: a pull request's run executes its merge with `main`). The lint job keeps its check and
    keeps nothing; no job is given permission to push.
 
+On Azure DevOps there is one file, `azure-pipelines.yml`, and no file is added: a second
+pipeline would need its own registration and its own permission on the agent pool, and no
+push starts a run for a working branch there (the file's `trigger:` names `main`). The lint
+job's block is replaced as on GitHub (item 2), and `_azure_devops_with_lock_run(text,
+python_version)` then makes three changes, raising `RuntimeError` for a text that is not the
+generated pipeline's shape (no `Validate` stage, no install line in it, no `trigger:`, lines
+after `stages:` that are not its stages):
+
+1. **The Validate stage's jobs lock first.** Within the `Validate` stage alone (from
+   `  - stage: Validate` to the next stage, comment or template expression at the stages'
+   depth, `_AZURE_NEXT_STAGE`), each `pip install "uv>=0.5,<1" && uv sync --frozen`
+   (`_PIP_UV_SYNC`) becomes `pip install "uv>=0.5,<1" && uv lock && uv sync --frozen`
+   (`_PIP_UV_LOCK_AND_SYNC`). No later stage locks: a deploy installs the lock its commit
+   holds.
+2. **A run parameter.** `packageLock` (`AZURE_DEVOPS_LOCK_PARAMETER`; `displayName: Make the
+   package lock`, `type: boolean`, `default: false`) is declared under `parameters:`, after
+   the parameters the pipeline has already (a workbench's `deployToDev`), in a block added
+   before `trigger:` where it has none.
+3. **A run holds the lock stage or every other stage.** Under `stages:` the file holds two
+   template expressions and nothing else: `${{ if eq(parameters.packageLock, true) }}:` over
+   the one stage `PackageLock` (`AZURE_DEVOPS_LOCK_STAGE`, `_azure_devops_lock_stage`), and
+   `${{ if ne(parameters.packageLock, true) }}:` over every stage the file held, each
+   indented two spaces more and otherwise as it was (the dev stage's own expression nested
+   inside). Azure DevOps expands template expressions as it queues a run, before any stage
+   is planned, so a run started with the parameter on holds no stage that names an
+   environment, a service connection or a variable group, on any branch, and no other run
+   holds the lock stage. The stage has one job, `lock` (`timeoutInMinutes: 10`, the pool
+   every job has, which `_pin_ci_runner` then replaces with `[ci] runner`): `checkout: self`
+   with `clean: true`, since a kept build machine's folder holds what the last run left and
+   the lock is made from the commit's files alone; `UsePythonVersion@0` at *python_version*,
+   the project's; the install line that locks first; a script, "Lock file check", that runs
+   `uv run haute ci lock` and exits 0 when it passes, and otherwise sets the job variable
+   `lockMade` (`##vso[task.setvariable variable=lockMade]true`) when `haute-lock/` is there
+   and exits 1; and `publish: haute-lock` as `artifact: haute-lock-$(System.JobAttempt)`
+   (named for the attempt, as GitHub's is) under `condition: and(failed(),
+   eq(variables['lockMade'], 'true'))`, so a run that fails before making a lock keeps none
+   and its job still fails. No checkout is kept signed in (`persistCredentials` is absent
+   from the stage and from Validate): no job pushes.
+
 `haute ci lock` is `haute._package_lock.check_lock(project_root, say, provider=...)`. It
-refuses any provider but `github` in words before it runs uv: CI cannot make the package
-lock on Azure DevOps or GitLab. It locks (`uv lock`, which leaves a current lock as it is) and exports
+refuses a provider outside `CI_LOCK_PROVIDERS` in words before it runs uv: CI cannot make
+the package lock on GitLab. It first removes `haute-lock/` where an earlier run left one (a
+folder, or a file or a link at its path, never written through), so a check that fails
+before making a lock, and one that passes, leaves none for a run on a build machine that
+keeps its checkout to keep. It locks (`uv lock`, which leaves a current lock as it is) and exports
 `requirements.lock.txt` (`REQUIREMENTS_LOCK_EXPORT`), then compares each file's blob id in
 the working tree (`git hash-object`, so git's own line-ending rules decide what is the same)
 with the one `HEAD` holds. Both the same, it says so and returns true. Otherwise it writes
@@ -1225,9 +1270,11 @@ as it made them, and `key`, the lock's key and a newline. The key (`lock_key`) i
 the blob ids `HEAD` holds for `pyproject.toml`, `uv.lock` and `requirements.lock.txt`, `none`
 for one it lacks, so it names the committed state the lock was made for, which the editor
 holds the files on disk to. It then says, in one message for the lint job and the Package
-lock workflow alike, that the Package lock workflow makes both on each push that changes
-them, and to press Push in the editor once it has run, and returns false, which the command
-exits 1 on. It pushes
+lock run alike, worded for the provider (`_STALE`): on GitHub that the Package lock workflow
+makes both on each push that changes them, and to press Push in the editor once it has run;
+on Azure DevOps that the Package lock run makes both and Push in the editor starts it, and
+to press Push again once it has finished. It returns false, which the command exits 1 on.
+It pushes
 nothing and reads no kept lock: nothing in CI does.
 `REQUIREMENTS_LOCK_EXPORT` is `uv export --locked
 --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt`:
@@ -1882,8 +1929,15 @@ API and real JSON round-trips rather than mocks:
   lock workflow (`on: push`, `main` left out, its `paths:` naming the three package files,
   the workflow itself and the setup action, so a push that only brings the workflow in starts
   a run; its job on the configured runner, keeping `haute-lock/` on failure), the lint job's
-  check keeping nothing and no job allowed to push, and Azure DevOps' and GitLab's sets
-  refused (`ValueError`); `[ci] runner` held by every job of each provider's files, for
+  check keeping nothing and no job allowed to push; Azure DevOps' one file with the setting
+  on: the `packageLock` parameter last and off by default, the stages under the two template
+  expressions (the lock stage alone under one, every stage the file has with the setting
+  off, each but Validate unchanged, under the other), the lock job's steps as written above
+  on the project's Python and runner, the lock check's script run in a POSIX shell for a
+  current lock, a stale one, a failure before a lock was made and a folder left by an
+  earlier run (the mark set only when a lock was made), Validate's jobs locking before they
+  install, no later stage locking, and a text that is not the generated pipeline refused;
+  GitLab's set refused (`ValueError`); `[ci] runner` held by every job of each provider's files, for
   every deploy target and every workbench store: the jobs found by walking the parsed
   files, never from a list of their names (GitHub's every job with steps, through each
   workflow a job calls; Azure DevOps' every job and deployment of every stage; GitLab's

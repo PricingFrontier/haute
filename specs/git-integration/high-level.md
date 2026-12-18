@@ -260,8 +260,8 @@ Its one report of the lock (`package_lock`) is the take-in's when a lock was bro
 - `pending`, with what is awaited: that it started CI's Package lock run, and to Push again
   once that has finished; that the earlier run failed before making a lock, as its log says,
   and another was started; that a run started earlier has not finished; and that one that
-  has not begun may be waiting for someone who looks after the agent pool to permit the
-  pipeline on it.
+  has not begun waits for a build machine to take it, or for someone who looks after the
+  agent pool to permit the pipeline on it, which Azure DevOps reports alike.
 - `not-taken`, with why no run could be started and what to do: no pipeline runs the
   project's `azure-pipelines.yml` yet, or the one that does is paused or disabled; Azure
   DevOps refused to start the run; or neither sign-in may read or start a run, with the way
