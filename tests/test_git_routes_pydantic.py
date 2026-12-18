@@ -60,12 +60,14 @@ class TestGitPushResponseContract:
 
         from haute.schemas import GitPushResponse
 
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError) as refused:
             GitPushResponse(
                 remote="origin",
                 working_branch="pricing/alice/dev",
+                working_sha="ab" * 20,
                 ledger_branch="pricing/alice/dev-save",
             )
+        assert [error["loc"] for error in refused.value.errors()] == [("default_branch",)]
         response = GitPushResponse(
             remote="origin",
             working_branch="pricing/alice/dev",
