@@ -260,6 +260,7 @@ def _python_reader_calls() -> Counter[str]:
     return calls
 
 
+@pytest.mark.meta
 def test_only_the_shared_readers_hand_text_haute_did_not_write_to_pythons_reader() -> None:
     assert dict(_python_reader_calls()) == _READS_WHAT_WAS_WRITTEN_FOR_IT, (
         "A date-time or a time Haute did not write is read with haute._temporal_text's "
