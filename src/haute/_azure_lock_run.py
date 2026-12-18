@@ -68,7 +68,7 @@ from haute._ci_pipeline import (
     remote_pipeline,
     resolve_az,
 )
-from haute._git_core import _is_ancestor, _is_full_sha, _rev_parse
+from haute._git_core import _is_ancestor, _is_full_sha
 from haute._git_package_lock import key_blobs
 from haute._logging import get_logger
 from haute._scaffold import AZURE_DEVOPS_LOCK_PARAMETER
@@ -389,23 +389,18 @@ def _start(session: _Session, pipeline: _Pipeline, working: str, commit: str) ->
     return run_id
 
 
-def _same_key_files(commit: str, tip: str, project_root: Path) -> bool:
-    """Whether *commit*, a run's, holds the three files a lock is made for as *tip* does. A
-    commit the clone lacks holds other files, for all that can be told."""
-    if _rev_parse(f"{commit}^{{commit}}", cwd=project_root) is None:
-        return False
-    return key_blobs(commit, project_root) == key_blobs(tip, project_root)
-
-
 def _after_push(
     session: _Session, path: str, working: str, tip: str, project_root: Path
 ) -> GitPackageLock | None:
     """What became of the branch's lock run once *tip* was pushed. The newest Package lock
-    run of the branch decides, whatever its state: one of a commit that holds the three files
-    as *tip* does is that state's run, awaited while it is under way and nothing to say once
-    it found the lock current or kept one; any other, or none, has a run started of *tip*.
-    A run of the same files that finished without a lock and without finding it current
-    locked nothing, so another is started and the Push says the earlier one failed."""
+    run of a commit *tip* holds decides, whatever its state: only such a run's lock is one a
+    Push reads (:func:`_read`), so a run of a commit the branch no longer holds, as after it
+    was rebased and pushed over outside Haute, awaits and spares nothing. One of a commit
+    that holds the three files as *tip* does is that state's run, awaited while it is under
+    way and nothing to say once it found the lock current or kept one; any other, or none,
+    has a run started of *tip*. A run of the same files that finished without a lock and
+    without finding it current locked nothing, so another is started and the Push says the
+    earlier one failed."""
     label = session.repository.label
     repository_id = _repository_id(session)
     pipelines = _pipelines(session, repository_id, path)
@@ -414,10 +409,18 @@ def _after_push(
             f"No pipeline runs {path} on {label} yet, so CI's Package lock run could not be "
             "started. Once someone allowed to has made the pipeline, Push again."
         )
-    runs = _lock_runs(session, repository_id, pipelines, working)
+    newest = next(
+        (
+            run
+            for run in _lock_runs(session, repository_id, pipelines, working)
+            if _is_ancestor(_commit(run), tip, cwd=project_root)
+        ),
+        None,
+    )
     failed = ""
-    if runs and _same_key_files(_commit(runs[0]), tip, project_root):
-        newest = runs[0]
+    if newest is not None and key_blobs(_commit(newest), project_root) == key_blobs(
+        tip, project_root
+    ):
         status = _field(newest, "status", str, who=_WHO)
         if status != "completed":
             # True of a run that makes a lock and of one that checks the lock a Push has
@@ -457,17 +460,20 @@ def _after_push(
     )
 
 
-def lock_run_after_push(remote: str, project_root: Path, working: str) -> GitPackageLock | None:
-    """Start CI's Package lock run of *working* on *remote*'s Azure Repos repository, once a
-    Push has landed there, where the branch needs one (:func:`_after_push`), and say what is
-    awaited. ``None`` where there is nothing to say, and for a remote no pipeline applies to
+def lock_run_after_push(
+    remote: str, project_root: Path, working: str, tip: str
+) -> GitPackageLock | None:
+    """Start CI's Package lock run of *tip*, the commit a Push has landed on *remote*'s
+    Azure Repos repository as *working*, where the branch needs one (:func:`_after_push`),
+    and say what is awaited. The branch and the commit are the Push's own: the clone's
+    working branch may be another by now, or hold a commit no Push has sent. ``None`` where
+    there is nothing to say, and for a remote no pipeline applies to
     (``haute._ci_pipeline.remote_pipeline``). A run that could not be read or started is
     ``not-taken`` with why and what to do, never a raise: the push has landed."""
-    found = remote_pipeline(remote, project_root, working)
+    found = remote_pipeline(remote, project_root, tip)
     url = _git.remote_url(remote, cwd=project_root)
-    tip = _rev_parse(f"refs/heads/{working}", cwd=project_root)
-    published = _git.branch_file(working, PIPELINE_FILE, project_root)
-    if found is None or url is None or tip is None or published is None:
+    published = _git.commit_file(tip, PIPELINE_FILE, project_root)
+    if found is None or url is None or published is None:
         return None
     if _LOCK_PARAMETER_DECLARED not in published[0]:
         # Started with a parameter the file does not declare, Azure DevOps refuses the run.

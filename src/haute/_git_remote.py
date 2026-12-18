@@ -91,6 +91,7 @@ __all__ = [
     "fetch_bundle_refs",
     "pair_divergence",
     "commit_exists",
+    "commit_file",
     "list_remotes",
     "push_working_pair",
     "RemoteSnapshot",
@@ -185,22 +186,31 @@ def _folder_file(project_root: Path) -> ProjectFile:
     return read
 
 
-def branch_file(branch: str, rel: str, project_root: Path) -> tuple[str, str] | None:
-    """Local *branch*'s file at *rel* from *project_root*: its text, and its path from the
+def commit_file(commit: str, rel: str, project_root: Path) -> tuple[str, str] | None:
+    """*commit*'s file at *rel* from *project_root*: its text, and its path from the
     repository's root, which is *rel* itself unless the project is in a folder of its
-    repository. ``None`` where the branch or the file is not there.
+    repository. ``None`` where the file is not there.
 
-    What a Push of *branch* publishes, for a step that acts on a file its host reads by its
-    path in the repository (``haute._ci_pipeline``)."""
-    _validate_ref_name(branch)
-    sha = _rev_parse(f"refs/heads/{branch}", cwd=project_root)
-    if sha is None:
-        return None
-    text = _committed_file(sha, project_root)(rel)
+    What a Push published, for a step that acts once it has landed on a file its host reads
+    by its path in the repository (``haute._ci_pipeline``): asked by the commit the Push
+    sent, since the clone's branch may be another commit by then."""
+    text = _committed_file(commit, project_root)(rel)
     if text is None:
         return None
     prefix = _run_git("rev-parse", "--show-prefix", cwd=project_root).strip()
     return text, f"{prefix}{rel}"
+
+
+def branch_file(branch: str, rel: str, project_root: Path) -> tuple[str, str] | None:
+    """Local *branch*'s file at *rel* from *project_root*, as :func:`commit_file` answers
+    for its commit. ``None`` where the branch or the file is not there.
+
+    What a Push of *branch* would publish, for a step that reads before the push."""
+    _validate_ref_name(branch)
+    sha = _rev_parse(f"refs/heads/{branch}", cwd=project_root)
+    if sha is None:
+        return None
+    return commit_file(sha, rel, project_root)
 
 
 def _bootstrap_refused(
@@ -1320,6 +1330,7 @@ def _publish_pair(
     return GitPushResponse(
         remote=remote,
         working_branch=working,
+        working_sha=working_sha,
         ledger_branch=ledger,
         default_branch=default,
         bootstrapped_default=bootstrapping,

@@ -1988,6 +1988,7 @@ export interface GitPushResponse {
   pushed_refs: string[];
   remote: string;
   working_branch: string;
+  working_sha: string;
 }
 export interface GitCiPipeline {
   created: ('pipeline' | 'policy')[];

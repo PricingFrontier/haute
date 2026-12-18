@@ -229,9 +229,14 @@ of `azure-pipelines.yml` started with its `packageLock` parameter on
   making one. Nothing proves which job kept a run's artifact there (pipeline-config), which
   is accepted.
 - **Starting it.** Azure DevOps starts no run for a push to a working branch, so Push starts
-  one, once its push has landed, of the commit it pushed: when the branch has had no Package
-  lock run, or its `pyproject.toml`, `uv.lock` or `requirements.lock.txt` are not the ones
-  the commit of its newest Package lock run held, whatever became of that run. So each state
+  one, once its push has landed, of the commit it pushed, under the branch's name as it
+  pushed it, whatever the clone's working branch has become by then (another tab may have
+  switched branch or committed): when the branch has had no Package lock run of a commit the
+  pushed one holds, or its `pyproject.toml`, `uv.lock` or `requirements.lock.txt` are not the
+  ones the commit of the newest such run held, whatever became of that run. Only a run of a
+  commit the pushed one holds counts, the rule a Push reads a lock by: a run of a commit the
+  branch no longer holds, as after it was rebased and pushed over outside Haute, has a lock
+  no Push would read, so it is neither awaited nor spares another. So each state
   of the three files is locked once, whoever pushed it, and a Push that changes none of them
   starts nothing. The push that sends a lock Push brought in starts the run that finds it
   current. A run that finished without finding the lock current and without keeping one (it

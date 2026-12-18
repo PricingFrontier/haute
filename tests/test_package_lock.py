@@ -667,7 +667,7 @@ def test_a_project_whose_ci_keeps_no_lock_reads_no_run_and_starts_none(
     monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", never)
 
     assert lock.prepare_ci_lock("origin", repo) is None
-    assert lock.start_ci_lock_run("origin", repo) is None
+    assert lock.start_ci_lock_run("origin", repo, WORKING, _git(repo, "rev-parse", WORKING)) is None
 
 
 def test_an_azure_devops_projects_lock_is_read_from_azure_devops_runs(
@@ -697,6 +697,7 @@ def test_an_azure_devops_project_has_its_run_started_for_the_working_branch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from haute._git_state import write_working_branch
     from haute.schemas import GitPackageLock
 
     _managed(repo, tmp_path, provider="azure-devops")
@@ -708,11 +709,17 @@ def test_an_azure_devops_project_has_its_run_started_for_the_working_branch(
         return awaited
 
     monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", started)
+    pushed = _git(repo, "rev-parse", WORKING)
+    # The clone moves on once the push has landed: the run is of what the Push published.
+    (repo / "pyproject.toml").write_text(_PYPROJECT + "# in no push\n")
+    _git(repo, "commit", "-q", "-am", "another tab's commit")
+    _git(repo, "checkout", "-q", "-b", "elsewhere")
+    write_working_branch(repo, "elsewhere")
 
-    assert lock.start_ci_lock_run("origin", repo) == awaited
-    assert asked == [("origin", repo, WORKING)]
+    assert lock.start_ci_lock_run("origin", repo, WORKING, pushed) == awaited
+    assert asked == [("origin", repo, WORKING, pushed)]
     # A folder given as a remote is no remote of the project's.
-    assert lock.start_ci_lock_run(str(tmp_path / "origin.git"), repo) is None
+    assert lock.start_ci_lock_run(str(tmp_path / "origin.git"), repo, WORKING, pushed) is None
     assert len(asked) == 1
 
 
@@ -729,7 +736,7 @@ def test_a_github_project_starts_no_run_of_its_own(
     _managed(repo, tmp_path)
     monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", never)
 
-    assert lock.start_ci_lock_run("origin", repo) is None
+    assert lock.start_ci_lock_run("origin", repo, WORKING, _git(repo, "rev-parse", WORKING)) is None
 
 
 def test_a_project_naming_no_provider_is_githubs_and_its_lock_is_read(
@@ -1063,10 +1070,11 @@ def test_push_on_azure_devops_starts_the_run_once_it_has_landed_and_says_so(
     started = "Push started CI's Package lock run (run 9 of acme/Pricing Models/motor)."
     landed: list[bool] = []
 
-    def after_push(remote: str, root: Path, working: str) -> GitPackageLock:
+    def after_push(remote: str, root: Path, working: str, tip: str) -> GitPackageLock:
         assert (remote, root, working) == ("origin", azure_project, WORKING)
         landed.append(
             _git(root, "rev-parse", f"origin/{LEDGER}") == _git(root, "rev-parse", LEDGER)
+            and tip == _git(root, "rev-parse", f"origin/{WORKING}")
         )
         return GitPackageLock(state="pending", reason=started)
 
@@ -1088,9 +1096,9 @@ def test_a_lock_brought_in_is_what_push_says_and_the_run_that_checks_it_is_start
     _ci_keeps(azure_project, azure_project.parent / "origin.git")
     runs: list[str] = []
 
-    def after_push(remote: str, root: Path, working: str) -> GitPackageLock:
+    def after_push(remote: str, root: Path, working: str, tip: str) -> GitPackageLock:
         # Of the commit that holds the lock just brought in.
-        runs.append(_git(root, "log", "-1", "--format=%s", working))
+        runs.append(_git(root, "log", "-1", "--format=%s", tip))
         return GitPackageLock(state="pending", reason="Push started CI's Package lock run.")
 
     monkeypatch.setattr(_azure_lock_run, "run_lock", _kept_run_lock)

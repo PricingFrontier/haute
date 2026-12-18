@@ -557,13 +557,15 @@ class RemotePipeline:
     branch: str
 
 
-def remote_pipeline(remote: str, project_dir: Path, working: str) -> RemotePipeline | None:
-    """The pipeline a Push of *working* to *remote* needs, or ``None`` where none applies.
+def remote_pipeline(remote: str, project_dir: Path, commit: str) -> RemotePipeline | None:
+    """The pipeline a Push that landed *commit* on *remote* needs, or ``None`` where none
+    applies.
 
     One applies when the remote fetches from and pushes to one repository in Azure Repos,
-    since the pipeline belongs where the branch arrives, and *working*'s commit holds the
-    ``azure-pipelines.yml`` Haute wrote: the file its pull request brings. Reads only local
-    state.
+    since the pipeline belongs where the branch arrives, and *commit*, the working branch's
+    as the Push published it, holds the ``azure-pipelines.yml`` Haute wrote: the file its
+    pull request brings. The branch itself is not read: once the push has landed the clone's
+    may be another commit. Reads only local state.
     """
     from haute._scaffold import CI_PUBLISH_BRANCH, is_haute_ci_file
 
@@ -574,7 +576,7 @@ def remote_pipeline(remote: str, project_dir: Path, working: str) -> RemotePipel
     pushes = _git.remote_push_urls(remote, cwd=project_dir)
     if not all(repository.same_as(azure_repository(push)) for push in pushes):
         return None
-    published = _git.branch_file(working, PIPELINE_FILE, project_dir)
+    published = _git.commit_file(commit, PIPELINE_FILE, project_dir)
     if published is None or not is_haute_ci_file(published[0]):
         return None
     return RemotePipeline(project_dir, repository, published[1], CI_PUBLISH_BRANCH)
@@ -685,17 +687,17 @@ def _ensured(found: RemotePipeline) -> GitCiPipeline:
     return _report(found, "ready", created=created)
 
 
-def pipeline_after_push(remote: str, project_dir: Path, working: str) -> GitCiPipeline | None:
-    """The pipeline and its pull request policy on *remote*'s repository once a Push of
-    *working* has landed there: what the repository lacked is made, and the outcome is the
-    report. ``None`` for a remote none applies to (:func:`remote_pipeline`), and ``az`` is
-    then never run.
+def pipeline_after_push(remote: str, project_dir: Path, commit: str) -> GitCiPipeline | None:
+    """The pipeline and its pull request policy on *remote*'s repository once a Push has
+    landed *commit*, its working branch's, there: what the repository lacked is made, and
+    the outcome is the report. ``None`` for a remote none applies to
+    (:func:`remote_pipeline`), and ``az`` is then never run.
 
     Whoever pushes may lack the permission either takes, most often the one to edit a
     branch's policies; that, no ``az``, no sign-in and an Azure DevOps that cannot be
     reached are each the report's ``problem``, never a failed push.
     """
-    found = remote_pipeline(remote, project_dir, working)
+    found = remote_pipeline(remote, project_dir, commit)
     if found is None:
         return None
     with _EDITOR_STEP:

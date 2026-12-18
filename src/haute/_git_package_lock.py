@@ -219,22 +219,26 @@ def prepare_ci_lock(remote: str, project_root: Path, cwd: Path | None = None) ->
 
 
 def start_ci_lock_run(
-    remote: str, project_root: Path, cwd: Path | None = None
+    remote: str, project_root: Path, working: str, tip: str, cwd: Path | None = None
 ) -> GitPackageLock | None:
-    """Once a Push has landed: on Azure DevOps, where no push starts a run for a working
-    branch, start CI's Package lock run of the branch where it needs one, and say what is
-    awaited (``haute._azure_lock_run.lock_run_after_push``). ``None`` with nothing to say:
-    the setting off, another provider (GitHub starts its own run at the push), no working
-    branch, a remote that is not the project's. Never a raise for a run that could not be
-    started, which is ``not-taken`` with why."""
-    working = read_working_branch(project_root)
-    if _lock_provider(project_root) != "azure-devops" or working is None:
+    """Once a Push has landed *tip* on *remote* as *working*: on Azure DevOps, where no push
+    starts a run for a working branch, start CI's Package lock run of that commit where the
+    branch needs one, and say what is awaited
+    (``haute._azure_lock_run.lock_run_after_push``). *working* and *tip* are the Push's own
+    (``GitPushResponse``), never read again here: the repository lock is released by now,
+    and another tab may have switched branch or committed. ``None`` with nothing to say:
+    the setting off, another provider (GitHub starts its own run at the push), a remote
+    that is not the project's. The setting is the folder's, as every reader of it reads it:
+    a folder since moved to a branch with it off starts nothing, and the next Push of the
+    branch does. Never a raise for a run that could not be started, which is ``not-taken``
+    with why."""
+    if _lock_provider(project_root) != "azure-devops":
         return None
     if remote not in _remote_names(cwd or project_root):
         return None
     from haute import _azure_lock_run
 
-    return _azure_lock_run.lock_run_after_push(remote, project_root, working)
+    return _azure_lock_run.lock_run_after_push(remote, project_root, working, tip)
 
 
 @_serialized_mutation

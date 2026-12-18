@@ -657,6 +657,7 @@ class _RecordingPush:
         return GitPushResponse(
             remote=remote,
             working_branch=WORKING,
+            working_sha="ab" * 20,
             ledger_branch=_git.ledger_name(WORKING),
             default_branch="main",
         )

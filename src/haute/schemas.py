@@ -6728,6 +6728,9 @@ class GitCiLockResponse(BaseModel):
 class GitPushResponse(BaseModel):
     remote: str
     working_branch: str
+    # The working branch's commit this Push published: what a step after the push acts on,
+    # whatever the clone's branch has become since.
+    working_sha: str
     ledger_branch: str
     default_branch: str
     bootstrapped_default: bool = False

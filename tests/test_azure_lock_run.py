@@ -585,8 +585,9 @@ def test_an_answer_in_another_shape_is_refused_in_words(
 # ── The run a Push starts ────────────────────────────────────────────────────
 
 
-def _after_push(root: Path) -> GitPackageLock | None:
-    said = lock_run_after_push("origin", root, WORKING)
+def _after_push(root: Path, tip: str | None = None) -> GitPackageLock | None:
+    """What a Push that landed *tip*, the working branch's own unless given, says."""
+    said = lock_run_after_push("origin", root, WORKING, tip or _tip(root))
     if said is not None:
         assert said.reason is not None
         assert not any(secret in said.reason for secret in SECRETS)
@@ -714,6 +715,68 @@ def test_a_newest_run_of_a_commit_the_clone_lacks_has_a_run_started(
     assert devops.started == [_started(devops, _tip(project))]
 
 
+@pytest.mark.parametrize("left", ["a kept lock", "a passed check", "a run under way"])
+def test_a_run_of_a_commit_the_branch_no_longer_holds_spares_no_run(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+    left: str,
+) -> None:
+    """The branch was rebased and pushed over outside Haute. Its old commit is still in the
+    clone, with the very package files the new one has, but no Push reads the lock of a run
+    of a commit the branch lacks: one is started of the commit pushed."""
+    old = _tip(project)
+    _git(project, "commit", "-q", "--amend", "-m", "the same files, another commit")
+    tip = _tip(project)
+    assert old != tip and _git(project, "cat-file", "-t", old) == "commit"
+    if left == "a kept lock":
+        devops.keeps(build(7, old, branch=WORKING), lock_zip(_KEY, _FILES))
+    elif left == "a passed check":
+        devops.builds.append(build(7, old, branch=WORKING, result="succeeded"))
+    else:
+        devops.builds.append(build(7, old, branch=WORKING, status="inProgress", result=None))
+
+    said = _after_push(project)
+
+    assert devops.started == [_started(devops, tip)]
+    assert said is not None and said.state == "pending"
+    assert run_lock(URL, WORKING, project) is None
+
+
+def test_an_older_run_of_a_commit_the_branch_holds_decides_past_one_it_lacks(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    """The scheduler and the reader pass over the same runs: the lock the older run kept
+    is the one a Push reads, so no other is started."""
+    held = _tip(project)
+    devops.keeps(build(7, held, branch=WORKING), lock_zip(_KEY, _FILES))
+    devops.builds.append(build(8, "ab" * 20, branch=WORKING, status="inProgress", result=None))
+
+    assert _after_push(project) is None
+
+    assert devops.started == []
+    kept = run_lock(URL, WORKING, project)
+    assert kept is not None and kept.commit == held
+
+
+def test_the_run_is_of_the_branch_and_commit_the_push_published_whatever_the_clone_became(
+    project: Path,
+    devops: AzureDevOps,  # noqa: F811
+) -> None:
+    """Between the push landing and the run being started another tab committed, wrote a
+    pipeline file with no Package lock run, and switched branch. The run is of what the Push
+    published, read from that commit."""
+    published = _tip(project)
+    _commit(project, "pyproject.toml", _PYPROJECT + b"# another tab's edit, in no push\n")
+    _commit(project, "azure-pipelines.yml", b"trigger: none\nstages: []\n")
+    _git(project, "checkout", "-q", "-b", "elsewhere")
+
+    said = _after_push(project, published)
+
+    assert devops.started == [_started(devops, published)]
+    assert said is not None and said.state == "pending"
+
+
 def test_the_azure_clis_sign_in_starts_the_run_where_gits_may_not(
     project: Path,
     devops: AzureDevOps,  # noqa: F811
@@ -805,6 +868,6 @@ def test_a_remote_no_pipeline_applies_to_starts_nothing_and_says_nothing(
     else:
         _commit(project, "azure-pipelines.yml", b"trigger: none\nstages: []\n")
 
-    assert lock_run_after_push("origin", project, WORKING) is None
+    assert lock_run_after_push("origin", project, WORKING, _tip(project)) is None
 
     assert devops.requests == []

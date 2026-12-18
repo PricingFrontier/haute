@@ -774,21 +774,22 @@ def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushRespon
         raise ConflictError(e.rejection.model_dump())
     # The run that checks a lock this Push brought in is started and not said: the pull
     # request's own lock check says the same of that commit.
-    run = _start_package_lock_run(body.remote, root)
+    run = _start_package_lock_run(response, root)
     return response.model_copy(update={"package_lock": package_lock or run})
 
 
-def _start_package_lock_run(remote: str, root: Path) -> GitPackageLock | None:
+def _start_package_lock_run(pushed: GitPushResponse, root: Path) -> GitPackageLock | None:
     """CI's Package lock run on Azure DevOps, started once the push has landed where the
-    branch needs one (``haute._git_package_lock.start_ci_lock_run``): ``pending`` with what
-    is awaited, ``not-taken`` with why none could be started, or nothing to say. A hosted
-    session starts none, its packages being its app's."""
+    branch needs one (``haute._git_package_lock.start_ci_lock_run``), of the branch and the
+    commit *pushed* published: ``pending`` with what is awaited, ``not-taken`` with why none
+    could be started, or nothing to say. A hosted session starts none, its packages being
+    its app's."""
     if _project_storage.state_volume_configured():
         return None
     try:
-        return start_ci_lock_run(remote, root)
+        return start_ci_lock_run(pushed.remote, root, pushed.working_branch, pushed.working_sha)
     except (GitError, OSError) as exc:
-        return _lock_not_taken(remote, exc, _LOCK_RUN_NOT_STARTED)
+        return _lock_not_taken(pushed.remote, exc, _LOCK_RUN_NOT_STARTED)
 
 
 #: What Push says of a lock it could not read or write when git's own words, which may hold

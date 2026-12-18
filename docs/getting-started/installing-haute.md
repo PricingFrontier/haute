@@ -199,7 +199,7 @@ The project must depend on a released Haute from a package index (PyPI, or one y
 
 Once Push has brought the lock in (or Bring in, where someone else made it), a banner says `requirements.lock.txt` changed: run the first two lines of the laptop setup above, so the laptop has the versions the lock names.
 
-**Adding or changing a dependency.** Add it to `dependencies` in `pyproject.toml`, then commit and Push. On GitHub, CI makes the new lock when you push the change, and the next Push brings it in; on Azure DevOps and GitLab, whoever makes the lock makes it again. `pip install` on a laptop changes that laptop, not the project.
+**Adding or changing a dependency.** Add it to `dependencies` in `pyproject.toml`, then commit and Push. On GitHub, CI makes the new lock when you push the change, and the next Push brings it in. On Azure DevOps, the Push that sends the change starts the run that makes the new lock, and a Push after that run has finished, a few minutes later, brings it in. On GitLab, whoever makes the lock makes it again. `pip install` on a laptop changes that laptop, not the project.
 
 **When `requirements.lock.txt` changes.** Something you do in the editor's Git panel can bring in a changed `requirements.lock.txt`: Bring in, switching branch, a restore, or opening a teammate's branch. A banner at the top of the editor says so until you dismiss it or restart `haute serve`. When you see it:
 

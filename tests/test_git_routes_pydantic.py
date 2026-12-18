@@ -69,6 +69,7 @@ class TestGitPushResponseContract:
         response = GitPushResponse(
             remote="origin",
             working_branch="pricing/alice/dev",
+            working_sha="ab" * 20,
             ledger_branch="pricing/alice/dev-save",
             default_branch="main",
         )
