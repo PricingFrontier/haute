@@ -400,7 +400,9 @@ def _after_push(
     way and nothing to say once it found the lock current or kept one; any other, or none,
     has a run started of *tip*. A run of the same files that finished without a lock and
     without finding it current locked nothing, so another is started and the Push says the
-    earlier one failed."""
+    earlier one failed. One that has not started, of a commit whose pipeline file is not
+    *tip*'s, is not awaited either (:func:`_waits_on_another_pipeline_file`): another is
+    started, and the earlier one is left as it is."""
     label = session.repository.label
     repository_id = _repository_id(session)
     pipelines = _pipelines(session, repository_id, path)
@@ -417,12 +419,17 @@ def _after_push(
         ),
         None,
     )
-    failed = ""
+    earlier = ""
     if newest is not None and key_blobs(_commit(newest), project_root) == key_blobs(
         tip, project_root
     ):
         status = _field(newest, "status", str, who=_WHO)
-        if status != "completed":
+        if _waits_on_another_pipeline_file(newest, status, tip, project_root):
+            earlier = (
+                f"CI's Package lock run ({_label(session, newest)}) has not started, and "
+                f"{PIPELINE_FILE} has changed since the commit it is of, so "
+            )
+        elif status != "completed":
             # True of a run that makes a lock and of one that checks the lock a Push has
             # just brought in, which the branch's files alone do not tell apart.
             # Azure DevOps answers notStarted alike for a run no build machine has taken
@@ -438,14 +445,15 @@ def _after_push(
                 f"CI's Package lock run ({_label(session, newest)}) {waits}. If it makes a "
                 "lock, the next Push after it has finished brings it in."
             )
-        if _field(newest, "result", str, who=_WHO) == "succeeded":
+        elif _field(newest, "result", str, who=_WHO) == "succeeded":
             return None
-        if _lock_artifact(session, newest) is not None:
+        elif _lock_artifact(session, newest) is not None:
             return None
-        failed = (
-            f"CI's Package lock run ({_label(session, newest)}) failed before it made a "
-            "lock, as its log on Azure DevOps says, so "
-        )
+        else:
+            earlier = (
+                f"CI's Package lock run ({_label(session, newest)}) failed before it made a "
+                "lock, as its log on Azure DevOps says, so "
+            )
     pipeline = next((pipeline for pipeline in pipelines if pipeline.runs), None)
     if pipeline is None:
         raise CiLockNotTakenError(
@@ -453,10 +461,24 @@ def _after_push(
             "Package lock run could not be started. Once it is enabled, Push again."
         )
     run_id = _start(session, pipeline, working, tip)
-    started = "another" if failed else "CI's Package lock run"
+    started = "another" if earlier else "CI's Package lock run"
     return _pending(
-        f"{failed}Push started {started} (run {run_id} of {label}). Push again once it has "
+        f"{earlier}Push started {started} (run {run_id} of {label}). Push again once it has "
         "finished, in a few minutes, to bring the lock in."
+    )
+
+
+def _waits_on_another_pipeline_file(run: Any, status: str, tip: str, project_root: Path) -> bool:
+    """Whether *run*, its *status* ``notStarted``, is of a commit whose pipeline file is not
+    *tip*'s. Azure DevOps runs a commit's own pipeline file, so the run waits on the agent
+    pool that file names, for a build machine or for permission to use it, and the branch
+    has since changed the file: the pool, as ``haute ci update`` writes one newly set, may
+    be what changed, in which case the wait never ends. A run that has started is awaited
+    whatever its file: an agent has it, and it locks the same three files."""
+    if status != "notStarted":
+        return False
+    return _git.commit_file(_commit(run), PIPELINE_FILE, project_root) != _git.commit_file(
+        tip, PIPELINE_FILE, project_root
     )
 
 

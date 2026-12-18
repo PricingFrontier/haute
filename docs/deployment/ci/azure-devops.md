@@ -411,6 +411,7 @@ When Push brings no lock in, it says why:
 | It started CI's Package lock run | Wait for the run, then Push again |
 | The run has not finished | Wait, then Push again |
 | The run has not started | No agent has taken it yet, or it waits for permission to use the agent pool. Open the run in Azure DevOps to see which |
+| The run has not started, `azure-pipelines.yml` has changed since, so Push started another | The earlier run was waiting on the agent pool the file named before you changed it. Wait for the new run, then Push again. The earlier run stays queued in Azure DevOps: cancel it there if you like |
 | The run failed before it made a lock, so Push started another | The failed run's log says why. Most often `pyproject.toml` names a package that can't be found, or the agent can't reach the package index. Fix what it names, then Commit and Push |
 | It could not use the pipeline's runs with a sign-in on this computer | Run `az login`, then Push again (`az login --allow-no-subscriptions` if it stops with **No subscriptions found**). If Push quotes Azure DevOps saying your account needs **Queue builds**, ask whoever runs the Azure DevOps project for that permission on the pipeline. With no Azure CLI, [make the lock by hand](#making-the-lock-by-hand) |
 | Azure DevOps answered **HTTP** and a number | Azure DevOps refused to start or list the run, and Push quotes its reason. Fix what it names, then Push again |
