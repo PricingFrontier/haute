@@ -22,6 +22,7 @@ overrides; the standard shape is the implicit baseline.
 
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from types import SimpleNamespace
@@ -36,6 +37,36 @@ if TYPE_CHECKING:
     from haute._node_address_schemas import NodeTargetRequest
 
 RequestT = TypeVar("RequestT", bound="NodeTargetRequest")
+
+
+class InlineThread:
+    """A stand-in for ``threading.Thread`` whose target runs in ``start()``.
+
+    A job's thread is held, weakly, by ``haute.routes._background_jobs`` for as long as the
+    object lives, and a server stopping in a later test of the same process asks each one
+    it still holds whether it is alive. So a stand-in answers that too, whenever it is
+    collected: never alive, its work being done before ``start()`` returns. Every test that
+    stands a class in for a job's thread uses this one, or one made from it.
+    """
+
+    def __init__(
+        self,
+        *,
+        target: Any,
+        daemon: bool,
+        args: tuple[Any, ...] = (),
+        kwargs: dict[str, Any] | None = None,
+        name: str | None = None,
+    ) -> None:
+        self.target = functools.partial(target, *args, **(kwargs or {}))
+        self.daemon = daemon
+        self.name = name
+
+    def start(self) -> None:
+        self.target()
+
+    def is_alive(self) -> bool:
+        return False
 
 
 # ---------------------------------------------------------------------------

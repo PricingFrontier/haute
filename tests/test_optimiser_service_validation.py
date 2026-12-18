@@ -16,7 +16,6 @@ Covers remediation items:
 from __future__ import annotations
 
 import contextlib
-import functools
 import json
 import time
 from pathlib import Path
@@ -37,7 +36,7 @@ from tests.conftest import (
     make_graph,
     make_ready_file_input_config,
 )
-from tests.optimiser_fixtures import optimiser_request, setup_launch_context
+from tests.optimiser_fixtures import InlineThread, optimiser_request, setup_launch_context
 
 _TERMINAL_STATUSES = {"completed", "error", "contract_error", "cancelled", "memory_limited"}
 
@@ -457,14 +456,6 @@ def test_frontier_auto_range_adapts_public_contract_errors(tmp_path) -> None:
 
 
 def test_solve_worker_records_public_contract_errors() -> None:
-    class InlineThread:
-        def __init__(self, *, target, daemon, args=(), kwargs=None, name=None):
-            self.target = functools.partial(target, *args, **(kwargs or {}))
-            self.daemon = daemon
-
-        def start(self) -> None:
-            self.target()
-
     store = JobStore()
     service = OptimiserSolveService(store)
     job_id = store.create_job({"status": "running"})

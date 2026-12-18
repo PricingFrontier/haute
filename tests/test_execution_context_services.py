@@ -33,7 +33,12 @@ from tests.conftest import (
     make_output_config,
     make_ram_estimate,
 )
-from tests.optimiser_fixtures import optimiser_request, setup_grid_stub, solve_launch_stand_in
+from tests.optimiser_fixtures import (
+    InlineThread,
+    optimiser_request,
+    setup_grid_stub,
+    solve_launch_stand_in,
+)
 
 pytestmark = pytest.mark.usefixtures("_widen_sandbox_root")
 
@@ -48,17 +53,8 @@ def _train_request(graph: PipelineGraph, node_id: str) -> Any:
     return resolved_request(body, body.graph)
 
 
-class _ImmediateThread:
-    """Run a background target inline while preserving the Thread constructor API."""
-
-    def __init__(self, *, target, daemon, args=(), kwargs=None, name=None):
-        self.target = target
-        self.args = args
-        self.kwargs = kwargs or {}
-        self.daemon = daemon
-
-    def start(self) -> None:
-        self.target(*self.args, **self.kwargs)
+# Runs a background target inline, with the Thread constructor's API.
+_ImmediateThread = InlineThread
 
 
 def _auto_range_prepared(node: Any) -> tuple[Any, dict[str, Any]]:

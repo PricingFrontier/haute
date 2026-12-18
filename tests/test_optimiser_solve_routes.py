@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
-import functools
 import threading
 import time
 from pathlib import Path
@@ -42,6 +41,7 @@ from tests.job_store_support import replace_job, seed_job
 from tests.optimiser_fixtures import (
     SOLVE_PROVENANCE,
     SOLVE_SCENARIO_GRID,
+    InlineThread,
     make_completed_job,
     make_frontier_data,
     make_frontier_point,
@@ -2019,10 +2019,9 @@ class TestLaunchBackground:
 
         deferred_threads: list[object] = []
 
-        class DeferredThread:
-            def __init__(self, *, target, daemon, args=(), kwargs=None, name=None):
-                self.target = functools.partial(target, *args, **(kwargs or {}))
-                self.daemon = daemon
+        class DeferredThread(InlineThread):
+            def __init__(self, **thread: object) -> None:
+                super().__init__(**thread)
                 deferred_threads.append(self)
 
             def start(self) -> None:
