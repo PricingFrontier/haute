@@ -197,7 +197,10 @@ def test_haute_app_test_takes_the_projects_test_quotes_through_the_built_app(
 
     unbuilt = CliRunner().invoke(cli, ["app", "test", "elsewhere"])
     assert unbuilt.exit_code == 1
-    assert "elsewhere holds no release: build one with 'haute app build' first." in unbuilt.output
+    assert (
+        "elsewhere holds no release: build one with 'haute app build', or with 'haute app "
+        "serve', which needs no uv and builds it in .haute/app/release."
+    ) in unbuilt.output
 
     _sheets(project, _export([_cell("items", "value", "B1")]))
     assert CliRunner().invoke(cli, ["app", "build", "out"]).exit_code == 0

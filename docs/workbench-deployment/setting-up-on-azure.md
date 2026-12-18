@@ -1532,7 +1532,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 3. **Bring in the package lock, if your computers can't run uv.** The steps after this need it: until you install from the lock, your computer has no SQL Server driver. The first pull request's checks need it too.
 
-    1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization.
+    1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead.
     2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8).
     3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them.
     4. Install from the lock on your computer ([When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)).
@@ -1541,7 +1541,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 4. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 
-    1. Open **Schema** in the editor and choose `dev` in **Database**. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
+    1. Open **Schema** in the editor and choose `dev` in **Database**. The first time, your browser opens for you to sign in with your work account. If Schema says Haute's server did not answer within 30 seconds, you were still signing in: finish, then press **Refresh**. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
     2. Press **Export SQL** and download the script. The same script does for all three databases.
     3. Run it on each database. Open SQL Server Management Studio, or Visual Studio Code's SQL Server extension, and connect to the server's address with your work account. Choose the database, open the script and run it. Where the database's owners run your SQL, send them the script.
     4. Back in **Schema**, choose each environment in **Database** and press **Refresh**. Every field says **Matches**.

@@ -295,7 +295,8 @@ def handle_app_test(config: AppTestConfig) -> None:
     release_dir = config.release.resolve()
     if not (release_dir / RELEASE_FILE).is_file():
         raise click.ClickException(
-            f"{config.release} holds no release: build one with 'haute app build' first."
+            f"{config.release} holds no release: build one with 'haute app build', or with "
+            f"'haute app serve', which needs no uv and builds it in {RELEASE_DIR.as_posix()}."
         )
     with _said():
         folder = DeployConfig.from_project(project_dir).test_quotes_dir
