@@ -148,7 +148,14 @@ migration/retention/rename commentary is absent. Library and offline planning ar
 
 Database catalogue persistence: `POST /api/workbench/store-catalogue` requires `refresh`;
 a request without it is refused (422). The browser sends false on initial environment
-selection and true for Refresh (the store also retains its check-all operation). Responses include `checked_at`, the
+selection and true for Refresh (the store also retains its check-all operation), and sets no
+deadline of its own on either (`fetchStoreCatalogue`, `timeout: null`): the server bounds the
+read, waiting up to five minutes on the analyst's first browser sign-in of the process
+(azure-identity's `InteractiveBrowserCredential`, whose wait running out is a sign-in
+refused, a 409 in words), then 10 seconds on the connection and 30 on each statement, so
+the pane says Checking until the read answers and never reports a failed check while the
+sign-in window is open (the 30-second default did, on the Azure rehearsal of 2026-12-18).
+`store-compare` reads no database and signs nobody in, and keeps the default. Responses include `checked_at`, the
 successful database fetch's Unix time in milliseconds. `useStoreCompareStore` uses that
 timestamp, not the browser load time; its existing session invalidation still drops
 comparisons and ignores superseded replies, then selection loads the persisted snapshot.

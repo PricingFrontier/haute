@@ -325,7 +325,9 @@ deadline (`timeout: null`): `previewNode`, `previewRecoveryNode`,
 `estimateOptimiserSolve`. The server answers each with 504 when the limit
 passes, so a browser timer shorter than the limit would abandon work the
 server is still doing and one longer would never fire; Stop and supersession
-still abort them through their signals.
+still abort them through their signals. `fetchStoreCatalogue` sets none either:
+the server bounds a read of an environment's database, the analyst's browser
+sign-in included (specs/workbench, Database catalogue persistence).
 
 `inferJsonCacheSchema` is an endpoint-specific timeout exception: ordinary
 Infer Tables calls omit `sample_size` and use a 30-minute timeout, matching the
