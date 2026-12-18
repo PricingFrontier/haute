@@ -75,7 +75,7 @@ from haute._git import (
     working_milestones,
 )
 from haute._git_lock import repository_mutation
-from haute._git_package_lock import prepare_ci_lock, take_in_ci_lock
+from haute._git_package_lock import prepare_ci_lock, start_ci_lock_run, take_in_ci_lock
 from haute._git_state import read_operation
 from haute._logging import get_logger
 from haute._project_context import current_project
@@ -762,7 +762,9 @@ def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushRespon
 
     First, the package lock a CI run of the branch kept is brought in
     (:func:`_bring_in_package_lock`), so the push sends it; the response's ``package_lock``
-    says what became of it."""
+    says what became of it. Once the push has landed on Azure DevOps, CI's Package lock run
+    is started where the branch needs one (:func:`_start_package_lock_run`), which that
+    report says when the take-in had nothing to say."""
     root = current_project().root
     package_lock = _bring_in_package_lock(body.remote, root, background)
     try:
@@ -770,7 +772,24 @@ def git_push(body: GitPushRequest, background: BackgroundTasks) -> GitPushRespon
     except GitPushRejectedError as e:
         logger.warning("git_push_rejected", remote=body.remote, message=e.rejection.message)
         raise ConflictError(e.rejection.model_dump())
-    return response.model_copy(update={"package_lock": package_lock})
+    # The run that checks a lock this Push brought in is started and not said: the pull
+    # request's own lock check says the same of that commit.
+    run = _start_package_lock_run(response, root)
+    return response.model_copy(update={"package_lock": package_lock or run})
+
+
+def _start_package_lock_run(pushed: GitPushResponse, root: Path) -> GitPackageLock | None:
+    """CI's Package lock run on Azure DevOps, started once the push has landed where the
+    branch needs one (``haute._git_package_lock.start_ci_lock_run``), of the branch and the
+    commit *pushed* published: ``pending`` with what is awaited, ``not-taken`` with why none
+    could be started, or nothing to say. A hosted session starts none, its packages being
+    its app's."""
+    if _project_storage.state_volume_configured():
+        return None
+    try:
+        return start_ci_lock_run(pushed.remote, root, pushed.working_branch, pushed.working_sha)
+    except (GitError, OSError) as exc:
+        return _lock_not_taken(pushed.remote, exc, _LOCK_RUN_NOT_STARTED)
 
 
 #: What Push says of a lock it could not read or write when git's own words, which may hold
@@ -782,6 +801,10 @@ _LOCK_NOT_READ = (
 _LOCK_NOT_WRITTEN = (
     "Git could not write the package lock CI made, so neither file was changed. Push again to "
     "try once more."
+)
+_LOCK_RUN_NOT_STARTED = (
+    "Git could not read the project's package files, so CI's Package lock run was not "
+    "started. Push again to try once more."
 )
 
 

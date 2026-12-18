@@ -79,6 +79,8 @@ port = 8080
 base_image = "python:3.11.9-slim"
 ```
 
+The base image must run the Python in `.python-version`, the one CI tests the project on. If you change that file, change `base_image` to match: the build refuses an official `python` image on another version, and says what to write.
+
 The image is built from the release (in Docker's terms, the release is the image's build context):
 
 - `haute app build --image <tag>` builds the image with Docker;

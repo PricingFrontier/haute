@@ -1,9 +1,9 @@
 """One Python for a project: local development, CI, and the deployed model.
 
-``haute init`` writes ``.python-version`` when the project has none and every CI job and
-a container's base image run it; deploy refuses an interpreter or a ``python``
-base image that differs, and a Databricks model's conda environment takes the same
-version (``haute._project_python``).
+``haute init`` writes ``.python-version`` when the project has none, with the Python it is
+running on, and every CI job and a container's base image run it; deploy refuses an
+interpreter or a ``python`` base image that differs, and a Databricks model's conda
+environment takes the same version (``haute._project_python``).
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from haute._project_python import (
     declared_python_version,
     deploy_python_mismatch,
     deployed_python_version,
+    project_python_version,
     python_version_matches,
 )
 from haute.cli import cli
@@ -31,6 +32,11 @@ from tests._project import use_project
 
 RUNNING_MINOR = f"{sys.version_info.major}.{sys.version_info.minor}"
 OTHER_MINOR = "3.11" if RUNNING_MINOR != "3.11" else "3.12"
+
+
+def _running_on(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    """Haute running on Python *version*, whichever this test suite runs on."""
+    monkeypatch.setattr("haute._project_python.running_python_version", lambda: version)
 
 
 def _project(tmp_path: Path, *, pin: str | None = None, requires: str | None = None) -> Path:
@@ -66,6 +72,38 @@ def test_the_declared_python(
 
 
 @pytest.mark.parametrize(
+    ("running", "pin", "requires", "python"),
+    [
+        # Nothing pins one: the Python the project's environment was made from, not Haute's
+        # floor, which the computer need not have.
+        ("3.14.6", None, None, "3.14"),
+        ("3.14.6", None, ">=3.11", "3.14"),
+        ("3.14.6", None, ">=3.9", "3.14"),
+        # A range that splits the running minor takes the running release itself.
+        ("3.13.7", None, ">=3.13.5", "3.13.7"),
+        # The running Python is outside the range: the lowest release the range admits.
+        ("3.13.2", None, ">=3.13.5", "3.13.5"),
+        ("3.12.8", None, ">=3.13", "3.13"),
+        ("3.14.6", None, "<3.13", "3.11"),
+        # A pin decides, whatever Haute runs on.
+        ("3.14.6", "3.12", ">=3.11", "3.12"),
+        ("3.14.6", "3.14.2", None, "3.14.2"),
+    ],
+)
+def test_the_projects_python_is_the_pin_else_the_running_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    running: str,
+    pin: str | None,
+    requires: str | None,
+    python: str,
+) -> None:
+    _running_on(monkeypatch, running)
+
+    assert project_python_version(_project(tmp_path, pin=pin, requires=requires)) == python
+
+
+@pytest.mark.parametrize(
     ("pin", "requires", "says"),
     [
         ("3.10", None, "Haute runs on Python 3.11 or newer"),
@@ -86,6 +124,8 @@ def test_an_unreadable_or_contradictory_declaration_is_refused(
 
     with pytest.raises(ProjectPythonError, match=re.escape(says)):
         declared_python_version(project)
+    with pytest.raises(ProjectPythonError, match=re.escape(says)):
+        project_python_version(project)
     with pytest.raises(ProjectPythonError, match=re.escape(says)):
         deploy_python_mismatch(project)
 
@@ -188,32 +228,49 @@ def test_deploy_refuses_a_base_image_requires_python_excludes(tmp_path: Path) ->
             )
 
 
+@pytest.mark.parametrize(
+    ("running", "requires", "python", "image"),
+    [
+        ("3.14.6", None, "3.14", "python:3.14.11-slim"),
+        ("3.12.8", ">=3.13", "3.13", "python:3.13.18-slim"),
+    ],
+    ids=["the running Python", "the range excludes the running Python"],
+)
 @pytest.mark.parametrize("target", ["databricks", "container"])
 def test_init_gives_local_ci_and_deploy_one_python(
-    runner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+    runner,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    running: str,
+    requires: str | None,
+    python: str,
+    image: str,
 ) -> None:
     use_project(tmp_path)
-    _project(tmp_path, requires=">=3.13")
+    _running_on(monkeypatch, running)
+    _project(tmp_path, requires=requires)
 
     result = runner.invoke(cli, ["init", "--target", target, "--ci", "github"])
 
     assert result.exit_code == 0, result.output
     # Local: uv reads .python-version.
-    assert (tmp_path / ".python-version").read_text(encoding="utf-8") == "3.13\n"
+    assert (tmp_path / ".python-version").read_text(encoding="utf-8") == f"{python}\n"
     # CI: every job runs the Python uv reads there, naming none of its own.
     workflow = (tmp_path / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "python-version:" not in workflow
     # Deploy: the model's Python, and a container's base image.
-    assert deployed_python_version(tmp_path) == "3.13"
+    assert deployed_python_version(tmp_path) == python
     toml = tomllib.loads((tmp_path / "haute.toml").read_text(encoding="utf-8"))
     if target == "container":
-        assert toml["deploy"]["container"]["base_image"] == "python:3.13.18-slim"
+        assert toml["deploy"]["container"]["base_image"] == image
 
 
 def test_init_pins_the_lowest_release_a_range_splitting_a_minor_admits(
     runner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     use_project(tmp_path)
+    _running_on(monkeypatch, "3.12.8")
     _project(tmp_path, requires=">=3.13.5")
 
     result = runner.invoke(cli, ["init", "--target", "container", "--ci", "github"])

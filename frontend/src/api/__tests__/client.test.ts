@@ -1170,6 +1170,7 @@ describe("git endpoints", () => {
       jsonResponse({
         remote: "origin",
         working_branch: "dev",
+        working_sha: "3f2a9c41d07b5e8a6c1f4b2d9e0a7c53b8d6f1e2",
         ledger_branch: "dev-save",
         pushed_refs: ["dev", "dev-save"],
       }),

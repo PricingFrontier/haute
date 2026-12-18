@@ -357,7 +357,7 @@ Each runner with that tag needs:
       UV_CACHE_DIR: "$CI_PROJECT_DIR/.cache/uv"
 
     default:
-      image: python:3.11  # the Python your project declares; 3.11 when it declares none
+      image: python:3.11  # your project's Python, from .python-version
       cache:
         key: uv-$CI_COMMIT_REF_SLUG
         paths:

@@ -20,6 +20,7 @@ follows no redirect and is redacted from every message.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -246,11 +247,11 @@ def access_token(az: str, project_dir: Path) -> str:
     return token
 
 
-def _redacted(text: str, token: str) -> str:
-    """*text* with *token* and anything credential-shaped taken out."""
+def _redacted(text: str, *secrets: str) -> str:
+    """*text* with each of *secrets* and anything credential-shaped taken out."""
     from haute._credential_security import redact_sensitive_text
 
-    return redact_sensitive_text(text, known_secrets=(token,) if token else ())
+    return redact_sensitive_text(text, known_secrets=tuple(s for s in secrets if s))
 
 
 # ── Azure DevOps' REST API ──────────────────────────────────────────
@@ -258,10 +259,27 @@ def _redacted(text: str, token: str) -> str:
 
 @dataclass(frozen=True)
 class _Session:
-    """One repository's project on Azure DevOps, asked as *token*'s account."""
+    """One repository's project on Azure DevOps, asked as *token*'s account: the Azure CLI's
+    token, sent as a bearer token, or with *git_user* the password Git holds for the remote,
+    sent as Git sends it (``haute._azure_lock_run``)."""
 
     repository: AzureRepository
     token: str
+    git_user: str | None = None
+
+    @property
+    def _pair(self) -> str:
+        return base64.b64encode(f"{self.git_user}:{self.token}".encode()).decode("ascii")
+
+    @property
+    def authorization(self) -> str:
+        """The ``Authorization`` header's value."""
+        return f"Bearer {self.token}" if self.git_user is None else f"Basic {self._pair}"
+
+    @property
+    def secrets(self) -> tuple[str, ...]:
+        """Every form of the credential a message could repeat."""
+        return (self.token,) if self.git_user is None else (self.token, self._pair)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -275,6 +293,11 @@ def _refusal(session: _Session, exc: urllib.error.HTTPError) -> _RefusedError:
     """What Azure DevOps' refusal *exc* says, in its own message where it gave one."""
     organization = session.repository.organization
     if exc.code in _NOT_SIGNED_IN:
+        if session.git_user is not None:
+            return _RefusedError(
+                f"Azure DevOps did not accept the sign-in Git holds for {organization}.",
+                exc.code,
+            )
         return _RefusedError(
             f"Azure DevOps did not accept the Azure CLI's sign-in for {organization}: run "
             "`az login` as an account of that organization.",
@@ -287,7 +310,7 @@ def _refusal(session: _Session, exc: urllib.error.HTTPError) -> _RefusedError:
             message = answer["message"].strip()
     except (OSError, ValueError):
         message = ""
-    said = f": {_redacted(message, session.token)}" if message else "."
+    said = f": {_redacted(message, *session.secrets)}" if message else "."
     return _RefusedError(f"Azure DevOps answered HTTP {exc.code}{said}", exc.code)
 
 
@@ -310,7 +333,7 @@ def _ask(
     asked = urlencode({**(query or {}), "api-version": _API_VERSION})
     url = f"https://{_API_HOST}/{organization}/{project}/_apis/{resource}?{asked}"
     headers = {
-        "Authorization": f"Bearer {session.token}",
+        "Authorization": session.authorization,
         "Accept": "application/json",
         # A token Azure DevOps does not accept is then answered 401, not a sign-in page.
         "X-TFS-FedAuthRedirect": "Suppress",
@@ -329,7 +352,7 @@ def _ask(
     except urllib.error.HTTPError as exc:
         raise _refusal(session, exc) from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        reason = _redacted(str(getattr(exc, "reason", exc)), session.token)
+        reason = _redacted(str(getattr(exc, "reason", exc)), *session.secrets)
         raise CiPipelineError(f"Azure DevOps could not be reached: {reason}") from exc
     try:
         return json.loads(answer.decode("utf-8")), more or None
@@ -534,13 +557,15 @@ class RemotePipeline:
     branch: str
 
 
-def remote_pipeline(remote: str, project_dir: Path, working: str) -> RemotePipeline | None:
-    """The pipeline a Push of *working* to *remote* needs, or ``None`` where none applies.
+def remote_pipeline(remote: str, project_dir: Path, commit: str) -> RemotePipeline | None:
+    """The pipeline a Push that landed *commit* on *remote* needs, or ``None`` where none
+    applies.
 
     One applies when the remote fetches from and pushes to one repository in Azure Repos,
-    since the pipeline belongs where the branch arrives, and *working*'s commit holds the
-    ``azure-pipelines.yml`` Haute wrote: the file its pull request brings. Reads only local
-    state.
+    since the pipeline belongs where the branch arrives, and *commit*, the working branch's
+    as the Push published it, holds the ``azure-pipelines.yml`` Haute wrote: the file its
+    pull request brings. The branch itself is not read: once the push has landed the clone's
+    may be another commit. Reads only local state.
     """
     from haute._scaffold import CI_PUBLISH_BRANCH, is_haute_ci_file
 
@@ -551,7 +576,7 @@ def remote_pipeline(remote: str, project_dir: Path, working: str) -> RemotePipel
     pushes = _git.remote_push_urls(remote, cwd=project_dir)
     if not all(repository.same_as(azure_repository(push)) for push in pushes):
         return None
-    published = _git.branch_file(working, PIPELINE_FILE, project_dir)
+    published = _git.commit_file(commit, PIPELINE_FILE, project_dir)
     if published is None or not is_haute_ci_file(published[0]):
         return None
     return RemotePipeline(project_dir, repository, published[1], CI_PUBLISH_BRANCH)
@@ -662,17 +687,17 @@ def _ensured(found: RemotePipeline) -> GitCiPipeline:
     return _report(found, "ready", created=created)
 
 
-def pipeline_after_push(remote: str, project_dir: Path, working: str) -> GitCiPipeline | None:
-    """The pipeline and its pull request policy on *remote*'s repository once a Push of
-    *working* has landed there: what the repository lacked is made, and the outcome is the
-    report. ``None`` for a remote none applies to (:func:`remote_pipeline`), and ``az`` is
-    then never run.
+def pipeline_after_push(remote: str, project_dir: Path, commit: str) -> GitCiPipeline | None:
+    """The pipeline and its pull request policy on *remote*'s repository once a Push has
+    landed *commit*, its working branch's, there: what the repository lacked is made, and
+    the outcome is the report. ``None`` for a remote none applies to
+    (:func:`remote_pipeline`), and ``az`` is then never run.
 
     Whoever pushes may lack the permission either takes, most often the one to edit a
     branch's policies; that, no ``az``, no sign-in and an Azure DevOps that cannot be
     reached are each the report's ``problem``, never a failed push.
     """
-    found = remote_pipeline(remote, project_dir, working)
+    found = remote_pipeline(remote, project_dir, commit)
     if found is None:
         return None
     with _EDITOR_STEP:

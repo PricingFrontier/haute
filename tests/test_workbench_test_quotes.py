@@ -6,6 +6,7 @@ whose sheets price through a generated pipeline."""
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -534,6 +535,25 @@ def test_accepting_prices_again_and_writes_the_new_answer(project: Path) -> None
     assert [quote["file"] for quote in accepted.json()["accepted"]] == ["Fleet.json"]
     assert [each["premium"] for each in _rows(project)[0]["expected"]["pricing"]] == [200.0]
     assert _run(http).json()["outcome"] == "unchanged"
+
+
+def test_a_base_image_on_another_python_refuses_the_run_as_the_build_does(project: Path) -> None:
+    http = client()
+    assert _save(http).status_code == 200
+    running = f"{sys.version_info.major}.{sys.version_info.minor}"
+    other = "3.12" if running != "3.12" else "3.13"
+    (project / ".python-version").write_text(f"{running}\n", encoding="utf-8")
+    toml = project / "haute.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8")
+        + f'\n[deploy.container]\nbase_image = "python:{other}.1-slim"\n',
+        encoding="utf-8",
+    )
+
+    refused = _run(http)
+
+    assert refused.status_code == 409
+    assert f"the project runs Python {running}. Set base_image in haute.toml to" in refused.text
 
 
 def test_accepting_is_refused_once_the_pipeline_changed_since_the_run(project: Path) -> None:

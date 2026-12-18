@@ -429,6 +429,14 @@ def test_a_file_is_read_from_its_branch_with_its_path_in_the_repository(tmp_path
     )
     assert _git.branch_file("main", "azure-pipelines.yml", tmp_path) is None
     assert _git.branch_file("elsewhere", "azure-pipelines.yml", folder) is None
+    # A commit answers for itself, whatever its branch has become since.
+    published = git_run(tmp_path, "rev-parse", "main")
+    git_run(tmp_path, "commit", "-am", "Another commit, in no push")
+    assert _git.commit_file(published, "azure-pipelines.yml", folder) == (
+        "trigger: none\n",
+        "pricing/motor/azure-pipelines.yml",
+    )
+    assert _git.commit_file(published, "absent.yml", folder) is None
 
 
 # ---------------------------------------------------------------------------

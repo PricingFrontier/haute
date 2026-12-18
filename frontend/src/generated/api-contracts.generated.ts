@@ -1988,6 +1988,7 @@ export interface GitPushResponse {
   pushed_refs: string[];
   remote: string;
   working_branch: string;
+  working_sha: string;
 }
 export interface GitCiPipeline {
   created: ('pipeline' | 'policy')[];
@@ -2005,7 +2006,7 @@ export interface GitCiSecrets {
 }
 export interface GitPackageLock {
   reason: string | null;
-  state: 'committed' | 'saved' | 'not-taken';
+  state: 'committed' | 'saved' | 'not-taken' | 'pending';
 }
 export interface GitCiLockResponse {
   files: string[];

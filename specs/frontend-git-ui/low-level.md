@@ -51,7 +51,8 @@ fields with independent lifecycles.
 
 **`GitPushResponse`** (`frontend/src/api/types.ts`) — the push result includes required
 `default_branch: string` and `bootstrapped_default: boolean` members in addition to the
-remote, working/ledger names, and `pushed_refs`. The matching runtime guard requires and
+remote, working/ledger names, `working_sha` (the working branch's commit as published,
+which the editor shows nowhere), and `pushed_refs`. The matching runtime guard requires and
 parses both members; `bootstrapped_default` is false by default on the server but is always
 present on the wire. `pushed_refs` names the explicit branch refspecs the Push submitted
 (for a bootstrap, the default's own push and then the atomic pair push; never implicit

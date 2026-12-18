@@ -199,29 +199,56 @@ def test_not_offered_without_ci_or_with_the_setting_on(
     assert _offered(client) is False
 
 
-@pytest.mark.parametrize(
-    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
-)
-def test_not_offered_and_refused_where_ci_cannot_make_the_lock(
-    client: TestClient, project: Path, provider: str, named: str
-) -> None:
-    """Azure DevOps and GitLab have no CI lock (specs/pipeline-config, ``[ci]
-    requirements_lock``): the offer is not made, and Have CI make it, asked directly, is
-    refused in words with nothing written."""
+def _on_provider(project: Path, provider: str) -> None:
+    """The project's ``[ci] provider`` changed to *provider*, committed."""
     text = (project / "haute.toml").read_text(encoding="utf-8")
     _write(
         project, "haute.toml", text.replace('provider = "github"', f'provider = "{provider}"', 1)
     )
-    _git(project, "commit", "-qam", f"CI on {named}")
+    _git(project, "commit", "-qam", f"CI on {provider}")
+
+
+def test_not_offered_and_refused_where_ci_cannot_make_the_lock(
+    client: TestClient, project: Path
+) -> None:
+    """GitLab has no CI lock (specs/pipeline-config, ``[ci] requirements_lock``): the offer
+    is not made, and Have CI make it, asked directly, is refused in words with nothing
+    written."""
+    _on_provider(project, "gitlab")
     _adopt(client)
     head = _git(project, "rev-parse", "HEAD")
 
     assert _offered(client) is False
     detail = " ".join(_refused(client).split())
 
-    assert f"CI cannot make the package lock on {named}" in detail
+    assert "CI cannot make the package lock on GitLab" in detail
     _nothing_written(project, head)
     assert _setting(project) is None
+
+
+def test_offered_on_azure_devops_where_have_ci_make_it_writes_the_lock_run(
+    client: TestClient, project: Path
+) -> None:
+    """Azure DevOps' runs keep a lock Push reads (Ralph, 2026-12-17): the offer is made, and
+    Have CI make it writes the pipeline with its Package lock run."""
+    _on_provider(project, "azure-devops")
+    _adopt(client)
+
+    assert _offered(client) is True
+    _turn_on(client)
+
+    assert _setting(project) is True
+    expected = ci_files(
+        "databricks",
+        "azure-devops",
+        python_version="3.11",
+        production_environment="production",
+        requirements_lock=True,
+    )
+    pipeline = (project / "azure-pipelines.yml").read_text(encoding="utf-8")
+    assert pipeline == expected["azure-pipelines.yml"]
+    assert "  - name: packageLock\n" in pipeline
+    assert _offered(client) is False
 
 
 def test_not_offered_where_the_settings_cannot_be_read(client: TestClient, project: Path) -> None:

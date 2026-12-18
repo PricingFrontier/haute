@@ -6698,15 +6698,17 @@ class GitPackageLock(BaseModel):
     # The package lock a CI run of the branch kept, which a Push in a project whose computers
     # bar uv brings in (specs/git-integration, The package lock CI made). `committed`:
     # recorded and committed on its own, so the push sends it; `saved`: recorded as a save,
-    # which goes with the next Commit; `not-taken`: not brought in, *reason* saying why and
-    # what to do, the push going ahead. *reason* is set with `not-taken` alone.
-    state: Literal["committed", "saved", "not-taken"]
+    # which goes with the next Commit; `not-taken`: not brought in, or its run on Azure
+    # DevOps not started, *reason* saying why and what to do, the push going ahead;
+    # `pending`: nothing to bring in yet on Azure DevOps, where the Push starts CI's Package
+    # lock run, *reason* saying what is awaited. *reason* is set with those two alone.
+    state: Literal["committed", "saved", "not-taken", "pending"]
     reason: str | None
 
     @model_validator(mode="after")
-    def _reason_only_when_not_taken(self) -> GitPackageLock:
-        if (self.state == "not-taken") != (self.reason is not None):
-            raise ValueError("reason is set when, and only when, the lock was not taken")
+    def _reason_only_where_it_is_said(self) -> GitPackageLock:
+        if (self.state in ("not-taken", "pending")) != (self.reason is not None):
+            raise ValueError("reason is set when, and only when, the lock is not taken or pending")
         return self
 
 
@@ -6726,6 +6728,9 @@ class GitCiLockResponse(BaseModel):
 class GitPushResponse(BaseModel):
     remote: str
     working_branch: str
+    # The working branch's commit this Push published: what a step after the push acts on,
+    # whatever the clone's branch has become since.
+    working_sha: str
     ledger_branch: str
     default_branch: str
     bootstrapped_default: bool = False

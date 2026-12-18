@@ -54,8 +54,10 @@ __all__ = [
     "CiLock",
     "disk_blobs",
     "head_blobs",
+    "key_blobs",
     "lock_key",
     "prepare_ci_lock",
+    "start_ci_lock_run",
     "take_in_ci_lock",
 ]
 
@@ -90,11 +92,16 @@ def _blob_at(ref: str, path: str, cwd: Path) -> str | None:
     return sha.strip() if ok and sha.strip() else None
 
 
-def head_blobs(project_root: Path) -> tuple[str | None, ...]:
-    """The blob id ``HEAD`` holds for each of :data:`KEY_FILES`, ``None`` for one it lacks,
+def key_blobs(ref: str, project_root: Path) -> tuple[str | None, ...]:
+    """The blob id *ref* holds for each of :data:`KEY_FILES`, ``None`` for one it lacks,
     each read from the project's folder as :func:`disk_blobs` reads it, so a project in a
     folder of its repository is keyed by its own files."""
-    return tuple(_blob_at("HEAD", f"./{name}", project_root) for name in KEY_FILES)
+    return tuple(_blob_at(ref, f"./{name}", project_root) for name in KEY_FILES)
+
+
+def head_blobs(project_root: Path) -> tuple[str | None, ...]:
+    """:func:`key_blobs` of ``HEAD``: the files the commit checked out holds."""
+    return key_blobs("HEAD", project_root)
 
 
 def disk_blobs(project_root: Path) -> tuple[str | None, ...]:
@@ -117,22 +124,23 @@ def _blobs_of(files: Mapping[str, bytes], cwd: Path) -> tuple[str, ...]:
     )
 
 
-def _lock_on(project_root: Path) -> bool:
-    """Whether ``[ci] requirements_lock`` is on with a ``[ci] provider`` whose runs keep a
-    lock Push reads (``CI_LOCK_PROVIDERS``), ``[ci]`` read as every reader of it reads it
-    (``CIConfig``: a provider left out is GitHub, whose files the offer and ``haute ci
-    update`` then write); settings that cannot be read have it off."""
+def _lock_provider(project_root: Path) -> str | None:
+    """The ``[ci] provider`` whose runs keep the project's lock for Push to read
+    (``CI_LOCK_PROVIDERS``), when ``[ci] requirements_lock`` is on, ``[ci]`` read as every
+    reader of it reads it (``CIConfig``: a provider left out is GitHub, whose files the offer
+    and ``haute ci update`` then write). ``None`` with the setting off, a provider with no CI
+    lock, and settings that cannot be read."""
     from haute._scaffold import CI_LOCK_PROVIDERS
     from haute.deploy._config import CIConfig
 
     try:
         settings = read_project_settings(project_root)
         if settings is None:
-            return False
+            return None
         ci = CIConfig.from_settings(settings)
     except (OSError, ProjectSettingsError, ConfigError, ValueError):
-        return False
-    return ci.requirements_lock and ci.provider in CI_LOCK_PROVIDERS
+        return None
+    return ci.provider if ci.requirements_lock and ci.provider in CI_LOCK_PROVIDERS else None
 
 
 @dataclass(frozen=True)
@@ -165,12 +173,13 @@ def prepare_ci_lock(remote: str, project_root: Path, cwd: Path | None = None) ->
     be read, and :data:`OTHER_FILES` when its key is not the key of the files on disk; and
     the fetch's own failure (:class:`~haute._git_core.GitRemoteUnavailableError`) when the
     remote could not be fetched, which Push says rather than read as nothing to take."""
-    from haute import _ci_lock_run
+    from haute import _azure_lock_run, _ci_lock_run
     from haute._ci_lock_run import CiLockNotTakenError
 
     where = cwd or project_root
     working = read_working_branch(project_root)
-    if not _lock_on(project_root) or working is None:
+    provider = _lock_provider(project_root)
+    if provider is None or working is None:
         return None
     if remote not in _remote_names(where):
         return None
@@ -189,7 +198,9 @@ def prepare_ci_lock(remote: str, project_root: Path, cwd: Path | None = None) ->
     tip = _rev_parse(f"refs/remotes/{remote}/{working}", cwd=where)
     if tip is None or not _is_ancestor(tip, f"refs/heads/{working}", cwd=where):
         return None
-    kept = _ci_lock_run.run_lock(url, working, project_root)
+    # Each provider's runs are read its own way, and held to the same lock.
+    reader = _azure_lock_run if provider == "azure-devops" else _ci_lock_run
+    kept = reader.run_lock(url, working, project_root)
     if kept is None:
         return None
     if _blobs_of(kept.files, where) == blobs[1:]:
@@ -205,6 +216,29 @@ def prepare_ci_lock(remote: str, project_root: Path, cwd: Path | None = None) ->
         files=dict(kept.files),
         run=kept.run,
     )
+
+
+def start_ci_lock_run(
+    remote: str, project_root: Path, working: str, tip: str, cwd: Path | None = None
+) -> GitPackageLock | None:
+    """Once a Push has landed *tip* on *remote* as *working*: on Azure DevOps, where no push
+    starts a run for a working branch, start CI's Package lock run of that commit where the
+    branch needs one, and say what is awaited
+    (``haute._azure_lock_run.lock_run_after_push``). *working* and *tip* are the Push's own
+    (``GitPushResponse``), never read again here: the repository lock is released by now,
+    and another tab may have switched branch or committed. ``None`` with nothing to say:
+    the setting off, another provider (GitHub starts its own run at the push), a remote
+    that is not the project's. The setting is the folder's, as every reader of it reads it:
+    a folder since moved to a branch with it off starts nothing, and the next Push of the
+    branch does. Never a raise for a run that could not be started, which is ``not-taken``
+    with why."""
+    if _lock_provider(project_root) != "azure-devops":
+        return None
+    if remote not in _remote_names(cwd or project_root):
+        return None
+    from haute import _azure_lock_run
+
+    return _azure_lock_run.lock_run_after_push(remote, project_root, working, tip)
 
 
 @_serialized_mutation

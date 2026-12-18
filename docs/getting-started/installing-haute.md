@@ -147,7 +147,7 @@ If the approved Python interpreter itself is blocked, IT must permit or provisio
 
 ### When uv itself is barred
 
-Some organisations bar uv (and ruff) altogether. Haute runs without them: each laptop installs with pip from `requirements.lock.txt`, a copy of the project's `uv.lock` that lists every package with its hash. Both files are made where uv runs: by CI on GitHub, and on Azure DevOps and GitLab by someone with uv (**Making the lock without CI**, below).
+Some organisations bar uv (and ruff) altogether. Haute runs without them: each laptop installs with pip from `requirements.lock.txt`, a copy of the project's `uv.lock` that lists every package with its hash. Both files are made where uv runs: by CI on GitHub and Azure DevOps, and on GitLab by someone with uv (**Making the lock without CI**, below).
 
 **How the lock is made on GitHub.** When you push a change to `pyproject.toml`, or first push the CI files that set this up, CI's **Package lock** workflow makes `uv.lock` and `requirements.lock.txt` from the packages it lists, and keeps them with its run when the branch doesn't hold them as made. The pull request's check named **Lock file and ruff checks** fails and says so until the branch holds them. Press **Push** in the editor's Git panel once the Package lock run has finished: it reads the two files from the run, with the sign-in Git uses for github.com, brings them in, commits them on their own as "Lock the project's packages", and pushes them, and the checks then pass. The same happens each time `pyproject.toml` changes.
 
@@ -156,17 +156,19 @@ Some organisations bar uv (and ruff) altogether. Haute runs without them: each l
 - **Push says it couldn't read the lock CI made.** It says why. Most often Git has no sign-in for github.com that can read the repository's workflow runs: use **Sign in** in the Git panel, then Push again.
 - **Push brought nothing in.** The Package lock run hasn't finished, it found the branch's lock as it should be, or it failed before making one, as its log on GitHub says: fix what it names in `pyproject.toml` and push. When the failure wasn't the project's (a package index out of reach, say), use **Re-run jobs** on the run in GitHub; a run too old to re-run is replaced by your next push that changes `pyproject.toml`. Then Push again. If the pull request's **Lock file and ruff checks** still fails, the default branch's packages changed: use **Bring in** in the Git panel, Push, and once the Package lock run has finished, Push again.
 
+**How the lock is made on Azure DevOps.** Azure DevOps starts no run when you push a working branch, so the editor's **Push** starts the pipeline's **Package lock** run itself, once your push has landed, and says so. The run makes `uv.lock` and `requirements.lock.txt` from the packages `pyproject.toml` lists, and keeps them when the branch doesn't hold them as made. Press **Push** again once it has finished, a few minutes later: it reads the two files from the run, brings them in, commits them on their own as "Lock the project's packages", and pushes them. The pull request's check named **Lock file and ruff checks** fails until the branch holds them. Push needs a sign-in on your computer that may use the pipeline's runs, most often the Azure CLI's (`az login`). [Azure DevOps Pipelines](../deployment/ci/azure-devops.md#bringing-the-lock-in) has what Push says when it brings no lock in, and how to make the lock by hand.
+
 A project you start on a computer without uv is set up for this already ([Starting a new project without uv](#starting-a-new-project-without-uv)).
 
-**Setting up a GitHub project started where uv is installed.** Open it in the editor on a computer without uv. A banner at the top says uv isn't on this computer and CI can make the project's package lock instead. Press **Have CI make it**:
+**Setting up a project started where uv is installed.** Open a GitHub or Azure DevOps project in the editor on a computer without uv. A banner at the top says uv isn't on this computer and CI can make the project's package lock instead. Press **Have CI make it**:
 
 - The editor sets the project up as CI needs: `haute.toml`, the CI files and `.env.example` change, as Haute writes them for the version you run.
 - When the project's `uv.lock` holds an older Haute than the one you run, or `pyproject.toml` asks for a version that leaves yours out, `pyproject.toml` is changed to ask for at least yours, because the CI it sets up runs your Haute's commands. CI then locks it with everything else.
 - The change is saved and goes with your next commit. Commit and Push, and CI makes the lock as above.
 
-**Not now** hides the banner until you restart `haute serve`. CI needs no permission set up to keep the two files, and Push reads them from the repository itself, not a fork ([GitHub Actions](../deployment/ci/github-actions.md#computers-without-uv)).
+**Not now** hides the banner until you restart `haute serve`. On GitHub, CI needs no permission set up to keep the two files, and Push reads them from the repository itself, not a fork ([GitHub Actions](../deployment/ci/github-actions.md#computers-without-uv)).
 
-**Making the lock without CI.** On Azure DevOps and GitLab, CI can't make the lock for the editor to bring in: Haute couldn't tell a lock their CI made from one somebody else put there ([Azure DevOps](../deployment/ci/azure-devops.md#computers-without-uv), [GitLab](../deployment/ci/gitlab.md#computers-without-uv)). Someone with uv, IT or a maintainer, makes the two files from the project folder and commits them, each time `pyproject.toml` changes:
+**Making the lock without CI.** On GitLab, CI can't make the lock for the editor to bring in, because the sign-in Git holds for GitLab can't read a pipeline's files ([GitLab](../deployment/ci/gitlab.md#computers-without-uv)). Someone with uv, IT or a maintainer, makes the two files from the project folder and commits them, each time `pyproject.toml` changes:
 
 ```powershell
 uv lock
@@ -197,7 +199,7 @@ The project must depend on a released Haute from a package index (PyPI, or one y
 
 Once Push has brought the lock in (or Bring in, where someone else made it), a banner says `requirements.lock.txt` changed: run the first two lines of the laptop setup above, so the laptop has the versions the lock names.
 
-**Adding or changing a dependency.** Add it to `dependencies` in `pyproject.toml`, then commit and Push. On GitHub, CI makes the new lock when you push the change, and the next Push brings it in; on Azure DevOps and GitLab, whoever makes the lock makes it again. `pip install` on a laptop changes that laptop, not the project.
+**Adding or changing a dependency.** Add it to `dependencies` in `pyproject.toml`, then commit and Push. On GitHub, CI makes the new lock when you push the change, and the next Push brings it in. On Azure DevOps, the Push that sends the change starts the run that makes the new lock, and a Push after that run has finished, a few minutes later, brings it in. On GitLab, whoever makes the lock makes it again. `pip install` on a laptop changes that laptop, not the project.
 
 **When `requirements.lock.txt` changes.** Something you do in the editor's Git panel can bring in a changed `requirements.lock.txt`: Bring in, switching branch, a restore, or opening a teammate's branch. A banner at the top of the editor says so until you dismiss it or restart `haute serve`. When you see it:
 
@@ -236,9 +238,10 @@ git init
 ```
 
 - `git init` makes the folder a Git repository, which Haute needs before it will open a project. (`uv init` does this for you, which is why the commands at the top of this page have no such line.)
-- `haute init` sees that uv is not installed. With GitHub, the default, it sets the project up so that CI makes `uv.lock` and `requirements.lock.txt` (`requirements_lock = true` under `[ci]` in `haute.toml`); with `--ci azure-devops` or `--ci gitlab` it says that someone with uv makes them ([Making the lock without CI](#when-uv-itself-is-barred)). Its next steps start the editor as the last line above does.
+- `haute init` writes the version of the approved Python to `.python-version`. The project's CI jobs and its deployed model run that version too.
+- `haute init` sees that uv is not installed. With GitHub, the default, or `--ci azure-devops`, it sets the project up so that CI makes `uv.lock` and `requirements.lock.txt` (`requirements_lock = true` under `[ci]` in `haute.toml`); with `--ci gitlab` it says to make them where uv is installed ([Making the lock without CI](#when-uv-itself-is-barred)). Its next steps start the editor as the last line above does.
 
-The project has no lock yet. On GitHub, CI makes it at the first push, and the next Push brings it in ([How the lock is made on GitHub](#when-uv-itself-is-barred)). A banner in the editor then says `requirements.lock.txt` changed: run the first two lines of the laptop setup above, so the laptop has the versions the lock names.
+The project has no lock yet. On GitHub, CI makes it at the first push, and the next Push brings it in ([How the lock is made on GitHub](#when-uv-itself-is-barred)). On Azure DevOps, Push starts the run that makes it once the project's pipeline exists, and a Push after that run has finished brings it in. A banner in the editor then says `requirements.lock.txt` changed: run the first two lines of the laptop setup above, so the laptop has the versions the lock names.
 
 ---
 

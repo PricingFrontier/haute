@@ -42,9 +42,9 @@ See [uv installation docs](https://docs.astral.sh/uv/getting-started/installatio
 
 If your organisation uses Windows Application Control (a Windows policy that limits which programs may run), use a Python 3.11 or later installation approved by your IT team instead of allowing uv to download one. Ask IT for the full path to that `python.exe`. [Installing Haute](installing-haute.md#managed-windows-computers) shows how to create the project environment from it. Haute then runs as an ordinary package inside that approved Python runtime.
 
-If uv itself is barred, you don't need it. CI, which runs uv, makes a file called `requirements.lock.txt`, the editor's Push brings it into the project, and you install from it with pip. [When uv itself is barred](installing-haute.md#when-uv-itself-is-barred) has the commands. Three things then work differently:
+If uv itself is barred, you don't need it. You install with pip, from a file in the project called `requirements.lock.txt`. On GitHub and Azure DevOps, CI makes it and the editor's Push brings it into the project. On GitLab it is made where uv is allowed, and committed. [When uv itself is barred](installing-haute.md#when-uv-itself-is-barred) has the commands. Three things then work differently:
 
-- **Dependencies** (the packages the project needs) are listed in `pyproject.toml`. When it changes, CI makes the lock again and the next Push brings it in. `pip install` changes your laptop, not the project.
+- **Dependencies** (the packages the project needs) are listed in `pyproject.toml`. When it changes, the lock has to be made again: on GitHub and Azure DevOps, CI does it and a later Push brings it in. `pip install` changes your laptop, not the project.
 - **When `requirements.lock.txt` changes**, recreate the environment by running the first two lines of the laptop setup on that page again.
 - **Commits** skip ruff, the tool that checks and formats the project's Python. Ruff runs through uv, so without uv it can't run. The commit says ruff was skipped, and the project's CI runs ruff instead ([What is CI/CD?](../deployment/before-you-start.md#what-is-cicd)).
 

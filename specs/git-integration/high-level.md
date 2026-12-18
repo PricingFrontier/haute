@@ -184,7 +184,8 @@ so choosing its working branch installs the project's tracked `.githooks/pre-com
 none is set up.
 
 **The package lock CI made.** In a project whose computers bar uv (`[ci]
-requirements_lock`, on GitHub), CI's Package lock workflow makes `uv.lock`
+requirements_lock`, on GitHub or Azure DevOps), CI makes the lock and Push brings it in. On
+GitHub, CI's Package lock workflow makes `uv.lock`
 and `requirements.lock.txt` on each push that changes them, `pyproject.toml` or the
 workflow itself, and keeps them with the run as an artifact, with the key of the
 committed files they were made for ([pipeline-config](../pipeline-config/high-level.md)).
@@ -214,6 +215,67 @@ other (second branch review P04-1; Ralph, 2026-12-13):
 - **The lock** is the artifact's two files and key, read whole before either is written, and
   taken only when it is exactly what `haute ci lock` writes: those three files and nothing
   else, each a file of bounded size, the key 64 hex digits.
+
+On Azure DevOps the lock comes from a Package lock run of the project's own pipeline, a run
+of `azure-pipelines.yml` started with its `packageLock` parameter on
+([pipeline-config](../pipeline-config/high-level.md)), which Push both starts and reads
+(Ralph, 2026-12-17):
+
+- **The run** is one of a pipeline of the project's `azure-pipelines.yml` on the remote's own
+  repository in Azure Repos, started with `packageLock` on, of the working branch, whose
+  commit the clone's working branch holds. Of those the newest that has finished decides, a
+  run still under way being passed over, as on GitHub: its latest attempt's lock is read
+  when it kept one, and nothing is taken when it found the lock current or failed before
+  making one. Nothing proves which job kept a run's artifact there (pipeline-config), which
+  is accepted.
+- **Starting it.** Azure DevOps starts no run for a push to a working branch, so Push starts
+  one, once its push has landed, of the commit it pushed, under the branch's name as it
+  pushed it, whatever the clone's working branch has become by then (another tab may have
+  switched branch or committed): when the branch has had no Package lock run of a commit the
+  pushed one holds, or its `pyproject.toml`, `uv.lock` or `requirements.lock.txt` are not the
+  ones the commit of the newest such run held, whatever became of that run. Only a run of a
+  commit the pushed one holds counts, the rule a Push reads a lock by: a run of a commit the
+  branch no longer holds, as after it was rebased and pushed over outside Haute, has a lock
+  no Push would read, so it is neither awaited nor spares another. So each state
+  of the three files is locked once, whoever pushed it, and a Push that changes none of them
+  starts nothing. The push that sends a lock Push brought in starts the run that finds it
+  current. A run that finished without finding the lock current and without keeping one (it
+  failed or was cancelled first: an agent without the project's Python, a package index out
+  of reach, a pipeline file since mended) locked nothing, so the next Push starts another, of
+  the commit it pushed and so of that commit's pipeline file, and says the earlier one
+  failed. A Push starts one run at most, so a failure that lasts adds a run a Push and never
+  a loop. A run is started of the pushed commit by its id, with the branch's name, never of
+  whatever the branch holds when the agent takes it. A push from a terminal starts none: the
+  next Push from the editor does, or a person starts one from the pipeline's Run pipeline.
+  Whether the Push could make the pull request policy has no bearing: a pipeline that is
+  there and starts runs is enough.
+- **The sign-in** is Git's for the remote first, sent as Git sends it, and never asked for.
+  When Git holds none or Azure DevOps refuses it (Git Credential Manager 2 holds a token for
+  code alone, which may read no run), the Azure CLI's is used (`az login`), as the Push's
+  pipeline step uses it (Ralph, 2026-12-13: "Git's, then az's"). The token goes to
+  `dev.azure.com`, and to the one host under `artifacts.visualstudio.com` that Azure DevOps
+  sends an artifact's download to, and nowhere else.
+- **The lock** is the artifact's two files and key under the folder the artifact is named
+  for, held to what `haute ci lock` writes as GitHub's is.
+
+Push says what it did there and what is awaited, since nothing but the editor moves this on.
+Its one report of the lock (`package_lock`) is the take-in's when a lock was brought in
+(`committed`, `saved`) or could not be (`not-taken`), and otherwise the run's:
+
+- `pending`, with what is awaited: that it started CI's Package lock run, and to Push again
+  once that has finished; that the earlier run failed before making a lock, as its log says,
+  and another was started; that a run started earlier has not finished; and that one that
+  has not begun waits for a build machine to take it, or for someone who looks after the
+  agent pool to permit the pipeline on it, which Azure DevOps reports alike.
+- `not-taken`, with why no run could be started and what to do: no pipeline runs the
+  project's `azure-pipelines.yml` yet, or the one that does is paused or disabled; Azure
+  DevOps refused to start the run; or neither sign-in may read or start a run, with the way
+  by hand (run the pipeline with **Make the package lock** ticked and copy the two files
+  from its `haute-lock` artifact into the project).
+
+The run a Push starts to check a lock it has just brought in is logged and not said, and so
+is one that could not be started then: the pull request's own lock check says the same of
+that commit. Nothing here stops the push, which has landed already.
 
 When the key names the project's `pyproject.toml`, `uv.lock` and `requirements.lock.txt` as
 they are on disk now, and the lock differs from them, the two files are recorded as a save and
@@ -262,7 +324,7 @@ started a run too, which the Package lock workflow now skips (pipeline-config).
 **Having CI make the lock.** A project started where uv is installed and worked on from
 computers where it is not has the setting off, and such a computer has no
 `requirements.lock.txt` to install from. So in a local session on a computer with no uv on
-`PATH`, a project whose `[ci] provider` is `github` (Azure DevOps and GitLab have no CI lock) and
+`PATH`, a project whose `[ci] provider` is `github` or `azure-devops` (GitLab has no CI lock) and
 whose `[ci] requirements_lock` is off, with a working branch chosen, is offered it: a banner above the editor says uv isn't on
 this computer and CI can make the project's package lock instead, with **Have CI make it**
 and **Not now**. Not now hides it until `haute serve` restarts. Have CI make it does what a
@@ -286,7 +348,7 @@ no save yet, is recorded first, as a save of its own, so the rewrite loses nothi
 the new files in it, every path held to the project's path rules first; the save history
 moves to it, and the files are written and removed from it, all or none, as one recorded
 operation (Operations recorded before they start, below). The next Commit takes it and Push sends it; that push starts
-CI's Package lock run, which makes the lock, and the next Push brings it in; the empty GitHub folders a project on another
+CI's Package lock run (on Azure DevOps, Push itself starts it), which makes the lock, and the next Push brings it in; the empty GitHub folders a project on another
 provider no longer needs are then removed, but for one reached through a link. Nothing is
 written, and the editor says why, where `haute ci update` would refuse; where a path it would write holds a CI file Haute did not write, which is the team's
 own; where a file it would write or remove is a link, or leads out of the project; where a

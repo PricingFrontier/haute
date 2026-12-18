@@ -25,10 +25,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from haute import _ci_lock_run
+from haute import _azure_lock_run, _ci_lock_run
 from haute import _git_package_lock as lock
 from haute._ci_lock_run import CiLockNotTakenError, RunLock
-from haute._git_core import _is_ancestor
+from haute._git_core import GitError, _is_ancestor
 from haute._package_lock import CI_LOCK_FOLDER, KEY_FILE, PackageLockError, check_lock
 from tests._git_engine_helpers import LEDGER, WORKING, _git, repo  # noqa: F401 - the fixture
 from tests._github_runs import (  # noqa: F401 - the fixtures
@@ -183,20 +183,56 @@ def test_an_export_that_lags_its_lock_is_kept_again(checkout: Path) -> None:
     assert _kept_folder(checkout)[KEY_FILE] == f"{key}\n".encode()
 
 
-@pytest.mark.parametrize(
-    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
-)
 def test_a_provider_with_no_ci_lock_is_refused_before_uv_runs(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch, provider: str, named: str
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def never(*args: object) -> object:
         raise AssertionError("uv ran")
 
     monkeypatch.setattr("haute._package_lock.run_uv", never)
 
-    with pytest.raises(PackageLockError, match=f"CI cannot make the package lock on {named}"):
-        _check(checkout, provider)
+    with pytest.raises(PackageLockError, match="CI cannot make the package lock on GitLab"):
+        _check(checkout, "gitlab")
     assert not (checkout / CI_LOCK_FOLDER).exists()
+
+
+def test_on_azure_devops_a_stale_lock_is_kept_and_the_words_name_the_run_push_starts(
+    checkout: Path,
+) -> None:
+    passed, said = _check(checkout, "azure-devops")
+
+    assert not passed
+    assert sorted(_kept_folder(checkout)) == sorted([*lock.LOCK_FILES, KEY_FILE])
+    assert "CI's Package lock run makes both, and Push in Haute's editor starts it" in said
+    assert "once it has finished, press Push again" in said
+    # No push starts a run for a working branch there.
+    assert "on each push" not in said
+
+
+def test_a_check_that_fails_before_making_a_lock_leaves_none_an_earlier_run_left(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A build machine that keeps its checkout between runs: the Package lock run keeps the
+    folder it finds, so the last run's lock must never be there for a run that made none."""
+    _check(checkout)
+    assert (checkout / CI_LOCK_FOLDER).is_dir()
+    monkeypatch.setattr("haute._package_lock.run_uv", lambda *args: (1, "no index in reach"))
+
+    with pytest.raises(PackageLockError, match="uv lock failed: no index in reach"):
+        _check(checkout)
+
+    assert not (checkout / CI_LOCK_FOLDER).exists()
+
+
+def test_a_check_that_passes_leaves_none_an_earlier_run_left(checkout: Path) -> None:
+    _check(checkout)
+    _git(checkout, "add", *lock.LOCK_FILES)
+    _git(checkout, "commit", "-q", "-m", "the lock CI made")
+    assert (checkout / CI_LOCK_FOLDER).is_dir()
+
+    passed, _ = _check(checkout)
+
+    assert passed and not (checkout / CI_LOCK_FOLDER).exists()
 
 
 def test_ci_without_uv_is_refused_in_words(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -612,10 +648,10 @@ def test_the_committed_files_are_read_from_a_project_in_a_folder_of_its_reposito
 
 @pytest.mark.parametrize(
     ("setting", "provider"),
-    [(False, "github"), (True, "gitlab"), (True, "azure-devops")],
-    ids=["the setting off", "gitlab", "azure-devops"],
+    [(False, "github"), (False, "azure-devops"), (True, "gitlab")],
+    ids=["the setting off", "the setting off on Azure DevOps", "gitlab"],
 )
-def test_a_project_whose_ci_keeps_no_lock_reads_no_run(
+def test_a_project_whose_ci_keeps_no_lock_reads_no_run_and_starts_none(
     repo: Path,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -623,12 +659,84 @@ def test_a_project_whose_ci_keeps_no_lock_reads_no_run(
     provider: str,
 ) -> None:
     def never(*args: object) -> None:
-        raise AssertionError("a run was read")
+        raise AssertionError("a run was read or started")
 
     _ci_keeps(repo, _managed(repo, tmp_path, setting=setting, provider=provider))
     monkeypatch.setattr(_ci_lock_run, "run_lock", never)
+    monkeypatch.setattr(_azure_lock_run, "run_lock", never)
+    monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", never)
 
     assert lock.prepare_ci_lock("origin", repo) is None
+    assert lock.start_ci_lock_run("origin", repo, WORKING, _git(repo, "rev-parse", WORKING)) is None
+
+
+def test_an_azure_devops_projects_lock_is_read_from_azure_devops_runs(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each provider's runs are read its own way and held to the same lock: its key, the
+    branch as it was read, the files as one recorded write."""
+
+    def never(*args: object) -> None:
+        raise AssertionError("GitHub's runs were read")
+
+    _ci_keeps(repo, _managed(repo, tmp_path, provider="azure-devops"))
+    monkeypatch.setattr(_ci_lock_run, "run_lock", never)
+    monkeypatch.setattr(_azure_lock_run, "run_lock", _kept_run_lock)
+
+    taken = lock.take_in_ci_lock(_prepared(repo), repo)
+
+    assert taken is not None and taken.state == "committed"
+    assert sorted(_tip_files(repo, WORKING)) >= ["haute.toml", "pyproject.toml"]
+    assert "uv.lock" in _tip_files(repo, WORKING)
+
+
+def test_an_azure_devops_project_has_its_run_started_for_the_working_branch(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from haute._git_state import write_working_branch
+    from haute.schemas import GitPackageLock
+
+    _managed(repo, tmp_path, provider="azure-devops")
+    asked: list[tuple[object, ...]] = []
+    awaited = GitPackageLock(state="pending", reason="Push started CI's Package lock run.")
+
+    def started(*args: object) -> GitPackageLock:
+        asked.append(args)
+        return awaited
+
+    monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", started)
+    pushed = _git(repo, "rev-parse", WORKING)
+    # The clone moves on once the push has landed: the run is of what the Push published.
+    (repo / "pyproject.toml").write_text(_PYPROJECT + "# in no push\n")
+    _git(repo, "commit", "-q", "-am", "another tab's commit")
+    _git(repo, "checkout", "-q", "-b", "elsewhere")
+    write_working_branch(repo, "elsewhere")
+
+    assert lock.start_ci_lock_run("origin", repo, WORKING, pushed) == awaited
+    assert asked == [("origin", repo, WORKING, pushed)]
+    # A folder given as a remote is no remote of the project's.
+    assert lock.start_ci_lock_run(str(tmp_path / "origin.git"), repo, WORKING, pushed) is None
+    assert len(asked) == 1
+
+
+def test_a_github_project_starts_no_run_of_its_own(
+    repo: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """GitHub starts its Package lock run at the push."""
+
+    def never(*args: object) -> None:
+        raise AssertionError("a run was started")
+
+    _managed(repo, tmp_path)
+    monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", never)
+
+    assert lock.start_ci_lock_run("origin", repo, WORKING, _git(repo, "rev-parse", WORKING)) is None
 
 
 def test_a_project_naming_no_provider_is_githubs_and_its_lock_is_read(
@@ -940,3 +1048,112 @@ def test_a_correctly_named_tag_on_the_remote_is_never_taken(
     assert [path for _host, path, _ in github.requests if path.endswith("/runs")]
     assert sign_in.asked
     _untouched(client, project, tips)
+
+
+# ── Through Push, on Azure DevOps ────────────────────────────────────────────
+
+
+@pytest.fixture
+def azure_project(repo: Path, tmp_path: Path) -> Path:  # noqa: F811
+    """An Azure DevOps project whose computers bar uv, as the editor keeps it, served."""
+    _managed(repo, tmp_path, provider="azure-devops")
+    use_project(repo)
+    return repo
+
+
+def test_push_on_azure_devops_starts_the_run_once_it_has_landed_and_says_so(
+    azure_project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No push starts a run for a working branch there, so the Push does, of what it sent."""
+    from haute.schemas import GitPackageLock
+
+    started = "Push started CI's Package lock run (run 9 of acme/Pricing Models/motor)."
+    landed: list[bool] = []
+
+    def after_push(remote: str, root: Path, working: str, tip: str) -> GitPackageLock:
+        assert (remote, root, working) == ("origin", azure_project, WORKING)
+        landed.append(
+            _git(root, "rev-parse", f"origin/{LEDGER}") == _git(root, "rev-parse", LEDGER)
+            and tip == _git(root, "rev-parse", f"origin/{WORKING}")
+        )
+        return GitPackageLock(state="pending", reason=started)
+
+    monkeypatch.setattr(_azure_lock_run, "run_lock", lambda *args: None)
+    monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", after_push)
+    _a_save_to_push(azure_project)
+
+    answer = _push(client)
+
+    assert answer["package_lock"] == {"state": "pending", "reason": started}
+    assert landed == [True]
+
+
+def test_a_lock_brought_in_is_what_push_says_and_the_run_that_checks_it_is_started_unsaid(
+    azure_project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from haute.schemas import GitPackageLock
+
+    _ci_keeps(azure_project, azure_project.parent / "origin.git")
+    runs: list[str] = []
+
+    def after_push(remote: str, root: Path, working: str, tip: str) -> GitPackageLock:
+        # Of the commit that holds the lock just brought in.
+        runs.append(_git(root, "log", "-1", "--format=%s", tip))
+        return GitPackageLock(state="pending", reason="Push started CI's Package lock run.")
+
+    monkeypatch.setattr(_azure_lock_run, "run_lock", _kept_run_lock)
+    monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", after_push)
+
+    answer = _push(client)
+
+    assert answer["package_lock"]["state"] == "committed"
+    assert runs == ["Lock the project's packages"]
+
+
+def test_a_run_that_could_not_be_started_is_said_and_the_push_stands(
+    azure_project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unreadable(*args: object) -> None:
+        raise GitError("fatal: bad object in /home/analyst/pricing")
+
+    monkeypatch.setattr(_azure_lock_run, "run_lock", lambda *args: None)
+    monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", unreadable)
+    _a_save_to_push(azure_project)
+    tips = _tips(azure_project)
+
+    answer = _push(client)
+
+    lock_said = answer["package_lock"]
+    assert lock_said["state"] == "not-taken"
+    assert "CI's Package lock run was not started" in lock_said["reason"]
+    # Git's own words, which may hold paths, stay in the log.
+    assert "/home/analyst" not in lock_said["reason"]
+    assert _git(azure_project, "rev-parse", f"origin/{LEDGER}") == tips[1]
+
+
+def test_a_push_refused_starts_no_run(
+    azure_project: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*args: object) -> None:
+        raise AssertionError("a run was started for a push that did not land")
+
+    monkeypatch.setattr(_azure_lock_run, "run_lock", lambda *args: None)
+    monkeypatch.setattr(_azure_lock_run, "lock_run_after_push", never)
+    # The remote's working branch moves on, so the push is refused.
+    other = azure_project.parent / "other"
+    _git(
+        azure_project,
+        "clone",
+        "-q",
+        "-b",
+        WORKING,
+        str(azure_project.parent / "origin.git"),
+        str(other),
+    )
+    _git(other, "config", "user.name", "Another Actuary")
+    _git(other, "config", "user.email", "another@example.com")
+    _git(other, "commit", "-q", "--allow-empty", "-m", "someone else's commit")
+    _git(other, "push", "-q", "origin", WORKING)
+    _a_save_to_push(azure_project)
+
+    _push(client, status=409)

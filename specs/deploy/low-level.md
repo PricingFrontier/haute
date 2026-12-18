@@ -170,7 +170,9 @@ reached through a link refused through `ordinary_path_problem`; the `[mlflow]` t
    `.override()` or env overrides).
 2. Load `.env` (idempotent), then `_validate_python_versions`: the interpreter running the
    deploy must be `.python-version`'s pin (or satisfy `requires-python` when there is no
-   pin); a container target's official `python:` base image must run the pinned Python
+   pin); the official `python:` base image of a container target, and of a workbench
+   release, whose image is a container's whatever `[deploy] target` says (`runtime_target`),
+   must run the pinned Python
    when there is a pin, and a release `requires-python` admits in every case (all of a
    minor-only tag's releases, since it floats) (`haute._project_python`), so local, CI and
    the deployed model run one Python. An unreadable `.python-version` or `requires-python`,

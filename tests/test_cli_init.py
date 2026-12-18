@@ -1457,11 +1457,12 @@ class TestInitWorkbench:
         import yaml
 
         use_project(tmp_path)
+        monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.14.6")
         result = runner.invoke(cli, ["init", *WORKBENCH, "--ci", ci], catch_exceptions=False)
         assert result.exit_code == 0, result.output
 
         generated = workbench_ci_files(
-            "azure-container-apps", ci, store="sqlserver", python_version="3.11"
+            "azure-container-apps", ci, store="sqlserver", python_version="3.14"
         )
         text = ""
         for relative, content in generated.items():
@@ -1955,15 +1956,20 @@ class TestInitCiRunsTheProjectsPython:
     @pytest.mark.parametrize(
         ("files", "expected"),
         [
-            ({}, "3.11"),
-            ({"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.13"\n'}, "3.13"),
-            # A range that splits a minor (3.12.0 is out) names its lowest release.
+            # Nothing declares one: the Python Haute is running on, 3.14 here.
+            ({}, "3.14"),
+            ({"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.12"\n'}, "3.14"),
+            # A range that excludes it names the lowest release it admits, a release where the
+            # range splits a minor (3.12.0 is out).
             (
                 {"pyproject.toml": '[project]\nname = "p"\nrequires-python = "~=3.12.1"\n'},
                 "3.12.1",
             ),
-            # Below Haute's own floor, the lowest Python Haute runs on.
-            ({"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.9"\n'}, "3.11"),
+            # Never below Haute's own floor.
+            (
+                {"pyproject.toml": '[project]\nname = "p"\nrequires-python = ">=3.9,<3.14"\n'},
+                "3.11",
+            ),
             # .python-version decides first, as it does for uv.
             (
                 {
@@ -1973,7 +1979,7 @@ class TestInitCiRunsTheProjectsPython:
                 "3.13",
             ),
         ],
-        ids=["no-pyproject", "floor", "compatible", "below-haute", "python-version-file"],
+        ids=["no-pyproject", "admitted", "compatible", "below-haute", "python-version-file"],
     )
     @pytest.mark.parametrize("ci_option", ["github", "gitlab", "azure-devops"])
     @pytest.mark.parametrize("workbench", [False, True], ids=["automated", "workbench"])
@@ -1988,6 +1994,7 @@ class TestInitCiRunsTheProjectsPython:
         workbench: bool,
     ):
         use_project(tmp_path)
+        monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.14.6")
         for name, content in files.items():
             (tmp_path / name).write_text(content, encoding="utf-8")
 
@@ -2702,22 +2709,29 @@ class TestInitWithoutUv:
         assert "haute ci lock" not in (tmp_path / ".github/workflows/ci.yml").read_text()
         assert "uv sync" in output.split("Next steps:")[1]
 
-    @pytest.mark.parametrize(
-        ("ci", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
-    )
-    def test_where_ci_cannot_make_it_the_setting_is_left_off_and_told_why(
-        self,
-        runner: CliRunner,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        ci: str,
-        named: str,
+    def test_on_azure_devops_ci_makes_the_lock_in_the_run_push_starts(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None, ci=ci)
+        """Ralph (2026-12-17) reversed the decision that left Azure DevOps without a CI lock:
+        "The priority is making haute easy to get working"."""
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None, ci="azure-devops")
+
+        assert settings["ci"]["requirements_lock"] is True
+        pipeline = (tmp_path / "azure-pipelines.yml").read_text(encoding="utf-8")
+        assert "  - name: packageLock\n" in pipeline and "uv run haute ci lock" in pipeline
+        steps = " ".join(output.split("Next steps:")[1].split())
+        assert "uv sync" not in steps and "uv run" not in steps
+        assert "Push in the editor starts its Package lock run" in steps
+        assert "a Push once that run has finished brings them in" in steps
+
+    def test_where_ci_cannot_make_it_the_setting_is_left_off_and_told_why(
+        self, runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        output, settings = self._init(runner, tmp_path, monkeypatch, uv=None, ci="gitlab")
 
         assert "requirements_lock" not in settings["ci"]
         said = " ".join(output.split())
-        assert f"CI cannot make the package lock on {named}" in said
+        assert "CI cannot make the package lock on GitLab" in said
         assert "make uv.lock and requirements.lock.txt where uv is installed" in said
         generated = [path for path in tmp_path.rglob("*.yml") if ".venv" not in path.parts]
         assert not any("haute ci lock" in path.read_text() for path in generated)

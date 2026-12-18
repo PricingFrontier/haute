@@ -443,7 +443,7 @@ def push_with_ci_secrets(remote: str, project_dir: Path) -> GitPushResponse:
     )
     if secrets is not None and report is None:
         report = _listed(secrets)
-    pipeline = pipeline_after_push(remote, project_dir, response.working_branch)
+    pipeline = pipeline_after_push(remote, project_dir, response.working_sha)
     return response.model_copy(update={"ci_secrets": report, "ci_pipeline": pipeline})
 
 

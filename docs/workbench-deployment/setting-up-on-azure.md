@@ -58,6 +58,8 @@ If the answer to any of these is no, sort it out before you make anything.
 | Someone can change your company's DNS servers, if it runs its own | Computers in the office or on the VPN look the apps' names up there, so those servers must pass the names on to Azure ([section 2](#2-the-network), step 5) |
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
+| The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it: where they can't run it, the agents make the project's package lock too |
+| The pricing team's computers have the Azure CLI, if they can't run uv | The editor's Push uses its sign-in (`az login`) to start the run that makes the package lock, and to bring the lock in ([section 13](#13-the-projects-settings-and-the-tables), step 3). Without it, someone starts that run by hand and copies the lock in, each time the project's packages change |
 
 ### Ask for this access now
 
@@ -171,7 +173,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
 
-    If your company's computers can't run `uv`, read [Computers without uv](ci/azure-devops.md#computers-without-uv) as well.
+    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3. Until then Push may say the Package lock run couldn't be started, or failed: carry on. Push needs the Azure CLI on your computer for this, so ask IT for it now if you don't have it.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
 
@@ -183,7 +185,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
     | What IT needs to know | Where to find it | Used in |
     |---|---|---|
     | A short name for the workbench, such as `marine` | You choose | Everywhere |
-    | The project's Python version | `versionSpec` in `azure-pipelines.yml`, such as `3.12` | 6 |
+    | The project's Python version | `versionSpec` in `azure-pipelines.yml`, such as `3.14` | 2 and 6 |
     | Who in the pricing team needs the databases and the apps: their names, or a group your company already has | You decide | 8 and 11 |
     | Who runs the SQL that makes the tables: the pricing team, or the database's owners | Agree it with the database's owners | 8 and 13 |
     | Which underwriters may open the apps | You decide | 11 |
@@ -311,6 +313,7 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
     | For | Hosts | Port |
     |---|---|---|
     | Python packages | `pypi.org`, `files.pythonhosted.org` | HTTPS 443 |
+    | Python itself, unless the project's version is 3.12 (section 6, step 5) | `raw.githubusercontent.com`, `github.com`, `release-assets.githubusercontent.com` | HTTPS 443 |
     | The image's base image | Its registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io`, and both `production.cloudfront.docker.com` and `production.cloudflare.docker.com`, which serve the images' layers | HTTPS 443 |
     | Packages the image installs | `deb.debian.org` | HTTP 80 |
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
@@ -520,7 +523,7 @@ The difference matters because whoever pushes a branch decides what its jobs run
 
 The steps below make one machine. Repeat steps 2 to 5 for each more you want.
 
-**Already have a pool of agents on your network?** It will do if each agent has ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)) Ubuntu or Debian, Docker that the agent's user can run without `sudo`, unattended `sudo apt-get`, the Azure CLI, and the project's Python (step 5). A shared pool locked down without Docker or `sudo` can't run Haute's jobs. If other projects use the pool too, whoever can push to those can reach its machines as well.
+**Already have a pool of agents on your network?** It will do if each agent has ([Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run)) Ubuntu or Debian, Docker that the agent's user can run without `sudo`, unattended `sudo apt-get`, the Azure CLI, the project's Python (step 5), and permission to run uv, which the jobs install themselves. A shared pool locked down without Docker or `sudo` can't run Haute's jobs. If other projects use the pool too, whoever can push to those can reach its machines as well.
 
 1. **Make an agent pool.** In Azure DevOps, open **Project settings** → **Agent pools** → **Add pool**, and make a new self-hosted pool with a name such as `pricing-linux`. If your organisation already has a pool for this, add that one instead.
 
@@ -563,17 +566,34 @@ The steps below make one machine. Repeat steps 2 to 5 for each more you want.
 
     [Microsoft's Linux agent](https://learn.microsoft.com/azure/devops/pipelines/agents/linux-agent) page has more on each.
 
-5. **Put the project's Python where the jobs look for it.** Without it, every job stops at its first task. Ubuntu 24.04 comes with Python 3.12. If that is the version the pricing team sent you in section 1, run this on the machine:
+5. **Give the jobs the project's Python.** Without it, every job stops at its first task. What to run depends on the version the pricing team sent you in section 1.
 
-    ```bash
-    TOOLS=/opt/azagent/_work/_tool
-    VERSION=$(python3 -c 'import platform; print(platform.python_version())')
-    sudo python3 -m venv --copies "$TOOLS/Python/$VERSION/x64"
-    sudo touch "$TOOLS/Python/$VERSION/x64.complete"
-    sudo chown -R azagent:azagent /opt/azagent/_work
-    ```
+    === "Python 3.12"
 
-    For another version, see [Python in the agent's tool cache](../deployment/ci/azure-devops.md#python-in-the-agents-tool-cache).
+        Ubuntu 24.04 comes with Python 3.12. These commands put it where the jobs look:
+
+        ```bash
+        TOOLS=/opt/azagent/_work/_tool
+        VERSION=$(python3 -c 'import platform; print(platform.python_version())')
+        sudo python3 -m venv --copies "$TOOLS/Python/$VERSION/x64"
+        sudo touch "$TOOLS/Python/$VERSION/x64.complete"
+        sudo chown -R azagent:azagent /opt/azagent/_work
+        ```
+
+    === "Any other version"
+
+        The first job downloads the version it needs from GitHub and keeps it on the machine for later jobs. GitHub's copies of Python only start from the folder `/opt/hostedtoolcache`, so make that folder, tell the agent to use it, and restart the agent:
+
+        ```bash
+        sudo mkdir -p /opt/hostedtoolcache
+        sudo chown azagent:azagent /opt/hostedtoolcache
+        echo 'AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache' | sudo tee -a /opt/azagent/.env
+        cd /opt/azagent && sudo ./svc.sh stop && sudo ./svc.sh start
+        ```
+
+        If a firewall limits where the agents can go, it must allow the three GitHub hosts in section 2, step 4.
+
+        On a machine already set up for Python 3.12 the other way, the jobs no longer look where that copy is. They download 3.12 from GitHub too.
 
 **Check:** in Azure DevOps, the pool's **Agents** tab shows the agent **Online**.
 
@@ -1510,16 +1530,25 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 2. **Update the pipeline file.** Run `haute ci update`, which copies `[ci]` and `[ci.dev]` into `azure-pipelines.yml`.
 
-3. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
+3. **Bring in the package lock, if your computers can't run uv.** The steps after this need it: until you install from the lock, your computer has no SQL Server driver. The first pull request's checks need it too.
+
+    1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization.
+    2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8).
+    3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them.
+    4. Install from the lock on your computer ([When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)).
+
+    If Push says anything else, or your computer has no Azure CLI, see [Bringing the lock in](../deployment/ci/azure-devops.md#bringing-the-lock-in).
+
+4. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 
     1. Open **Schema** in the editor and choose `dev` in **Database**. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
     2. Press **Export SQL** and download the script. The same script does for all three databases.
     3. Run it on each database. Open SQL Server Management Studio, or Visual Studio Code's SQL Server extension, and connect to the server's address with your work account. Choose the database, open the script and run it. Where the database's owners run your SQL, send them the script.
     4. Back in **Schema**, choose each environment in **Database** and press **Refresh**. Every field says **Matches**.
 
-4. **Try the app on your machine.** Run `haute app serve`. It opens your browser for you to sign in to the database, and then the app, on `dev`'s database ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
+5. **Try the app on your machine.** Run `haute app serve`. It opens your browser for you to sign in to the database, and then the app, on `dev`'s database ([Trying the app on your machine](index.md#trying-the-app-on-your-machine)).
 
-5. **Commit and push your branch**, with `haute.toml`, `connections.toml` and `azure-pipelines.yml` in it. Merging it is the first release, in the next section.
+6. **Commit and push your branch**, with `haute.toml`, `connections.toml` and `azure-pipelines.yml` in it. Merging it is the first release, in the next section.
 
 ## 14. The first release
 
@@ -1543,12 +1572,14 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | The run waits for permission to use something | Section 12, step 8, for what it names |
 | The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). The agent is **Online** (section 6) |
 | "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python: section 6, step 5 |
+| `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 3 |
+| **Lock file and ruff checks** fails, saying the lock is missing or out of date | The package lock: section 13, step 3 |
 | A download is refused, or times out | The agents can't reach the host it names: section 2, step 4 |
 | A test or a test quote fails in **Validate** | Your project. Fix it on the branch and push again |
 | The run can't sign in to Azure, or can't push the image | Section 12, steps 1 and 3 |
 | The new release never starts, and the run fails after ten minutes | The app's registry (section 10, step 3), its identity's role on the registry (section 7, step 2), or port 443 to the registry (section 2, step 2) |
 | The check can't sign in to the app | Section 12, step 5 |
-| The quotes are closed, and the run names a table or a column | The tables: section 13, step 3 |
+| The quotes are closed, and the run names a table or a column | The tables: section 13, step 4 |
 | The quotes are closed, and the run names a permission | The app's database user: section 8, step 2 |
 | The quotes are closed because the database could not be reached, or refused the sign-in | The app's variables (section 9), its database user (section 8, step 2), or the way to the database (section 2, step 2) |
 | Your browser can't find the app's address | The DNS zone (section 9, step 3), or how your computer reaches it (section 2, step 5) |
@@ -1591,7 +1622,7 @@ The shared pieces are already there, so you only make what belongs to the new wo
 2. Skip sections 2 to 6, except for what the new project needs of its own:
     - its Python version on the build agents (section 6, step 5);
     - if a firewall limits the apps, the hosts its Imports reach (section 2, step 3);
-    - if a firewall limits the build agents, its Databricks workspace's host, and its base image's registry if that differs (section 2, step 4).
+    - if a firewall limits the build agents, its Databricks workspace's host, its base image's registry if that differs, and the hosts its Python comes from (section 2, step 4).
 3. Do sections 7 and 8.
 4. Skip section 9, and make all three apps in section 10. In the browser, use section 9's form, choosing `cae-pricing` as the environment.
 5. Do sections 11 to 14.

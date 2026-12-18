@@ -3443,8 +3443,10 @@ class TestCiMakesThePackageLock:
     ``uv.lock``, so CI makes it and ``requirements.lock.txt`` (specs/pipeline-config). On
     GitHub every check locks before it installs, the lint job's one block runs ``haute ci
     lock`` and ruff and fails at the end if either failed, and the Package lock workflow keeps
-    the lock a push's run makes. No deploy job locks, and no job may push. Azure DevOps and
-    GitLab have no CI lock: the editor could not tell one their CI made from a planted one."""
+    the lock a push's run makes. On Azure DevOps the Validate stage's jobs do the same, and
+    a run of the pipeline started with the lock parameter on holds the one stage that keeps
+    the lock it makes. No deploy job locks, and no job may push. GitLab has no CI lock: the
+    sign-in Git holds for it may not read a pipeline's artifacts."""
 
     _GENERATORS = (
         lambda ci, **on: ci_files("databricks", ci, **on),
@@ -3610,16 +3612,15 @@ class TestCiMakesThePackageLock:
     def test_the_package_lock_workflow_is_a_generated_file(self) -> None:
         assert self._LOCK_WORKFLOW in GENERATED_CI_FILES
 
-    @pytest.mark.parametrize("ci", ["azure-devops", "gitlab"])
-    def test_a_provider_with_no_ci_lock_is_refused(self, ci: str) -> None:
+    def test_a_provider_with_no_ci_lock_is_refused(self) -> None:
         for generate in self._GENERATORS:
-            with pytest.raises(ValueError, match="CI cannot make the package lock on"):
-                generate(ci, requirements_lock=True)
+            with pytest.raises(ValueError, match="CI cannot make the package lock on GitLab"):
+                generate("gitlab", requirements_lock=True)
 
     @pytest.mark.parametrize("ci", ["azure-devops", "gitlab"])
-    def test_a_provider_with_no_ci_lock_keeps_no_credential_for_one(self, ci: str) -> None:
-        """Their files hold no lock check and no checkout kept signed in for a lock's push:
-        Azure DevOps' lint job checks out without persistCredentials."""
+    def test_with_the_setting_off_no_file_checks_a_lock_or_stays_signed_in(self, ci: str) -> None:
+        """No lock check and no checkout kept signed in for a lock's push: Azure DevOps' lint
+        job checks out without persistCredentials."""
         for generate in self._GENERATORS:
             files = generate(ci)
             assert not any("haute ci lock" in text for text in files.values())
@@ -3627,6 +3628,144 @@ class TestCiMakesThePackageLock:
                 stage = yaml.safe_load(files["azure-pipelines.yml"])["stages"][0]
                 lint = next(job for job in stage["jobs"] if job["job"] == "lint")
                 assert lint["steps"][0] == {"checkout": "self"}
+
+    # ── Azure DevOps: one pipeline, a run parameter, and the stage it puts in a run ──
+
+    _TICKED = "${{ if eq(parameters.packageLock, true) }}"
+    _UNTICKED = "${{ if ne(parameters.packageLock, true) }}"
+    _LOCK_AND_SYNC = 'pip install "uv>=0.5,<1" && uv lock && uv sync --frozen'
+    _SYNC = 'pip install "uv>=0.5,<1" && uv sync --frozen'
+
+    @classmethod
+    def _azure(cls, files: dict[str, str]) -> tuple[dict[str, Any], list[Any], list[Any]]:
+        """An Azure DevOps pipeline with the setting on: its document, the stages of a run
+        started with the lock parameter on, and those of every other run."""
+        document = yaml.safe_load(files["azure-pipelines.yml"])
+        [ticked, unticked] = document["stages"]
+        assert list(ticked) == [cls._TICKED] and list(unticked) == [cls._UNTICKED]
+        return document, ticked[cls._TICKED], unticked[cls._UNTICKED]
+
+    def test_an_azure_devops_pipeline_takes_the_lock_parameter_off_by_default(self) -> None:
+        taken = {
+            "name": "packageLock",
+            "displayName": "Make the package lock",
+            "type": "boolean",
+            "default": False,
+        }
+        api, workbench = (
+            generate("azure-devops", requirements_lock=True) for generate in self._GENERATORS
+        )
+        assert self._azure(api)[0]["parameters"] == [taken]
+        # After the parameter a workbench's pipeline has already.
+        names = [held["name"] for held in self._azure(workbench)[0]["parameters"]]
+        assert names == ["deployToDev", "packageLock"]
+        assert self._azure(workbench)[0]["parameters"][1] == taken
+        # The one pipeline file, and no file more than the project has with the setting off.
+        for generate, files in zip(self._GENERATORS, (api, workbench), strict=True):
+            assert files["azure-pipelines.yml"].startswith(f"{CI_FILE_MARK}\n")
+            assert list(files) == list(generate("azure-devops"))
+
+    def test_an_azure_devops_run_holds_the_lock_stage_or_every_other_stage(self) -> None:
+        """Template expressions put a run's stages in it as it is queued, so a lock run holds
+        no stage that names an environment or a service connection, and no other run holds
+        the lock stage."""
+        for generate in self._GENERATORS:
+            _, ticked, unticked = self._azure(generate("azure-devops", requirements_lock=True))
+            assert [stage["stage"] for stage in ticked] == ["PackageLock"]
+            off = yaml.safe_load(generate("azure-devops")["azure-pipelines.yml"])["stages"]
+            # Every stage the pipeline has with the setting off, in its order, and each but
+            # Validate, whose jobs lock, as it is there.
+            assert [list(stage)[0] for stage in unticked] == [list(stage)[0] for stage in off]
+            assert unticked[0]["stage"] == "Validate" and unticked[0] != off[0]
+            assert unticked[1:] == off[1:]
+
+    def test_the_azure_devops_lock_stage_locks_a_clean_checkout_and_keeps_what_it_made(
+        self,
+    ) -> None:
+        for generate in self._GENERATORS:
+            files = generate("azure-devops", requirements_lock=True, python_version="3.14")
+            [stage] = self._azure(files)[1]
+            assert set(stage) == {"stage", "displayName", "jobs"}
+            [job] = stage["jobs"]
+            assert job["job"] == "lock" and job["pool"] == {"vmImage": "ubuntu-latest"}
+            assert job["steps"] == [
+                # A kept build machine's folder holds what the last run left.
+                {"checkout": "self", "clean": True},
+                {"task": "UsePythonVersion@0", "inputs": {"versionSpec": "3.14"}},
+                {"script": self._LOCK_AND_SYNC, "displayName": "Install dependencies"},
+                {
+                    "script": (
+                        "uv run haute ci lock && exit 0\n"
+                        "[ -d haute-lock ] && "
+                        'echo "##vso[task.setvariable variable=lockMade]true"\n'
+                        "exit 1\n"
+                    ),
+                    "displayName": "Lock file check",
+                },
+                {
+                    "publish": "haute-lock",
+                    # Named for the attempt, so a job run again never collides with the last.
+                    "artifact": "haute-lock-$(System.JobAttempt)",
+                    "displayName": "Keep the lock CI made",
+                    "condition": "and(failed(), eq(variables['lockMade'], 'true'))",
+                },
+            ]
+
+    @pytest.mark.parametrize(
+        ("lock_status", "folder", "exits", "marks"),
+        [(0, False, 0, False), (1, True, 1, True), (1, False, 1, False), (0, True, 0, False)],
+        ids=["current", "stale", "failed before a lock", "current, a folder left"],
+    )
+    @pytest.mark.parametrize("flags", ["-c", "-ec"], ids=["as Azure DevOps runs it", "bash -e"])
+    def test_the_azure_devops_lock_check_marks_a_lock_made_only_when_one_was(
+        self, tmp_path: Path, lock_status: int, folder: bool, exits: int, marks: bool, flags: str
+    ) -> None:
+        """The artifact is kept on the mark alone: a run that fails before ``haute ci lock``
+        writes its folder keeps nothing, so Push reads no lock from it."""
+        files = self._GENERATORS[0]("azure-devops", requirements_lock=True)
+        script = self._azure(files)[1][0]["jobs"][0]["steps"][3]["script"]
+        if folder:
+            (tmp_path / "haute-lock").mkdir()
+        stub = f"uv() {{ return {lock_status}; }}\n"
+
+        result = subprocess.run(
+            [posix_shell(), flags, stub + script], cwd=tmp_path, capture_output=True, text=True
+        )
+
+        assert result.returncode == exits, result.stdout + result.stderr
+        assert ("##vso[task.setvariable variable=lockMade]true" in result.stdout) is marks
+
+    def test_azure_devops_checks_lock_before_they_install_and_no_deploy_stage_locks(self) -> None:
+        block = "".join(f"{line}\n" for line in _LOCK_AND_RUFF_CHECKS)
+        for generate in self._GENERATORS:
+            files = generate("azure-devops", requirements_lock=True)
+            _, ticked, unticked = self._azure(files)
+            validate = unticked[0]
+            for job in validate["jobs"]:
+                scripts = [step["script"] for step in job["steps"] if "script" in step]
+                assert scripts[0] == self._LOCK_AND_SYNC, job["job"]
+            lint = next(job for job in validate["jobs"] if job["job"] == "lint")
+            lint_scripts = [step["script"] for step in lint["steps"] if "script" in step]
+            assert lint_scripts.count(block) == 1
+            assert not any("upload" in str(step) or "publish" in step for step in lint["steps"])
+            # A deploy installs the lock its commit holds.
+            later = yaml.safe_dump(unticked[1:])
+            assert "uv lock" not in later and "haute ci lock" not in later
+            assert self._SYNC in later
+            # No checkout of a check or of the lock run is kept signed in: neither pushes.
+            assert "persistCredentials" not in yaml.safe_dump([validate, *ticked])
+
+    def test_the_azure_devops_lock_job_runs_on_the_projects_runner(self) -> None:
+        for generate in self._GENERATORS:
+            files = generate("azure-devops", requirements_lock=True, runner="pricing-linux")
+            [stage] = self._azure(files)[1]
+            assert stage["jobs"][0]["pool"] == {"name": "pricing-linux"}
+
+    def test_a_pipeline_that_is_not_the_generated_one_is_refused(self) -> None:
+        from haute._scaffold import _azure_devops_with_lock_run
+
+        with pytest.raises(RuntimeError, match="has no Validate stage"):
+            _azure_devops_with_lock_run("trigger: none\n\nstages:\n  - stage: Other\n", "3.11")
 
     def test_a_project_without_ci_has_nothing_to_lock_in(self) -> None:
         assert ci_files("databricks", "none", requirements_lock=True) == {}

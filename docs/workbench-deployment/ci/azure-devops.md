@@ -64,11 +64,19 @@ What your IT team adds, once you want a dev app ([The apps](../targets/azure-con
 
 ## Computers without uv
 
-CI can't make the package lock here, because on Azure DevOps anyone who can contribute to the project can attach files to any run, so Haute couldn't tell a lock this CI made from one somebody else put there. So a project whose computers bar uv (and ruff) needs someone with uv, IT or a maintainer, to make `uv.lock` and `requirements.lock.txt` from the project folder and commit them, each time `pyproject.toml` changes:
+A project whose computers bar uv (`requirements_lock = true` under `[ci]` in `haute.toml`) has its package lock, `uv.lock` and `requirements.lock.txt`, made by the pipeline, on a build agent ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). A project started on a computer without uv has it set already, and the editor offers to set it when it runs on such a computer.
 
-```powershell
-uv lock
-uv export --locked --no-dev --no-emit-project --no-header --format requirements-txt -o requirements.lock.txt
-```
+**Run pipeline** then has a second box, **Make the package lock**. A run started with it ticked has one stage, **Package lock**, and checks, builds and deploys nothing, whatever the first box says. The stage makes the two files from `pyproject.toml`. When the branch doesn't hold them as made, it keeps them with the run, as the artifact `haute-lock-1` (the number is the attempt), and fails. When the branch holds them, it passes. In every other run, each check job makes a lock of its own before it installs, and **Lock file and ruff checks** fails until the branch holds the lock.
 
-Each laptop then installs from `requirements.lock.txt` ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)). `haute ci update` refuses `requirements_lock = true` under `[ci]` in `haute.toml` with this provider, and the editor doesn't offer it.
+Azure DevOps starts no run when you push a working branch, so the editor's **Push** starts the Package lock run for you:
+
+1. **Commit and Push**, with the change to `pyproject.toml` in it. Once your push has landed, Push starts the run on your branch and says so.
+2. **Wait for the run to finish**, a few minutes. It shows as failed when it made a lock: that is how it says your branch doesn't hold the lock yet.
+3. **Push again.** Push reads the two files from the run, brings them in, commits them on their own as "Lock the project's packages" and pushes them. It then starts one more run, which finds the lock as it should be and passes.
+4. **Install from the new lock** on each laptop ([When uv itself is barred](../../getting-started/installing-haute.md#when-uv-itself-is-barred)).
+
+Do the same each time `pyproject.toml` changes.
+
+Push needs the project's pipeline, an agent that may run uv, and a sign-in on your computer that may start and read the pipeline's runs. The one Git Credential Manager makes by itself is for code alone, so Push uses the Azure CLI's: sign in once with `az login`, as an account of your Azure DevOps organization.
+
+[Bringing the lock in](../../deployment/ci/azure-devops.md#bringing-the-lock-in), under API Deployment, has what Push says when it brings no lock in, and how to make the lock by hand where no sign-in on your computer may use the runs.

@@ -284,14 +284,42 @@ def test_update_names_the_sign_ins_connections_toml_reads_in_env_example(
     assert (project / ".env.example").read_text(encoding="utf-8") == written
 
 
-def test_update_gives_a_github_project_the_python_its_jobs_read(runner, project: Path) -> None:
+@pytest.mark.parametrize(
+    ("provider", "file", "names"),
+    [
+        # GitHub's jobs name no Python: uv reads the pin.
+        ("github", ".github/workflows/ci.yml", None),
+        ("gitlab", ".gitlab-ci.yml", "image: python:3.14\n"),
+        ("azure-devops", "azure-pipelines.yml", 'versionSpec: "3.14"'),
+    ],
+)
+def test_update_pins_the_running_python_for_a_project_with_no_pin(
+    runner,
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    provider: str,
+    file: str,
+    names: str | None,
+) -> None:
+    """The version is chosen once and written down, so a later run on a computer with
+    another Python generates the same files."""
     (project / ".python-version").unlink()
+    _to_provider(project, provider)
+    monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.14.6")
 
     result = runner.invoke(cli, ["ci", "update"])
 
     assert result.exit_code == 0, result.output
-    assert (project / ".python-version").read_text(encoding="utf-8") == "3.11\n"
+    assert (project / ".python-version").read_text(encoding="utf-8") == "3.14\n"
     assert "written    .python-version" in result.output
+    generated = (project / file).read_text(encoding="utf-8")
+    assert names is None or names in generated
+
+    monkeypatch.setattr("haute._project_python.running_python_version", lambda: "3.12.8")
+    again = runner.invoke(cli, ["ci", "update"])
+    assert again.exit_code == 0, again.output
+    assert "The CI files are up to date." in again.output
+    assert (project / file).read_text(encoding="utf-8") == generated
 
 
 def test_update_leaves_a_python_version_the_project_has(runner, project: Path) -> None:
@@ -303,17 +331,6 @@ def test_update_leaves_a_python_version_the_project_has(runner, project: Path) -
     assert (project / ".python-version").read_text(encoding="utf-8") == "3.12.8\n"
     # Named, since the pin is recorded in version history when Git does not track it.
     assert "  unchanged  .python-version\n" in result.output
-
-
-def test_update_writes_no_python_version_for_another_provider(runner, project: Path) -> None:
-    # GitLab's and Azure DevOps' jobs name their Python in the file generated.
-    (project / ".python-version").unlink()
-    _to_provider(project, "gitlab")
-
-    result = runner.invoke(cli, ["ci", "update"])
-
-    assert result.exit_code == 0, result.output
-    assert not (project / ".python-version").exists()
 
 
 def test_update_follows_a_change_of_provider(runner, project: Path) -> None:
@@ -914,15 +931,10 @@ def _provider(project: Path, provider: str) -> None:
     toml.write_text(text.replace(line, f'provider = "{provider}"', 1), encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
-)
-def test_update_refuses_requirements_lock_where_ci_cannot_make_it(
-    runner, project: Path, provider: str, named: str
-) -> None:
-    """Azure DevOps and GitLab have no CI lock: the editor could not tell a lock their CI
-    made from a planted one (specs/pipeline-config, ``[ci] requirements_lock``)."""
-    _provider(project, provider)
+def test_update_refuses_requirements_lock_where_ci_cannot_make_it(runner, project: Path) -> None:
+    """GitLab has no CI lock: the sign-in Git holds for it may not read a pipeline's
+    artifacts (specs/pipeline-config, ``[ci] requirements_lock``)."""
+    _provider(project, "gitlab")
     _set_under_ci(project, "requirements_lock = true")
     before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
 
@@ -931,25 +943,41 @@ def test_update_refuses_requirements_lock_where_ci_cannot_make_it(
     assert result.exit_code == 1
     said = " ".join(result.output.split())
     assert (
-        f"[ci] requirements_lock is for GitHub: CI cannot make the package lock on {named}" in said
+        "[ci] requirements_lock is for GitHub and Azure DevOps: CI cannot make the package "
+        "lock on GitLab" in said
     )
     assert "Traceback" not in result.output
     after = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
     assert after == before
 
 
-@pytest.mark.parametrize(
-    ("provider", "named"), [("azure-devops", "Azure DevOps"), ("gitlab", "GitLab")]
-)
-def test_lock_refuses_a_project_whose_ci_cannot_make_it(
-    runner, project: Path, provider: str, named: str
+def test_update_on_azure_devops_writes_the_lock_run_and_says_push_starts_it(
+    runner, project: Path
 ) -> None:
-    _provider(project, provider)
+    """On Azure DevOps no push starts a run for a working branch: the pipeline takes a run
+    parameter, and the editor's Push starts the run that makes the lock."""
+    _provider(project, "azure-devops")
+    _set_under_ci(project, "requirements_lock = true")
+
+    result = runner.invoke(cli, ["ci", "update"])
+
+    assert result.exit_code == 0, result.output
+    pipeline = (project / "azure-pipelines.yml").read_text(encoding="utf-8")
+    assert "  - name: packageLock\n" in pipeline
+    assert "uv run haute ci lock" in pipeline
+    said = " ".join(result.output.split())
+    assert "in the Package lock run the editor's Push starts" in said
+    assert "a Push once that run has finished brings both in" in said
+    assert _CI_MAKES_IT not in said
+
+
+def test_lock_refuses_a_project_whose_ci_cannot_make_it(runner, project: Path) -> None:
+    _provider(project, "gitlab")
 
     result = runner.invoke(cli, ["ci", "lock"])
 
     assert result.exit_code == 1
-    assert f"CI cannot make the package lock on {named}" in " ".join(result.output.split())
+    assert "CI cannot make the package lock on GitLab" in " ".join(result.output.split())
     assert not (project / "haute-lock").exists()
 
 

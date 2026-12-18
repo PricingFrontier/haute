@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -1610,6 +1611,23 @@ def test_a_base_image_not_pinned_is_refused(project: Path) -> None:
     )
 
     with pytest.raises(WorkbenchAppError, match=r"\[deploy.container\] base_image: .*not pinned"):
+        build_release(project, project / "build" / "app")
+
+
+def test_a_base_image_on_another_python_is_refused(project: Path) -> None:
+    """The checks ran on the pinned Python, so the image runs it too, whatever the project's
+    ``[deploy] target``, which a workbench project names none of."""
+    running = f"{sys.version_info.major}.{sys.version_info.minor}"
+    other = "3.12" if running != "3.12" else "3.13"
+    (project / ".python-version").write_text(f"{running}\n", encoding="utf-8")
+    toml = project / "haute.toml"
+    toml.write_text(
+        toml.read_text(encoding="utf-8")
+        + f'\n[deploy.container]\nbase_image = "python:{other}.1-slim"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(DeployError, match=f"runs Python {other}.1, but the project runs"):
         build_release(project, project / "build" / "app")
 
 

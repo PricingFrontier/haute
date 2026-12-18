@@ -242,6 +242,9 @@ export default function RemotePushControl({
         addToast("info", "Brought in the package lock CI made as a save: it goes with your next commit")
       } else if (lock?.state === "not-taken") {
         addToast("warning", `The package lock CI made wasn't brought in: ${lock.reason}`)
+      } else if (lock?.state === "pending" && lock.reason) {
+        // Azure DevOps, where the Push itself starts the run that makes the lock.
+        addToast("info", lock.reason)
       }
     }
     // The take-in of CI's lock before the push may have stopped part-way: the readiness read

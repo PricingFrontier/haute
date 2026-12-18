@@ -12244,7 +12244,8 @@
           "enum": [
             "committed",
             "saved",
-            "not-taken"
+            "not-taken",
+            "pending"
           ],
           "title": "State",
           "type": "string"
@@ -12380,11 +12381,16 @@
         "working_branch": {
           "title": "Working Branch",
           "type": "string"
+        },
+        "working_sha": {
+          "title": "Working Sha",
+          "type": "string"
         }
       },
       "required": [
         "remote",
         "working_branch",
+        "working_sha",
         "ledger_branch",
         "default_branch",
         "bootstrapped_default",
