@@ -412,7 +412,8 @@ When Push brings no lock in, it says why:
 | The run has not finished | Wait, then Push again |
 | The run has not started | No agent has taken it yet, or it waits for permission to use the agent pool. Open the run in Azure DevOps to see which |
 | The run failed before it made a lock, so Push started another | The failed run's log says why. Most often `pyproject.toml` names a package that can't be found, or the agent can't reach the package index. Fix what it names, then Commit and Push |
-| It could not use the pipeline's runs with a sign-in on this computer | Run `az login`, then Push again. Or [make the lock by hand](#making-the-lock-by-hand) |
+| It could not use the pipeline's runs with a sign-in on this computer | Run `az login`, then Push again. If Push quotes Azure DevOps saying your account needs **Queue builds**, ask whoever runs the Azure DevOps project for that permission on the pipeline. With no Azure CLI, [make the lock by hand](#making-the-lock-by-hand) |
+| Azure DevOps answered **HTTP** and a number | Azure DevOps refused to start or list the run, and Push quotes its reason. Fix what it names, then Push again |
 | No pipeline runs `azure-pipelines.yml` yet | Create the pipeline ([Step 3](#step-3-create-the-pipeline)), then Push again |
 | The pipeline is paused or disabled | Enable it in Azure DevOps, then Push again |
 | `azure-pipelines.yml` was written before `requirements_lock` was on | Run `haute ci update`, then Commit and Push |
@@ -422,7 +423,7 @@ Push reads only a Package lock run of the project's own pipeline, on your branch
 
 ### Making the lock by hand
 
-Where no sign-in on your computer may use the pipeline's runs, start the run yourself:
+Where no sign-in on your computer may use the pipeline's runs, start the run yourself. Your account needs **Queue builds** on the pipeline, which contributors have unless someone took it away:
 
 1. **Push your branch**, with the change to `pyproject.toml` in it.
 2. **Run the pipeline.** In Azure DevOps, open the pipeline and choose **Run pipeline**. Pick your branch and tick **Make the package lock**, then **Next: Resources** and **Run**.

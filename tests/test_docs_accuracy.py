@@ -423,6 +423,7 @@ def test_the_azure_devops_pages_name_the_lock_run_as_haute_generates_and_reports
             "Push could not use the pipeline's runs on {repository.label} with a sign-in on this "
             "computer."
         ),
+        "| Azure DevOps answered **HTTP** and a number |": "Azure DevOps answered HTTP {exc.code}",
         "| No pipeline runs `azure-pipelines.yml` yet |": "No pipeline runs {path} on {label} yet",
         "| The pipeline is paused or disabled |": "is {pipelines[0].status}, so CI's",
         "| `azure-pipelines.yml` was written before `requirements_lock` was on |": (

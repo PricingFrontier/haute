@@ -59,6 +59,7 @@ If the answer to any of these is no, sort it out before you make anything.
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
 | The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it: where they can't run it, the agents make the project's package lock too |
+| The pricing team's computers have the Azure CLI, if they can't run uv | The editor's Push uses its sign-in (`az login`) to start the run that makes the package lock, and to bring the lock in ([section 13](#13-the-projects-settings-and-the-tables), step 3). Without it, someone starts that run by hand and copies the lock in, each time the project's packages change |
 
 ### Ask for this access now
 
@@ -172,7 +173,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
 
-    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3. Until then Push may say the Package lock run couldn't be started, or failed: carry on.
+    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3. Until then Push may say the Package lock run couldn't be started, or failed: carry on. Push needs the Azure CLI on your computer for this, so ask IT for it now if you don't have it.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
 
