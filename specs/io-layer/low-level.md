@@ -1178,9 +1178,14 @@ is no eager dataframe or collect-then-write fallback.
   datetime, any spelling `datetime.fromisoformat` accepts (any one character between the date
   and the clock, `T`, `t`, a space or another, a week date, `Z` or an offset, minutes or
   seconds left out), read as Python reads it, its date found as Python finds it
-  (`_date_length`), with the digits past the sixth of the fraction ending its clock (after `.` or `,`, wherever the clock stops, so `09:30.5` is
-  09:30:00.5) added rather than cut, and a fraction inside an offset (`+01:00:00.5`) the
-  offset's; for a time, any spelling `time.fromisoformat` accepts, likewise; for a
+  (`_date_length`), with the digits past the sixth of the fraction ending its clock (after
+  `.` or `,`) added rather than cut, and a fraction inside an offset (`+01:00:00.5`) the
+  offset's. A fraction is read only after seconds: a clock that stops at its hours or its
+  minutes and then carries one (`09:30.5`, `0930,5`, `09.5`) is refused as malformed on
+  every Python, by Haute's own rule ahead of Python's reader. ISO 8601 makes such a
+  fraction one of the minute or the hour, Python before 3.14 read it as one of a second
+  (`09:30.5` as 09:30:00.5) and Python from 3.14 refuses it, so no reading of it is the
+  same value everywhere. For a time, any spelling `time.fromisoformat` accepts, likewise; for a
   duration, the text `temporal_text` writes. `moment_nanoseconds(text)` is a date or
   date-time text's moment so read, in nanoseconds from 1970 (an aware one's instant in UTC,
   a naive one's wall clock), and whether it is aware, which orders boundaries no column

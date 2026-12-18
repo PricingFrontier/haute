@@ -303,9 +303,13 @@ class TemporalTextError(ValueError):
         self.reason: Refusal = reason
 
 
-#: The fraction ending a clock, ``.`` or ``,`` and its digits: Python reads it as a fraction
-#: of a second wherever the clock stops (``09:30.5`` is 09:30:00.5).
+#: The fraction ending a clock, ``.`` or ``,`` and its digits.
 _CLOCK_FRACTION = re.compile(r"[.,](?P<digits>[0-9]+)\Z")
+#: A clock that stops at its hours or its minutes, extended or basic. A fraction after one
+#: is refused: ISO 8601 makes it a fraction of the minute or the hour, Python before 3.14
+#: read it as one of a second (``09:30.5`` as 09:30:00.5) and Python from 3.14 refuses it,
+#: so no reading of it is the same value on every Python.
+_CLOCK_WITHOUT_SECONDS = re.compile(r"[0-9]{2}(?::?[0-9]{2})?")
 #: Where a time's offset begins: ``Z`` or a sign, neither of which a clock holds.
 _OFFSET_START = re.compile(r"[Zz+-]")
 #: A duration as :func:`temporal_text` writes one.
@@ -322,15 +326,22 @@ def _below_a_microsecond(text: str, kind: str, *, clock_start: int) -> tuple[str
     The clock runs from *clock_start* (the character after a date-time's ``T`` or space, the
     start of a time) to its offset, if any, so a fraction inside an offset
     (``+01:00:00.5``) is the offset's, read by Python as it stands. A fraction of more than
-    nine digits is finer than any column holds.
+    nine digits is finer than any column holds, and one that follows the hours or the
+    minutes rather than the seconds is refused, whatever the running Python makes of it.
     """
     if clock_start >= len(text):
         return text, 0
     offset = _OFFSET_START.search(text, clock_start)
     clock_end = len(text) if offset is None else offset.start()
-    fraction = _CLOCK_FRACTION.search(text[clock_start:clock_end])
+    clock = text[clock_start:clock_end]
+    fraction = _CLOCK_FRACTION.search(clock)
     if fraction is None:
         return text, 0
+    if _CLOCK_WITHOUT_SECONDS.fullmatch(clock, 0, fraction.start()):
+        raise TemporalTextError(
+            f"{text!r} is not a {kind}: a fraction is read only after seconds.",
+            reason="malformed",
+        )
     digits = fraction["digits"]
     if len(digits) > 9:
         raise TemporalTextError(
