@@ -59,6 +59,7 @@ If the answer to any of these is no, sort it out before you make anything.
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
 | The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it: where they can't run it, the agents make the project's package lock too |
+| The pricing team's computers reach `pypi.org`, `files.pythonhosted.org` and `dev.azure.com` | They install Haute from the first two, and Git and the editor's Push use the third. [What the laptop reaches](../getting-started/installing-haute.md#when-uv-itself-is-barred) has the rest, for computers that can't run uv |
 | The pricing team's computers have the Azure CLI, if they can't run uv | The editor's Push uses its sign-in (`az login`) to start the run that makes the package lock, and to bring the lock in ([section 13](#13-the-projects-settings-and-the-tables), step 3). Without it, someone starts that run by hand and copies the lock in, each time the project's packages change |
 
 ### Ask for this access now
