@@ -1109,6 +1109,8 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
         unset SECRET DEV_SECRET
         ```
 
+        For each app, the Azure CLI warns that it "must be restarted in order for secret changes to take effect". Turning sign-in on starts the app again, so go on. If this section's check stops at an error page whose address ends `/.auth/login/aad/callback`, restart the app ([Renewing a sign-in secret](#renewing-a-sign-in-secret) has how).
+
 6. **Decide who may sign in.** At this point, anyone in your company's Microsoft Entra ID can. If that is what you want, go to step 7.
 
     To let in only some people, do all three of these for both registrations:
@@ -1646,12 +1648,43 @@ Do this before the secret expires. For each registration:
     2. In each app that uses the registration, **Security** → **Authentication** → the Microsoft provider's **Edit**. Enter the new secret's **Value**, and **Save**.
     3. Sign in to each app in a private browser window.
     4. Delete the old secret, under the registration's **Certificates & secrets**.
+    5. Sign in to each app once more.
 
 === "Terminal"
 
     1. Run [section 11](#11-underwriters-sign-in)'s steps 4 and 5 again, in one shell.
     2. Run the first block of [section 12](#12-azure-devops), step 5 again. Section 11's step 5 resets each app's list of allowed applications, which takes the pipeline off it. Without this, the next release's check can't sign in.
     3. Sign in to each app in a private browser window.
+    4. Delete the old secrets, which leaves each registration the one made last:
+
+        ```bash
+        for NAME in marine-sign-in marine-dev-sign-in; do
+          APP_ID=$(az ad app list --display-name $NAME --query "[?displayName=='$NAME'].appId | [0]" --output tsv)
+          for KEY_ID in $(az ad app credential list --id $APP_ID --query "sort_by(@, &startDateTime)[:-1].keyId" --output tsv); do
+            az ad app credential delete --id $APP_ID --key-id $KEY_ID
+          done
+          az ad app credential list --id $APP_ID --query "[].{name:displayName, expires:endDateTime}" --output table
+        done
+        ```
+
+    5. Sign in to each app once more.
+
+An app that refuses that last sign-in, stopping at an error page whose address ends `/.auth/login/aad/callback`, is still using the old secret: an app takes up a changed secret when it restarts ([Microsoft's secrets](https://learn.microsoft.com/azure/container-apps/manage-secrets)). Restart it, and sign in again:
+
+=== "Browser"
+
+    In the Azure portal, open the app, **App** → **Revisions and replicas**. Choose the revision listed under **Active revisions**, then **Restart revision** and **Continue**.
+
+=== "Terminal"
+
+    ```bash
+    for APP in marine-dev marine-staging marine; do
+      az containerapp revision restart --resource-group $RG --name $APP \
+        --revision $(az containerapp show --resource-group $RG --name $APP --query properties.latestRevisionName --output tsv)
+    done
+    ```
+
+An app that still refuses after its restart was never given the new secret: start again from step 1.
 
 ### Adding another workbench
 
