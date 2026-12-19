@@ -98,6 +98,11 @@ RECORD_TAGS: Mapping[str, str] = {
 #: address, or Microsoft's login host.
 _SIGN_IN_PATH = "/.auth/login"
 _MICROSOFT_LOGIN = "login.microsoftonline.com"
+#: What mends a host that turns the CI service principal's sign-in away, said by every
+#: failure of the hosted check that is one.
+_SIGN_IN_REMEDY = (
+    "your IT team lets the service principal sign in to it through the built-in authentication."
+)
 #: A revision's states that say it is provisioned, and that it cannot serve.
 PROVISIONED = "Provisioned"
 _FAILED_PROVISIONING = frozenset({"Failed"})
@@ -560,12 +565,15 @@ def _answered(
     deadline: float,
     clock: Clock,
     asked: str,
+    addresses: tuple[str, ...],
 ) -> str:
     """The release *revision* names in ``/health`` at *address*, asked signed in every
     :data:`POLL_SECONDS` until that revision answers it or the *deadline* passes: no request
     starts once it has, and one started before it may finish under its own bound. The app
     says in ``/health`` which revision it runs as: an answer from another revision says
-    nothing of this one and is asked again, never taken for it. *asked* says what was."""
+    nothing of this one and is asked again, never taken for it. *asked* says what was. A
+    last answer that is the host's refusal (:func:`_refused`, at the app's own *addresses*
+    as the forged request is judged) is said as the sign-in it is."""
     health: HttpAnswer | None = None
     answering: object = None
     while True:
@@ -581,9 +589,17 @@ def _answered(
                 if health.status == 0
                 else ""
             )
+            # A host that lets the service principal in to nothing refuses this request
+            # first, so the signed request's own failure is never reached to say so.
+            refused = (
+                f" The app refused the CI service principal's sign-in: {_SIGN_IN_REMEDY}"
+                if _refused(health, *addresses)
+                else ""
+            )
             raise RolloutError(
                 f"{asked} was not answered by the revision {revision} within "
-                f"{HEALTH_TIMEOUT_SECONDS} seconds (last answer: {_said(health)}{by}).{unreached}"
+                f"{HEALTH_TIMEOUT_SECONDS} seconds (last answer: {_said(health)}{by})."
+                f"{unreached}{refused}"
             )
         health = get(f"https://{address}/health", signed)
         said = _json(health) if health.status == 200 else {}
@@ -660,7 +676,14 @@ def hosted_check(
     signed = {"Authorization": f"Bearer {token}"}
     deadline = clock.now() + HEALTH_TIMEOUT_SECONDS
     release = _answered(
-        get, own, signed, revision.name, deadline, clock, "The revision's health check"
+        get,
+        own,
+        signed,
+        revision.name,
+        deadline,
+        clock,
+        "The revision's health check",
+        (own, address),
     )
     forged = _asked(
         get,
@@ -687,8 +710,8 @@ def hosted_check(
     )
     if answer.status != 200:
         raise RolloutError(
-            f"Signed in as the CI service principal, the app answered {_said(answer)}: your IT "
-            "team lets the service principal sign in to it through the built-in authentication."
+            f"Signed in as the CI service principal, the app answered {_said(answer)}: "
+            f"{_SIGN_IN_REMEDY}"
         )
     body = _json(answer)
     if body.get("id") != release:
@@ -712,7 +735,16 @@ def hosted_check(
         )
     # A release that stays, its quotes open or closed by a mismatch, is one the app's own
     # address answers as: proved before either is said.
-    _answered(get, address, signed, revision.name, deadline, clock, "The app's own address")
+    _answered(
+        get,
+        address,
+        signed,
+        revision.name,
+        deadline,
+        clock,
+        "The app's own address",
+        (own, address),
+    )
     if closed is not None:
         raise closed
     return release

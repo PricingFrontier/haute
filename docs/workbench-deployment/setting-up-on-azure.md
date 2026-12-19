@@ -173,7 +173,7 @@ Sections 2 to 6 are the shared pieces. Do them once. Where your company already 
 
     Then look at `auth` under `[dev]`, `[staging]` and `[prod]` in `connections.toml`. It must be `"entra"` in each. A project that was already on SQL Server keeps the sign-in it had, without asking. If yours is `"password"` or `"service-principal"`, change it to `"entra"`, and delete that entry's lines that end in `_env`.
 
-    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3. Until then Push may say the Package lock run couldn't be started, or failed: carry on. Push needs the Azure CLI on your computer for this, so ask IT for it now if you don't have it.
+    If your company's computers can't run `uv`, `haute init` sets the project up so that a build machine makes its package lock (`requirements_lock = true` under `[ci]` in `haute.toml`) and the editor's Push brings it in. The first lock comes once the machine and the pipeline exist, in section 13, step 3, or sooner where your Azure DevOps organization has Microsoft-hosted agents to make it. Until then Push may say the Package lock run couldn't be started, or failed: carry on. Push needs the Azure CLI on your computer for this, so ask IT for it now if you don't have it.
 
 2. **Put it in Azure Repos.** Ask IT for an empty repository in your Azure DevOps project, and permission to push to it. Connect the project to it and press **Push** in the editor ([Starting a new repository](../deployment/ci/azure-devops.md#starting-a-new-repository)). Push may make the pipeline in Azure DevOps too. If it says it did, tell IT: section 12, step 7 asks.
 
@@ -305,7 +305,7 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
 
 4. **Give the build agents a way out to the internet.** A subnet made in the portal has none until you add one, and Microsoft recommends adding one however the subnet was made ([Microsoft's default outbound access](https://learn.microsoft.com/azure/virtual-network/ip-services/default-outbound-access)). This is for the build agents' subnet alone. Either:
 
-    - route the agents' subnet to your company's firewall, as step 3 does for the apps' subnet; or
+    - route the agents' subnet to your company's firewall, as step 3 does for the apps' subnet. If you did step 3, its route table serves both: in the terminal, run step 3's last command again with `snet-build-agents` in place of `$SUBNET`; or
     - put a NAT gateway on it, which lets the agents call out without giving them a public address ([Microsoft's NAT gateway](https://learn.microsoft.com/azure/nat-gateway/quickstart-create-nat-gateway)).
 
     If a firewall limits where they can go, allow what Microsoft lists for [self-hosted agents](https://learn.microsoft.com/azure/devops/organizations/security/allow-list-ip-url), and for Haute's jobs:
@@ -318,8 +318,11 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
     | Packages the image installs | `deb.debian.org` | HTTP 80 |
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
     | The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com` on HTTP 80, and `esm.ubuntu.com` and `packages.microsoft.com` on HTTPS 443 | Each source's own |
+    | The Azure CLI | `aka.ms` and `azurecliprod.blob.core.windows.net`, which its install uses once (section 6, step 3). `azcliprod.blob.core.windows.net`, which it asks at each release whether a newer version of itself is out | HTTPS 443 |
     | Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` | HTTPS 443 |
     | A model or optimiser result from MLflow on Databricks, if the pricing team named one in section 1 | The Databricks workspace's host | HTTPS 443 |
+
+    Microsoft's list for self-hosted agents has `*.blob.core.windows.net`, which covers the Azure CLI's two hosts under it: name them only if your firewall allows less than that.
 
     The package sources on HTTP port 80 are served without TLS: `apt` verifies their signed repository metadata, and each package's hash against it. A job may also ask `api.github.com`; refusing it does no harm.
 
@@ -545,6 +548,8 @@ The steps below make one machine. Repeat steps 2 to 5 for each more you want.
     sudo useradd --create-home --shell /bin/bash --groups docker azagent
     echo 'azagent ALL=(ALL) NOPASSWD: /usr/bin/apt-get' | sudo tee /etc/sudoers.d/azagent
     ```
+
+    Then run `az version`, which prints the Azure CLI's version. If it finds no `az`, the third line installed nothing: it does that without a word when a firewall refuses `aka.ms` (section 2, step 4).
 
     The last two lines make a user, `azagent`, that runs the jobs. It can use Docker, to build the image and test it against a SQL Server in a container, and it can install packages with `apt-get`.
 
@@ -921,6 +926,7 @@ A workbench with Imports also needs the variables the pricing team sent in secti
         - Change `--cpu` and `--memory` to what the pricing team asked for in section 1.
         - For Imports, add their variables after `HAUTE_STORE_DATABASE`.
         - `--ingress external` sounds public but isn't. The environment is internal, so it means reachable from your network.
+        - Where the registry's login server holds a code (section 3), each `az containerapp create` warns "Role assignment failed ... could not be found", and says to assign a role and restart the app. Do neither: the Azure CLI looked for a registry named after the whole first part of the login server, and section 7 has already given the identity its role.
 
 2. **Give each app its identity** (Browser only).
 
@@ -1132,6 +1138,8 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
         done
         ```
 
+        The second command warns that `az ad app permission grant` is needed: the third, `admin-consent`, does that.
+
         Then assign each person, or each group with P1 or P2, to the registration of the apps they use, `$SIGN_IN_APP` or `$DEV_SIGN_IN_APP`. The row of zeros is the ordinary assignment, not a blank to fill in:
 
         ```bash
@@ -1141,6 +1149,8 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
         az rest --method post --url "https://graph.microsoft.com/v1.0/servicePrincipals/$SP/appRoleAssignedTo" \
           --body "{\"principalId\": \"$PRINCIPAL\", \"resourceId\": \"$SP\", \"appRoleId\": \"00000000-0000-0000-0000-000000000000\"}"
         ```
+
+        "EntitlementGrant entry already exists" means that person is assigned already. Granting consent assigns whoever ran it.
 
 7. **Let only some people change quotes**, if the pricing team named a role for that in section 1. Otherwise skip this step: everyone who can sign in can change quotes.
 
@@ -1195,6 +1205,8 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
     ADO=499b84ac-1321-427f-aa17-267ca6975798  # Azure DevOps' own ID, for az rest to sign in to it
     ```
 
+    Outside a clone of the repository, each `az devops`, `az pipelines` and `az repos` command warns "Auto-detect was enabled but no Azure DevOps remote was found". It still uses the organization and project the second line named.
+
 1. **Make the two service connections.**
 
     === "Browser"
@@ -1225,11 +1237,11 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
     === "Terminal"
 
-        This makes an app registration of your own for each connection, named after it, which trusts the connection through a federated credential. Replace `<project>` inside the JSON too. If it stops half-way, delete what it made, the registration and the connection, before you run it again.
+        This makes an app registration of your own for each connection, which trusts the connection through a federated credential. The registrations are `marine-haute-azure` and `marine-haute-azure-dev`: keep the workbench's name in them, because a registration's name is looked up across your whole Microsoft Entra ID, and `az ad app create` changes a registration that already has the name instead of making one. Replace `<project>` inside the JSON too. If it stops half-way, delete what it made, the registration and the connection, before you run it again.
 
         ```bash
         for NAME in haute-azure haute-azure-dev; do
-          APP_ID=$(az ad app create --display-name $NAME --query appId --output tsv)
+          APP_ID=$(az ad app create --display-name marine-$NAME --query appId --output tsv)
           az ad sp create --id $APP_ID --output none
           cat > $NAME.json <<EOF
         {
@@ -1393,23 +1405,30 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 6. **Make three Azure DevOps environments**, named exactly `dev`, `staging` and `production`. Each has an **Exclusive Lock**, so one release to it runs at a time.
 
+    Some may be there already, with no lock: Azure DevOps can make an environment itself once a pipeline names it, and the pricing team's Push in section 1 may have made the pipeline. Those need only the lock.
+
     === "Browser"
 
-        1. **Pipelines** → **Environments** → **New environment** (**Create environment** in a project with none). Give the **Name**, leave **Resource** at **None**, and **Create**.
-        2. On its **Approvals and checks** tab, choose **+** → **Exclusive Lock** → **Next** → **Create**.
-        3. Do the same for the other two.
+        1. **Pipelines** → **Environments**. For each of the three that isn't listed, **New environment** (**Create environment** in a project with none): give the **Name**, leave **Resource** at **None**, and **Create**.
+        2. Open each of the three. On its **Approvals and checks** tab, choose **+** → **Exclusive Lock** → **Next** → **Create**.
 
     === "Terminal"
 
+        This makes each environment that is missing, and gives each its lock:
+
         ```bash
         for NAME in dev staging production; do
-          ENV_ID=$(az rest --method post --resource $ADO --body "{\"name\": \"$NAME\"}" \
+          ENV_ID=$(az rest --method get --resource $ADO --query 'value[0].id' --output tsv \
+            --url "$ADO_URL/_apis/distributedtask/environments?name=$NAME&api-version=7.1-preview.1")
+          [ -n "$ENV_ID" ] || ENV_ID=$(az rest --method post --resource $ADO --body "{\"name\": \"$NAME\"}" \
             --url "$ADO_URL/_apis/distributedtask/environments?api-version=7.1-preview.1" --query id --output tsv)
           az rest --method post --resource $ADO --output none \
             --url "$ADO_URL/_apis/pipelines/checks/configurations?api-version=7.1-preview.1" \
             --body "{\"type\": {\"id\": \"2ef31ad6-baa0-403a-8b45-2cbc9b4e5563\", \"name\": \"ExclusiveLock\"}, \"resource\": {\"type\": \"environment\", \"id\": \"$ENV_ID\"}, \"timeout\": 43200}"
         done
         ```
+
+        Run again, it answers "Exclusive Lock check already exists" for an environment that has its lock, and changes nothing.
 
     If the pricing team named someone in section 1 who must approve production releases, add an **Approvals** check to `production`, on the same tab.
 
@@ -1441,6 +1460,26 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
         ```bash
         PIPELINE_ID=$(az pipelines show --name <pipeline> --query id --output tsv)
         ```
+
+    A policy that the editor's Push made is **Optional**: a pull request can be completed while its check is failing. What fails is still not released, because a release's own run makes the same checks before staging, but `main` is left failing. To hold such a pull request back, make the policy **Required**:
+
+    === "Browser"
+
+        On `main`'s **Branch policies**, open the pipeline's policy under **Build validation**. Set **Policy requirement** to **Required**, and **Save**.
+
+    === "Terminal"
+
+        This finds the policy that runs the pipeline, whatever other pipelines' policies the branch has:
+
+        ```bash
+        PIPELINE_ID=$(az pipelines show --name <pipeline> --query id --output tsv)
+        POLICY_ID=$(az repos policy list --branch main \
+          --repository-id "$(az repos show --repository <repository> --query id --output tsv)" \
+          --query "join(' ', [?type.displayName=='Build' && settings.buildDefinitionId==to_number('$PIPELINE_ID')].to_string(id))" --output tsv)
+        az repos policy build update --id $POLICY_ID --blocking true --output none
+        ```
+
+        The last command changes nothing unless exactly one policy runs the pipeline. If it stops with "expected one argument", the branch has none: add it, as above. If it stops with "unrecognized arguments", the branch has more than one: choose which to change in the Browser tab.
 
     If the pricing team sent you a Databricks host and token in section 1, open the pipeline with **Edit** → **Variables** → **New variable**, and add `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, with **Keep this value secret** ticked on each. Then save.
 
@@ -1533,7 +1572,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 3. **Bring in the package lock, if your computers can't run uv.** The steps after this need it: until you install from the lock, your computer has no SQL Server driver. The first pull request's checks need it too.
 
     1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead.
-    2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8).
+    2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8). If Push says it brought the package lock in, a run of section 1's had already made it: go to step 4.
     3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them.
     4. Install from the lock on your computer ([When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)).
 
@@ -1541,7 +1580,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 4. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 
-    1. Open **Schema** in the editor and choose `dev` in **Database**. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
+    1. Open **Schema** in the editor and choose `dev` in **Database**. Your browser may open for you to sign in to the database, and Schema says **Checking** while it waits. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
     2. Press **Export SQL** and download the script. The same script does for all three databases.
     3. Run it on each database. Open SQL Server Management Studio, or Visual Studio Code's SQL Server extension, and connect to the server's address with your work account. Choose the database, open the script and run it. Where the database's owners run your SQL, send them the script.
     4. Back in **Schema**, choose each environment in **Database** and press **Refresh**. Every field says **Matches**.
@@ -1578,7 +1617,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | A test or a test quote fails in **Validate** | Your project. Fix it on the branch and push again |
 | The run can't sign in to Azure, or can't push the image | Section 12, steps 1 and 3 |
 | The new release never starts, and the run fails after ten minutes | The app's registry (section 10, step 3), its identity's role on the registry (section 7, step 2), or port 443 to the registry (section 2, step 2) |
-| The check can't sign in to the app | Section 12, step 5 |
+| The check can't sign in to the app. The run says "The revision's health check was not answered ... (last answer: HTTP 403)" | Section 12, step 5 |
 | The quotes are closed, and the run names a table or a column | The tables: section 13, step 4 |
 | The quotes are closed, and the run names a permission | The app's database user: section 8, step 2 |
 | The quotes are closed because the database could not be reached, or refused the sign-in | The app's variables (section 9), its database user (section 8, step 2), or the way to the database (section 2, step 2) |

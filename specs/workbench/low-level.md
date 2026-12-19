@@ -1925,7 +1925,13 @@ no longer has; and `InputSource` in
     `CONTAINER_APP_REVISION`, read once as the app is made, left out where the host names
     none) or `HEALTH_TIMEOUT_SECONDS` pass, the failure naming the last answer, the revision
     it came from and, when no server answered at all (status 0), the address the machine
-    running the rollout must reach; the check sends
+    running the rollout must reach; when that last answer is the host's refusal of the
+    signed-in request (`_refused`, the forged request's own rule: 401, 403 or a redirect to
+    its sign-in), the failure also says the app refused the service principal's sign-in and
+    gives `_SIGN_IN_REMEDY`, the one remedy the signed request's own failure gives, since a
+    host that lets the service principal in to nothing refuses `/health` first and that
+    request's failure is never reached (the poll itself is unchanged: a refusal is asked
+    again to the deadline like any other answer); the check sends
     `GET /api/app/release` there with `forged_principal()` and no token, which must answer
     401, 403 or a 3xx whose `Location`, parsed, is the host's sign-in (`_refused`):
     `/.auth/login` or under it on the revision's address or the app's (or relative), or
@@ -3979,7 +3985,10 @@ no longer has; and `InputSource` in
   attempt unanswered failing as an app that gave no answer and never as one that took a
   forged principal or refused the sign-in, a forged request let through after a 5xx failing
   at once and one let through first never asked again, a signed request answered 503 and
-  then its release passing and one refused failing on its first answer; quotes closed by a
+  then its release passing and one refused failing on its first answer; a `/health` the
+  host refuses to the deadline (401, 403, a redirect to its sign-in) failing with the
+  sign-in remedy, at the revision's own address and at the app's, and one answered a 5xx,
+  by another revision or by no server to the deadline failing without it; quotes closed by a
   store mismatch left running, recorded and failed naming each difference, only once the
   app's own address has answered as the revision (asked while the old one answers it), a
   mismatch at an address the revision never answers never recorded: rolled back in a
