@@ -1475,11 +1475,11 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
         PIPELINE_ID=$(az pipelines show --name <pipeline> --query id --output tsv)
         POLICY_ID=$(az repos policy list --branch main \
           --repository-id "$(az repos show --repository <repository> --query id --output tsv)" \
-          --query "[?type.displayName=='Build' && settings.buildDefinitionId==to_number('$PIPELINE_ID')].id | [0]" --output tsv)
+          --query "join(' ', [?type.displayName=='Build' && settings.buildDefinitionId==to_number('$PIPELINE_ID')].to_string(id))" --output tsv)
         az repos policy build update --id $POLICY_ID --blocking true --output none
         ```
 
-        If the last command stops with "argument --policy-id/--id: expected one argument", the branch has no policy that runs the pipeline: add it, as above.
+        The last command changes nothing unless exactly one policy runs the pipeline. If it stops with "expected one argument", the branch has none: add it, as above. If it stops with "unrecognized arguments", the branch has more than one: choose which to change in the Browser tab.
 
     If the pricing team sent you a Databricks host and token in section 1, open the pipeline with **Edit** → **Variables** → **New variable**, and add `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, with **Keep this value secret** ticked on each. Then save.
 
