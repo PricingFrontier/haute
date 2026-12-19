@@ -1575,7 +1575,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 4. **Make the tables**, in all three databases. A release whose database has no tables can open no quote, and its run fails ([When the tables don't fit the release](database/changes.md#when-the-tables-dont-fit-the-release)).
 
-    1. Open **Schema** in the editor and choose `dev` in **Database**. The first time, your browser opens for you to sign in to the database, and Schema says **Checking** while it waits. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
+    1. Open **Schema** in the editor and choose `dev` in **Database**. Your browser may open for you to sign in to the database, and Schema says **Checking** while it waits. If it can't connect, the database's owners haven't given you access yet (section 8, step 3), or your computer isn't on your company's network.
     2. Press **Export SQL** and download the script. The same script does for all three databases.
     3. Run it on each database. Open SQL Server Management Studio, or Visual Studio Code's SQL Server extension, and connect to the server's address with your work account. Choose the database, open the script and run it. Where the database's owners run your SQL, send them the script.
     4. Back in **Schema**, choose each environment in **Database** and press **Refresh**. Every field says **Matches**.

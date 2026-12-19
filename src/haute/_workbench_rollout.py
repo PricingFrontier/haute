@@ -565,13 +565,15 @@ def _answered(
     deadline: float,
     clock: Clock,
     asked: str,
+    addresses: tuple[str, ...],
 ) -> str:
     """The release *revision* names in ``/health`` at *address*, asked signed in every
     :data:`POLL_SECONDS` until that revision answers it or the *deadline* passes: no request
     starts once it has, and one started before it may finish under its own bound. The app
     says in ``/health`` which revision it runs as: an answer from another revision says
     nothing of this one and is asked again, never taken for it. *asked* says what was. A
-    last answer that is the host's refusal (:func:`_refused`) is said as the sign-in it is."""
+    last answer that is the host's refusal (:func:`_refused`, at the app's own *addresses*
+    as the forged request is judged) is said as the sign-in it is."""
     health: HttpAnswer | None = None
     answering: object = None
     while True:
@@ -591,7 +593,7 @@ def _answered(
             # first, so the signed request's own failure is never reached to say so.
             refused = (
                 f" The app refused the CI service principal's sign-in: {_SIGN_IN_REMEDY}"
-                if _refused(health, address)
+                if _refused(health, *addresses)
                 else ""
             )
             raise RolloutError(
@@ -674,7 +676,14 @@ def hosted_check(
     signed = {"Authorization": f"Bearer {token}"}
     deadline = clock.now() + HEALTH_TIMEOUT_SECONDS
     release = _answered(
-        get, own, signed, revision.name, deadline, clock, "The revision's health check"
+        get,
+        own,
+        signed,
+        revision.name,
+        deadline,
+        clock,
+        "The revision's health check",
+        (own, address),
     )
     forged = _asked(
         get,
@@ -726,7 +735,16 @@ def hosted_check(
         )
     # A release that stays, its quotes open or closed by a mismatch, is one the app's own
     # address answers as: proved before either is said.
-    _answered(get, address, signed, revision.name, deadline, clock, "The app's own address")
+    _answered(
+        get,
+        address,
+        signed,
+        revision.name,
+        deadline,
+        clock,
+        "The app's own address",
+        (own, address),
+    )
     if closed is not None:
         raise closed
     return release
