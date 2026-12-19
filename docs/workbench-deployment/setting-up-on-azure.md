@@ -319,7 +319,7 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
     | Packages the image installs | `deb.debian.org` | HTTP 80 |
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
     | The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com` on HTTP 80, and `esm.ubuntu.com` and `packages.microsoft.com` on HTTPS 443 | Each source's own |
-    | The Azure CLI | `aka.ms` and `azurecliprod.blob.core.windows.net`, which its install uses once (section 6, step 3). `azcliprod.blob.core.windows.net`, which it asks at each release whether a newer version of itself is out | HTTPS 443 |
+    | The Azure CLI | `aka.ms` and `azurecliprod.blob.core.windows.net`, which its install uses once (section 6, step 3). `azcliprod.blob.core.windows.net`, which it asks at each release whether a newer version of itself is out: a release goes through with this last one refused | HTTPS 443 |
     | Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` | HTTPS 443 |
     | A model or optimiser result from MLflow on Databricks, if the pricing team named one in section 1 | The Databricks workspace's host | HTTPS 443 |
 
