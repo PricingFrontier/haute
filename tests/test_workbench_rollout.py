@@ -960,10 +960,71 @@ def test_a_signed_in_request_refused_fails_on_its_first_answer() -> None:
     host = FakeHost()
     app = FakeApp(signed=HttpAnswer(401))
 
-    with pytest.raises(RolloutError, match="answered HTTP 401"):
+    with pytest.raises(RolloutError, match="answered HTTP 401") as failed:
         _roll(host, app)
 
     assert len(_signed_release(app)) == 1
+    assert _SIGN_IN_ADVICE in str(failed.value)
+
+
+#: What a failure says when the host turned the CI service principal's sign-in away.
+_SIGN_IN_ADVICE = (
+    "your IT team lets the service principal sign in to it through the built-in authentication."
+)
+#: ``/health`` as the new revision answers it at its own address, before the app's is asked.
+_REVISION_ANSWERS = _ok(
+    {"status": "ok", "release": "rel-1", "revision": "motor--h261101120000000001"}
+)
+_SIGN_IN_REDIRECT = HttpAnswer(
+    302, location="https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize"
+)
+
+
+@pytest.mark.parametrize(
+    ("health", "asked", "advised"),
+    [
+        ([HttpAnswer(401)] * 40, "The revision's health check", True),
+        ([HttpAnswer(403)] * 40, "The revision's health check", True),
+        ([_SIGN_IN_REDIRECT] * 40, "The revision's health check", True),
+        ([_REVISION_ANSWERS] + [HttpAnswer(403)] * 40, "The app's own address", True),
+        ([HttpAnswer(503)] * 40, "The revision's health check", False),
+        ([HttpAnswer(0, b"timed out")] * 40, "The revision's health check", False),
+        (
+            [_ok({"status": "ok", "release": "rel-1", "revision": "motor--old"})] * 40,
+            "The revision's health check",
+            False,
+        ),
+        (
+            [HttpAnswer(302, location="https://elsewhere.example/")] * 40,
+            "The revision's health check",
+            False,
+        ),
+    ],
+    ids=[
+        "401",
+        "403",
+        "redirect-to-the-sign-in",
+        "403-at-the-apps-address",
+        "503",
+        "no-server",
+        "another-revision",
+        "redirect-elsewhere",
+    ],
+)
+def test_a_health_check_the_host_refuses_to_the_end_says_the_sign_in_was_refused(
+    health: list[HttpAnswer], asked: str, advised: bool
+) -> None:
+    """A host that lets the CI service principal in to nothing refuses ``/health`` first, so
+    the signed request's own failure is never reached: the health check's says what a
+    refusal is, and says it of no other answer."""
+    with pytest.raises(RolloutError, match=f"{asked} was not answered by the revision") as failed:
+        _roll(FakeHost(), FakeApp(health=health))
+
+    message = str(failed.value)
+    said = f"The app refused the CI service principal's sign-in: {_SIGN_IN_ADVICE}"
+    assert (said in message) is advised
+    assert ("your IT team" in message) is advised
+    assert f"The previous release ({OLD}) runs again" in message
 
 
 def test_a_request_asked_again_is_not_started_once_the_checks_time_is_spent() -> None:

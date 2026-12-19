@@ -388,7 +388,10 @@ Out of scope:
   app's is judged as it comes, whatever came before it: a forged request the host let
   through fails at once, as does a signed-in one answered anything but the release. Requests
   that were never answered fail saying the app gave no answer, not that it took a forged
-  principal or refused the sign-in. The app's own address, the one its underwriters use, is then asked for
+  principal or refused the sign-in. A `/health` the host refuses to the end (401, 403 or a
+  redirect to its sign-in) fails saying so: that the app refused the service principal's
+  sign-in, and that IT lets it sign in through the built-in authentication. The app's own
+  address, the one its underwriters use, is then asked for
   `/health` until the new revision answers it, within the same five minutes, since Azure's
   routes follow its switch (no request of the check starts once the five minutes have
   passed, and one started within them may finish); two revisions of one release, whose id says what it prices and
