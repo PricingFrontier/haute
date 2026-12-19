@@ -1647,9 +1647,10 @@ Do this before the secret expires. For each registration:
 
     1. Make a new secret, as in [section 11](#11-underwriters-sign-in), step 4.
     2. In each app that uses the registration, **Security** → **Authentication** → the Microsoft provider's **Edit**. Enter the new secret's **Value**, and **Save**.
-    3. Sign in to each app in a private browser window.
-    4. Delete the old secret, under the registration's **Certificates & secrets**.
-    5. Sign in to each app once more.
+    3. Restart each of those apps, so that it is using the new secret before the old one goes: **App** → **Revisions and replicas**, the revision listed under **Active revisions**, then **Restart revision** and **Continue**.
+    4. Sign in to each app in a private browser window.
+    5. Delete the old secret, under the registration's **Certificates & secrets**.
+    6. Close every private window, and sign in to each app in a new one.
 
 === "Terminal"
 
@@ -1660,7 +1661,7 @@ Do this before the secret expires. For each registration:
 
         ```bash
         for NAME in marine-sign-in marine-dev-sign-in; do
-          APP_ID=$(az ad app list --display-name $NAME --query "[?displayName=='$NAME'].appId | [0]" --output tsv)
+          APP_ID=$(az ad app list --display-name $NAME --query "[?displayName=='$NAME'].appId" --output tsv)
           for KEY_ID in $(az ad app credential list --id $APP_ID --query "sort_by(@, &startDateTime)[:-1].keyId" --output tsv); do
             az ad app credential delete --id $APP_ID --key-id $KEY_ID
           done
@@ -1668,20 +1669,22 @@ Do this before the secret expires. For each registration:
         done
         ```
 
-    5. Sign in to each app once more.
+        It deletes nothing unless exactly one registration has the name. If it stops with "expected one argument", none has: use the names you gave yours in section 11. If it stops with "unrecognized arguments", more than one has: use the Browser tab, and delete the old secret in the registration whose **Application (client) ID** the app's Microsoft provider holds.
+
+    5. Close every private window, and sign in to each app in a new one.
 
 An app that refuses that last sign-in, stopping at an error page whose address ends `/.auth/login/aad/callback`, is still using the old secret: an app takes up a changed secret when it restarts ([Microsoft's secrets](https://learn.microsoft.com/azure/container-apps/manage-secrets)). Restart it, and sign in again:
 
 === "Browser"
 
-    In the Azure portal, open the app, **App** → **Revisions and replicas**. Choose the revision listed under **Active revisions**, then **Restart revision** and **Continue**.
+    Do step 3 again for that app.
 
 === "Terminal"
 
     ```bash
     for APP in marine-dev marine-staging marine; do
       az containerapp revision restart --resource-group $RG --name $APP \
-        --revision $(az containerapp show --resource-group $RG --name $APP --query properties.latestRevisionName --output tsv)
+        --revision $(az containerapp show --resource-group $RG --name $APP --query properties.latestReadyRevisionName --output tsv)
     done
     ```
 
