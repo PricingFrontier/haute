@@ -398,8 +398,9 @@ Azure DevOps starts no run when you push a working branch, so the editor's **Pus
 
 Do the same each time `pyproject.toml` changes. Push starts a run when the branch's newest Package lock run was for other versions of `pyproject.toml`, `uv.lock` or `requirements.lock.txt`, or failed before it made a lock. A new branch's first Push starts one too, which passes when the branch already holds its lock. If other changes are waiting when Push brings the lock in, it records the lock as a save instead: **Commit**, then **Push** again.
 
-Push needs three things:
+Push needs four things:
 
+- **A way from your computer to the lock.** Azure DevOps hands the run's files over from another host of its own, under `artifacts.visualstudio.com`. Where your company limits what its computers reach, it must allow `*.artifacts.visualstudio.com` as well as `dev.azure.com`.
 - **The project's pipeline** ([Step 3](#step-3-create-the-pipeline)).
 - **A sign-in on your computer that may start and read the pipeline's runs.** Push tries the sign-in Git holds for Azure Repos first. The one Git Credential Manager makes by itself is for code alone, so Push then uses the Azure CLI's: sign in once with `az login`, as an account of your Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead. It is the sign-in that lets Push create the pipeline.
 - **An agent that may run uv and has the project's Python** ([Where the jobs run](#where-the-jobs-run)). A pipeline's first run on a pool of your own waits until whoever runs the pool allows it, from the run's page.
