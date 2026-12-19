@@ -1405,7 +1405,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
 6. **Make three Azure DevOps environments**, named exactly `dev`, `staging` and `production`. Each has an **Exclusive Lock**, so one release to it runs at a time.
 
-    Some may be there already, with no lock: Azure DevOps makes an environment itself once a pipeline names it, and the pricing team's Push in section 1 may have made the pipeline. Those need only the lock.
+    Some may be there already, with no lock: Azure DevOps can make an environment itself once a pipeline names it, and the pricing team's Push in section 1 may have made the pipeline. Those need only the lock.
 
     === "Browser"
 
@@ -1465,16 +1465,21 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
     === "Browser"
 
-        On `main`'s **Branch policies**, open the policy under **Build validation**. Set **Policy requirement** to **Required**, and **Save**.
+        On `main`'s **Branch policies**, open the pipeline's policy under **Build validation**. Set **Policy requirement** to **Required**, and **Save**.
 
     === "Terminal"
 
+        This finds the policy that runs the pipeline, whatever other pipelines' policies the branch has:
+
         ```bash
+        PIPELINE_ID=$(az pipelines show --name <pipeline> --query id --output tsv)
         POLICY_ID=$(az repos policy list --branch main \
           --repository-id "$(az repos show --repository <repository> --query id --output tsv)" \
-          --query "[?type.displayName=='Build'].id | [0]" --output tsv)
+          --query "[?type.displayName=='Build' && settings.buildDefinitionId==to_number('$PIPELINE_ID')].id | [0]" --output tsv)
         az repos policy build update --id $POLICY_ID --blocking true --output none
         ```
+
+        If the last command stops with "argument --policy-id/--id: expected one argument", the branch has no policy that runs the pipeline: add it, as above.
 
     If the pricing team sent you a Databricks host and token in section 1, open the pipeline with **Edit** → **Variables** → **New variable**, and add `DATABRICKS_MLFLOW_HOST` and `DATABRICKS_MLFLOW_TOKEN`, with **Keep this value secret** ticked on each. Then save.
 
