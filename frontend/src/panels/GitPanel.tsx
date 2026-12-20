@@ -60,6 +60,15 @@ interface GitPanelProps {
   onSave?: () => Promise<boolean>
 }
 
+/**
+ * The key of the panel's branch scope: the branch whose history shows (a peeked one, else the
+ * working one) and whether it is a peek. A change of key replaces the scope and all it holds.
+ */
+function branchScopeKey(viewBranch: string | null, workingBranch: string | null): string {
+  const peeking = viewBranch !== null && viewBranch !== workingBranch
+  return `${viewBranch ?? workingBranch ?? "none"}:${peeking ? "peek" : "working"}`
+}
+
 export default function GitPanel({ onClose, onSave }: GitPanelProps) {
   const status = useGitStore((s) => s.status)
   const loadStatus = useGitStore((s) => s.loadStatus)
@@ -88,7 +97,7 @@ export default function GitPanel({ onClose, onSave }: GitPanelProps) {
 
   return (
     <GitPanelBranchScope
-      key={`${branchKey ?? "none"}:${peeking ? "peek" : "working"}`}
+      key={branchScopeKey(viewBranch, workingBranch)}
       onClose={onClose}
       onSave={onSave}
       workingBranch={workingBranch}
@@ -237,9 +246,16 @@ function GitPanelBranchScope({
         failed: (err) => {
           // Said in the naming step, which stays open with the name to put right: a
           // toast would sit over its Create button at the window's right edge.
-          const detail = apiErrorMessage(err, "unknown error")
-          here.apply(() => setForkDraft((draft) => draft && { ...draft, error: `Could not create branch: ${detail}` }))
-          void loadStatus({ refresh: true }) // a held file can leave the clone interrupted
+          const refusal = `Could not create branch: ${apiErrorMessage(err, "unknown error")}`
+          here.apply(() => setForkDraft((draft) => draft && { ...draft, error: refusal }))
+          // A held file can leave the clone interrupted. The read can also show the panel on
+          // another branch, which replaces this scope and closes its naming step: the refusal
+          // is then said in a toast, the step no longer being there to say it or to be covered.
+          const asked = branchScopeKey(viewBranch, workingBranch)
+          void loadStatus({ refresh: true }).then(() => {
+            const { peekBranch, status } = useGitStore.getState()
+            if (branchScopeKey(peekBranch, status?.working_branch ?? null) !== asked) addToast("error", refusal)
+          })
         },
       }, { inFlight: setForking })
     } finally {

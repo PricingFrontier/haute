@@ -264,6 +264,27 @@ describe("GitPanel", () => {
     )
   })
 
+  it("a refused creation is said in a toast when the readiness read after it moves the panel off the naming step", async () => {
+    // Another page switched the project while this one named its branch, and the creation is
+    // refused: the read after it replaces the scope, and the naming step with its reason.
+    mockCreateWorkingBranch.mockRejectedValueOnce(new Error("a file in the project is held open"))
+    render(<GitPanel {...defaultProps} />)
+    await waitFor(() => expect(screen.getAllByTestId("git-panel-milestone")).toHaveLength(2))
+    fireEvent.click(within(screen.getAllByTestId("git-panel-milestone")[1]).getByTestId("git-panel-start-branch"))
+    await screen.findByTestId("git-panel-fork-dialog")
+    fireEvent.change(screen.getByTestId("git-panel-fork-name"), { target: { value: "idea" } })
+    mockGetWorkingBranch.mockResolvedValue({ ...readyStatus, working_branch: "scratch", current_branch: "scratch-save" })
+    fireEvent.click(screen.getByTestId("git-panel-fork-create"))
+
+    await waitFor(() => expect(useGitStore.getState().status?.working_branch).toBe("scratch"))
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.map((t) => t.text)).toContain(
+        "Could not create branch: a file in the project is held open",
+      ),
+    )
+    expect(screen.queryByTestId("git-panel-fork-dialog")).not.toBeInTheDocument()
+  })
+
   it("a refused name is said in the naming step, which keeps the name until it changes", async () => {
     mockCreateWorkingBranch.mockRejectedValueOnce(
       new Error("'motor pricing' can't be used as a branch name. Use letters, numbers, dashes and slashes, with no spaces."),

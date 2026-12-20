@@ -180,6 +180,11 @@ The banner is cleared as the next branch action starts: the manager's `run`, and
 scope's own two, `performSwitch` and `submitFork`, which the replaced scope used to do for
 them.
 
+The key itself is `branchScopeKey(viewBranch, workingBranch)`. `submitFork`'s refusal is
+said inside the naming step alone, which the scope owns, so it asks the same question of
+the store once its readiness read is back: a key other than the scope's own means the
+naming step is gone with the scope, and the refusal is said in a toast instead.
+
 **`refresh()`** (`useGitHistory`). Stamps a new monotonic request generation
 and captures the branch scope. It kicks off the graph fetch
 (`getGitGraph(50)`) and the two branch-history fetches (`getMilestones`,
@@ -250,7 +255,8 @@ the naming step is hidden, since its overlay would cover the question, and Cance
 it back with the name typed. A refused create (a name git cannot use, a protected or
 taken name) is said inside the naming step (`git-panel-fork-error`), which stays open
 with the name until it is changed, rather than in a toast, which would sit over Create at
-the window's right edge. On `res.switched` it does a full
+the window's right edge; only when the readiness read after the refusal replaces the scope,
+and the naming step with it, is the refusal said in a toast. On `res.switched` it does a full
 `window.location.reload()`, since the checkout replaces the working tree and the client
 can't safely reconcile in place. A parallel create instead just calls `refresh()`. Before
 any switch, switch-mode or move-mode create, the caller's `useDirtyNavigation` guard
@@ -580,7 +586,8 @@ Library component/unit tests, with the Playwright journeys named below.
   switched branch at that row, a refused delete's banner kept when the readiness read after
   it moves the panel onto that branch and the manager is made afresh, a refusal that lands
   after the panel has moved to another branch said by the manager then showing, the banner
-  cleared by a switch from the lane menu,
+  cleared by a switch from the lane menu, a refused creation said in a toast when the
+  readiness read after it moves the panel off the naming step,
   peeking's effect on menu contents, the fork-creation dialog, the graph rail's dots/
   stubs/chips/magnifier, lane and dot context menus, in-app branch switching from the
   lane menu (including the dirty-canvas guard, and the workbench's form's edits dropped
