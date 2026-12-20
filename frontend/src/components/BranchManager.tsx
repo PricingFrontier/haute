@@ -43,6 +43,11 @@ interface BranchManagerProps {
   /** Peek a branch's history without switching to it. */
   onPeek?: (name: string) => void
   onSave?: () => Promise<boolean>
+  /** The error banner's text. The panel holds it: this manager is made afresh when the
+   *  panel moves to another branch, which the readiness read after a refusal can itself
+   *  show, and what was refused has to outlast that. */
+  actionError: string | null
+  onActionError: (message: string | null) => void
 }
 
 /**
@@ -54,7 +59,13 @@ interface BranchManagerProps {
  * PEEKS its history (onPeek) without switching. Switching prompts a confirm with
  * a "don't ask again" that persists to the local environment.
  */
-export default function BranchManager({ selectedBranch, onPeek, onSave }: BranchManagerProps) {
+export default function BranchManager({
+  selectedBranch,
+  onPeek,
+  onSave,
+  actionError,
+  onActionError: setActionError,
+}: BranchManagerProps) {
   const loadStatus = useGitStore((s) => s.loadStatus)
   const branches = useGitStore((s) => s.branches)
   const deletedBranches = useGitStore((s) => s.deletedBranches)
@@ -70,7 +81,6 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
 
   const [newBranch, setNewBranch] = useState("")
   const [busy, setBusy] = useState<string | null>(null)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [createMenuOpen, setCreateMenuOpen] = useState(false)
   const [deletedOpen, setDeletedOpen] = useState(false)
@@ -105,7 +115,7 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
       listing.release()
       prefs.release()
     }
-  }, [loadBranches, listings, prefsAsked])
+  }, [loadBranches, listings, prefsAsked, setActionError])
 
   // The toolbar branch name asks the manager to expand (S38).
   useEffect(() => {
@@ -122,7 +132,7 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
       failed: (err) => setActionError(`Failed to load branches: ${apiErrorMessage(err, "error")}`),
     })
     return () => asked.release()
-  }, [historyNonce, commitNonce, loadBranches, listings])
+  }, [historyNonce, commitNonce, loadBranches, listings, setActionError])
 
   // Right-click on a branch row: the row's actions as a context menu.
   const [rowMenu, setRowMenu] = useState<{ b: GitManagedBranch; x: number; y: number } | null>(
@@ -151,7 +161,7 @@ export default function BranchManager({ selectedBranch, onPeek, onSave }: Branch
     const refused = (err: unknown) => {
       opts.refused?.(err, here)
       const detail = apiErrorMessage(err, "unknown error")
-      here.apply(() => setActionError(`Could not ${verb}: ${detail}`)) // persistent
+      setActionError(`Could not ${verb}: ${detail}`) // persistent, and the panel's: not only while this manager shows
       addToast("error", `Could not ${verb}: ${detail}`) // splash
       // A file held open can leave the clone interrupted: show it in the toolbar.
       void loadStatus({ refresh: true })

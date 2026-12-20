@@ -77,6 +77,10 @@ export default function GitPanel({ onClose, onSave }: GitPanelProps) {
   // The branch whose history the panel shows: the peeked branch, else the
   // current working branch (null before the first status load).
   const branchKey = viewBranch ?? workingBranch
+  // The branch manager's error banner. Held here, above the branch scope: the readiness
+  // read after a refusal can move the panel to another branch (a delete refused because
+  // the project is now on that branch), which makes the manager afresh.
+  const [branchActionError, setBranchActionError] = useState<string | null>(null)
 
   useEffect(() => {
     void loadStatus()
@@ -93,6 +97,8 @@ export default function GitPanel({ onClose, onSave }: GitPanelProps) {
       branchKey={branchKey}
       historyNonce={historyNonce}
       commitNonce={commitNonce}
+      branchActionError={branchActionError}
+      onBranchActionError={setBranchActionError}
     />
   )
 }
@@ -104,6 +110,8 @@ type GitPanelBranchScopeProps = GitPanelProps & {
   branchKey: string | null
   historyNonce: number
   commitNonce: number
+  branchActionError: string | null
+  onBranchActionError: (message: string | null) => void
 }
 
 function GitPanelBranchScope({
@@ -115,6 +123,8 @@ function GitPanelBranchScope({
   branchKey,
   historyNonce,
   commitNonce,
+  branchActionError,
+  onBranchActionError,
 }: GitPanelBranchScopeProps) {
   const addToast = useToastStore((s) => s.addToast)
   const loadStatus = useGitStore((s) => s.loadStatus)
@@ -494,7 +504,13 @@ function GitPanelBranchScope({
 
         {/* Branch manager (S19/S28: the Git panel hosts it) */}
         {navigation.confirm && <GitNavigationConfirm {...navigation.confirm} />}
-        <BranchManager selectedBranch={viewBranch ?? workingBranch} onPeek={setViewBranch} onSave={onSave} />
+        <BranchManager
+          selectedBranch={viewBranch ?? workingBranch}
+          onPeek={setViewBranch}
+          onSave={onSave}
+          actionError={branchActionError}
+          onActionError={onBranchActionError}
+        />
 
         {/* Save history — a distinct, inset section set apart from the branch
             list above (BranchManager already draws the seam border); the inset

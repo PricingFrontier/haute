@@ -253,6 +253,9 @@ test.describe("deleting and restoring branches", () => {
     await expectOnBranch(two, "scratch")
 
     await one.getByTestId("branch-manager-confirm-delete").click()
+    // The refusal has page one read where the project is, which moves its panel onto
+    // scratch. The banner is read after that, so it is one that outlasted the move.
+    await expectOnBranch(one, "scratch")
     await expect(one.getByTestId("branch-manager-error")).toContainText(
       "'scratch' changed since you chose to delete it: the project is on it now. Look again, then retry.",
     )

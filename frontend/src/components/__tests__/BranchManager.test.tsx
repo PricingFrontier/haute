@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react"
-import BranchManager from "../BranchManager"
+// The manager with a host that holds its error banner's text, as the Git panel does.
+import BranchManager from "../../test-utils/HostedBranchManager"
 import useDocumentStatusStore from "../../stores/useDocumentStatusStore"
 import useGitStore from "../../stores/useGitStore"
 import useGraphStore from "../../stores/useGraphStore"
