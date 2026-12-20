@@ -183,7 +183,10 @@ them.
 The key itself is `branchScopeKey(viewBranch, workingBranch)`. `submitFork`'s refusal is
 said inside the naming step alone, which the scope owns, so it asks the same question of
 the store once its readiness read is back: a key other than the scope's own means the
-naming step is gone with the scope, and the refusal is said in a toast instead.
+naming step is gone with the scope, and the refusal is said in a toast instead. That read
+is answered through the creation's own request, which belongs to the git store and not to
+the scope, so it is still answered once the scope is gone; the naming step's Create stays
+in flight until it is back.
 
 **`refresh()`** (`useGitHistory`). Stamps a new monotonic request generation
 and captures the branch scope. It kicks off the graph fetch

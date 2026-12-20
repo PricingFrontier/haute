@@ -243,7 +243,7 @@ function GitPanelBranchScope({
           }
           return refreshHere(here)
         },
-        failed: (err) => {
+        failed: (err, asked) => {
           // Said in the naming step, which stays open with the name to put right: a
           // toast would sit over its Create button at the window's right edge.
           const refusal = `Could not create branch: ${apiErrorMessage(err, "unknown error")}`
@@ -251,10 +251,13 @@ function GitPanelBranchScope({
           // A held file can leave the clone interrupted. The read can also show the panel on
           // another branch, which replaces this scope and closes its naming step: the refusal
           // is then said in a toast, the step no longer being there to say it or to be covered.
-          const asked = branchScopeKey(viewBranch, workingBranch)
-          void loadStatus({ refresh: true }).then(() => {
-            const { peekBranch, status } = useGitStore.getState()
-            if (branchScopeKey(peekBranch, status?.working_branch ?? null) !== asked) addToast("error", refusal)
+          // The read is the git store's to answer, not this scope's: the scope may be gone.
+          const shownOn = branchScopeKey(viewBranch, workingBranch)
+          return asked.answer(loadStatus({ refresh: true }), {
+            ok: () => {
+              const { peekBranch, status } = useGitStore.getState()
+              if (branchScopeKey(peekBranch, status?.working_branch ?? null) !== shownOn) addToast("error", refusal)
+            },
           })
         },
       }, { inFlight: setForking })
