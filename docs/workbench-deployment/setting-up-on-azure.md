@@ -1420,11 +1420,13 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
           LISTED=$(az ad app permission list --id $CI_APP --query "[].resourceAccess[].id" --output tsv) &&
             ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv) ||
             { echo "$2: nothing changed, because its identity's permissions or its registration's roles could not be read."; return 1; }
-          [ -n "$ROLE_ID" ] || {
-            az ad app update --id $1 --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]'
-            ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv)
-          }
-          [ -n "$ROLE_ID" ] || { echo "$2: its registration has no Quotes.Check role, so its identity was given nothing."; return 1; }
+          if [ -z "$ROLE_ID" ]; then
+            az ad app update --id $1 --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]' ||
+              { echo "$2: the Quotes.Check role could not be made on its registration, so its identity was given nothing."; return 1; }
+            ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv) && [ -n "$ROLE_ID" ] ||
+              { echo "$2: the Quotes.Check role was made on its registration but could not be read, so its identity was given nothing. Run the block again."; return 1; }
+          fi
+          ROLE_ID=${ROLE_ID%$'\r'}  # a carriage return left on the ID would hide it from grep
           echo "$LISTED" | grep -q "$ROLE_ID" ||
             az ad app permission add --id $CI_APP --api $1 --api-permissions $ROLE_ID=Role
           az ad app permission admin-consent --id $CI_APP
