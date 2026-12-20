@@ -1079,7 +1079,7 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
         done
         ```
 
-        It takes a registration only if exactly one has the name. If it says that none has, or more than one, that registration gets no secret, and the steps below change nothing for its apps. With none, use the names you gave yours in step 1. With more than one, do this step and the next in the **Browser** pane, in the registration you made in step 1.
+        It takes a registration only if exactly one has the name. If it says that none has, or more than one, that registration gets no secret, and the steps below change nothing for its apps. With none, use the names you gave yours in step 1. With more than one, do this step and the next in the **Browser** pane, in the registration you made in step 1. If you came here to renew a secret, follow the **Browser** pane of [Renewing a sign-in secret](#renewing-a-sign-in-secret) instead, in the registration whose **Application (client) ID** the app's Microsoft provider holds.
 
 5. **Turn on sign-in on each app**, with its registration's client ID and secret. Anyone not signed in is sent to sign in.
 
@@ -1141,15 +1141,17 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
         ```bash
         [ -n "$SIGN_IN_APP" ] && [ -n "$DEV_SIGN_IN_APP" ] || echo "A client ID is missing, so its registration is left out. Step 4 gives both, in this shell, or says why not."
         for APP_ID in $SIGN_IN_APP $DEV_SIGN_IN_APP; do
+          LISTED=$(az ad app permission list --id $APP_ID --query "[].resourceAccess[].id" --output tsv) ||
+            { echo "Nothing changed for the registration with this client ID, because its permissions could not be read: $APP_ID"; continue; }
           az ad sp update --id "$(az ad sp show --id $APP_ID --query id --output tsv)" --set appRoleAssignmentRequired=true
-          az ad app permission list --id $APP_ID --query "[].resourceAccess[].id" --output tsv | grep -q e1fe6dd8-ba31-4d61-89e7-88639da4683d ||
+          echo "$LISTED" | grep -q e1fe6dd8-ba31-4d61-89e7-88639da4683d ||
             az ad app permission add --id $APP_ID --api 00000003-0000-0000-c000-000000000000 \
               --api-permissions e1fe6dd8-ba31-4d61-89e7-88639da4683d=Scope
           az ad app permission admin-consent --id $APP_ID
         done
         ```
 
-        A registration that doesn't list the permission yet is given it, with a warning that `az ad app permission grant` is needed: the last command, `admin-consent`, does that. One that lists it already is left as it is, so the block can be run again.
+        A registration that doesn't list the permission yet is given it, with a warning that `az ad app permission grant` is needed: the last command, `admin-consent`, does that. One that lists it already isn't given it a second time, so the block can be run again. If it says that a registration's permissions could not be read, run the block again.
 
         Then assign each person, or each group with P1 or P2, to the registration of the apps they use, `$SIGN_IN_APP` or `$DEV_SIGN_IN_APP`. The row of zeros is the ordinary assignment, not a blank to fill in:
 
