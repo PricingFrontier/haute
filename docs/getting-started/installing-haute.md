@@ -189,6 +189,14 @@ The project must depend on a released Haute from a package index (PyPI, or one y
 - `python -m pip` and `python -m haute` avoid the generated `pip.exe` and `haute.exe` launchers, which application control often blocks.
 - `--require-hashes` checks every download against the hash in the file, and `--only-binary=:all:` makes a package with no ready-built wheel fail clearly instead of being built from source, which needs a compiler.
 
+**What the laptop reaches.** Where your company limits which hosts its computers can reach, a laptop set up this way needs these, all on HTTPS port 443:
+
+- `pypi.org` and `files.pythonhosted.org`, for the installs.
+- For a repository on Azure DevOps, `dev.azure.com`, for Git and the editor's Push.
+- For the lock CI made on Azure DevOps, a host whose name ends `.artifacts.visualstudio.com`, which Push downloads it from. The Azure CLI's sign-in reaches Microsoft's own sign-in hosts as well.
+
+pip, Git and Push go through the proxy that the `HTTPS_PROXY` environment variable names, where your company sets one. The editor's own page loads nothing from the internet.
+
 **A project with no `requirements.lock.txt` yet.** Until it is made, install Haute on its own, so you can open the editor and set the project up ([Setting up a project started where uv is installed](#when-uv-itself-is-barred)):
 
 ```powershell

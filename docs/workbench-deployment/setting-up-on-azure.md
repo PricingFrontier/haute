@@ -59,6 +59,7 @@ If the answer to any of these is no, sort it out before you make anything.
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
 | The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it: where they can't run it, the agents make the project's package lock too |
+| The pricing team's computers reach `pypi.org`, `files.pythonhosted.org` and `dev.azure.com` | They install Haute from the first two, and Git and the editor's Push use the third. [What the laptop reaches](../getting-started/installing-haute.md#when-uv-itself-is-barred) has the rest, for computers that can't run uv |
 | The pricing team's computers have the Azure CLI, if they can't run uv | The editor's Push uses its sign-in (`az login`) to start the run that makes the package lock, and to bring the lock in ([section 13](#13-the-projects-settings-and-the-tables), step 3). Without it, someone starts that run by hand and copies the lock in, each time the project's packages change |
 
 ### Ask for this access now
@@ -318,7 +319,7 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
     | Packages the image installs | `deb.debian.org` | HTTP 80 |
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
     | The agent's own package sources | Every source the agent's `apt-get` reads: a job runs `sudo apt-get update`, which fails if one is refused. On Azure's Ubuntu image, `azure.archive.ubuntu.com` on HTTP 80, and `esm.ubuntu.com` and `packages.microsoft.com` on HTTPS 443 | Each source's own |
-    | The Azure CLI | `aka.ms` and `azurecliprod.blob.core.windows.net`, which its install uses once (section 6, step 3). `azcliprod.blob.core.windows.net`, which it asks at each release whether a newer version of itself is out | HTTPS 443 |
+    | The Azure CLI | `aka.ms` and `azurecliprod.blob.core.windows.net`, which its install uses once (section 6, step 3). `azcliprod.blob.core.windows.net`, which it asks at each release whether a newer version of itself is out: a release goes through with this last one refused | HTTPS 443 |
     | Signing in to Azure and changing the apps | `login.microsoftonline.com`, `management.azure.com` | HTTPS 443 |
     | A model or optimiser result from MLflow on Databricks, if the pricing team named one in section 1 | The Databricks workspace's host | HTTPS 443 |
 
@@ -1109,6 +1110,8 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
         unset SECRET DEV_SECRET
         ```
 
+        For each app, the Azure CLI warns that it "must be restarted in order for secret changes to take effect". Turning sign-in on starts the app again, so go on. If this section's check stops at an error page whose address ends `/.auth/login/aad/callback`, restart the app ([Renewing a sign-in secret](#renewing-a-sign-in-secret) has how).
+
 6. **Decide who may sign in.** At this point, anyone in your company's Microsoft Entra ID can. If that is what you want, go to step 7.
 
     To let in only some people, do all three of these for both registrations:
@@ -1644,14 +1647,48 @@ Do this before the secret expires. For each registration:
 
     1. Make a new secret, as in [section 11](#11-underwriters-sign-in), step 4.
     2. In each app that uses the registration, **Security** → **Authentication** → the Microsoft provider's **Edit**. Enter the new secret's **Value**, and **Save**.
-    3. Sign in to each app in a private browser window.
-    4. Delete the old secret, under the registration's **Certificates & secrets**.
+    3. Restart each of those apps, so that it is using the new secret before the old one goes: **App** → **Revisions and replicas**, the revision listed under **Active revisions**, then **Restart revision** and **Continue**.
+    4. Sign in to each app in a private browser window.
+    5. Delete the old secret, under the registration's **Certificates & secrets**.
+    6. Close every private window, and sign in to each app in a new one.
 
 === "Terminal"
 
     1. Run [section 11](#11-underwriters-sign-in)'s steps 4 and 5 again, in one shell.
     2. Run the first block of [section 12](#12-azure-devops), step 5 again. Section 11's step 5 resets each app's list of allowed applications, which takes the pipeline off it. Without this, the next release's check can't sign in.
     3. Sign in to each app in a private browser window.
+    4. Delete the old secrets, which leaves each registration the one made last:
+
+        ```bash
+        for NAME in marine-sign-in marine-dev-sign-in; do
+          APP_ID=$(az ad app list --display-name $NAME --query "[?displayName=='$NAME'].appId" --output tsv)
+          for KEY_ID in $(az ad app credential list --id $APP_ID --query "sort_by(@, &startDateTime)[:-1].keyId" --output tsv); do
+            az ad app credential delete --id $APP_ID --key-id $KEY_ID
+          done
+          az ad app credential list --id $APP_ID --query "[].{name:displayName, expires:endDateTime}" --output table
+        done
+        ```
+
+        It deletes nothing unless exactly one registration has the name. If it stops with "expected one argument", none has: use the names you gave yours in section 11. If it stops with "unrecognized arguments", more than one has: use the Browser tab, and delete the old secret in the registration whose **Application (client) ID** the app's Microsoft provider holds.
+
+    5. Close every private window, and sign in to each app in a new one.
+
+An app that refuses that last sign-in, stopping at an error page whose address ends `/.auth/login/aad/callback`, is still using the old secret: an app takes up a changed secret when it restarts ([Microsoft's secrets](https://learn.microsoft.com/azure/container-apps/manage-secrets)). Restart it, and sign in again:
+
+=== "Browser"
+
+    Do step 3 again for that app.
+
+=== "Terminal"
+
+    ```bash
+    for APP in marine-dev marine-staging marine; do
+      az containerapp revision restart --resource-group $RG --name $APP \
+        --revision $(az containerapp show --resource-group $RG --name $APP --query properties.latestReadyRevisionName --output tsv)
+    done
+    ```
+
+An app that still refuses after its restart was never given the new secret: start again from step 1.
 
 ### Adding another workbench
 
