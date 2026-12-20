@@ -53,7 +53,7 @@ edit_role = "Quotes.Edit"
 
 Your IT team makes the app role and gives it to the underwriters who quote, in Microsoft Entra ID. Azure's built-in authentication then passes each signed-in person's roles to the app with every request, and the app reads them from there.
 
-1. **Make the role** on each registration that signs underwriters in: one for staging and production, and one for the dev app ([section 11](../setting-up-on-azure.md#11-underwriters-sign-in)). In the Microsoft Entra admin center, open **App registrations** and choose the registration. Under **App roles**, choose **Create app role** and fill in:
+1. **Make the role** on each registration that signs underwriters in: one for staging and production, and one for the dev app ([section 11](../setting-up-on-azure.md#11-underwriters-sign-in)). In the Microsoft Entra admin center, open **App registrations**, choose **All applications**, and choose the registration. Under **App roles**, choose **Create app role** and fill in:
 
     | Field | What to enter |
     |---|---|
