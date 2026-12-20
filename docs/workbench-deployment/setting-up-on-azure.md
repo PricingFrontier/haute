@@ -1057,7 +1057,7 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
 
     === "Browser"
 
-        In each registration, **Certificates & secrets** → **New client secret**: choose when it expires, and **Add**. Copy its **Value** now, for the next step: it is shown only once.
+        **App registrations** → **All applications** → each registration → **Certificates & secrets** → **New client secret**: choose when it expires, and **Add**. Copy its **Value** now, for the next step: it is shown only once.
 
     === "Terminal"
 
@@ -1132,7 +1132,7 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
 
         1. In the Microsoft Entra admin center, **Enterprise apps** → **All applications** → the registration's application → **Properties**. Set **Assignment required?** to **Yes**, and save.
         2. **Users and groups** → **Add user/group**: pick the users or groups who use its apps, and **Assign**.
-        3. **App registrations** → the registration → **API permissions** → **Grant admin consent for** your organisation, and **Yes**.
+        3. **App registrations** → **All applications** → the registration → **API permissions** → **Grant admin consent for** your organisation, and **Yes**.
 
     === "Terminal"
 
@@ -1169,7 +1169,7 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
 
     In the Microsoft Entra admin center, for both registrations:
 
-    1. **App registrations** → the registration → **App roles** → **Create app role**. Give a **Display name**, such as `Quote editors`. Set **Allowed member types** to **Users/Groups**. The **Value** is exactly what the pricing team sent, such as `Quotes.Edit`, the same on both. Give a **Description**, leave **Do you want to enable this app role?** ticked, and **Apply**.
+    1. **App registrations** → **All applications** → the registration → **App roles** → **Create app role**. Give a **Display name**, such as `Quote editors`. Set **Allowed member types** to **Users/Groups**. The **Value** is exactly what the pricing team sent, such as `Quotes.Edit`, the same on both. Give a **Description**, leave **Do you want to enable this app role?** ticked, and **Apply**.
     2. **Enterprise apps** → the same application → **Users and groups** → **Add user/group**: pick the underwriters who quote, choose the role under **Select a role**, and **Assign**. Giving it to a group needs Microsoft Entra ID P1 or P2.
 
 **Check:** on an underwriter's computer, open each app's address in a private browser window. It asks for a work account, then shows Microsoft's sample page. If it asks for an administrator's approval instead, go back to step 6.
@@ -1405,8 +1405,8 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
         In the Microsoft Entra admin center, for each registration:
 
-        1. **Make a role for the pipeline.** **App registrations** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a **Display name**, a **Value**, such as `Quotes.Check`, and a **Description**. Leave **Do you want to enable this app role?** ticked, and **Apply**.
-        2. **Give it to its connection's identity**: `haute-azure`'s for `marine-sign-in`, and `haute-azure-dev`'s for `marine-dev-sign-in`. Open the connection's own app registration → **API permissions** → **Add a permission** → **APIs my organization uses**, search for the sign-in registration's name, and pick it: **My APIs** may not list it. Under **Application permissions**, tick the role, and **Add permissions**.
+        1. **Make a role for the pipeline.** **App registrations** → **All applications** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a **Display name**, a **Value**, such as `Quotes.Check`, and a **Description**. Leave **Do you want to enable this app role?** ticked, and **Apply**.
+        2. **Give it to its connection's identity**: `haute-azure`'s for `marine-sign-in`, and `haute-azure-dev`'s for `marine-dev-sign-in`. Under **All applications** again, open the connection's own app registration → **API permissions** → **Add a permission** → **APIs my organization uses**, search for the sign-in registration's name, and pick it: **My APIs** may not list it. Under **Application permissions**, tick the role, and **Add permissions**.
         3. **Grant admin consent for** your tenant, on the same page, and **Yes**.
 
     === "Terminal"
@@ -1652,6 +1652,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | The run can't sign in to Azure, or can't push the image | Section 12, steps 1 and 3 |
 | The new release never starts, and the run fails after ten minutes | The app's registry (section 10, step 3), its identity's role on the registry (section 7, step 2), or port 443 to the registry (section 2, step 2) |
 | The check can't sign in to the app. The run says "The revision's health check was not answered ... (last answer: HTTP 403)" | Section 12, step 5 |
+| Azure gives the check no sign-in for the app. The run says "Azure could not give CI's sign-in a token for the app ... is not assigned to a role for the application ..." | The identity's role and its admin consent: section 12, step 5 |
 | The quotes are closed, and the run names a table or a column | The tables: section 13, step 4 |
 | The quotes are closed, and the run names a permission | The app's database user: section 8, step 2 |
 | The quotes are closed because the database could not be reached, or refused the sign-in | The app's variables (section 9), its database user (section 8, step 2), or the way to the database (section 2, step 2) |
