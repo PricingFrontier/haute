@@ -1411,19 +1411,29 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
     === "Terminal"
 
-        If you made a role in section 11, step 7, do all three steps of the **Browser** pane instead: the first command below replaces a registration's roles, and fails if one is already there.
+        If you made a role in section 11, step 7, do all three steps of the **Browser** pane instead: the block makes the pipeline's role by replacing a registration's roles, and that fails if another role is already there.
 
         ```bash
         check_role() {  # a registration's client ID, and the connection whose identity it lets in
-          [ -n "$1" ] || { echo "$2: no client ID for its registration, so nothing changed. Run the block above again in this shell."; return 1; }
-          az ad app update --id $1 --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]'
-          ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv)
-          az ad app permission add --id "$(ci_app $2)" --api $1 --api-permissions $ROLE_ID=Role
-          az ad app permission admin-consent --id "$(ci_app $2)"
+          local CI_APP=$(ci_app $2) LISTED ROLE_ID
+          [ -n "$1" ] && [ -n "$CI_APP" ] || { echo "$2: no client ID for its registration, or none for its identity, so nothing changed. Run the block above again in this shell."; return 1; }
+          LISTED=$(az ad app permission list --id $CI_APP --query "[].resourceAccess[].id" --output tsv) &&
+            ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv) ||
+            { echo "$2: nothing changed, because its identity's permissions or its registration's roles could not be read."; return 1; }
+          [ -n "$ROLE_ID" ] || {
+            az ad app update --id $1 --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]'
+            ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv)
+          }
+          [ -n "$ROLE_ID" ] || { echo "$2: its registration has no Quotes.Check role, so its identity was given nothing."; return 1; }
+          echo "$LISTED" | grep -q "$ROLE_ID" ||
+            az ad app permission add --id $CI_APP --api $1 --api-permissions $ROLE_ID=Role
+          az ad app permission admin-consent --id $CI_APP
         }
         check_role "$SIGN_IN_APP" haute-azure
         check_role "$DEV_SIGN_IN_APP" haute-azure-dev
         ```
+
+        A registration with no `Quotes.Check` role is given one. An identity that doesn't list the role yet is given it, with a warning that `az ad app permission grant` is needed: the last command, `admin-consent`, does that. What is there already is left as it is, so the block can be run again. If it says that something could not be read, run the block again.
 
 6. **Make three Azure DevOps environments**, named exactly `dev`, `staging` and `production`. Each has an **Exclusive Lock**, so one release to it runs at a time.
 
