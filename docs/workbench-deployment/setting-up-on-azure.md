@@ -1057,15 +1057,19 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
 
     === "Browser"
 
-        In each registration, **Certificates & secrets** → **New client secret**: choose when it expires, and **Add**. Copy its **Value** now, for the next step: it is shown only once.
+        **App registrations** → **All applications** → each registration → **Certificates & secrets** → **New client secret**: choose when it expires, and **Add**. Copy its **Value** now, for the next step: it is shown only once.
 
     === "Terminal"
 
         Do this step and the next in the same shell. Only its variables hold the secrets, and nothing prints them.
 
         ```bash
-        SIGN_IN_APP=$(az ad app list --display-name marine-sign-in --query "[?displayName=='marine-sign-in'].appId | [0]" --output tsv)
-        DEV_SIGN_IN_APP=$(az ad app list --display-name marine-dev-sign-in --query "[?displayName=='marine-dev-sign-in'].appId | [0]" --output tsv)
+        client_id() {  # the client ID of the one registration with this name
+          local IDS=$(az ad app list --display-name $1 --query "[?displayName=='$1'].appId" --output tsv)
+          [ $(echo $IDS | wc -w) = 1 ] && echo $IDS || echo "$1: $(echo $IDS | wc -w) registrations have this name, not one." >&2
+        }
+        SIGN_IN_APP=$(client_id marine-sign-in)
+        DEV_SIGN_IN_APP=$(client_id marine-dev-sign-in)
         SECRET=$(az ad app credential reset --id $SIGN_IN_APP --display-name container-apps-sign-in --years 1 \
           --append --query password --output tsv)
         DEV_SECRET=$(az ad app credential reset --id $DEV_SIGN_IN_APP --display-name container-apps-sign-in --years 1 \
@@ -1074,6 +1078,8 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
           az ad app credential list --id $APP_ID --query "[].{name:displayName, expires:endDateTime}" --output table
         done
         ```
+
+        It takes a registration only if exactly one has the name. If it says that none has, or more than one, that registration gets no secret, and the steps below change nothing for its apps. With none, use the names you gave yours in step 1. With more than one, do this step and the next in the **Browser** pane, in the registration you made in step 1. If you came here to renew a secret, follow the **Browser** pane of [Renewing a sign-in secret](#renewing-a-sign-in-secret) instead, in the registration whose **Application (client) ID** the app's Microsoft provider holds.
 
 5. **Turn on sign-in on each app**, with its registration's client ID and secret. Anyone not signed in is sent to sign in.
 
@@ -1095,7 +1101,7 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
 
         ```bash
         sign_in() {  # the app, its registration's client ID, and that registration's secret
-          [ -n "$2" ] && [ -n "$3" ] || { echo "$1: no client ID or no secret. Run step 4 again in this shell."; return 1; }
+          [ -n "$2" ] && [ -n "$3" ] || { echo "$1: no client ID or no secret, so nothing changed. Step 4 gives both, in this shell, or says why not."; return 1; }
           az containerapp auth microsoft update --resource-group $RG --name $1 --client-id $2 --client-secret "$3" \
             --issuer "https://login.microsoftonline.com/$(az account show --query tenantId --output tsv)/v2.0" \
             --yes --output none
@@ -1104,9 +1110,9 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
           az containerapp auth update --resource-group $RG --name $1 --output none \
             --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$2]"
         }
-        sign_in marine-dev $DEV_SIGN_IN_APP "$DEV_SECRET"
-        sign_in marine-staging $SIGN_IN_APP "$SECRET"
-        sign_in marine $SIGN_IN_APP "$SECRET"
+        sign_in marine-dev "$DEV_SIGN_IN_APP" "$DEV_SECRET"
+        sign_in marine-staging "$SIGN_IN_APP" "$SECRET"
+        sign_in marine "$SIGN_IN_APP" "$SECRET"
         unset SECRET DEV_SECRET
         ```
 
@@ -1126,22 +1132,26 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
 
         1. In the Microsoft Entra admin center, **Enterprise apps** → **All applications** → the registration's application → **Properties**. Set **Assignment required?** to **Yes**, and save.
         2. **Users and groups** → **Add user/group**: pick the users or groups who use its apps, and **Assign**.
-        3. **App registrations** → the registration → **API permissions** → **Grant admin consent for** your organisation, and **Yes**.
+        3. **App registrations** → **All applications** → the registration → **API permissions** → **Grant admin consent for** your organisation, and **Yes**.
 
     === "Terminal"
 
         With `SIGN_IN_APP` and `DEV_SIGN_IN_APP` from step 4. The long IDs are Microsoft's own, so copy them as they are:
 
         ```bash
+        [ -n "$SIGN_IN_APP" ] && [ -n "$DEV_SIGN_IN_APP" ] || echo "A client ID is missing, so its registration is left out. Step 4 gives both, in this shell, or says why not."
         for APP_ID in $SIGN_IN_APP $DEV_SIGN_IN_APP; do
+          LISTED=$(az ad app permission list --id $APP_ID --query "[].resourceAccess[].id" --output tsv) ||
+            { echo "Nothing changed for the registration with this client ID, because its permissions could not be read: $APP_ID"; continue; }
           az ad sp update --id "$(az ad sp show --id $APP_ID --query id --output tsv)" --set appRoleAssignmentRequired=true
-          az ad app permission add --id $APP_ID --api 00000003-0000-0000-c000-000000000000 \
-            --api-permissions e1fe6dd8-ba31-4d61-89e7-88639da4683d=Scope
+          echo "$LISTED" | grep -q e1fe6dd8-ba31-4d61-89e7-88639da4683d ||
+            az ad app permission add --id $APP_ID --api 00000003-0000-0000-c000-000000000000 \
+              --api-permissions e1fe6dd8-ba31-4d61-89e7-88639da4683d=Scope
           az ad app permission admin-consent --id $APP_ID
         done
         ```
 
-        The second command warns that `az ad app permission grant` is needed: the third, `admin-consent`, does that.
+        A registration that doesn't list the permission yet is given it, with a warning that `az ad app permission grant` is needed: the last command, `admin-consent`, does that. One that lists it already isn't given it a second time, so the block can be run again. If it says that a registration's permissions could not be read, run the block again.
 
         Then assign each person, or each group with P1 or P2, to the registration of the apps they use, `$SIGN_IN_APP` or `$DEV_SIGN_IN_APP`. The row of zeros is the ordinary assignment, not a blank to fill in:
 
@@ -1159,7 +1169,7 @@ An app's **redirect URI** is its address from section 10 followed by `/.auth/log
 
     In the Microsoft Entra admin center, for both registrations:
 
-    1. **App registrations** → the registration → **App roles** → **Create app role**. Give a **Display name**, such as `Quote editors`. Set **Allowed member types** to **Users/Groups**. The **Value** is exactly what the pricing team sent, such as `Quotes.Edit`, the same on both. Give a **Description**, leave **Do you want to enable this app role?** ticked, and **Apply**.
+    1. **App registrations** → **All applications** → the registration → **App roles** → **Create app role**. Give a **Display name**, such as `Quote editors`. Set **Allowed member types** to **Users/Groups**. The **Value** is exactly what the pricing team sent, such as `Quotes.Edit`, the same on both. Give a **Description**, leave **Do you want to enable this app role?** ticked, and **Apply**.
     2. **Enterprise apps** → the same application → **Users and groups** → **Add user/group**: pick the underwriters who quote, choose the role under **Select a role**, and **Assign**. Giving it to a group needs Microsoft Entra ID P1 or P2.
 
 **Check:** on an underwriter's computer, open each app's address in a private browser window. It asks for a work account, then shows Microsoft's sample page. If it asks for an administrator's approval instead, go back to step 6.
@@ -1367,19 +1377,27 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
     === "Terminal"
 
         ```bash
-        SIGN_IN_APP=$(az ad app list --display-name marine-sign-in --query "[?displayName=='marine-sign-in'].appId | [0]" --output tsv)
-        DEV_SIGN_IN_APP=$(az ad app list --display-name marine-dev-sign-in --query "[?displayName=='marine-dev-sign-in'].appId | [0]" --output tsv)
+        client_id() {  # the client ID of the one registration with this name
+          local IDS=$(az ad app list --display-name $1 --query "[?displayName=='$1'].appId" --output tsv)
+          [ $(echo $IDS | wc -w) = 1 ] && echo $IDS || echo "$1: $(echo $IDS | wc -w) registrations have this name, not one." >&2
+        }
+        SIGN_IN_APP=$(client_id marine-sign-in)
+        DEV_SIGN_IN_APP=$(client_id marine-dev-sign-in)
         ci_app() {  # the client ID of a service connection's identity
           az devops service-endpoint list --query "[?name=='$1'].authorization.parameters.serviceprincipalid" --output tsv
         }
         allow() {  # the app, its registration's client ID, and its connection's name
+          local CI_APP=$(ci_app $3)
+          [ -n "$2" ] && [ -n "$CI_APP" ] || { echo "$1: no client ID for its registration, or none for $3, so nothing changed."; return 1; }
           az containerapp auth update --resource-group $RG --name $1 --output none \
-            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$2,$(ci_app $3)]"
+            --set "identityProviders.azureActiveDirectory.validation.defaultAuthorizationPolicy.allowedApplications=[$2,$CI_APP]"
         }
-        allow marine-staging $SIGN_IN_APP haute-azure
-        allow marine $SIGN_IN_APP haute-azure
-        allow marine-dev $DEV_SIGN_IN_APP haute-azure-dev
+        allow marine-staging "$SIGN_IN_APP" haute-azure
+        allow marine "$SIGN_IN_APP" haute-azure
+        allow marine-dev "$DEV_SIGN_IN_APP" haute-azure-dev
         ```
+
+        It takes a registration only if exactly one has the name, as in section 11, step 4. If it says that none has, or more than one, its apps are left as they were: with none, use the names you gave yours in section 11; with more than one, do this step in the **Browser** pane.
 
     **Only if you required assignment in section 11, step 6: also give the identity a role.** Without one, the pipeline can't sign in. An administrator has to consent to it, as at least a Cloud Application Administrator. To see whether assignment is required, open the registration's application under **Enterprise apps** → **Properties**.
 
@@ -1387,24 +1405,37 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
         In the Microsoft Entra admin center, for each registration:
 
-        1. **Make a role for the pipeline.** **App registrations** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a **Display name**, a **Value**, such as `Quotes.Check`, and a **Description**. Leave **Do you want to enable this app role?** ticked, and **Apply**.
-        2. **Give it to its connection's identity**: `haute-azure`'s for `marine-sign-in`, and `haute-azure-dev`'s for `marine-dev-sign-in`. Open the connection's own app registration → **API permissions** → **Add a permission** → **APIs my organization uses**, search for the sign-in registration's name, and pick it: **My APIs** may not list it. Under **Application permissions**, tick the role, and **Add permissions**.
+        1. **Make a role for the pipeline.** **App registrations** → **All applications** → the sign-in registration → **App roles** → **Create app role**. Set **Allowed member types** to **Applications**, and give it a **Display name**, a **Value**, such as `Quotes.Check`, and a **Description**. Leave **Do you want to enable this app role?** ticked, and **Apply**.
+        2. **Give it to its connection's identity**: `haute-azure`'s for `marine-sign-in`, and `haute-azure-dev`'s for `marine-dev-sign-in`. Under **All applications** again, open the connection's own app registration → **API permissions** → **Add a permission** → **APIs my organization uses**, search for the sign-in registration's name, and pick it: **My APIs** may not list it. Under **Application permissions**, tick the role, and **Add permissions**.
         3. **Grant admin consent for** your tenant, on the same page, and **Yes**.
 
     === "Terminal"
 
-        If you made a role in section 11, step 7, do all three steps of the **Browser** pane instead: the first command below replaces a registration's roles, and fails if one is already there.
+        If you made a role in section 11, step 7, do all three steps of the **Browser** pane instead: the block makes the pipeline's role by replacing a registration's roles, and that fails if another role is already there.
 
         ```bash
         check_role() {  # a registration's client ID, and the connection whose identity it lets in
-          az ad app update --id $1 --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]'
-          ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv)
-          az ad app permission add --id "$(ci_app $2)" --api $1 --api-permissions $ROLE_ID=Role
-          az ad app permission admin-consent --id "$(ci_app $2)"
+          local CI_APP=$(ci_app $2) LISTED ROLE_ID
+          [ -n "$1" ] && [ -n "$CI_APP" ] || { echo "$2: no client ID for its registration, or none for its identity, so nothing changed. Run the block above again in this shell."; return 1; }
+          LISTED=$(az ad app permission list --id $CI_APP --query "[].resourceAccess[].id" --output tsv) &&
+            ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv) ||
+            { echo "$2: nothing changed, because its identity's permissions or its registration's roles could not be read."; return 1; }
+          if [ -z "$ROLE_ID" ]; then
+            az ad app update --id $1 --app-roles '[{"allowedMemberTypes": ["Application"], "displayName": "Quote checks", "value": "Quotes.Check", "description": "Lets CI sign in to check the apps", "isEnabled": true}]' ||
+              { echo "$2: the Quotes.Check role could not be made on its registration, so its identity was given nothing."; return 1; }
+            ROLE_ID=$(az ad app show --id $1 --query "appRoles[?value=='Quotes.Check'].id" --output tsv) && [ -n "$ROLE_ID" ] ||
+              { echo "$2: the Quotes.Check role was made on its registration but could not be read, so its identity was given nothing. Run the block again."; return 1; }
+          fi
+          ROLE_ID=${ROLE_ID%$'\r'}  # a carriage return left on the ID would hide it from grep
+          echo "$LISTED" | grep -q "$ROLE_ID" ||
+            az ad app permission add --id $CI_APP --api $1 --api-permissions $ROLE_ID=Role
+          az ad app permission admin-consent --id $CI_APP
         }
-        check_role $SIGN_IN_APP haute-azure
-        check_role $DEV_SIGN_IN_APP haute-azure-dev
+        check_role "$SIGN_IN_APP" haute-azure
+        check_role "$DEV_SIGN_IN_APP" haute-azure-dev
         ```
+
+        A registration with no `Quotes.Check` role is given one. An identity that doesn't list the role yet is given it, with a warning that `az ad app permission grant` is needed: the last command, `admin-consent`, does that. What is there already is left as it is, so the block can be run again. If it says that something could not be read, run the block again.
 
 6. **Make three Azure DevOps environments**, named exactly `dev`, `staging` and `production`. Each has an **Exclusive Lock**, so one release to it runs at a time.
 
@@ -1621,6 +1652,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | The run can't sign in to Azure, or can't push the image | Section 12, steps 1 and 3 |
 | The new release never starts, and the run fails after ten minutes | The app's registry (section 10, step 3), its identity's role on the registry (section 7, step 2), or port 443 to the registry (section 2, step 2) |
 | The check can't sign in to the app. The run says "The revision's health check was not answered ... (last answer: HTTP 403)" | Section 12, step 5 |
+| Azure gives the check no sign-in for the app. The run says "Azure could not give CI's sign-in a token for the app ... is not assigned to a role for the application ..." | The identity's role and its admin consent: section 12, step 5 |
 | The quotes are closed, and the run names a table or a column | The tables: section 13, step 4 |
 | The quotes are closed, and the run names a permission | The app's database user: section 8, step 2 |
 | The quotes are closed because the database could not be reached, or refused the sign-in | The app's variables (section 9), its database user (section 8, step 2), or the way to the database (section 2, step 2) |
