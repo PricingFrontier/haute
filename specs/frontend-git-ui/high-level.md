@@ -544,7 +544,15 @@ are not the user's data, and **mutations**, which always surface an error.
 - **Mutations** (create/switch/archive/delete/restore branch, commit milestone, restore a
   version, push, fast-forward, branch-away, fork) always surface a toast on failure, and several also
   persist the error inline (`BranchManager`'s `actionError` banner) since a modal or panel
-  dismiss elsewhere in the app should not silently swallow it.
+  dismiss elsewhere in the app should not silently swallow it. The banner is the panel's to
+  keep, not the manager's: the manager is made afresh whenever the panel moves to another
+  branch, and the readiness read after a refusal can itself show that move (a delete refused
+  because another page switched the project onto the branch). The banner stays through
+  that, until it is dismissed, the next branch action starts (one of the manager's, a switch
+  from the history's lane menu, or a branch created from a version), or the panel closes.
+  A branch created from a version says its refusal in the naming step, which closes with
+  the same move: when the readiness read after the refusal shows that move, the refusal
+  is said in a toast, so it is never said nowhere.
 - **Push inspection/validation failures** use that mutation path: authentication, timeout,
   non-empty-missing-default, or unrelated-history refusal shows the push error toast, does
   not show the bootstrap success toast, and is never retried automatically.

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react"
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react"
 import GitPanel from "../GitPanel"
 import { clearGitPanelCaches } from "../gitPanelCache"
 import useGitStore, { resetGitStoreForTests } from "../../stores/useGitStore"
@@ -18,6 +18,8 @@ const mockCreateWorkingBranch = vi.fn()
 const mockGetWorkingBranches = vi.fn()
 const mockGetGitGraph = vi.fn()
 const mockSetWorkingBranch = vi.fn()
+const mockDeleteBranch = vi.fn()
+const mockGetGitPrefs = vi.fn()
 
 vi.mock("../../api/client", () => ({
   getWorkingBranch: (...a: unknown[]) => mockGetWorkingBranch(...a),
@@ -30,10 +32,10 @@ vi.mock("../../api/client", () => ({
   setWorkingBranch: (...a: unknown[]) => mockSetWorkingBranch(...a),
   createWorkingBranch: (...a: unknown[]) => mockCreateWorkingBranch(...a),
   gitArchiveBranch: vi.fn(),
-  gitDeleteBranch: vi.fn(),
+  gitDeleteBranch: (...a: unknown[]) => mockDeleteBranch(...a),
   restoreBranch: vi.fn(),
   undeleteBranch: vi.fn(),
-  getGitPrefs: vi.fn(() => Promise.resolve({ skip_switch_confirm: false })),
+  getGitPrefs: (...a: unknown[]) => mockGetGitPrefs(...a),
   setGitPrefs: vi.fn(),
   getGitRemotes: vi.fn(() => Promise.resolve({ remotes: [], working_branch: null })),
   gitPush: vi.fn(),
@@ -117,6 +119,24 @@ const graphSaveFork = {
   ],
 }
 
+// The branch manager's listing of pricing-dev and scratch, the project on *current*.
+const listed = (current: string) => ({
+  current,
+  deleted: [],
+  remote_branches: [],
+  remotes: [],
+  branches: ["pricing-dev", "scratch"].map((name) => ({
+    name,
+    is_current: name === current,
+    is_archived: false,
+    has_unmerged_saves: false,
+    has_uncommitted_changes: false,
+    tip: "a".repeat(40),
+    ledger_tip: "b".repeat(40),
+    is_checked_out: name === current,
+  })),
+})
+
 describe("GitPanel", () => {
   const defaultProps = { onClose: vi.fn() }
 
@@ -142,6 +162,7 @@ describe("GitPanel", () => {
     mockCreateWorkingBranch.mockResolvedValue({ working_branch: "x", moved: false, switched: false, last_save_sha: null })
     mockGetWorkingBranches.mockResolvedValue({ current: "pricing-dev", deleted: [], remote_branches: [], remotes: [], branches: [] })
     mockGetGitGraph.mockResolvedValue(emptyGraph)
+    mockGetGitPrefs.mockResolvedValue({ skip_switch_confirm: false })
   })
 
   afterEach(async () => {
@@ -160,6 +181,54 @@ describe("GitPanel", () => {
     await waitFor(() => expect(screen.getByTestId("git-panel")).toBeInTheDocument())
     fireEvent.click(screen.getByTitle("Close"))
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it("keeps a refused delete's banner when the project turns out to be on that branch", async () => {
+    // Another page switched the project onto scratch after this page listed it. The delete
+    // is refused, and the status read after it moves the panel onto scratch: the manager is
+    // made afresh for that branch, and what it refused has to outlast that.
+    const moved = "'scratch' changed since you chose to delete it: the project is on it now. Look again, then retry."
+    mockGetWorkingBranches.mockResolvedValue(listed("pricing-dev"))
+    mockDeleteBranch.mockRejectedValue(new Error(moved))
+    render(<GitPanel {...defaultProps} />)
+    await waitFor(() => expect(screen.getAllByTestId("branch-manager-delete")).toHaveLength(2))
+    fireEvent.click(screen.getAllByTestId("branch-manager-delete")[1])
+    expect(screen.getByTestId("branch-manager-confirm")).toHaveTextContent("Delete scratch?")
+
+    mockGetWorkingBranch.mockResolvedValue({ ...readyStatus, working_branch: "scratch", current_branch: "scratch-save" })
+    mockGetWorkingBranches.mockResolvedValue(listed("scratch"))
+    const managersMade = mockGetGitPrefs.mock.calls.length // a manager reads its preferences once, as it is made
+    fireEvent.click(screen.getByTestId("branch-manager-confirm-delete"))
+
+    await waitFor(() => expect(useGitStore.getState().status?.working_branch).toBe("scratch"))
+    await waitFor(() => expect(mockGetGitPrefs.mock.calls.length).toBeGreaterThan(managersMade))
+    expect(screen.getByTestId("branch-manager-error")).toHaveTextContent(`Could not delete: ${moved}`)
+    expect(screen.queryByTestId("branch-manager-confirm")).not.toBeInTheDocument()
+  })
+
+  it("says a branch action's refusal that lands after the panel has moved to another branch", async () => {
+    // The delete is still out when the panel moves to a peek of scratch, so the manager that
+    // asked is gone by the time the server refuses. The one showing says it all the same.
+    let refuse: (reason: Error) => void = () => {}
+    mockDeleteBranch.mockReturnValue(new Promise((_, reject) => { refuse = reject }))
+    mockGetWorkingBranches.mockResolvedValue(listed("pricing-dev"))
+    render(<GitPanel {...defaultProps} />)
+    await waitFor(() => expect(screen.getAllByTestId("branch-manager-delete")).toHaveLength(2))
+    fireEvent.click(screen.getAllByTestId("branch-manager-delete")[1])
+    fireEvent.click(screen.getByTestId("branch-manager-confirm-delete"))
+    await waitFor(() => expect(mockDeleteBranch).toHaveBeenCalled())
+
+    const managersMade = mockGetGitPrefs.mock.calls.length
+    act(() => useGitStore.setState({ peekBranch: "scratch" }))
+    await waitFor(() => expect(mockGetGitPrefs.mock.calls.length).toBeGreaterThan(managersMade))
+    expect(screen.queryByTestId("branch-manager-error")).not.toBeInTheDocument()
+
+    await act(async () => refuse(new Error("a file in the project is held open")))
+    await waitFor(() =>
+      expect(screen.getByTestId("branch-manager-error")).toHaveTextContent(
+        "Could not delete: a file in the project is held open",
+      ),
+    )
   })
 
   it("titles the panel 'Version Control' (branch/commit live in the toolbar)", async () => {
@@ -193,6 +262,27 @@ describe("GitPanel", () => {
     await waitFor(() =>
       expect(mockCreateWorkingBranch).toHaveBeenCalledWith("idea", { at: "m2full", move: false, switch: true }),
     )
+  })
+
+  it("a refused creation is said in a toast when the readiness read after it moves the panel off the naming step", async () => {
+    // Another page switched the project while this one named its branch, and the creation is
+    // refused: the read after it replaces the scope, and the naming step with its reason.
+    mockCreateWorkingBranch.mockRejectedValueOnce(new Error("a file in the project is held open"))
+    render(<GitPanel {...defaultProps} />)
+    await waitFor(() => expect(screen.getAllByTestId("git-panel-milestone")).toHaveLength(2))
+    fireEvent.click(within(screen.getAllByTestId("git-panel-milestone")[1]).getByTestId("git-panel-start-branch"))
+    await screen.findByTestId("git-panel-fork-dialog")
+    fireEvent.change(screen.getByTestId("git-panel-fork-name"), { target: { value: "idea" } })
+    mockGetWorkingBranch.mockResolvedValue({ ...readyStatus, working_branch: "scratch", current_branch: "scratch-save" })
+    fireEvent.click(screen.getByTestId("git-panel-fork-create"))
+
+    await waitFor(() => expect(useGitStore.getState().status?.working_branch).toBe("scratch"))
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.map((t) => t.text)).toContain(
+        "Could not create branch: a file in the project is held open",
+      ),
+    )
+    expect(screen.queryByTestId("git-panel-fork-dialog")).not.toBeInTheDocument()
   })
 
   it("a refused name is said in the naming step, which keeps the name until it changes", async () => {
@@ -773,6 +863,42 @@ describe("GitPanel", () => {
     expect(entry).toMatchObject({ kind: "vc", label: "switch to pricing/nick/spur" })
     // The panel returns to the (new) current branch's view.
     await waitFor(() => expect(useGitStore.getState().peekBranch).toBeNull())
+  })
+
+  it("a switch from the lane menu clears the branch manager's banner, as one from the manager does", async () => {
+    mockGetWorkingBranches.mockResolvedValue({
+      ...listed("pricing-dev"),
+      branches: [
+        ...listed("pricing-dev").branches,
+        { ...listed("pricing-dev").branches[1], name: "pricing/nick/spur" },
+      ],
+    })
+    mockDeleteBranch.mockRejectedValue(new Error("a file in the project is held open"))
+    // Peek the spur so its lane 0 line is a switchable (non-current) branch.
+    useGitStore.setState({ peekBranch: "pricing/nick/spur" })
+    mockGetGitGraph.mockResolvedValue(graphTwoBranch)
+    mockGetMilestones.mockResolvedValue({
+      working_branch: "pricing-dev",
+      entries: [
+        { sha: "b1full", short_sha: "b1abcd", message: "Spur milestone", timestamp: now(), version_label: null },
+        { sha: "m2full", short_sha: "m2def", message: "Second milestone", timestamp: now(), version_label: null, is_root: true },
+      ],
+    })
+    render(<GitPanel {...defaultProps} />)
+    await waitFor(() => expect(screen.getAllByTestId("git-graph-rail").length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByTestId("branch-manager-delete")).toHaveLength(3))
+    fireEvent.click(screen.getAllByTestId("branch-manager-delete")[1])
+    fireEvent.click(screen.getByTestId("branch-manager-confirm-delete"))
+    await waitFor(() => expect(screen.getByTestId("branch-manager-error")).toBeInTheDocument())
+
+    const spurEdge = screen
+      .getAllByTestId("git-graph-edge")
+      .find((e) => e.getAttribute("data-branch") === "pricing/nick/spur")!
+    fireEvent.contextMenu(spurEdge)
+    fireEvent.click(await screen.findByTestId("git-graph-lane-menu-switch"))
+
+    await waitFor(() => expect(mockSetWorkingBranch).toHaveBeenCalled())
+    expect(screen.queryByTestId("branch-manager-error")).not.toBeInTheDocument()
   })
 
   it("guards a lane switch while the canvas is dirty", async () => {

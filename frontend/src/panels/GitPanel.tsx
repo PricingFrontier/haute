@@ -60,6 +60,15 @@ interface GitPanelProps {
   onSave?: () => Promise<boolean>
 }
 
+/**
+ * The key of the panel's branch scope: the branch whose history shows (a peeked one, else the
+ * working one) and whether it is a peek. A change of key replaces the scope and all it holds.
+ */
+function branchScopeKey(viewBranch: string | null, workingBranch: string | null): string {
+  const peeking = viewBranch !== null && viewBranch !== workingBranch
+  return `${viewBranch ?? workingBranch ?? "none"}:${peeking ? "peek" : "working"}`
+}
+
 export default function GitPanel({ onClose, onSave }: GitPanelProps) {
   const status = useGitStore((s) => s.status)
   const loadStatus = useGitStore((s) => s.loadStatus)
@@ -77,6 +86,10 @@ export default function GitPanel({ onClose, onSave }: GitPanelProps) {
   // The branch whose history the panel shows: the peeked branch, else the
   // current working branch (null before the first status load).
   const branchKey = viewBranch ?? workingBranch
+  // The branch manager's error banner. Held here, above the branch scope: the readiness
+  // read after a refusal can move the panel to another branch (a delete refused because
+  // the project is now on that branch), which makes the manager afresh.
+  const [branchActionError, setBranchActionError] = useState<string | null>(null)
 
   useEffect(() => {
     void loadStatus()
@@ -84,7 +97,7 @@ export default function GitPanel({ onClose, onSave }: GitPanelProps) {
 
   return (
     <GitPanelBranchScope
-      key={`${branchKey ?? "none"}:${peeking ? "peek" : "working"}`}
+      key={branchScopeKey(viewBranch, workingBranch)}
       onClose={onClose}
       onSave={onSave}
       workingBranch={workingBranch}
@@ -93,6 +106,8 @@ export default function GitPanel({ onClose, onSave }: GitPanelProps) {
       branchKey={branchKey}
       historyNonce={historyNonce}
       commitNonce={commitNonce}
+      branchActionError={branchActionError}
+      onBranchActionError={setBranchActionError}
     />
   )
 }
@@ -104,6 +119,8 @@ type GitPanelBranchScopeProps = GitPanelProps & {
   branchKey: string | null
   historyNonce: number
   commitNonce: number
+  branchActionError: string | null
+  onBranchActionError: (message: string | null) => void
 }
 
 function GitPanelBranchScope({
@@ -115,6 +132,8 @@ function GitPanelBranchScope({
   branchKey,
   historyNonce,
   commitNonce,
+  branchActionError,
+  onBranchActionError,
 }: GitPanelBranchScopeProps) {
   const addToast = useToastStore((s) => s.addToast)
   const loadStatus = useGitStore((s) => s.loadStatus)
@@ -202,6 +221,7 @@ function GitPanelBranchScope({
   // history shown, to this scope.
   const submitFork = async () => {
     if (!forkDraft || !forkDraft.name.trim()) return
+    onBranchActionError(null) // the next branch action: the manager's banner is of the last one
     const here = ask([under(life)])
     try {
       await answer([gitStorePart()], clearingTheWay((...settled) => createWorkingBranch(forkDraft.name.trim(), {
@@ -223,12 +243,22 @@ function GitPanelBranchScope({
           }
           return refreshHere(here)
         },
-        failed: (err) => {
+        failed: (err, asked) => {
           // Said in the naming step, which stays open with the name to put right: a
           // toast would sit over its Create button at the window's right edge.
-          const detail = apiErrorMessage(err, "unknown error")
-          here.apply(() => setForkDraft((draft) => draft && { ...draft, error: `Could not create branch: ${detail}` }))
-          void loadStatus({ refresh: true }) // a held file can leave the clone interrupted
+          const refusal = `Could not create branch: ${apiErrorMessage(err, "unknown error")}`
+          here.apply(() => setForkDraft((draft) => draft && { ...draft, error: refusal }))
+          // A held file can leave the clone interrupted. The read can also show the panel on
+          // another branch, which replaces this scope and closes its naming step: the refusal
+          // is then said in a toast, the step no longer being there to say it or to be covered.
+          // The read is the git store's to answer, not this scope's: the scope may be gone.
+          const shownOn = branchScopeKey(viewBranch, workingBranch)
+          return asked.answer(loadStatus({ refresh: true }), {
+            ok: () => {
+              const { peekBranch, status } = useGitStore.getState()
+              if (branchScopeKey(peekBranch, status?.working_branch ?? null) !== shownOn) addToast("error", refusal)
+            },
+          })
         },
       }, { inFlight: setForking })
     } finally {
@@ -247,6 +277,7 @@ function GitPanelBranchScope({
   // returns to "current" view, refreshes, and the switch is recorded as an
   // undoable history entry.
   const performSwitch = async (branch: string) => {
+    onBranchActionError(null) // as a switch from the manager clears its banner
     const from = workingBranch
     const refused = (err: unknown) => {
       const detail = apiErrorMessage(err, "unknown error")
@@ -494,7 +525,13 @@ function GitPanelBranchScope({
 
         {/* Branch manager (S19/S28: the Git panel hosts it) */}
         {navigation.confirm && <GitNavigationConfirm {...navigation.confirm} />}
-        <BranchManager selectedBranch={viewBranch ?? workingBranch} onPeek={setViewBranch} onSave={onSave} />
+        <BranchManager
+          selectedBranch={viewBranch ?? workingBranch}
+          onPeek={setViewBranch}
+          onSave={onSave}
+          actionError={branchActionError}
+          onActionError={onBranchActionError}
+        />
 
         {/* Save history — a distinct, inset section set apart from the branch
             list above (BranchManager already draws the seam border); the inset

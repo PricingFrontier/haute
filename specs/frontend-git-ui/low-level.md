@@ -14,7 +14,7 @@
 | `frontend/src/stores/gitBranchLoader.ts` | Lazily loaded branch-list request coordinator. It publishes results into `useGitStore` while delegating the in-flight/queued-refresh bookkeeping to `singleFlight.ts`, keeping branch-only client code out of the initial editor bundle. |
 | `frontend/src/stores/singleFlight.ts` | Shared resettable single-flight utility: request joining, the trailing-refresh queue (exactly one follow-up per active request, generation-anchored), and the stalled-request watchdog. Consumed by `useGitStore.ts` (working-branch status) and `gitBranchLoader.ts` (branch list). Test seam: both stores' `reset…ForTests` exports delegate to its `reset()`. |
 | `frontend/src/components/BranchIndicator.tsx` | Toolbar entry point: explicit repository/readiness/error labels with Retry (an `interrupted` clone's Retry calls `retryInterruptedGit` and reloads readiness), plus a ready branch-name button that opens the panel on the current branch. Truncated errors use the shared `Tooltip` to expose the full diagnostic on error hover or Retry focus; its function child places `aria-describedby` on Retry. |
-| `frontend/src/components/BranchManager.tsx` | Branch list/create/switch/archive/delete/restore, embedded in the Git panel; owns its own confirm dialogs, its dirty-navigation guard (`useDirtyNavigation`) and its row context menu (`BackdropMenu`). Its Deleted section lists `deleted` from the branch listing with Restore (`undeleteBranch(id)`), and a "Restore as" name box when a live branch has the name. A "don't ask again" that `setGitPrefs` fails to save is reported in an error toast. The delete dialog's wording comes from `deleteOutcome`: the branch goes to Deleted and can be restored from there, with its saves not yet in a milestone when it has some, and on the current branch the project's changes since the last save are lost. Its delete sends `gitDeleteBranch(name, seen, true)`, *seen* the `tip`, `ledger_tip`, `is_current` and `is_checked_out` of the row the dialog opened on; a refusal closes the dialog and calls `notifyHistoryChanged`, so the listing is read again. |
+| `frontend/src/components/BranchManager.tsx` | Branch list/create/switch/archive/delete/restore, embedded in the Git panel; owns its own confirm dialogs, its dirty-navigation guard (`useDirtyNavigation`) and its row context menu (`BackdropMenu`). Its Deleted section lists `deleted` from the branch listing with Restore (`undeleteBranch(id)`), and a "Restore as" name box when a live branch has the name. A "don't ask again" that `setGitPrefs` fails to save is reported in an error toast. The delete dialog's wording comes from `deleteOutcome`: the branch goes to Deleted and can be restored from there, with its saves not yet in a milestone when it has some, and on the current branch the project's changes since the last save are lost. Its delete sends `gitDeleteBranch(name, seen, true)`, *seen* the `tip`, `ledger_tip`, `is_current` and `is_checked_out` of the row the dialog opened on; a refusal closes the dialog and calls `notifyHistoryChanged`, so the listing is read again. Its error banner shows `actionError`, a required prop set through `onActionError`: the Git panel holds the text above its branch scope (Control flow), and a refusal sets it whether or not the manager that asked is still mounted. |
 | `frontend/src/hooks/useProjectDirty.ts` | `useProjectDirty`: whether the project holds unsaved edits, the canvas's (`useGraphStore`) or the workbench's form's (`useWorkbenchStore`'s `formDirty`, mirrored by the form store, a lazy chunk); what every navigation guard asks about; `isProjectDirty`, the same read outside a component (a toolbar undo's switch). `discardFormEdits`: after a switch chosen over the form's unsaved edits has succeeded, the form read again (the form store imported then), so the destination's form shows; nothing while the form is as saved. `discardCanvasEdits`: after a switch chosen over the canvas's unsaved edits has succeeded, the canvas's edits dropped (`markSaved`, the sync banner cleared, `setGraphSynchronized(false)` so the answer applies even when the destination's document is the one last accepted) and a resync requested (`requestResync`), so the destination's pipeline shows; nothing while the canvas is as saved. `reloadPipelineFile` is the same drop and resync, whatever the canvas holds: the sync banner's Reload file. `chosenOverParts()` are the parts the answer of an action that replaces the project's files (a switch, a catch-up, a spin-off) belongs to: no edit made on the canvas or in the form since it was asked, and no text being typed (frontend-shared, "Late answers"), so it drops only the edits chosen over. |
 | `frontend/src/hooks/useDirtyNavigation.ts` | `useDirtyNavigation(onSave)`: the one dirty-navigation guard of the git panel, the branch manager and the push control. `guard(proceed, question)` runs `proceed` at once while the project is clean (`useProjectDirty`), else opens the question, `question` naming what the action changes (`CHANGING_BRANCHES`, "Save them before changing branches?", unless the caller names another): `confirm` is then the props each caller renders `GitNavigationConfirm` with (null while none is open), whose Cancel drops the action, Discard runs it, and Save first runs it only once `onSave()` has answered true and the question it was asked from is still the open one; a save that answers false or throws keeps the question open, and a Cancel, another question or the surface unmounting while the save runs ends the question, so the save's answer runs nothing. `leaveUnsavedEdits(title, onSave)` is the same guard for an action no component runs, a toolbar undo's or redo's switch: on a dirty project (`isProjectDirty`) it asks the page's question (`useQuestionStore`) under `title`, with Cancel, Save first (offered when there is a save) and Discard (the danger yes), and answers true to go ahead (clean, Discard, or a save that answered true) or false for Cancel; a save that fails asks again. |
 | `frontend/src/components/GitNavigationConfirm.tsx` | The question `useDirtyNavigation` opens before a navigation would replace unsaved edits, "You have unsaved changes." and the guard's `question`, placed by each caller (the git panel above its branch manager, the branch manager in its own section, the push control on its row or inside the rejection dialog): Cancel, Discard, and Save first. |
@@ -170,6 +170,24 @@ its own cache seed, rather than synchronously clearing or hydrating several
 independent state values in an effect. Every entered scope is then revalidated
 (stale while revalidate — see Edge cases).
 
+The scope holds all the panel draws, the branch manager and its dialogs included, so a
+change of branch makes the manager afresh and closes what it had open: a delete's
+confirmation does not outlast the listing it was opened on. What has to outlast the change
+is held by `GitPanel` above the key and passed down: the branch manager's error banner
+(`actionError`, `onActionError`). A refusal's own readiness read can replace the scope (a
+delete refused because the project is now on that branch), and the banner is what says why.
+The banner is cleared as the next branch action starts: the manager's `run`, and the
+scope's own two, `performSwitch` and `submitFork`, which the replaced scope used to do for
+them.
+
+The key itself is `branchScopeKey(viewBranch, workingBranch)`. `submitFork`'s refusal is
+said inside the naming step alone, which the scope owns, so it asks the same question of
+the store once its readiness read is back: a key other than the scope's own means the
+naming step is gone with the scope, and the refusal is said in a toast instead. That read
+is answered through the creation's own request, which belongs to the git store and not to
+the scope, so it is still answered once the scope is gone; the naming step's Create stays
+in flight until it is back.
+
 **`refresh()`** (`useGitHistory`). Stamps a new monotonic request generation
 and captures the branch scope. It kicks off the graph fetch
 (`getGitGraph(50)`) and the two branch-history fetches (`getMilestones`,
@@ -240,7 +258,8 @@ the naming step is hidden, since its overlay would cover the question, and Cance
 it back with the name typed. A refused create (a name git cannot use, a protected or
 taken name) is said inside the naming step (`git-panel-fork-error`), which stays open
 with the name until it is changed, rather than in a toast, which would sit over Create at
-the window's right edge. On `res.switched` it does a full
+the window's right edge; only when the readiness read after the refusal replaces the scope,
+and the naming step with it, is the refusal said in a toast. On `res.switched` it does a full
 `window.location.reload()`, since the checkout replaces the working tree and the client
 can't safely reconcile in place. A parallel create instead just calls `refresh()`. Before
 any switch, switch-mode or move-mode create, the caller's `useDirtyNavigation` guard
@@ -567,7 +586,11 @@ Library component/unit tests, with the Playwright journeys named below.
   expand/collapse, pending-save display, both refresh nonces, right-click menus
   (fork/view/restore/start a branch) in every row context (milestone / pending save /
   expanded save), the Start a branch row button opening the naming step and creating a
-  switched branch at that row,
+  switched branch at that row, a refused delete's banner kept when the readiness read after
+  it moves the panel onto that branch and the manager is made afresh, a refusal that lands
+  after the panel has moved to another branch said by the manager then showing, the banner
+  cleared by a switch from the lane menu, a refused creation said in a toast when the
+  readiness read after it moves the panel off the naming step,
   peeking's effect on menu contents, the fork-creation dialog, the graph rail's dots/
   stubs/chips/magnifier, lane and dot context menus, in-app branch switching from the
   lane menu (including the dirty-canvas guard, and the workbench's form's edits dropped
@@ -634,7 +657,8 @@ Library component/unit tests, with the Playwright journeys named below.
   listing the branches again with no history entry.
 - **`frontend/e2e/git-branches.spec.ts`** also drives two pages on one project: a delete
   confirmed on one before the other switched the project onto the branch is refused naming
-  the change, and the branch and the checkout stay as they are.
+  the change, and the branch and the checkout stay as they are. The first page is shown on
+  that branch before its banner is read, so the banner is one that outlasted the move.
 - **`frontend/src/__tests__/hooks/useWebSocketSync.test.ts`** also holds a `git_branch_changed`
   frame reading the readiness again and opening the divergence dialog only for a divergent
   project, and a reconnect reading it again where the first open does not;
