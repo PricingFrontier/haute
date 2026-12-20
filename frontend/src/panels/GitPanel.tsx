@@ -212,6 +212,7 @@ function GitPanelBranchScope({
   // history shown, to this scope.
   const submitFork = async () => {
     if (!forkDraft || !forkDraft.name.trim()) return
+    onBranchActionError(null) // the next branch action: the manager's banner is of the last one
     const here = ask([under(life)])
     try {
       await answer([gitStorePart()], clearingTheWay((...settled) => createWorkingBranch(forkDraft.name.trim(), {
@@ -257,6 +258,7 @@ function GitPanelBranchScope({
   // returns to "current" view, refreshes, and the switch is recorded as an
   // undoable history entry.
   const performSwitch = async (branch: string) => {
+    onBranchActionError(null) // as a switch from the manager clears its banner
     const from = workingBranch
     const refused = (err: unknown) => {
       const detail = apiErrorMessage(err, "unknown error")

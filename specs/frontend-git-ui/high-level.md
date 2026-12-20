@@ -548,7 +548,8 @@ are not the user's data, and **mutations**, which always surface an error.
   keep, not the manager's: the manager is made afresh whenever the panel moves to another
   branch, and the readiness read after a refusal can itself show that move (a delete refused
   because another page switched the project onto the branch). The banner stays through
-  that, until it is dismissed, the next branch action starts, or the panel closes.
+  that, until it is dismissed, the next branch action starts (one of the manager's, a switch
+  from the history's lane menu, or a branch created from a version), or the panel closes.
 - **Push inspection/validation failures** use that mutation path: authentication, timeout,
   non-empty-missing-default, or unrelated-history refusal shows the push error toast, does
   not show the bootstrap success toast, and is never retried automatically.

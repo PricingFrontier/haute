@@ -176,6 +176,9 @@ confirmation does not outlast the listing it was opened on. What has to outlast 
 is held by `GitPanel` above the key and passed down: the branch manager's error banner
 (`actionError`, `onActionError`). A refusal's own readiness read can replace the scope (a
 delete refused because the project is now on that branch), and the banner is what says why.
+The banner is cleared as the next branch action starts: the manager's `run`, and the
+scope's own two, `performSwitch` and `submitFork`, which the replaced scope used to do for
+them.
 
 **`refresh()`** (`useGitHistory`). Stamps a new monotonic request generation
 and captures the branch scope. It kicks off the graph fetch
@@ -576,7 +579,8 @@ Library component/unit tests, with the Playwright journeys named below.
   expanded save), the Start a branch row button opening the naming step and creating a
   switched branch at that row, a refused delete's banner kept when the readiness read after
   it moves the panel onto that branch and the manager is made afresh, a refusal that lands
-  after the panel has moved to another branch said by the manager then showing,
+  after the panel has moved to another branch said by the manager then showing, the banner
+  cleared by a switch from the lane menu,
   peeking's effect on menu contents, the fork-creation dialog, the graph rail's dots/
   stubs/chips/magnifier, lane and dot context menus, in-app branch switching from the
   lane menu (including the dirty-canvas guard, and the workbench's form's edits dropped

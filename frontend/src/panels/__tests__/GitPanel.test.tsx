@@ -844,6 +844,42 @@ describe("GitPanel", () => {
     await waitFor(() => expect(useGitStore.getState().peekBranch).toBeNull())
   })
 
+  it("a switch from the lane menu clears the branch manager's banner, as one from the manager does", async () => {
+    mockGetWorkingBranches.mockResolvedValue({
+      ...listed("pricing-dev"),
+      branches: [
+        ...listed("pricing-dev").branches,
+        { ...listed("pricing-dev").branches[1], name: "pricing/nick/spur" },
+      ],
+    })
+    mockDeleteBranch.mockRejectedValue(new Error("a file in the project is held open"))
+    // Peek the spur so its lane 0 line is a switchable (non-current) branch.
+    useGitStore.setState({ peekBranch: "pricing/nick/spur" })
+    mockGetGitGraph.mockResolvedValue(graphTwoBranch)
+    mockGetMilestones.mockResolvedValue({
+      working_branch: "pricing-dev",
+      entries: [
+        { sha: "b1full", short_sha: "b1abcd", message: "Spur milestone", timestamp: now(), version_label: null },
+        { sha: "m2full", short_sha: "m2def", message: "Second milestone", timestamp: now(), version_label: null, is_root: true },
+      ],
+    })
+    render(<GitPanel {...defaultProps} />)
+    await waitFor(() => expect(screen.getAllByTestId("git-graph-rail").length).toBeGreaterThan(0))
+    await waitFor(() => expect(screen.getAllByTestId("branch-manager-delete")).toHaveLength(3))
+    fireEvent.click(screen.getAllByTestId("branch-manager-delete")[1])
+    fireEvent.click(screen.getByTestId("branch-manager-confirm-delete"))
+    await waitFor(() => expect(screen.getByTestId("branch-manager-error")).toBeInTheDocument())
+
+    const spurEdge = screen
+      .getAllByTestId("git-graph-edge")
+      .find((e) => e.getAttribute("data-branch") === "pricing/nick/spur")!
+    fireEvent.contextMenu(spurEdge)
+    fireEvent.click(await screen.findByTestId("git-graph-lane-menu-switch"))
+
+    await waitFor(() => expect(mockSetWorkingBranch).toHaveBeenCalled())
+    expect(screen.queryByTestId("branch-manager-error")).not.toBeInTheDocument()
+  })
+
   it("guards a lane switch while the canvas is dirty", async () => {
     useGraphStore.setState({ dirty: true })
     useGitStore.setState({ peekBranch: "pricing/nick/spur" })
