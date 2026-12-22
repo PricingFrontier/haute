@@ -12,7 +12,7 @@ underwriter app, which carries the sheets and the pipeline to the host a project
 delivery of a workbench project through CI, from a merge to `main` to that app; the schema
 changes and environments that keep the quote store, the form's own tables in the user's
 database, in step with the form, and the server databases it runs on; how underwriters
-manage their quotes in the app;
+manage their quotes in the app, and endorse and cancel those bound;
 exports from the app; and test quotes analysts keep and price again.
 
 `WB-25` is the app's sign-in, which waits on the Azure work.
@@ -43,6 +43,9 @@ built the run and the main session ran it again on 16 November 2026.
 `WB-78` is what the validations of 25 November 2026 left for later: a check that warns
 without stopping Mark final.
 
+`WB-81` was designed with the owner on 22 December 2026, with a second opinion from Codex.
+`WB-82` was found then, and is separate from it.
+
 ## Priorities
 
 **Start with:** `WB-50`
@@ -53,7 +56,7 @@ without stopping Mark final.
 | WB-08 | Planned | P3 | An export template's change starts a workbench project's release, and CI drives the packaged app's sheets in a browser. |
 | WB-11 | Planned | P3 | An Export fills the analyst's own workbook template, writes a cell for each row of a table, and names its cells as a template names them. |
 | WB-12 | Planned | P3 | An analyst saves the quote typed in Preview as a test quote in `tests/quotes`, prices every test quote again from Preview as the pipeline changes and accepts what moved, and CI reports the test quotes whose outputs moved. |
-| WB-13 | Planned | P3 | An underwriter records how a final quote ended, and archives or reassigns many quotes at once. |
+| WB-13 | Planned | P3 | An underwriter records how a final quote that was not bound ended, and archives or reassigns many quotes at once. |
 | WB-25 | Planned | P3 | The underwriter app refuses to trust sign-in headers it was not put behind. |
 | WB-38 | Decision | P3 | Allowed values typed into an older form are either refused by the form schema or canonical; the Allowed field stops calling a shape the server accepts "older". |
 | WB-50 | Planned | P3 | A save the store is bound to refuse is refused before the quote is priced. |
@@ -68,6 +71,8 @@ without stopping Mark final.
 | WB-77 | Planned | P3 | A PostgreSQL quote store whose server keeps the connection open but never answers is refused within the statement deadline, as one that stops acknowledging is. |
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
+| WB-81 | Planned | P2 | An underwriter binds a final quote, which then never changes, and endorses or cancels it from a date, priced by the pipeline against the bound version. |
+| WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
 
 ## Planned improvements
 
@@ -292,8 +297,8 @@ priced again on the server, a handover note, an assignee, a
 final revision reopened with a reason, an archive, and the duplicates, renewals and
 alternatives made from it, with a history of who did what; a reader sees every quote and
 changes none. What underwriters still keep elsewhere is the rest of a quote's commercial
-life: nothing records whether a final quote was bound, declined or not taken up, so the
-lists cannot tell open work from closed; and archiving or reassigning many quotes is done
+life: nothing records whether a final quote was declined or not taken up (bound is WB-81's),
+so the lists cannot tell open work from closed; and archiving or reassigning many quotes is done
 one at a time. The store keeps no revisions, so comparing two of them is not part of this
 package.
 
@@ -310,7 +315,7 @@ project used it; a project that needs it keeps a date of its own.
 when, and the quote leaves the open lists; a selection of quotes is archived or reassigned
 at once, a quote moved on since refused by name and the rest changed.
 
-**Dependencies:** The decisions above.
+**Dependencies:** The decisions above, and WB-81, whose bound stage the outcomes sit beside.
 
 **Evidence:** `src/haute/_quote_store/_book.py::QuoteBook` (the quotes, their changes and
 lists, without outcomes); `frontend/src/app/QuotesPage.tsx::QuotesPage` (one quote changed
@@ -701,3 +706,107 @@ database request answers once the sign-in is finished, within the server's own w
 **Evidence:** `frontend/src/api/workbenchImport.ts` (`IMPORT_TIMEOUT_MS`);
 `src/haute/_workbench_import.py::_source_engine`;
 `src/haute/_quote_store/_providers.py::_analyst_credential`.
+
+### WB-81 — Bound quotes, endorsements and cancellations
+**Why:** The owner has been asked for mid-term adjustments (endorsements) and
+cancellations. Both change a bound policy from a date, and the app has no bound policy:
+final is a quote's last stage, Amend takes it back to draft, and its next save replaces what
+was offered. The pipeline is sent nothing of the quote another was made from, so it cannot
+price the difference.
+
+**Plan:** Decided with the owner on 22 December 2026: a final quote can be marked bound; an
+endorsement keeps its quote's reference; there is one kind of endorsement, always priced,
+with no separate update of terms alone; the pricing by date is the pipeline's, so each
+client sets its own; an endorsement's premium runs from its effective date, on rates from
+inception or from the effective date; and saved quotes keep up with the form through the
+database's own tables, with no second copy of a bound quote. The rest is proposed from
+those, to be settled in the specification. Built in this order:
+
+*1. Bind.* `bound` is a third stage, reached from final alone and recorded in the quote's
+activity. Binding keeps the quote exactly as offered, pricing nothing, whichever release is
+running by then. A bound quote takes no save and no Amend. Under one reference the bound
+quotes are one chain: the first is any option, and each after it is an endorsement or
+cancellation made from the last one bound, with an effective date no earlier than that
+one's. Any other binding is refused, saying which quote was bound first; the check and the
+write are one step for the reference, so two underwriters cannot both bind. The version in
+force on a day is worked out from the effective dates, never stored.
+
+*2. Endorse.* A bound quote offers Endorse and Cancel in place of Amend and Create
+alternative, on the last one bound alone. Endorse makes the next option under the reference,
+filled from the bound quote and linked to it by the store's source columns, and asks for the
+effective date, which must fall within the policy period. `quote_details` gains two columns,
+both sent to the pipeline: `transaction_type` (`new`, `endorsement` or `cancellation`), set
+by the app, and `effective_date`. An endorsement's inception and expiry dates are locked. It
+is priced, marked final and bound as any quote is. An alternative of an endorsement links to
+the same bound quote. The Quotes page shows each quote's type and effective date.
+
+*The previous version.* A setting on the Workbench Input, off at first, adds outputs holding
+the bound quote's inputs and saved outputs, a table each, derived from the schema. They are
+empty for a new quote, as a table with nothing typed is. The app offers Endorse and Cancel
+only on a release whose pipeline has it on, so no pipeline prices an endorsement as a new
+policy without knowing. The server reads the previous version from the store for each price
+and save, never from the browser. A request to a deployed pipeline and a test quote carry it
+in a section of their own, read by the same reader; an endorsement without one is refused.
+In Preview, an analyst takes the sample as priced for the previous version and types the
+endorsement over it. Values are given as they were saved, no default filled in, and a bound
+quote with a row the form no longer allows is refused an endorsement, naming the row.
+
+*3. Cancel.* The same steps with every value locked to the bound quote's: the window asks for
+the effective date and a reason, which the activity keeps. As nobody can correct a locked
+value, marking it final checks the pipeline's validations alone. A bound cancellation ends
+the chain.
+
+*The pricing example.* The docs carry a worked pipeline, and Haute holds none of its
+arithmetic. The form has a field of the project's own, rates from inception or from the
+effective date; the pipeline picks its rate tables, models and logic by that date, prices
+the previous and the new inputs on the same rates, and charges the difference for the days
+left. Its outputs keep the continuing annual premium apart from this transaction's charge or
+return, so a later change starts from the right figure and a report does not add the annual
+premium twice. The docs also say that inception rates need the old models and logic kept in
+the pipeline as well as the old tables, and that tables compared row by row need a Typed
+index, as deleting a row renumbers a Numbered one.
+
+Left out: a change dated before one already bound, undoing a binding, reinstatement,
+extending the policy period, a policy bound outside the workbench, fields of the project's
+own on a cancellation, and carrying a renamed field's saved values across, which is WB-82's.
+
+**Acceptance:** A bound quote is unchanged by any save or Amend, and of two endorsements
+made from one bound quote the second to be bound is refused, two at once included. With the worked pipeline and 146 of 365 days left, a policy
+of 12,000 a year endorsed to 15,000 on inception rates charges 1,200; with rates since up by
+a tenth, 1,320 on effective-date rates; an endorsement changing only an address charges
+nothing on either; and cancelling the 12,000 policy instead returns 4,800. A second
+endorsement prices against the first. The app, a deployed pipeline and a test quote give one
+answer for the same endorsement, and one sent without its previous version is refused.
+
+**Dependencies:** None. WB-13's other outcomes follow it.
+
+**Evidence:** `src/haute/_quote_store/_book.py` (`QuoteBook.amend`, `QuoteBook.save`,
+`QuoteBook.finalise`, and `QuoteBook.create`, which gives an alternative the next option);
+`src/haute/_quote_store/_schema.py` (`STORE_COLUMNS`, the source columns no request holds);
+`src/haute/_quote_store/_rows.py::cells` (a saved quote read through today's form, a row no
+longer allowed left out and named); `src/haute/_workbench_form.py` (`QUOTE_DETAILS_AFTER_REFERENCE`);
+`src/haute/_workbench_input.py::workbench_request_frames` (a request read as one quote).
+
+### WB-82 — A renamed field's saved values
+**Why:** The analyst updates the database's tables when the form changes, by running the SQL
+the schema pane exports. For a renamed field that script adds a new, empty column and leaves
+the values in the old one, even with **Renamed from** chosen, so moving them is SQL the
+analyst writes. If they forget, the tables fit the form and the app opens, and every older
+quote shows the field blank and can be priced so.
+
+**Plan:** With **Renamed from** chosen for a field, the exported script copies the old
+column's values into the new one, converted as a change of type converts them, in the
+script's one transaction, and keeps the old column. The analyst exports, checks and runs it
+as now. To settle first: a quote saved after the script runs and before the new release is
+live still writes the old column, so either quotes are closed in between, as they are for a
+rename of the quote's reference, or the copy is run again once the release is live.
+
+**Acceptance:** A field renamed with **Renamed from** chosen shows its saved values in every
+older quote once the exported SQL is run and the release is live, on SQL Server, PostgreSQL
+and SQLite, a quote saved between the two included.
+
+**Dependencies:** None.
+
+**Evidence:** `src/haute/_quote_store/_migrate.py::render_sql` (the exported SQL);
+`frontend/src/workbench/ColumnDatabaseDetails.tsx` (**Renamed from**);
+`docs/workbench-deployment/database/changes.md` (moving the values is manual work).
