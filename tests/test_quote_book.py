@@ -11,12 +11,14 @@ import threading
 import unicodedata
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.engine import make_url
 
 from haute._project_context import context_thread
@@ -34,6 +36,7 @@ from haute._quote_store import (
     WriteSupersededError,
     open_book,
 )
+from haute._quote_store._store import writing
 from haute._workbench_form import FormSpec, with_quote_details
 from haute._workbench_tables import finite_document, priced_tables
 from tests._store_servers import Target, backends, configured, database
@@ -1057,8 +1060,8 @@ def _sent_as_the_first_was_checked(
     with opened() as one, opened() as other, ThreadPoolExecutor(max_workers=2) as apps:
         allowed = getattr(one, rule)
 
-        def paused(*args: Any) -> None:
-            allowed(*args)
+        def paused(*args: Any, **kwargs: Any) -> None:
+            allowed(*args, **kwargs)
             checked.set()
             finished.wait(1)
 
@@ -1147,6 +1150,125 @@ def test_an_undo_and_a_renewal_at_once_on_a_locking_sql_server(
     sqlserver_locking: Target,
 ) -> None:
     _an_undo_and_a_renewal_at_once_leave_one_after_the_other(sqlserver_locking)
+
+
+def _beside_a_bind(store: Target, rule: str, first: Any, second: Any) -> tuple[Any, Any]:
+    """What *first* and *second* each did over a reference of two final options and a draft,
+    each given the book and the quotes, *second* sent once *first* has passed *rule*."""
+    store.make(FORM)
+    with open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        sign_in=store.sign_in,
+    ) as book:
+        beside = Source("A-1", 1, "alternative")
+        held = [final_quote(book), final_quote(book, None, beside), make(book, None, source=beside)]
+    return _sent_as_the_first_was_checked(
+        store, rule, lambda app: first(app, held), lambda app: second(app, held)
+    )
+
+
+@pytest.mark.parametrize(
+    ("rule", "write"),
+    [
+        ("_replace_rows", lambda app, held: save(app, held[2])),
+        ("_record", lambda app, held: app.set_note("A-1", 3, actor=ANA, note="Call back")),
+        (
+            "_record",
+            lambda app, held: app.assign("A-1", 3, version=held[2].version, actor=ANA, assignee=JO),
+        ),
+        (
+            "_record",
+            lambda app, held: app.archive("A-1", 3, version=held[2].version, actor=ANA),
+        ),
+    ],
+    ids=["save", "note", "assign", "archive"],
+)
+def test_a_write_of_one_option_and_a_bind_of_another_both_land_on_a_locking_sql_server(
+    sqlserver_locking: Target, rule: str, write: Any
+) -> None:
+    written, bound = _beside_a_bind(
+        sqlserver_locking, rule, write, lambda app, held: bind(app, held[0])
+    )
+
+    assert written.option == 3
+    assert (bound.option, bound.stage) == (1, "bound")
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda app, held: app.read("A-1", 2).quote,
+        lambda app, held: app.page(actor=ANA, view="team").quotes[0],
+        lambda app, held: app.page(actor=ANA, view="team", sort="reference").quotes[0],
+    ],
+    ids=["open", "list", "list-by-reference"],
+)
+def test_a_quote_read_as_it_is_bound_ends_neither_on_a_locking_sql_server(
+    sqlserver_locking: Target, read: Any
+) -> None:
+    bound, seen = _beside_a_bind(
+        sqlserver_locking, "_refuse_bind", lambda app, held: bind(app, held[1]), read
+    )
+
+    assert (bound.option, bound.stage) == (2, "bound")
+    assert seen.reference == "A-1"
+
+
+def _given(parameters: Any) -> tuple[Any, ...]:
+    """A statement's parameters in order, as a driver given them by name or by place takes them."""
+    return tuple(parameters.values() if isinstance(parameters, dict) else parameters)
+
+
+def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The one lock order: a write that touched its own option first would hold it while it
+    waited for the reference, and the write holding that waits for the option. A write added
+    to the book is added here."""
+    first = final_quote(book)
+    beside = Source("A-1", 1, "alternative")
+    quote = make(book, None, source=beside, values=policy_values())
+    ran: list[list[str]] = []
+
+    @contextmanager
+    def watched(engine: Any) -> Iterator[Any]:
+        with writing(engine) as connection:
+            statements: list[str] = []
+            ran.append(statements)
+            event.listen(
+                connection,
+                "before_cursor_execute",
+                lambda _c, _cur, statement, parameters, *_: statements.append(
+                    f"{' '.join(statement.split())} {_given(parameters)}"
+                ),
+            )
+            yield connection
+
+    monkeypatch.setattr("haute._quote_store._book.writing", watched)
+
+    def change(work: Any) -> None:
+        nonlocal quote
+        quote = work(quote)
+
+    change(lambda held: save(book, held, values=policy_values()))
+    change(lambda held: book.set_note("A-1", 2, actor=ANA, note="Call back"))
+    change(lambda held: book.assign("A-1", 2, version=held.version, actor=ANA, assignee=JO))
+    change(lambda held: book.archive("A-1", 2, version=held.version, actor=ANA))
+    change(lambda held: book.restore("A-1", 2, version=held.version, actor=ANA))
+    change(lambda held: book.finalise("A-1", 2, version=held.version, actor=ANA, release=RELEASE))
+    change(lambda held: bind(book, held))
+    book.record_export("A-1", 2, version=quote.version, actor=ANA)
+    change(lambda held: undo(book, held))
+    change(lambda held: book.amend("A-1", 2, version=held.version, actor=ANA, reason="More"))
+    make(book, "B-1", source=Source("A-1", first.option, "renewal"))
+
+    assert len(ran) == 11
+    for statements in ran:
+        assert statements[0].startswith("UPDATE quote_details SET quote_version"), statements[0]
+        assert statements[0].endswith("('A-1', 1)"), statements[0]
 
 
 # ── Changing a quote ────────────────────────────────────────────────────────

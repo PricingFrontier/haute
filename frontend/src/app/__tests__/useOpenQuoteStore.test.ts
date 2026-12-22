@@ -687,6 +687,33 @@ describe("useOpenQuoteStore", () => {
     expect(store().quote?.stage).toBe("final")
   })
 
+  it("keeps a bind's key though another quote's is answered while it is out", async () => {
+    vi.mocked(openAppQuote).mockImplementation(async (reference) => answer({ reference, stage: "final" }))
+    let landed!: (made: WorkbenchAppQuoteChangeResponse) => void
+    vi.mocked(changeAppQuoteOnce)
+      .mockReturnValueOnce(new Promise((resolve) => { landed = resolve }))
+      .mockImplementationOnce(async () => {
+        // The first quote's answer comes while the second's is out, and the second's is lost.
+        landed(changed({ reference: "Q-000001", stage: "bound", version: 2 }))
+        await new Promise((resolve) => setTimeout(resolve))
+        throw new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch"))
+      })
+      .mockResolvedValue(changed({ reference: "Q-000002", stage: "bound", version: 2 }))
+    await store().openQuote("Q-000001", 1, "edit")
+    const first = store().change("bind", {})
+    await store().openQuote("Q-000002", 1, "edit")
+
+    await store().change("bind", {})
+    await first
+    await store().change("bind", {})
+
+    const calls = vi.mocked(changeAppQuoteOnce).mock.calls
+    expect(calls.map((call) => call[0])).toEqual(["Q-000001", "Q-000002", "Q-000002"])
+    expect(calls[2][5]).toBe(calls[1][5])
+    expect(calls[1][5]).not.toBe(calls[0][5])
+    expect(store().quote).toMatchObject({ reference: "Q-000002", stage: "bound" })
+  })
+
   it("says each check Mark final was refused for, the quote left as it was", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     vi.mocked(changeAppQuote).mockRejectedValue(

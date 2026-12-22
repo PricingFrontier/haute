@@ -23,7 +23,8 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any, Literal, get_args
@@ -433,18 +434,6 @@ class QuoteBook:
         self._details = schema.details.table
         self._reference = schema.reference
         self._activity = schema.activity
-        options = self._details.alias("options")
-        #: The option bound under a row's reference, read beside the row.
-        self._bound = (
-            select(func.min(options.c.quote_option))
-            .where(
-                options.c[self._reference] == self._details.c[self._reference],
-                options.c.stage == "bound",
-            )
-            .correlate(self._details)
-            .scalar_subquery()
-            .label("bound_option")
-        )
         self.misfits = misfits
         self.environment = environment
 
@@ -569,11 +558,11 @@ class QuoteBook:
 
     def _get(self, connection: Connection, reference: str, option: int) -> AppQuote:
         row = connection.execute(
-            select(self._details, self._bound).where(*self._is(reference, option))
+            select(self._details).where(*self._is(reference, option))
         ).one_or_none()
         if row is None:
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
-        quote = self._quote(row)
+        quote = self._quote(row, self._bound(connection, [reference]))
         extras: dict[str, Any] = {}
         if quote.stage in ("final", "bound"):
             last = self._last(connection, reference, option, "finalised")
@@ -588,6 +577,18 @@ class QuoteBook:
             if last is not None:
                 extras.update(archived_by=last.actor, archived_at=last.occurred_at)
         return _replaced(quote, extras)
+
+    def _bound(self, connection: Connection, references: Collection[str]) -> dict[str, int]:
+        """The option bound under each of *references* that has one. Read by a statement of
+        its own, never beside a quote's row: a SQL Server whose reads lock would hold the row
+        as it waited for its sibling, and a write of the reference wait the other way round."""
+        details = self._details
+        held = connection.execute(
+            select(details.c[self._reference], details.c.quote_option).where(
+                details.c[self._reference].in_(sorted(references)), details.c.stage == "bound"
+            )
+        )
+        return {row[0]: int(row[1]) for row in held}
 
     def _last(
         self, connection: Connection, reference: str, option: int, action: str
@@ -604,7 +605,8 @@ class QuoteBook:
             .limit(1)
         ).one_or_none()
 
-    def _quote(self, row: Row[Any]) -> AppQuote:
+    def _quote(self, row: Row[Any], bound: Mapping[str, int]) -> AppQuote:
+        """*row* as the quote it is, with the option of its reference *bound* holds."""
         mapping = row._mapping
         details: dict[str, Any] = {}
         for name, _ in details_columns(self._reference):
@@ -634,7 +636,7 @@ class QuoteBook:
             note=mapping["handover_note"] or "",
             note_by=mapping["note_by"],
             note_at=mapping["note_at"],
-            bound_option=mapping[self._bound],
+            bound_option=bound.get(mapping[self._reference]),
         )
 
     def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
@@ -678,7 +680,7 @@ class QuoteBook:
         if cursor is not None:
             listed.append(self._cursor_filter(sort, cursor))
         query = (
-            select(self._details, self._bound, self._sort_key(sort).label("sort_key"))
+            select(self._details, self._sort_key(sort).label("sort_key"))
             .where(*listed)
             .order_by(*self._order(sort))
             .limit(limit + 1)
@@ -686,12 +688,13 @@ class QuoteBook:
         views: tuple[View, ...] = ("mine", "team", "archived")
         with self._engine.connect() as connection:
             rows = connection.execute(query).all()
+            bound = self._bound(connection, {row._mapping[self._reference] for row in rows})
             counts: dict[str, int] = {
                 name: self._count(connection, self._view_filter(name, actor)) for name in views
             }
             for name in STAGES:
                 counts[name] = self._count(connection, *where, self._details.c.stage == name)
-        quotes = [self._quote(row) for row in rows[:limit]]
+        quotes = [self._quote(row, bound) for row in rows[:limit]]
         return QuotePage(
             quotes=quotes,
             next_cursor=self._encode_cursor(sort, rows[limit - 1]) if len(rows) > limit else None,
@@ -965,7 +968,7 @@ class QuoteBook:
         try:
             with writing(self._engine) as connection:
                 if source is not None:
-                    self._hold(connection, source.reference)
+                    self._hold(connection, source.reference, source.option)
                 done = self._replayed(connection, operation, actor, "created", None, None)
                 if done is None:
                     return self._insert(connection, operation, actor, values, at, keyed, source)
@@ -1059,7 +1062,7 @@ class QuoteBook:
         written = as_written(values, managed, self._reference)
         document = None if priced is None else priced.document
         try:
-            with writing(self._engine) as connection:
+            with self._changing(reference, option) as connection:
                 # The rows are made for the tables as they are now, which a kept value names.
                 self._check_tables(connection)
                 rows = with_outputs(
@@ -1238,17 +1241,26 @@ class QuoteBook:
                 label=label,
             )
 
-    def _hold(self, connection: Connection, reference: str) -> None:
-        """Hold *reference* for the transaction, by its option 1 row, which every write that
-        rests on more than its own quote holds first: another such write of the reference waits
-        until this one ends, and then reads what it wrote."""
+    @contextmanager
+    def _changing(self, reference: str, option: int) -> Iterator[Connection]:
+        """A write transaction on the quote, holding its reference from its start
+        (:meth:`_hold`). Every write of a quote the store keeps goes through here."""
+        with writing(self._engine) as connection:
+            self._hold(connection, reference, option)
+            yield connection
+
+    def _hold(self, connection: Connection, reference: str, option: int) -> None:
+        """Hold *reference* for the transaction, by its option 1 row: another write of the
+        reference waits until this one ends, and then reads what it wrote. Held before anything
+        of the reference is written or a rule read, so that no two writes each hold a row the
+        other reads. Refused, naming the quote asked for, *option*'s, when there is none."""
         held = connection.execute(
             update(self._details)
             .where(*self._is(reference, 1))
             .values(quote_version=self._details.c.quote_version)
         )
         if held.rowcount != 1:
-            raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, 1)}.")
+            raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
 
     def _refuse_derived(self, connection: Connection, source: Source) -> None:
         """Refuse what *source*'s reference, held, takes no more once an option of it is bound:
@@ -1497,7 +1509,7 @@ class QuoteBook:
         change."""
         actor = _check_principal(actor, "Who exports a quote")
         at = self._clock()
-        with writing(self._engine) as connection:
+        with self._changing(reference, option) as connection:
             quote = self._get(connection, reference, option)
             if quote.version != version:
                 raise StaleQuoteError(f"{quote.label} has changed since you opened it.")
@@ -1521,7 +1533,7 @@ class QuoteBook:
         actor = _check_principal(actor, "Who writes a note")
         note = note.strip()
         at = self._clock()
-        with writing(self._engine) as connection:
+        with self._changing(reference, option) as connection:
             held = connection.execute(
                 update(self._details)
                 .where(*self._is(reference, option), self._details.c.archived == false())
@@ -1555,17 +1567,16 @@ class QuoteBook:
     ) -> AppQuote:
         """One compare-and-swap on the quote's ``quote_details`` row over *version*, where it is
         *archived* and at one of *stages*: its *changed* details set, its administration saying
-        who changed it and when, its version moved on, with its activity row. One *keyed* first
-        holds the quote's reference, in the same transaction: it answers what its key wrote when
-        that landed, and otherwise is refused as its rule says of the quote as it then is."""
+        who changed it and when, its version moved on, with its activity row. One *keyed*
+        answers what its key wrote when that landed, and otherwise is refused as its rule says
+        of the quote as it then is."""
         actor = _check_principal(actor, "Who changes a quote")
         if keyed is not None:
             _check_operation(keyed.operation)
         at = self._clock()
         details = self._details
-        with writing(self._engine) as connection:
+        with self._changing(reference, option) as connection:
             if keyed is not None:
-                self._hold(connection, reference)
                 done = self._replayed(connection, keyed.operation, actor, action, reference, option)
                 if done is not None:
                     return done

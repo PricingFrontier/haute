@@ -3633,18 +3633,24 @@ Out of scope:
   Duplicates rest on nothing. A final option can be renewed too, so a renewal restored, or
   made, after the Undo is one of a final quote.
 
-  Two of these at once leave what one after the other would. Bind, Undo, and making a
-  quote from another each are one transaction that first holds the option 1 row of the
-  reference it acts on or makes from, and only then reads what it could be refused for, so
-  the second reads what the first wrote. For that the app's connections to a server
-  database read what is committed (`READ COMMITTED`), which the app sets on each whatever
-  the database's own default, as one reading a snapshot from before it waited would miss
-  it.
+  Two of these at once leave what one after the other would. Every write of a quote the
+  store keeps, a save and a note among them, and making a quote from another are each one
+  transaction that first holds the option 1 row of the reference it acts on or makes from,
+  and only then writes, or reads what it could be refused for. So the second reads what the
+  first wrote, and no two of them each hold a row the other waits for, as a save that held
+  its own option and then read which is bound would against a Bind. For that the app's
+  connections to a server database read what is committed (`READ COMMITTED`), which the app
+  sets on each whatever the database's own default, as one reading a snapshot from before it
+  waited would miss it. Which option is bound is read by a statement of its own, so that on
+  a SQL Server whose reads lock, opening a quote as it is bound ends neither.
 
   A release on a Haute from before Bind knows neither the stage nor what is recorded of it:
   its Quotes page fails while it would list a bound quote, and so does the History of any
   quote ever bound, undone since or not. So once a quote has been bound, a release is undone
-  on the Haute it runs, putting back the pipeline and not the Haute.
+  on the Haute it runs, putting back the pipeline and not the Haute. A rollout that fails
+  its checks puts the whole release before it back, Haute included, so while the first
+  release with Bind is rolling out, the few minutes until its run ends, nothing is to be
+  bound; one bound then is lost to nobody, and shows again once a release with Bind runs.
 
   Each creation, save, bind and undo carries an operation key, bound to who sent it, the quote
   and what

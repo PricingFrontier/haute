@@ -295,23 +295,24 @@ interface KeyedChange {
 
 const isKeyed = (change: QuoteChange): change is KeyedQuoteChange => change === "bind" || change === "undo"
 
-/** The keyed change sent and not answered, which may have landed. */
-const heldChange = memoryHold<KeyedChange>(
-  (made) => made.operation,
-  (made) => contentWithout(made, "operation"),
-)
+/** A hold for one keyed change. */
+const changeHold = () => memoryHold<KeyedChange>((made) => made.operation, (made) => contentWithout(made, "operation"))
+
+/** The hold of the keyed change sent last, which may have landed unanswered. */
+let heldChange = changeHold()
 
 /**
  * Send `change`, a Bind or an Undo, once: asked for again as it was after its answer was lost,
- * it goes under the key it was first sent under. One held that asked for anything else, another
- * quote or version among them, is let go: each names the version it is made on, so of two over
- * one version the server takes one.
+ * it goes under the key it was first sent under. Anything else, another quote or version among
+ * them, goes under a key and a hold of its own, the one before left to its own: each names the
+ * version it is made on, so of two over one version the server takes one, and an answer come
+ * late to the first lets go of nothing of the second's.
  */
 function changeOnce(asked: Omit<KeyedChange, "operation">): Promise<WorkbenchAppQuoteChangeResponse> {
   const held = heldChange.held()
   const made = { ...asked, operation: operationKey() }
   const again = held !== null && heldChange.content(held) === heldChange.content(made)
-  if (!again) heldChange.hold(null)
+  if (!again) heldChange = changeHold()
   return sendHeld(heldChange, again ? held : made, (made, ticket) =>
     changeAppQuoteOnce(made.reference, made.option, made.change, made.version, made.fields, made.operation, ticket))
 }

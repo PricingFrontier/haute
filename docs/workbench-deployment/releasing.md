@@ -99,6 +99,8 @@ Before you start, check whether the release came with a type or key change in th
 
 **Keep the version of Haute once a quote is bound.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a bound quote, nor the history of one that was bound.
 
+The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs.
+
 ## Trying a branch on the dev app
 
 With a dev app ([The apps](targets/azure-container-apps.md#the-apps)), you can try a branch on a hosted app before you merge it. The dev stage runs only when someone starts it, on the branch or pull request to try:
