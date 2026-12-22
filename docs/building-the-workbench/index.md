@@ -22,6 +22,7 @@ If the project has no workbench yet, begin with [Turning it on](#turning-it-on) 
 | Set the checks a quote must pass before it is marked final | [Validation](preview.md#validation) |
 | Keep test quotes and price them again as the pipeline changes | [Test quotes](preview.md#test-quotes) |
 | Show a sheet, section or field only when the quote needs it | [Show When](show-when.md) |
+| Price a change to a policy, or its cancellation | [MTAs and Cancellations](mtas-and-cancellations.md) |
 | Fill a quote from a file, a database or an API, or export it to Excel | [Imports and Exports](imports-and-exports.md) |
 | See what underwriters see | [The Underwriter App](underwriter-app.md) |
 | Read a workbench change in a pull request, or see what each file holds | [Workbench Files](files.md) |

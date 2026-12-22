@@ -3350,6 +3350,8 @@ no longer has; and `InputSource` in
   History keeping the version sent; the content version moving with what a quote holds alone,
   and a quote kept before it was; two Actions, an Action and a save, and an Undo and a Restore
   of a renewal sent at once each leaving one after the other, on SQL Server by its locks too;
+  the docs' own SQL (`docs/workbench-deployment/database/reading-quotes.md`) reading the
+  version in force on a day and what a policy has cost;
   and the list's stages and counts.
 - `tests/test_workbench_app_changes.py` covers one through the app's routes, on a release that
   prices a change from the version before it: made, priced naming the quote, saved at the
@@ -4898,6 +4900,12 @@ no longer has; and `InputSource` in
   Output's tables with the tolerance and lets a quote leave a table out of the pre-check. `tests/test_assistant_ops.py` covers the
   assistant's refusals and its wiring to a Workbench Input's frames, and
   `tests/test_codegen_roundtrip_property.py` round-trips one in its corpus.
+- The worked pipeline: `tests/test_workbench_worked_pipeline.py` builds the pipeline
+  `docs/building-the-workbench/mtas-and-cancellations.md` works through from the page's own
+  code, bands, rates and lists of what each node reads, and prices it as a release does: each
+  row of what the page says a change charges, a table compared row by row, a schedule of a
+  thousand rows priced while each join says how its keys match and refused without, and the
+  two versions stacked and grouped refused by the build.
 - The previous version: `tests/test_workbench_previous.py` covers the ports the setting gives
   and the columns each holds, a port that is a table's own too refused, a request's schema
   with and without it, the version read under the quote that changes it, a new quote's

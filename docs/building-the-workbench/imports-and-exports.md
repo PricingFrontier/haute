@@ -76,6 +76,7 @@ Most Exports don't run yet: in Preview and the underwriter app they are greyed o
 
 - In Preview, press it and your browser downloads the workbook of the sample as it was last priced. It is greyed out from the moment you change the sample until its new price arrives.
 - In the underwriter app, it runs on a final or bound quote. The workbook holds the quote as it was saved and records the release that priced it as the workbook's **Haute release** property, and the quote's history shows who exported it. It is greyed out while the quote is a draft.
+- An [MTA or a cancellation](underwriter-app.md#mtas-and-cancellations) exports once it is actioned, and before that whenever **Action** could be pressed, so you can send the insured its price.
 
 It is greyed out anywhere while the Export has a problem.
 

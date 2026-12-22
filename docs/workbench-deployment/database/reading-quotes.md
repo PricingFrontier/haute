@@ -43,6 +43,47 @@ WHERE d.stage IN ('final', 'bound')
 GROUP BY d.broker;
 ```
 
+## Policies and their changes
+
+A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbench/underwriter-app.md#mtas-and-cancellations) of it is a quote of its own under the policy's reference, with the next **quote_option**. It holds the whole policy as the change leaves it, not only what changed.
+
+| Column of `quote_details` | Holds |
+|---|---|
+| **transaction_type** | `new`, `mta` or `cancellation`. It can be empty on a quote saved before Haute had the column, which is a `new` one |
+| **stage** | `draft`, `final` or `bound` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
+| **effective_date** | The day the change takes effect. Empty on a quote |
+
+The option of each policy in force on a day, here 8 August 2026:
+
+```sql
+SELECT d.quote_reference, d.quote_option
+FROM quote_details AS d
+WHERE d.stage IN ('bound', 'actioned')
+  AND COALESCE(d.transaction_type, 'new') <> 'cancellation'
+  AND '2026-08-08' BETWEEN d.inception_date AND d.expiry_date
+  AND d.quote_option = (
+    SELECT MAX(v.quote_option)
+    FROM quote_details AS v
+    WHERE v.quote_reference = d.quote_reference
+      AND v.stage IN ('bound', 'actioned')
+      AND '2026-08-08' BETWEEN v.inception_date AND v.expiry_date
+      AND COALESCE(v.effective_date, v.inception_date) <= '2026-08-08'
+  );
+```
+
+Changes are made in the order of their dates, so the highest option to have started is the one in force. A policy is not in force on the day its cancellation takes effect. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
+
+What each policy has cost in all is the sum of what its bound quote and its actioned changes each charged. With `amount` in a `pricing` table, as in [the example pipeline](../../building-the-workbench/mtas-and-cancellations.md#the-example):
+
+```sql
+SELECT d.quote_reference, SUM(p.amount) AS premium
+FROM quote_details AS d
+JOIN pricing AS p ON p.quote_reference = d.quote_reference
+                 AND p.quote_option = d.quote_option
+WHERE d.stage IN ('bound', 'actioned')
+GROUP BY d.quote_reference;
+```
+
 ## What the tables hold
 
 A table holds each quote as it was last saved:

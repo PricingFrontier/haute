@@ -10,13 +10,14 @@ The bar at the top names the release and, beside it, the environment the app kee
 
 ## The Quotes page
 
-The app opens on the Quotes page. On the left are **My work** (the quotes with you), **Team** and **Archived**. Also on the left are the stages of the list on screen, **Draft**, **Final** and **Bound**, each with its count.
+The app opens on the Quotes page. On the left are **My work** (the quotes with you), **Team** and **Archived**. Also on the left are the stages of the list on screen, **Draft**, **Final** and **Bound**, each with its count. An app that prices [MTAs and cancellations](#mtas-and-cancellations) has their stages too, **Quote** and **Actioned**.
 
 Each row shows:
 
 - the quote's reference and option (`ABC-1/2`);
 - its quote name (or its insured when it has no name, or its reference and option when it has neither);
 - its insured, broker and inception date, under the labels the sheets give them;
+- its stage, with **MTA** or **Cancellation** before it when it is one;
 - under **Validation**, a green tick when the quote as last saved passes every check, and a red cross when it doesn't.
 
 To find a quote:
@@ -35,9 +36,10 @@ The **Actions** menu holds what you do to the quote as a whole:
 
 | Action | What it does |
 |---|---|
-| **Duplicate**, **Renew** | Open the [New quote](#new-quote) window over the list, filled from the quote as it is saved, its name included, with the reference blank. For a renewal, **is_renewal** is ticked. Key the new reference and **Create**. While an option of the reference is [bound](#binding-a-quote), only that one can be renewed |
-| **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the reference is bound |
-| **Archive** | Takes the quote out of the lists; it opens read only until restored. You can undo it from the message it shows, and in **Archived**, **Restore** brings it back. An archived quote is restored from this menu only. A bound quote can't be archived |
+| **Duplicate**, **Renew** | Open the [New quote](#new-quote) window over the list, filled from the quote as it is saved, its name included, with the reference blank. For a renewal, **is_renewal** is ticked. Key the new reference and **Create**. Once an option of the reference is [bound](#binding-a-quote), only the policy as it now stands can be renewed |
+| **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the reference is bound. An alternative of an MTA is another MTA of the same policy |
+| **MTA**, **Cancel policy** | Make a [mid-term adjustment or a cancellation](#mtas-and-cancellations) of a bound policy. In an app that prices them |
+| **Archive** | Takes the quote out of the lists; it opens read only until restored. You can undo it from the message it shows, and in **Archived**, **Restore** brings it back. An archived quote is restored from this menu only. A bound quote and an actioned change can't be archived |
 | **Copy link** | Copies the quote's address |
 
 A quote made from another is linked to it.
@@ -69,8 +71,9 @@ The bar holds the quote's reference and option (`ABC-1/2`), its name (its `quote
 | **Save** | Saves the quote with its price ([Saving a quote](#saving-a-quote)) |
 | **Mark final** | Makes the quote the final quotation, once it is saved with a price of the running release and passes every check the analyst set: required columns, ranges, allowed values and validations ([Validation](preview.md#validation)). Until then it is greyed out, and **Validation** lists what fails |
 | **Bind** | On a final quote: makes it the bound quote of its reference ([Binding a quote](#binding-a-quote)) |
+| **Action** | On an MTA or a cancellation, in **Mark final**'s place: makes the change to the policy ([MTAs and cancellations](#mtas-and-cancellations)). It is greyed out for the same reasons as **Mark final** |
 | **Validation** | Outlined green while the quote on the sheets passes every check, and red, with the number failing, while it fails any. Press it to list what fails. It reads what is on the sheets now, saved or not |
-| **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for amending it or undoing its bind. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
+| **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for amending it or undoing it. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
 
 A final quote can't be saved until someone amends it. On a final quote, **Amend** takes the place of **Mark final**. It asks for a reason and takes the quote back to **Draft**. The quote's next save replaces the final quotation.
 
@@ -80,7 +83,7 @@ Beneath the bar are:
 - where it came from
 - who it is with, which you can change
 
-Assigning, archiving, restoring, marking final, amending and binding a quote, and undoing its bind, change those details alone: its values and price are kept. **Activity**, under **History**, shows when it moved.
+Assigning, archiving, restoring, marking final, amending, binding and actioning a quote, and undoing either of the last two, change those details alone: its values and price are kept. **Activity**, under **History**, shows when it moved.
 
 ### Saving a quote
 
@@ -98,10 +101,29 @@ A quote opens on the sheets of the release the app is running, whichever release
 When the insured takes a final quote up, press **Bind**. The quote becomes **Bound**: the policy as it was sold, with the values and price it was marked final with.
 
 - It needs an inception date and an expiry date, in that order. If one is missing, **Bind** is greyed out: amend the quote, fill the date in and mark it final again.
-- One option of a reference is bound at a time. While one is, no other option can be bound or renewed, and no alternative can be made under the reference. Options already there can still be saved and marked final.
-- A bound quote can't be saved, amended or archived. You can still assign it, write its note, run its Exports, duplicate it and renew it.
+- One option of a reference is bound at a time. While one is, no other option can be bound or renewed, and no alternative of a quote can be made under the reference. Options already there can still be saved and marked final.
+- A bound quote can't be saved, amended or archived. You can still assign it, write its note, run its Exports, duplicate it, renew it and make an MTA or a cancellation of it.
 
-If a quote was bound by mistake, **Undo bind**, in **Amend**'s place, takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal that isn't archived, naming the renewal.
+If a quote was bound by mistake, **Undo bind**, in **Amend**'s place, takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal, an MTA or a cancellation that isn't archived, naming it.
+
+### MTAs and cancellations
+
+A mid-term adjustment (MTA) changes a bound policy from a day, and a cancellation ends it on a day. The app offers both once the pipeline prices them ([MTAs and Cancellations](mtas-and-cancellations.md)).
+
+1. On the policy's row on the Quotes page, choose **Actions**, then **MTA** or **Cancel policy**. Start from the policy as it now stands: the bound quote or, once it has been changed, its latest actioned MTA. On any other row both are greyed out.
+2. Key the **Effective date**, any day from the policy's inception to its expiry. After an MTA, the next change can't be dated before it. A cancellation needs its **Cancellation reason** too, and can take a **Cancellation fee**.
+3. **Create** makes the change the policy's next option (`ABC-1/2` from `ABC-1/1`), at the stage **Quote**, and opens it.
+4. For an MTA, type what changes. The price is the price of the change. **Save** keeps it, as it does a quote.
+5. When the insured agrees, press **Action**. The change becomes **Actioned**, and the policy now stands as it says.
+
+| | What you can type |
+|---|---|
+| **MTA** | Everything but the inception date, the expiry date and the quote's name |
+| **Cancellation** | Its effective date, its reason and its fee |
+
+- **Several at once.** A policy can have any number of changes at **Quote**, such as two versions of an MTA for the insured to choose from. Once one is actioned the others are out of date: they open read only, and a notice says what was done. Make the change again from the policy as it now stands, or archive it.
+- **An actioned change** can't be saved or archived. You can still assign it, write its note and run its Exports, and renew the policy from it. You can also make the next change from an actioned MTA. A cancelled policy takes no other change.
+- **Undo action**, in **Action**'s place, takes a change actioned by mistake back to **Quote** and asks for a reason. Changes are undone last first: it is refused while a later change, or a renewal, that isn't archived was made from this one, naming it.
 
 ### When someone else saved it
 

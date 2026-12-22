@@ -9,6 +9,8 @@ do."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -840,3 +842,52 @@ def test_what_was_written_for_a_change_is_what_a_save_of_it_keeps(
     }
     assert saved.values["policy"] == written["policy"]
     assert saved.quote.kind == "cancellation"
+
+
+# ── Read with SQL ───────────────────────────────────────────────────────────
+
+
+def _documented_sql() -> tuple[str, str]:
+    """The page's two queries of policies and their changes, as printed: the options in force
+    on 8 August 2026, and what each policy has cost."""
+    page = (
+        Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
+    ).read_text(encoding="utf-8")
+    [section] = re.findall(r"^## Policies and their changes\n(.*?)^## ", page, re.M | re.S)
+    [in_force, cost] = re.findall(r"```sql\n(.*?);\n```", section, re.S)
+    return in_force, cost
+
+
+def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_cost(
+    book: QuoteBook, bound: Any, store: Target
+) -> None:
+    in_force, cost = _documented_sql()
+
+    def on(day: str) -> list[tuple[Any, ...]]:
+        assert in_force.count("2026-08-08") == 3
+        return sorted(sql(store, in_force.replace("2026-08-08", day)))
+
+    mta = action(book, save_change(book, change(book, bound)))
+    # One at quote, and a draft of another reference, are no version of any policy.
+    save_change(book, change(book, mta))
+    save(book, make(book, "B-1"))
+    # A quote bound before Haute kept what a quote is.
+    store.run("UPDATE quote_details SET transaction_type = NULL WHERE quote_option = 1")
+
+    days = [("2026-12-31", []), ("2027-01-01", [1]), ("2027-02-28", [1]), (MIDYEAR, [2])]
+    for day, options in [*days, ("2027-12-31", [2]), ("2028-01-01", [])]:
+        assert on(day) == [("A-1", option) for option in options], day
+
+    ended = change(book, mta, "cancellation", effective_date="2027-06-01")
+    cancellation = save_change(
+        book,
+        ended,
+        values=change_values(effective_date="2027-06-01", cancellation_reason="Sold the fleet"),
+    )
+    action(book, cancellation)
+
+    assert (on("2027-05-31"), on("2027-06-01")) == ([("A-1", 2)], [])
+    # The form's own table and output in place of the page's.
+    charged = cost.replace("pricing AS p", "premium AS p").replace("p.amount", "p.total_premium")
+    [(each,)] = set(sql(store, "SELECT total_premium FROM premium WHERE quote_reference = 'A-1'"))
+    assert sql(store, charged) == [("A-1", pytest.approx(3 * each))]

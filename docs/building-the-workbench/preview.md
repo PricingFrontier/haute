@@ -102,7 +102,7 @@ When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a
 
 ## An MTA or a cancellation
 
-Make the sample a change to the policy it holds, to see the pipeline price a mid-term adjustment (MTA) or a cancellation:
+Make the sample a change to the policy it holds, to see the pipeline price a mid-term adjustment (MTA) or a cancellation ([MTAs and Cancellations](mtas-and-cancellations.md) builds a pipeline that does):
 
 1. Turn on **Previous version** in the [Workbench Input](../building-models/nodes/workbench-input.md#previous-version)'s panel.
 2. In Preview, type a quote with its inception and expiry dates, and wait for its price.

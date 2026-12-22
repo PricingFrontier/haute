@@ -57,12 +57,12 @@ The node then also gives each of the workbench's tables as that version held it:
 | The table's name between `previous_` and `_input` (`previous_ce_equipment_input`) | The table's inputs in the version being changed |
 | The table's name between `previous_` and `_output` (`previous_premium_output`) | The table's outputs in that version, as they were priced |
 
-- **Joining them.** Every row carries the reference and option of the quote being priced. Join a previous table to the current one on the reference, **quote_option** and, for a table with many rows, its index. Its rows come in its index's order.
+- **Joining them.** Every row carries the reference and option of the quote being priced. Join a previous table to the current one on the reference, **quote_option** and, for a table with many rows, its index. Say how the keys match (`validate="1:1"`), without which a quote with many rows is refused when it is priced. The rows come in the index's order.
 - **On a new quote.** There is no earlier version. A table with one row per quote is one row of nulls, and a table with many rows has none. Fill the nulls (a previous premium of 0, for example), so one set of steps prices a new quote and an MTA alike.
 - **What a quote is.** `quote_details.transaction_type` says it: `new`, `mta` or `cancellation`.
 - **Turning it off.** The outputs go, with the connections to them. **Undo** brings both back.
 
-Preview the pipeline on one by making the sample an MTA or a cancellation in the workbench's Preview ([An MTA or a cancellation](../../building-the-workbench/preview.md#an-mta-or-a-cancellation)).
+[MTAs and Cancellations](../../building-the-workbench/mtas-and-cancellations.md) builds a pipeline that prices all three, step by step. Preview the pipeline on one by making the sample an MTA or a cancellation in the workbench's Preview ([An MTA or a cancellation](../../building-the-workbench/preview.md#an-mta-or-a-cancellation)).
 
 Building the app and deploying stop while **Previous version** is on and nothing the response is made from reads one of these outputs, since an MTA would then be priced as a new quote. Connect one, or turn the setting off.
 
