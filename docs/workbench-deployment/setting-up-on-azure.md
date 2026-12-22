@@ -1646,7 +1646,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | What you see | Where to look |
 |---|---|
 | The run waits for permission to use something | Section 12, step 8, for what it names |
-| The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). The agent is **Online** (section 6) |
+| The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). On a machine you keep, the agent is **Online** (section 6). On a pool of fresh machines, each job waits some minutes for its machine before it starts ([A fresh machine for each job](#a-fresh-machine-for-each-job)) |
 | "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python: section 6, step 5 |
 | `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 3 |
 | **Lock file and ruff checks** fails, saying the lock is missing or out of date | The package lock: section 13, step 3 |
@@ -1731,7 +1731,7 @@ The shared pieces are already there, so you only make what belongs to the new wo
 
 1. Do section 1.
 2. Skip sections 2 to 6, except for what the new project needs of its own:
-    - its Python version on the build agents (section 6, step 5);
+    - its Python version on a build machine you keep (section 6, step 5);
     - if a firewall limits the apps, the hosts its Imports reach (section 2, step 3);
     - if a firewall limits the build agents, its Databricks workspace's host, its base image's registry if that differs, and the hosts its Python comes from (section 2, step 4).
 3. Do sections 7 and 8.
@@ -1754,7 +1754,7 @@ In the browser, section 9 then makes the environment along with `marine-staging`
 
 ### A fresh machine for each job
 
-Microsoft's Managed DevOps Pools makes a build machine for each job and discards it afterwards, so nothing one job does is there for the next ([Microsoft's overview](https://learn.microsoft.com/azure/devops/managed-devops-pools/overview)). It can use the same machine images as Microsoft's own agents, which is what Haute's pipeline is written for, so there is nothing to install.
+Microsoft's Managed DevOps Pools makes a build machine for each job and discards it afterwards, so nothing one job does is there for the next ([Microsoft's overview](https://learn.microsoft.com/azure/devops/managed-devops-pools/overview)). It can use the same machine images as Microsoft's own agents, which is what Haute's pipeline is written for, so there is nothing to install. Section 6's steps, and what [Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run) says of an agent of your own, are for a machine you keep: a pool's machines come with Python already, and keep nothing a job leaves.
 
 **Each job waits while its machine starts.** Microsoft says the wait is anything from a few moments to 15 minutes ([Microsoft's scaling page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-scaling)). When a workbench was released through a pool behind a firewall, it was about 4 minutes for each job. A release has several jobs: running one at a time, a merge reached staging in about 32 minutes, against about 8 on a machine you keep. The same page of Microsoft's has standby agents, machines kept ready for the next job. Haute hasn't been run with them.
 
@@ -1769,9 +1769,11 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
 
     - **Quota.** Pools have a quota of their own, for each region and each family of machine sizes, and a subscription can start with none. In the portal, search for **Quotas**, choose **Managed DevOps Pools**, and set the subscription and region yourself: the page can open on another subscription. The pool's default size, `Standard D2ads v5`, has 2 cores and counts under **Standard DADSv5 Family vCPUs**. If the limit is less than 2 cores for each machine you want running at once, choose **Request adjustment**, give the new limit and **Submit**. A request can be granted in about a minute. Microsoft's page says what to do when one isn't.
 
-2. **Give the pool a subnet of its own.** In section 2, delegate `snet-build-agents` to `Microsoft.DevOpsInfrastructure/pools`. No other pool or resource can use a subnet that is delegated to a pool ([Microsoft's networking page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-networking)). So if a machine you keep is already in `snet-build-agents`, make another subnet for the pool, in the same virtual network. It needs an address for each machine that runs at once. Do section 2's steps 4 and 5 for it as usual.
+2. **Give the pool a subnet of its own.** No other pool or resource can use a subnet that is delegated to a pool ([Microsoft's networking page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-networking)). If nothing is in `snet-build-agents`, use it. If something is, such as a machine you keep or a private endpoint, make another subnet for the pool in the same virtual network. It needs an address for each machine that runs at once.
 
-    Microsoft's page also asks for two roles on the virtual network, **Reader** and **Network Contributor**, for its own service's principal, `DevOpsInfrastructure`.
+    The pool's subnet is the build agents' subnet in section 2. Do for it what that section does for the build agents, with its name wherever a step or a command says `snet-build-agents`: the rows from the build agents in step 2, if your company blocks traffic inside its network, and steps 4 and 5.
+
+    Then delegate the subnet to `Microsoft.DevOpsInfrastructure/pools`, and give Microsoft's pool service the two roles its page asks for on the virtual network: **Reader** and **Network Contributor**, for the principal named `DevOpsInfrastructure`.
 
     === "Browser"
 
@@ -1780,7 +1782,8 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
     === "Terminal"
 
         ```bash
-        az network vnet subnet update --resource-group $VNET_RG --vnet-name $VNET --name snet-build-agents \
+        POOL_SUBNET=snet-build-agents   # or the subnet you made for the pool
+        az network vnet subnet update --resource-group $VNET_RG --vnet-name $VNET --name $POOL_SUBNET \
           --delegations Microsoft.DevOpsInfrastructure/pools --output none
         POOLS_ID=$(az ad sp list --filter "displayName eq 'DevOpsInfrastructure'" --query '[0].id' --output tsv)
         VNET_ID=$(az network vnet show --resource-group $VNET_RG --name $VNET --query id --output tsv)
@@ -1810,8 +1813,8 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
 
     - Before it took a job, each new machine asked for Microsoft's pool service (`*.prod.manageddevops.microsoft.com` and `*.queue.core.windows.net`), for Azure DevOps, and for the three package sources in section 2's table.
     - Nothing went through the firewall but HTTP on port 80 and HTTPS on port 443.
-    - **`md-*.blob.storage.azure.net`**, which Microsoft lists for a pool with a data disk, was asked for by every machine of a pool without one. `*.blob.core.windows.net` doesn't cover it. With it refused, the jobs ran all the same. With it allowed, each machine was ready in about 2 and a half minutes in place of 4, in the one run that tried it. A firewall that takes `*` only at the start of a name needs `*.blob.storage.azure.net`.
-    - **The three GitHub hosts** in section 2's table were asked for, although the image had the project's Python ([the image's contents](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) lists the versions it comes with). `haute app build` looks for the exact Python version of the app's base image. When the machine's copy is another version, uv downloads that one: from `releases.astral.sh`, or from GitHub when that is refused. With all of those refused it carried on with the machine's copy. One release to the dev app went through that way, for a project on Python 3.14.
+    - **`md-*.blob.storage.azure.net`**, which Microsoft lists for a pool with a data disk, was asked for by every machine of a pool without one. `*.blob.core.windows.net` doesn't cover it. With it refused, the jobs ran all the same. With it allowed, in the one run that tried it, the six jobs' waits had a median of about 2 and a half minutes, against about 4. A firewall that takes `*` only at the start of a name needs `*.blob.storage.azure.net`.
+    - **GitHub** was asked for, although the image had the project's Python ([the image's contents](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) lists the versions it comes with): `github.com` and `release-assets.githubusercontent.com` in the jobs that build the release, and `raw.githubusercontent.com` in the jobs that use the Azure CLI. In the first, `haute app build` looks for the exact Python version of the app's base image. When the machine's copy is another version, uv downloads that one: from `releases.astral.sh`, or from GitHub when that is refused. With `releases.astral.sh` and all three GitHub hosts refused it carried on with the machine's copy. One release to the dev app went through that way, for a project on Python 3.14.
 
 5. **Run a command on a fresh machine.** You can't sign in to one, so a check that says to run a command on a build agent, such as section 9's, runs as a step of a small pipeline. Save this as a file in a repository of the Azure DevOps project, with the command as its last line:
 
@@ -1827,7 +1830,29 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
       - script: nslookup check.<default domain>
     ```
 
-    Make a pipeline from the file and run it. [Section 12](#12-azure-devops), step 7 shows how a pipeline is made: give this file's path in place of `/azure-pipelines.yml`, and leave out the policy. Its first run waits until you let the pipeline use the pool, as section 12, step 8 does. The step's log has the command's answer.
+    Commit the file and push it, on any branch. Then make a pipeline from it, let that pipeline use the pool, and run it. Without the permission, the run waits and never starts.
+
+    === "Browser"
+
+        1. Make the pipeline as [section 12](#12-azure-devops), step 7's Browser pane makes the project's, choosing **Existing Azure Pipelines YAML file** with this file's branch and path. Leave the policy out.
+        2. Let it use the pool, as section 12, step 8's Browser pane does for the agent pool. Leave the service connections and the environments out: this pipeline uses none of them.
+        3. Run the pipeline, on the file's branch.
+
+    === "Terminal"
+
+        Run the lines at the start of [section 12](#12-azure-devops)'s Terminal pane first, for `ADO` and `ADO_URL`. Then:
+
+        ```bash
+        CHECK_ID=$(az pipelines create --name pool-check --repository <repository> --repository-type tfsgit \
+          --branch <branch> --yml-path <file> --skip-first-run true --query id --output tsv)
+        QUEUE_ID=$(az pipelines queue list --queue-name <agent pool> --query '[0].id' --output tsv)
+        az rest --method patch --resource $ADO --output none \
+          --url "$ADO_URL/_apis/pipelines/pipelinePermissions/queue/$QUEUE_ID?api-version=7.1-preview.1" \
+          --body "{\"pipelines\": [{\"id\": $CHECK_ID, \"authorized\": true}]}"
+        az pipelines run --id $CHECK_ID --branch <branch> --output none
+        ```
+
+    Open the run in Azure DevOps: the step's log has the command's answer.
 
 6. **Give the pool's name where later sections ask for the agent pool's:** in section 12, step 8, and as `runner` in section 13, step 1.
 
