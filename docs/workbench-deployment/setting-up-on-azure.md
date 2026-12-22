@@ -1754,7 +1754,7 @@ In the browser, section 9 then makes the environment along with `marine-staging`
 
 ### A fresh machine for each job
 
-Microsoft's Managed DevOps Pools makes a build machine for each job and discards it afterwards, so nothing one job does is there for the next ([Microsoft's overview](https://learn.microsoft.com/azure/devops/managed-devops-pools/overview)). It can use the same machine images as Microsoft's own agents, which is what Haute's pipeline is written for, so there is nothing to install. Section 6's steps, and what [Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run) says of an agent of your own, are for a machine you keep: a pool's machines come with Python already, and keep nothing a job leaves.
+Microsoft's Managed DevOps Pools makes a build machine for each job and discards it afterwards, so nothing one job does is there for the next ([Microsoft's overview](https://learn.microsoft.com/azure/devops/managed-devops-pools/overview)). It can use the same machine images as Microsoft's own agents, which is what Haute's pipeline is written for, so there is nothing to install. Section 6's steps, and what [Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run) says of an agent of your own, are for a machine you keep: a pool's machines come with several versions of Python already, and keep nothing a job leaves.
 
 **Each job waits while its machine starts.** Microsoft says the wait is anything from a few moments to 15 minutes ([Microsoft's scaling page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-scaling)). When a workbench was released through a pool behind a firewall, it was about 4 minutes for each job. A release has several jobs: running one at a time, a merge reached staging in about 32 minutes, against about 8 on a machine you keep. The same page of Microsoft's has standby agents, machines kept ready for the next job. Haute hasn't been run with them.
 
@@ -1814,7 +1814,8 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
     - Before it took a job, each new machine asked for Microsoft's pool service (`*.prod.manageddevops.microsoft.com` and `*.queue.core.windows.net`), for Azure DevOps, and for the three package sources in section 2's table.
     - Nothing went through the firewall but HTTP on port 80 and HTTPS on port 443.
     - **`md-*.blob.storage.azure.net`**, which Microsoft lists for a pool with a data disk, was asked for by every machine of a pool without one. `*.blob.core.windows.net` doesn't cover it. With it refused, the jobs ran all the same. With it allowed, in the one run that tried it, the six jobs' waits had a median of about 2 and a half minutes, against about 4. A firewall that takes `*` only at the start of a name needs `*.blob.storage.azure.net`.
-    - **GitHub** was asked for, although the image had the project's Python ([the image's contents](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) lists the versions it comes with): `github.com` and `release-assets.githubusercontent.com` in the jobs that build the release, and `raw.githubusercontent.com` in the jobs that use the Azure CLI. In the first, `haute app build` looks for the exact Python version of the app's base image. When the machine's copy is another version, uv downloads that one: from `releases.astral.sh`, or from GitHub when that is refused. With `releases.astral.sh` and all three GitHub hosts refused it carried on with the machine's copy. One release to the dev app went through that way, for a project on Python 3.14.
+    - **The image's Python.** Microsoft's [list of the image's contents](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) names the versions of Python it comes with, but a pool's image can be older than that list. The one Haute was run on had a version the list no longer named, and lacked the list's newest. To see what yours has, give step 5's pipeline the command `ls "$AGENT_TOOLSDIRECTORY/Python"`. Haute hasn't been run on a pool whose image lacks the project's version.
+    - **GitHub** was asked for, although the image had the project's Python: `github.com` and `release-assets.githubusercontent.com` in the jobs that build the release, and `raw.githubusercontent.com` in the jobs that use the Azure CLI. In the first, `haute app build` looks for the exact Python version of the app's base image. When the machine's copy is another version, uv downloads that one: from `releases.astral.sh`, or from GitHub when that is refused. With `releases.astral.sh` and all three GitHub hosts refused it carried on with the machine's copy. One release to the dev app went through that way, for a project on Python 3.14.
 
 5. **Run a command on a fresh machine.** You can't sign in to one, so a check that says to run a command on a build agent, such as section 9's, runs as a step of a small pipeline. Save this as a file in a repository of the Azure DevOps project, with the command as its last line:
 
@@ -1834,9 +1835,10 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
 
     === "Browser"
 
-        1. Make the pipeline as [section 12](#12-azure-devops), step 7's Browser pane makes the project's, choosing **Existing Azure Pipelines YAML file** with this file's branch and path. Leave the policy out.
-        2. Let it use the pool, as section 12, step 8's Browser pane does for the agent pool. Leave the service connections and the environments out: this pipeline uses none of them.
-        3. Run the pipeline, on the file's branch.
+        Use a repository with no `azure-pipelines.yml` at the root of its default branch. In one that has it, **New pipeline** opens that file and offers no other: use the Terminal pane there, which names the file.
+
+        1. **Pipelines** → **New pipeline** → **Azure Repos Git** → the repository → **Existing Azure Pipelines YAML file**. Choose the file's **Branch**, then its **Path** from the list, and **Continue**.
+        2. Choose **Run**. The run stops with "This pipeline needs permission to access a resource before this run can continue". Choose **View**, then **Permit**, and **Permit** again. That lets this pipeline use the pool and nothing else.
 
     === "Terminal"
 
@@ -1852,7 +1854,7 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
         az pipelines run --id $CHECK_ID --branch <branch> --output none
         ```
 
-    Open the run in Azure DevOps: the step's log has the command's answer.
+    When the run has finished, open its **Job** in Azure DevOps, and the step **CmdLine**: its log has the command's answer.
 
 6. **Give the pool's name where later sections ask for the agent pool's:** in section 12, step 8, and as `runner` in section 13, step 1.
 
