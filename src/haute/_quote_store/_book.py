@@ -667,7 +667,8 @@ class QuoteBook:
         """A page of *view*'s quotes for *actor*, of *stages* alone when given, matching every
         word of *search* in the reference (``ABC-1/2`` that option alone), name, insured or
         broker whatever their case, with *assignee* when given, in *sort*'s order, from
-        *cursor* (the page before's ``next_cursor``)."""
+        *cursor* (the page before's ``next_cursor``). Read again, :data:`READS` times at most,
+        when a quote on it was bound or undone while it was read."""
         if not 1 <= limit <= MAX_PAGE_SIZE:
             raise QuoteStoreError(f"A page holds 1 to {MAX_PAGE_SIZE} quotes.")
         where = [self._view_filter(view, actor)]
@@ -686,20 +687,26 @@ class QuoteBook:
             .limit(limit + 1)
         )
         views: tuple[View, ...] = ("mine", "team", "archived")
-        with self._engine.connect() as connection:
-            rows = connection.execute(query).all()
-            bound = self._bound(connection, {row._mapping[self._reference] for row in rows})
-            counts: dict[str, int] = {
-                name: self._count(connection, self._view_filter(name, actor)) for name in views
-            }
-            for name in STAGES:
-                counts[name] = self._count(connection, *where, self._details.c.stage == name)
-        quotes = [self._quote(row, bound) for row in rows[:limit]]
-        return QuotePage(
-            quotes=quotes,
-            next_cursor=self._encode_cursor(sort, rows[limit - 1]) if len(rows) > limit else None,
-            counts=counts,
-        )
+        for _ in range(READS):
+            with self._engine.connect() as connection:
+                rows = connection.execute(query).all()
+                bound = self._bound(connection, {row._mapping[self._reference] for row in rows})
+                counts: dict[str, int] = {
+                    name: self._count(connection, self._view_filter(name, actor)) for name in views
+                }
+                for name in STAGES:
+                    counts[name] = self._count(connection, *where, self._details.c.stage == name)
+            quotes = [self._quote(row, bound) for row in rows[:limit]]
+            # One bound or undone between the two reads is one thing in its row and another in
+            # the options bound: the page is read again.
+            if all((q.stage == "bound") == (q.bound_option == q.option) for q in quotes):
+                more = len(rows) > limit
+                return QuotePage(
+                    quotes=quotes,
+                    next_cursor=self._encode_cursor(sort, rows[limit - 1]) if more else None,
+                    counts=counts,
+                )
+        raise QuoteStoreError("The quotes kept changing while they were read: open the page again.")
 
     def _count(self, connection: Connection, *where: ColumnElement[bool]) -> int:
         query = select(func.count()).select_from(self._details).where(*where)
@@ -966,6 +973,11 @@ class QuoteBook:
         keyed = None if alternative else check_reference(reference)
         _check_name(details_of(without_app_details(values, self._reference), self._reference))
         try:
+            if keyed is not None:
+                # Before the source is held: two quotes each made under the other's reference
+                # would each hold one and wait to read the other.
+                with self._engine.connect() as connection:
+                    self._refuse_taken(connection, keyed)
             with writing(self._engine) as connection:
                 if source is not None:
                     self._hold(connection, source.reference, source.option)
@@ -975,7 +987,7 @@ class QuoteBook:
         except (IntegrityError, ReferenceTakenError):
             # Another creation of the same reference or option, or of the same key, came first:
             # its key is looked up again once it has landed, so a copy of this creation that
-            # committed after the check above is answered as the quote it made, never as a
+            # committed after the checks above is answered as the quote it made, never as a
             # reference another quote holds.
             again = self.replayed(operation, actor, "created")
             if again is not None:
@@ -998,8 +1010,8 @@ class QuoteBook:
         source: Source | None,
     ) -> OpenQuote:
         """The new quote written on *connection*, which holds its source's reference when it
-        has one: under *keyed* and option 1, refused when another quote holds it, or, keyed
-        none, under its source's reference and the next option."""
+        has one: under *keyed*, found free, and option 1, or, keyed none, under its source's
+        reference and the next option."""
         self._check_tables(connection)
         if source is not None:
             self._refuse_derived(connection, source)
@@ -1009,7 +1021,6 @@ class QuoteBook:
             option = self._next_option(connection, reference)
         else:
             reference = keyed
-            self._refuse_taken(connection, reference)
             option = 1
         managed = {
             **self.managed(None, at=at, actor=actor),
@@ -1419,27 +1430,35 @@ class QuoteBook:
 
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to undo *quote*'s bind, its reference held, while a quote not archived is
-        under a reference it was renewed to: one whose option 1 is a renewal of it."""
+        under a reference it was renewed to: one whose option 1 is a renewal of it.
+
+        The references made from it are found from the index of sources alone, and only their
+        rows are read. One statement asking both reads every quote of a small table on SQL
+        Server, and where reads lock, two references undone at once each wait for the other."""
         details = self._details
-        renewals = details.alias("renewals")
-        resting = connection.execute(
-            select(details.c[self._reference], details.c.quote_option)
-            .where(
-                details.c.archived == false(),
-                details.c[self._reference].in_(
-                    select(renewals.c[self._reference]).where(
-                        renewals.c.source_reference == quote.reference,
-                        renewals.c.source_option == quote.option,
-                        renewals.c.source_relation == "renewal",
-                        renewals.c.quote_option == 1,
-                    )
-                ),
+        reference = details.c[self._reference]
+        made: Sequence[str] = (
+            connection.execute(
+                select(reference).where(
+                    details.c.source_reference == quote.reference,
+                    details.c.source_option == quote.option,
+                    details.c.quote_option == 1,
+                )
             )
-            .order_by(details.c[self._reference], details.c.quote_option)
-            .limit(1)
-        ).one_or_none()
+            .scalars()
+            .all()
+        )
+        if not made:
+            return
+        rows = connection.execute(
+            select(reference, details.c.quote_option, details.c.archived, details.c.source_relation)
+            .where(reference.in_(made))
+            .order_by(reference, details.c.quote_option)
+        ).all()
+        renewed = {row[0] for row in rows if row[1] == 1 and row.source_relation == "renewal"}
+        resting = next((row for row in rows if row[0] in renewed and not row.archived), None)
         if resting is not None:
-            label = identity_label(resting._mapping[self._reference], int(resting.quote_option))
+            label = identity_label(resting[0], int(resting[1]))
             raise QuoteLockedError(
                 f"{quote.label} was renewed to {label}: archive {label} before undoing the bind."
             )

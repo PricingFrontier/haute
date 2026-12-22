@@ -371,20 +371,24 @@ def test_a_creation_repeated_under_its_key_makes_one_quote(book: QuoteBook, stor
 def test_a_creation_whose_first_copy_lands_while_it_is_made_answers_that_quote(
     book: QuoteBook, store: Target, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """WB-70: two copies of one creation sent at once. The second checks its key before the
-    first has committed, then finds the reference taken by the first: it is answered with
-    the quote its key made, never told the reference is someone else's."""
+    """WB-70: two copies of one creation sent at once. The second checks the reference and its
+    key before the first has committed, then finds the first's row in its way: it is answered
+    with the quote its key made, never told the reference is someone else's."""
     key = op()
     made = book.create(operation=key, actor=ANA, values=values(), at=book.now(), reference="A-1")
-    looked_up = QuoteBook._replayed
-    checks: list[str] = []
 
-    def before_the_first_landed(self: QuoteBook, *args: Any, **kwargs: Any) -> Any:
-        checks.append("checked")
-        # The second copy's first check, inside its transaction, as the first copy commits.
-        return None if len(checks) == 1 else looked_up(self, *args, **kwargs)
+    def before_the_first_landed(check: str) -> None:
+        looked_up, checks = getattr(QuoteBook, check), []
 
-    monkeypatch.setattr(QuoteBook, "_replayed", before_the_first_landed)
+        def asked(self: QuoteBook, *args: Any, **kwargs: Any) -> Any:
+            checks.append("checked")
+            # The second copy's first check of each, as the first copy commits.
+            return None if len(checks) == 1 else looked_up(self, *args, **kwargs)
+
+        monkeypatch.setattr(QuoteBook, check, asked)
+
+    before_the_first_landed("_refuse_taken")
+    before_the_first_landed("_replayed")
 
     again = book.create(operation=key, actor=ANA, values=values(), at=book.now(), reference="A-1")
 
@@ -1215,6 +1219,69 @@ def test_a_quote_read_as_it_is_bound_ends_neither_on_a_locking_sql_server(
 
     assert (bound.option, bound.stage) == (2, "bound")
     assert seen.reference == "A-1"
+
+
+def test_a_quote_made_under_a_reference_already_taken_is_refused_it_holding_nothing(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two quotes each duplicated under the other's reference, each holding its own source,
+    would each wait to read the other's: a deadlock on a SQL Server whose reads lock."""
+    final_quote(book)
+    final_quote(book, "B-1")
+
+    def never(_engine: Any) -> Any:
+        raise AssertionError("a write transaction was opened")
+
+    monkeypatch.setattr("haute._quote_store._book.writing", never)
+
+    with pytest.raises(ReferenceTakenError) as refused:
+        make(book, "B-1", source=Source("A-1", 1, "duplicate"))
+
+    assert refused.value.reference == "B-1"
+
+
+def test_two_references_binds_are_undone_at_once_on_a_locking_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    """Each looks for renewals under other references as it holds its own."""
+    sqlserver_locking.make(FORM)
+    with open_book(
+        sqlserver_locking.url,
+        FORM,
+        environment=sqlserver_locking.environment,
+        haute_version=HAUTE,
+        sign_in=sqlserver_locking.sign_in,
+    ) as book:
+        first, second = (bind(book, final_quote(book, each)) for each in ("A-1", "B-1"))
+
+    undone = _sent_as_the_first_was_checked(
+        sqlserver_locking, "_hold", lambda app: undo(app, first), lambda app: undo(app, second)
+    )
+
+    assert [(each.reference, each.stage) for each in undone] == [("A-1", "final"), ("B-1", "final")]
+
+
+def test_a_list_whose_rows_and_options_bound_disagree_is_read_again(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As an Undo landing between the two reads leaves them: the row bound, and no option."""
+    bind(book, final_quote(book))
+    read, between = book._bound, [1]
+
+    def moved(*args: Any) -> dict[str, int]:
+        if between[0]:
+            between[0] -= 1
+            return {}
+        return read(*args)
+
+    monkeypatch.setattr(book, "_bound", moved)
+
+    (seen,) = book.page(actor=ANA, view="team").quotes
+    assert (seen.stage, seen.bound_option) == ("bound", 1)
+
+    between[0] = 100
+    with pytest.raises(QuoteStoreError, match="kept changing"):
+        book.page(actor=ANA, view="team")
 
 
 def _given(parameters: Any) -> tuple[Any, ...]:
