@@ -39,6 +39,36 @@ A Table starts with the rows its **Layout** sets, all empty.
 - If you change a Table's rows while building, Preview follows: empty rows after the last one you typed into are removed, or more rows are added.
 - A Table showing a table that gives [a row for each value](schema.md#a-row-for-each-value) shows those rows, whatever its own **Layout** says.
 
+### Pasting from Excel
+
+Copy a range in Excel, click the cell its top-left corner goes in, and press Ctrl+V. The range fills the Table to the right and down, and **Undo** takes the paste back, in two steps when Excel's stored values replaced the ones shown. It works the same in the underwriter app.
+
+- Copy the values without their headings: every row you copy is pasted as a row.
+- A Table gains the rows it needs, unless its rows are fixed. Anything past its last column, or past the last of its fixed rows, is left out, and a message says how much.
+- Outputs, row numbers and other cells you can't type in keep what they show, so a range with a calculated column in it still lines up.
+- An empty cell in the range clears the cell it lands on.
+- On a transposed Table the range lands as you see it: its columns run along the Table's rows.
+
+Numbers and dates are pasted as Excel stores them, not as it shows them: 0.12345 shown as 0.12 is pasted as 0.12345. For this the browser asks once whether the page may see your clipboard: choose **Allow**. Until you do, the Table holds the values as Excel shows them, and a message says so. If you see no question, look for a clipboard icon in the address bar. Your IT team can [allow it for everyone](../workbench-deployment/targets/azure-container-apps.md#pasting-from-excel-without-a-prompt).
+
+A message says so when a value is pasted as Excel shows it, which may be rounded. That happens when:
+
+- a formula works it out. To paste its exact value, paste the range as values somewhere in Excel first and copy that, or copy a filtered range, which Excel copies as values;
+- the range has an array formula in it, or hidden rows or columns, or cells that show nothing though they hold a formula or a value;
+- you change the sheet or type in a cell before the browser gives the page the stored values;
+- you blocked the clipboard, the page's address starts with `http://` and isn't on your own machine, or your version of Excel or your browser doesn't offer the stored values.
+
+Text from anything but Excel is pasted as it was copied.
+
+| Column | What it reads |
+|---|---|
+| Number | `1,200`, `£1,200.50`, `(1,200)` as -1200, and `12.5%` as 0.125 |
+| Date | `2026-12-22`, `22-Dec-26` and `22 December 2026`. A date in figures, such as `03/04/2026`, is read in the order your browser shows dates, unless Excel's stored date was read |
+| True/false | TRUE, yes or 1, and FALSE, no or 0 |
+| Allowed values | The value whatever its case, or as the dropdown shows it |
+
+Any other text is pasted as it is, and marked where it breaks its column's rules. A date that doesn't fit your browser's order is marked **Not a date**.
+
 ## Live pricing
 
 The sample is priced live. There is no **Price** to press.

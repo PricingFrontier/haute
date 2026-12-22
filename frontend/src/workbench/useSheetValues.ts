@@ -23,6 +23,7 @@ import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore, { NOTHING_LOCKED } from "../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SamplePrice } from "../stores/useWorkbenchPricingStore"
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
+import { watch, type Part } from "../utils/answers"
 import { quoteChecks } from "../utils/quoteChecks"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName } from "../utils/quoteIdentity"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
@@ -70,6 +71,9 @@ export function useSheetValues(): SheetValues {
   if (values === null) throw new Error("The sheet's values are not provided")
   return values
 }
+
+/** The parts of an answer (`utils/answers.ts`) that may be written only over the values the sheets hold now: the form with its sample, and the app's quote. */
+export const valuesStanding = (): [Part, Part] => [watch(useWorkbenchFormStore, (s) => s.form), watch(useWorkbenchPreviewStore, (s) => s.quote)]
 
 const NO_PROBLEMS: Readonly<Record<string, string>> = {}
 

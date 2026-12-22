@@ -188,6 +188,22 @@ const NOT_TYPED: Record<string, string> = {
     "the header size select's own option value",
   "frontend/src/workbench/schema/ColumnDetails.tsx::ColumnDetails::parse::Number(e.target.value)":
     "the decimal places select's own option value",
+  "frontend/src/workbench/sheet/gridPaste.ts::isoDay::parse::Number(year)":
+    "a date's or a time's digits, matched by its pattern",
+  "frontend/src/workbench/sheet/gridPaste.ts::pastedFigure::parse::Number(exponent)":
+    "the exponent of a number's own text, matched by its pattern",
+  'frontend/src/workbench/sheet/storedCells.ts::workbookCells::parse::Number(cell.getAttribute("s") ?? "0")':
+    "a workbook cell's style, as Excel writes it",
+  'frontend/src/workbench/sheet/storedCells.ts::workbookCells::parse::Number(format.getAttribute("numFmtId"))':
+    "a workbook's number format, as Excel writes it",
+  'frontend/src/workbench/sheet/storedCells.ts::workbookCells::parse::Number(format.getAttribute("numFmtId"))#2':
+    "a workbook's number format, as Excel writes it",
+  "frontend/src/workbench/sheet/storedCells.ts::workbookCells::parse::Number(place[2])":
+    "a workbook cell's row, matched by its pattern",
+  "frontend/src/workbench/sheet/storedCells.ts::workbookCells::parse::Number(text)":
+    "a workbook cell's number or its text's place, as Excel writes it",
+  "frontend/src/workbench/sheet/storedCells.ts::workbookCells::parse::Number(text)#2":
+    "a workbook cell's number or its text's place, as Excel writes it",
 }
 
 type Rule = "parse" | "input"

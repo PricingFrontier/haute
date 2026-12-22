@@ -1,9 +1,27 @@
-export function parsePastedGrid(text: string): string[][] {
-  const rows = text
-    .replace(/\r\n/g, "\n")
-    .replace(/\r/g, "\n")
+/** A cell a spreadsheet quotes, as it does one holding a tab or a line break, its own quotes doubled. */
+const QUOTED_CELL = /(^|[\t\n])"((?:[^"]|"")*)"(?=[\t\n]|$)/g
+
+/** Copied cells as a spreadsheet writes them, every row kept, the line break ending the last row no row of its own. */
+export function pastedCells(text: string): string[][] {
+  const quoted = new Map<string, string>()
+  // Each quoted cell stands as a mark while the text is split, so its breaks split nothing.
+  const marked = text
+    .replace(/\0/g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(QUOTED_CELL, (whole, before: string, cell: string) => {
+      if (!/[\t\n]/.test(cell)) return whole
+      const mark = `\0${quoted.size}\0`
+      quoted.set(mark, cell.replace(/""/g, '"'))
+      return before + mark
+    })
+  return marked
+    .replace(/\n$/, "")
     .split("\n")
-    .map(line => line.split("\t"))
+    .map(line => line.split("\t").map(cell => quoted.get(cell) ?? cell))
+}
+
+export function parsePastedGrid(text: string): string[][] {
+  const rows = pastedCells(text)
 
   while (rows.length > 0 && rows[rows.length - 1].every(cell => cell.trim() === "")) {
     rows.pop()

@@ -1,6 +1,11 @@
 /** A Table on a sheet: its fields as a grid of rows, or on its side, with its groups, drawn as its look says (specs/workbench). */
-import { useState, type CSSProperties, type MouseEvent } from "react"
-import { isOutputColumn, tableIndex } from "../../utils/quoteIdentity"
+import { useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type MouseEvent } from "react"
+import { flushSync } from "react-dom"
+import { draftPart } from "../../components/form/useCommittedDraft"
+import { pastedCells } from "../../panels/editors/shared/tableClipboard"
+import useToastStore from "../../stores/useToastStore"
+import { answer as whenAnswered } from "../../utils/answers"
+import { isOutputColumn } from "../../utils/quoteIdentity"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { cellKey, formattedNumber, valuesIndex } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
@@ -11,13 +16,14 @@ import {
   padRows,
   withCell,
   type ColumnLookOptions,
+  type SampleRow,
   type SampleValue,
   type ShownField,
   type TableOptions,
 } from "../../utils/workbenchForm"
 import { isNumeric } from "../columnTypes"
 import { ShowWhenMark } from "../ShowWhenEditor"
-import { useSheetValues } from "../useSheetValues"
+import { useSheetValues, valuesStanding } from "../useSheetValues"
 import { Cell, FieldLabel } from "./Cell"
 import {
   type FieldMark,
@@ -35,8 +41,14 @@ import {
   shown,
   typeHere,
 } from "./fieldCells"
+import { withGridCells, type GridCell } from "./gridCells"
+import { asShownText, CHANGED_TEXT, dayOrder, GRID_ROW_LIMIT, holdsFigures, isRange, leftOutText, pastedValue, sameFigure, takesStored, UNANSWERED_TEXT, type StoredCell } from "./gridPaste"
 import { RowMenu } from "./RowMenu"
 import { type SheetColours } from "./sheetColours"
+import { fromExcel, readCopiedWorkbook, storedCells } from "./storedCells"
+
+/** How long the browser may take to give the page the clipboard before a paste says it is waiting: a reader may miss its question. */
+const ANSWER_WAIT_MS = 1500
 
 /** How wide a transposed grid's column of groups is, so its labels stay in view beside it. */
 const GROUP_COLUMN_WIDTH = 96
@@ -119,6 +131,9 @@ function groupRuns(fields: ShownField[]): { group: string; start: number; size: 
  * tables of every field it shows (`rowFields`), so a row inserted or deleted goes from each
  * of them whatever hides; while building, a column with conditions carries an eye after its
  * label, and one a new quote hides is faded, its label and its cells (`marks`).
+ *
+ * A range copied from a spreadsheet and pasted into a cell fills the grid from it, as drawn,
+ * in one edit (`pasteAt`).
  */
 export function FieldGrid({
   fields,
@@ -167,25 +182,10 @@ export function FieldGrid({
   const shownRows = (id: string) => padRows(held[id] ?? [], count)
   // Its rows as shown are written whole until its tables hold rows, and always while a column gives them.
   const setValue = (tableId: string, row: number, columnId: string, value: SampleValue) => {
-    if (!inputTables.includes(tableId)) {
-      setCell(tableId, row, columnId, value)
-    } else if (holding === 0) {
-      setRows(Object.fromEntries(inputTables.map((id) => [id, id === tableId ? withCell(shownRows(id), row, columnId, value) : shownRows(id)])))
-    } else {
-      const source = sourceAt(tableId, row)
-      if (source !== undefined) {
-        if (givenRows.has(tableId)) setRows({ [tableId]: withCell(held[tableId] ?? [], source, columnId, value) })
-        else setCell(tableId, source, columnId, value)
-      } else {
-        const own = held[tableId] ?? []
-        const target = own.length + Math.max(0, row - holding)
-        const table = inputs.find((candidate) => candidate.name === tableId)!
-        const index = tableIndex(table)!
-        const key = layout.indexes.get(tableId)?.[row]
-        const seeded = key === undefined ? own : withCell(own, target, index.name, key)
-        setRows({ [tableId]: withCell(seeded, target, columnId, value) })
-      }
-    }
+    const source = sourceAt(tableId, row)
+    if (!inputTables.includes(tableId)) setCell(tableId, row, columnId, value)
+    else if (source !== undefined && !givenRows.has(tableId)) setCell(tableId, source, columnId, value)
+    else setRows(withGridCells({ inputs, held, layout, start: count }, [{ table: tableId, row, column: columnId, value }]))
   }
   // Empty rows put in at `at` in every input table shown, as one edit.
   const insertRows = (at: number, added: number) => setRows(Object.fromEntries(inputTables.map((id) => {
@@ -207,6 +207,98 @@ export function FieldGrid({
   const { row_numbers: numbered, gridlines, striped, transposed } = options
   // Rows are not inserted or deleted in a grid of fixed rows, of rows a column gives or of no input table, or while the values are read only.
   const fixed = options.fixed_rows || given || readOnly || inputTables.length === 0
+  // The fields in the order they are drawn, transposed the indexes heading the columns first.
+  const drawn = transposed ? [...fields.filter(headsColumns), ...fields.filter((field) => !headsColumns(field))] : fields
+  /**
+   * A range pasted into the cell of the field `key` in `row`, or one value into a control that
+   * takes no text: its cells land from there as drawn, those over a cell that takes no typing
+   * passed by, rows added unless they are fixed and what falls past the grid left out and said.
+   * Excel's land as it shows them at once, the browser's question perhaps never answered, then
+   * with its numbers and dates as it stores them, if the browser answers before anything changes.
+   */
+  const pasteAt = (event: ClipboardEvent<HTMLElement>, key: string, row: number) => {
+    const text = event.clipboardData.getData("text/plain")
+    const anchor = fields.find((field) => field.key === key)?.found
+    const takesText = anchor?.column.type !== "bool" && anchor?.column.type !== "date" && anchor?.column.options.length === 0
+    if (readOnly || text === "" || (!isRange(text) && takesText)) return
+    event.preventDefault()
+    // Left first, so a draft in the cell is committed before the paste writes over it.
+    flushSync(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+    const range = pastedCells(text)
+    // The grid as it stands before the paste, which its stored values land on again.
+    const land = landing.current
+    let landed = false
+    flushSync(() => { landed = land(key, row, range, null) })
+    if (!landed || !fromExcel(event.clipboardData.getData("text/html")) || !fields.some(({ found }) => found !== null && fillable(found) && holdsFigures(found.column))) return
+    const { addToast } = useToastStore.getState()
+    const waiting = window.setTimeout(() => addToast("warning", UNANSWERED_TEXT), ANSWER_WAIT_MS)
+    // While the sheets hold what this paste left them, no edit, Undo, other quote or typing since: then the same paste made again is the paste it replaces.
+    void whenAnswered([...valuesStanding(), draftPart()], async () => {
+      try {
+        const workbook = await readCopiedWorkbook()
+        return workbook === null ? null : await storedCells(workbook, range)
+      } finally {
+        window.clearTimeout(waiting)
+      }
+    }, {
+      ok: (stored) => land(key, row, range, stored ?? "unread"),
+      failed: () => land(key, row, range, "unread"),
+      stale: () => addToast("warning", CHANGED_TEXT),
+    })
+  }
+  /**
+   * `range` landed on this grid's cells from the field `key`'s in `row`; whether it was. As shown while `stored` is null; else landed so already, and
+   * landed again with the values Excel stores where one differs, `unread` where the page could not read them.
+   */
+  const landRange = (key: string, row: number, range: string[][], stored: (StoredCell | null)[][] | "unread" | null): boolean => {
+    if (readOnly) return false
+    const height = range.length
+    const width = range.reduce((widest, line) => Math.max(widest, line.length), 0)
+    const fieldAt = drawn.findIndex((field) => field.key === key)
+    if (fieldAt < 0) return false
+    const [rowsIn, fieldsIn] = transposed ? [width, height] : [height, width]
+    const rowsLeft = fixed ? Math.max(0, row + rowsIn - count) : 0
+    const fieldsLeft = Math.max(0, fieldAt + fieldsIn - drawn.length)
+    const { addToast } = useToastStore.getState()
+    if (row + rowsIn - rowsLeft > GRID_ROW_LIMIT) {
+      addToast("error", `Nothing was pasted: a table holds at most ${GRID_ROW_LIMIT.toLocaleString()} rows`)
+      return false
+    }
+    const order = dayOrder()
+    let asShown = 0
+    let differs = stored === null
+    const cells: GridCell[] = []
+    const oneRowCells: Record<string, SampleRow[]> = {}
+    for (let down = 0; down < rowsIn - rowsLeft; down += 1) {
+      for (let across = 0; across < fieldsIn - fieldsLeft; across += 1) {
+        const { found } = drawn[fieldAt + across]
+        const pasted = transposed ? range[across][down] : range[down][across]
+        if (pasted === undefined || found === null || !fillable(found) || past(found, row + down) || locked.has(columnKey(found.table.name, found.column.name))) continue
+        const kept = stored === null || stored === "unread" ? null : transposed ? stored[across][down] : stored[down][across]
+        const asPasted = pastedValue(found.column, pasted, order)
+        const exact = pastedValue(found.column, pasted, order, kept)
+        // `1,200` stays as pasted over a stored 1200.
+        const value = sameFigure(exact, asPasted) ? asPasted : exact
+        if (value !== asPasted) differs = true
+        if (stored !== null && holdsFigures(found.column) && pasted.trim() !== "" && (kept === null || !takesStored(found.column, kept))) asShown += 1
+        // A one-row table's one value shows on every row: the range's first gives it.
+        if (!oneRow(found)) cells.push({ table: found.table.name, row: row + down, column: found.column.name, value })
+        else if (down === 0) oneRowCells[found.table.name] = withCell(oneRowCells[found.table.name] ?? held[found.table.name] ?? [], 0, found.column.name, value)
+      }
+    }
+    if (differs) {
+      setRows({ ...oneRowCells, ...(cells.length === 0 ? {} : withGridCells({ inputs, held, layout, start: count }, cells)) })
+    }
+    const leftOut = leftOutText(transposed ? fieldsLeft : rowsLeft, transposed ? rowsLeft : fieldsLeft)
+    if (stored === null && leftOut !== null) addToast("warning", leftOut)
+    if (asShown > 0) addToast("warning", asShownText(asShown, stored === "unread"))
+    return true
+  }
+  // A paste lands on the grid as last drawn, its cell's own draft committed.
+  const landing = useRef(landRange)
+  useLayoutEffect(() => {
+    landing.current = landRange
+  })
   // The row whose menu is open, and where the right-click was.
   const [menu, setMenu] = useState<{ row: number; x: number; y: number } | null>(null)
   // A right-click on a row opens its menu, unless its rows are fixed: then the page it is on decides.
@@ -353,6 +445,7 @@ export function FieldGrid({
           }}
           onPointerDown={typeHere}
           onContextMenu={menuHere}
+          onPaste={(event) => pasteAt(event, key, row)}
         >
           <Cell
             found={found}

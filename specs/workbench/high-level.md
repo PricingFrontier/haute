@@ -2099,7 +2099,42 @@ Out of scope:
   step. A dropdown holding a value its options no longer give shows that value, marked,
   since it is priced as held. Values are held as typed, text or a tick, by
   table name and column name, a rename taking them with it; the server types them by their columns when the tables are made.
-  Pressing a cell types there. The sample is part of the form: saved with it, undone like
+  Pressing a cell types there.
+- **A range pasted.** Copied cells of a spreadsheet, text holding a tab or a line break,
+  pasted into a cell of a Table's grid fill the grid from that cell rightwards and down, in
+  Preview and the app, as one undo step priced once. A range from Excel lands as it shows
+  at once, since the browser may ask the reader before it gives the page the stored values
+  (below) and the question may go unseen. Once it answers, the paste is made again with
+  those, a second undo step where a figure differs, but only over the values the first
+  left: after any change since (an edit, an Undo, another paste, another quote or a cell
+  being typed in) the values shown stay, and a message says so. Another says what is
+  waited for after 1.5 seconds without an answer. They fall on the cells as drawn, so
+  transposed, the range's columns run along the rows. A cell that takes no typing (an
+  output, a numbered index, an index of values, a column the app sets) keeps what it
+  shows, the pasted value over it passed by, so a range copied with a calculated column
+  still lines up; an empty pasted cell clears the one it lands on. Rows past the last are
+  added to every input table the grid shows, as Insert adds them, unless its rows are
+  fixed; what falls past the grid's edge is left out and a warning says how much. A paste
+  that would make more than 10,000 rows changes nothing and says so. Any other text is one
+  value: pasted as the browser pastes into a text field, and set as a range of one cell in
+  a dropdown, a date or a tick box, which take no text of their own. A spreadsheet
+  copies what it shows, so each value is read as its column holds one: a percent as its
+  fraction (`12.5%` is `0.125`), a number in brackets as a negative, TRUE, yes and 1 a
+  tick and FALSE, no and 0 none, an allowed value by its text whatever its case, by its
+  format or by its number, and a date with its month named, or in figures in the order the
+  browser writes one, which is the order the date's own cell shows, so what shows is what
+  was copied. Excel also puts on the clipboard, for web pages, a workbook of the range with
+  the values it stores, which the browser gives the page once the reader or their
+  administrator allows it: a number column takes the stored number and a Date column the
+  stored day, whatever Excel shows. A formula's value is pasted as shown,
+  since Excel works that workbook's formulas out again without the cells outside the
+  range; and no stored value is used where the workbook's cells and the text's do not
+  line up, since it keeps the hidden rows the text leaves out. A warning says how many numbers and dates
+  were pasted as shown, or that the page could not read the stored ones. Nothing is asked
+  of the browser for text from anywhere but Excel, or for a grid with no number or date to
+  type. Anything else is held as pasted and marked where it breaks its column's
+  rules, never guessed at: a date whose figures do not fit that order is not a date.
+- **The sample kept.** The sample is part of the form: saved with it, undone like
   any edit, in Preview as while building, and dropped with a column or table removed from
   the schema. The toolbar's Reset, in Preview, starts it again as a new quote, as one
   undo step and without asking: each one-row input table holding its columns' defaults,
