@@ -40,4 +40,11 @@ describe("withGridCells", () => {
     expect(rows).toEqual({ a: [{ site: "A" }, { site: "B" }, { site: "C" }], b: [{ site: "A" }, { amount: "5", site: "B" }] })
     expect(inputRowLayout(typed, rows).count).toBe(3)
   })
+
+  it("sets as many cells as a paste of the most rows holds", () => {
+    const wide = [table("a", { rows: "many", inputs: [indexColumn(), ...Array.from({ length: 20 }, (_, at) => column(`c${at}`))] })]
+    const cells = Array.from({ length: 200_000 }, (_, at): GridCell => ({ table: "a", row: Math.floor(at / 20), column: `c${at % 20}`, value: String(at) }))
+    const { a } = set(wide, {}, 3, cells)
+    expect([a.length, a[9_999].c19]).toEqual([10_000, "199999"])
+  })
 })

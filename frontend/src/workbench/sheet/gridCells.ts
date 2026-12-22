@@ -3,7 +3,7 @@ import type { SchemaTable } from "../../api/types"
 import { tableIndex } from "../../utils/quoteIdentity"
 import { type InputRowLayout } from "../../utils/sheetRowAlignment"
 import { filled, valuesIndex, type RowsByTable } from "../../utils/sheetValues"
-import { padRows, tableGrain, withCell, type SampleRow, type SampleValue } from "../../utils/workbenchForm"
+import { padRows, tableGrain, type SampleRow, type SampleValue } from "../../utils/workbenchForm"
 
 /** A value set in a grid's cell: its input table, the row the grid shows it on, and its column. */
 export interface GridCell {
@@ -26,7 +26,9 @@ export function withGridCells(
   { inputs, held, layout, start }: { inputs: readonly SchemaTable[]; held: RowsByTable; layout: InputRowLayout; start: number },
   cells: readonly GridCell[],
 ): Record<string, SampleRow[]> {
-  const reached = Math.max(layout.count === 0 ? start : layout.count, ...cells.map(({ row }) => row + 1))
+  // Folded, not spread: a paste sets more cells than a call takes arguments.
+  const lastOf = (set: Iterable<number>, from: number) => { let last = from; for (const row of set) last = Math.max(last, row + 1); return last }
+  const reached = lastOf(cells.map(({ row }) => row), layout.count === 0 ? start : layout.count)
   const grows = reached > layout.count
   // The typed index each row is given, by how the tables sharing it are keyed.
   const keys = new Map<string, SampleValue>()
@@ -47,7 +49,7 @@ export function withGridCells(
     const sources = layout.rows.get(table.name) ?? []
     let rows: SampleRow[] = [...(held[table.name] ?? [])]
     // A numbered row is known by its place, so a table short of one is filled up to it.
-    if (numbered) rows = padRows(rows, grows ? reached : Math.max(...set.keys()) + 1)
+    if (numbered) rows = padRows(rows, grows ? reached : lastOf(set.keys(), 0))
     for (let row = 0; row < reached; row += 1) {
       const here = set.get(row) ?? []
       const key = keys.get(keyOf(table, row)) ?? layout.indexes.get(table.name)?.[row]
@@ -59,9 +61,10 @@ export function withGridCells(
         place = rows.length
         rows.push({})
       }
-      for (const { column, value } of here) rows = withCell(rows, place, column, value)
+      // In place, the array being this call's own: a copy for each cell would copy every row each time.
+      if (here.length > 0) rows[place] = { ...rows[place], ...Object.fromEntries(here.map(({ column, value }) => [column, value])) }
       if (here.length > 0 && index?.index === "typed" && filled(key) && key !== undefined && !filled(rows[place][index.name])) {
-        rows = withCell(rows, place, index.name, key)
+        rows[place] = { ...rows[place], [index.name]: key }
       }
     }
     changed[table.name] = rows

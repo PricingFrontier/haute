@@ -2104,9 +2104,11 @@ Out of scope:
   pasted into a cell of a Table's grid fill the grid from that cell rightwards and down, in
   Preview and the app, as one undo step priced once. A range from Excel lands as it shows
   at once, since the browser may ask the reader before it gives the page the stored values
-  (below) and the question may go unseen: the cells still as the paste left them take
-  those once it answers, a second undo step where a figure differs, and a message says
-  what is waited for after 1.5 seconds without an answer. They fall on the cells as drawn, so
+  (below) and the question may go unseen. Once it answers, the paste is made again with
+  those, a second undo step where a figure differs, but only over the values the first
+  left: after any change since (an edit, an Undo, another paste, another quote or a cell
+  being typed in) the values shown stay, and a message says so. Another says what is
+  waited for after 1.5 seconds without an answer. They fall on the cells as drawn, so
   transposed, the range's columns run along the rows. A cell that takes no typing (an
   output, a numbered index, an index of values, a column the app sets) keeps what it
   shows, the pasted value over it passed by, so a range copied with a calculated column
@@ -2124,9 +2126,10 @@ Out of scope:
   was copied. Excel also puts on the clipboard, for web pages, a workbook of the range with
   the values it stores, which the browser gives the page once the reader or their
   administrator allows it: a number column takes the stored number and a Date column the
-  stored day, whatever Excel shows. A stored value is used only where the text shows it,
-  since Excel works that workbook's formulas out again without the cells outside the range
-  and keeps the hidden rows its text leaves out; a warning says how many numbers and dates
+  stored day, whatever Excel shows. A formula's value is pasted as shown,
+  since Excel works that workbook's formulas out again without the cells outside the
+  range; and no stored value is used where the workbook's cells and the text's do not
+  line up, since it keeps the hidden rows the text leaves out. A warning says how many numbers and dates
   were pasted as shown, or that the page could not read the stored ones. Nothing is asked
   of the browser for text from anywhere but Excel, or for a grid with no number or date to
   type. Anything else is held as pasted and marked where it breaks its column's

@@ -1,6 +1,6 @@
 /** A spreadsheet's range pasted into a Table's grid (specs/workbench, A range pasted). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import type { ReactNode } from "react"
 import type { FormSpec } from "../../api/types"
 import useToastStore from "../../stores/useToastStore"
@@ -10,7 +10,7 @@ import useWorkbenchPricingStore from "../../stores/useWorkbenchPricingStore"
 import { updateWidget } from "../../utils/workbenchForm"
 import { SheetValuesContext, useQuoteValues, useSampleValues } from "../useSheetValues"
 import { everyField } from "../sheet/fieldCells"
-import { UNANSWERED_TEXT } from "../sheet/gridPaste"
+import { CHANGED_TEXT, UNANSWERED_TEXT } from "../sheet/gridPaste"
 import WidgetBody from "../WidgetBody"
 import { copiedWorkbook } from "./copiedWorkbook"
 import { column, currentForm, indexColumn, loadForm, releasePointer, sheetForm, stubLayout, widgetsOf } from "./fixtures"
@@ -149,7 +149,7 @@ describe("a range pasted into a Table", () => {
   })
 
   it("takes from Excel the numbers it stores, and says which it took as shown", async () => {
-    const workbook = copiedWorkbook('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" s="1"><v>0.12345</v></c></row><row r="2"><c r="B2" s="1"><f>H1*2</f><v>0</v></c></row>', ["Crane"])
+    const workbook = copiedWorkbook('<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" s="1"><v>0.12345</v></c></row><row r="2"><c r="A2" t="s"><v>1</v></c><c r="B2" s="1"><f>H1*2</f><v>0</v></c></row>', ["Crane", "Lift"])
     const type = "web data/shadow-workbook"
     stubClipboard(async () => [{ types: ["text/plain", type], getType: async () => ({ text: async () => workbook }) }])
     renderGrid()
@@ -178,20 +178,98 @@ describe("a range pasted into a Table", () => {
     await waitFor(() => expect(toasts()).toEqual([["warning", UNANSWERED_TEXT]]), { timeout: 3000 })
   })
 
-  it("leaves a cell changed before the browser answers, and makes no second step for figures already right", async () => {
-    const workbook = copiedWorkbook('<row r="1"><c r="A1"><v>0.12345</v></c></row><row r="2"><c r="A2"><v>1200</v></c></row>')
-    const type = "web data/shadow-workbook"
-    let answer = () => {}
-    stubClipboard(() => new Promise((resolve) => { answer = () => resolve([{ types: [type], getType: async () => ({ text: async () => workbook }) }]) }))
+  it("keeps two tables' rows side by side when their shared index takes the figure Excel stores", async () => {
+    const form = sheetForm()
+    const site = () => column("site", { type: "float", index: "typed" })
+    form.schema.tables[1] = { ...form.schema.tables[1], inputs: [site(), column("value", { type: "float" })] }
+    form.schema.tables.push({ ...form.schema.tables[1], name: "hire", inputs: [site(), column("cost", { type: "float" })], outputs: [] })
+    stubClipboard(async () => [{ types: ["web data/shadow-workbook"], getType: async () => ({ text: async () => copiedWorkbook('<row r="1"><c r="A1"><v>0.12345</v></c><c r="B1"><v>5.5</v></c></row>') }) }])
+    renderGrid(updateWidget(form, "w_grid", { fields: [{ table: "equipment", column: "site" }, { table: "hire", column: "cost" }] }))
+    paste(screen.getAllByRole("textbox")[0], "0.12\t5.5\r\n", EXCEL)
+    await waitFor(() => expect(equipment()[0]).toEqual({ site: "0.12345" }))
+    expect(currentForm().sample.hire[0]).toEqual({ site: "0.12345", cost: "5.5" })
+  })
+
+  describe("answered late", () => {
+    const A1 = '<row r="1"><c r="A1"><v>0.12345</v></c></row>'
+    /** A paste of `text` into `name`, Excel's workbook of it `rows`, held until the returned function is called. */
+    function pasteWaiting(name: string, text: string, rows: string): () => Promise<void> {
+      const workbook = copiedWorkbook(rows)
+      const type = "web data/shadow-workbook"
+      let give = () => {}
+      stubClipboard(() => new Promise((resolve) => { give = () => resolve([{ types: [type], getType: async () => ({ text: async () => workbook }) }]) }))
+      paste(cell(name), text, EXCEL)
+      const answer = give
+      return async () => {
+        const said = toasts().length
+        answer()
+        await waitFor(() => expect(toasts().length).toBeGreaterThan(said))
+      }
+    }
+    const kept = () => expect(toasts()).toEqual([["warning", CHANGED_TEXT]])
+
+    it("keeps the cell typed in since, and what is being typed", async () => {
+      renderGrid()
+      const answer = pasteWaiting("Value row 1", "0.12\r\n", A1)
+      fireEvent.change(cell("Value row 1"), { target: { value: "7" } })
+      await answer()
+      expect(cell("Value row 1")).toHaveValue("7")
+      expect(equipment()[0]).toEqual({ value: "0.12" })
+      fireEvent.blur(cell("Value row 1"))
+      expect(equipment()[0]).toEqual({ value: "7" })
+      kept()
+    })
+
+    it("lands on no other row once the pasted one is deleted, though it holds the same", async () => {
+      const form = sheetForm()
+      form.sample = { equipment: [{ item: "A" }, { item: "B", value: "0.12" }] }
+      renderGrid(form)
+      const answer = pasteWaiting("Value row 1", "0.12\r\n", A1)
+      act(() => useWorkbenchFormStore.getState().change((spec) => ({ ...spec, sample: { ...spec.sample, equipment: spec.sample.equipment.slice(1) } })))
+      await answer()
+      expect(equipment()).toEqual([{ item: "B", value: "0.12" }])
+      kept()
+    })
+
+    it("stays undone, though the cell held the same before", async () => {
+      const form = sheetForm()
+      form.sample = { equipment: [{ value: "0.12" }] }
+      renderGrid(form)
+      const answer = pasteWaiting("Value row 1", "0.12\r\n3\r\n", A1 + '<row r="2"><c r="A2"><v>3</v></c></row>')
+      act(() => useWorkbenchFormStore.getState().undo())
+      await answer()
+      expect(equipment()).toEqual([{ value: "0.12" }])
+      kept()
+    })
+
+    it("gives way to a later paste", async () => {
+      renderGrid()
+      const first = pasteWaiting("Value row 1", "0.12\r\n", A1)
+      const second = pasteWaiting("Value row 1", "0.12\r\n", A1.replace("0.12345", "0.12456"))
+      await first()
+      expect(equipment()[0]).toEqual({ value: "0.12" })
+      void second()
+      await waitFor(() => expect(equipment()[0]).toEqual({ value: "0.12456" }))
+      kept()
+    })
+
+    it("leaves another quote opened in the app meanwhile", async () => {
+      renderGrid(sheetForm(), true)
+      const answer = pasteWaiting("Value row 1", "0.12\r\n", A1)
+      act(() => useWorkbenchPreviewStore.getState().open({ equipment: [{ value: "0.12" }] }, null, false))
+      await answer()
+      expect(useWorkbenchPreviewStore.getState().quote.equipment).toEqual([{ value: "0.12" }])
+      kept()
+    })
+  })
+
+  it("makes no second undo step for figures already right", async () => {
+    stubClipboard(async () => [{ types: ["web data/shadow-workbook"], getType: async () => ({ text: async () => copiedWorkbook('<row r="1"><c r="A1"><v>1200</v></c></row>') }) }])
     renderGrid()
-    paste(cell("Value row 1"), "0.12\r\n1,200\r\n", EXCEL)
-    fireEvent.change(cell("Value row 1"), { target: { value: "7" } })
-    fireEvent.blur(cell("Value row 1"))
-    const steps = undoSteps()
-    answer()
+    paste(cell("Value row 1"), "1,200\r\n", EXCEL)
     await new Promise((resolve) => setTimeout(resolve, 100))
-    expect(equipment()).toEqual([{ value: "7" }, { value: "1,200" }, {}])
-    expect(undoSteps()).toBe(steps)
+    expect(equipment()[0]).toEqual({ value: "1,200" })
+    expect(undoSteps()).toBe(1)
     expect(toasts()).toEqual([])
   })
 

@@ -124,6 +124,9 @@ export const asShownText = (count: number, refused: boolean): string =>
 /** What a paste from Excel says while the browser's question to the reader goes unanswered. */
 export const UNANSWERED_TEXT = "Pasted as Excel shows the values, which may be rounded: to take the ones it stores, choose Allow where the browser asks to see the clipboard"
 
+/** What a paste from Excel says when the values it stores came too late to replace the ones shown. */
+export const CHANGED_TEXT = "Pasted as Excel shows the values, which may be rounded: the sheet changed before the browser gave the ones it stores"
+
 /** Whether two values a cell may hold are the same, `1,200` and `1200` too. */
 export function sameFigure(one: SampleValue, other: SampleValue): boolean {
   if (one === other) return true
