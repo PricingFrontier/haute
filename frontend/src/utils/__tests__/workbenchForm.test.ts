@@ -3608,11 +3608,13 @@ describe("the quote's reference under the project's own name", () => {
       expect(identityCount(details)).toBe(0)
       expect(ownInputs(details)).toEqual(details.inputs)
       expect(details.inputs.filter((held) => isQuoteKey(details, held)).map((held) => held.name)).toEqual(["policy_number", "quote_option"])
-      expect(details.inputs.filter((held) => !isManagedDetail(details, held)).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
+      expect(details.inputs.filter((held) => !isManagedDetail(details, held)).map((held) => held.name)).toEqual([
+        "quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "effective_date", "cancellation_reason", "cancellation_fee",
+      ])
       expect(isManagedDetail(table("policy", { inputs: identity("policy_number") }), { name: "policy_number" })).toBe(false)
-      // What an Import fills and a Text Box takes leave the app's own out under that name.
+      // What an Import fills and a Text Box takes leave the app's own out under that name, and an Import what a change is.
       expect(importColumns(details).map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
-      expect(textBoxColumns({ tables: [details] })[0].columns.map((held) => held.name)).toEqual(["quote_name", "insured", "broker"])
+      expect(textBoxColumns({ tables: [details] })[0].columns.map((held) => held.name)).toEqual(["quote_name", "insured", "broker", "cancellation_reason"])
     })
 
     it("names a table led by the identity under another name among the schema's problems, in the server's words, and leaves it as it is", () => {

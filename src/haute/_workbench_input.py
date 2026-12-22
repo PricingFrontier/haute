@@ -22,7 +22,13 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION
+from haute._workbench_form import (
+    QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
+    TRANSACTION_TYPE,
+    TRANSACTION_TYPES,
+    entry_type,
+)
 from haute._workbench_tables import (
     WorkbenchColumn,
     WorkbenchTable,
@@ -91,7 +97,8 @@ def read_quote(
 
     With ``quote_details`` among the tables, the quote names its reference and option there
     and nowhere else, and every row of every table leading with them takes them
-    (:func:`haute._workbench_tables.carries_identity`).
+    (:func:`haute._workbench_tables.carries_identity`). It says there what change it is too,
+    ``new`` when it says nothing.
     """
     if not isinstance(quote, dict):
         raise WorkbenchInputError(f"{what} is {_kind(quote)}, not an object")
@@ -107,6 +114,8 @@ def read_quote(
                     f"tables hold no {QUOTE_DETAILS_NAME}"
                 )
             rows = [_identified(table, row, index, identity) for index, row in enumerate(rows)]
+        elif table.name == QUOTE_DETAILS_NAME:
+            rows = [_saying_its_type(table, row) for row in rows]
         frame = _frame(table, rows)
         check_request_keys(table, frame)
         frames[table.port] = frame
@@ -184,6 +193,22 @@ def _identified(
                 f"{spot} is given, and a quote gives its {name} in {QUOTE_DETAILS_NAME} alone"
             )
     return {**row, **identity}
+
+
+def _saying_its_type(table: WorkbenchTable, row: Mapping[str, Any]) -> Mapping[str, Any]:
+    """*row*, a quote's ``quote_details``, saying what change the quote is, ``new`` when it
+    does not; refused when it says anything but one of the three."""
+    if not any(column.name == TRANSACTION_TYPE for column in table.columns):
+        return row
+    given = row.get(TRANSACTION_TYPE)
+    kind = entry_type(given)
+    if kind is None:
+        *others, last = TRANSACTION_TYPES
+        raise WorkbenchInputError(
+            f"{table.name}.{TRANSACTION_TYPE} is {_shown(given)}: it is {', '.join(others)} "
+            f"or {last}"
+        )
+    return {**row, TRANSACTION_TYPE: kind}
 
 
 def _rows(table: WorkbenchTable, part: object) -> list[Mapping[str, Any]]:

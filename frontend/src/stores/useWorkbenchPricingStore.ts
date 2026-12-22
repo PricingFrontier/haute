@@ -13,6 +13,7 @@ import { fetchWorkbenchFormTables } from "../api/workbench"
 import { answer, watch } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
 import { appSetColumns, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import { transactionType } from "../utils/quoteIdentity"
 import { pricingBasis, type SampleRow } from "../utils/workbenchForm"
 import { holdsOutput, outputMisfit, ownColumns, type PricedSample } from "../utils/workbenchTables"
 import useDataEpochStore from "./useDataEpochStore"
@@ -173,7 +174,7 @@ const useWorkbenchPricingStore = create<WorkbenchPricingState>()((set, get, api)
     const { pricer } = get()
     const { form, status } = useWorkbenchFormStore.getState()
     if (pricer === null || form === null || status !== "ready") return
-    if (!quoteEligible(form, form.sample, appSetColumns(form))) {
+    if (!quoteEligible(form, form.sample, appSetColumns(form, transactionType(form.sample)))) {
       set({ price: null, error: null })
       return
     }

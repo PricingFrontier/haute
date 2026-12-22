@@ -27,10 +27,12 @@ from haute._temporal_text import read_datetime
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
+    TRANSACTION_TYPE,
     Cell,
     FormSpec,
     SchemaColumn,
     SchemaTable,
+    entry_type,
     identity_names,
 )
 from haute._workbench_tables import (
@@ -398,7 +400,11 @@ def _row_cells(
     for column in table.inputs:
         if column.index == "numbered" or (not details and column.name in identity):
             continue
-        cell = sheet_cell(column, row.get(column.name))
+        value = row.get(column.name)
+        if details and column.name == TRANSACTION_TYPE:
+            # Saved before the column, a quote is a new one.
+            value = entry_type(value) or value
+        cell = sheet_cell(column, value)
         if cell is not None:
             cells[column.name] = cell
     carried = _kept_json(row, kept)

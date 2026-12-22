@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, typedInputs } from "./quoteIdentity"
+import { entryType, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, typedInputs, untypedDetails, type TransactionType } from "./quoteIdentity"
 import { isDay } from "./isoDate"
 import {
   filled,
@@ -539,6 +539,12 @@ function totalOf(table: SchemaTable, condition: RowTotal, rows: readonly Row[]):
   return Number(found.toPrecision(15))
 }
 
+/** The value of a one-row table's column, its first row's; an entry's transaction type left empty is `new`, as the pipeline is sent it. */
+function firstCell(rows: RowsByTable, tableId: string, columnId: string) {
+  const value = rows[tableId]?.[0]?.[columnId]
+  return tableId === QUOTE_DETAILS_NAME && columnId === QUOTE_DETAILS.transaction_type ? (entryType(value) ?? value) : value
+}
+
 /** The keys of a counted table's inputs other than the index, any of which on a component that shows lets a count without tests hold. */
 const countedKeys = (table: SchemaTable): string[] => table.inputs.filter((column) => column.index !== "numbered").map((column) => columnKey(table.name, column.name))
 
@@ -594,8 +600,8 @@ function conditionTester(spec: FormSpec, rows: RowsByTable, priced = false) {
     if (shown !== null && !shown.has(columnKey(condition.table, condition.column))) return false
     if (shown !== null && field !== null && !shown.has(columnKey(field.table, field.column))) return false
     const column = columnOf(spec.schema, condition.table, condition.column) as SchemaColumn
-    const other = field === null ? undefined : rows[field.table]?.[0]?.[field.column]
-    return passes(column.type, condition, rows[condition.table]?.[0]?.[condition.column], other)
+    const other = field === null ? undefined : firstCell(rows, field.table, field.column)
+    return passes(column.type, condition, firstCell(rows, condition.table, condition.column), other)
   }
   return { fits, holds }
 }
@@ -871,18 +877,20 @@ export function withLocked<R extends Record<string, unknown>>(held: Readonly<Rec
 const appSetByReference = new Map<string, ReadonlySet<string>>()
 
 /**
- * The quote_details columns the app sets itself in `form`, by `columnKey`, which take no
- * typing on a sheet, in Preview as in the app: its managed columns (`managedDetails`), the
- * quote's reference under the form's name for it among them, and the quote's name, given in
- * the New quote window as the quote is made and never changed after. The same set for the
- * same reference, so what is locked stays one object while the form names it so.
+ * The quote_details columns the app sets itself in `form` on an entry of `type`, by
+ * `columnKey`, which take no typing on a sheet, in Preview as in the app: its managed columns
+ * (`managedDetails`), the quote's reference under the form's name for it among them, those
+ * saying what a change is that are empty on it (`untypedDetails`), and the quote's name, given
+ * in the New quote window as the quote is made and never changed after. The same set for the
+ * same reference and type, so what is locked stays one object while the form names it so.
  */
-export function appSetColumns(form: Pick<FormSpec, "schema"> | null): ReadonlySet<string> {
+export function appSetColumns(form: Pick<FormSpec, "schema"> | null, type: TransactionType): ReadonlySet<string> {
   const reference = referenceName(form)
-  const held = appSetByReference.get(reference)
+  const held = appSetByReference.get(`${type}:${reference}`)
   if (held !== undefined) return held
-  const made: ReadonlySet<string> = new Set([...managedDetails(reference), QUOTE_DETAILS.quote_name].map((id) => columnKey(QUOTE_DETAILS_NAME, id)))
-  appSetByReference.set(reference, made)
+  const names = [...managedDetails(reference), ...untypedDetails(type), QUOTE_DETAILS.quote_name]
+  const made: ReadonlySet<string> = new Set(names.map((id) => columnKey(QUOTE_DETAILS_NAME, id)))
+  appSetByReference.set(`${type}:${reference}`, made)
   return made
 }
 

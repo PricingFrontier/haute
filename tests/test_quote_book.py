@@ -1450,6 +1450,21 @@ def test_a_quote_opens_with_its_cells_as_text_and_its_rows_in_their_places(
     assert opened.dropped == []
 
 
+def test_a_quote_kept_before_its_type_was_opens_and_is_listed_as_new(
+    book: QuoteBook, store: Target
+) -> None:
+    save(book, make(book))
+    assert sql(store, "SELECT transaction_type FROM quote_details") == [("new",)]
+    store.script("UPDATE quote_details SET transaction_type = NULL;")
+
+    opened = book.read("A-1", 1)
+
+    assert opened.quote.details["transaction_type"] == "new"
+    assert opened.values["quote_details"][0]["transaction_type"] == "new"
+    [listed] = book.page(actor=ANA, view="team").quotes
+    assert listed.details["transaction_type"] == "new"
+
+
 def test_a_quotes_outputs_open_as_the_pricing_rendered_them(book: QuoteBook) -> None:
     priced = document(total=float("inf"))
     save(book, make(book), document=priced)

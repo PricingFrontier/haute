@@ -21,6 +21,7 @@ import useToastStore from "../stores/useToastStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { cellKey, cellProblem, newQuoteValues } from "../utils/sheetValues"
 import { columnKey } from "../utils/sheetVisibility"
+import { untypedDetails } from "../utils/quoteIdentity"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import {
@@ -47,6 +48,9 @@ import useOpenQuoteStore, { openDraftKey } from "./useOpenQuoteStore"
 
 /** The quote_details column of the quote's name, keyed in the window and never changed after. */
 export const NAME_COLUMN = QUOTE_DETAILS.quote_name
+
+/** The columns that say what a change is, which a new quote holds none of. */
+const NOT_TYPED: ReadonlySet<string> = new Set(untypedDetails("new"))
 
 /** A quote made from another in the window: a duplicate, a renewal or an alternative. */
 export interface WindowOrigin extends QuoteSource {
@@ -118,7 +122,7 @@ interface NewQuoteState {
 /**
  * The window's fields: the reference, the quote_details column the release's form names it
  * (`referenceName`), keyed in the window alone, and the quote's name, both required, then the
- * other columns of quote_details the underwriter types, in the table's order.
+ * other columns of quote_details the underwriter types on a new quote, in the table's order.
  */
 export function windowFields(form: FormSpec): ShownField[] {
   const table = form.schema.tables.find((candidate) => candidate.name === QUOTE_DETAILS_NAME)
@@ -127,7 +131,7 @@ export function windowFields(form: FormSpec): ShownField[] {
   const managed = managedDetails(named)
   const reference = table.inputs.find((column) => column.name === named)
   const typed = table.inputs
-    .filter((column) => !managed.has(column.name))
+    .filter((column) => !managed.has(column.name) && !NOT_TYPED.has(column.name))
     .map((column) => (column.name === NAME_COLUMN ? { ...column, required: true } : column))
   const columns = [...(reference === undefined ? [] : [{ ...reference, required: true }]), ...typed]
   return columns.map((column) => ({ key: columnKey(table.name, column.name), found: { table, column } }))
@@ -155,11 +159,11 @@ export function windowProblems(form: FormSpec, fields: readonly ShownField[], re
 /** The reference's name in the release's form the app holds, which the window's values are read by. */
 const heldReference = (): string => referenceName(useAppStore.getState().form)
 
-/** The quote_details cells of `values` the underwriter types: the app's own left out. */
+/** The quote_details cells of `values` the underwriter types on a new quote: the app's own left out, and what change the quote they are from is. */
 function typedDetails(values: Values): SampleRow {
   const managed = managedDetails(heldReference())
   const row = values[QUOTE_DETAILS_NAME]?.[0] ?? {}
-  return Object.fromEntries(Object.entries(row).filter(([id]) => !managed.has(id)))
+  return Object.fromEntries(Object.entries(row).filter(([id]) => !managed.has(id) && !NOT_TYPED.has(id)))
 }
 
 /** `base` with the window's details over its quote_details, the app's own left out: what the quote is made of. */

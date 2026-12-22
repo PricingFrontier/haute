@@ -75,6 +75,7 @@ from haute._workbench_form import (
     FormSpec,
     identity_names,
     managed_details,
+    untyped_details,
 )
 from haute._workbench_tables import (
     carries_identity,
@@ -134,12 +135,16 @@ Pricer = Callable[[WorkbenchValues], Awaitable[Pricing]]
 
 
 def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
-    """The quote_details cells the app sets in *form*, by table and column name, and the
-    quote's name, which a save keeps as the quote was made (:meth:`QuoteBook.managed`):
-    no typing."""
+    """The quote_details cells the app sets in *form*, by table and column name, those saying
+    what a change is, empty on a quote, and the quote's name, which a save keeps as the quote
+    was made (:meth:`QuoteBook.managed`): no typing."""
     return frozenset(
         (QUOTE_DETAILS_NAME, column_name)
-        for column_name in (*managed_details(form.reference), "quote_name")
+        for column_name in (
+            *managed_details(form.reference),
+            *untyped_details("new"),
+            "quote_name",
+        )
     )
 
 

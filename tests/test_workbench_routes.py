@@ -1313,10 +1313,16 @@ def test_the_tables_sql_starts_from_none_when_asked_or_when_the_branch_holds_no_
     fresh = _store_sql(form(POLICY), start="none").json()
     assert fresh["branch"] is None
     assert "CREATE TABLE policy_details" in fresh["environments"][0]["sql"]
-    # From the branch, a form it already holds has nothing to change.
+    # From the branch, a form it already holds has nothing to change but what neither form
+    # can say: the columns a new version of Haute gave its own table.
     same = _store_sql(form(POLICY)).json()
     assert same["branch"] == "main"
-    assert same["environments"][0]["sql"] == "-- No missing tables or columns.\n"
+    assert same["environments"][0]["sql"] == (
+        "-- Not changed here: columns of Haute's own, which a new version of Haute can add to "
+        "quote_details: the schema pane's Compare against the database finds those it is missing "
+        "and writes them.\n"
+    )
+    assert "Haute's own" not in fresh["environments"][0]["sql"]
 
 
 def test_the_tables_sql_with_no_environment_declared_is_none(project: Path) -> None:

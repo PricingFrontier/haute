@@ -94,7 +94,7 @@ describe("QuoteView", () => {
     useQuestionStore.setState({ question: null })
     useWorkbenchFormStore.setState({ form, status: "ready" })
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true, pageId: null, zoom: 1, fitted: false, viewport: null, sheet: null })
-    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, locked: appSetColumns(form) })
+    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, locked: appSetColumns(form, "new") })
     useOpenQuoteStore.setState({ status: "idle", quote: null, base: null, pending: null, conflict: null, refusal: null, error: null, historyOpen: false, activity: null })
     useToastStore.setState({ toasts: [] })
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: ["jo@example.com"] })

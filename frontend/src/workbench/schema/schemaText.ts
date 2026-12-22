@@ -25,8 +25,8 @@ export const COLUMN_NAME_WIDTH = "w-96 min-w-0"
 /** A locked column's name box: a field's border, on a grey lighter than the pane's. */
 export const LOCKED_FIELD_STYLE = { ...INPUT_STYLE, background: "var(--bg-hover)" }
 
-/** The columns the app sets that the schema shows beside the identity: what a quote's checks came to, which a sheet may show. */
-const SHOWN_MANAGED: ReadonlySet<string> = new Set([QUOTE_DETAILS.validation_passed])
+/** The columns the app sets that the schema shows beside the identity: what change an entry is and what its checks came to, which a sheet may show. */
+const SHOWN_MANAGED: ReadonlySet<string> = new Set([QUOTE_DETAILS.transaction_type, QUOTE_DETAILS.validation_passed])
 
 /** Schema rows users need to build the form, the quote's reference and option among them; the rest of the managed quote metadata stays in storage. */
 export const schemaColumns = (table: SchemaTable): SchemaColumn[] => tableColumns(table).filter((column) =>

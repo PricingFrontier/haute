@@ -87,10 +87,13 @@ from haute._workbench_form import (
     QUOTE_DETAILS_FIXED_NAMES,
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
+    TRANSACTION_TYPE,
     FormSpec,
     column_label,
     details_columns,
+    entry_type,
     managed_details,
+    untyped_details,
 )
 from haute._workbench_visibility import visibility
 
@@ -473,8 +476,9 @@ class QuoteBook:
         """The details the app sets on a write of *quote* (None for a new quote) by *actor* at
         *at*, by name: its identity, who it is with and whether archived as it has them, its
         stage, when it was made and by whom, its name as it was made, when it was changed and
-        by whom, and the Haute version the app runs. A new quote's identity and name are taken
-        as they are written."""
+        by whom, and the Haute version the app runs. It is a new quote, not a change to one, so
+        it holds nothing saying what a change is. A new quote's identity and name are taken as
+        they are written."""
         made: dict[str, Any] = (
             {"created_date": _day(at), "created_by": actor}
             if quote is None
@@ -491,6 +495,8 @@ class QuoteBook:
             "assignee": actor if quote is None else quote.assignee,
             "archived": False if quote is None else quote.archived,
             "stage": "draft" if quote is None else quote.stage,
+            TRANSACTION_TYPE: "new",
+            **dict.fromkeys(untyped_details("new")),
             **made,
             "modified_date": _day(at),
             "modified_by": actor,
@@ -611,6 +617,9 @@ class QuoteBook:
         details: dict[str, Any] = {}
         for name, _ in details_columns(self._reference):
             value = mapping[name]
+            if name == TRANSACTION_TYPE:
+                # Saved before the column, a quote is a new one.
+                value = entry_type(value) or value
             if value is None:
                 continue
             details[name] = value.isoformat() if isinstance(value, date) else value

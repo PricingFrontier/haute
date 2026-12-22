@@ -24,9 +24,9 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
     BaseModel,
@@ -1361,6 +1361,10 @@ QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
     ("inception_date", "date"),
     ("expiry_date", "date"),
     ("is_renewal", "bool"),
+    ("transaction_type", "str"),
+    ("effective_date", "date"),
+    ("cancellation_reason", "str"),
+    ("cancellation_fee", "float"),
     ("stage", "str"),
     ("assignee", "str"),
     ("archived", "bool"),
@@ -1402,11 +1406,42 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "reason",
     }
 )
+#: What an entry of the quotes is: an option of its own, or a mid-term adjustment or a
+#: cancellation of one.
+TransactionType = Literal["new", "mta", "cancellation"]
+TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
+#: The column of quote_details that says which.
+TRANSACTION_TYPE = "transaction_type"
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeDetail:
+    """A column of ``quote_details`` that says what a change is."""
+
+    #: The entries an underwriter types it on; on any other it is empty and takes no typing.
+    typed_on: frozenset[TransactionType]
+    #: Which of ``DETAILS_TYPED`` it takes in the schema.
+    rules: frozenset[str]
+
+
+#: The columns that say what a change is, by name: who sets each, which ``managed_details``
+#: cannot say as its columns take no typing on any entry, and the rules each takes. The view
+#: holds the same (``CHANGE_DETAILS`` in ``frontend/src/utils/quoteIdentity.ts``).
+CHANGE_DETAILS: Mapping[str, ChangeDetail] = {
+    "effective_date": ChangeDetail(frozenset({"mta", "cancellation"}), frozenset()),
+    "cancellation_reason": ChangeDetail(
+        frozenset({"cancellation"}), frozenset({"options", "options_source"})
+    ),
+    "cancellation_fee": ChangeDetail(frozenset({"cancellation"}), frozenset({"min", "max"})),
+}
+#: The rules a column of quote_details the underwriter types on any quote takes.
+DETAILS_TYPED = ("required", "min", "max", "options", "options_source", "default_value")
 #: The columns after the reference that the underwriter app sets itself
 #: (:func:`managed_details`).
 _MANAGED_AFTER_REFERENCE: frozenset[str] = frozenset(
     {
         QUOTE_OPTION,
+        TRANSACTION_TYPE,
         "stage",
         "assignee",
         "archived",
@@ -1461,6 +1496,33 @@ def managed_details(reference: str) -> frozenset[str]:
     sends: read only on its sheets, taking no rules, and in every request whatever the
     sheets hide. The quote's reference, under *reference*, is one of them."""
     return _MANAGED_AFTER_REFERENCE | {reference}
+
+
+def untyped_details(transaction_type: TransactionType) -> frozenset[str]:
+    """The columns that say what a change is that are empty on an entry of
+    *transaction_type* and take no typing there (:data:`CHANGE_DETAILS`)."""
+    return frozenset(
+        name for name, detail in CHANGE_DETAILS.items() if transaction_type not in detail.typed_on
+    )
+
+
+def entry_type(value: object) -> TransactionType | None:
+    """What *value*, a ``transaction_type`` as a request, a sheet or the store holds it, says
+    an entry is: ``new`` when there is none, as on a quote from before the column, and None for
+    anything that is none of the three."""
+    if value is None:
+        return "new"
+    return next((kind for kind in TRANSACTION_TYPES if kind == value), None)
+
+
+def details_rules(name: str, reference: str) -> frozenset[str]:
+    """Which of ``DETAILS_TYPED`` the column *name* of ``quote_details`` takes: none for one
+    the app sets, those :data:`CHANGE_DETAILS` names for one saying what a change is, and
+    every one for any other."""
+    if name in managed_details(reference):
+        return frozenset()
+    change = CHANGE_DETAILS.get(name)
+    return frozenset(DETAILS_TYPED) if change is None else change.rules
 
 
 def identity_columns(reference: str) -> tuple[tuple[str, ColumnType], ...]:
@@ -1559,17 +1621,25 @@ def _check_quote_details(table: SchemaTable) -> None:
         raise ValueError(problem)
     managed = managed_details(reference)
     for column in table.columns:
-        if column.name in managed and (
-            column.required
-            or column.options
-            or column.options_source is not None
-            or column.min is not None
-            or column.max is not None
-            or column.default_value not in ("", False)
-        ):
+        given = {
+            "required": column.required,
+            "min": column.min is not None,
+            "max": column.max is not None,
+            "options": bool(column.options),
+            "options_source": column.options_source is not None,
+            "default_value": column.default_value not in ("", False),
+        }
+        refused = [
+            name
+            for name in DETAILS_TYPED
+            if given[name] and name not in details_rules(column.name, reference)
+        ]
+        if refused:
             raise ValueError(
                 f"{QUOTE_DETAILS_NAME}.{column.name} is set by the underwriter app and takes no "
                 "rules or default"
+                if column.name in managed
+                else f"{QUOTE_DETAILS_NAME}.{column.name} takes no {', '.join(refused)}"
             )
 
 

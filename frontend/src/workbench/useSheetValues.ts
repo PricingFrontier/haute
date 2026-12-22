@@ -13,7 +13,7 @@
  * columns the app sets (`appSetColumns`), and in both the validation_passed cell is
  * worked out, whatever the values hold for it: whether they and their price pass every
  * check, as Validation says it (`withValidationPassed`). Preview shows the identity its
- * sample is priced under (`withStandIn`).
+ * sample is priced under and what change it is (`withStandIn`).
  */
 import { createContext, useContext, useMemo, useState } from "react"
 import type { FormSchema, FormSpec, Page } from "../api/types"
@@ -25,7 +25,7 @@ import useWorkbenchPricingStore, { previewBasis, usePricingContext, type SampleP
 import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewStore"
 import { watch, type Part } from "../utils/answers"
 import { quoteChecks } from "../utils/quoteChecks"
-import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName } from "../utils/quoteIdentity"
+import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, transactionType } from "../utils/quoteIdentity"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
@@ -123,10 +123,10 @@ function useSteadyVisibility(next: SheetVisibility): SheetVisibility {
 const STAND_IN_REFERENCE = "PREVIEW"
 const STAND_IN_OPTION = "1"
 
-/** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it. */
+/** `rows` with quote_details' identity as `form`'s sample is priced under it, the reference under the form's name for it, and what change it is priced as, `new` for a cell left empty. */
 function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
-  const standIn = { [referenceName(form)]: STAND_IN_REFERENCE, [QUOTE_DETAILS.quote_option]: STAND_IN_OPTION }
+  const standIn = { [referenceName(form)]: STAND_IN_REFERENCE, [QUOTE_DETAILS.quote_option]: STAND_IN_OPTION, [QUOTE_DETAILS.transaction_type]: transactionType(rows) }
   return { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, ...standIn }, ...rest] }
 }
 
@@ -206,7 +206,7 @@ export function useSampleValues(active = true): SheetValues {
     [form, schema, sample, price],
   )
   // The columns the app sets take no typing, as in the app: one set while the form names the reference so.
-  const locked = appSetColumns(form)
+  const locked = appSetColumns(form, transactionType(sample ?? NO_ROWS))
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, form.sample, sheetVisibility(form, form.sample), price)), [form, price])
   const visibility = useSteadyVisibility(shown)
   const quoted = useQuoted(schema, visibility)
@@ -230,7 +230,7 @@ export function useSampleValues(active = true): SheetValues {
         if (!locked.has(columnKey(tableId, columnId))) change((spec) => withSampleCell(spec, tableId, row, columnId, value))
       },
       // Rows set whole, as an Import sets them, change no cell of one either.
-      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.sample, rowsByTable, appSetColumns(spec)))),
+      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.sample, rowsByTable, appSetColumns(spec, transactionType(spec.sample))))),
       price,
       basis,
       problems,

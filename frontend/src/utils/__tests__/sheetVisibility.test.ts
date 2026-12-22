@@ -331,6 +331,16 @@ describe("sheetVisibility", () => {
     expect([...unticked.hidden]).toEqual([columnKey("policy", "class")])
   })
 
+  it("reads an entry that says no transaction type as new, as the server does", () => {
+    const details: SchemaTable = { name: "quote_details", rows: "one", outputs: [], inputs: [column("transaction_type")] }
+    const adjusted: Condition = { table: "quote_details", column: "transaction_type", op: "not_equals", values: ["new"], field: null, days: 0 }
+    const pages = [page("p_type", [collection("w_type", [["quote_details", "transaction_type"]])]), page("p_change", [], { match: "all", conditions: [adjusted] })]
+    const detailed = formOf(pages, [details])
+    const shows = (row: Record<string, string>): boolean => sheetVisibility(detailed, { quote_details: [row] }).pages.has("p_change")
+
+    expect([shows({}), shows({ transaction_type: "new" }), shows({ transaction_type: "mta" })]).toEqual([false, false, true])
+  })
+
   it("keeps a Text Box's column in the quote while the box shows, and leaves it out while it is hidden", () => {
     const box: Widget = { ...createWidget("textBox", { x: 0, y: 0, w: 480, h: 120 }, formOf([])), id: "w_box", fields: [{ table: "policy", column: "class" }] }
     const boxed = formOf([page("p_main", [collection("w_main", [["policy", "bi"]])]), page("p_bi", [box], when(ticked("policy", "bi")))])

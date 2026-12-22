@@ -27,7 +27,7 @@ export function openRelease(form: FormSpec, revision: string, release: string): 
   useWorkbenchFormStore.getState().install(form, revision)
   useWorkbenchViewStore.setState({ underwriterApp: true })
   useWorkbenchViewStore.getState().showMode("preview")
-  useWorkbenchPreviewStore.getState().setLocked(appSetColumns(form))
+  useWorkbenchPreviewStore.getState().setLocked(appSetColumns(form, "new"))
   useWorkbenchPricingStore.getState().setQuotePricer((_form, quote) => {
     const priced = priceAppQuote(revision, release, quote)
     // The page is for another release than the one serving it: Reload, not a failed price,

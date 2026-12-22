@@ -1482,6 +1482,10 @@ def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes(
         "inception_date",
         "expiry_date",
         "is_renewal",
+        "transaction_type",
+        "effective_date",
+        "cancellation_reason",
+        "cancellation_fee",
         "created_date",
         "created_by",
     ]
@@ -1689,6 +1693,31 @@ def test_a_request_without_the_quotes_identity_or_giving_it_twice_is_refused(
 
     with pytest.raises(WorkbenchTablesError, match=refusal):
         workbench_request_frames({"tables": _identity_tables()}, [request])
+
+
+@pytest.mark.parametrize(
+    ("given", "read"),
+    [({}, "new"), ({"transaction_type": None}, "new"), ({"transaction_type": "new"}, "new")],
+    ids=["left-out", "null", "new"],
+)
+def test_a_quote_that_says_no_transaction_type_is_a_new_one(
+    given: dict[str, Any], read: str
+) -> None:
+    tables = input_tables(with_quote_details(form()))
+    details = {"quote_reference": "Q-1", "quote_option": 1, **given}
+
+    frame = read_quote(tables, {"quote_details": details})["quote_details_input"]
+
+    assert frame["transaction_type"].to_list() == [read]
+
+
+@pytest.mark.parametrize("given", ["", "MTA", "endorsement", 3])
+def test_a_transaction_type_that_is_none_of_the_three_is_refused_naming_them(given: Any) -> None:
+    tables = input_tables(with_quote_details(form()))
+    details = {"quote_reference": "Q-1", "quote_option": 1, "transaction_type": given}
+
+    with pytest.raises(WorkbenchInputError, match="it is new, mta or cancellation$"):
+        read_quote(tables, {"quote_details": details})
 
 
 def test_the_quote_of_nulls_is_a_request_priced_under_the_stand_in_identity() -> None:

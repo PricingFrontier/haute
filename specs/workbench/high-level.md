@@ -51,7 +51,8 @@ In scope:
   were read.
 - `POST /api/workbench/store-sql`, the SQL that brings each environment the project
   declares to a form the view holds, from the form as the project's default branch holds it
-  or from none; `POST /api/workbench/store-catalogue`, the tables an environment's database
+  or from none, saying that columns a new version of Haute adds to its own tables are found by
+  comparing the database alone, as both forms hold them; `POST /api/workbench/store-catalogue`, the tables an environment's database
   holds, read through its connection in `connections.toml`; and
   `POST /api/workbench/store-compare`, a form the view holds compared with those tables, with
   the SQL that brings them to it.
@@ -611,10 +612,12 @@ Out of scope:
   company or line of business, its columns the quote's reference (`quote_reference` until
   the project renames it: The quote's reference, below), `quote_option`,
   `quote_name`, `insured`, `broker`, `inception_date`, `expiry_date`, `is_renewal`,
+  `transaction_type`, `effective_date`, `cancellation_reason`, `cancellation_fee`,
   `stage`, `assignee`, `archived`, `created_date`, `created_by`, `modified_date`,
   `modified_by`, `haute_version` and `validation_passed`, in that order, `inception_date`, `expiry_date`,
-  `created_date` and `modified_date` Dates, `is_renewal`, `archived` and `validation_passed` True/false,
-  `quote_option` an Integer and the rest Text. A form
+  `effective_date`, `created_date` and `modified_date` Dates, `is_renewal`, `archived` and
+  `validation_passed` True/false, `quote_option` an Integer, `cancellation_fee` a Decimal and
+  the rest Text. A form
   read or saved without it takes it on, and one holding it as an earlier Haute made it is
   brought to today's: one Haute makes no more is dropped (`valid_until` and
   `currency`), those it holds keep what the project gave them, the missing ones are added,
@@ -628,10 +631,25 @@ Out of scope:
   column of another name, or one of its own retyped) is
   refused, as is a rule or a default on the quote's reference, `quote_option`, `stage`,
   `assignee`, `archived`, `created_date`, `created_by`, `modified_date`, `modified_by`,
-  `haute_version` or `validation_passed`, which the underwriter app sets. Its labels, groups,
-  help and placeholders are the project's, as are the rules and defaults of the columns the
-  underwriter types; the sheets show its columns, and the pipeline receives it, as any other
-  input table's. Every other table leads with the quote's identity: the quote's reference
+  `haute_version`, `transaction_type` or `validation_passed`, which the underwriter app sets.
+  `effective_date` takes no rule or default either, `cancellation_reason` allowed values
+  alone and `cancellation_fee` a smallest and a largest alone. Its labels, groups,
+  help and placeholders are the project's, as are the rules and defaults of the other columns
+  the underwriter types; the sheets show its columns, and the pipeline receives it, as any
+  other input table's.
+
+  **What change an entry is.** `transaction_type` says what a quote is: `new` for an option,
+  `mta` for a mid-term adjustment of one and `cancellation` for a cancellation of one, set by
+  the app as the entry is made. `effective_date`, the day a change takes effect, is typed on
+  an MTA and a cancellation, and `cancellation_reason` and `cancellation_fee` on a
+  cancellation; each is empty, taking no typing, on any other entry (`CHANGE_DETAILS`, which
+  the view holds as the server does). All four are in every request, whatever the sheets
+  hide. A `transaction_type` left out or null, in the store as in a request, reads as `new`,
+  so no frame, sheet or condition finds it empty; any other text is refused, naming the
+  three. Until the app makes MTAs and cancellations every quote it keeps is `new`: whatever
+  a page sends, a save writes `new` and the other three empty.
+
+  Every other table leads with the quote's identity: the quote's reference
   (Text) and `quote_option` (Integer), named as `quote_details` names them, with nothing
   else of theirs set, at the head of its inputs, or of its outputs when it has no inputs,
   and the pipeline's frame of each of its blocks leads with them. A form read or saved
@@ -1435,13 +1453,15 @@ Out of scope:
   allowed values. Haute's `quote_details` table, first, keeps
   its structure and its place: its name and rows, its inputs alone and its columns' names,
   types and order are fixed, it is neither deleted nor given a column, and no table moves
-  above it. Its schema view shows nine fields: the quote's reference and `quote_option`
+  above it. Its schema view shows thirteen fields: the quote's reference and `quote_option`
   under Keys, without configuration buttons, `quote_option` locked and the reference's
   name cell taking typing while building, and `quote_name`, `insured`, `broker`,
-  `inception_date`, `expiry_date` and `is_renewal` under Inputs, with labels, groups, help,
-  defaults, placeholders and rules where applicable, then `validation_passed`, which the
-  app sets, with a label, group and help and no default or rule, shown so a sheet can show
-  whether the saved quote passes its checks. Its field count is nine. The
+  `inception_date`, `expiry_date`, `is_renewal`, `effective_date`, `cancellation_reason` and
+  `cancellation_fee` under Inputs, with labels, groups, help,
+  defaults, placeholders and rules where applicable, and `transaction_type` and
+  `validation_passed`, which the app sets, with a label, group and help and no default or
+  rule, shown so a sheet can show what change an entry is and
+  whether the saved quote passes its checks. Its field count is thirteen. The
   remaining managed fields (`stage`, `assignee`, `archived`, `created_date`, `created_by`,
   `modified_date`, `modified_by`, `haute_version`) and all ten storage-only fields are
   hidden in Build, Preview and schema search. Existing forms, field settings, sheets,
@@ -2416,7 +2436,8 @@ Out of scope:
   A parameter is given the value its column, an input of a one-row table, holds as the
   quote is typed, read as pricing reads it; one holding nothing is refused, naming the
   field to fill. The rows read are at most 10,000, more refused naming the count. Each
-  column of the table the Import fills, an input an underwriter types, is read from the
+  column of the table the Import fills, an input an underwriter types but for those of
+  `quote_details` that say what a change is, keyed as the change is made, is read from the
   column of the source named for it, else of its name or its label, whatever its case;
   a column the source does not hold is left as it is, and one the table does not have is
   never read, and a source holding none of the columns the Import reads is refused, since
@@ -2897,7 +2918,8 @@ Out of scope:
   keyed in a window before it is made. New quote opens it over the Quotes page, its list as
   it was; Duplicate, Renew and Create alternative over the Quotes page they are pressed
   on; and Save as new, after a save conflict, over the quote, its unsaved values kept. The window
-  holds the quote's reference and the other columns of `quote_details` the underwriter types
+  holds the quote's reference and the other columns of `quote_details` the underwriter types on
+  a new quote
   (`quote_name`, `insured`, `broker`, `inception_date`, `expiry_date` and `is_renewal`) in
   the table's order, each drawn as a Collection draws its column, every one shown and
   checked whatever the sheets show or hide: the reference required and fitting its rules,
@@ -3549,7 +3571,7 @@ Out of scope:
   (true for each final quote, which passed the checks to become one). Preview and the app
   act alike on a sheet: the cells of the columns the app sets, and of `quote_name`, take
   no typing in either, rows set whole, as an Import sets them, changing none of them, Preview showing the identity its sample is priced under (`PREVIEW`
-  and 1) whatever the sample holds, and the rest as the sample holds them. The
+  and 1) whatever the sample holds, its transaction type, and the rest as the sample holds them. The
   `validation_passed` cell shows what the checks come to on the
   values the sheets hold and the price they were last given, as Validation says it,
   whatever the sample or the quote holds for it: unticked until priced where a

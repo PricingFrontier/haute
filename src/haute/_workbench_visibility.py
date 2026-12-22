@@ -41,6 +41,7 @@ from haute._typed_numbers import trim_typed
 from haute._workbench_form import (
     QUOTE_DETAILS_CHECKED,
     QUOTE_DETAILS_NAME,
+    TRANSACTION_TYPE,
     CollectionWidget,
     ColumnType,
     Condition,
@@ -62,6 +63,7 @@ from haute._workbench_form import (
     TableInputWidget,
     TextBoxWidget,
     Widget,
+    entry_type,
 )
 from haute._workbench_tables import _filled, _typed, preset_rows
 
@@ -313,7 +315,11 @@ def _holds(
 def _first_cell(rows: Rows, table_name: str, column_name: str) -> str | bool | None:
     """The value typed into a one-row table's column: its first row's."""
     first = next(iter(rows.get(table_name, ())), None)
-    return None if first is None else first.get(column_name)
+    value = None if first is None else first.get(column_name)
+    if (table_name, column_name) == (QUOTE_DETAILS_NAME, TRANSACTION_TYPE):
+        # Empty, it reads as new, as the pipeline is sent it.
+        return entry_type(value) or value
+    return value
 
 
 def _list_holds(

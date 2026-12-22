@@ -42,7 +42,7 @@ describe("validation_passed on the sheets", () => {
 
     const { result } = renderHook(() => useSampleValues())
 
-    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1" })
+    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1", transaction_type: "new" })
     expect(result.current.locked.has(KEY)).toBe(true)
   })
 
@@ -52,9 +52,9 @@ describe("validation_passed on the sheets", () => {
 
     const { result } = renderHook(() => useSampleValues())
 
-    const locked = appSetColumns(form)
+    const locked = appSetColumns(form, "new")
     expect(result.current.locked).toBe(locked)
-    for (const name of ["quote_reference", "quote_option", "quote_name", "stage", "assignee", "archived", "created_date", "created_by", "modified_date", "modified_by", "haute_version", "validation_passed"]) {
+    for (const name of ["quote_reference", "quote_option", "quote_name", "stage", "assignee", "archived", "created_date", "created_by", "modified_date", "modified_by", "haute_version", "validation_passed", "transaction_type", "effective_date", "cancellation_reason", "cancellation_fee"]) {
       expect(locked.has(columnKey("quote_details", name))).toBe(true)
       act(() => result.current.setCell("quote_details", 0, name, "typed"))
     }
@@ -78,7 +78,7 @@ describe("validation_passed on the sheets", () => {
     const { result } = renderHook(() => useSampleValues())
 
     // One set while the form names the reference so, and another form's name is no column of this one's.
-    expect(result.current.locked).toBe(appSetColumns(named))
+    expect(result.current.locked).toBe(appSetColumns(named, "new"))
     expect(result.current.locked.has(columnKey("quote_details", "policy_number"))).toBe(true)
     expect(result.current.locked.has(columnKey("quote_details", "quote_reference"))).toBe(false)
     act(() => result.current.setCell("quote_details", 0, "policy_number", "typed"))
