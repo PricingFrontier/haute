@@ -1001,7 +1001,10 @@ def test_an_opened_test_quotes_rows_are_placed_by_their_values_compared_as_their
     assert not_opened == []
     # The limit as the sheets' choices write it, which the sheet then shows chosen.
     assert sample.values["policy"] == [{"limit": "1000.00"}]
-    assert sample.values["cover"] == [{"code": "01", "amount": "100"}, {"code": "02", "amount": "200"}]
+    assert sample.values["cover"] == [
+        {"code": "01", "amount": "100"},
+        {"code": "02", "amount": "200"},
+    ]
 
     reordered, not_opened = test_quotes.opened_values(_coded(["02", "01"]), request)
 

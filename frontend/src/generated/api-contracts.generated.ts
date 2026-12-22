@@ -6306,8 +6306,8 @@ export interface HttpImport {
 /**
  * An Export: a button an underwriter presses to take the quote's tables out to a file;
  * a saved quote is in the store's database already. It shows no schema columns and takes
- * nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final or bound
- * quote in the underwriter app; every other is drawn disabled where the sheets are used.
+ * nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a quote in the
+ * underwriter app; every other is drawn disabled where the sheets are used.
  */
 export interface ExportWidget {
   h: number;
@@ -6771,6 +6771,7 @@ export interface WorkbenchAppReleaseResponse {
   host: string | null;
   id: string;
   pipeline_name: string;
+  previous_version: boolean;
   principal: string;
   quotes: WorkbenchAppQuoteStore;
 }
@@ -6817,7 +6818,8 @@ export interface WorkbenchAppQuotesResponse {
 }
 /**
  * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
- * with who marked it final, bound or archived it and when. Times are ISO 8601, in UTC.
+ * with who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,
+ * in UTC.
  */
 export interface WorkbenchAppQuote {
   archived: boolean;
@@ -6825,9 +6827,12 @@ export interface WorkbenchAppQuote {
   archived_by: string | null;
   assignee: string;
   bound_option: number | null;
+  content_version: number;
+  current_option: number | null;
   details: {
     [k: string]: string | number | boolean | null;
   };
+  earliest: string | null;
   final_at: string | null;
   final_by: string | null;
   label: string;
@@ -6837,16 +6842,17 @@ export interface WorkbenchAppQuote {
   note_at: string | null;
   note_by: string | null;
   option: number;
+  out_of_date: string | null;
   priced: boolean;
   priced_release: string | null;
   reference: string;
-  relation: 'duplicate' | 'renewal' | 'alternative' | null;
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation' | null;
   saved_at: string;
   saved_by: string;
   source_label: string | null;
   source_option: number | null;
   source_reference: string | null;
-  stage: 'draft' | 'final' | 'bound';
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
   title: string;
   version: number;
 }
@@ -6896,11 +6902,11 @@ export interface WorkbenchAppRelatedQuote {
   label: string;
   option: number;
   reference: string;
-  relation: 'duplicate' | 'renewal' | 'alternative';
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation';
 }
 /**
- * One thing done to a quote: what, by whom and when, the version it left the quote at
- * (none for a note or an export), and what it carried.
+ * One thing done to a quote: what, by whom and when, the version it left the quote at (the
+ * version exported for an export, none for a note), and what it carried.
  */
 export interface WorkbenchAppQuoteActivityEntry {
   action:
@@ -6912,6 +6918,7 @@ export interface WorkbenchAppQuoteActivityEntry {
     | 'finalised'
     | 'amended'
     | 'bound'
+    | 'actioned'
     | 'undone'
     | 'noted'
     | 'exported';
@@ -7117,10 +7124,13 @@ export interface WorkbenchAppImportRequest {
 }
 /**
  * A quote typed into the app's sheets, with the form revision and the release the page
- * was drawn from.
+ * was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
+ * holds the version it changes; one the app does not keep gives that version (``previous``).
  */
 export interface WorkbenchAppPriceRequest {
+  entry?: WorkbenchAppQuoteEntry | null;
   form_revision: string;
+  previous?: WorkbenchAppPreviousVersion | null;
   release: string;
   values: {
     /**
@@ -7132,10 +7142,29 @@ export interface WorkbenchAppPriceRequest {
   };
 }
 /**
+ * A quote the app keeps, by its reference and option.
+ */
+export interface WorkbenchAppQuoteEntry {
+  option: number;
+  reference: string;
+}
+/**
+ * The version of the policy an MTA or a cancellation changes, as a request holds it under
+ * ``haute_previous``: its inputs and its outputs, each table's under its name.
+ */
+export interface WorkbenchAppPreviousVersion {
+  inputs: {
+    [k: string]: unknown;
+  };
+  outputs: {
+    [k: string]: unknown;
+  };
+}
+/**
  * A new quote, made unpriced from the values on the sheets and priced as it opens.
  * ``operation`` makes a repeated creation make one quote; ``reference`` is the reference the
- * underwriter keyed, which every creation but an alternative's names; an alternative takes
- * its source's.
+ * underwriter keyed, which every creation names but an alternative's, an MTA's and a
+ * cancellation's, which take their source's.
  */
 export interface WorkbenchAppQuoteCreateRequest {
   form_revision: string;
@@ -7156,9 +7185,10 @@ export interface WorkbenchAppQuoteCreateRequest {
  * The quote a new quote is made from, and how.
  */
 export interface WorkbenchAppQuoteSource {
+  content_version?: number | null;
   option: number;
   reference: string;
-  relation: 'duplicate' | 'renewal' | 'alternative';
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation';
 }
 /**
  * The quote on the sheets, saved over ``version`` of it. ``operation`` makes a repeated
@@ -7208,14 +7238,15 @@ export interface WorkbenchAppQuoteAmend {
   version: number;
 }
 /**
- * A final quote bound. ``operation`` makes a repeated bind write once.
+ * A final quote bound, or an MTA or a cancellation actioned. ``operation`` makes a repeated
+ * one write once.
  */
 export interface WorkbenchAppQuoteBind {
   operation: string;
   version: number;
 }
 /**
- * Why a bound quote is taken back to final.
+ * Why a bound quote is taken back to final, or an actioned change to quote.
  */
 export interface WorkbenchAppQuoteUndo {
   operation: string;

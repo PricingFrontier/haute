@@ -34,6 +34,7 @@ from haute._workbench_form import (
     SchemaTable,
     TrueFalseText,
     column_label,
+    earliest_change,
     with_quote_details,
 )
 from haute._workbench_input import with_stand_in
@@ -713,7 +714,7 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
     hold them and a save stores them, beside its outputs as priced, lined up and typed as the
     workbook's are (:func:`_table_rows`, :func:`_typed_value`, which refuses a value not of
     its column's type); the rules of an input the sheets hide for the sample are not
-    checked."""
+    checked. A change's date is held to the version it changes, as the sample holds it."""
     request, _ = quote_request_rows(spec, spec.sample)
     rows = {
         table.name: [
@@ -723,7 +724,9 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
         for table in spec.data_schema.tables
     }
     hidden = visibility(spec, spec.sample).hidden
-    return all(check.passed for check in quote_checks(spec, rows, hidden))
+    changed = None if spec.previous is None else spec.previous.inputs.get(QUOTE_DETAILS_NAME)
+    earliest = earliest_change(changed) if isinstance(changed, Mapping) else None
+    return all(check.passed for check in quote_checks(spec, rows, hidden, earliest))
 
 
 def quote_export(

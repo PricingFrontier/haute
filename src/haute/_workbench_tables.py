@@ -803,6 +803,50 @@ def _whole_again(spec: FormSpec, previous: PreviousVersion) -> dict[str, Any]:
     }
 
 
+def version_as_held(spec: FormSpec, previous: Mapping[str, Any]) -> dict[str, Any]:
+    """*previous*, the version of a policy another app keeps, as a request of *spec* holds it:
+    each value in a column that is another type in this form read as a cell holding it is
+    (:func:`sheet_cell`, :func:`_typed`), so the text ``3`` in one made a number since is 3. What
+    does not read as its column's type is left for the Workbench Input to refuse."""
+    columns = {
+        block: {table.name: {column.name: column for column in held} for table, held in tables}
+        for block, tables in (
+            ("inputs", [(table, table.inputs) for table in spec.data_schema.tables]),
+            ("outputs", [(table, table.outputs) for table in spec.data_schema.tables]),
+        )
+    }
+
+    def read(row: Any, held: Mapping[str, SchemaColumn]) -> Any:
+        if not isinstance(row, dict):
+            return row
+        return {
+            name: _as_column(held[name], value) if name in held else value
+            for name, value in row.items()
+        }
+
+    return {
+        block: {
+            name: [read(row, columns[block].get(name, {})) for row in part]
+            if isinstance(part, list)
+            else read(part, columns[block].get(name, {}))
+            for name, part in previous[block].items()
+        }
+        for block in columns
+    }
+
+
+def _as_column(column: SchemaColumn, value: Any) -> Any:
+    """*value* as *column* holds it when a cell of another type held it; one that fits the
+    column already, exactly as it is."""
+    if value is None or isinstance(value, bool):
+        return value
+    if column.type == "str":
+        return value if isinstance(value, str) else sheet_cell(column, value)
+    if isinstance(value, float) and column.type == "int" and value.is_integer():
+        return int(value)
+    return _typed(column.type, value) if isinstance(value, str) else value
+
+
 def _quoted(
     spec: FormSpec,
     hidden: Collection[tuple[str, str]],

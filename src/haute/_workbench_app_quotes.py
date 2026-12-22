@@ -26,7 +26,7 @@ tables again at once, 503 when they no longer fit.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, TypeVar
@@ -56,7 +56,6 @@ from haute._quote_store import (
     StaleQuoteError,
     StoreUse,
     WriteSupersededError,
-    as_written,
     identity_label,
     input_rows,
 )
@@ -71,6 +70,7 @@ from haute._workbench_export import (
     quote_export,
 )
 from haute._workbench_form import (
+    CHANGE_NAMES,
     QUOTE_DETAILS_NAME,
     FormSpec,
     identity_names,
@@ -101,6 +101,7 @@ from haute.schemas import (
     WorkbenchAppEditing,
     WorkbenchAppEditingResponse,
     WorkbenchAppPeopleResponse,
+    WorkbenchAppPreviousVersion,
     WorkbenchAppQuote,
     WorkbenchAppQuoteActivityEntry,
     WorkbenchAppQuoteActivityResponse,
@@ -129,15 +130,15 @@ M = TypeVar("M", bound=BaseModel)
 #: a pricing that differs only in a float's last bits has not moved.
 PRICE_TOLERANCE = 1e-9
 
-#: Prices a quote's values through the release's pipeline, or raises an HTTP error saying
-#: why not.
-Pricer = Callable[[WorkbenchValues], Awaitable[Pricing]]
+#: Prices a quote's values through the release's pipeline, with the version of the policy it
+#: changes as a request holds it (None for a new quote), or raises an HTTP error saying why not.
+Pricer = Callable[[WorkbenchValues, Mapping[str, Any] | None], Awaitable[Pricing]]
 
 
 def _app_set_cells(form: FormSpec) -> frozenset[tuple[str, str]]:
-    """The quote_details cells the app sets in *form*, by table and column name, those saying
-    what a change is, empty on a quote, and the quote's name, which a save keeps as the quote
-    was made (:meth:`QuoteBook.managed`): no typing."""
+    """The quote_details cells of a new quote the app sets in *form*, by table and column name,
+    those saying what a change is, empty on one, and the quote's name, which a save keeps as the
+    quote was made (:meth:`QuoteBook.managed`): no typing."""
     return frozenset(
         (QUOTE_DETAILS_NAME, column_name)
         for column_name in (
@@ -158,6 +159,8 @@ class QuoteApp:
     form: FormSpec
     gate: StoreGate
     price: Pricer
+    #: Whether the release prices an MTA and a cancellation (``reads_previous_version``).
+    previous_version: bool
     editing: EditLeases = field(default_factory=EditLeases)
 
 
@@ -178,11 +181,15 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         assignee=quote.assignee,
         archived=quote.archived,
         version=quote.version,
+        content_version=quote.content_version,
         saved_at=quote.saved_at.isoformat(),
         saved_by=quote.saved_by,
         priced=quote.priced,
         priced_release=quote.priced_release,
         bound_option=quote.bound_option,
+        current_option=quote.current_option,
+        earliest=quote.earliest,
+        out_of_date=quote.out_of_date,
         final_by=quote.final_by,
         final_at=_iso(quote.final_at),
         locked_by=quote.locked_by,
@@ -416,6 +423,21 @@ def _without_identity(tables: Any, carrying: set[str], names: frozenset[str]) ->
     }
 
 
+async def change_priced(
+    app: QuoteApp, reference: str, option: int, values: WorkbenchValues, actor: str
+) -> tuple[WorkbenchValues, Mapping[str, Any]]:
+    """What prices the MTA or the cancellation *reference*/*option* with *values* on its sheets:
+    the values as a save of it by *actor* would keep them, and the version of the policy it
+    changes; refused as :meth:`QuoteBook.previous` refuses one."""
+
+    def read(book: QuoteBook) -> tuple[WorkbenchValues, Mapping[str, Any]]:
+        previous = book.previous(reference, option)
+        quote = book.get(reference, option)
+        return book.written(quote, values, at=book.now(), actor=actor), previous
+
+    return await _call(app, read, (reference, option))
+
+
 def _related(quote: RelatedQuote) -> WorkbenchAppRelatedQuote:
     return WorkbenchAppRelatedQuote(
         reference=quote.reference, option=quote.option, label=quote.label, relation=quote.relation
@@ -482,11 +504,18 @@ def quote_router(app: QuoteApp) -> APIRouter:
         if replay is not None:
             return answer(replay)
         _drawn_for(app, body)
-        source = (
-            None
-            if body.source is None
-            else Source(body.source.reference, body.source.option, body.source.relation)
-        )
+        source = None
+        if body.source is not None:
+            if body.source.relation in CHANGE_NAMES and not app.previous_version:
+                raise ConflictError(
+                    "This release of the app does not price changes to a policy, so it makes none."
+                )
+            source = Source(
+                body.source.reference,
+                body.source.option,
+                body.source.relation,
+                body.source.content_version,
+            )
         made = await _call(
             app,
             lambda book: book.create(
@@ -525,18 +554,26 @@ def quote_router(app: QuoteApp) -> APIRouter:
             current = await _call(app, lambda book: book.get(reference, option))
             # One instant stamps the save: the request priced and the rows written.
             at = book.now()
-            values = as_written(
-                body.values, book.managed(current, at=at, actor=actor), app.form.reference
+            values = await _call(
+                app, lambda book: book.written(current, body.values, at=at, actor=actor)
             )
-            # The details the app sets show on the sheets as any value does, but are no typing.
-            if not quote_request(app.form, values, untyped=_app_set_cells(app.form)):
+            # The details the app sets show on the sheets as any value does, but are no typing; a
+            # change of a policy always holds what the version it changes does.
+            if current.kind == "new" and not quote_request(
+                app.form, values, untyped=_app_set_cells(app.form)
+            ):
                 raise UnprocessableError("Type the quote first")
             priced = None
             if body.shown is not None:
                 # A value not of its column's type refuses the save before it is priced,
                 # naming each.
                 await _call(app, lambda _book: input_rows(app.form, values, identity))
-                pricing = await app.price(values)
+                previous = (
+                    None
+                    if current.kind == "new"
+                    else await _call(app, lambda book: book.previous(reference, option), identity)
+                )
+                pricing = await app.price(values, previous)
                 priced = PricedOutputs(app.release_id, pricing.document)
             saved = await _call(
                 app,
@@ -627,6 +664,14 @@ def quote_router(app: QuoteApp) -> APIRouter:
         keyed="bound",
     )
     change(
+        "action",
+        WorkbenchAppQuoteBind,
+        lambda book, r, o, b, a: book.action(
+            r, o, operation=b.operation, version=b.version, actor=a, release=app.release_id
+        ),
+        keyed="actioned",
+    )
+    change(
         "undo",
         WorkbenchAppQuoteUndo,
         lambda book, r, o, b, a: book.undo(
@@ -641,23 +686,19 @@ def quote_router(app: QuoteApp) -> APIRouter:
         responses={200: {"content": {XLSX_MEDIA_TYPE: {}}, "description": "The workbook."}},
     )
     async def export(reference: str, option: int, http: Request) -> Response:
-        """A final or bound quote's Export to an Excel workbook of cells, run on its values and
-        prices as the store keeps them and recorded in its activity: the workbook, named by the
-        Export's file name. Anyone signed in may export, as anyone may read the quote."""
+        """A quote's Export to an Excel workbook of cells, run on its values and prices as the
+        store keeps them and recorded in its activity: the workbook, named by the Export's file
+        name. Anyone signed in may export, as anyone may read the quote."""
         actor: str = http.state.principal
         body = await app_body(http, WorkbenchAppQuoteExport)
         identity = (reference, option)
-        opened = await _call(app, lambda book: book.read(reference, option), identity)
-        quote = opened.quote
-        if quote.stage == "draft" or quote.priced_release is None:
-            raise RequestRefusedError(
-                {
-                    "message": f"Mark {quote.label} final before exporting it.",
-                    "error_code": "quote_not_ready",
-                },
-                status_code=409,
-            )
-        release = quote.priced_release
+        running = app.release_id
+        opened = await _call(
+            app, lambda book: book.read_to_export(reference, option, release=running), identity
+        )
+        release = opened.quote.priced_release
+        # Nothing but a draft, refused above, is without a price.
+        assert release is not None
         try:
             file_name, data = await run_in_threadpool(
                 quote_export, app.form, body.component, opened.values, opened.outputs or {}, release
@@ -666,7 +707,9 @@ def quote_router(app: QuoteApp) -> APIRouter:
             raise UnprocessableError(exc.message) from None
         await _call(
             app,
-            lambda book: book.record_export(reference, option, version=body.version, actor=actor),
+            lambda book: book.record_export(
+                reference, option, version=body.version, actor=actor, release=running
+            ),
             identity,
         )
         return Response(
@@ -709,6 +752,16 @@ def quote_router(app: QuoteApp) -> APIRouter:
             source=None if done.source is None else _related(done.source),
             derived=[_related(quote) for quote in done.derived],
         )
+
+    @router.get("/quotes/{reference}/{option}/previous", response_model=WorkbenchAppPreviousVersion)
+    async def previous(reference: str, option: int) -> WorkbenchAppPreviousVersion:
+        """The version of the policy an MTA or a cancellation changes, as a request holds it, for
+        an app whose store does not keep it to price the quote from: no page reads it, as a
+        browser would round its largest whole numbers."""
+        section = await _call(
+            app, lambda book: book.previous(reference, option), (reference, option)
+        )
+        return WorkbenchAppPreviousVersion(**section)
 
     @router.post("/quotes/{reference}/{option}/edit", response_model=WorkbenchAppEditingResponse)
     async def take_editing(

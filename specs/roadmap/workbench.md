@@ -823,7 +823,8 @@ each one transaction that first holds the option 1 row of each reference its rul
 making an alternative does (`QuoteBook._next_option`), and then checks the rules here. The
 references are the one acted on or made from, which a renewal or a duplicate to a new
 reference does not hold today, and, for a Bind or a Restore under a reference that began as a
-renewal, the one it was renewed from. Two are held in the references' order, so that two
+renewal, the one it was renewed from. That one is held first: a reference is only ever
+renewed from one made before it, and an Undo holds the earlier as it reads the later, so two
 transactions never wait on each other. So of two at once the second reads what the first
 wrote, and the two leave what one after the other leaves: an Undo of a bound option is
 refused by a renewal already made, or is made first, and the renewal is then of a final
@@ -1083,7 +1084,8 @@ passed, and that the entry is not out of date.
 *Out of date.* An entry at quote is out of date once the version it was made from is no
 longer the current one, or that version's `content_version` is no longer its
 `source_version`: it would undo the other change. Its bar and the policy page say so, naming
-what happened, and Action and Export are refused. The underwriter makes it again from the
+what happened, and it is neither priced, saved, actioned nor exported, as any price of it
+would be of a change to what the policy no longer is. The underwriter makes it again from the
 current version. Endorse says before it is applied which entries it will leave out of date.
 It is worked out each time it is asked, and no column holds it.
 
@@ -1129,10 +1131,10 @@ columns, nor of one of Haute's that both forms are given as they are read: made 
 database it holds every column, and made from an earlier form it says to compare the database
 for Haute's own.
 
-*The effective date's check.* One more check beside a column's rules: on an MTA or a
-cancellation, `effective_date` is given, no earlier than the earliest a change to its source
-can take, and no later than expiry. Action refuses an entry failing it and Validation lists
-it. A save does not, as it refuses no value of the right type. A cancellation's reason has a
+*The effective date's checks.* Two more checks beside a column's rules: on an MTA or a
+cancellation, that `effective_date` is given, and that it is no earlier than the earliest a
+change to its source can take and no later than expiry. Action refuses an entry failing one
+and Validation lists it. A save does not, as it refuses no value of the right type. A cancellation's reason has a
 check of its own beside it, that it holds a value, as the column takes no Required rule and
 the reason can be cleared at quote; Create, Validation, Action and Export all make it.
 

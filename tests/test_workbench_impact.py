@@ -310,12 +310,12 @@ def test_the_same_release_on_both_prices_nothing() -> None:
     assert "the same release" in render_report(report)
 
 
-def test_production_holding_no_final_or_bound_quote_has_no_baseline() -> None:
+def test_production_holding_no_quote_past_draft_has_no_baseline() -> None:
     report = _run(_apps(count=0))
 
     assert (report.verdict, report.why) == (
         "no_baseline",
-        "production holds no final or bound quote",
+        "production holds no final, bound or actioned quote",
     )
 
 
@@ -343,13 +343,13 @@ def test_an_app_without_a_sign_in_stops_the_run() -> None:
 # ── The sample ────────────────────────────────────────────────────────────
 
 
-def test_the_sample_is_productions_final_and_bound_quotes_listed_across_pages_and_cut() -> None:
+def test_the_sample_is_productions_quotes_past_draft_listed_across_pages_and_cut() -> None:
     apps = _apps(count=300)
 
     report = _run(apps, sample=250)
 
     # Final last, which an app from before Bind, reading one stage, takes alone.
-    asked = {"view": ["team"], "stage": ["bound", "final"], "sort": ["saved"]}
+    asked = {"view": ["team"], "stage": ["actioned", "bound", "final"], "sort": ["saved"]}
     listed = [
         urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
         for method, path, _ in apps.prod.asked
@@ -1006,7 +1006,7 @@ def test_the_cli_writes_the_report_and_passes_on_moved_prices(
     result = runner.invoke(cli, ["app", "impact", "--sample", "2"])
 
     assert result.exit_code == 0, result.output
-    assert "✓ 2 of prod's final and bound quotes listed" in result.output
+    assert "✓ 2 of prod's final, bound and actioned quotes listed" in result.output
     report = (project / "impact_report.md").read_bytes()
     assert b"\r\n" not in report
     assert "## Quotes that moved" in report.decode("utf-8")
@@ -1133,6 +1133,7 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
         apps.final_quote("Q-000001", vehicles="3", note="private")
         apps.final_quote("Q-000002", vehicles="three", note="private")
         apps.final_quote("Q-000003", vehicles="3", note="private", bound=True)
+        apps.actioned_change("Q-000003")
 
         report = impact(
             apps.prod_host,
@@ -1148,6 +1149,8 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
     assert outcomes["Q-000001/1"].outcome == "moved"
     assert outcomes["Q-000001/1"].moves == (Move("pricing_output", None, "premium", 500.0, 250.0),)
     assert outcomes["Q-000003/1"].outcome == "moved"
+    # An MTA of 1,600 for 1,000, charged on production's own 500 in both.
+    assert outcomes["Q-000003/2"].moves == (Move("pricing_output", None, "premium", 300.0, -100.0),)
     assert outcomes["Q-000002/1"].outcome == "refused"
     assert outcomes["Q-000002/1"].reason == "HTTP 422: the release refuses the quote's values"
     assert report.fields is not None and report.fields.added == ("pricing_output.fee",)

@@ -12,6 +12,12 @@ a typed cell, and a value that is no number is within no range. The rules of an 
 sheets hide for the quote's values are not checked: nobody could put it right. An output's
 are always checked, as the pipeline fills it whatever the sheets show.
 
+An MTA and a cancellation have checks of their own on ``quote_details``, made whatever the
+sheets hide: Required on the effective date and on a cancellation's reason, and the period, that
+the effective date is no earlier than the earliest day a change can take effect on and no later
+than the policy's expiry. The rules of an input such an entry takes from the version it changes
+(``locked_inputs``) are not checked, as nobody can put it right there either.
+
 The checks read the quote as the store holds it: each table's rows, its inputs and outputs
 together, typed as their columns. The view makes the same checks on what the sheets hold in
 ``frontend/src/utils/quoteChecks.ts``; both are held to the cases in
@@ -22,14 +28,34 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Literal
 
 from haute._typed_numbers import read_typed_number, read_typed_whole
-from haute._workbench_form import FormSpec, SchemaColumn
+from haute._workbench_form import (
+    POLICY_DATES,
+    QUOTE_DETAILS_NAME,
+    TRANSACTION_TYPE,
+    FormSpec,
+    SchemaColumn,
+    TransactionType,
+    entry_type,
+    locked_inputs,
+)
 from haute._workbench_tables import allowed_values
 
-#: Which of a column's rules a check is of.
-CheckKind = Literal["required", "range", "allowed", "validation"]
+#: Which of a column's rules a check is of, or the period a change's effective date is in.
+CheckKind = Literal["required", "range", "allowed", "validation", "period"]
+#: The checks an entry has of its own by what it is, each column of ``quote_details`` with its
+#: checks, which come before those of the column's rules.
+CHANGE_CHECKS: Mapping[TransactionType, Mapping[str, tuple[CheckKind, ...]]] = {
+    "new": {},
+    "mta": {"effective_date": ("required", "period")},
+    "cancellation": {
+        "effective_date": ("required", "period"),
+        "cancellation_reason": ("required",),
+    },
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +69,9 @@ class Check:
     #: The rows of a many-row table failing it, each by its index's value as text, in the
     #: rows' order; none for a one-row table, whose one row is the check's.
     rows: tuple[str, ...] = ()
+    #: A period's first and last day, as ISO text, each None where there is none to hold the
+    #: date to; None for any other check.
+    period: tuple[str | None, str | None] | None = None
 
 
 def _blank(value: Any) -> bool:
@@ -97,14 +126,29 @@ def _ranged(value: Any) -> int | float | None:
     return value if isinstance(value, int | float) else None
 
 
+def _iso(value: Any) -> str | None:
+    """A date as its ISO text, which sorts as the day it is; None for no value."""
+    if _blank(value):
+        return None
+    return value.isoformat() if isinstance(value, date) else str(value)
+
+
 def quote_checks(
     form: FormSpec,
     rows: Mapping[str, Sequence[Mapping[str, Any]]],
     hidden: Collection[tuple[str, str]] = frozenset(),
+    earliest: str | None = None,
 ) -> list[Check]:
     """Every check of *form* on a quote's *rows* as the store holds them, by table name,
     passed or not; *hidden* are the input columns the sheets hide for the quote's values
-    (``haute._workbench_visibility.visibility``), each a table's name and a column's."""
+    (``haute._workbench_visibility.visibility``), each a table's name and a column's, and
+    *earliest*, on an MTA or a cancellation, the earliest day a change of the version it is
+    made from can take effect on (``earliest_change``), None when it is not known."""
+    details = next(iter(rows.get(QUOTE_DETAILS_NAME, [])), {})
+    entry = entry_type(details.get(TRANSACTION_TYPE)) or "new"
+    locked = locked_inputs(form.data_schema, entry)
+    first, last = (_iso(details.get(name)) for name in POLICY_DATES)
+    period = (max((day for day in (first, earliest) if day), default=None), last)
     checks: list[Check] = []
     for table in form.data_schema.tables:
         held = list(rows.get(table.name, []))
@@ -112,9 +156,16 @@ def quote_checks(
         tested = held if table.rows == "many" else [held[0] if held else {}]
         # A many-row table's rows are named by its index; a one-row table has none.
         index = table.index
+        own = CHANGE_CHECKS[entry] if table.name == QUOTE_DETAILS_NAME else {}
         for column in table.columns:
             is_input = not table.is_output(column.name)
-            off = is_input and (table.name, column.name) in hidden
+            for kind in own.get(column.name, ()):
+                value = details.get(column.name)
+                within = period if kind == "period" else None
+                passed = _in_period(_iso(value), period) if within else not _blank(value)
+                checks.append(Check(kind, table.name, column.name, passed, period=within))
+            named = (table.name, column.name)
+            off = is_input and (named in hidden or named in locked)
             for kind in _kinds(column, hidden=off):
                 failing = [row for row in tested if not _passes(kind, column, row.get(column.name))]
                 checks.append(
@@ -131,6 +182,26 @@ def quote_checks(
     return checks
 
 
+def _in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:
+    """Whether *day* is within *period*, an end that is None holding it to nothing; no day at
+    all is, as Required asks for one."""
+    first, last = period
+    return day is None or ((first is None or first <= day) and (last is None or day <= last))
+
+
+def _day(day: str) -> str:
+    """An ISO date as a message says it: ``8 August 2026``."""
+    read = date.fromisoformat(day)
+    return f"{read.day} {read:%B %Y}"
+
+
+def _between(low: str, high: str) -> str:
+    """What a value is held to, by the ends there are of it."""
+    if low and high:
+        return f"must be from {low} to {high}"
+    return f"must be at least {low}" if low else f"must be at most {high}"
+
+
 def _number(value: float) -> str:
     """A range's bound as a message says it: a whole number without a point."""
     return str(int(value)) if float(value).is_integer() else repr(float(value))
@@ -139,7 +210,7 @@ def _number(value: float) -> str:
 def check_text(form: FormSpec, check: Check) -> str:
     """What a failing *check* of *form* asks for, said by the table's name and the column's
     label: ``policy.Age needs a value``, ``drivers row 2.Age must be from 17 to 99``; a
-    validation its message when it has one."""
+    period by its days, and a validation its message when it has one."""
     table = next(table for table in form.data_schema.tables if table.name == check.table)
     column = next(column for column in table.columns if column.name == check.column)
     where = table.name
@@ -157,8 +228,10 @@ def check_text(form: FormSpec, check: Check) -> str:
             if column.validation_message
             else (f"{named} does not pass")
         )
-    low = "" if column.min is None else _number(column.min)
-    high = "" if column.max is None else _number(column.max)
-    if low and high:
-        return f"{named} must be from {low} to {high}"
-    return f"{named} must be at least {low}" if low else f"{named} must be at most {high}"
+    if check.period is not None:
+        first, last = check.period
+        return f"{named} " + _between(_day(first) if first else "", _day(last) if last else "")
+    return f"{named} " + _between(
+        "" if column.min is None else _number(column.min),
+        "" if column.max is None else _number(column.max),
+    )

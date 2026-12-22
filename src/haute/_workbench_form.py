@@ -26,6 +26,7 @@ import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
@@ -822,8 +823,8 @@ ExportTarget = Annotated[CsvExport | ExcelExport | ExcelCellsExport, Field(discr
 class ExportWidget(_Placed):
     """An Export: a button an underwriter presses to take the quote's tables out to a file;
     a saved quote is in the store's database already. It shows no schema columns and takes
-    nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final or bound
-    quote in the underwriter app; every other is drawn disabled where the sheets are used."""
+    nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a quote in the
+    underwriter app; every other is drawn disabled where the sheets are used."""
 
     type: Literal["export"]
     #: The text on the button.
@@ -1448,6 +1449,8 @@ TransactionType = Literal["new", "mta", "cancellation"]
 TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
 #: The column of quote_details that says which.
 TRANSACTION_TYPE = "transaction_type"
+#: What an entry that changes a policy is called in a message.
+CHANGE_NAMES: Mapping[TransactionType, str] = {"mta": "an MTA", "cancellation": "a cancellation"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -1536,6 +1539,8 @@ def managed_details(reference: str) -> frozenset[str]:
 
 #: The two days of ``quote_details`` a policy runs from and to, by name.
 POLICY_DATES = ("inception_date", "expiry_date")
+#: The columns of ``quote_details`` every change of a policy takes from the version it changes.
+VERSION_DETAILS = ("quote_name", *POLICY_DATES)
 
 
 def untyped_details(transaction_type: TransactionType) -> frozenset[str]:
@@ -1544,6 +1549,36 @@ def untyped_details(transaction_type: TransactionType) -> frozenset[str]:
     return frozenset(
         name for name, detail in CHANGE_DETAILS.items() if transaction_type not in detail.typed_on
     )
+
+
+def locked_inputs(
+    schema: FormSchema, transaction_type: TransactionType
+) -> frozenset[tuple[str, str]]:
+    """The inputs, each a table's name and a column's, an entry of *transaction_type* takes from
+    the version of the policy it changes, and takes no typing in: :data:`VERSION_DETAILS` on an
+    MTA, and on a cancellation every input but the ones that say what it is. None on a new
+    quote. The view holds the same: ``isLockedInput`` in ``frontend/src/utils/quoteIdentity.ts``."""
+    if transaction_type == "new":
+        return frozenset()
+    if transaction_type == "mta":
+        return frozenset((QUOTE_DETAILS_NAME, name) for name in VERSION_DETAILS)
+    typed = CHANGE_DETAILS.keys() - untyped_details(transaction_type)
+    return frozenset(
+        (table.name, column.name)
+        for table in schema.tables
+        for column in table.inputs
+        if not (table.name == QUOTE_DETAILS_NAME and column.name in typed)
+    )
+
+
+def earliest_change(details: Mapping[str, Any]) -> str | None:
+    """The earliest day, as ISO text, a change of the version of a policy whose
+    ``quote_details`` are *details* can take effect on: its inception, or its own effective date
+    when it is a change itself, so changes are dated in the order they are made. None for one
+    holding neither."""
+    days = [details.get("inception_date"), details.get("effective_date")]
+    held = [day.isoformat() if isinstance(day, date) else day for day in days if day]
+    return max(held, default=None)
 
 
 def entry_type(value: object) -> TransactionType | None:

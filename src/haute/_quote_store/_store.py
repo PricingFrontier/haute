@@ -86,16 +86,22 @@ class StaleQuoteError(QuoteStoreError):
 
 
 class QuoteLockedError(QuoteStoreError):
-    """The quote does not take this change as it stands, final or archived: the message says
-    what would let it."""
+    """The quote does not take this change as it stands, final, bound, actioned or archived: the
+    message says what would let it."""
 
     error_code = "quote_locked"
 
 
+class QuoteOutOfDateError(QuoteLockedError):
+    """An MTA or a cancellation that would undo a change made since: the message says which."""
+
+    error_code = "quote_out_of_date"
+
+
 class QuoteNotReadyError(QuoteStoreError):
-    """A quote cannot be marked final yet: each check it fails is said in *failing*
-    (``haute._workbench_checks.check_text``), or the message names the release its price is
-    not."""
+    """A quote cannot be marked final, actioned or exported yet, or a change of a policy made:
+    each check it fails is said in *failing* (``haute._workbench_checks.check_text``), or the
+    message says what is missing, as the release its price is not of."""
 
     error_code = "quote_not_ready"
 

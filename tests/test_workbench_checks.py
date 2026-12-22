@@ -20,7 +20,7 @@ from haute._quote_store._rows import input_rows, output_rows, with_outputs
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_quote_details
-from haute._workbench_tables import finite_tables, sample_quote
+from haute._workbench_tables import finite_tables, previewed_quote
 from haute._workbench_visibility import visibility
 
 FIXTURE = (
@@ -28,18 +28,28 @@ FIXTURE = (
 )
 CASES: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
 FORM = FormSpec.model_validate(CASES["form"])
+#: The form of an MTA's and a cancellation's cases, whose rows are its own quote_details too.
+CHANGE_FORM = FormSpec.model_validate(CASES["change_form"])
+#: Each shared case with the form it is on.
+SHARED = [(FORM, case) for case in CASES["cases"]] + [
+    (CHANGE_FORM, case) for case in CASES["change_cases"]
+]
+NAMED = [case["name"] for _, case in SHARED]
 IDENTITY = ("Q-1", 1)
 
 
 def test_the_fixtures_form_is_canonical_so_the_cases_cannot_drift_from_the_files_shape() -> None:
     assert FORM.model_dump(mode="json") == CASES["form"]
+    assert CHANGE_FORM.model_dump(mode="json") == CASES["change_form"]
 
 
-def stored(values: dict[str, Any], tables: dict[str, list[Any]] | None) -> dict[str, Any]:
-    """The rows the store writes for *values* typed and the *tables* their price gave, as a
-    save makes them: a number the price left not finite, which Preview's rows carry as JSON's
-    marker, kept empty, as the app keeps a pricing (``finite_document``)."""
-    form = with_quote_details(FORM)
+def stored(
+    values: dict[str, Any], tables: dict[str, list[Any]] | None, on: FormSpec = FORM
+) -> dict[str, Any]:
+    """The rows the store writes for *values* typed *on* a form and the *tables* their price
+    gave, as a save makes them: a number the price left not finite, which Preview's rows carry
+    as JSON's marker, kept empty, as the app keeps a pricing (``finite_document``)."""
+    form = with_quote_details(on)
     document = None
     if tables is not None:
         tables = finite_tables(tables)
@@ -54,14 +64,26 @@ def stored(values: dict[str, Any], tables: dict[str, list[Any]] | None) -> dict[
     )
 
 
-@pytest.mark.parametrize("case", CASES["cases"], ids=[case["name"] for case in CASES["cases"]])
-def test_a_stored_quotes_checks_are_what_the_shared_cases_say(case: dict[str, Any]) -> None:
-    rows = stored(case["values"], case["tables"])
-    hidden = visibility(FORM, case["values"]).hidden
+def said(check: Check) -> dict[str, Any]:
+    """*check* as a shared case holds it: its period only where it has one."""
+    held = {**asdict(check), "rows": list(check.rows), "period": check.period}
+    if check.period is None:
+        del held["period"]
+    else:
+        held["period"] = list(check.period)
+    return held
 
-    checks = quote_checks(FORM, rows, hidden)
 
-    assert [{**asdict(check), "rows": list(check.rows)} for check in checks] == case["expected"]
+@pytest.mark.parametrize(("on", "case"), SHARED, ids=NAMED)
+def test_a_stored_quotes_checks_are_what_the_shared_cases_say(
+    on: FormSpec, case: dict[str, Any]
+) -> None:
+    rows = stored(case["values"], case["tables"], on)
+    hidden = visibility(on, case["values"]).hidden
+
+    checks = quote_checks(on, rows, hidden, case.get("earliest"))
+
+    assert [said(check) for check in checks] == case["expected"]
 
 
 #: An Export writing whether the quote passed its checks, beside the fixture's components.
@@ -92,15 +114,19 @@ SLIP: dict[str, Any] = {
 }
 
 
-@pytest.mark.parametrize("case", CASES["cases"], ids=[case["name"] for case in CASES["cases"]])
+@pytest.mark.parametrize(("on", "case"), SHARED, ids=NAMED)
 def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
-    case: dict[str, Any],
+    on: FormSpec, case: dict[str, Any]
 ) -> None:
-    document = copy.deepcopy(CASES["form"])
+    document = on.model_dump(mode="json")
     document["pages"][0]["sections"][0]["widgets"].append(SLIP)
     document["sample"] = case["values"]
+    if case.get("earliest") is not None:
+        # The version the sample changes says the first day it can take effect on.
+        changed = {"inputs": {"quote_details": {"effective_date": case["earliest"]}}, "outputs": {}}
+        document["previous"] = changed
     form = FormSpec.model_validate(document)
-    priced = to_json_safe(sample_quote(with_quote_details(form)))
+    priced = to_json_safe(previewed_quote(with_quote_details(form)))
 
     _, data = preview_export(form, "w_slip", priced, case["tables"] or {})
 
@@ -117,6 +143,32 @@ def test_a_hidden_inputs_rules_are_checked_once_it_shows() -> None:
 
     assert Check("required", "policy", "trade", passed=False) in shown
     assert all(check.column != "trade" for check in hidden)
+
+
+def test_a_changes_own_checks_are_made_whatever_the_sheets_hide() -> None:
+    case = CASES["change_cases"][0]
+    date = ("quote_details", "effective_date")
+
+    checks = quote_checks(CHANGE_FORM, stored(case["values"], None, CHANGE_FORM), {date})
+
+    assert [check.kind for check in checks if (check.table, check.column) == date] == [
+        "required",
+        "period",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("period", "text"),
+    [
+        (("2026-06-01", "2026-12-31"), "must be from 1 June 2026 to 31 December 2026"),
+        (("2026-06-01", None), "must be at least 1 June 2026"),
+        ((None, "2026-12-31"), "must be at most 31 December 2026"),
+    ],
+)
+def test_a_period_is_said_by_its_days(period: Any, text: str) -> None:
+    check = Check("period", "quote_details", "effective_date", False, period=period)
+
+    assert check_text(CHANGE_FORM, check) == f"quote_details.Effective from {text}"
 
 
 @pytest.mark.parametrize(

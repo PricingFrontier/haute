@@ -21,7 +21,7 @@ from haute._workbench_app import EASY_AUTH_NAME, create_app, read_release, write
 from haute._workbench_config import StoreEnvironment
 from haute._workbench_form import FormSpec, with_quote_details
 from haute._workbench_rollout import AppState, HttpAnswer, _recorded
-from haute._workbench_tables import input_tables, output_tables
+from haute._workbench_tables import input_tables, output_tables, previous_tables
 from haute.deploy._utils import shipped_graph
 from tests._project import use_project
 from tests._store_servers import Target
@@ -35,11 +35,11 @@ SIGNED_IN = {EASY_AUTH_NAME: "ci@example.com"}
 DETAILS = {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-11-01"}
 
 
-def _column(name: str, type_: str = "str") -> dict[str, Any]:
+def column(name: str, type_: str = "str") -> dict[str, Any]:
     return {"name": name, "type": type_}
 
 
-def _form(policy: list[dict[str, Any]], pricing: list[dict[str, Any]]) -> dict[str, Any]:
+def form_of(policy: list[dict[str, Any]], pricing: list[dict[str, Any]]) -> dict[str, Any]:
     spec = {
         "version": 1,
         "name": "motor",
@@ -63,37 +63,61 @@ def _form(policy: list[dict[str, Any]], pricing: list[dict[str, Any]]) -> dict[s
 
 
 #: Production keeps a note and takes the vehicles as text, pricing half the exposure.
-PROD_FORM = _form(
-    [_column("state"), _column("exposure", "float"), _column("vehicles"), _column("note")],
-    [_column("premium", "float")],
+PROD_FORM = form_of(
+    [column("state"), column("exposure", "float"), column("vehicles"), column("note")],
+    [column("premium", "float")],
 )
-PROD_CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 2)"
+#: A change charges what its own price is more than the version it changes was charged.
+_BESIDE = (
+    "df = policy_details_input.join(previous_pricing_output_output, "
+    "on=['quote_reference', 'quote_option'], how='left', validate='1:1').select("
+)
+PROD_CODE = _BESIDE + "premium=pl.col('exposure') / 2 - pl.col('premium').fill_null(0))"
 #: Staging drops the note, adds an age, takes the vehicles as a number and prices a quarter
 #: of the exposure, with a fee beside the premium.
-STAGING_FORM = _form(
+STAGING_FORM = form_of(
     [
-        _column("state"),
-        _column("exposure", "float"),
-        _column("vehicles", "int"),
-        _column("age", "int"),
+        column("state"),
+        column("exposure", "float"),
+        column("vehicles", "int"),
+        column("age", "int"),
     ],
-    [_column("premium", "float"), _column("fee", "float")],
+    [column("premium", "float"), column("fee", "float")],
 )
-STAGING_CODE = "df = policy_details_input.select(premium=pl.col('exposure') / 4, fee=pl.lit(25.0))"
+STAGING_CODE = (
+    _BESIDE + "premium=pl.col('exposure') / 4 - pl.col('premium').fill_null(0), fee=pl.lit(25.0))"
+)
 
 
 def _node(nid: str, node_type: NodeType, config: dict[str, Any]) -> GraphNode:
     return GraphNode(id=nid, data=NodeData(label=nid, nodeType=node_type, config=config))
 
 
-def _graph(spec: dict[str, Any], code: str) -> PipelineGraph:
+def _graph(spec: dict[str, Any], code: str, *, previous_version: bool) -> PipelineGraph:
+    """*spec*'s policy priced by *code*, which reads the price of the version a change is made of
+    too when the Workbench Input's *previous_version* is on."""
     form = FormSpec.model_validate(spec)
+    tables = input_tables(form)
+    if previous_version:
+        tables = [*tables, *previous_tables(tables, output_tables(form))]
+    before = [
+        GraphEdge(
+            id="e0",
+            source="request",
+            target="priced",
+            sourceHandle="previous_pricing_output_output",
+        )
+    ]
     return PipelineGraph(
         nodes=[
             _node(
                 "request",
                 NodeType.WORKBENCH_INPUT,
-                {"tables": [t.model_dump(mode="json") for t in input_tables(form)], "sample": {}},
+                {
+                    "tables": [t.model_dump(mode="json") for t in tables],
+                    "sample": {},
+                    **({"previous_version": True} if previous_version else {}),
+                },
             ),
             _node("priced", NodeType.POLARS, {"code": code}),
             _node(
@@ -110,11 +134,15 @@ def _graph(spec: dict[str, Any], code: str) -> PipelineGraph:
             GraphEdge(
                 id="e2", source="priced", target="response", targetHandle="pricing_output_output"
             ),
+            *(before if previous_version else []),
         ],
     )
 
 
-def _release(directory: Path, spec: dict[str, Any], code: str) -> Path:
+def written_release(
+    directory: Path, spec: dict[str, Any], code: str, *, previous_version: bool = True
+) -> Path:
+    """A release of *spec* priced by *code*, as a build writes one in *directory*."""
     directory.mkdir()
     manifest = {
         "haute_version": "9.9.9",
@@ -125,7 +153,7 @@ def _release(directory: Path, spec: dict[str, Any], code: str) -> Path:
         "output_node_id": "response",
         "output_fields": None,
         "artifacts": {},
-        "pruned_graph": shipped_graph(_graph(spec, code)),
+        "pruned_graph": shipped_graph(_graph(spec, code, previous_version=previous_version)),
     }
     (directory / "deploy_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     write_release(
@@ -138,7 +166,8 @@ def _release(directory: Path, spec: dict[str, Any], code: str) -> Path:
     return directory
 
 
-def _client(directory: Path, store: Path) -> TestClient:
+def client_of(directory: Path, store: Path) -> TestClient:
+    """The app of the release in *directory*, on a store of its form's tables at *store*."""
     target = Target("sqlite", store_url(store))
     target.make(read_release(directory)[1])
     return TestClient(create_app(directory, store=StoreLocation(TEST, target.url)))
@@ -169,7 +198,7 @@ class Host:
 
 class TwoApps:
     """Production's app and staging's, entered as a context; ``final_quote`` saves a final
-    quote on production through its routes."""
+    quote on production through its routes, and ``actioned_change`` an MTA of a bound one."""
 
     def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self._tmp = tmp_path
@@ -180,10 +209,10 @@ class TwoApps:
 
     def __enter__(self) -> TwoApps:
         use_project(self._tmp)
-        prod = _release(self._tmp / "prod", PROD_FORM, PROD_CODE)
-        staging = _release(self._tmp / "staging", STAGING_FORM, STAGING_CODE)
-        self.prod = _client(prod, self._tmp / "prod.sqlite").__enter__()
-        self.staging = _client(staging, self._tmp / "staging.sqlite").__enter__()
+        prod = written_release(self._tmp / "prod", PROD_FORM, PROD_CODE)
+        staging = written_release(self._tmp / "staging", STAGING_FORM, STAGING_CODE)
+        self.prod = client_of(prod, self._tmp / "prod.sqlite").__enter__()
+        self.staging = client_of(staging, self._tmp / "staging.sqlite").__enter__()
         return self
 
     def __exit__(
@@ -196,54 +225,69 @@ class TwoApps:
         self.prod.__exit__(kind, error, trace)
         use_project(self._root)
 
+    def _drawn(self) -> dict[str, Any]:
+        release = self.prod.get("/api/app/release", headers=SIGNED_IN).json()
+        return {"form_revision": release["form_revision"], "release": release["id"]}
+
+    def _sent(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """*body* sent to production's app as an underwriter's page sends it, and its answer."""
+        answer = self.prod.post(path, json=body, headers=SIGNED_IN)
+        assert answer.status_code == 200, answer.text
+        answered: dict[str, Any] = answer.json()
+        return answered
+
     def final_quote(self, reference: str, *, vehicles: str, note: str, bound: bool = False) -> None:
         """A quote saved priced on production and marked final, and *bound* when asked, as an
         underwriter makes one."""
-        release = self.prod.get("/api/app/release", headers=SIGNED_IN).json()
         values = {
             "policy_details": [
                 {"state": "NY", "exposure": "1000", "vehicles": vehicles, "note": note}
             ],
             "quote_details": [{**DETAILS, "expiry_date": "2027-10-31"}],
         }
-        drawn = {"form_revision": release["form_revision"], "release": release["id"]}
-        made = self.prod.post(
-            "/api/app/quotes",
-            json={"operation": f"make-{reference}", "reference": reference, "values": values}
-            | drawn,
-            headers=SIGNED_IN,
-        )
-        assert made.status_code == 200, made.text
-        quote = made.json()["quote"]
-        address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}/{quote['option']}"
-        saved = self.prod.post(
-            f"{address}/save",
-            json={
-                "operation": f"save-{reference}",
-                "version": quote["version"],
-                "values": values,
-                "shown": {"pricing_output": [{"premium": 500.0}]},
-            }
-            | drawn,
-            headers=SIGNED_IN,
-        )
-        assert saved.status_code == 200, saved.text
-        final = self.prod.post(
-            f"{address}/final",
-            json={"version": saved.json()["quote"]["version"]},
-            headers=SIGNED_IN,
-        )
-        assert final.status_code == 200, final.text
+        made = self._saved(reference, values, 500.0, {"reference": reference})
+        address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}/1"
+        final = self._sent(f"{address}/final", {"version": made["version"]})
         if bound:
-            sold = self.prod.post(
-                f"{address}/bind",
-                json={
-                    "operation": f"bind-{reference}",
-                    "version": final.json()["quote"]["version"],
-                },
-                headers=SIGNED_IN,
-            )
-            assert sold.status_code == 200, sold.text
+            version = final["quote"]["version"]
+            self._sent(f"{address}/bind", {"operation": f"bind-{reference}", "version": version})
+
+    def _saved(
+        self, reference: str, values: dict[str, Any], premium: float, named: dict[str, Any]
+    ) -> dict[str, Any]:
+        """A quote made of *values* as *named* says and saved with the *premium* shown."""
+        what = "change" if "source" in named else "make"
+        made = self._sent(
+            "/api/app/quotes",
+            {"operation": f"{what}-{reference}", "values": values, **named, **self._drawn()},
+        )["quote"]
+        address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}/{made['option']}"
+        body = {
+            "operation": f"{what}-save-{reference}",
+            "version": made["version"],
+            "values": values,
+            "shown": {"pricing_output": [{"premium": premium}]},
+        }
+        saved: dict[str, Any] = self._sent(f"{address}/save", {**body, **self._drawn()})["quote"]
+        return saved
+
+    def actioned_change(self, reference: str) -> None:
+        """An MTA of the bound quote *reference*/1 raising its exposure, saved priced on
+        production and actioned."""
+        address = f"/api/app/quotes/{urllib.parse.quote(reference, safe='')}"
+        opened = self.prod.get(f"{address}/1", headers=SIGNED_IN).json()
+        details = {**opened["values"]["quote_details"][0], "effective_date": "2027-03-01"}
+        policy = {**opened["values"]["policy_details"][0], "exposure": "1600"}
+        values = {"quote_details": [details], "policy_details": [policy]}
+        source = {
+            "reference": reference,
+            "option": 1,
+            "relation": "mta",
+            "content_version": opened["quote"]["content_version"],
+        }
+        saved = self._saved(reference, values, 300.0, {"source": source})
+        body = {"operation": f"action-{reference}", "version": saved["version"]}
+        self._sent(f"{address}/2/action", body)
 
     def _client_for(self, url: str, headers: Mapping[str, str]) -> tuple[TestClient, str]:
         parts = urllib.parse.urlsplit(url)

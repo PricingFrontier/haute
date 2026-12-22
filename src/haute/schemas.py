@@ -733,6 +733,9 @@ class WorkbenchAppReleaseResponse(BaseModel):
     #: The environment whose quote store the app keeps quotes in (dev, test, prod), when one
     #: is named.
     environment: str | None = None
+    #: Whether the release's pipeline reads the version of a policy an MTA or a cancellation
+    #: changes: without it the app makes neither.
+    previous_version: bool
 
 
 class WorkbenchAppFormResponse(BaseModel):
@@ -764,13 +767,37 @@ class WorkbenchAppImportRequest(BaseModel):
     file: str | None = Field(default=None, max_length=MAX_IMPORT_FILE_TEXT)
 
 
+class WorkbenchAppPreviousVersion(BaseModel):
+    """The version of the policy an MTA or a cancellation changes, as a request holds it under
+    ``haute_previous``: its inputs and its outputs, each table's under its name."""
+
+    inputs: dict[str, Any] = Field(max_length=MAX_REQUEST_ITEMS)
+    outputs: dict[str, Any] = Field(max_length=MAX_REQUEST_ITEMS)
+
+
+class WorkbenchAppQuoteEntry(BaseModel):
+    """A quote the app keeps, by its reference and option."""
+
+    reference: str = Field(min_length=1, max_length=400)
+    option: int = Field(ge=1)
+
+
 class WorkbenchAppPriceRequest(BaseModel):
     """A quote typed into the app's sheets, with the form revision and the release the page
-    was drawn from."""
+    was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
+    holds the version it changes; one the app does not keep gives that version (``previous``)."""
 
     form_revision: BoundedName
     release: BoundedName
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    entry: WorkbenchAppQuoteEntry | None = None
+    previous: WorkbenchAppPreviousVersion | None = None
+
+    @model_validator(mode="after")
+    def _names_one_version(self) -> Self:
+        if self.entry is not None and self.previous is not None:
+            raise ValueError("a price names the quote it is of or gives the version it changes")
+        return self
 
 
 class WorkbenchAppPriceResponse(BaseModel):
@@ -780,13 +807,14 @@ class WorkbenchAppPriceResponse(BaseModel):
     request: dict[str, Any]
 
 
-WorkbenchAppQuoteStage = Literal["draft", "final", "bound"]
-WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative"]
+WorkbenchAppQuoteStage = Literal["draft", "final", "bound", "quote", "actioned"]
+WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
 
 
 class WorkbenchAppQuote(BaseModel):
     """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
-    with who marked it final, bound or archived it and when. Times are ISO 8601, in UTC."""
+    with who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,
+    in UTC."""
 
     reference: str
     #: Which of the quotes offered under its reference it is, from 1.
@@ -802,6 +830,9 @@ class WorkbenchAppQuote(BaseModel):
     archived: bool = False
     #: The version a change names: every write that changes the quote moves it on.
     version: int
+    #: Its version when what it holds last changed, which an MTA or a cancellation made of it
+    #: names.
+    content_version: int
     saved_at: str
     saved_by: str
     #: Whether the output tables hold a pricing, and the release that priced it.
@@ -809,9 +840,18 @@ class WorkbenchAppQuote(BaseModel):
     priced_release: str | None = None
     #: The option of its reference that is bound, itself among them; null while none is.
     bound_option: int | None = None
+    #: The option its reference's policy stands at, bound or the newest actioned, itself among
+    #: them; null while none is bound.
+    current_option: int | None = None
+    #: The earliest day a change can take effect on: this one's own, at quote, and otherwise one
+    #: made of it; null when it is not known.
+    earliest: str | None = None
+    #: What was done since an MTA or a cancellation at quote was made that it would undo, said
+    #: as a clause; null while it can still be priced, saved and actioned, and for any other.
+    out_of_date: str | None = None
     final_by: str | None = None
     final_at: str | None = None
-    #: Who bound it, and when.
+    #: Who bound or actioned it, and when.
     locked_by: str | None = None
     locked_at: str | None = None
     archived_by: str | None = None
@@ -855,13 +895,25 @@ class WorkbenchAppQuoteSource(BaseModel):
     reference: str = Field(min_length=1, max_length=400)
     option: int = Field(ge=1)
     relation: WorkbenchAppQuoteRelation
+    #: The ``content_version`` of the source the window of an MTA or a cancellation was filled
+    #: from; none for any other.
+    content_version: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _names_the_contents_it_changes(self) -> Self:
+        if (self.relation in ("mta", "cancellation")) != (self.content_version is not None):
+            raise ValueError(
+                "an MTA and a cancellation name the content_version of the quote they change, "
+                "and nothing else does"
+            )
+        return self
 
 
 class WorkbenchAppQuoteCreateRequest(BaseModel):
     """A new quote, made unpriced from the values on the sheets and priced as it opens.
     ``operation`` makes a repeated creation make one quote; ``reference`` is the reference the
-    underwriter keyed, which every creation but an alternative's names; an alternative takes
-    its source's."""
+    underwriter keyed, which every creation names but an alternative's, an MTA's and a
+    cancellation's, which take their source's."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName
@@ -903,20 +955,21 @@ class WorkbenchAppQuoteAmend(WorkbenchAppQuoteChange):
 
 
 class WorkbenchAppQuoteBind(WorkbenchAppQuoteChange):
-    """A final quote bound. ``operation`` makes a repeated bind write once."""
+    """A final quote bound, or an MTA or a cancellation actioned. ``operation`` makes a repeated
+    one write once."""
 
     operation: str = Field(min_length=8, max_length=64)
 
 
 class WorkbenchAppQuoteUndo(WorkbenchAppQuoteBind):
-    """Why a bound quote is taken back to final."""
+    """Why a bound quote is taken back to final, or an actioned change to quote."""
 
     reason: str = Field(min_length=1, max_length=1000)
 
 
 class WorkbenchAppQuoteExport(WorkbenchAppQuoteChange):
-    """A final or bound quote exported, at ``version`` of it, by its Export to an Excel workbook of
-    cells, by the Export's id (``component``)."""
+    """A quote exported, at ``version`` of it, by its Export to an Excel workbook of cells, by
+    the Export's id (``component``)."""
 
     component: BoundedName
 
@@ -934,8 +987,8 @@ class WorkbenchAppQuoteChangeResponse(BaseModel):
 
 
 class WorkbenchAppQuoteActivityEntry(BaseModel):
-    """One thing done to a quote: what, by whom and when, the version it left the quote at
-    (none for a note or an export), and what it carried."""
+    """One thing done to a quote: what, by whom and when, the version it left the quote at (the
+    version exported for an export, none for a note), and what it carried."""
 
     action: Literal[
         "created",
@@ -946,6 +999,7 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "finalised",
         "amended",
         "bound",
+        "actioned",
         "undone",
         "noted",
         "exported",

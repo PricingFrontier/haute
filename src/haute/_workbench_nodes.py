@@ -195,6 +195,12 @@ def _previous_ports(graph: PipelineGraph) -> dict[str, set[str]]:
     }
 
 
+def reads_previous_version(graph: PipelineGraph) -> bool:
+    """Whether a Workbench Input of *graph*, the nodes a quote is priced through, has Previous
+    version on, so the pipeline prices an MTA or a cancellation from the version it changes."""
+    return any(node.data.config.get("previous_version") for node in graph.nodes)
+
+
 def unread_previous_version(graph: PipelineGraph) -> list[str]:
     """Each Workbench Input of *graph*, the nodes a quote is priced through, with Previous
     version on and nothing reading one of the ports it gives, said with what to do: every

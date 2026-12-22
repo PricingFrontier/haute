@@ -45,6 +45,7 @@ from haute._workbench_tables import (
     numbered_value,
     output_tables,
     preset_rows,
+    previous_tables,
     priced_tables,
     quote_request_rows,
     request_columns,
@@ -388,6 +389,26 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
         elif records:
             document[table.name] = records[0]
     return priced_tables(prune_document(document))
+
+
+def version_section(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, dict[str, Any]]:
+    """The version of a policy *rows* hold, by table name, as a request holds the version a
+    change is made from (``PREVIOUS_KEY``): its inputs and its outputs, each table's under its
+    name, of the columns a request gives it, so none of the quote's identity and none the app
+    changes over an entry's life. Every row is there as it was stored, one the form no longer
+    allows and one without an output among them, with no default filled in and nothing hidden
+    left out; a date is its ISO text and a whole number itself, however large."""
+    section: dict[str, dict[str, Any]] = {"inputs": {}, "outputs": {}}
+    for table in previous_tables(input_tables(form), output_tables(form)):
+        names = [column.name for column in request_columns(table)]
+        held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
+        section[table.block][table.name] = (held[0] if held else {}) if table.one_row else held
+    return section
+
+
+def _sent(value: Any) -> Any:
+    """A stored *value* as a request's JSON holds it."""
+    return value.isoformat() if isinstance(value, date) else value
 
 
 def _row_cells(

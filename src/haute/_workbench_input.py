@@ -28,12 +28,14 @@ import polars as pl
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
 from haute._workbench_form import (
+    CHANGE_NAMES,
     POLICY_DATES,
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
     TRANSACTION_TYPE,
     TRANSACTION_TYPES,
+    TransactionType,
     entry_type,
 )
 from haute._workbench_tables import (
@@ -162,10 +164,9 @@ def _previous_version(
             "turn on Previous version in its panel"
         )
     if given is None:
-        change = "an MTA" if kind == "mta" else "a cancellation"
         raise WorkbenchInputError(
-            f"{said} is {kind!r} and {PREVIOUS_KEY} is not given: {change} is priced from the "
-            "version it changes"
+            f"{said} is {kind!r} and {PREVIOUS_KEY} is not given: {CHANGE_NAMES[kind]} is priced "
+            "from the version it changes"
         )
     if not isinstance(given, dict):
         raise WorkbenchInputError(f"{PREVIOUS_KEY} is {_kind(given)}, not an object")
@@ -274,14 +275,16 @@ def _identified(
     return {**row, **identity}
 
 
-def _transaction_type(tables: Sequence[WorkbenchTable], quote: Mapping[str, Any]) -> str:
+def _transaction_type(
+    tables: Sequence[WorkbenchTable], quote: Mapping[str, Any]
+) -> TransactionType:
     """What change *quote* is, as its ``quote_details`` says it, ``new`` when they say nothing
     or the *tables* read none."""
     for table in tables:
         if table.name == QUOTE_DETAILS_NAME and not table.previous:
             part = quote.get(table.name)
             if isinstance(part, dict):
-                return str(_saying_its_type(table, part).get(TRANSACTION_TYPE, "new"))
+                return entry_type(_saying_its_type(table, part).get(TRANSACTION_TYPE)) or "new"
     return "new"
 
 

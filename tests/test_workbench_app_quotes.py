@@ -616,7 +616,7 @@ def test_a_new_quote_is_made_under_the_reference_the_underwriter_keyed(page: Pag
     assert page.create(source=source).json()["quote"]["label"] == "ABC-1/2"
     named = page.create(source=source, reference="ABC-9")
     assert named.status_code == 422
-    assert "takes its source's reference" in named.json()["detail"]["message"]
+    assert "It takes the reference of the quote it is" in named.json()["detail"]["message"]
 
 
 @pytest.mark.parametrize(
@@ -1464,6 +1464,7 @@ def test_a_draft_is_not_exported_and_nothing_is_recorded(tmp_path: Path) -> None
     assert refused.json()["detail"] == {
         "message": "Mark Q-000001/1 final before exporting it.",
         "error_code": "quote_not_ready",
+        "failing": [],
     }
     assert "exported" not in actions
 

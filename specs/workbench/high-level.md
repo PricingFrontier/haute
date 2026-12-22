@@ -305,8 +305,9 @@ Out of scope:
   exported by each Export to an Excel workbook of cells the form holds, the answer a
   workbook. Each step is printed; one that fails, a quote that cannot be put on the sheets
   among them, fails the command after them all, and a quote that cannot be marked final
-  is said and left unexported. An MTA's or a cancellation's test quote is said and not run,
-  whether or not it holds the version it changes: the app makes neither yet. A project with no test quotes opens its store and saves
+  is said and left unexported. An MTA's or a cancellation's test quote is priced on the
+  version it holds under `haute_previous`, as the impact report's are (below), and nothing of
+  it is saved: the app makes one only from a policy it keeps. A project with no test quotes opens its store and saves
   nothing. Nothing of a hosted environment is reached.
 - **Rolling the hosted app out.** `haute app rollout ENVIRONMENT` rolls the Container App
   that `[workbench.app.<ENVIRONMENT>]` names to one image and checks the release there, for
@@ -454,16 +455,21 @@ Out of scope:
   validate job. A production app whose record is incomplete (one or two of `haute-image`,
   `haute-release` and `haute-commit`, which the rollout sets together) stops the run. When
   staging and production run the same release the report says so and nothing is priced; when
-  production lists no final or bound quote there is no baseline either.
+  production lists no final, bound or actioned quote there is no baseline either.
 
-  The sample is production's final and bound quotes together, archived ones left out,
-  newest saved first: 100 by default, `--sample N` from 1 to 1,000. Drafts are left out,
-  as a half-typed quote says nothing of a release. The list is asked for both stages with
-  `final` last: production may run a Haute from before Bind, whose list takes one stage
-  and reads the last named. Each quote is opened on production for its values, by table and
-  column name as production's form reads them, and those values are sent unchanged to
-  production's price route and then staging's, one request at a time, each with that app's
-  own release and form revision. Each app reads them through its own form as it reads any
+  The sample is production's final, bound and actioned quotes together, archived ones left
+  out, newest saved first: 100 by default, `--sample N` from 1 to 1,000. Drafts, and changes
+  at quote, are left out, as a half-typed quote says nothing of a release. The list is asked
+  for the three stages with `final` last: production may run a Haute from before Bind, whose
+  list takes one stage and reads the last named. Each quote is opened on production for its
+  values, by table and column name as production's form reads them, and those values are sent
+  unchanged to production's price route and then staging's, one request at a time, each with
+  that app's own release and form revision. Staging's store holds none of production's
+  quotes, so the version an MTA or a cancellation changes is read from production too
+  (`GET /api/app/quotes/{reference}/{option}/previous`) and sent beside the values to both
+  (`previous`), its whole numbers exact however large. A staging release whose Previous
+  version is off refuses such a quote, and is named as refusing it. Each app reads the values,
+  and that version beside them, through its own form as it reads any
   quote's values: a value in a column it does not know is left out, and a column it adds
   holds nothing typed, read as the form reads a blank (an unticked box in a filled row is
   false, say). A 503 is sent again after its `Retry-After`, five seconds without
@@ -649,8 +655,8 @@ Out of scope:
   the view holds as the server does). All four are in every request, whatever the sheets
   hide. A `transaction_type` left out or null, in the store as in a request, reads as `new`,
   so no frame, sheet or condition finds it empty; any other text is refused, naming the
-  three. Until the app makes MTAs and cancellations every quote it keeps is `new`: whatever
-  a page sends, a save writes `new` and the other three empty.
+  three. Whatever a page sends, a save writes the type the entry was made with, and empties
+  what that type does not hold.
 
   Every other table leads with the quote's identity: the quote's reference
   (Text) and `quote_option` (Integer), named as `quote_details` names them, with nothing
@@ -2306,13 +2312,17 @@ Out of scope:
   inert, as every component's picture is. In Preview and in the underwriter app an Import
   runs (Running an Import, below), pressable while it has no problems and nothing it
   fills is read only, and an Export to an Excel workbook of cells runs, in Preview and on a
-  final or bound quote in the app; any other Export is drawn disabled, faded, and a press does
+  quote in the app that takes one (below); any other Export is drawn disabled, faded, and a press does
   nothing ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)). An Export in
   Preview can
   be pressed while it has no problems and the sample's price is the price of the sample as
   it stands, not out of date; in the app while it has no problems and the quote open is
-  final or bound, so the workbook is of a quote that does not change; otherwise, and while a
-  press is answered, it is drawn disabled. In the app a press sends the Export and the
+  final, bound or actioned, or is an MTA or a cancellation at quote that could be actioned as
+  it stands, which has no stage before that to be sent out from; otherwise, and while a
+  press is answered, it is drawn disabled. An entry at quote can be saved again after, so the
+  Export's row of the activity holds the quote's version and the release that priced it,
+  checked and written while its reference is held, and the History says when a later save
+  changed what was sent; the file is not kept. In the app a press sends the Export and the
   quote's version: the server writes the workbook from the quote's values and prices as
   the store keeps them, as Preview's from its sample, the quote's own reference and option
   among them, and the details the quote store keeps alone too, which no request holds (its
@@ -2680,7 +2690,16 @@ Out of scope:
   whatever its cells hold, a quote with nothing typed in the cells the sheets show, the
   details the app sets and its defaults aside, marked nowhere and priced not at all; the app prices it through
   `POST /api/app/price`, which takes the values and the form revision and release the page
-  was loaded with. A page drawn for another
+  was loaded with. An MTA's or a cancellation's price names the quote too (`entry`, its
+  reference and option), and is refused for any other quote and for one out of date: the
+  server prices the values as a save of it would keep them, with the version it changes read
+  from the store, as a save prices it, so what is shown and what is saved rest on the same
+  rows. The page is never sent that version and never sends it. A caller whose quotes this
+  app does not keep, as the impact report's, gives it instead (`previous`, as a request's
+  `haute_previous` holds it), never both; it is priced and not kept. A value of it that is not
+  of its column's type in this app's form is read as a cell of the sheets holding it would be,
+  so the text `3` in a column a release makes a number is 3, as it is in the quote's own
+  values and will be in the project's table once its column is changed. A page drawn for another
   revision or another release is refused (409), so a page loaded from an earlier release
   reloads rather than price on a newer contract or model, a release that changed the
   model alone included: the page says it was drawn for an earlier release and offers
@@ -2793,11 +2812,12 @@ Out of scope:
   one), open one (`GET /api/app/quotes/{reference}/{option}`: its values, its outputs as the
   pricing answered them, the request its values price as, and any preset row that no longer
   fits), save it (`POST /api/app/quotes/{reference}/{option}/save`), assign, note, archive,
-  restore, mark final, amend, bind and undo it (`.../assignee`, `note`, `archive`,
-  `restore`, `final`, `amend`, `bind` and `undo`, each answering with the quote as it left
-  it), and read its activity (`.../activity`) and the people quotes are with
-  (`GET /api/app/people`). A creation, a save, a bind and an undo each carry an operation
-  key, and one repeated with its key is answered first, before anything else is checked;
+  restore, mark final, amend, bind, action and undo it (`.../assignee`, `note`, `archive`,
+  `restore`, `final`, `amend`, `bind`, `action` and `undo`, each answering with the quote as
+  it left it), read its activity (`.../activity`), the version of the policy it changes
+  (`.../previous`, for the impact report) and the people quotes are with
+  (`GET /api/app/people`). A creation, a save, a bind, an action and an undo each carry an
+  operation key, and one repeated with its key is answered first, before anything else is checked;
   then a creation and a save each name the sheets' revision and the release they were
   drawn for, refused (409) for another. The details the app sets, the quote's reference,
   `quote_option`, `stage`, `assignee`, `archived` and the quote's administration, are set
@@ -2805,8 +2825,11 @@ Out of scope:
   before it is priced, and with nothing else typed there is nothing to save (422), what the
   sheets show decided with the app's details in place, as the page decides it, save a
   creation, which makes the quote holding what it starts with, unpriced, priced as it opens.
-  A creation names the reference the underwriter keyed (`reference`), every creation but an
-  alternative's, which takes its source's and names none (422 otherwise); a reference
+  A creation of an MTA or a cancellation is refused (409) on a release whose Workbench Input
+  has Previous version off, which `GET /api/app/release` says (`previous_version`), as
+  nothing could price it. A creation names the reference the underwriter keyed
+  (`reference`), every creation but an alternative's, an MTA's or a cancellation's, which
+  takes its source's and names none (422 otherwise); a reference
   missing or breaking its rules is refused (422), and a reference another quote holds is
   refused (409, `reference_taken`) naming that quote. A save keeps the quote unpriced, or,
   given the prices the page showed, checks its values' types, prices it again on the server
@@ -2826,8 +2849,8 @@ Out of scope:
   route takes is a 404 in JSON, never the page.
 - **The Quotes page.** With a quote store, the app opens on the Quotes page, at `/`. On
   the left are the lists, My work (the quotes assigned to the signed-in underwriter), Team
-  (everyone's) and Archived, and the stages of the list showing, Draft, Final and Bound,
-  each with its count; a stage picked narrows the list and picked again widens it. Above
+  (everyone's) and Archived, and the stages of the list showing, Draft, Final, Bound, Quote
+  and Actioned, each with its count; a stage picked narrows the list and picked again widens it. Above
   the list are its name, a search box (`/` focuses it) matching every word typed in the
   reference, quote name, insured or broker (`ABC-1/2` matching that option alone, a
   reference matched whatever the case of its letters), in Team an assignee to
@@ -2840,7 +2863,8 @@ Out of scope:
   else its reference and option), each under its column's name as the schema names
   quote_details' columns (its label, else its name read as words: Quote reference, Quote
   name), as the order names them too, its insured, broker and inception date under their columns'
-  labels on the sheets, the date as a day, its stage, under Validation a green tick where
+  labels on the sheets, the date as a day, its stage, MTA or Cancellation before it on an
+  entry that is one, under Validation a green tick where
   its `validation_passed` is true and a red cross where it is false (neither for a quote
   whose row holds none), who it is with and when it was saved,
   relative, with the time on hover. Relative times in the app read as everywhere in Haute:
@@ -2848,9 +2872,11 @@ Out of scope:
   ago") below a week, then the day and month, with the year when it is not this year. A row opens nothing, its reference included, and
   always shows, a little apart, Read, Edit for one who may change quotes, a filled button in the accent blue,
   and Actions, a button of that word opening a menu of what is done to the quote as a whole:
-  Duplicate, Renew, Create alternative, Archive or Restore, and Copy link, Copy link alone
-  for one who may only read quotes. An action the quote does not take because an option of
-  its reference is bound (the store, below) is off, saying which is. Archive and Restore
+  Duplicate, Renew, Create alternative, MTA, Cancel policy, Archive or Restore, and Copy
+  link, Copy link alone for one who may only read quotes. MTA and Cancel policy are there in
+  a release that prices them alone. An action the quote does not take as it stands (the
+  store, below) is off, saying why, as that an option of its reference is bound, naming it.
+  Archive and Restore
   reload, once answered, the list
   showing then, whichever list the underwriter has moved to. These are the list's, not the
   quote's: a quote open is for working on it. The list,
@@ -2872,9 +2898,9 @@ Out of scope:
   refused naming its editor, and a page whose lease someone else took once it lapsed holds
   the quote read only, saying who is editing it, what was typed kept in the browser. Nothing
   is lost when a lease lapses early: a save over a version the quote moved past is refused
-  as ever. A quote read only says so beside its stage, its Save, Mark final, Amend, Bind and
-  Undo bind saying to press Edit, and shows that it is final, bound or archived however it
-  was opened; the notice
+  as ever. A quote read only says so beside its stage, its Save, Mark final, Amend, Bind,
+  Undo bind, Action and Undo action saying to press Edit, and shows that it is final, bound,
+  actioned, archived or out of date however it was opened; the notice
   naming who is editing it offers Try again, which takes the quote once it is free, and says
   what was typed is kept only when something was. Back to Quotes returns to the list as it
   was last shown, its list, stage, search and order. The bar names the environment the app
@@ -2884,19 +2910,23 @@ Out of scope:
   the quote has no price yet. The quote is on the sheets,
   under its bar: back to Quotes, its reference and option, its name (its
   `quote_details.quote_name`, given in the New quote window as the quote is made and
-  never changed after), its stage, Draft, Final or Bound, and, when archived, Archived
+  never changed after), that it is an MTA or a Cancellation when it is one, its stage, and,
+  when archived, Archived
   (restored from the Quotes page's menu alone, as its notice says), who it is with (reassigned
   from the people quotes are with, or a name typed), Save with History under it, beside them
   Validation with, under it, Mark final or, for a final quote, Amend, which asks why, or,
-  for a bound one, Undo bind, which asks why too, beside them, for a final quote alone,
+  for a bound one, Undo bind, which asks why too, or, for an MTA or a cancellation, Action
+  and, once it is actioned, Undo action, which asks why, beside them, for a final quote alone,
   Bind, and why the quote has no price. Bind asks first, and is off, saying why, while
   another option of the reference is bound or the quote's inception and expiry dates are
-  missing or the wrong way round; the server's answer is the one that counts. Validation
-  is outlined green while the quote on the sheets passes every check marking it final
-  makes (the store, below), red while it fails any, and says how many fail; pressed, it
+  missing or the wrong way round. Action asks first, and is off for what Mark final is off
+  for. Undo bind and Undo action are off, naming it, while a later version of the policy
+  stands. The server's answer is the one that counts. Validation
+  is outlined green while the quote on the sheets passes every check marking it final, or
+  actioning it, makes (the store, below), red while it fails any, and says how many fail; pressed, it
   opens a box under it listing the checks failing, and none of those passing: a
   required column (needs a value), a column with a range (the range) or allowed values,
-  and a validation (its message), each by its table's name and its column's label, one of a
+  a change's effective date (the days it is held to) and a validation (its message), each by its table's name and its column's label, one of a
   many-row table naming its rows; with nothing failing it says so. The checks are
   made in the browser on what the sheets hold, the values typed and the price as last made,
   which follows the typing once it pauses, so the button does not turn red at each key, by
@@ -2932,7 +2962,7 @@ Out of scope:
   colleague moved on meanwhile is refused rather than written over theirs; an answer
   arriving once another quote is open, or the quote was left, is that quote's no longer and
   is dropped, and a quote being opened takes nothing typed and saves nothing until it is
-  read. A question asked about a quote (Mark final, Amend, Bind, Undo bind, a name for who it
+  read. A question asked about a quote (Mark final, Amend, Bind, Action, either Undo, a name for who it
   is with) is
   dropped as the page moves to another quote or is left, and a change only ever changes the
   quote it was asked about, refused naming it once another is open. A save is written once
@@ -2941,15 +2971,16 @@ Out of scope:
   it was sent, in this browser's draft too, so the next Save repeats it exactly before
   saving anything typed since; only a refusal (a status below 500) lets it go, and a repeat
   that landed and was changed since by someone else is let go as done, the page offering
-  the newest. A Bind and an Undo bind are written once in the same way while the quote
+  the newest. A Bind, an Action and an Undo are written once in the same way while the quote
   stays open: pressed again after a lost answer, one goes under the key it was first sent
   under. While a save or a change is being made, Save and every control that changes
   the quote are off. The cells of the columns the app sets take no typing, nor, once the quote is made,
-  does its name's, which every save keeps as it was made; assigning,
-  restoring, marking final, amending, binding and undoing each change the quote's details,
+  does its name's, which every save keeps as it was made, nor any cell an MTA or a
+  cancellation takes from the version it changes (the store, below); assigning,
+  restoring, marking final, amending, binding, actioning and undoing each change the quote's details,
   its values and prices kept, which the sheets take on, what was typed kept. A new quote is
   keyed in a window before it is made. New quote opens it over the Quotes page, its list as
-  it was; Duplicate, Renew and Create alternative over the Quotes page they are pressed
+  it was; Duplicate, Renew, Create alternative, MTA and Cancel policy over the Quotes page they are pressed
   on; and Save as new, after a save conflict, over the quote, its unsaved values kept. The window
   holds the quote's reference and the other columns of `quote_details` the underwriter types on
   a new quote
@@ -2959,10 +2990,18 @@ Out of scope:
   the quote's name required, as it is never changed after, and every value fitting its
   column, a required one left empty for Mark final to ask for;
   Create waits on them, and Cancel or `Escape` closes a window that has sent nothing,
-  leaving the page behind it as it was. New quote's starts as a new quote's defaults;
+  leaving the page behind it as it was. MTA's and Cancel policy's hold the reference, its
+  source's, taking no typing, then the columns saying what the change is
+  that are typed on one (`effective_date`, and a cancellation's `cancellation_reason` and
+  `cancellation_fee`), then, on an MTA, any other that takes typing on one (`insured`,
+  `broker` and `is_renewal`): the date required and within the days a change of the version can
+  take effect on, the reason required, one of its list where it has one, and the fee left
+  empty or within its range. The rest is the version's, as the window was filled from it;
+  one holding a row with no place on the current sheets makes none, naming it. New quote's starts as a new quote's defaults;
   Duplicate's, Renew's and Create alternative's are filled from the source as it is kept,
   without the details the app set for it, its name kept, its reference blank, but
-  for an alternative, whose reference is the source's and takes no typing, a renewal with `is_renewal` ticked, which the
+  for an alternative, whose reference is the source's and takes no typing (an MTA's, which
+  is another MTA, has an MTA's window, its date filled in), a renewal with `is_renewal` ticked, which the
   underwriter can untick, as one not made by Renew can be ticked by hand; Save as new's from
   the values on the sheets. A reference is trimmed and kept as keyed, in Unicode's composed
   form, 1 to 40 characters, no `/`, which the app puts before the option, no control
@@ -2977,14 +3016,15 @@ Out of scope:
   the creation as it was, and Close, which keeps it, and a kept creation is offered back
   with Try again and Discard the next time the app opens in the tab, so a quote is made once
   and nothing typed is lost. `/quotes/new` is the Quotes page with the window open,
-  `/quotes/new?from=…&option=…&as=` `duplicate`, `renewal` or `alternative` the Quotes page
-  with the window filled from that quote. A quote made from another names what it was made from and any row of it that
+  `/quotes/new?from=…&option=…&as=` `duplicate`, `renewal`, `alternative`, `mta` or
+  `cancellation` the Quotes page with the window filled from that quote. A quote made from another names what it was made from and any row of it that
   no longer fits. Made, it is clean: left as it opened it keeps no draft and asks nothing on
   leaving, and one left with nothing typed stays a draft; an answer arriving once the page
   moved on does not move it, nor does leaving a quote whose unsaved values the leave guard
   keeps, and a quote made where the page did not move says so, "Made" and its label; one who
   may only read quotes makes none. The sheets take no typing and are not priced, and Save is
-  off, while the quote is final, bound or archived. A save the server priced differently from the
+  off, while the quote is final, bound, actioned, archived or, an MTA or a cancellation, out
+  of date, which a notice says with what was done since. A save the server priced differently from the
   sheets says so and shows the server's price. A save or change over a quote moved on since
   it was opened names who moved it, keeps the underwriter's values, and offers to open the
   newest or to save the values as a new quote, keyed in the window filled from them, made
@@ -2999,7 +3039,8 @@ Out of scope:
   Undo, which restores the quote archived whichever is open by then. History, on the right,
   holds the handover note, edited there, the quotes it came from or that were made from it,
   and what was done to the quote, by whom and when, newest first, with the reasons given
-  for an Amend and an Undo bind.
+  for an Amend and an Undo, and an export saying so once a later save has changed what
+  was sent.
   Ctrl+S saves.
   While its store cannot be used the app still opens: the Quotes page says why its list
   cannot be read, asking again until it can, and a quote says why it cannot be opened, made,
@@ -3325,7 +3366,10 @@ Out of scope:
     below); `Pipeline.score` is given the previous frames by port, as any other. A deployed
     pipeline's input schema holds `haute_previous` while the setting is on. The null quote
     deploy's dry run and the app's build price is a new one, so only a test quote checks an
-    MTA there. Until the app makes MTAs and cancellations it sends no `haute_previous`.
+    MTA there. In the app it is the store's rows of the version the entry changes, read by
+    their columns and never through the sheets, which leave out a row the form no longer
+    allows, and an output's rows holding no output, and fill a hidden cell's default; read
+    from the project's own tables each time, it follows the form as they do.
   - **No data file; the sample.** A Workbench Input reads no data file. Without a request, in editor
     runs and previews and in generated code's `run()`, it reads its sample as it reads a
     request, so the sample prices as the quote it stands for would when deployed: each port
@@ -3640,8 +3684,8 @@ Out of scope:
   Beside them the app keeps `haute_activity`; a database holds no record of its tables'
   shape, so Haute keeps nothing there of what made them. `haute_activity` grows by a row for
   each thing done to a quote (made, saved, assigned, archived, restored, marked final,
-  amended, bound, undone, noted, exported), holding who did it and when, the quote's version
-  after it, its operation
+  amended, bound, actioned, undone, noted, exported), holding who did it and when, the quote's
+  version after it (for an export the version exported, and for a note none), its operation
   key, and the reason, note, assignee or pricing release it carried; nothing changes or
   removes a row. Haute writes no other table. `quote_details` also holds the store's own
   columns, which the schema editor shows locked beside the form's and no request or frame
@@ -3687,7 +3731,8 @@ Out of scope:
 
   A save is priced first, then written in one transaction: the quote's `quote_details` row
   updated where its `quote_version` is the one the page opened or saved it at and the quote
-  is a draft not archived, the version moved on, when and by whom it was saved, the release
+  is a draft, or an MTA or a cancellation at quote and in date, not archived, the version
+  moved on, its `content_version` with it, when and by whom it was saved, the release
   that priced it and the administration set; then, in each other table, the quote's rows
   deleted and its new rows inserted: a table with inputs a row for each of the quote's
   rows, its outputs filled from the pricing's row of its index's value (Each output row on
@@ -3701,13 +3746,33 @@ Out of scope:
   on two rows or, a Text one, a value beyond either Text index limit, naming each table, row
   and value, the index keying the stored rows, before
   anything is priced; otherwise only when the quote has moved on since the
-  page read it, naming who moved it, what they did and when, when it is final, bound or archived,
-  for one who may only read quotes, and when nothing is typed. Nothing else a quote's cells
+  page read it, naming who moved it, what they did and when, when it is final, bound, actioned,
+  archived or out of date, for one who may only read quotes, and when nothing is typed. Nothing else a quote's cells
   or outputs hold refuses a save: a required input or output left empty, a value outside its
   range or allowed values, and a non-finite output all save. A quote's name (`quote_name`)
   is at most 200 characters, a longer one refused naming the limit.
 
-  A quote is `draft`, `final` or `bound`. Mark final makes a draft final once it is priced on the
+  A quote is `draft`, `final` or `bound`, and an MTA or a cancellation of one is `quote` or
+  `actioned`. What is done to an entry, and made from it, goes by its stage, the current
+  version being the bound or actioned entry the policy now stands at (below):
+
+  | Action | Draft | Final | Bound | Quote | Actioned |
+  |---|---|---|---|---|---|
+  | Save | Yes | No | No | Yes | No |
+  | Mark final | Yes | No | No | No | No |
+  | Amend | No | Yes | No | No | No |
+  | Bind | No | Yes | No | No | No |
+  | Action | No | No | No | Yes | No |
+  | Undo | No | No | Current | No | Current |
+  | MTA, Cancel policy | No | No | Current | No | Current MTA |
+  | Create alternative | Yes | Yes | No | MTA only | No |
+  | Duplicate | Yes | Yes | Yes | MTA only | MTA only |
+  | Renew | Yes | Yes | Current | No | Current |
+  | Export | No | Yes | Yes | Once it could be actioned | Yes |
+  | Archive | Yes | Yes | No | Yes | No |
+  | Assign, handover note | Yes | Yes | Yes | Yes | Yes |
+
+  Mark final makes a draft final once it is priced on the
   running release and passes every check of its form (`quote_checks`), and is refused
   naming each it fails. The checks are one for each rule a column holds, in the schema's
   order: Required, on an input or an output, that it holds a value; a range, that a value
@@ -3727,10 +3792,16 @@ Out of scope:
   input the sheets hide for the quote's values (`visibility`) is one nobody can reach on
   them, so its checks are not made: a required field hidden stops nothing. An
   output's are always made, whatever the sheets place or show, as the pipeline fills it
-  either way. A
+  either way. An MTA and a cancellation have checks of their own, made whatever the sheets
+  hide: that `effective_date` holds a value, and a cancellation's `cancellation_reason` one
+  too; and the period, that the `effective_date` held is no earlier than the earliest day a
+  change of its source can take effect on and no later than `expiry_date`. The rules of an
+  input the entry takes from its source, which nobody can put right on it, are not checked.
+  The earliest day is the source's inception, or, when the source is an MTA, that MTA's
+  effective date, so changes are dated in the order they are made. A
   final quote takes no save; Amend takes it back to draft, giving a reason, and its next
-  save overwrites what was offered. Assigning works in every stage, and archiving and
-  restoring in draft and final, and each changes the quote's details alone, its values and
+  save overwrites what was offered. Assigning works in every stage, and archiving in draft,
+  final and quote, and each changes the quote's details alone, its values and
   prices kept; an archived quote takes no change but being restored. Each change is one
   compare-and-swap on the quote's row over
   the version it names, refused with nothing written when the quote has moved on, its
@@ -3748,12 +3819,59 @@ Out of scope:
   of any of them, each refused naming the one bound. A draft beside it still saves and is
   marked final, and any option can be duplicated.
 
-  Undo corrects a mistaken Bind: a bound quote goes back to final holding what it held,
-  giving a reason, and can then be amended. It is refused, naming the quote, while one not
-  archived rests on it: any option of a reference whose option 1 is a renewal of the
-  quote, so an alternative of a renewal counts though the renewal itself is archived.
-  Duplicates rest on nothing. A final option can be renewed too, so a renewal restored, or
-  made, after the Undo is one of a final quote.
+  An MTA and a cancellation each change a policy, and each is an entry of its own under the
+  policy's reference, its next option, priced against the version of the policy it was made
+  from (The previous version, above). The *current version* is the entry, bound or actioned,
+  that no other bound or actioned entry was made from: the bound quote, then each change
+  actioned in turn. As each is made from the one before it, it is always the highest option
+  of them. It alone is changed, renewed or undone, and once it is a cancellation the policy
+  takes no other change.
+
+  One is made at `quote`, unpriced, holding what the underwriter keyed over what its version
+  holds, and its creation names the `content_version` of the version its window was filled
+  from. It is refused when that version is no longer the current one; when its
+  `content_version` is another by then, to be opened again, as the change would otherwise put
+  the old contents back with nothing to say so; when
+  it holds a row the form no longer allows, naming the row, which would read as taken off the
+  policy; and when its date, reason or fee fails a check, naming each. The version is its
+  source, with the relation `mta` or `cancellation`, from which its `transaction_type` is
+  set, so the two never differ. A version takes any number of them at quote. Create
+  alternative of an MTA makes another MTA of the same version, holding what the first holds:
+  its source and `source_version` are the first's, so it names no `content_version` and is
+  refused only while the first is out of date. A duplicate of an MTA is a new quote under
+  a reference of its own, holding nothing that says what a change is.
+
+  *What it takes from its version.* An MTA's `inception_date`, `expiry_date` and `quote_name`
+  are its version's, and so is every input of a cancellation but its date, its reason and its
+  fee, a row's kept values among them. The server writes them over whatever a page sends, as
+  it does the details it sets, as the entry is made and at every save.
+
+  *Out of date.* An entry at quote is out of date once the version it was made from is no
+  longer the current one, or that version's `content_version` is no longer its
+  `source_version`: what it holds would undo the other change. It is worked out each time the
+  entry is read, no column holding it, and the entry is answered with what happened
+  (`out_of_date`), so the page opens it read only and asks for no price. While it is, it is
+  not priced, saved, actioned, exported or given an alternative, each refused saying so
+  (`quote_out_of_date`); it is still assigned, noted, archived and, an MTA, duplicated, and the
+  underwriter makes the change again from the current version. An Undo of the other change
+  puts it back in date.
+
+  Action makes an entry at quote `actioned`, the current version from then, as it was last
+  saved and priced: nothing it holds changes and nothing is priced again. It needs what
+  marking final needs, a price of the running release and every check passed, and that the
+  entry is not out of date. An actioned entry takes no save or archiving, and says who
+  actioned it, and when.
+
+  Undo corrects a mistaken Bind or Action: the current version goes back from bound to final,
+  or from actioned to quote, holding what it held, giving a reason, and can then be amended or
+  saved. It is refused, naming the entry, while one not archived rests on it: an MTA or a
+  cancellation made from it, or any option of a reference whose option 1 is a renewal of it,
+  so an alternative of a renewal counts though the renewal itself is archived. Duplicates rest
+  on nothing. Nothing not archived comes to rest on an entry undone, either: an MTA or a
+  cancellation is not restored while the version it was made from is neither bound nor
+  actioned, and no option of a reference renewed from an entry at quote is made, bound or
+  restored, as that entry could not be renewed. A final option can be renewed too, so a
+  renewal restored, or made, after the Undo of a Bind is one of a final quote.
 
   Two of these at once leave what one after the other would. Every write of a quote the
   store keeps, a save and a note among them, and making a quote from another are each one
@@ -3762,39 +3880,42 @@ Out of scope:
   first wrote, and no two of them each hold a row the other waits for, as a save that held
   its own option and then read which is bound would against a Bind. Across references, one
   held waits only for those made from it, never the other way: a reference already taken is
-  refused before the source is held, and Undo reads the rows of the references made from its
-  quote and no others. For that the app's
+  refused before the source is held, Undo reads the rows of the references made from its
+  quote and no others, and making, binding or restoring an option of a reference that was
+  renewed from another holds that other first, which was always made before it; which it is
+  is read before either is held, as nothing changes what a quote was made from. For that the app's
   connections to a server database read what is committed (`READ COMMITTED`), which the app
   sets on each whatever the database's own default, as one reading a snapshot from before it
   waited would miss it. Which option is bound is read by a statement of its own, so that on
   a SQL Server whose reads lock, opening a quote as it is bound ends neither, and a list
-  whose rows and options bound disagree, one having been bound or undone between the two, is
-  read again.
+  whose rows and options bound or actioned disagree, one having been bound, actioned or undone
+  between the two, is read again.
 
-  A release on a Haute from before Bind knows neither the stage nor what is recorded of it:
-  its Quotes page fails while it would list a bound quote, and so does the History of any
-  quote ever bound, undone since or not. So once a quote has been bound, a release is undone
+  A release on a Haute from before Bind knows neither these stages nor what is recorded of
+  them: its Quotes page fails while it would list a quote at bound, quote or actioned, and so
+  does the History of any quote ever bound or actioned, undone since or not. So once a quote
+  has been bound, a release is undone
   on the Haute it runs, putting back the pipeline and not the Haute. A rollout that fails
   its checks puts the whole release before it back, Haute included, so while the first
   release with Bind is rolling out, the few minutes until its run ends, nothing is to be
   bound; one bound then is lost to nobody, and shows again once a release with Bind runs.
 
-  Each creation, save, bind and undo carries an operation key, bound to who sent it, the quote
+  Each creation, save, bind, action and undo carries an operation key, bound to who sent it, the quote
   and what
   it does, and the first write under a key is the one that counts. One repeated under its
   key, as the page repeats one whose answer was lost, answers what the first did, before
   the release it was drawn for is checked, with nothing priced or written again: a
   creation the quote it made as it stands, any other the quote while that write is still its
-  newest change, and otherwise a refusal of its own (`write_superseded`) saying when the
-  write landed and who changed the quote after it, which the page takes as done; two sent at
+  newest change, an export being none, and otherwise a refusal of its own
+  (`write_superseded`) saying when the write landed and who changed the quote after it, which the page takes as done; two sent at
   once under one key are one write, both answered with it, a creation finding its
   reference taken looking its key up again before it says so, since the copy that took
   it may be its own. The key of another person, another quote or another kind of write is
   refused.
 
   A new quote, a duplicate and a renewal take the reference the underwriter keys, and option
-  1; an alternative takes its source's reference and the next option, its source's option 1
-  held while the highest option is read, so two made at once take two. A reference is
+  1; an alternative, an MTA and a cancellation take their source's reference and the next
+  option, its option 1 held while the highest option is read, so two made at once take two. A reference is
   trimmed, 1 to 40 characters, holds no `/` or control or format character, and is not `.`
   or `..`; it is kept in Unicode's composed form (NFC), and two references are one only when
   they are the same, case included, so `ABC-1` and `abc-1` are two quotes. A reference

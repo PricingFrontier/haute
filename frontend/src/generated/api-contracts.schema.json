@@ -10277,7 +10277,7 @@
     },
     "ExportWidget": {
       "additionalProperties": false,
-      "description": "An Export: a button an underwriter presses to take the quote's tables out to a file;\na saved quote is in the store's database already. It shows no schema columns and takes\nnothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final or bound\nquote in the underwriter app; every other is drawn disabled where the sheets are used.",
+      "description": "An Export: a button an underwriter presses to take the quote's tables out to a file;\na saved quote is in the store's database already. It shows no schema columns and takes\nnothing typed. Only an Excel workbook of cells runs yet, in Preview and on a quote in the\nunderwriter app; every other is drawn disabled where the sheets are used.",
       "properties": {
         "h": {
           "exclusiveMinimum": 0,
@@ -29139,13 +29139,58 @@
       "title": "WorkbenchAppPeopleResponse",
       "type": "object"
     },
-    "WorkbenchAppPriceRequest": {
-      "description": "A quote typed into the app's sheets, with the form revision and the release the page\nwas drawn from.",
+    "WorkbenchAppPreviousVersion": {
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous``: its inputs and its outputs, each table's under its name.",
       "properties": {
+        "inputs": {
+          "additionalProperties": true,
+          "maxProperties": 10000,
+          "title": "Inputs",
+          "type": "object"
+        },
+        "outputs": {
+          "additionalProperties": true,
+          "maxProperties": 10000,
+          "title": "Outputs",
+          "type": "object"
+        }
+      },
+      "required": [
+        "inputs",
+        "outputs"
+      ],
+      "title": "WorkbenchAppPreviousVersion",
+      "type": "object"
+    },
+    "WorkbenchAppPriceRequest": {
+      "description": "A quote typed into the app's sheets, with the form revision and the release the page\nwas drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store\nholds the version it changes; one the app does not keep gives that version (``previous``).",
+      "properties": {
+        "entry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppQuoteEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "form_revision": {
           "maxLength": 512,
           "title": "Form Revision",
           "type": "string"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppPreviousVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "release": {
           "maxLength": 512,
@@ -29219,7 +29264,7 @@
       "type": "object"
     },
     "WorkbenchAppQuote": {
-      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final, bound or archived it and when. Times are ISO 8601, in UTC.",
+      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,\nin UTC.",
       "properties": {
         "archived": {
           "default": false,
@@ -29266,6 +29311,22 @@
           "default": null,
           "title": "Bound Option"
         },
+        "content_version": {
+          "title": "Content Version",
+          "type": "integer"
+        },
+        "current_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Option"
+        },
         "details": {
           "additionalProperties": {
             "anyOf": [
@@ -29288,6 +29349,18 @@
           },
           "title": "Details",
           "type": "object"
+        },
+        "earliest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest"
         },
         "final_at": {
           "anyOf": [
@@ -29374,6 +29447,18 @@
           "title": "Option",
           "type": "integer"
         },
+        "out_of_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Out Of Date"
+        },
         "priced": {
           "default": false,
           "title": "Priced",
@@ -29401,7 +29486,9 @@
               "enum": [
                 "duplicate",
                 "renewal",
-                "alternative"
+                "alternative",
+                "mta",
+                "cancellation"
               ],
               "type": "string"
             },
@@ -29460,7 +29547,9 @@
           "enum": [
             "draft",
             "final",
-            "bound"
+            "bound",
+            "quote",
+            "actioned"
           ],
           "title": "Stage",
           "type": "string"
@@ -29484,11 +29573,15 @@
         "assignee",
         "archived",
         "version",
+        "content_version",
         "saved_at",
         "saved_by",
         "priced",
         "priced_release",
         "bound_option",
+        "current_option",
+        "earliest",
+        "out_of_date",
         "final_by",
         "final_at",
         "locked_by",
@@ -29507,7 +29600,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteActivityEntry": {
-      "description": "One thing done to a quote: what, by whom and when, the version it left the quote at\n(none for a note or an export), and what it carried.",
+      "description": "One thing done to a quote: what, by whom and when, the version it left the quote at (the\nversion exported for an export, none for a note), and what it carried.",
       "properties": {
         "action": {
           "enum": [
@@ -29519,6 +29612,7 @@
             "finalised",
             "amended",
             "bound",
+            "actioned",
             "undone",
             "noted",
             "exported"
@@ -29690,7 +29784,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteBind": {
-      "description": "A final quote bound. ``operation`` makes a repeated bind write once.",
+      "description": "A final quote bound, or an MTA or a cancellation actioned. ``operation`` makes a repeated\none write once.",
       "properties": {
         "operation": {
           "maxLength": 64,
@@ -29740,7 +29834,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteCreateRequest": {
-      "description": "A new quote, made unpriced from the values on the sheets and priced as it opens.\n``operation`` makes a repeated creation make one quote; ``reference`` is the reference the\nunderwriter keyed, which every creation but an alternative's names; an alternative takes\nits source's.",
+      "description": "A new quote, made unpriced from the values on the sheets and priced as it opens.\n``operation`` makes a repeated creation make one quote; ``reference`` is the reference the\nunderwriter keyed, which every creation names but an alternative's, an MTA's and a\ncancellation's, which take their source's.",
       "properties": {
         "form_revision": {
           "maxLength": 512,
@@ -29820,6 +29914,28 @@
         "values"
       ],
       "title": "WorkbenchAppQuoteCreateRequest",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteEntry": {
+      "description": "A quote the app keeps, by its reference and option.",
+      "properties": {
+        "option": {
+          "minimum": 1,
+          "title": "Option",
+          "type": "integer"
+        },
+        "reference": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "option"
+      ],
+      "title": "WorkbenchAppQuoteEntry",
       "type": "object"
     },
     "WorkbenchAppQuoteNote": {
@@ -30007,6 +30123,19 @@
     "WorkbenchAppQuoteSource": {
       "description": "The quote a new quote is made from, and how.",
       "properties": {
+        "content_version": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Version"
+        },
         "option": {
           "minimum": 1,
           "title": "Option",
@@ -30022,7 +30151,9 @@
           "enum": [
             "duplicate",
             "renewal",
-            "alternative"
+            "alternative",
+            "mta",
+            "cancellation"
           ],
           "title": "Relation",
           "type": "string"
@@ -30083,7 +30214,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteUndo": {
-      "description": "Why a bound quote is taken back to final.",
+      "description": "Why a bound quote is taken back to final, or an actioned change to quote.",
       "properties": {
         "operation": {
           "maxLength": 64,
@@ -30168,7 +30299,9 @@
           "enum": [
             "duplicate",
             "renewal",
-            "alternative"
+            "alternative",
+            "mta",
+            "cancellation"
           ],
           "title": "Relation",
           "type": "string"
@@ -30247,6 +30380,10 @@
           "title": "Pipeline Name",
           "type": "string"
         },
+        "previous_version": {
+          "title": "Previous Version",
+          "type": "boolean"
+        },
         "principal": {
           "title": "Principal",
           "type": "string"
@@ -30266,7 +30403,8 @@
         "quotes",
         "edit_role",
         "can_edit",
-        "environment"
+        "environment",
+        "previous_version"
       ],
       "title": "WorkbenchAppReleaseResponse",
       "type": "object"
