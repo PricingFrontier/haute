@@ -7,7 +7,7 @@
  */
 import type { FormSpec, SchemaTable } from "../api/types"
 import { earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
-import { rowFilled, type PricedRows } from "./sheetValues"
+import { rowFilled, withPresetRows, type PricedRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
 import type { SampleRow } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
@@ -95,16 +95,18 @@ export function withPolicyChange(form: FormSpec, price: Priced, change: PolicyCh
 
 /**
  * `sample`, made of `form`'s as a cancellation of it, each input as the version it cancels holds
- * it (`cells` with `whole`): without what the sheets hid of that version, which it leaves out, and
- * with each of its unticked boxes a cell of its own, as a cancellation's one left out holds nothing.
+ * it (`cells` with `whole`): every row priced of it, those an index of values gives among them,
+ * without what the sheets hid of that version, which it leaves out, and with each of its unticked
+ * boxes a cell of its own, as a cancellation's one left out holds nothing.
  */
 function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
   const { hidden } = sheetVisibility(form, form.sample)
   // The app sets these itself, and Preview's sample holds none of them.
   const managed = managedDetails(referenceName(form))
+  const priced = withPresetRows(form.schema, sample)
   const held: FormSpec["sample"] = { ...sample }
   for (const table of form.schema.tables) {
-    const rows = sample[table.name]
+    const rows = priced[table.name]
     if (rows === undefined || !hasInputs(table)) continue
     const whole = table.name === QUOTE_DETAILS_NAME
     const inputs = table.inputs.filter((column) => (whole ? !managed.has(column.name) : !hidden.has(columnKey(table.name, column.name))))

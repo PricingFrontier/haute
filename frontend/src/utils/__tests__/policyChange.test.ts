@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
 import { changeDates, sampleEarliest, withPolicyChange } from "../policyChange"
 import type { PricedRows } from "../sheetValues"
-import { createWidget } from "../workbenchForm"
+import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
 
 const form = fixture.form as unknown as FormSpec
@@ -31,27 +31,13 @@ describe("withPolicyChange", () => {
     ])
   })
 
-  it("makes a cancellation hold what its version does: nothing the sheets hid of it, and each of its unticked boxes unticked", () => {
-    const policy = form.schema.tables.find((table) => table.name === "policy")!
-    const box = { ...policy.inputs.find((column) => column.name === "state")!, type: "bool" as const }
-    const [base] = form.pages[0].sections
-    const looked = { ...createWidget("collection", { x: 0, y: 0, w: 200, h: 80 }, form), id: "w_theft", fields: [{ table: "policy", column: "theft" }, { table: "policy", column: "excess" }] }
-    const waiting = { ...looked, show_when: { match: "all" as const, conditions: [{ table: "policy", column: "state", op: "equals" as const, values: ["CA"], days: 0, field: null }] } }
-    const hiding: FormSpec = {
-      ...form,
-      schema: {
-        tables: form.schema.tables.map((table) =>
-          table === policy ? { ...policy, inputs: [...policy.inputs, { ...box, name: "alarm" }, { ...box, name: "theft" }, { ...box, name: "excess", type: "float" as const }] } : table),
-      },
-      pages: [{ ...form.pages[0], sections: [{ ...base, widgets: [...base.widgets, waiting] }] }],
-      sample: { ...form.sample, policy: [{ ...form.sample.policy[0], excess: "500" }] },
-    }
+  it("makes a cancellation hold every input as its version does: no value the sheets hid, each box unticked, and each row an index of values gives", () => {
+    const version = cancelled.form as unknown as FormSpec
+    const priced = cancelled.price as unknown as typeof price
 
-    const made = withPolicyChange(hiding, price, "cancellation", "2026-09-01")
-
-    expect(made.sample.policy).toEqual([{ ...form.sample.policy[0], alarm: false }])
-    expect(made.sample.quote_details[0]).toMatchObject({ is_renewal: false })
-    expect(withPolicyChange(hiding, price, "mta", "2026-09-01").sample.policy).toEqual(hiding.sample.policy)
+    expect(withPolicyChange(version, priced, "cancellation", "2026-09-01")).toEqual({ ...version, ...cancelled.changed })
+    // An MTA is typed, so its cells stay as they are, the hidden among them.
+    expect(withPolicyChange(version, priced, "mta", "2026-09-01").sample).toMatchObject({ policy: version.sample.policy, items: version.sample.items })
   })
 
   it("takes an MTA as the version its own MTA changes, with none of the one before it", () => {

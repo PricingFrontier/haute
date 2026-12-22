@@ -38,7 +38,9 @@ from haute._workbench_tables import (
     WorkbenchTable,
     WorkbenchTablesError,
     parse_workbench_tables,
+    previewed_quote,
     request_schema,
+    sample_quote,
     workbench_tables,
 )
 from haute.deploy._config import DeployConfig, resolve_config
@@ -51,10 +53,10 @@ from tests._project import project_app, use_project
 from tests._workbench_helpers import form_table, tables_form, workbench_project
 from tests.test_workbench_output import _write
 
-#: Preview's sample as priced, and made an MTA by the browser.
-PREVIEWED = (
-    Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures/policyChange.json"
-)
+FIXTURES = Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures"
+#: Preview's sample as priced, and made an MTA by the browser; and another made a cancellation.
+PREVIEWED = FIXTURES / "policyChange.json"
+CANCELLED = FIXTURES / "policyCancelled.json"
 #: A policy with a limit and a list of items, a premium for the policy and one for each item.
 TABLES = [
     form_table("policy", ("state", "str"), ("limit", "int")),
@@ -258,6 +260,21 @@ def test_the_version_the_browser_takes_from_a_priced_sample_reads_as_what_was_pr
     ]
     assert rows("previous_pricing_output") == [{"premium": 100.0, "factor": 2**60 + 1}]
     assert [row["layer_premium"] for row in rows("previous_layers_output")] == [60.0, 40.0]
+
+
+def test_the_cancellation_the_browser_makes_prices_every_input_as_its_version_does() -> None:
+    """Whether its sheets hid it, left its box unticked or gave its row by an index of values."""
+    fixture = json.loads(CANCELLED.read_text(encoding="utf-8"))
+    assert (
+        to_json_safe(sample_quote(FormSpec.model_validate(fixture["form"])))
+        == (fixture["price"]["sample"])
+    )
+
+    priced = previewed_quote(FormSpec.model_validate({**fixture["form"], **fixture["changed"]}))
+
+    version = priced.pop("haute_previous")["inputs"]
+    own = {"transaction_type": "cancellation", "effective_date": "2026-09-01"}
+    assert priced == {**version, "quote_details": {**version["quote_details"], **own}}
 
 
 def test_the_version_is_read_in_one_order_whoever_sends_its_rows() -> None:
