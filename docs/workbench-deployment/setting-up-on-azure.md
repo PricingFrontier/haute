@@ -58,6 +58,7 @@ If the answer to any of these is no, sort it out before you make anything.
 | Someone can change your company's DNS servers, if it runs its own | Computers in the office or on the VPN look the apps' names up there, so those servers must pass the names on to Azure ([section 2](#2-the-network), step 5) |
 | Azure Policy allows Container Apps environments, private DNS zones and route tables, and apps with external ingress inside an internal environment | Some companies have yet to approve Container Apps |
 | The build agents may download directly from the internet ([section 2](#2-the-network), step 4 lists the hosts) | Haute has no setting for a proxy or an internal package mirror. If your company allows downloads only through one, ask for an exception now: it may take longest |
+| Managed DevOps Pools has quota in your region, if each job is to get a fresh machine ([A fresh machine for each job](#a-fresh-machine-for-each-job), step 1) | A subscription can start with none, and Microsoft may not grant a request at once |
 | The build agents may run uv, a Python package installer | Every release's jobs install it with pip and use it. Your staff's own computers don't need it: where they can't run it, the agents make the project's package lock too |
 | The pricing team's computers reach `pypi.org`, `files.pythonhosted.org` and `dev.azure.com` | They install Haute from the first two, and Git and the editor's Push use the third. [What the laptop reaches](../getting-started/installing-haute.md#when-uv-itself-is-barred) has the rest, for computers that can't run uv |
 | The pricing team's computers have the Azure CLI, if they can't run uv | The editor's Push uses its sign-in (`az login`) to start the run that makes the package lock, and to bring the lock in ([section 13](#13-the-projects-settings-and-the-tables), step 3). Without it, someone starts that run by hand and copies the lock in, each time the project's packages change |
@@ -314,7 +315,7 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
     | For | Hosts | Port |
     |---|---|---|
     | Python packages | `pypi.org`, `files.pythonhosted.org` | HTTPS 443 |
-    | Python itself, unless the project's version is 3.12 (section 6, step 5) | `raw.githubusercontent.com`, `github.com`, `release-assets.githubusercontent.com` | HTTPS 443 |
+    | Python itself: on a machine you keep, unless the project's version is 3.12 (section 6, step 5); on a pool of fresh machines, see [A fresh machine for each job](#a-fresh-machine-for-each-job), step 4 | `raw.githubusercontent.com`, `github.com`, `release-assets.githubusercontent.com` | HTTPS 443 |
     | The image's base image | Its registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io`, and both `production.cloudfront.docker.com` and `production.cloudflare.docker.com`, which serve the images' layers | HTTPS 443 |
     | Packages the image installs | `deb.debian.org` | HTTP 80 |
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
@@ -524,6 +525,8 @@ Azure DevOps runs each release's jobs on machines called agents. Microsoft's own
 | A fresh machine for each job | Microsoft makes a machine for each job and discards it afterwards ([A fresh machine for each job](#a-fresh-machine-for-each-job)) | Some people can push a branch but must not be able to reach production |
 
 The difference matters because whoever pushes a branch decides what its jobs run. On a machine you keep, a job could change the machine itself, and so take over a later release to production. The checks in section 12 don't stop that.
+
+A fresh machine costs time: each job waits while its machine starts, so a release takes longer ([A fresh machine for each job](#a-fresh-machine-for-each-job) has the figures).
 
 The steps below make one machine. Repeat steps 2 to 5 for each more you want.
 
@@ -887,7 +890,7 @@ A workbench with Imports also needs the variables the pricing team sent in secti
           --logs '[{"categoryGroup": "allLogs", "enabled": true}]' --output none
         ```
 
-**Check:** on a build agent and on an underwriter's computer, run `nslookup check.<default domain>`. Any name under the domain works. It should answer with the static IP address. You can't sign in to a [fresh machine](#a-fresh-machine-for-each-job), so run the command there as a script step, in a small pipeline that uses the pool. If it doesn't, that machine can't look the name up. On a virtual network with Azure's own DNS, look at step 3's links. Anywhere else, look at section 2, step 5.
+**Check:** on a build agent and on an underwriter's computer, run `nslookup check.<default domain>`. Any name under the domain works. It should answer with the static IP address. You can't sign in to a [fresh machine](#a-fresh-machine-for-each-job), so run the command there as a script step, in a small pipeline that uses the pool: step 5 of that section prints one. If it doesn't, that machine can't look the name up. On a virtual network with Azure's own DNS, look at step 3's links. Anywhere else, look at section 2, step 5.
 
 ## 10. The apps
 
@@ -1607,7 +1610,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
     1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead.
     2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8). If Push says it brought the package lock in, a run of section 1's had already made it: go to step 4.
-    3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them.
+    3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them. It then starts one more run, which finds the lock as it should be and passes. With a fresh machine for each job, each of the two runs waits some minutes for its machine first ([A fresh machine for each job](#a-fresh-machine-for-each-job)).
     4. Install from the lock on your computer ([When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)).
 
     If Push says anything else, or your computer has no Azure CLI, see [Bringing the lock in](../deployment/ci/azure-devops.md#bringing-the-lock-in).
@@ -1643,8 +1646,8 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 | What you see | Where to look |
 |---|---|
 | The run waits for permission to use something | Section 12, step 8, for what it names |
-| The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). The agent is **Online** (section 6) |
-| "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python: section 6, step 5 |
+| The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). On a machine you keep, the agent is **Online** (section 6). On a pool of fresh machines, each job waits some minutes for its machine before it starts ([A fresh machine for each job](#a-fresh-machine-for-each-job)) |
+| "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python. On a machine you keep: section 6, step 5. On a pool of fresh machines, see which versions its image has ([A fresh machine for each job](#a-fresh-machine-for-each-job), step 4) |
 | `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 3 |
 | **Lock file and ruff checks** fails, saying the lock is missing or out of date | The package lock: section 13, step 3 |
 | A download is refused, or times out | The agents can't reach the host it names: section 2, step 4 |
@@ -1728,7 +1731,7 @@ The shared pieces are already there, so you only make what belongs to the new wo
 
 1. Do section 1.
 2. Skip sections 2 to 6, except for what the new project needs of its own:
-    - its Python version on the build agents (section 6, step 5);
+    - its Python version on a build machine you keep (section 6, step 5);
     - if a firewall limits the apps, the hosts its Imports reach (section 2, step 3);
     - if a firewall limits the build agents, its Databricks workspace's host, its base image's registry if that differs, and the hosts its Python comes from (section 2, step 4).
 3. Do sections 7 and 8.
@@ -1751,11 +1754,111 @@ In the browser, section 9 then makes the environment along with `marine-staging`
 
 ### A fresh machine for each job
 
-Microsoft's Managed DevOps Pools makes a build machine for each job and discards it afterwards, so nothing one job does is there for the next ([Microsoft's overview](https://learn.microsoft.com/azure/devops/managed-devops-pools/overview)). It can use the same machine images as Microsoft's own agents, which is what Haute's pipeline is written for, so there is nothing to install.
+Microsoft's Managed DevOps Pools makes a build machine for each job and discards it afterwards, so nothing one job does is there for the next ([Microsoft's overview](https://learn.microsoft.com/azure/devops/managed-devops-pools/overview)). It can use the same machine images as Microsoft's own agents, which is what Haute's pipeline is written for, so there is nothing to install. Section 6's steps, and what [Where the jobs run](../deployment/ci/azure-devops.md#where-the-jobs-run) says of an agent of your own, are for a machine you keep: a pool's machines come with several versions of Python already, and keep nothing a job leaves.
 
-1. In section 2, delegate `snet-build-agents` to `Microsoft.DevOpsInfrastructure/pools`, and keep it for this pool alone. It needs an address for each machine that runs at once. Do steps 4 and 5 for it as usual. If a firewall limits where the agents can go, also allow the hosts in [Microsoft's networking page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-networking), which says too which roles Microsoft's service needs on your virtual network.
-2. In place of section 6's steps, make the pool as [Microsoft's quickstart](https://learn.microsoft.com/azure/devops/managed-devops-pools/quickstart-azure-portal) says. Choose an Ubuntu 24.04 **Azure Pipelines image**, the setting **Fresh agent every time**, and your virtual network and `snet-build-agents`.
-3. Where a later section asks for the agent pool's name, give this pool's.
+**Each job waits while its machine starts.** Microsoft says the wait is anything from a few moments to 15 minutes ([Microsoft's scaling page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-scaling)). When a workbench was released through a pool behind a firewall, it was about 4 minutes for each job. A release has several jobs: running one at a time, a merge reached staging in about 32 minutes, against about 8 on a machine you keep. The same page of Microsoft's has standby agents, machines kept ready for the next job. Haute hasn't been run with them.
+
+1. **Get the subscription ready.** [Microsoft's prerequisites](https://learn.microsoft.com/azure/devops/managed-devops-pools/prerequisites) lists what a pool needs. It says which rights you need in Azure and in Azure DevOps, and that the Azure DevOps organisation must be connected to Microsoft Entra ID. Two things on it are easy to miss:
+
+    - **Two resource providers.** Register them on the subscription, in a terminal or Cloud Shell:
+
+        ```bash
+        az provider register --namespace Microsoft.DevOpsInfrastructure
+        az provider register --namespace Microsoft.DevCenter
+        ```
+
+    - **Quota.** Pools have a quota of their own, for each region and each family of machine sizes, and a subscription can start with none. In the portal, search for **Quotas**, choose **Managed DevOps Pools**, and set the subscription and region yourself: the page can open on another subscription. The pool's default size, `Standard D2ads v5`, has 2 cores and counts under **Standard DADSv5 Family vCPUs**. If the limit is less than 2 cores for each machine you want running at once, choose **Request adjustment**, give the new limit and **Submit**. A request can be granted in about a minute. Microsoft's page says what to do when one isn't.
+
+2. **Give the pool a subnet of its own.** No other pool or resource can use a subnet that is delegated to a pool ([Microsoft's networking page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-networking)). If nothing is in `snet-build-agents`, use it. If something is, such as a machine you keep or a private endpoint, make another subnet for the pool in the same virtual network. It needs an address for each machine that runs at once.
+
+    The pool's subnet is the build agents' subnet in section 2. Do for it what that section does for the build agents, with its name wherever a step or a command says `snet-build-agents`: the rows from the build agents in step 2, if your company blocks traffic inside its network, and steps 4 and 5.
+
+    Then delegate the subnet to `Microsoft.DevOpsInfrastructure/pools`, and give Microsoft's pool service the two roles its page asks for on the virtual network: **Reader** and **Network Contributor**, for the principal named `DevOpsInfrastructure`.
+
+    === "Browser"
+
+        Follow [Microsoft's networking page](https://learn.microsoft.com/azure/devops/managed-devops-pools/configure-networking), which shows the portal's steps for the delegation and for the roles.
+
+    === "Terminal"
+
+        ```bash
+        POOL_SUBNET=snet-build-agents   # or the subnet you made for the pool
+        az network vnet subnet update --resource-group $VNET_RG --vnet-name $VNET --name $POOL_SUBNET \
+          --delegations Microsoft.DevOpsInfrastructure/pools --output none
+        POOLS_ID=$(az ad sp list --filter "displayName eq 'DevOpsInfrastructure'" --query '[0].id' --output tsv)
+        VNET_ID=$(az network vnet show --resource-group $VNET_RG --name $VNET --query id --output tsv)
+        for ROLE in Reader "Network Contributor"; do
+          az role assignment create --assignee-object-id $POOLS_ID --assignee-principal-type ServicePrincipal \
+            --role "$ROLE" --scope $VNET_ID --output none
+        done
+        ```
+
+3. **Make the pool**, in place of section 6's steps. In the Azure portal, search for **Managed DevOps Pools** and choose **Create**. [Microsoft's quickstart](https://learn.microsoft.com/azure/devops/managed-devops-pools/quickstart-azure-portal) goes through the form. Several of its settings start on a value that is wrong here, so check each tab:
+
+    | Tab | What to set |
+    |---|---|
+    | **Basics** | **Location**: your virtual network's region. Your Azure DevOps organisation. **Maximum agents**: the most machines the pool runs at once. Each needs an address in the subnet, and quota for its cores |
+    | **Images** | The list starts with a plain `Ubuntu Server 24.04 LTS` image, which isn't an Azure Pipelines image. Choose **Add from Image Library**, tick `Azure Pipelines - Ubuntu 24.04` on the **Azure Pipelines Images** tab, and **Add**. Then remove the plain image with its bin icon: until you do, it stays the **Default** |
+    | **Scaling** | **Agent state** starts as **Fresh agent every time**. Leave it |
+    | **Networking** | It starts as **Isolated virtual network**, which is outside your network and its firewall. Choose **Agents injected into existing virtual network**, then **Configure**, and choose your virtual network and the pool's subnet. Check the subnet: the pane can offer another one |
+    | **Security** | **Add pool to all projects** starts as **Yes**, which gives the pool to every project of the organisation. To keep it to one, choose **No** and the project |
+
+    Microsoft's quickstart also has you choose a dev center project. If the form has no such field, carry on: a pool made without one runs Haute's jobs.
+
+    Then **Review + create** and **Create**.
+
+    Section 6's check doesn't fit this pool: none of its agents is online until a job asks for a machine. Check that the pool is listed in Azure DevOps, under **Project settings** → **Agent pools**.
+
+4. **Open the firewall, if one limits where the agents can go.** Allow what section 2, step 4 lists, and the hosts on Microsoft's networking page. On a pool behind a firewall that filtered by host name:
+
+    - Before it took a job, each new machine asked for Microsoft's pool service (`*.prod.manageddevops.microsoft.com` and `*.queue.core.windows.net`), for Azure DevOps, and for the three package sources in section 2's table.
+    - Nothing went through the firewall but HTTP on port 80 and HTTPS on port 443.
+    - **`md-*.blob.storage.azure.net`**, which Microsoft lists for a pool with a data disk, was asked for by every machine of a pool without one. `*.blob.core.windows.net` doesn't cover it. With it refused, the jobs ran all the same. With it allowed, in the one run that tried it, the six jobs' waits had a median of about 2 and a half minutes, against about 4. A firewall that takes `*` only at the start of a name needs `*.blob.storage.azure.net`.
+    - **The image's Python.** Microsoft's [list of the image's contents](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) names the versions of Python it comes with, but a pool's image can be older than that list. The one Haute was run on had a version the list no longer named, and lacked the list's newest. To see what yours has, give step 5's pipeline the command `ls "$AGENT_TOOLSDIRECTORY/Python"`. Haute hasn't been run on a pool whose image lacks the project's version.
+    - **Three of GitHub's hosts** were asked for, although the pipeline runs on Azure DevOps and the image had the project's Python: `github.com` and `release-assets.githubusercontent.com` in the jobs that build the release, and `raw.githubusercontent.com` in the jobs that use the Azure CLI. In the first, `haute app build` looks for the exact Python version of the app's base image. When the machine's copy is another version, uv downloads that one: from `releases.astral.sh`, or from GitHub when that is refused. With `releases.astral.sh` and all three GitHub hosts refused it carried on with the machine's copy. One release to the dev app went through that way, for a project on Python 3.14.
+
+5. **Run a command on a fresh machine.** You can't sign in to one, so a check that says to run a command on a build agent, such as section 9's, runs as a step of a small pipeline. Save this as a file in a repository of the Azure DevOps project, with the command as its last line:
+
+    ```yaml
+    trigger: none
+    pr: none
+
+    pool:
+      name: <agent pool>
+
+    steps:
+      - checkout: none
+      - script: nslookup check.<default domain>
+    ```
+
+    Commit the file and push it, on any branch. Then make a pipeline from it, let that pipeline use the pool, and run it. Without the permission, the run waits and never starts.
+
+    === "Browser"
+
+        Use a repository with no `azure-pipelines.yml` at the root of its default branch. In one that has it, **New pipeline** opens that file and offers no other: use the Terminal pane there, which names the file.
+
+        1. **Pipelines** → **New pipeline** → **Azure Repos Git** → the repository → **Existing Azure Pipelines YAML file**. Choose the file's **Branch**, then its **Path** from the list, and **Continue**.
+        2. Choose **Run**. The run stops with "This pipeline needs permission to access a resource before this run can continue". Choose **View**, then **Permit**, and **Permit** again. That lets this pipeline use the pool and nothing else.
+
+    === "Terminal"
+
+        Run the lines at the start of [section 12](#12-azure-devops)'s Terminal pane first, for `ADO` and `ADO_URL`. Then:
+
+        ```bash
+        CHECK_ID=$(az pipelines create --name pool-check --repository <repository> --repository-type tfsgit \
+          --branch <branch> --yml-path <file> --skip-first-run true --query id --output tsv)
+        QUEUE_ID=$(az pipelines queue list --queue-name <agent pool> --query '[0].id' --output tsv)
+        az rest --method patch --resource $ADO --output none \
+          --url "$ADO_URL/_apis/pipelines/pipelinePermissions/queue/$QUEUE_ID?api-version=7.1-preview.1" \
+          --body "{\"pipelines\": [{\"id\": $CHECK_ID, \"authorized\": true}]}"
+        az pipelines run --id $CHECK_ID --branch <branch> --output none
+        ```
+
+    When the run has finished, open its **Job** in Azure DevOps, and the step **CmdLine**: its log has the command's answer.
+
+6. **Give the pool's name where later sections ask for the agent pool's:** in section 12, step 8, and as `runner` in section 13, step 1.
+
+**To move a workbench that already releases from a machine you keep,** make the pool with a subnet of its own, as above. Then let the pipeline use the new pool (section 12, step 8), set `runner` in `haute.toml` to the pool's name, run `haute ci update`, and commit, push and merge as for any change. The old pool and its machine stay as they are until you remove them.
 
 ### A Container Apps environment you already have
 
