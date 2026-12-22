@@ -54,7 +54,7 @@ Numbers and dates are pasted as Excel stores them, not as it shows them: 0.12345
 A message says so when a value is pasted as Excel shows it, which may be rounded. That happens when:
 
 - a formula works it out. To paste its exact value, paste the range as values somewhere in Excel first and copy that, or copy a filtered range, which Excel copies as values;
-- the range has hidden rows or columns in it, or cells whose format shows a value as nothing;
+- the range has hidden rows or columns in it, or cells that show nothing though they hold a formula or a value;
 - you change the sheet or type in a cell before the browser gives the page the stored values;
 - you blocked the clipboard, the page's address starts with `http://` and isn't on your own machine, or your version of Excel or your browser doesn't offer the stored values.
 

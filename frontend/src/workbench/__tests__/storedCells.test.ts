@@ -36,6 +36,9 @@ describe("storedCells", () => {
     const three = copiedWorkbook(row(1, 0.12345) + row(2, 0.12456) + row(3, 0))
     expect(await storedCells(three, [["0.12"], ["-"], [""]])).toBeNull()
     expect(await storedCells(three, [["0.12"], ["0.12"], [""]])).toBeNull()
+    // One before a formula that comes to nothing again: IF(H1,0.12345,""), H1 outside the range.
+    const emptied = row(1, 0.12345) + row(2, 0.12456) + '<row r="3"><c r="A3" t="str"><f>IF(H1,0.12345,"")</f><v></v></c></row>'
+    expect(await storedCells(copiedWorkbook(emptied), [["0.12"], ["0.12"], [""]])).toBeNull()
     // An empty one hidden, so the text shows a figure where the workbook holds none.
     expect(await storedCells(copiedWorkbook(row(1, 3.1) + row(3, 4.1)), [["3"], ["4"], [""]])).toBeNull()
     expect(await storedCells(copiedWorkbook(row(1, 3.1) + row(2, 4.1) + row(3, 5.1)), [["3"], ["5"], [""]])).toBeNull()

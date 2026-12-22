@@ -130,7 +130,8 @@ function agrees(cell: StoredCell, shown: string): boolean | null {
  */
 export async function storedCells(json: string, range: readonly (readonly string[])[]): Promise<(StoredCell | null)[][] | null> {
   const { rows, from1904 } = await workbookCells(json)
-  const filled = ({ value }: WorkbookCell) => typeof value !== "string" || trimmedCell(value) !== ""
+  // A formula fills its cell whatever it comes to again: one come to nothing would hide a hidden row.
+  const filled = ({ value, formula }: WorkbookCell) => formula || typeof value !== "string" || trimmedCell(value) !== ""
   const shows = (row: number, column: number) => trimmedCell(range[row]?.[column] ?? "") !== ""
   if (range.some((line, row) => line.some((_, column) => shows(row, column) && !rows.get(row)?.has(column)))) return null
   const stored = range.map((line) => line.map((): StoredCell | null => null))
