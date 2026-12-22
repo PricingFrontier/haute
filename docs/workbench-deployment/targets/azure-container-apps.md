@@ -113,6 +113,10 @@ For a dev app, also:
 | A second identity for CI, the dev stage's own, with AcrPush on the registry and Container Apps Contributor on the dev app alone. It signs in to the dev app as the first does to the others. On GitHub and GitLab its values go in the secrets `DEV_AZURE_TENANT_ID`, `DEV_AZURE_CLIENT_ID`, `DEV_AZURE_CLIENT_SECRET` and `DEV_AZURE_SUBSCRIPTION_ID`. On Azure DevOps it is the service connection `[ci.dev] service_connection` names ([A dev app](../ci/azure-devops.md#a-dev-app)) | The dev stage runs on any branch, whose workflow whoever pushes the branch can change, so it holds no rights on staging or production |
 | The first identity restricted to `main`'s runs, where your CI provider can do that: protected variables on GitLab, a branch control check on the service connection on Azure DevOps | Only `main`'s runs should roll out staging and production. GitHub gives repository secrets to a workflow on any branch, so there the first identity stays within reach of a branch |
 
+### Pasting from Excel without a prompt
+
+The first time an underwriter pastes numbers from Excel, the browser asks whether the app may see the clipboard. To allow it for everyone, add the app's address, such as `https://quotes.example.com`, to the `ClipboardAllowedForUrls` policy of [Microsoft Edge](https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/clipboardallowedforurls) and [Chrome](https://chromeenterprise.google/policies/#ClipboardAllowedForUrls), in Group Policy or Intune. Without it, or if an underwriter chooses **Block**, numbers are pasted as Excel shows them, and a message says so.
+
 ## What your IT team looks after
 
 From then on, your IT team looks after:
