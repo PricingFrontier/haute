@@ -281,18 +281,24 @@ const previousParts = (spec: FormSpec): Record<string, unknown>[] => (spec.previ
 /**
  * Moves the values of the column `columnId` of `table`, as the table was, from one of its
  * blocks to the other in the version the sample changes: each onto the row of the same
- * index, as the quote store keeps a row's inputs and outputs together. The rows are a list
- * where either block's are, whatever the table has become since, so no row is lost and a
- * table's rows that no longer fit it still say so when it is priced.
+ * index, as the quote store keeps a row's inputs and outputs together, or in the same place
+ * where the rows hold no index, as a table made one row and many again leaves them. No row
+ * takes two, and the rows are a list where either block's are, whatever the table has become
+ * since: so no value is lost, and rows that no longer fit still say so when they are priced.
  */
 function carryPrevious({ previous }: FormSpec, table: SchemaTable, columnId: string, from: Block, to: Block): void {
   if (previous === null) return
   const rows = previousRows(previous[to][table.name])
   const many = Array.isArray(previous[from][table.name]) || Array.isArray(previous[to][table.name])
   const index = many ? tableIndex(table)?.name : undefined
+  const taken = new Set<Record<string, unknown>>()
   previousRows(previous[from][table.name]).forEach((row, at) => {
-    let kept = index === undefined ? rows[at] : rows.find((each) => String(each[index]) === String(row[index]))
-    if (kept === undefined) rows.push((kept = index === undefined ? {} : { [index]: row[index] }))
+    const key = index === undefined ? undefined : row[index]
+    const keyed = index !== undefined && key !== undefined && key !== null
+    const free = rows.filter((each, place) => !taken.has(each) && (keyed ? String(each[index]) === String(key) : place === at))
+    const kept = free[0] ?? (keyed ? { [index]: key } : {})
+    if (free.length === 0) rows.push(kept)
+    taken.add(kept)
     if (columnId in row) kept[columnId] = row[columnId]
     delete row[columnId]
   })

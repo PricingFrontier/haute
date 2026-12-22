@@ -995,6 +995,38 @@ describe("what the sheets show", () => {
     })
   })
 
+  it("loses no value of the version, and parts no row's, through any four changes of a table's rows and blocks", () => {
+    const pairs = [{ value: 100, premium: 20 }, { value: 200, premium: 40 }]
+    const start: FormSpec = {
+      ...addSchemaColumn(sheet(), "equipment", "outputs", column("premium", { type: "float" })),
+      previous: {
+        inputs: { equipment: pairs.map(({ value }, at) => ({ table_index: at + 1, value })) },
+        outputs: { equipment: pairs.map(({ premium }, at) => ({ table_index: at + 1, premium })) },
+      },
+    }
+    const end = (spec: FormSpec, block: "inputs" | "outputs") => spec.schema.tables.find((each) => each.name === "equipment")?.[block].length ?? 0
+    const changes: ((spec: FormSpec) => FormSpec)[] = [
+      (spec) => setSchemaTableRows(spec, "equipment", "one"),
+      (spec) => setSchemaTableRows(spec, "equipment", "many"),
+      ...["value", "premium"].flatMap((name) =>
+        (["inputs", "outputs"] as const).map((block) => (spec: FormSpec) => moveSchemaColumn(spec, "equipment", name, block, end(spec, block)))),
+    ]
+    const rowsOf = (spec: FormSpec) =>
+      [spec.previous?.inputs.equipment, spec.previous?.outputs.equipment].flat().filter((row) => row !== undefined) as Record<string, unknown>[]
+    const held = (spec: FormSpec, name: string) => rowsOf(spec).flatMap((row) => (name in row ? [row[name]] : []))
+
+    let specs = [start]
+    for (let depth = 0; depth < 4; depth += 1) {
+      specs = specs.flatMap((spec) => changes.map((change) => change(spec)))
+      for (const spec of specs) {
+        expect(held(spec, "value")).toEqual([100, 200])
+        expect(held(spec, "premium")).toEqual([20, 40])
+        for (const { value, premium } of rowsOf(spec)) if (value !== undefined && premium !== undefined) expect(pairs).toContainEqual({ value, premium })
+      }
+    }
+    expect(specs).toHaveLength(6 ** 4)
+  })
+
   it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
     const fresh = newQuoteSample(sheet())
     const previous = { inputs: {}, outputs: { equipment: [] } }
