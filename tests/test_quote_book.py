@@ -1243,7 +1243,7 @@ def test_a_quote_made_under_a_reference_already_taken_is_refused_it_holding_noth
 def test_two_references_binds_are_undone_at_once_on_a_locking_sql_server(
     sqlserver_locking: Target,
 ) -> None:
-    """Each looks for renewals under other references as it holds its own."""
+    """Each reads its own archived renewal, under another reference, as it holds its own."""
     sqlserver_locking.make(FORM)
     with open_book(
         sqlserver_locking.url,
@@ -1253,6 +1253,9 @@ def test_two_references_binds_are_undone_at_once_on_a_locking_sql_server(
         sign_in=sqlserver_locking.sign_in,
     ) as book:
         first, second = (bind(book, final_quote(book, each)) for each in ("A-1", "B-1"))
+        for renewal, bound in (("A-2", first), ("B-2", second)):
+            made = make(book, renewal, source=Source(bound.reference, 1, "renewal"))
+            book.archive(renewal, 1, version=made.version, actor=ANA)
 
     undone = _sent_as_the_first_was_checked(
         sqlserver_locking, "_hold", lambda app: undo(app, first), lambda app: undo(app, second)
