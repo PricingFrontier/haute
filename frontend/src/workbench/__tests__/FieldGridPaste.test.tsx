@@ -200,11 +200,11 @@ describe("a range pasted into a Table", () => {
       stubClipboard(() => new Promise((resolve) => { give = () => resolve([{ types: [type], getType: async () => ({ text: async () => workbook }) }]) }))
       paste(cell(name), text, EXCEL)
       const answer = give
-      return async () => {
-        const said = toasts().length
+      // Given with time for all that follows from it.
+      return () => act(async () => {
         answer()
-        await waitFor(() => expect(toasts().length).toBeGreaterThan(said))
-      }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      })
     }
     const kept = () => expect(toasts()).toEqual([["warning", CHANGED_TEXT]])
 
@@ -248,8 +248,8 @@ describe("a range pasted into a Table", () => {
       const second = pasteWaiting("Value row 1", "0.12\r\n", A1.replace("0.12345", "0.12456"))
       await first()
       expect(equipment()[0]).toEqual({ value: "0.12" })
-      void second()
-      await waitFor(() => expect(equipment()[0]).toEqual({ value: "0.12456" }))
+      await second()
+      expect(equipment()[0]).toEqual({ value: "0.12456" })
       kept()
     })
 

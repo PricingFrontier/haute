@@ -73,6 +73,11 @@ export async function workbookCells(json: string): Promise<{ rows: Map<number, M
   )
   // A string's text is its runs', without the phonetic guide beside them.
   const texts = all(strings, "si").map((item) => all(item, "t").filter((run) => run.parentElement?.localName !== "rPh").map((run) => run.textContent).join(""))
+  // An array formula's results past its first cell, and a data table's, are written as if typed: the formula names their range.
+  const worked = all(sheet, "f").flatMap((formula) => {
+    const [from, to = from] = (formula.getAttribute("t") === "shared" ? "" : (formula.getAttribute("ref") ?? "")).split(":").map((at) => /^([A-Z]+)(\d+)$/.exec(at))
+    return from ? [{ left: columnPlace(from[1]), top: Number(from[2]) - 1, right: columnPlace(to![1]), bottom: Number(to![2]) - 1 }] : []
+  })
   const rows = new Map<number, Map<number, WorkbookCell>>()
   for (const cell of all(sheet, "c")) {
     const place = /^([A-Z]+)(\d+)$/.exec(cell.getAttribute("r") ?? "")
@@ -82,9 +87,10 @@ export async function workbookCells(json: string): Promise<{ rows: Map<number, M
     if (place === null || (text === "" && !formula)) continue
     const row = Number(place[2]) - 1
     const cells = rows.get(row) ?? new Map<number, WorkbookCell>()
-    cells.set(columnPlace(place[1]), {
+    const column = columnPlace(place[1])
+    cells.set(column, {
       value: type === "n" && text !== "" ? Number(text) : type === "s" ? (texts[Number(text)] ?? "") : type === "str" || type === "inlineStr" ? text : null,
-      formula,
+      formula: formula || worked.some(({ left, top, right, bottom }) => row >= top && row <= bottom && column >= left && column <= right),
       date: dates[Number(cell.getAttribute("s") ?? "0")] ?? false,
     })
     rows.set(row, cells)
@@ -119,28 +125,27 @@ function agrees(cell: StoredCell, shown: string): boolean | null {
  * sure. A formula's never is: Excel works the copied workbook's formulas out again without the
  * cells outside the range, and one may come to another value that shows the same. Excel also
  * keeps in the workbook the hidden rows its text leaves out, so none is given at all unless the
- * two line up: each cell the text shows is in the workbook, and each typed value of the
- * workbook is where the text shows it or, showing no figure (a column too narrow, a dash for
- * nought), at least shows something.
+ * same cells are filled in both, which a hidden row's would not be, and each typed value the
+ * text can tell of is the one it shows.
  */
 export async function storedCells(json: string, range: readonly (readonly string[])[]): Promise<(StoredCell | null)[][] | null> {
   const { rows, from1904 } = await workbookCells(json)
-  if (range.some((line, row) => line.some((shown, column) => trimmedCell(shown) !== "" && !rows.get(row)?.has(column)))) return null
+  const filled = ({ value }: WorkbookCell) => typeof value !== "string" || trimmedCell(value) !== ""
+  const shows = (row: number, column: number) => trimmedCell(range[row]?.[column] ?? "") !== ""
+  if (range.some((line, row) => line.some((_, column) => shows(row, column) && !rows.get(row)?.has(column)))) return null
   const stored = range.map((line) => line.map((): StoredCell | null => null))
   for (const [row, cells] of rows) {
-    for (const [column, { value, formula, date }] of cells) {
-      const shown = range[row]?.[column]
-      if (shown === undefined) return null
-      if (formula || value === null) continue
-      const text = trimmedCell(shown)
+    for (const [column, held] of cells) {
+      if (filled(held) !== shows(row, column)) return null
+      const { value, formula, date } = held
+      if (!filled(held) || formula || value === null) continue
+      const text = trimmedCell(range[row][column])
       if (typeof value === "string") {
         if (trimmedCell(value.replace(/\r\n?/g, "\n")) !== text) return null
         continue
       }
-      // A nought may be shown as nothing; any other number shown so is a hidden row's.
-      if (text === "" && value !== 0) return null
       const day = date ? dayOf(value, from1904) : null
-      if (text === "" || (date && day === null)) continue
+      if (date && day === null) continue
       const cell: StoredCell = day === null ? { kind: "number", number: value } : { kind: "day", day }
       if (agrees(cell, text) === false) return null
       stored[row][column] = cell

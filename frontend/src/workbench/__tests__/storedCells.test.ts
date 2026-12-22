@@ -32,13 +32,18 @@ describe("storedCells", () => {
     expect(await storedCells(copiedWorkbook(row(1, 3.1) + row(2, 4.1) + row(3, 5.1)), [["3"], ["5"]])).toBeNull()
     // One at the end empty, so as many rows as the text has.
     expect(await storedCells(copiedWorkbook(row(1, 0.12345) + row(2, 0.12456)), [["0.12"], [""]])).toBeNull()
+    // One before a nought shown as a dash, which its number would fall on, or as nothing.
+    const three = copiedWorkbook(row(1, 0.12345) + row(2, 0.12456) + row(3, 0))
+    expect(await storedCells(three, [["0.12"], ["-"], [""]])).toBeNull()
+    expect(await storedCells(three, [["0.12"], ["0.12"], [""]])).toBeNull()
     // An empty one hidden, so the text shows a figure where the workbook holds none.
     expect(await storedCells(copiedWorkbook(row(1, 3.1) + row(3, 4.1)), [["3"], ["4"], [""]])).toBeNull()
     expect(await storedCells(copiedWorkbook(row(1, 3.1) + row(2, 4.1) + row(3, 5.1)), [["3"], ["5"], [""]])).toBeNull()
   })
 
-  it("takes a nought shown as nothing for an empty cell", async () => {
-    expect(await storedCells(copiedWorkbook(`<row r="1"><c r="A1"><v>3.14</v></c><c r="B1"><v>0</v></c></row>`), [["3.1", ""]])).toEqual([[number(3.14), null]])
+  it("never gives an array formula's results, written as if typed past its first cell", async () => {
+    const sheet = `<row r="1"><c r="A1"><f t="array" ref="A1:A2">B1:B2+H1</f><v>0.1234</v></c><c r="B1"><v>0.1111</v></c></row><row r="2"><c r="A2"><v>0.1244</v></c><c r="B2"><v>0.2222</v></c></row>`
+    expect(await storedCells(copiedWorkbook(sheet), [["0.12", "0.11"], ["0.12", "0.22"]])).toEqual([[null, number(0.1111)], [null, number(0.2222)]])
   })
 
   it("counts days from 1904 where the workbook does", async () => {
