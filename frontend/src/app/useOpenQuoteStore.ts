@@ -30,8 +30,8 @@ import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, Wo
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
-import { referenceName } from "../utils/quoteIdentity"
-import { basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import { QUOTE_DETAILS, referenceName, transactionType } from "../utils/quoteIdentity"
+import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import {
   appDetails,
   appErrorMessage,
@@ -65,9 +65,10 @@ import useToastStore from "../stores/useToastStore"
 
 /**
  * Why the quote's values may not change, or null when they may: one who may only read quotes,
- * opened to read, someone else editing it, archived, final, or bound.
+ * opened to read, someone else editing it, archived, its stage, or, an MTA or a cancellation
+ * at quote, something done since that it would undo.
  */
-export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "final" | "bound" | null
+export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "final" | "bound" | "actioned" | "out_of_date" | null
 
 interface OpenQuoteState {
   status: "idle" | "loading" | "ready" | "error"
@@ -193,14 +194,15 @@ export function readOnlyReason(state: Pick<OpenQuoteState, "quote" | "mode" | "e
   if (!canEdit()) return "reader"
   if (state.mode === "read") return "read"
   if (state.editedBy !== null) return "editing"
-  if (state.quote?.archived) return "archived"
-  if (state.quote?.stage === "final") return "final"
-  if (state.quote?.stage === "bound") return "bound"
-  return null
+  const { quote } = state
+  if (quote === null) return null
+  if (quote.archived) return "archived"
+  if (quote.stage !== "draft" && quote.stage !== "quote") return quote.stage
+  return quote.out_of_date === null ? null : "out_of_date"
 }
 
-/** Whether a quote read only for `reason` still takes changes of its details: one open to edit, final and bound included. */
-export const takesChanges = (reason: ReadOnlyReason): boolean => reason === null || reason === "final" || reason === "bound"
+/** Whether a quote read only for `reason` still takes changes of its details: one open to edit, whatever its stage, unless it is archived. */
+export const takesChanges = (reason: ReadOnlyReason): boolean => reason !== "reader" && reason !== "read" && reason !== "editing" && reason !== "archived"
 
 /**
  * Open `quote` to edit when no one else is editing it, held as the asker's; else say who is,
@@ -293,7 +295,7 @@ interface KeyedChange {
   operation: string
 }
 
-const isKeyed = (change: QuoteChange): change is KeyedQuoteChange => change === "bind" || change === "undo"
+const isKeyed = (change: QuoteChange): change is KeyedQuoteChange => change === "bind" || change === "action" || change === "undo"
 
 /** A hold for one keyed change. */
 const changeHold = () => memoryHold<KeyedChange>((made) => made.operation, (made) => contentWithout(made, "operation"))
@@ -302,7 +304,7 @@ const changeHold = () => memoryHold<KeyedChange>((made) => made.operation, (made
 let heldChange = changeHold()
 
 /**
- * Send `change`, a Bind or an Undo, once: asked for again as it was after its answer was lost,
+ * Send `change`, a Bind, an Action or an Undo, once: asked for again as it was after its answer was lost,
  * it goes under the key it was first sent under. Anything else, another quote or version among
  * them, goes under a key and a hold of its own, the one before left to its own: each names the
  * version it is made on, so of two over one version the server takes one, and an answer come
@@ -469,7 +471,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
     const preview = useWorkbenchPreviewStore.getState()
     const values = preview.quote
     // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
-    if (!quoteEligible(form, values, preview.locked) || quoteIndexProblems(form, values).length > 0) return null
+    if (!quoteEligible(form, values, appSetColumns(form, transactionType(values))) || quoteIndexProblems(form, values).length > 0) return null
     const price = preview.price
     const shown = price !== null && price.basis === basisOf(form, values) ? (price.tables as QuoteWrite["body"]["shown"]) : null
     const basis = `${valuesKey(values)}|${to}|${shown === null ? "unpriced" : "priced"}`
@@ -861,15 +863,41 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
 })
 
 /**
- * What runs an Export of `quote` on the sheets: a final or bound quote's, at the version open;
- * null for a draft, which an Export does not run on.
+ * What runs an Export of `quote` on the sheets, at the version open: a final, bound or
+ * actioned quote's, and an MTA's or a cancellation's at quote that could be actioned as it
+ * stands, priced on this release with every check passed, in date, and with nothing typed
+ * since it was saved (`edited`); null for any other.
  */
-export const quoteExporter = (quote: WorkbenchAppQuote | null): CellsExporter | null =>
-  quote === null || quote.stage === "draft" ? null : (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
+export function quoteExporter(quote: WorkbenchAppQuote | null, edited: boolean): CellsExporter | null {
+  if (quote === null || quote.stage === "draft") return null
+  if (quote.stage === "quote") {
+    const ready = !edited && !quote.archived && quote.out_of_date === null && quote.details[QUOTE_DETAILS.validation_passed] === true
+    if (!ready || quote.priced_release !== useAppStore.getState().release?.id) return null
+  }
+  return (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
+}
 
-// The sheets' Export runs on the quote open while it is final or bound, whatever opened or changed it.
+/** The quote the sheets were last told of, and whether they held something of it not saved. */
+let told: { quote: WorkbenchAppQuote | null; edited: boolean } = { quote: null, edited: false }
+
+/** Tell the sheets what they show of the quote open and its cells do not say: what runs an Export of it, and the earliest day it can take effect on. */
+function tellSheets(): void {
+  const { quote, baseline } = useOpenQuoteStore.getState()
+  const sheets = useWorkbenchPreviewStore.getState()
+  // Any other quote an Export runs on is read only.
+  const edited = quote?.stage === "quote" && valuesKey(sheets.quote) !== baseline
+  if (quote === told.quote && edited === told.edited) return
+  told = { quote, edited }
+  sheets.setExporter(quoteExporter(quote, edited))
+  sheets.setEarliest(quote?.earliest ?? null)
+}
+
+// Whatever opened, changed or saved the quote, or typed into it.
 useOpenQuoteStore.subscribe((state, previous) => {
-  if (state.quote !== previous.quote) useWorkbenchPreviewStore.getState().setExporter(quoteExporter(state.quote))
+  if (state.quote !== previous.quote || state.baseline !== previous.baseline) tellSheets()
+})
+useWorkbenchPreviewStore.subscribe((state, previous) => {
+  if (state.quote !== previous.quote) tellSheets()
 })
 
 export default useOpenQuoteStore

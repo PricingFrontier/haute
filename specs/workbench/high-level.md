@@ -2849,8 +2849,9 @@ Out of scope:
   route takes is a 404 in JSON, never the page.
 - **The Quotes page.** With a quote store, the app opens on the Quotes page, at `/`. On
   the left are the lists, My work (the quotes assigned to the signed-in underwriter), Team
-  (everyone's) and Archived, and the stages of the list showing, Draft, Final, Bound, Quote
-  and Actioned, each with its count; a stage picked narrows the list and picked again widens it. Above
+  (everyone's) and Archived, and the stages of the list showing, Draft, Final, Bound and,
+  where the release prices a change of a policy or the list holds one, Quote and Actioned,
+  each with its count; a stage picked narrows the list and picked again widens it. Above
   the list are its name, a search box (`/` focuses it) matching every word typed in the
   reference, quote name, insured or broker (`ABC-1/2` matching that option alone, a
   reference matched whatever the case of its letters), in Team an assignee to
@@ -2933,7 +2934,7 @@ Out of scope:
   the rules the server marks a quote final by
   (`frontend/src/utils/quoteChecks.ts` and `src/haute/_workbench_checks.py`, both held to
   `frontend/src/utils/__tests__/fixtures/quoteChecks.json`), so the button says what Mark
-  final would for the quote once saved as it stands; the server's answer is the one that
+  final, or Action, would for the quote once saved as it stands; the server's answer is the one that
   counts. A form with nothing to check is green. Pressing outside the
   box, or Escape, closes it. Preview's toolbar has the same button over the sample.
   Beneath are who saved it
@@ -3028,7 +3029,8 @@ Out of scope:
   sheets says so and shows the server's price. A save or change over a quote moved on since
   it was opened names who moved it, keeps the underwriter's values, and offers to open the
   newest or to save the values as a new quote, keyed in the window filled from them, made
-  unpriced as Duplicate makes one and priced as it opens; a page drawn for an earlier
+  unpriced as Duplicate makes one and priced as it opens, off on a cancellation, which none
+  is made of; a page drawn for an earlier
   release says so and offers to reload. Values not yet saved are kept in the browser as they
   are typed, at once as the quote is left, and again after a save for what was typed during
   it, and offered back when the quote is opened again, or restored or amended, as not saved
@@ -3706,10 +3708,10 @@ Out of scope:
   `modified_date`, `modified_by` and `haute_version`, are columns of `quote_details` that no
   request holds, so changing them never leaves a stored price its stored inputs no longer
   give, and so is `validation_passed`, which is read from the price and never an input to
-  it: whether the quote as last saved passes every check marking it final makes, set by
-  the store as it writes the quote's rows (a new quote's and each save's), from those rows
-  read back as marking final reads them, so a quote that can be marked final says true
-  and one that cannot for a check says false; nothing else changes it, so a quote saved
+  it: whether the quote as last saved passes every check marking it final, or actioning it,
+  makes, set by the store as it writes the quote's rows (a new quote's and each save's), from
+  those rows read back as marking final reads them, so a quote that can be marked final or
+  actioned says true and one that cannot for a check says false; nothing else changes it, so a quote saved
   before the column was added holds none until its next save, and one final since before
   then, which takes no save, holds none unless whoever adds the column sets it in SQL
   (true for each final quote, which passed the checks to become one). Preview and the app

@@ -15,7 +15,9 @@ import { renameReference } from "../../utils/workbenchForm"
 import { useQuoteValues, useSampleValues } from "../useSheetValues"
 import { detailsTable } from "./fixtures"
 
-const form = fixture.form as unknown as FormSpec
+const checked = fixture.form as unknown as FormSpec
+// Haute's quote_details first, as every form holds it.
+const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), ...checked.schema.tables] } }
 const TYPED = { region: "south", agreed: true }
 const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }] } }) as unknown as SamplePrice
 /** The values typed, with the cell saying `said`, the opposite of what the checks come to. */

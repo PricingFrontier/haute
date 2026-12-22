@@ -27,6 +27,7 @@ import useWorkbenchViewStore, { activePage } from "../stores/useWorkbenchViewSto
 import { watch, type Part } from "../utils/answers"
 import { quoteChecks } from "../utils/quoteChecks"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, transactionType } from "../utils/quoteIdentity"
+import { sampleEarliest } from "../utils/policyChange"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
 import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
@@ -56,12 +57,13 @@ export interface SheetValues {
   /**
    * What runs an Export to an Excel workbook of cells on these values: in Preview on the
    * sample's price while it is the price of the sample as it stands, in the app on the
-   * quote while it is final; null while none runs, and while building.
+   * quote while it may be exported; null while none runs, and while building.
    */
   exportCells: CellsExporter | null
   /**
    * What runs an Import on these values: in Preview on the sample, in the app on the quote
-   * while it may change; null while building and while the values may not change.
+   * while it may change; null while building, while the values may not change and on a
+   * cancellation, whose own three cells alone take typing.
    */
   importRows: RowsImporter | null
 }
@@ -134,12 +136,12 @@ function withStandIn(form: FormSpec, rows: RowsByTable): RowsByTable {
 }
 
 /**
- * `rows` with quote_details' validation_passed as the checks on `values` and the price they
- * were given come to (`quoteChecks`, which Validation reads too): ticked while every one
- * passes, whatever the cell held.
+ * `rows` with quote_details' validation_passed as the checks on `values`, the price they
+ * were given and the earliest day a change can take effect on come to (`quoteChecks`, which
+ * Validation reads too): ticked while every one passes, whatever the cell held.
  */
-function withValidationPassed(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null): RowsByTable {
-  const passed = quoteChecks(form, values, price?.tables ?? null).every((check) => check.passed)
+function withValidationPassed(form: FormSpec, values: RowsByTable, rows: RowsByTable, price: SamplePrice | null, earliest: string | null): RowsByTable {
+  const passed = quoteChecks(form, values, price?.tables ?? null, earliest).every((check) => check.passed)
   const [details = {}, ...rest] = rows[QUOTE_DETAILS_NAME] ?? []
   return { ...rows, [QUOTE_DETAILS_NAME]: [{ ...details, [QUOTE_DETAILS.validation_passed]: passed }, ...rest] }
 }
@@ -206,7 +208,7 @@ export function useSampleValues(active = true): SheetValues {
   const schema = form?.schema ?? null
   const sample = form?.sample ?? null
   const rows = useMemo(
-    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withValidationPassed(form, sample, withPresetRows(schema, sample), price))),
+    () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withValidationPassed(form, sample, withPresetRows(schema, sample), price, sampleEarliest(form)))),
     [form, schema, sample, price],
   )
   // What takes no typing on the sample as in the app: one set for the same schema and change.
@@ -224,7 +226,6 @@ export function useSampleValues(active = true): SheetValues {
     () => (form === null || price === null || price.basis !== basis ? null : (componentId) => exportWorkbenchFile(form, componentId, price)),
     [form, price, basis],
   )
-  // An Import types into cells, and on a cancellation none but its own three takes typing.
   const importRows = useMemo<RowsImporter | null>(
     () => (form === null || type === "cancellation" ? null : (componentId, file) => importWorkbenchRows(form, componentId, form.sample, file)),
     [form, type],
@@ -264,28 +265,32 @@ export function useQuoteValues(active = true): SheetValues {
   const setCell = useWorkbenchPreviewStore((s) => s.setCell)
   const setRows = useWorkbenchPreviewStore((s) => s.setRows)
   const readOnly = useWorkbenchPreviewStore((s) => s.readOnly)
-  const locked = useWorkbenchPreviewStore((s) => s.locked)
+  const earliest = useWorkbenchPreviewStore((s) => s.earliest)
   const exportCells = useWorkbenchPreviewStore((s) => s.exporter)
   const importer = useWorkbenchPreviewStore((s) => s.importer)
   const schema = form?.schema ?? null
   const rows = useMemo(
-    () => (form === null || schema === null ? quote : withValidationPassed(form, quote, withPresetRows(schema, quote), price)),
-    [form, schema, quote, price],
+    () => (form === null || schema === null ? quote : withValidationPassed(form, quote, withPresetRows(schema, quote), price, earliest)),
+    [form, schema, quote, price, earliest],
   )
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, quote, sheetVisibility(form, quote), price)), [form, quote, price])
   const visibility = useSteadyVisibility(shown)
   const quoted = useQuoted(schema, visibility)
+  // What takes no typing on the quote by what it is: one set for the same schema and change.
+  const type = transactionType(quote)
+  const appSet = appSetColumns(form, type)
+  const locked = lockedColumns(form, type)
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
-  const typed = useMemo(() => !readOnly && form !== null && quoteEligible(form, quote, locked), [readOnly, form, quote, locked])
+  const typed = useMemo(() => !readOnly && form !== null && quoteEligible(form, quote, appSet), [readOnly, form, quote, appSet])
   const problems = useMemo(() => (typed && form !== null ? cellProblems(form, quoted, rows) : NO_PROBLEMS), [typed, form, quoted, rows])
   const basis = useMemo(() => (form === null ? "" : basisOf(form, quote, visibility.hidden)), [form, visibility, quote])
   const importRows = useMemo<RowsImporter | null>(
-    () => (importer === null || readOnly ? null : (componentId, file) => importer(componentId, quote, file)),
-    [importer, readOnly, quote],
+    () => (importer === null || readOnly || type === "cancellation" ? null : (componentId, file) => importer(componentId, quote, file)),
+    [importer, readOnly, type, quote],
   )
   return useMemo<SheetValues>(
-    () => ({ rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, appSet: locked, exportCells, importRows }),
-    [rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, exportCells, importRows],
+    () => ({ rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, appSet, exportCells, importRows }),
+    [rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, appSet, exportCells, importRows],
   )
 }
 

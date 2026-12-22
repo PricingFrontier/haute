@@ -6,7 +6,7 @@
  * a row for each input row, whatever the answer gave it, and none of the quote's identity.
  */
 import type { FormSpec, SchemaTable } from "../api/types"
-import { hasInputs, hasOutputs, identityNames, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { earliestChange, hasInputs, hasOutputs, identityNames, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import type { PricedRows } from "./sheetValues"
 import type { SampleRow } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
@@ -34,20 +34,21 @@ export interface ChangeDates {
 }
 
 /**
- * The dates an MTA or a cancellation of the priced sample may take effect on: from its
- * inception, or from its own effective date when it is an MTA, to its expiry. Null for a
- * sample without both, and for a cancellation, which nothing changes.
+ * The dates an MTA or a cancellation of the priced sample may take effect on: from the
+ * earliest a change of it can (`earliestChange`) to its expiry. Null for a sample without
+ * both of its policy's dates, and for a cancellation, which nothing changes.
  */
 export function changeDates(price: Priced): ChangeDates | null {
   const [details = {}] = requestRows(price.sample[QUOTE_DETAILS_NAME])
-  const type = transactionType({ [QUOTE_DETAILS_NAME]: [details] })
-  if (type === "cancellation") return null
-  const inception = details[QUOTE_DETAILS.inception_date]
+  if (transactionType({ [QUOTE_DETAILS_NAME]: [details] }) === "cancellation") return null
+  const min = earliestChange(details)
   const max = details[QUOTE_DETAILS.expiry_date]
-  if (typeof inception !== "string" || typeof max !== "string") return null
-  const effective = details[QUOTE_DETAILS.effective_date]
-  return { min: type === "mta" && typeof effective === "string" ? effective : inception, max }
+  return typeof details[QUOTE_DETAILS.inception_date] === "string" && min !== null && typeof max === "string" ? { min, max } : null
 }
+
+/** The earliest day the change `form`'s sample is can take effect on: its previous version's (`earliestChange`); null for a new quote's. */
+export const sampleEarliest = (form: Pick<FormSpec, "previous">): string | null =>
+  form.previous === null ? null : earliestChange(requestRows(form.previous.inputs[QUOTE_DETAILS_NAME])[0] ?? {})
 
 /** `table`'s outputs in the answer's `row`, each null where it gave none the quote store keeps. */
 const keptOutputs = (table: SchemaTable, row: Row | undefined): Record<string, unknown> =>

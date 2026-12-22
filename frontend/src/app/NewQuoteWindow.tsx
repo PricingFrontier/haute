@@ -1,7 +1,7 @@
 /**
  * The New quote window (specs/workbench), over the page it was asked for from: the
- * reference, an alternative's its source's and taking no typing, then the columns of
- * quote_details the underwriter types, drawn as a Collection draws them, with Create and
+ * reference, its source's and taking no typing for an alternative, an MTA or a cancellation, then
+ * the columns of quote_details the underwriter types on what is made, drawn as a Collection draws them, with Create and
  * Cancel; while its creation is unanswered it takes no typing, and with no answer it offers
  * Try again, sending what was sent, and Close, keeping it.
  */
@@ -17,9 +17,10 @@ import { FieldBoxes } from "../workbench/sheet/FieldBoxes"
 import { NO_MARKS, fieldLabel } from "../workbench/sheet/fieldCells"
 import { sheetColours } from "../workbench/sheet/sheetColours"
 import { NO_VISIBILITY, SheetValuesContext, type SheetValues } from "../workbench/useSheetValues"
+import { underSource } from "./quoteActions"
 import { navigate, quotePath, useAppRoute } from "./route"
 import useAppStore from "./useAppStore"
-import useNewQuoteStore, { windowFields, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
+import useNewQuoteStore, { windowBlock, windowFields, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
 
 const BUTTON = "px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 const QUIET_STYLE = { color: "var(--text-secondary)" }
@@ -50,12 +51,12 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const close = useNewQuoteStore((s) => s.close)
   const leave = useNewQuoteStore((s) => s.leave)
   const discard = useNewQuoteStore((s) => s.discard)
-  const fields = useMemo(() => windowFields(form), [form])
+  const fields = useMemo(() => windowFields(form, shown.kind), [form, shown.kind])
   // The quote_details column of the reference, as the release's form names it.
   const referenceColumn = referenceName(form)
-  // An alternative's reference, its source's, which takes no typing.
+  // A reference that is its source's, which takes no typing.
   const referenceLocked = useMemo<ReadonlySet<string>>(() => new Set([columnKey(QUOTE_DETAILS_NAME, referenceColumn)]), [referenceColumn])
-  const problems = windowProblems(form, fields, shown.reference, shown.details)
+  const problems = windowProblems(form, fields, shown)
   const fits = Object.keys(problems).length === 0
   const editing = shown.status === "editing"
   // A field being typed in holds what it has not committed yet: Create stays on while it is,
@@ -77,21 +78,22 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
     visibility: NO_VISIBILITY,
     quoted: form.schema,
     readOnly: !editing,
-    // The reference takes typing here, as it does nowhere else, but for an alternative's.
-    locked: shown.source?.relation === "alternative" ? referenceLocked : NOTHING_LOCKED,
+    // The reference takes typing here, as it does nowhere else, unless it is its source's.
+    locked: underSource(shown.source?.relation) ? referenceLocked : NOTHING_LOCKED,
     appSet: NOTHING_LOCKED,
     // A quote not made yet is exported nowhere.
     exportCells: null,
     importRows: null,
   }
+  const ruledOut = windowBlock(shown)
   // What stops Create while nothing is being typed: the first field that does not fit.
-  const blocked = fields.flatMap(({ found }) => {
+  const blocked = ruledOut ?? fields.flatMap(({ found }) => {
     const problem = found === null ? undefined : problems[cellKey(found.table.name, 0, found.column.name)]
     return found === null || problem === undefined ? [] : [`${fieldLabel(found)}: ${problem}`]
   })[0]
 
   // After the shell has taken the focus, the first field taking typing takes it, as the window
-  // takes typing: the reference, or an alternative's name.
+  // takes typing: the reference, or the field after one that is its source's.
   useEffect(() => {
     if (editing) holder.current?.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled])")?.focus()
   }, [editing])
@@ -167,8 +169,8 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
                 type="submit"
                 className={BUTTON}
                 style={YES_STYLE}
-                disabled={!editing || (!fits && !typingIn)}
-                title={!editing || fits || typingIn ? undefined : blocked}
+                disabled={!editing || ruledOut !== null || (!fits && !typingIn)}
+                title={!editing || ((fits || typingIn) && ruledOut === null) ? undefined : blocked}
                 // Pressed, it keeps the focus where it is: the field's blur would turn Create off
                 // before the press lands. The submit commits that field.
                 onMouseDown={(event) => event.preventDefault()}

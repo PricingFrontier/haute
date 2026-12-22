@@ -24,7 +24,7 @@ vi.mock("../../api/app", () => ({
 
 import { changeAppQuote, changeAppQuoteOnce, createAppQuote, editAppQuote, fetchAppQuoteActivity, openAppQuote, releaseAppQuote, saveAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
-import type { FormSpec, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteChangeResponse, WorkbenchAppQuoteResponse } from "../../api/types"
+import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteChangeResponse, WorkbenchAppQuoteResponse } from "../../api/types"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchPricingStore, { type QuotePricer } from "../../stores/useWorkbenchPricingStore"
@@ -34,7 +34,7 @@ import { setIndexKind } from "../../utils/workbenchForm"
 import { draftKey, readDraft, valuesKey, writeDraft, type PendingWrite } from "../quoteValues"
 import useAppStore from "../useAppStore"
 import useOpenQuoteStore, { openDraftKey, readOnlyReason } from "../useOpenQuoteStore"
-import { answer, appQuote, changed, release, TABLES, VALUES } from "./fixtures"
+import { answer, appQuote, changed, changeQuote, release, TABLES, VALUES } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
 const store = () => useOpenQuoteStore.getState()
@@ -94,6 +94,8 @@ describe("useOpenQuoteStore", () => {
   it.each([
     ["final", answer({ stage: "final", final_by: "jo@example.com", final_at: "2026-10-12T10:00:00+00:00" })],
     ["bound", answer({ stage: "bound", locked_by: "jo@example.com", locked_at: "2026-10-12T10:00:00+00:00" })],
+    ["actioned", answer(changeQuote({ stage: "actioned", current_option: 2 }))],
+    ["out_of_date", answer(changeQuote({ current_option: 3, out_of_date: "ABC-1/3 was actioned since" }))],
     ["archived", answer({ archived: true, archived_at: "2026-10-12T10:00:00+00:00" })],
   ] as const)("holds a %s quote read only", async (reason, opened) => {
     vi.mocked(openAppQuote).mockResolvedValue(opened)
@@ -641,6 +643,27 @@ describe("useOpenQuoteStore", () => {
     expect([store().quote?.stage, store().base, store().baseline]).toEqual(["draft", 3, valuesKey(VALUES)])
   })
 
+  it("lets an MTA at quote change, in the days it can take effect on, and actions and undoes it under keys of their own", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer(changeQuote({ version: 4 })))
+    vi.mocked(changeAppQuoteOnce)
+      .mockResolvedValueOnce({ quote: changeQuote({ stage: "actioned", current_option: 2, version: 5 }) })
+      .mockResolvedValueOnce({ quote: changeQuote({ version: 6 }) })
+    await store().openQuote("ABC-1", 2, "edit")
+    expect([readOnlyReason(store()), preview().readOnly, preview().earliest]).toEqual([null, false, "2026-01-01"])
+
+    await store().change("action", {})
+    expect([readOnlyReason(store()), preview().readOnly]).toEqual(["actioned", true])
+    await store().change("undo", { reason: "A slip" })
+
+    expect([readOnlyReason(store()), preview().readOnly]).toEqual([null, false])
+    const calls = vi.mocked(changeAppQuoteOnce).mock.calls
+    expect(calls.map((call) => call.slice(0, 5))).toEqual([
+      ["ABC-1", 2, "action", 4, {}],
+      ["ABC-1", 2, "undo", 5, { reason: "A slip" }],
+    ])
+    expect(calls[0][5]).not.toBe(calls[1][5])
+  })
+
   it("binds and undoes over the version open, each under a key of its own", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final" }))
     vi.mocked(changeAppQuoteOnce)
@@ -956,8 +979,32 @@ describe("the quote open's Export", () => {
     useWorkbenchPreviewStore.setState({ exporter: null })
   })
 
-  it("runs on the sheets while the quote open is final or bound, and on no draft", () => {
-    for (const stage of ["final", "bound"] as const) {
+  it("runs on an MTA at quote only as it could be actioned, priced here with its checks passed, in date, and saved as it is typed", () => {
+    useAppStore.setState({ release })
+    const runs = (quote: WorkbenchAppQuote) => {
+      useOpenQuoteStore.setState({ quote, baseline: valuesKey(VALUES) })
+      return useWorkbenchPreviewStore.getState().exporter !== null
+    }
+    useWorkbenchPreviewStore.setState({ quote: VALUES })
+    const ready = changeQuote()
+
+    expect(runs(ready)).toBe(true)
+    expect(runs(changeQuote({ out_of_date: "ABC-1/3 was actioned since" }))).toBe(false)
+    expect(runs(changeQuote({ archived: true }))).toBe(false)
+    expect(runs(changeQuote({ priced_release: "rel-0" }))).toBe(false)
+    expect(runs(changeQuote({ priced_release: null }))).toBe(false)
+    expect(runs(changeQuote({ details: { ...ready.details, validation_passed: false } }))).toBe(false)
+
+    // What is typed is not what an Export would send, until it is saved.
+    expect(runs(ready)).toBe(true)
+    useWorkbenchPreviewStore.setState({ quote: { policy: [{ state: "CA" }] } })
+    expect(useWorkbenchPreviewStore.getState().exporter).toBeNull()
+    useOpenQuoteStore.setState({ baseline: valuesKey({ policy: [{ state: "CA" }] }) })
+    expect(useWorkbenchPreviewStore.getState().exporter).not.toBeNull()
+  })
+
+  it("runs on the sheets while the quote open is final, bound or actioned, and on no draft", () => {
+    for (const stage of ["final", "bound", "actioned"] as const) {
       useOpenQuoteStore.setState({ quote: null })
       useOpenQuoteStore.setState({ quote: appQuote({ stage }) })
       expect(useWorkbenchPreviewStore.getState().exporter).not.toBeNull()

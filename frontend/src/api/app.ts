@@ -23,6 +23,7 @@ import type {
   WorkbenchAppPriceRequest,
   WorkbenchAppPriceResponse,
   WorkbenchAppQuote,
+  WorkbenchAppQuoteEntry,
   WorkbenchAppQuoteActivityResponse,
   WorkbenchAppQuoteAmend,
   WorkbenchAppQuoteAssign,
@@ -63,7 +64,6 @@ export async function fetchAppForm(): Promise<WorkbenchAppFormResponse> {
   )
 }
 
-/** The quote typed into the sheets drawn from form revision `revision` of release `release`, priced. */
 /** The rows the Import `componentId` gives its table, run on the quote typed, `values`, drawn for that revision of release `release`. */
 export async function importAppRows(
   revision: string,
@@ -76,12 +76,18 @@ export async function importAppRows(
   return importedRows(await post<unknown>("/api/app/import", body, { timeout: IMPORT_TIMEOUT_MS }))
 }
 
+/**
+ * The quote typed into the sheets drawn from form revision `revision` of release `release`,
+ * priced; `entry` names the MTA or the cancellation it is, null for any other, which the
+ * server prices with the version of the policy it changes.
+ */
 export async function priceAppQuote(
   revision: string,
   release: string,
   values: Record<string, SampleRow[]>,
+  entry: WorkbenchAppQuoteEntry | null,
 ): Promise<WorkbenchAppPriceResponse> {
-  const body: WorkbenchAppPriceRequest = { form_revision: revision, release, values }
+  const body: WorkbenchAppPriceRequest = { form_revision: revision, release, values, entry }
   const data = await post<unknown>("/api/app/price", body, { timeout: PRICE_TIMEOUT_MS })
   return expectGeneratedContract(
     "WorkbenchAppPriceResponse",
@@ -117,6 +123,7 @@ interface QuoteChangeBodies {
   amend: WorkbenchAppQuoteAmend
   note: WorkbenchAppQuoteNote
   bind: WorkbenchAppQuoteBind
+  action: WorkbenchAppQuoteBind
   undo: WorkbenchAppQuoteUndo
 }
 
@@ -124,7 +131,7 @@ interface QuoteChangeBodies {
 export type QuoteChange = keyof QuoteChangeBodies
 
 /** A change made once under an operation key, sent through `sendHeld` (`changeAppQuoteOnce`). */
-export type KeyedQuoteChange = "bind" | "undo"
+export type KeyedQuoteChange = "bind" | "action" | "undo"
 
 /** Any other change, sent as it is asked for (`changeAppQuote`). */
 export type PlainQuoteChange = Exclude<QuoteChange, KeyedQuoteChange>
@@ -152,7 +159,8 @@ async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> 
 
 /**
  * A new quote, made unpriced, under `reference`, the reference the underwriter keyed, made
- * from `source` when given; an alternative names none, taking its source's.
+ * from `source` when given; one under its source's reference, an alternative, an MTA or a
+ * cancellation, names none.
  */
 export async function createAppQuote(creation: QuoteCreation, source: QuoteSource | null, reference: string | null, ticket: KeyedTicket): Promise<WorkbenchAppQuoteResponse> {
   const body: WorkbenchAppQuoteCreateRequest = { ...creation, source, reference }
@@ -160,7 +168,7 @@ export async function createAppQuote(creation: QuoteCreation, source: QuoteSourc
 }
 
 /**
- * The workbook the Export `componentId` writes of the final or bound quote `reference`/`option` at
+ * The workbook the Export `componentId` writes of the quote `reference`/`option` at
  * `version`, from its values and prices as the store keeps them, recorded in its activity
  * (POST /api/app/quotes/{reference}/{option}/export): a refusal throws with its reason.
  */

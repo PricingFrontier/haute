@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { isDateTime, isDay, isTime } from "../isoDate"
+import { dayText, isDateTime, isDay, isTime } from "../isoDate"
 
 describe("isoDate", () => {
   it("accepts a real calendar day from year 1, years before 100 included", () => {
@@ -13,6 +13,13 @@ describe("isoDate", () => {
     "refuses %s",
     (text) => expect(isDay(text)).toBe(false),
   )
+
+  it("shows a day in the browser's language, and what is no day as it is", () => {
+    const shown = dayText("2026-08-09")
+    expect(shown).toBe(new Date(2026, 7, 9).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }))
+    expect(shown).toMatch(/9.*2026/)
+    expect(dayText("soon")).toBe("soon")
+  })
 
   it("checks a time of day and a day joined to one", () => {
     expect(isTime("23:59:59.123456+05:30")).toBe(true)

@@ -10,17 +10,32 @@
  * it, or every row of a many-row table does, a table without rows passing; a failing check
  * of a many-row table names its rows by their index. An empty value passes a range and
  * allowed values. The rules of an input the sheets hide for the values are not checked;
- * an output's always are.
+ * an output's always are. An MTA and a cancellation have checks of their own, made whatever
+ * the sheets hide: that its effective date, and a cancellation's reason, hold a value, and that
+ * the date is in the period a change can take effect in; and the rules of an input either
+ * takes from the version it changes are not checked.
  */
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
-import { hasInputs, isOutputColumn, tableColumns, tableIndex } from "./quoteIdentity"
+import { earliestChange, hasInputs, isLockedInput, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { dayText } from "./isoDate"
 import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
 import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 import { readableName, type SampleRow, type SampleValue } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
 
-export type CheckKind = "required" | "range" | "allowed" | "validation"
+/** Which of a column's rules a check is of, or the period a change's effective date is in. */
+export type CheckKind = "required" | "range" | "allowed" | "validation" | "period"
+
+/** The first and last day of a period, as ISO text, each null where there is none to hold a date to. */
+export type Period = readonly [first: string | null, last: string | null]
+
+/** The checks an entry has of its own by what it is, each column of quote_details with its checks, which come before those of the column's rules (`CHANGE_CHECKS`). */
+export const CHANGE_CHECKS: Readonly<Record<TransactionType, Readonly<Record<string, readonly CheckKind[]>>>> = {
+  new: {},
+  mta: { [QUOTE_DETAILS.effective_date]: ["required", "period"] },
+  cancellation: { [QUOTE_DETAILS.effective_date]: ["required", "period"], [QUOTE_DETAILS.cancellation_reason]: ["required"] },
+}
 
 /** One rule of one column, and whether the quote passes it. */
 export interface QuoteCheck {
@@ -30,6 +45,8 @@ export interface QuoteCheck {
   passed: boolean
   /** The rows of a many-row table failing it, each by its index's value as text; none for a one-row table. */
   rows: string[]
+  /** A period's first and last day; no other check has one. */
+  period?: Period
 }
 
 /** The checks a column gives, in their order (`_kinds`): none of an index, and none of the rules of an input the sheets hide. */
@@ -84,12 +101,35 @@ function rowName(index: SchemaColumn, row: SampleRow, place: number): string {
   return typeof value === "string" ? String(typedIndexValue(index.type, trimTyped(value))) : ""
 }
 
+/** A quote_details cell's text, null for none. */
+const detailText = (details: SampleRow, name: string): string | null => {
+  const value = details[name]
+  return typeof value === "string" && trimTyped(value) !== "" ? trimTyped(value) : null
+}
+
+/**
+ * The days a change whose quote_details are `details` can take effect on: from the later of its
+ * policy's inception and `earliest`, the earliest day a change of the version it is made from
+ * can (`earliestChange`), to its policy's expiry.
+ */
+export function changePeriod(details: SampleRow, earliest: string | null): Period {
+  return [earliestChange({ inception_date: detailText(details, QUOTE_DETAILS.inception_date), effective_date: earliest }), detailText(details, QUOTE_DETAILS.expiry_date)]
+}
+
+/** Whether `day` is within the period, an end that is null holding it to nothing; no day at all is, as Required asks for one. */
+export const inPeriod = (day: string | null, [first, last]: Period): boolean => day === null || ((first === null || first <= day) && (last === null || day <= last))
+
 /**
  * Every check of `form` on the `values` typed into its sheets and the `tables` their price
- * gave, by table name (null for no price), passed or not.
+ * gave, by table name (null for no price), passed or not; `earliest` is, on an MTA or a
+ * cancellation, the earliest day a change of the version it is made from can take effect on,
+ * null when it is not known.
  */
-export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonly<Record<string, PricedRows>> | null): QuoteCheck[] {
+export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonly<Record<string, PricedRows>> | null, earliest: string | null): QuoteCheck[] {
   const hidden = sheetVisibility(form, values).hidden
+  const type = transactionType(values)
+  const [details = {}] = values[QUOTE_DETAILS_NAME] ?? []
+  const period = changePeriod(details, earliest)
   const rows = withPresetRows(form.schema, values)
   // The tables as a request holds them, the columns the sheets hide left out: a value typed
   // into a hidden column is stored nowhere, so it makes no row and fills none.
@@ -119,9 +159,16 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonl
     } else if (index !== null) {
       for (const row of answered) held.push({ name: String(row[index.name]), typed: {}, filled: true, priced: row })
     }
+    const own = table.name === QUOTE_DETAILS_NAME ? CHANGE_CHECKS[type] : {}
     for (const column of tableColumns(table)) {
       const output = isOutputColumn(table, column)
-      for (const kind of kinds(column, !output && hidden.has(columnKey(table.name, column.name)))) {
+      for (const kind of own[column.name] ?? []) {
+        const day = detailText(details, column.name)
+        const check = { kind, table: table.name, column: column.name, rows: [] }
+        checks.push(kind === "period" ? { ...check, passed: inPeriod(day, period), period } : { ...check, passed: day !== null })
+      }
+      const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
+      for (const kind of kinds(column, off)) {
         const failing = held.filter((row) => !(output ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, column, row.typed[column.name], row.filled)))
         checks.push({ kind, table: table.name, column: column.name, passed: failing.length === 0, rows: table.rows === "many" ? failing.map((row) => row.name) : [] })
       }
@@ -133,33 +180,35 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonl
 /** A range's bound as its column shows a number. */
 const bound = (value: number): string => value.toLocaleString()
 
+/** What a value is held to, by the ends there are of it. */
+const between = (low: string | null, high: string | null): string =>
+  low !== null && high !== null ? `${low} to ${high}` : low !== null ? `At least ${low}` : `At most ${high ?? ""}`
+
+/** The days a period holds a date to, in words. */
+export const periodText = ([first, last]: Period): string => between(first === null ? null : dayText(first), last === null ? null : dayText(last))
+
 /** A check in words, for the list: its table, its column's label and what it asks for. */
 export interface CheckLine {
   /** `policy · Age`. */
   name: string
-  /** What the rule asks: `Needs a value`, `17 to 99`, `One of its allowed values`, or a validation's message. */
+  /** What the rule asks: `Needs a value`, `17 to 99`, `One of its allowed values`, `8 Aug 2026 to 31 Dec 2026`, or a validation's message. */
   rule: string
   /** The rows failing it, said: `Rows 2 and 5`; "" for none. */
   rows: string
 }
 
+/** What `check`, a rule of `column`, asks for. */
+function ruleText(check: QuoteCheck, column: SchemaColumn): string {
+  if (check.kind === "required") return "Needs a value"
+  if (check.kind === "allowed") return "One of its allowed values"
+  if (check.kind === "validation") return column.validation_message
+  if (check.period !== undefined) return periodText(check.period)
+  return between(column.min === null ? null : bound(column.min), column.max === null ? null : bound(column.max))
+}
+
 export function checkLine(form: FormSpec, check: QuoteCheck): CheckLine {
   const table = form.schema.tables.find((held) => held.name === check.table) as SchemaTable
   const column = tableColumns(table).find((held) => held.name === check.column) as SchemaColumn
-  const low = column.min === null ? "" : bound(column.min)
-  const high = column.max === null ? "" : bound(column.max)
-  const rule =
-    check.kind === "required"
-      ? "Needs a value"
-      : check.kind === "allowed"
-        ? "One of its allowed values"
-        : check.kind === "validation"
-          ? column.validation_message
-          : low !== "" && high !== ""
-            ? `${low} to ${high}`
-            : low !== ""
-              ? `At least ${low}`
-              : `At most ${high}`
   const rows = check.rows.length === 0 ? "" : `${check.rows.length === 1 ? "Row" : "Rows"} ${check.rows.join(", ")}`
-  return { name: `${table.name} · ${column.label || readableName(column.name)}`, rule, rows }
+  return { name: `${table.name} · ${column.label || readableName(column.name)}`, rule: ruleText(check, column), rows }
 }

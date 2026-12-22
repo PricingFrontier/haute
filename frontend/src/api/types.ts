@@ -218,6 +218,7 @@ export type {
   WorkbenchAppImportRequest,
   WorkbenchAppPeopleResponse,
   WorkbenchAppPriceRequest,
+  WorkbenchAppQuoteEntry,
   WorkbenchImportResponse,
   WorkbenchAppPriceResponse,
   WorkbenchAppQuote,

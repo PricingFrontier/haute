@@ -26,9 +26,10 @@ describe("routeOf", () => {
       page: "quotes",
       query: { view: "team", stage: "final", search: "acme", assignee: "jo@example.com", sort: "insured" },
     })
-    expect(at("/?stage=bound")).toMatchObject({ page: "quotes", query: { stage: "bound" } })
+    for (const stage of ["bound", "quote", "actioned"]) expect(at(`/?stage=${stage}`)).toMatchObject({ page: "quotes", query: { stage } })
     expect(at("/quotes/new")).toEqual({ page: "new", from: null })
     expect(at("/quotes/new?from=ABC+1&option=2&as=renewal")).toEqual({ page: "new", from: { reference: "ABC 1", option: 2, relation: "renewal" } })
+    for (const relation of ["mta", "cancellation"]) expect(at(`/quotes/new?from=ABC-1&option=1&as=${relation}`)).toEqual({ page: "new", from: { reference: "ABC-1", option: 1, relation } })
     expect(at("/quotes/ABC-1/2/")).toEqual({ page: "quote", reference: "ABC-1", option: 2, mode: "read" })
     // The reference decoded, as the address encodes it.
     expect(at("/quotes/caf%C3%A9%20%231/1")).toEqual({ page: "quote", reference: "café #1", option: 1, mode: "read" })

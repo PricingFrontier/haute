@@ -126,9 +126,36 @@ export const CHANGE_DETAILS: Readonly<Partial<Record<QuoteDetailName, { typedOn:
   cancellation_fee: { typedOn: ["cancellation"], rules: ["min", "max"] },
 }
 
+/** The columns of quote_details an MTA and a cancellation take from the version of the policy each changes (`VERSION_DETAILS`). */
+const VERSION_DETAILS: ReadonlySet<string> = new Set([QUOTE_DETAILS.quote_name, QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
+
 /** The columns that say what a change is that are empty on an entry of `type` and take no typing there (`untyped_details`). */
 export const untypedDetails = (type: TransactionType): string[] =>
   Object.entries(CHANGE_DETAILS).filter(([, detail]) => !detail.typedOn.includes(type)).map(([name]) => name)
+
+/**
+ * Whether an entry of `type` takes the input `column` of `table` from the version of the policy
+ * it changes, so that it takes no typing there: its name and policy dates on an MTA, and on a
+ * cancellation every input but the ones that say what it is (`locked_inputs`).
+ */
+export function isLockedInput(table: Pick<SchemaTable, "name">, column: Pick<SchemaColumn, "name">, type: TransactionType): boolean {
+  const details = table.name === QUOTE_DETAILS_NAME
+  if (type === "new") return false
+  if (type === "mta") return details && VERSION_DETAILS.has(column.name)
+  return !(details && CHANGE_DETAILS[column.name as QuoteDetailName]?.typedOn.includes(type))
+}
+
+/**
+ * The earliest day, as ISO text, a change of the version of a policy whose quote_details are
+ * `details` can take effect on: its inception, or its own effective date when it is a change
+ * itself, so changes are dated in the order they are made; null for one holding neither
+ * (`earliest_change`).
+ */
+export function earliestChange(details: Readonly<Record<string, unknown>>): string | null {
+  const days = [details[QUOTE_DETAILS.inception_date], details[QUOTE_DETAILS.effective_date]].filter((day): day is string => typeof day === "string" && day !== "")
+  // ISO dates sort as the days they are.
+  return days.length === 0 ? null : days.reduce((latest, day) => (day > latest ? day : latest))
+}
 
 /**
  * What `value`, a transaction_type cell, says an entry is: `new` when there is none, as on a

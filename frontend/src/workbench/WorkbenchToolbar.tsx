@@ -9,6 +9,7 @@ import ValidationButton from "./ValidationButton"
 import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import useWorkbenchTestQuotesStore from "../stores/useWorkbenchTestQuotesStore"
 import useWorkbenchViewStore, { ZOOM_STEP } from "../stores/useWorkbenchViewStore"
+import { sampleEarliest } from "../utils/policyChange"
 import { isNewQuoteSample, newQuoteSample } from "../utils/workbenchForm"
 import PolicyChangeButtons from "./PolicyChangeButtons"
 import WorkbenchDisplay from "./WorkbenchDisplay"
@@ -109,7 +110,7 @@ export default function WorkbenchToolbar({
         </ToolbarColumn>
         <PolicyChangeButtons disabled={!ready || !previewing} />
         <ToolbarColumn>
-          <ValidationButton form={form} values={form?.sample ?? NO_SAMPLE} tables={price?.tables ?? null} disabled={!ready || !previewing} />
+          <ValidationButton form={form} values={form?.sample ?? NO_SAMPLE} tables={price?.tables ?? null} earliest={form === null ? null : sampleEarliest(form)} disabled={!ready || !previewing} />
         </ToolbarColumn>
         {previewing && error !== null && (
           <span

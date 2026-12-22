@@ -4,14 +4,16 @@
  * basis it was priced for, or why there is no price. The quote is priced as soon as a value
  * is entered, whatever its cells hold, and as it opens while it may change and has no price; a
  * quote with nothing typed in the cells the sheets show, the details the app sets and the
- * defaults a new quote starts with aside, is not priced. The app opens a saved quote into it, with its price, holds it read only while
- * the quote may not change, and locks the columns it sets itself.
+ * defaults a new quote starts with aside, is not priced. The app opens a saved quote into it, with its price, and holds it read only while
+ * the quote may not change. What takes no typing follows from what the quote is, its
+ * transaction_type (`lockedColumns`).
  */
 import { create } from "zustand"
 import { apiErrorMessage } from "../api/errors"
 import type { CellsExporter } from "../api/workbench"
 import type { RowsImporter } from "../api/workbenchImport"
-import { basisOf, columnKey, quoteEligible, quoteIndexProblems, withLocked } from "../utils/sheetVisibility"
+import { transactionType } from "../utils/quoteIdentity"
+import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, withLocked } from "../utils/sheetVisibility"
 import { withCell, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 import useWorkbenchFormStore from "./useWorkbenchFormStore"
 import { pricingLoop } from "./pricingLoop"
@@ -29,10 +31,10 @@ interface WorkbenchPreviewState {
   /** The quote may not change: its cells take no typing and it is not priced. */
   readOnly: boolean
   /**
-   * The columns, by `columnKey`, whose cells take no typing: the underwriter app sets them
-   * itself. They are not what makes a quote typed.
+   * The earliest day the quote, an MTA or a cancellation, can take effect on, which its checks
+   * hold its date to, as the app answers it; null for any other quote.
    */
-  locked: ReadonlySet<string>
+  earliest: string | null
   /**
    * How many quotes have been opened (`open`, never `adopt`): what the view keeps for one
    * quote, the sections the underwriter opened and closed, starts again at the next.
@@ -55,8 +57,8 @@ interface WorkbenchPreviewState {
   adopt: (quote: Record<string, SampleRow[]>, price: SamplePrice | null, readOnly: boolean) => void
   /** Hold the quote read only, or let it change, pricing it then if it has no price. */
   setReadOnly: (readOnly: boolean) => void
-  setLocked: (locked: ReadonlySet<string>) => void
-  /** What runs an Export of the quote the sheets show, which the app sets while it may be exported, a final quote; null while none may run. */
+  setEarliest: (earliest: string | null) => void
+  /** What runs an Export of the quote the sheets show, which the app sets while it may be exported; null while none may run. */
   exporter: CellsExporter | null
   setExporter: (exporter: CellsExporter | null) => void
   /** What runs an Import on a quote's values, which the app sets for its release; null while none may run. */
@@ -97,9 +99,9 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
   const priceOnce = async () => {
     const { form, status } = useWorkbenchFormStore.getState()
     const { quotePricer } = useWorkbenchPricingStore.getState()
-    const { quote, locked, readOnly, price } = get()
+    const { quote, readOnly, price } = get()
     if (readOnly || form === null || status !== "ready" || quotePricer === null) return
-    if (!quoteEligible(form, quote, locked)) {
+    if (!quoteEligible(form, quote, appSetColumns(form, transactionType(quote)))) {
       set({ price: null, error: null })
       return
     }
@@ -134,20 +136,20 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
     error: null,
     pricing: false,
     readOnly: false,
-    locked: NOTHING_LOCKED,
+    earliest: null,
     opened: 0,
     exporter: null,
     importer: null,
     setCell: (tableId, row, columnId, value) => {
-      const { quote, readOnly, locked } = get()
-      if (readOnly || locked.has(columnKey(tableId, columnId))) return
+      const { quote, readOnly } = get()
+      if (readOnly || lockedColumns(useWorkbenchFormStore.getState().form, transactionType(quote)).has(columnKey(tableId, columnId))) return
       set({ quote: { ...quote, [tableId]: withCell(quote[tableId] ?? [], row, columnId, value) } })
       get().schedule()
     },
     setRows: (rowsByTable) => {
       const { form } = useWorkbenchFormStore.getState()
       if (get().readOnly || form === null) return
-      set((s) => ({ quote: { ...s.quote, ...withLocked(form.schema, s.quote, rowsByTable, s.locked) } }))
+      set((s) => ({ quote: { ...s.quote, ...withLocked(form.schema, s.quote, rowsByTable, lockedColumns(form, transactionType(s.quote))) } }))
       get().schedule()
     },
     open: (quote, price, readOnly) => put(quote, price, readOnly, true),
@@ -156,7 +158,7 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
       set({ readOnly })
       if (!readOnly) get().schedule()
     },
-    setLocked: (locked) => set({ locked }),
+    setEarliest: (earliest) => set({ earliest }),
     setExporter: (exporter) => set({ exporter }),
     setImporter: (importer) => set({ importer }),
     schedule: loop.schedule,

@@ -2,8 +2,8 @@
  * The underwriter app's routes (specs/workbench): its one page reads where it is from the
  * address, so a quote has a link of its own, a reload stays on it and Back returns to the
  * list as it was. `/` is the Quotes page, its list in the query; `/quotes/new` the Quotes
- * page with the New quote window open, filled from a quote to duplicate, renew or make an
- * alternative of when the query names one; `/quotes/{reference}/{option}` a quote opened to
+ * page with the New quote window open, filled from a quote to duplicate, renew, make an
+ * alternative of, adjust or cancel when the query names one; `/quotes/{reference}/{option}` a quote opened to
  * read, its reference URL-encoded; and `/quotes/{reference}/{option}/edit` one opened to edit. A leave guard, set while
  * a quote has unsaved values, is asked before the page moves, Back included.
  */
@@ -18,9 +18,9 @@ export type AppRoute =
   | { page: "missing" }
 
 const VIEWS = ["mine", "team", "archived"] as const
-const STAGES = ["draft", "final", "bound"] as const
+const STAGES = ["draft", "final", "bound", "quote", "actioned"] as const
 const SORTS = ["saved", "reference", "insured"] as const
-const RELATIONS = ["duplicate", "renewal", "alternative"] as const
+const RELATIONS = ["duplicate", "renewal", "alternative", "mta", "cancellation"] as const
 
 const oneOf = <T extends string>(values: readonly T[], value: string | null): T | null =>
   value !== null && (values as readonly string[]).includes(value) ? (value as T) : null

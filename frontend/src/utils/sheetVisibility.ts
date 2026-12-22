@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { entryType, hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, typedInputs, untypedDetails, type TransactionType } from "./quoteIdentity"
+import { entryType, hasInputs, isLockedInput, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, typedInputs, untypedDetails, type TransactionType } from "./quoteIdentity"
 import { isDay } from "./isoDate"
 import {
   filled,
@@ -896,17 +896,12 @@ export function appSetColumns(form: Pick<FormSpec, "schema"> | null, type: Trans
   return made
 }
 
-/** What an underwriter types on a cancellation, the rest of which is the version it cancels. */
-const CANCELLATION_TYPED: ReadonlySet<string> = new Set(
-  [QUOTE_DETAILS.effective_date, QUOTE_DETAILS.cancellation_reason, QUOTE_DETAILS.cancellation_fee].map((id) => columnKey(QUOTE_DETAILS_NAME, id)),
-)
 const lockedBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType, ReadonlySet<string>>>>()
 
 /**
  * The columns, by `columnKey`, whose cells take no typing on an entry of `type`: those the
- * app sets (`appSetColumns`), an MTA's inception and expiry date, which are the version's it
- * changes, and on a cancellation every column but its effective date, reason and fee. The
- * same set for the same schema and type.
+ * app sets (`appSetColumns`) and those an MTA or a cancellation takes from the version it
+ * changes (`isLockedInput`). The same set for the same schema and type.
  */
 export function lockedColumns(form: Pick<FormSpec, "schema"> | null, type: TransactionType): ReadonlySet<string> {
   const appSet = appSetColumns(form, type)
@@ -914,9 +909,7 @@ export function lockedColumns(form: Pick<FormSpec, "schema"> | null, type: Trans
   const held = lockedBySchema.get(form.schema) ?? {}
   const made = held[type] ?? new Set([
     ...appSet,
-    ...(type === "mta"
-      ? [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date].map((id) => columnKey(QUOTE_DETAILS_NAME, id))
-      : form.schema.tables.flatMap((table) => table.inputs.map((column) => columnKey(table.name, column.name))).filter((key) => !CANCELLATION_TYPED.has(key))),
+    ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => isLockedInput(table, column, type)).map((column) => columnKey(table.name, column.name))),
   ])
   lockedBySchema.set(form.schema, { ...held, [type]: made })
   return made

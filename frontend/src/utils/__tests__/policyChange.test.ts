@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
-import { changeDates, withPolicyChange } from "../policyChange"
+import { changeDates, sampleEarliest, withPolicyChange } from "../policyChange"
 import type { PricedRows } from "../sheetValues"
 import fixture from "./fixtures/policyChange.json"
 
@@ -36,6 +36,16 @@ describe("withPolicyChange", () => {
     expect(second.previous?.inputs.quote_details).toEqual(details)
     expect(second.previous?.inputs).not.toHaveProperty("haute_previous")
     expect(second.sample.quote_details[0]).toMatchObject({ transaction_type: "mta", effective_date: "2026-10-01" })
+  })
+})
+
+describe("sampleEarliest", () => {
+  it("is the earliest day a change of the version the sample changes can take effect on, none for a sample that changes nothing", () => {
+    expect(sampleEarliest(form)).toBeNull()
+    const first = withPolicyChange(form, price, "mta", "2026-08-08")
+    expect(sampleEarliest(first)).toBe("2026-01-01")
+    const details = { transaction_type: "mta", effective_date: "2026-08-08", inception_date: "2026-01-01", expiry_date: "2026-12-31" }
+    expect(sampleEarliest(withPolicyChange(first, dated(details), "mta", "2026-10-01"))).toBe("2026-08-08")
   })
 })
 

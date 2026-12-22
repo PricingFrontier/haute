@@ -47,6 +47,7 @@ const release: WorkbenchAppReleaseResponse = {
   edit_role: null,
   can_edit: true,
   environment: "test",
+  previous_version: false,
 }
 
 async function opened() {
@@ -116,6 +117,8 @@ describe("UnderwriterApp", () => {
       reference: "ABC-1",
       values: { quote_details: [{ insured: "Acme" }] },
       source: null,
+      kind: "new",
+      earliest: null,
       title: "New quote",
     })
 
@@ -151,7 +154,12 @@ describe("UnderwriterApp", () => {
 
     const priced = await pricer?.(sheetForm(), { policy: [{ state: "NY" }] })
 
-    expect(priceAppQuote).toHaveBeenCalledWith("rev-9", "0a1b2c3d4e5f", { policy: [{ state: "NY" }] })
+    expect(priceAppQuote).toHaveBeenCalledWith("rev-9", "0a1b2c3d4e5f", { policy: [{ state: "NY" }] }, null)
+
+    // An MTA is priced as the entry it is, by the identity the app set on it.
+    const mta = { quote_details: [{ policy_number: "ABC-1", quote_reference: "ABC-1", quote_option: "2", transaction_type: "mta" }] }
+    await pricer?.(sheetForm(), mta)
+    expect(priceAppQuote).toHaveBeenLastCalledWith("rev-9", "0a1b2c3d4e5f", mta, { reference: "ABC-1", option: 2 })
     expect(priced).toMatchObject({ tables: { premiums: [{ item: "Crane", premium: 120 }] }, sample: { policy: { state: "NY" } } })
   })
 

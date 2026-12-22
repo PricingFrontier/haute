@@ -104,7 +104,7 @@ function Routed() {
 }
 
 /**
- * `/quotes/new`, plain or naming a quote to duplicate, renew or make an alternative of: the
+ * `/quotes/new`, plain or naming a quote to make another from: the
  * New quote window opened over the Quotes page, at its default list.
  */
 function AskedNewQuote({ reference, option, relation }: { reference: string | null; option: number; relation: WindowOrigin["relation"] }) {

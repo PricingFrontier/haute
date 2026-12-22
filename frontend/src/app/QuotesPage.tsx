@@ -6,18 +6,22 @@
  * density, a page at a time, each row saying with a tick or a cross whether the quote as
  * saved passes every check, and always offering Read, Edit (for one who may change
  * quotes, unless someone else is editing it) and Actions, a menu of what is done to the quote as a
- * whole: Duplicate, Renew and Create
- * alternative (the window again, filled from the quote), Archive or Restore, and Copy link. The
+ * whole: Duplicate, Renew, Create alternative, MTA and Cancel policy (the window again, filled
+ * from the quote), Archive or Restore, and Copy link, each off saying why while the quote does
+ * not take it (`quoteActions`). The
  * list showing is in the page's address.
  */
 import {
   Archive,
   ArchiveRestore,
   BadgeCheck,
+  CalendarX2,
   Check,
+  CheckCheck,
   ChevronDown,
   CircleDashed,
   Copy,
+  FilePenLine,
   FileText,
   GitBranchPlus,
   Link2,
@@ -40,9 +44,10 @@ import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, under } from "../utils/answers"
 import { relativeTime } from "../utils/relativeTime"
-import { appErrorMessage, boundLabel, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
+import { archiveBlock, madeBlock, type Relation } from "./quoteActions"
+import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { navigate, newQuotePath, quotePath, quotesPath, quotesQueryOf } from "./route"
-import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, Menu, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
+import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, Menu, ROW_BUTTON, ROW_FILL_BUTTON, ChangeLabel, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import { editQuote } from "./useOpenQuoteStore"
@@ -57,7 +62,11 @@ const STAGES: ReadonlyArray<{ stage: NonNullable<QuotesQuery["stage"]>; label: s
   { stage: "draft", label: "Draft", icon: CircleDashed },
   { stage: "final", label: "Final", icon: BadgeCheck },
   { stage: "bound", label: "Bound", icon: Lock },
+  { stage: "quote", label: "Quote", icon: FilePenLine },
+  { stage: "actioned", label: "Actioned", icon: CheckCheck },
 ]
+/** The stages of an MTA and a cancellation, listed where a release prices one or there is one. */
+const CHANGE_STAGES: ReadonlySet<string> = new Set(["quote", "actioned"])
 /** The orders: by when saved, by the quote's reference, or by the insured. */
 const SORTS: ReadonlyArray<QuotesQuery["sort"]> = ["saved", "reference", "insured"]
 /** An order's name: the quote_details column it is by, as the release's form names it, the reference among them, or when saved. */
@@ -115,6 +124,9 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
   const principal = release?.principal ?? ""
   // One who may only read quotes is offered nothing that changes them.
   const editor = release?.can_edit ?? true
+  // A release whose pipeline reads no previous version prices no change, so it offers none.
+  const changesPolicies = release?.previous_version ?? false
+  const stages = STAGES.filter((each) => !CHANGE_STAGES.has(each.stage) || changesPolicies || (counts[each.stage] ?? 0) > 0)
 
   const go = (change: Partial<QuotesQuery>, options: { replace?: boolean } = {}) => {
     void navigate(quotesPath({ ...query, ...change }), options)
@@ -213,18 +225,26 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
 
   /** What is done to `quote` as a whole, from its row: for one who may only read quotes, Copy link alone. */
   const actions = (quote: WorkbenchAppQuote): MenuItem[] => {
-    const from = { reference: quote.reference, option: quote.option }
-    const derive = (relation: "duplicate" | "renewal" | "alternative") => () => void useNewQuoteStore.getState().openDerived({ ...from, relation }, { label: quote.label })
-    // What an option of the reference being bound rules out, saying which.
-    const bound = boundLabel(quote)
-    const off = (ruledOut: boolean, title: string) => (ruledOut ? { disabled: true, title: `${bound} is bound` } : { title })
+    const off = (why: string | null, title?: string) => (why === null ? { title } : { disabled: true, title: why })
+    const derive = (relation: Relation, title: string) => ({
+      run: () => void useNewQuoteStore.getState().openDerived({ reference: quote.reference, option: quote.option, relation }, { label: quote.label }),
+      ...off(madeBlock(quote, relation), title),
+    })
     const changing: MenuItem[] = !editor
       ? []
       : [
-          { label: "Duplicate", icon: Copy, run: derive("duplicate"), title: "A new quote with this quote's values" },
-          { label: "Renew", icon: RefreshCcw, run: derive("renewal"), ...off(bound !== null && bound !== quote.label, "A new quote renewing this one, from its values") },
-          { label: "Create alternative", icon: GitBranchPlus, run: derive("alternative"), ...off(bound !== null, `A new option under this ${referenceWords(form)}, from this quote's values`) },
-          quote.archived ? { label: "Restore", icon: ArchiveRestore, run: () => void restore(quote) } : { label: "Archive", icon: Archive, run: () => void archive(quote), ...(quote.stage === "bound" ? off(true, "") : {}) },
+          { label: "Duplicate", icon: Copy, ...derive("duplicate", "A new quote with this quote's values") },
+          { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
+          { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
+          ...(changesPolicies
+            ? [
+                { label: "MTA", icon: FilePenLine, ...derive("mta", "A mid-term adjustment of this policy") },
+                { label: "Cancel policy", icon: CalendarX2, ...derive("cancellation", "A cancellation of this policy") },
+              ]
+            : []),
+          quote.archived
+            ? { label: "Restore", icon: ArchiveRestore, run: () => void restore(quote) }
+            : { label: "Archive", icon: Archive, run: () => void archive(quote), ...off(archiveBlock(quote)) },
         ]
     return [...changing, { label: "Copy link", icon: Link2, run: () => void copyLink(quote) }]
   }
@@ -251,7 +271,7 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
           ))}
         </Collapsible>
         <Collapsible title="Stage">
-          {STAGES.map((each) => (
+          {stages.map((each) => (
             <RailItem
               key={each.stage}
               testId={`stage-filter-${each.stage}`}
@@ -400,7 +420,8 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
                       </td>
                     ))}
                     <td className="px-2">
-                      <span className="inline-flex gap-1">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ChangeLabel quote={quote} />
                         <StageChip stage={quote.stage} />
                         {quote.archived && query.view !== "archived" && <StageChip stage="archived" />}
                       </span>

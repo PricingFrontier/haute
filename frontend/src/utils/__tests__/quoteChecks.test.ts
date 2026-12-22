@@ -4,11 +4,13 @@
  */
 import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
-import { checkLine, quoteChecks, type QuoteCheck } from "../quoteChecks"
+import { dayText } from "../isoDate"
+import { changePeriod, checkLine, inPeriod, periodText, quoteChecks, type QuoteCheck } from "../quoteChecks"
 import type { PricedRows, RowsByTable } from "../sheetValues"
 import fixture from "./fixtures/quoteChecks.json"
 
 const form = fixture.form as unknown as FormSpec
+const changeForm = fixture.change_form as unknown as FormSpec
 
 interface Case {
   name: string
@@ -16,17 +18,25 @@ interface Case {
   tables: Record<string, PricedRows> | null
   expected: QuoteCheck[]
 }
+/** An MTA or a cancellation, which can take effect from `earliest`. */
+interface ChangeCase extends Case {
+  earliest: string | null
+}
 
 describe("quoteChecks", () => {
   it.each(fixture.cases as unknown as Case[])("$name", ({ values, tables, expected }) => {
-    expect(quoteChecks(form, values, tables)).toEqual(expected)
+    expect(quoteChecks(form, values, tables, null)).toEqual(expected)
+  })
+
+  it.each(fixture.change_cases as unknown as ChangeCase[])("$name", ({ values, tables, earliest, expected }) => {
+    expect(quoteChecks(changeForm, values, tables, earliest)).toEqual(expected)
   })
 
   it("checks a typed index's rows by the value typed, read as the index's type", () => {
     const typed = structuredClone(form)
     const drivers = typed.schema.tables.find((table) => table.name === "drivers")!
     drivers.inputs.find((column) => column.name === "row_number")!.index = "typed"
-    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, { drivers: [{ row_number: 7, loading: 1, licence_ok: false }] })
+    const checks = quoteChecks(typed, { drivers: [{ row_number: "07", name: "Ana" }] }, { drivers: [{ row_number: 7, loading: 1, licence_ok: false }] }, null)
     expect(checks.find((check) => check.column === "licence_ok")).toEqual({ kind: "validation", table: "drivers", column: "licence_ok", passed: false, rows: ["7"] })
     expect(checks.find((check) => check.column === "loading")?.passed).toBe(true)
   })
@@ -38,7 +48,7 @@ describe("quoteChecks on a row the store keeps for columns the form no longer ho
     const drivers = ticked.schema.tables.find((table) => table.name === "drivers")!
     const name = drivers.inputs.find((column) => column.name === "name")!
     drivers.inputs.push({ ...name, name: "declared", label: "Declared", type: "bool" })
-    const required = (rows: RowsByTable) => quoteChecks(ticked, rows, null).find((check) => check.column === "declared")
+    const required = (rows: RowsByTable) => quoteChecks(ticked, rows, null, null).find((check) => check.column === "declared")
 
     expect(required({ drivers: [{ name: "Ana" }, { $kept: '{"licence":"B"}' }] })).toEqual({ kind: "required", table: "drivers", column: "declared", passed: false, rows: ["2"] })
     expect(required({ drivers: [{ name: "Ana" }, {}] })?.passed).toBe(true)
@@ -59,5 +69,29 @@ describe("checkLine", () => {
     expect(line({ kind: "validation", column: "premium_ok" }).rule).toBe("The premium is below the minimum")
     expect(line({ kind: "validation", table: "drivers", column: "licence_ok", rows: ["2", "3"] })).toEqual({ name: "drivers · Licence check", rule: "", rows: "Rows 2, 3" })
     expect(line({ table: "drivers", column: "name", rows: ["2"] }).rows).toBe("Row 2")
+  })
+
+  it("says the days a change can take effect on", () => {
+    const period = (first: string | null, last: string | null) => checkLine(changeForm, { kind: "period", table: "quote_details", column: "effective_date", passed: false, rows: [], period: [first, last] }).rule
+
+    expect(period("2026-08-08", "2026-12-31")).toBe(`${dayText("2026-08-08")} to ${dayText("2026-12-31")}`)
+    expect(period("2026-08-08", null)).toBe(`At least ${dayText("2026-08-08")}`)
+  })
+})
+
+describe("the period a change can take effect in", () => {
+  const dates = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
+
+  it("runs from the later of the policy's inception and the version's own date to its expiry", () => {
+    expect(changePeriod(dates, null)).toEqual(["2026-01-01", "2026-12-31"])
+    expect(changePeriod(dates, "2026-08-08")).toEqual(["2026-08-08", "2026-12-31"])
+    expect(changePeriod({ inception_date: " ", expiry_date: "" }, null)).toEqual([null, null])
+  })
+
+  it("holds both its days, and no day at all, which Required asks for", () => {
+    const period = ["2026-08-08", "2026-12-31"] as const
+    expect(["2026-08-07", "2026-08-08", "2026-12-31", "2027-01-01", null].map((day) => inPeriod(day, period))).toEqual([false, true, true, false, true])
+    expect(inPeriod("1999-01-01", [null, null])).toBe(true)
+    expect(periodText([null, "2026-12-31"])).toBe(`At most ${dayText("2026-12-31")}`)
   })
 })

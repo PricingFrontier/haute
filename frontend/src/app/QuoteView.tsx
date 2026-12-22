@@ -1,13 +1,14 @@
 /**
  * A quote in the underwriter app (specs/workbench): the sheets under the quote's bar (back
- * to Quotes, its reference and option, name and stage, Save over History, Validation
- * over Mark final, Amend or Undo bind, a final quote's Bind, the zoom, and why it has no
+ * to Quotes, its reference and option, name, the change it is and its stage, Save over
+ * History, Validation over Mark final, Amend, Undo bind, Action or Undo action, a final quote's
+ * Bind, the zoom, and why it has no
  * price), a line of who saved it,
  * where it came from and who it is with, and the notices of
  * anything that stands in the way. The quote is priced as it is typed. Values not saved are
  * kept in the browser and leaving with them asks first.
  */
-import { ArrowLeft, BadgeCheck, History, Lock, LockOpen, Undo2 } from "lucide-react"
+import { ArrowLeft, BadgeCheck, CheckCheck, History, Lock, LockOpen, Undo2 } from "lucide-react"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { ToolbarButton, ToolbarColumn, ZoomInOut } from "../haute-ui"
 import { hasModifier, inModalDialog, saveCommittingField } from "../hooks/keyboardTargets"
@@ -18,7 +19,9 @@ import useWorkbenchViewStore, { ZOOM_STEP } from "../stores/useWorkbenchViewStor
 import { answer } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
 import { relativeTime } from "../utils/relativeTime"
-import { basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
+import { dayText } from "../utils/isoDate"
+import { transactionType } from "../utils/quoteIdentity"
+import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import PageTabs from "../workbench/PageTabs"
 import SheetCanvas from "../workbench/SheetCanvas"
@@ -26,16 +29,17 @@ import { quoteChecks } from "../utils/quoteChecks"
 import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
+import { bindBlock, CHANGE_LABEL, madeBlock, quoteKind, undoBlock } from "./quoteActions"
+import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, quotePath, setLeaveGuard, type AppRoute } from "./route"
-import { BUTTON, Notice, ReleaseNotice, StageChip } from "./ui"
+import { BUTTON, ChangeLabel, Notice, ReleaseNotice, StageChip } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import useOpenQuoteStore, { busy, canEdit, openQuotePart, readOnlyReason, takesChanges } from "./useOpenQuoteStore"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
 
-const RELATION_LABEL = { duplicate: "Duplicate", renewal: "Renewal", alternative: "Alternative" } as const
+const RELATION_LABEL = { duplicate: "Duplicate", renewal: "Renewal", alternative: "Alternative", ...CHANGE_LABEL } as const
 
 /** The quote_details column that names a quote, given as it is made and never changed. */
 const NAME_COLUMN = QUOTE_DETAILS.quote_name
@@ -231,7 +235,6 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
   const change = useOpenQuoteStore((s) => s.change)
   const setHistoryOpen = useOpenQuoteStore((s) => s.setHistoryOpen)
   const values = useWorkbenchPreviewStore((s) => s.quote)
-  const appSet = useWorkbenchPreviewStore((s) => s.locked)
   const price = useWorkbenchPreviewStore((s) => s.price)
   const error = useWorkbenchPreviewStore((s) => s.error)
   const zoomBy = useWorkbenchViewStore((s) => s.zoomBy)
@@ -240,7 +243,7 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
   const editor = release?.can_edit ?? true
   const ready = status === "ready" && form !== null
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
-  const typed = form !== null && quoteEligible(form, values, appSet)
+  const typed = form !== null && quoteEligible(form, values, appSetColumns(form, transactionType(values)))
   // A typed index blank, repeated or too long keys no row, so the quote is not saved.
   const unkeyed = typed ? (quoteIndexProblems(form, values)[0]?.message ?? null) : null
   const priced = form !== null && price !== null && price.basis === basisOf(form, values)
@@ -260,13 +263,16 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
       ? "Open this quote with Edit on the Quotes page to change it"
       : reason === "editing"
         ? "Someone else is editing this quote"
-        : "This quote does not take changes as it is"
+        : reason === "out_of_date"
+          ? "This quote is out of date"
+          : "This quote does not take changes as it is"
   const saveTitle = closed ? closedWhy : !typed ? "Type the quote first" : (unkeyed ?? "Save the quote (Ctrl+S)")
 
-  // Whether the quote passes its checks is the server's to say as it is marked final;
-  // Validation says what it would say, of what the sheets hold, and Mark final is off
-  // while it says the quote fails one.
-  const failing = useMemo(() => form !== null && quoteChecks(form, values, price?.tables ?? null).some((check) => !check.passed), [form, values, price])
+  // Whether the quote passes its checks is the server's to say as it is marked final, or
+  // actioned; Validation says what it would say, of what the sheets hold, and Mark final and
+  // Action are off while it says the quote fails one.
+  const earliest = quote?.earliest ?? null
+  const failing = useMemo(() => form !== null && quoteChecks(form, values, price?.tables ?? null, earliest).some((check) => !check.passed), [form, values, price, earliest])
   const finalBlock = !editor
     ? "Changing quotes needs the app's edit role"
     : quote === null
@@ -333,21 +339,42 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
     })
   }
 
-  const undoBind = async () => {
+  const action = async () => {
+    if (quote === null) return
+    const cancels = quoteKind(quote) === "cancellation"
+    const from = dayText(String(quote.details[QUOTE_DETAILS.effective_date]))
+    const yes = await confirmed({
+      title: `Action ${quote.label}?`,
+      text: cancels
+        ? `It cancels the policy from ${from}, its values and price kept as they are. The policy then takes no other change.`
+        : `It changes the policy from ${from}, its values and price kept as they are. Any other MTA or cancellation at quote is then out of date.`,
+      confirm: "Action",
+    })
+    if (!yes) return
+    await answer([openQuotePart()], change("action", {}, quote), {
+      ok: (changed) => {
+        if (changed !== null) addToast("success", `${quote.label} is actioned`)
+      },
+    })
+  }
+
+  /** Undo the Bind or the Action the quote stands by: `done` names it, and the quote is `back` at the stage before. */
+  const undo = async (done: "bind" | "action", back: "final" | "at quote") => {
     if (quote === null) return
     const given = await useQuestionStore.getState().ask({
-      title: `Undo the bind of ${quote.label}?`,
-      text: "It goes back to final, its values and price kept as they are.",
-      confirm: "Undo bind",
+      title: `Undo the ${done} of ${quote.label}?`,
+      text: `It goes back to ${back === "final" ? "final" : "quote"}, its values and price kept as they are.`,
+      confirm: `Undo ${done}`,
       reason: { label: "Why it is being undone" },
     })
     if (given === null) return
     await answer([openQuotePart()], change("undo", { reason: given.reason }, quote), {
       ok: (changed) => {
-        if (changed !== null) addToast("success", `${quote.label} is final again`)
+        if (changed !== null) addToast("success", `${quote.label} is ${back} again`)
       },
     })
   }
+  const undoTitle = quote === null || (reason !== "bound" && reason !== "actioned") ? closedWhy : undoBlock(quote)
 
   return (
     <AppHeader label="Quote toolbar">
@@ -366,6 +393,7 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
           <span className="font-mono text-[12px] font-semibold" style={{ color: "var(--text-accent)" }} data-testid="quote-reference">
             {quote?.label ?? "New quote"}
           </span>
+          {quote !== null && <ChangeLabel quote={quote} />}
           {quote !== null && <StageChip stage={quote.stage} />}
           {quote?.archived && <StageChip stage="archived" />}
           {(reason === "read" || reason === "editing") && (
@@ -394,14 +422,22 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
         </ToolbarButton>
       </ToolbarColumn>
       <ToolbarColumn role="group" aria-label="Validation">
-        <ValidationButton form={form} values={values} tables={price?.tables ?? null} disabled={!ready} />
+        <ValidationButton form={form} values={values} tables={price?.tables ?? null} earliest={earliest} disabled={!ready} />
         {quote?.stage === "final" ? (
           <ToolbarButton icon={LockOpen} onClick={() => void amend()} disabled={working || reason !== "final"} title={reason === "final" ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
             Amend
           </ToolbarButton>
         ) : quote?.stage === "bound" ? (
-          <ToolbarButton icon={Undo2} onClick={() => void undoBind()} disabled={working || reason !== "bound"} title={reason === "bound" ? "Take the quote back to final, giving a reason" : closedWhy}>
+          <ToolbarButton icon={Undo2} onClick={() => void undo("bind", "final")} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to final, giving a reason"}>
             Undo bind
+          </ToolbarButton>
+        ) : quote?.stage === "actioned" ? (
+          <ToolbarButton icon={Undo2} onClick={() => void undo("action", "at quote")} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to quote, giving a reason"}>
+            Undo action
+          </ToolbarButton>
+        ) : quote?.stage === "quote" ? (
+          <ToolbarButton icon={CheckCheck} onClick={() => void action()} disabled={working || finalBlock !== null} title={finalBlock ?? "Make this what the policy holds"}>
+            Action
           </ToolbarButton>
         ) : (
           <ToolbarButton icon={BadgeCheck} onClick={() => void markFinal()} disabled={working || finalBlock !== null} title={finalBlock ?? "Pin the quote as the final quotation"}>
@@ -530,6 +566,8 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
   const reason = useOpenQuoteStore(readOnlyReason)
   const editedBy = useOpenQuoteStore((s) => s.editedBy)
   const heldTyping = useOpenQuoteStore((s) => s.heldTyping)
+  // A cancellation's values are the policy's: nothing is saved of them as a quote of its own.
+  const unsaveable = quote === null ? null : madeBlock(quote, "duplicate")
 
   const openNewest = async () => {
     if (quote === null) return
@@ -555,7 +593,7 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
               <button type="button" className={BUTTON} onClick={() => void openNewest()}>
                 Open the newest
               </button>
-              <button type="button" className={BUTTON} onClick={() => useNewQuoteStore.getState().openSaveAsNew()} disabled={working}>
+              <button type="button" className={BUTTON} onClick={() => useNewQuoteStore.getState().openSaveAsNew()} disabled={working || unsaveable !== null} title={unsaveable ?? undefined}>
                 Save mine as a new quote
               </button>
             </>
@@ -567,7 +605,7 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
       )}
       {refusal !== null && (
         <Notice tone="danger" testId={refusal.of === "save" ? "notice-invalid" : "notice-not-ready"} onDismiss={() => dismiss("refusal")}>
-          {refusal.of === "save" ? "Not saved, as these values are not of their columns' types: " : "Not marked final: "}
+          {refusal.of === "save" ? "Not saved, as these values are not of their columns' types: " : quote?.stage === "quote" ? "Not actioned: " : "Not marked final: "}
           <Places places={refusal.places} />
         </Notice>
       )}
@@ -630,9 +668,14 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
           Marked final by {quote.final_by} {relativeTime(new Date(quote.final_at))}. Amend it, giving a reason, to change it.
         </Notice>
       )}
-      {quote !== null && quote.stage === "bound" && quote.locked_at !== null && (
-        <Notice tone="info" testId="notice-bound">
-          Bound by {quote.locked_by} {relativeTime(new Date(quote.locked_at))}.
+      {quote !== null && (quote.stage === "bound" || quote.stage === "actioned") && quote.locked_at !== null && (
+        <Notice tone="info" testId={`notice-${quote.stage}`}>
+          {quote.stage === "bound" ? "Bound" : "Actioned"} by {quote.locked_by} {relativeTime(new Date(quote.locked_at))}.
+        </Notice>
+      )}
+      {quote !== null && !quote.archived && quote.out_of_date !== null && (
+        <Notice tone="warning" testId="notice-out-of-date">
+          Out of date: {quote.out_of_date}. Make the change again from the policy as it is now.
         </Notice>
       )}
       {moved && (

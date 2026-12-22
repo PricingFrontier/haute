@@ -3,7 +3,8 @@
  * of values are the same quote, the details the app sets on a quote's sheets, the price a
  * saved quote shows on them, what the quote store's refusals name, the quote_details columns
  * the Quotes page lists and how each value shows in them, a moment in full, what was done to a
- * quote, and the values kept in the browser until they are saved or discarded.
+ * quote, and the values kept in the browser until they are saved or discarded. What a quote
+ * takes as it stands is `quoteActions`'.
  */
 import type { QuoteSave, QuoteSource } from "../api/app"
 import { apiErrorCode, apiErrorMessage, apiErrorRawDetail, apiErrorStatus } from "../api/errors"
@@ -11,8 +12,9 @@ import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppQuote, WorkbenchA
 import type { SamplePrice } from "../stores/useWorkbenchPricingStore"
 import { canonicalJson } from "../utils/canonicalJson"
 import { formatValue } from "../utils/formatValue"
+import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
-import { hasInputs, tableIndex } from "../utils/quoteIdentity"
+import { hasInputs, tableIndex, TRANSACTION_TYPES, type TransactionType } from "../utils/quoteIdentity"
 import { formattedNumber, indexKey, KEPT_KEY, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
@@ -380,9 +382,7 @@ export function listColumns(form: FormSpec | null): ListColumn[] {
 export function listValue(column: ListColumn, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—"
   if (typeof value === "boolean") return value ? "Yes" : "No"
-  if (column.column?.type === "date" && typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-  }
+  if (column.column?.type === "date" && typeof value === "string") return dayText(value)
   if (column.column !== null) {
     const formatted = formattedNumber(column.column, value)
     if (formatted !== null) return formatted
@@ -391,29 +391,7 @@ export function listValue(column: ListColumn, value: unknown): string {
 }
 
 /** The stage as the app names it. */
-export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final", bound: "Bound" }
-
-/** The option bound under `quote`'s reference as the app shows it, `ABC-1/2`, its own among them; null while none is. */
-export const boundLabel = (quote: Pick<WorkbenchAppQuote, "reference" | "bound_option">): string | null =>
-  quote.bound_option === null ? null : `${quote.reference}/${quote.bound_option}`
-
-/**
- * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of
- * its reference is bound, or its policy dates are missing or the wrong way round, each named as
- * `form` labels it; null when it can.
- */
-export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): string | null {
-  const bound = boundLabel(quote)
-  if (bound !== null) return `${bound} is bound already`
-  const [inception, expiry] = [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date]
-  const missing = [inception, expiry].filter((name) => !quote.details[name]).map((name) => detailLabel(form, name))
-  if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: amend it first`
-  // Both ISO dates, which sort as the days they are.
-  if (String(quote.details[inception]) > String(quote.details[expiry])) {
-    return `The quote's ${detailLabel(form, inception)} is after its ${detailLabel(form, expiry)}: amend it first`
-  }
-  return null
-}
+export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final", bound: "Bound", quote: "Quote", actioned: "Actioned" }
 
 // ── Time ─────────────────────────────────────────────────────────────────
 
@@ -532,6 +510,10 @@ export interface KeptCreation {
   reference: string
   values: Values
   source: QuoteSource | null
+  /** What it makes: a quote of its own, or an MTA or a cancellation. */
+  kind: TransactionType
+  /** The earliest day an MTA or a cancellation can take effect on; null for a quote of its own. */
+  earliest: string | null
   /** The window's title, which it is offered back under. */
   title: string
 }
@@ -552,6 +534,8 @@ const isKeptCreation = (value: unknown): value is KeptCreation => {
     && typeof kept.values === "object"
     && kept.values !== null
     && typeof kept.title === "string"
+    && TRANSACTION_TYPES.some((kind) => kind === kept.kind)
+    && (kept.earliest === null || typeof kept.earliest === "string")
     && (kept.source === null || typeof kept.source === "object")
   )
 }
@@ -596,13 +580,15 @@ export function asRenewal(values: Values): Values {
 // ── Activity ─────────────────────────────────────────────────────────────
 
 /** How a quote was made from another, in a sentence. */
-export const RELATION_TEXT = { duplicate: "a duplicate", renewal: "a renewal", alternative: "an alternative" } as const
+export const RELATION_TEXT = { duplicate: "a duplicate", renewal: "a renewal", alternative: "an alternative", mta: "an MTA", cancellation: "a cancellation" } as const satisfies Record<QuoteSource["relation"], string>
 
 /**
- * What an activity entry says was done, in a sentence after who did it: its making as what
- * it was made from, `source`, when it was.
+ * What an entry of `quote`'s activity says was done, in a sentence after who did it: its making
+ * as what it was made from, `source`, when it was, and an export whether what was sent has
+ * changed since.
  */
-export function activityText(entry: WorkbenchAppQuoteActivityEntry, source: WorkbenchAppRelatedQuote | null = null): string {
+export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<WorkbenchAppQuote, "content_version" | "stage">, source: WorkbenchAppRelatedQuote | null = null): string {
+  const change = quote.stage === "quote" || quote.stage === "actioned"
   switch (entry.action) {
     case "created":
       return source === null ? "made it" : `made it as ${RELATION_TEXT[source.relation]} of ${source.label}`
@@ -622,9 +608,13 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, source: Work
       return entry.reason ? `amended it: ${entry.reason}` : "amended it"
     case "bound":
       return "bound it"
-    case "undone":
-      return entry.reason ? `undid the bind: ${entry.reason}` : "undid the bind"
+    case "actioned":
+      return "actioned it"
+    case "undone": {
+      const undid = `undid the ${change ? "action" : "bind"}`
+      return entry.reason ? `${undid}: ${entry.reason}` : undid
+    }
     case "exported":
-      return "exported it"
+      return entry.version !== null && quote.content_version > entry.version ? "exported it, changed since by a save" : "exported it"
   }
 }

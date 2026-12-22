@@ -1,6 +1,6 @@
 /**
  * The underwriter app's small pieces (specs/workbench), at Haute's density: a quote's stage
- * as a chip, a one-line notice with its actions, the notice of a page drawn for an earlier
+ * as a chip, and what change it is, a one-line notice with its actions, the notice of a page drawn for an earlier
  * release, a titled part that folds, and a menu behind an icon button.
  */
 import { AlertTriangle, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
@@ -8,6 +8,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from "react-dom"
 import type { WorkbenchAppQuote } from "../api/types"
 import { useMenuKeyboard } from "../hooks/useMenuKeyboard"
+import { CHANGE_LABEL, quoteKind } from "./quoteActions"
 import { STAGE_LABEL } from "./quoteValues"
 
 export const BUTTON = "toolbar-btn inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50"
@@ -23,6 +24,8 @@ const STAGE_STYLE: Record<WorkbenchAppQuote["stage"] | "archived", { color: stri
   draft: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
   final: { color: "var(--quote-final-text)", background: "var(--quote-final-bg)", border: "var(--quote-final-border)" },
   bound: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
+  quote: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
+  actioned: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
   archived: { color: "var(--warning)", background: "var(--warning-soft)", border: "var(--warning-border-strong)" },
 }
 
@@ -36,6 +39,17 @@ export function StageChip({ stage }: { stage: WorkbenchAppQuote["stage"] | "arch
       style={{ color: style.color, background: style.background, border: `1px solid ${style.border}` }}
     >
       {stage === "archived" ? "Archived" : STAGE_LABEL[stage]}
+    </span>
+  )
+}
+
+/** That `quote` is an MTA or a cancellation, as a small label beside its stage; nothing for any other. */
+export function ChangeLabel({ quote }: { quote: WorkbenchAppQuote }) {
+  const kind = quoteKind(quote)
+  if (kind === "new") return null
+  return (
+    <span data-testid={`change-${kind}`} className="shrink-0 text-[10px] font-semibold tracking-wide uppercase" style={{ color: "var(--text-secondary)" }}>
+      {CHANGE_LABEL[kind]}
     </span>
   )
 }

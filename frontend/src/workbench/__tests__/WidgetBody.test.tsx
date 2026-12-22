@@ -1958,7 +1958,7 @@ describe("WidgetBody", () => {
       vi.stubGlobal("fetch", fetch)
       act(() => useWorkbenchViewStore.setState({ underwriterApp: true }))
       const final = { reference: "Q 1", option: 2, stage: "final", version: 7 } as WorkbenchAppQuote
-      act(() => useWorkbenchPreviewStore.getState().setExporter(quoteExporter(final)))
+      act(() => useWorkbenchPreviewStore.getState().setExporter(quoteExporter(final, false)))
       const { rerender } = render(body("w_out", "quote"))
 
       await act(async () => {
@@ -1970,7 +1970,7 @@ describe("WidgetBody", () => {
       expect(url).toBe("/api/app/quotes/Q%201/2/export")
       expect(JSON.parse(init.body as string)).toEqual({ component: "w_out", version: 7 })
       // A draft is exported nowhere.
-      act(() => useWorkbenchPreviewStore.getState().setExporter(quoteExporter({ ...final, stage: "draft" })))
+      act(() => useWorkbenchPreviewStore.getState().setExporter(quoteExporter({ ...final, stage: "draft" }, false)))
       rerender(body("w_out", "quote"))
       expect(slip()).toBeDisabled()
     })

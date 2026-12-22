@@ -117,7 +117,7 @@ export default function HistoryPanel() {
                   .map(({ entry, at }) => (
                     <li key={at} className="flex flex-col" data-testid={`activity-${entry.action}`}>
                       <span style={{ color: "var(--text-primary)" }}>
-                        {entry.actor} {activityText(entry, source)}
+                        {entry.actor} {activityText(entry, quote, source)}
                       </span>
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={fullTime(entry.at)}>
                         {relativeTime(new Date(entry.at))}

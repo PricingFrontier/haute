@@ -1,0 +1,76 @@
+/**
+ * What a quote takes as it stands (specs/workbench, the store's table of actions by stage), as
+ * the page offers it: each rule answers null when the quote takes the action, else why not, in
+ * the words its control says it in. The server's answer is the one that counts.
+ */
+import type { QuoteSource } from "../api/app"
+import type { FormSpec, WorkbenchAppQuote } from "../api/types"
+import { entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
+import type { PolicyChange } from "../utils/policyChange"
+import { detailLabel } from "./quoteValues"
+
+/** How a quote is made from another. */
+export type Relation = QuoteSource["relation"]
+
+/** The relations whose quote goes under its source's reference, as its next option, and so names none (`UNDER_SOURCE`). */
+export const underSource = (relation: Relation | undefined): boolean => relation === "alternative" || relation === "mta" || relation === "cancellation"
+
+/** What `quote` is: a quote of its own, or an MTA or a cancellation of one. */
+export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[QUOTE_DETAILS.transaction_type]) ?? "new"
+
+/** An MTA and a cancellation as the app names each. */
+export const CHANGE_LABEL: Readonly<Record<PolicyChange, string>> = { mta: "MTA", cancellation: "Cancellation" }
+
+type Versions = Pick<WorkbenchAppQuote, "reference" | "option" | "bound_option" | "current_option">
+
+/** What of `quote`'s reference stands in the way of another entry: that its policy's current version is another, naming it; null while it is this quote or there is none. */
+function supersededBy(quote: Versions): string | null {
+  if (quote.current_option === null || quote.current_option === quote.option) return null
+  return `${quote.reference}/${quote.current_option} is ${quote.current_option === quote.bound_option ? "bound" : "actioned"}`
+}
+
+/** Why no quote is made from `quote` as a `relation` of it (`QuoteBook._made_of`). */
+export function madeBlock(quote: WorkbenchAppQuote, relation: Relation): string | null {
+  const kind = quoteKind(quote)
+  const cancels = `${quote.label} is a cancellation`
+  switch (relation) {
+    case "duplicate":
+      return kind === "cancellation" ? cancels : null
+    case "renewal":
+      return quote.stage === "quote" ? "Action it first" : supersededBy(quote)
+    case "alternative":
+      if (kind === "cancellation") return cancels
+      if (quote.stage === "quote") return outOfDate(quote)
+      return quote.bound_option === null ? null : `${quote.reference}/${quote.bound_option} is bound`
+    case "mta":
+    case "cancellation":
+      if (quote.current_option === null) return "Bind it first"
+      return supersededBy(quote) ?? (kind === "cancellation" ? "The policy is cancelled" : null)
+  }
+}
+
+/** That `quote`, an MTA or a cancellation at quote, is out of date and what was done since; null while it is in date. */
+export const outOfDate = (quote: Pick<WorkbenchAppQuote, "out_of_date">): string | null => (quote.out_of_date === null ? null : `Out of date: ${quote.out_of_date}`)
+
+/** Why `quote` is not archived: a version of a policy stands. */
+export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.stage === "bound" || quote.stage === "actioned" ? `${quote.label} is ${quote.stage}` : null)
+
+/** Why the bound or actioned `quote` is not undone: a later version of its policy stands. */
+export const undoBlock = (quote: Versions): string | null => supersededBy(quote)
+
+/**
+ * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of
+ * its reference is bound, or its policy dates are missing or the wrong way round, each named as
+ * `form` labels it.
+ */
+export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): string | null {
+  if (quote.bound_option !== null) return `${quote.reference}/${quote.bound_option} is bound already`
+  const [inception, expiry] = [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date]
+  const missing = [inception, expiry].filter((name) => !quote.details[name]).map((name) => detailLabel(form, name))
+  if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: amend it first`
+  // Both ISO dates, which sort as the days they are.
+  if (String(quote.details[inception]) > String(quote.details[expiry])) {
+    return `The quote's ${detailLabel(form, inception)} is after its ${detailLabel(form, expiry)}: amend it first`
+  }
+  return null
+}

@@ -31,7 +31,7 @@ import { navigate, quotesQueryOf, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore from "../useNewQuoteStore"
 import useQuoteListStore from "../useQuoteListStore"
-import { answer, appQuote, release } from "./fixtures"
+import { answer, appQuote, changeQuote, release } from "./fixtures"
 
 const MINE: QuotesQuery = quotesQueryOf("")
 const page = (quotes: WorkbenchAppQuote[], next: string | null = null): WorkbenchAppQuotesResponse => ({
@@ -276,7 +276,7 @@ describe("QuotesPage", () => {
 
   it("turns off what an option bound under a quote's reference rules out, saying which", async () => {
     vi.mocked(fetchAppQuotes).mockResolvedValue(
-      page([appQuote({ bound_option: 2 }), appQuote({ option: 2, stage: "bound" }), appQuote({ reference: "Q-000002" })]),
+      page([appQuote({ bound_option: 2, current_option: 2 }), appQuote({ option: 2, stage: "bound" }), appQuote({ reference: "Q-000002" })]),
     )
     show()
 
@@ -288,11 +288,43 @@ describe("QuotesPage", () => {
       return said
     }
 
-    // Beside the bound option, only it is renewed and no alternative is added.
-    expect(await off("Q-000001/1")).toEqual([["Renew", "Q-000001/2 is bound"], ["Create alternative", "Q-000001/2 is bound"]])
-    // The bound option itself is renewed, and stays in the list.
+    // Beside the bound option, only it is renewed or changed and no alternative is added.
+    expect(await off("Q-000001/1")).toEqual(["Renew", "Create alternative", "MTA", "Cancel policy"].map((item) => [item, "Q-000001/2 is bound"]))
+    // The bound option itself is renewed and changed, and stays in the list.
     expect(await off("Q-000001/2")).toEqual([["Create alternative", "Q-000001/2 is bound"], ["Archive", "Q-000001/2 is bound"]])
-    expect(await off("Q-000002/1")).toEqual([])
+    expect(await off("Q-000002/1")).toEqual([["MTA", "Bind it first"], ["Cancel policy", "Bind it first"]])
+  })
+
+  it("lists an MTA and a cancellation before its stage, and makes an MTA of a policy in the window", async () => {
+    vi.mocked(fetchAppQuotes).mockResolvedValue(
+      page([appQuote({ reference: "ABC-1", stage: "bound" }), changeQuote(), changeQuote({ option: 3 }, "cancellation"), changeQuote({ option: 4, stage: "actioned" })]),
+    )
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01" }))
+    show()
+
+    const stages = (await screen.findAllByTestId(/^quote-row-/)).map((row) => within(row).getAllByTestId(/^(change|stage)-/).map((chip) => chip.textContent))
+    expect(stages).toEqual([["Bound"], ["MTA", "Quote"], ["Cancellation", "Quote"], ["MTA", "Actioned"]])
+
+    await pick("ABC-1/1", "MTA")
+    expect(await screen.findByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
+    expect(openAppQuote).toHaveBeenCalledWith("ABC-1", 1)
+  })
+
+  it("offers no change of a policy where the release prices none, its stages listed only while there is one", async () => {
+    useAppStore.setState({ release: { ...release, previous_version: false } })
+    vi.mocked(fetchAppQuotes).mockResolvedValue(page([appQuote({ stage: "bound" })]))
+    const view = show()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Actions for Q-000001/1" }))
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Duplicate", "Renew", "Create alternative", "Archive", "Copy link"])
+    expect(screen.queryByTestId("stage-filter-quote")).toBeNull()
+    expect(screen.queryByTestId("stage-filter-actioned")).toBeNull()
+    view.unmount()
+
+    vi.mocked(fetchAppQuotes).mockResolvedValue({ ...page([]), counts: { mine: 0, team: 0, archived: 0, draft: 0, final: 0, bound: 0, quote: 0, actioned: 2 } })
+    show({ ...MINE, view: "team" })
+    expect(await screen.findByTestId("stage-filter-actioned")).toHaveTextContent("2")
+    expect(screen.queryByTestId("stage-filter-quote")).toBeNull()
   })
 
   it("copies a quote's link", async () => {

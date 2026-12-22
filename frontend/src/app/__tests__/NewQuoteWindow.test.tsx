@@ -23,12 +23,13 @@ import type { FormSpec, SchemaColumn, WorkbenchAppQuoteResponse } from "../../ap
 import ToastContainer from "../../components/Toast"
 import useToastStore from "../../stores/useToastStore"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
+import { dayText } from "../../utils/isoDate"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { keptCreationKey, readKeptCreation } from "../quoteValues"
 import { navigate, setLeaveGuard } from "../route"
 import useAppStore from "../useAppStore"
 import useNewQuoteStore, { windowFields, windowProblems } from "../useNewQuoteStore"
-import { answer, MISFIT, release, storeRefusal } from "./fixtures"
+import { answer, changeQuote, MISFIT, release, storeRefusal } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
 const store = () => useNewQuoteStore.getState()
@@ -164,6 +165,126 @@ describe("NewQuoteWindow", () => {
     // Made under its source's reference, so it names none of its own.
     expect([source, reference]).toEqual([{ reference: "Q-000001", option: 1, relation: "alternative" }, null])
     expect(body.values).toEqual({ policy: [{ state: "CA" }], quote_details: [{ quote_name: "Fleet, option 2", insured: "Acme" }] })
+  })
+
+  describe("changing a policy", () => {
+    const DATES = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
+    const HELD = { quote_reference: "ABC-1", quote_option: "1", quote_name: "Fleet", insured: "Acme", ...DATES }
+    const labels = () => within(windowShown()).getAllByTestId(/^label-quote_details:/).map((label) => label.dataset.testid?.slice("label-quote_details:".length))
+    const policy = (details: Record<string, string> = HELD, quote: Parameters<typeof answer>[0] = {}, dropped: string[] = []) =>
+      vi.mocked(openAppQuote).mockResolvedValue(
+        answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01", content_version: 3, version: 7, ...quote }, { values: { policy: [{ state: "NY" }], quote_details: [details] }, dropped }),
+      )
+    const open = (relation: "mta" | "cancellation" | "alternative", option = 1) => act(() => store().openDerived({ reference: "ABC-1", option, relation }, { label: `ABC-1/${option}` }))
+
+    it("asks an MTA for its date, in the policy's period, and makes it from the policy as the window was filled", async () => {
+      policy()
+      vi.mocked(createAppQuote).mockResolvedValue(made({ option: 2, stage: "quote" }))
+      shown()
+      await open("mta")
+
+      expect(screen.getByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
+      // Its name and dates are the policy's, so the window does not ask for them.
+      expect(labels()).toEqual(["quote_reference", "effective_date", "insured", "broker", "is_renewal"])
+      expect(field("Quote reference")).toBeDisabled()
+      expect(field("Effective date")).toHaveFocus()
+      fireEvent.blur(field("Effective date"))
+      expect(create()).toHaveAttribute("title", "Effective date: Required")
+      for (const day of ["2025-12-31", "2027-01-01"]) {
+        key("Effective date", day)
+        expect(create()).toBeDisabled()
+        expect(field("Effective date")).toHaveAttribute("title", `${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
+      }
+      key("Effective date", "2026-08-08")
+      key("Insured", "Acme Ltd")
+      fireEvent.click(create())
+
+      await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/2/edit"))
+      const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
+      expect([source, reference]).toEqual([{ reference: "ABC-1", option: 1, relation: "mta", content_version: 3 }, null])
+      expect(body.values).toEqual({ policy: [{ state: "NY" }], quote_details: [{ quote_name: "Fleet", insured: "Acme Ltd", ...DATES, effective_date: "2026-08-08" }] })
+    })
+
+    it("asks a cancellation for its date, reason and fee alone, the reason one there must be", async () => {
+      form = formWith({ cancellation_reason: { options: ["Sold", "Non-payment"] } })
+      useAppStore.setState({ form })
+      policy()
+      vi.mocked(createAppQuote).mockResolvedValue(made({ option: 2, stage: "quote" }))
+      shown()
+      await open("cancellation")
+
+      expect(screen.getByRole("dialog", { name: "Cancel policy ABC-1/1" })).toBeInTheDocument()
+      expect(labels()).toEqual(["quote_reference", "effective_date", "cancellation_reason", "cancellation_fee"])
+      key("Effective date", "2026-08-08")
+      expect(create()).toHaveAttribute("title", "Cancellation reason: Required")
+      fireEvent.change(field("Cancellation reason"), { target: { value: "Sold" } })
+      expect(create()).toBeEnabled()
+      fireEvent.click(create())
+
+      await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
+      const [body, source] = vi.mocked(createAppQuote).mock.calls[0]
+      expect(source).toMatchObject({ relation: "cancellation", content_version: 3 })
+      expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES, effective_date: "2026-08-08", cancellation_reason: "Sold" }])
+    })
+
+    it("dates an MTA of an MTA afresh, no earlier than the one before it, and keeps an alternative's date", async () => {
+      const mta = { ...HELD, quote_option: "2", transaction_type: "mta", effective_date: "2026-08-08" }
+      policy(mta, { option: 2, stage: "actioned", earliest: "2026-08-08" })
+      shown()
+      await open("mta", 2)
+      expect(field("Effective date")).toHaveValue("")
+      key("Effective date", "2026-08-07")
+      expect(field("Effective date")).toHaveAttribute("title", `${dayText("2026-08-08")} to ${dayText("2026-12-31")}`)
+      act(() => store().close())
+
+      const at = changeQuote({ earliest: "2026-01-01" })
+      policy(mta, { option: 2, stage: "quote", details: at.details, relation: "mta" })
+      vi.mocked(createAppQuote).mockResolvedValue(made({ option: 3, stage: "quote" }))
+      await open("alternative", 2)
+      expect(screen.getByRole("dialog", { name: "Alternative of ABC-1/2" })).toBeInTheDocument()
+      expect(labels()).toEqual(["quote_reference", "effective_date", "insured", "broker", "is_renewal"])
+      expect(field("Effective date")).toHaveValue("2026-08-08")
+      fireEvent.click(create())
+      await vi.waitFor(() => expect(createAppQuote).toHaveBeenCalledOnce())
+      const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
+      expect([source, reference]).toEqual([{ reference: "ABC-1", option: 2, relation: "alternative" }, null])
+      expect(body.values.quote_details).toEqual([{ quote_name: "Fleet", insured: "Acme", ...DATES, effective_date: "2026-08-08" }])
+    })
+
+    it("makes no change of a policy holding a row with no place on the sheets, which it would take off, and a duplicate of one", async () => {
+      policy(HELD, {}, ["policy row 2 (CA)"])
+      shown()
+      await open("mta")
+      key("Effective date", "2026-08-08")
+
+      expect(create()).toBeDisabled()
+      expect(create()).toHaveAttribute("title", "The policy holds a row with no place on the current sheets")
+      expect(windowShown()).toHaveTextContent("policy row 2 (CA)")
+      await act(() => store().create())
+      expect(createAppQuote).not.toHaveBeenCalled()
+      act(() => store().close())
+
+      await act(() => store().openDerived({ reference: "ABC-1", option: 1, relation: "duplicate" }, { label: "ABC-1/1" }))
+      key("Quote reference", "XYZ-1")
+      expect(create()).toBeEnabled()
+    })
+
+    it("offers back a kept MTA as the window it was, its date still held to its days", async () => {
+      policy()
+      vi.mocked(createAppQuote).mockRejectedValue(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch")))
+      shown()
+      await open("mta")
+      key("Effective date", "2026-08-08")
+      fireEvent.click(create())
+      await vi.waitFor(() => expect(readKeptCreation(KEPT)).toMatchObject({ kind: "mta", earliest: "2026-01-01", source: { content_version: 3 } }))
+      useNewQuoteStore.setState({ shown: null })
+
+      act(() => store().offerKept())
+
+      expect(screen.getByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
+      expect(labels()).toEqual(["quote_reference", "effective_date", "insured", "broker", "is_renewal"])
+      expect(field("Effective date")).toHaveValue("2026-08-08")
+    })
   })
 
   it("marks the reference left empty when Create is pressed from it being typed in, then sends what it holds, a required detail left empty", async () => {
@@ -542,15 +663,15 @@ describe("NewQuoteWindow", () => {
   })
 
   it("asks for nothing on a form without quote_details, and the reference alone as its table holds it", () => {
-    expect(windowFields(sheetForm())).toEqual([])
+    expect(windowFields(sheetForm(), "new")).toEqual([])
 
     const details = detailsTable()
     details.inputs = details.inputs.filter((column) => column.name !== "quote_reference")
     const bare = { ...sheetForm(), schema: { tables: [details] } }
-    const fields = windowFields(bare)
+    const fields = windowFields(bare, "new")
     // quote_option, now first, is Haute's own and no reference.
     expect(fields.map((field) => field.found?.column.name)).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal"])
-    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], "", { quote_name: "Fleet" })).toEqual({})
+    expect(windowProblems(bare, [{ key: "gone", found: null }, ...fields], { kind: "new", earliest: null, reference: "", details: { quote_name: "Fleet" } })).toEqual({})
   })
 
   it("asks for the reference under the name the release's form gives it, and makes the quote's values under it", async () => {
