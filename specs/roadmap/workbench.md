@@ -746,7 +746,7 @@ Built in this order, each step working in the app as it stands:
    option and there is no column to hold its term.
 2. **The previous version.** Built. The four new columns of `quote_details`, then the previous
    version's ports and request section, in every way a pipeline runs, Preview among them.
-3. **MTAs and cancellations.** `content_version` and `source_version`, and with them the SQL
+3. **MTAs and cancellations.** Built. `content_version` and `source_version`, and with them the SQL
    that adds the store's own columns to a database in use. Until step 5 the new entries are
    rows of today's list, their type shown.
 4. **Endorse.** On final, bound and actioned entries, with `haute_activity`'s two columns.

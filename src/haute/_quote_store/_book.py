@@ -62,6 +62,7 @@ from haute._quote_store._rows import (
     output_rows,
     rendered_outputs,
     version_section,
+    with_hidden_defaults,
     with_outputs,
 )
 from haute._quote_store._schema import (
@@ -670,7 +671,8 @@ class QuoteBook:
             self._check_tables(connection)
         quote = self._get(connection, reference, option)
         rows = self._rows(connection, reference, option)
-        values, dropped = cells(self._form, rows, self._schema.kept)
+        held, dropped = cells(self._form, rows, self._schema.kept)
+        values = with_hidden_defaults(self._form, held, rows)
         outputs = rendered_outputs(self._form, rows) if quote.priced else None
         return OpenQuote(quote=quote, values=values, outputs=outputs, dropped=dropped)
 
@@ -1566,13 +1568,14 @@ class QuoteBook:
                 f"{quote.label} has changed since you opened it: open it again to make {said} of "
                 "it as it stands."
             )
-        opened = self._open(connection, quote.reference, quote.option, checked=True)
-        if opened.dropped:
+        rows = self._rows(connection, quote.reference, quote.option)
+        values, dropped = cells(self._form, rows, self._schema.kept, whole=kind == "cancellation")
+        if dropped:
             raise QuoteNotReadyError(
-                f"{quote.label} holds {', '.join(opened.dropped)}, which the form no longer "
+                f"{quote.label} holds {', '.join(dropped)}, which the form no longer "
                 f"allows: {said} of it would take that off the policy."
             )
-        return _Made(kind, source, quote, opened.values if kind == "cancellation" else None)
+        return _Made(kind, source, quote, values if kind == "cancellation" else None)
 
     def _refuse_not_current(self, quote: AppQuote, instead: str) -> None:
         """Refuse what only the current version of a policy takes, once *quote*'s reference has

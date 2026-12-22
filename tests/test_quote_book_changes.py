@@ -28,6 +28,7 @@ from haute._quote_store import (
     open_book,
 )
 from haute._workbench_form import FormSpec, with_quote_details
+from haute._workbench_tables import quote_request
 from tests._store_servers import Target
 from tests.test_quote_book import (
     ANA,
@@ -184,7 +185,79 @@ def test_a_cancellation_holds_what_its_version_does_but_its_date_reason_and_fee(
         )
         assert quote.details["insured"] == "Acme Haulage" and "broker" not in quote.details
     now = book.read("A-1", 2).values
-    assert (now["policy"], now["vehicles"]) == (held["policy"], held["vehicles"])
+    # Its cells say which boxes are unticked, which the version's leave out.
+    ticked = {
+        name: [{key: cell for key, cell in row.items() if cell is not False} for row in rows]
+        for name, rows in now.items()
+    }
+    assert (ticked["policy"], ticked["vehicles"]) == (held["policy"], held["vehicles"])
+
+
+def _hiding() -> FormSpec:
+    """The policy with sheets hiding on a cancellation what they show on any other entry, and,
+    unless the region is the south, a limit started at 5,000 and a box."""
+    schema = FORM.model_dump(mode="json", by_alias=True)["schema"]
+    policy = next(table for table in schema["tables"] if table["name"] == "policy")
+    limit = column("cover_limit", "float", default_value="5000")
+    policy["inputs"] += [limit, column("flood", "bool")]
+
+    def widget(at: int, kind: str, table: str, names: list[str], *tests: dict[str, Any]) -> Any:
+        return {
+            "id": f"w_{at}",
+            "name": f"w_{at}",
+            "type": kind,
+            **{"x": 0, "y": at * 120, "w": 400, "h": 100},
+            "fields": [{"table": table, "column": name} for name in names],
+            "show_when": {"match": "all", "conditions": list(tests)},
+        }
+
+    kept = {"table": "quote_details", "column": "transaction_type"}
+    whole: dict[str, Any] = {**kept, "op": "not_equals", "values": ["cancellation"]}
+    south = {"table": "policy", "column": "region", "op": "equals", "values": ["south"]}
+    widgets = [
+        widget(0, "collection", "policy", ["region", "drivers", "telematics"], whole),
+        widget(1, "tableInput", "vehicles", ["value", "garaged"], whole),
+        widget(2, "collection", "policy", ["cover_limit", "flood"], south),
+        widget(3, "collection", "quote_details", ["transaction_type"]),
+    ]
+    section = {"id": "s", "title": "s", "height": 600, "widgets": widgets}
+    page = {"id": "p", "title": "Sheet 1", "width": 1280, "sections": [section]}
+    return with_quote_details(
+        FormSpec.model_validate({"name": PROJECT, "schema": schema, "pages": [page]})
+    )
+
+
+def test_a_cancellation_holds_and_prices_what_its_sheets_hide_as_its_version_does(
+    store: Target,
+) -> None:
+    """Hidden there alone, a value is the policy's still; and what the version holds nothing in
+    is neither at its default nor unticked."""
+    form = _hiding()
+    store.make(form)
+    with _opened(store, form) as book:
+        bound = bind(book, final_quote(book))
+        made = change(book, bound, "cancellation")
+        saved = save_change(book, made, values=change_values(cancellation_reason="Unpaid"))
+        opened = book.read("A-1", 2)
+        previous = book.previous("A-1", 2)
+
+    for table, held in (
+        ("policy", "region, drivers, telematics, cover_limit, flood"),
+        ("vehicles", "row_number, reg, value, garaged"),
+    ):
+        first, second = (
+            sorted(sql(store, f"SELECT {held} FROM {table} WHERE quote_option = {option}"))
+            for option in (1, saved.option)
+        )
+        assert first == second
+    unheld = sql(store, "SELECT cover_limit, flood FROM policy WHERE quote_option = 2")
+    assert unheld == [(None, None)]
+    request = quote_request(form, opened.values)
+    assert request["policy"] == {
+        name: value for name, value in previous["inputs"]["policy"].items() if value is not None
+    }
+    assert request["policy"]["telematics"] is False and "flood" not in request["policy"]
+    assert [row["garaged"] for row in request["vehicles"]] == [True, False]
 
 
 def test_a_change_is_made_only_of_the_version_the_policy_stands_at(book: QuoteBook) -> None:

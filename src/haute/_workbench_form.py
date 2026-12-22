@@ -1590,6 +1590,14 @@ def entry_type(value: object) -> TransactionType | None:
     return next((kind for kind in TRANSACTION_TYPES if kind == value), None)
 
 
+def cancels(rows: Mapping[str, Sequence[Mapping[str, Any]]]) -> bool:
+    """Whether a quote's *rows*, by table name, as its sheets or the store hold them, are a
+    cancellation's, whose every input is as the version it cancels holds it: one its sheets hide
+    too, and a box unticked or holding nothing as that one is."""
+    details = next(iter(rows.get(QUOTE_DETAILS_NAME) or ()), None) or {}
+    return entry_type(details.get(TRANSACTION_TYPE)) == "cancellation"
+
+
 def details_rules(name: str, reference: str) -> frozenset[str]:
     """Which of ``DETAILS_TYPED`` the column *name* of ``quote_details`` takes: none for one
     the app sets, those :data:`CHANGE_DETAILS` names for one saying what a change is, and

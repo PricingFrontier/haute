@@ -33,7 +33,7 @@ from haute._quote_store import (
     open_book,
     store_url,
 )
-from haute._quote_store._rows import cells
+from haute._quote_store._rows import cells, with_hidden_defaults
 from haute._types import PipelineGraph
 from haute._workbench_app import (
     EASY_AUTH_NAME,
@@ -538,7 +538,8 @@ def test_a_hidden_cell_opens_at_its_default_only_where_that_changes_nothing_show
     )
     held = {"state": "NY", "cover": None, "own": None, "cover_limit": None, "unticked": False}
 
-    values, _ = cells(spec, {"policy_details": [held]})
+    rows = {"policy_details": [held]}
+    values = with_hidden_defaults(spec, cells(spec, rows)[0], rows)
 
     # Their own box ticked would show the limits it was saved hidden with, so it stays as
     # saved; the limit opens at its default, and the box held unticked stays so.

@@ -4458,6 +4458,15 @@
       ]
     },
     {
+      "name": "a cancellation hides the same and leaves nothing out, as every input is its version's",
+      "form": "quote",
+      "values": {"quote_details": [{"transaction_type": "cancellation"}]},
+      "hidden_pages": ["p_bi", "p_ext"],
+      "hidden_sections": ["s_bi", "s_ext"],
+      "hidden_widgets": ["w_bi", "w_ext", "w_fleet", "w_items"],
+      "hidden_columns": []
+    },
+    {
       "name": "a ticked box shows the sheet waiting on it",
       "form": "quote",
       "values": {"policy": [{"bi_cover": true}]},

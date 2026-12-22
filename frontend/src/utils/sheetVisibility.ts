@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { entryType, hasInputs, isLockedInput, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, typedInputs, untypedDetails, type TransactionType } from "./quoteIdentity"
+import { entryType, hasInputs, isLockedInput, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, transactionType, typedInputs, untypedDetails, type TransactionType } from "./quoteIdentity"
 import { isDay } from "./isoDate"
 import {
   filled,
@@ -671,7 +671,8 @@ function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
   const shown = shownColumns()
   const onWidgets = new Set(entered.map(({ column }) => column))
   const hidden = new Set<string>()
-  for (const table of spec.schema.tables) {
+  // A cancellation leaves nothing out: it holds every input as the version it cancels does.
+  for (const table of transactionType(rows) === "cancellation" ? [] : spec.schema.tables) {
     if (!hasInputs(table)) continue
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)

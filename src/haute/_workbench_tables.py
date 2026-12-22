@@ -41,6 +41,7 @@ from haute._workbench_form import (
     QUOTE_OPTION,
     ColumnType,
     IndexKind,
+    cancels,
     identity_columns,
     index_text_limit,
     led_by,
@@ -856,6 +857,7 @@ def _quoted(
     """:func:`sample_quote`'s quote whatever is typed, each many-row table's rows' numbers on
     the sheet, by its name, and whether anything is typed. A row nothing is typed in is left
     out, unless *carried* says it holds something the sheets do not show."""
+    held = cancels(spec.sample)
     sample: dict[str, Any] = {}
     numbers: dict[str, list[int]] = {}
     typed = False
@@ -886,7 +888,8 @@ def _quoted(
         numbered = [
             (number, record)
             for number, row in enumerate(rows, 1)
-            if (record := _record(columns, row, number)) or (carried is not None and carried(row))
+            if (record := _record(columns, row, number, held=held))
+            or (carried is not None and carried(row))
         ]
         if numbered:
             records = [record for _, record in numbered]
@@ -1117,11 +1120,18 @@ def typed_index_problems(
 
 
 def _record(
-    columns: Sequence[SchemaColumn], row: Mapping[str, str | bool], number: int
+    columns: Sequence[SchemaColumn],
+    row: Mapping[str, str | bool],
+    number: int,
+    *,
+    held: bool = False,
 ) -> dict[str, Any]:
     """Row *number*'s values in *columns* by column name, or nothing when nothing was typed
-    in them: a numbered index holds the row's number, and a typed one left blank nothing."""
-    if not any(_filled(row.get(column.name)) for column in columns if column.index != "numbered"):
+    in them: a numbered index holds the row's number, and a typed one left blank nothing. In a
+    row *held* as a cancellation's is, its cells say which boxes are unticked, and one left out
+    holds nothing."""
+    typing = [row.get(column.name) for column in columns if column.index != "numbered"]
+    if not any(_filled(raw) or (held and raw is False) for raw in typing):
         return {}
     record: dict[str, Any] = {}
     for column in columns:
@@ -1134,7 +1144,7 @@ def _record(
         elif raw is True:
             # A ticked box, even in a column that is no longer True/false.
             record[column.name] = True
-        elif column.type == "bool":
+        elif column.type == "bool" and (raw is False or not held):
             record[column.name] = False
     return record
 

@@ -32,6 +32,7 @@ from haute._workbench_form import (
     FormSpec,
     SchemaColumn,
     SchemaTable,
+    cancels,
     entry_type,
     identity_names,
 )
@@ -412,8 +413,14 @@ def _sent(value: Any) -> Any:
 
 
 def _row_cells(
-    table: SchemaTable, row: Mapping[str, Any], kept: Sequence[tuple[str, str]] = ()
+    table: SchemaTable,
+    row: Mapping[str, Any],
+    kept: Sequence[tuple[str, str]] = (),
+    *,
+    whole: bool = False,
 ) -> dict[str, Cell]:
+    """*row*'s cells, its *kept* values in its kept field; with *whole*, as a cancellation's
+    say, an unticked box is a cell of its own, told from one holding nothing."""
     details = table.name == QUOTE_DETAILS_NAME
     # The identity a table of the form's leads with is no cell of its sheet.
     identity = {column.name for column in table.inputs[: len(table.inputs) - len(table.own_inputs)]}
@@ -425,7 +432,7 @@ def _row_cells(
         if details and column.name == TRANSACTION_TYPE:
             # Saved before the column, a quote is a new one.
             value = entry_type(value) or value
-        cell = sheet_cell(column, value)
+        cell = False if whole and value is False else sheet_cell(column, value)
         if cell is not None:
             cells[column.name] = cell
     carried = _kept_json(row, kept)
@@ -435,16 +442,21 @@ def _row_cells(
 
 
 def cells(
-    form: FormSpec, rows: Mapping[str, Rows], kept: KeptColumns | None = None
+    form: FormSpec,
+    rows: Mapping[str, Rows],
+    kept: KeptColumns | None = None,
+    *,
+    whole: bool = False,
 ) -> tuple[Values, list[str]]:
     """The values *rows* (by table name) read back as on the sheets, and each row that no longer
     fits them: a many-row table's rows in its index's order (:func:`index_order`), a numbered
     index's in their places, a gap a blank row and a row whose index is no number after them;
     a row of an index of values whose value is no longer allowed left out and named as
-    ``table row N (value)``; each empty cell the sheets hide in a one-row table starting at its
-    default (:func:`_hidden_defaults`). With *kept*, each row carries its values in the store's
-    columns outside the form in its kept field (:data:`KEPT_KEY`)."""
+    ``table row N (value)``. With *kept*, each row carries its values in the store's columns
+    outside the form in its kept field (:data:`KEPT_KEY`). A cancellation's say which boxes are
+    unticked, and with *whole* so do any other's, to make one of."""
     kept = kept or {}
+    whole = whole or cancels(rows)
     values: Values = {}
     dropped: list[str] = []
     for table in form.data_schema.tables:
@@ -452,7 +464,7 @@ def cells(
             continue
         held = rows.get(table.name, [])
         if table.rows == "one":
-            row = _row_cells(table, held[0], kept.get(table.name, ())) if held else {}
+            row = _row_cells(table, held[0], kept.get(table.name, ()), whole=whole) if held else {}
             if row:
                 values[table.name] = [row]
             continue
@@ -467,7 +479,7 @@ def cells(
             after: list[dict[str, Cell]] = []
             for row in ordered:
                 number = _row_number(row.get(index.name))
-                cells_of = _row_cells(table, row, columns)
+                cells_of = _row_cells(table, row, columns, whole=whole)
                 if number is None or number in placed:
                     after.append(cells_of)
                 else:
@@ -483,10 +495,10 @@ def cells(
                 if allowed is not None and value not in allowed:
                     dropped.append(f"{table.name} row {place} ({value})")
                     continue
-                listed.append(_row_cells(table, row, columns))
+                listed.append(_row_cells(table, row, columns, whole=whole))
         if listed:
             values[table.name] = listed
-    return _hidden_defaults(form, values, rows), dropped
+    return values, dropped
 
 
 def _row_number(value: Any) -> int | None:
@@ -498,16 +510,16 @@ def _row_number(value: Any) -> int | None:
     return number if number is not None and number >= 1 else None
 
 
-def _hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows]) -> Values:
-    """*values* with each cell of a one-row input table that the sheets hide for them, and
-    that the store holds null, holding the default a new quote starts its column with: the
-    store keeps nothing of a hidden cell, so a sheet hidden when the quote was saved shows its
-    defaults once it shows. A box held unticked is false, not null, and stays unticked, and
-    ``quote_details`` is stored whole, its cells read as saved. A default can show what holds
-    it, as a box ticked by default showing the sheet it is on, which would show and price what
-    the quote was not saved with: the defaults are filled together when together they change
-    nothing that shows, else one at a time in the schema's order, each that would change it
-    left out."""
+def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows]) -> Values:
+    """*values*, which *rows* read back as (:func:`cells`), with each cell of a one-row input
+    table that the sheets hide for them, and that the store holds null, holding the default a
+    new quote starts its column with: the store keeps nothing of a hidden cell, so a sheet
+    hidden when the quote was saved shows its defaults once it shows. A box held unticked is
+    false, not null, and stays unticked, and ``quote_details`` is stored whole, its cells read
+    as saved. A default can show what holds it, as a box ticked by default showing the sheet it
+    is on, which would show and price what the quote was not saved with: the defaults are filled
+    together when together they change nothing that shows, else one at a time in the schema's
+    order, each that would change it left out."""
     shown = visibility(form, values)
     starts = [
         (table.name, column.name, start)

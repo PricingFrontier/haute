@@ -6,8 +6,9 @@
  * a row for each input row, whatever the answer gave it, and none of the quote's identity.
  */
 import type { FormSpec, SchemaTable } from "../api/types"
-import { earliestChange, hasInputs, hasOutputs, identityNames, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
-import type { PricedRows } from "./sheetValues"
+import { earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { rowFilled, type PricedRows } from "./sheetValues"
+import { columnKey, sheetVisibility } from "./sheetVisibility"
 import type { SampleRow } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
 
@@ -88,5 +89,30 @@ export function withPolicyChange(form: FormSpec, price: Priced, change: PolicyCh
   const row: SampleRow = { ...details, [QUOTE_DETAILS.transaction_type]: change, [QUOTE_DETAILS.effective_date]: effective }
   delete row[QUOTE_DETAILS.cancellation_reason]
   delete row[QUOTE_DETAILS.cancellation_fee]
-  return { ...form, sample: { ...form.sample, [QUOTE_DETAILS_NAME]: [row, ...rest] }, previous: pricedVersion(form, price) }
+  const sample = { ...form.sample, [QUOTE_DETAILS_NAME]: [row, ...rest] }
+  return { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price) }
+}
+
+/**
+ * `sample`, made of `form`'s as a cancellation of it, each input as the version it cancels holds
+ * it (`cells` with `whole`): without what the sheets hid of that version, which it leaves out, and
+ * with each of its unticked boxes a cell of its own, as a cancellation's one left out holds nothing.
+ */
+function asCancelled(form: FormSpec, sample: FormSpec["sample"]): FormSpec["sample"] {
+  const { hidden } = sheetVisibility(form, form.sample)
+  // The app sets these itself, and Preview's sample holds none of them.
+  const managed = managedDetails(referenceName(form))
+  const held: FormSpec["sample"] = { ...sample }
+  for (const table of form.schema.tables) {
+    const rows = sample[table.name]
+    if (rows === undefined || !hasInputs(table)) continue
+    const whole = table.name === QUOTE_DETAILS_NAME
+    const inputs = table.inputs.filter((column) => (whole ? !managed.has(column.name) : !hidden.has(columnKey(table.name, column.name))))
+    const boxes = Object.fromEntries(inputs.filter((column) => column.type === "bool").map((column) => [column.name, false]))
+    held[table.name] = rows.map((row) => {
+      const cells = whole ? row : Object.fromEntries(Object.entries(row).filter(([name]) => !hidden.has(columnKey(table.name, name))))
+      return rowFilled(table, cells) ? { ...boxes, ...cells } : cells
+    })
+  }
+  return held
 }

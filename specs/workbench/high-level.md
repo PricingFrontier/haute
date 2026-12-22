@@ -3163,7 +3163,8 @@ Out of scope:
     quote as typed, the sample saved with them, and are in the quote again once their
     column shows. The server leaves them out where it makes a quote of the form's values,
     so the sample priced in Preview, the sample a Workbench Input previews on and the
-    app's quote leave out the same values.
+    app's quote leave out the same values. A cancellation leaves nothing out, holding every
+    input as the version it cancels does (What it takes from its version, below).
   - **While building** a new quote decides, its defaults alone typed: a hidden sheet's tab, a hidden section, a
     hidden component and a hidden field are drawn faded, still shown, selected and edited
     like any other, the sheet's sections and a component's fields keeping their places;
@@ -3724,7 +3725,8 @@ Out of scope:
   validation is the pipeline's to fill; the quote's reference, `quote_option`, `created_date`, `created_by` and the details the
   underwriter types do. Every column of `quote_details` is stored, and each that reaches the
   pipeline is priced, whatever the sheets hide; any other cell a Show when hides is saved
-  blank, as the request leaves it out, so the input tables hold what the quote was priced on.
+  blank, as the request leaves it out, so the input tables hold what the quote was priced on,
+  but on a cancellation, which leaves nothing out.
   Read back, such a cell of a one-row table, null in the store, holds its column's default
   (`cells`), as a new quote starts it, where the defaults change nothing that shows: they
   are filled together when together they change nothing, else one at a time in the
@@ -3846,7 +3848,13 @@ Out of scope:
   *What it takes from its version.* An MTA's `inception_date`, `expiry_date` and `quote_name`
   are its version's, and so is every input of a cancellation but its date, its reason and its
   fee, a row's kept values among them. The server writes them over whatever a page sends, as
-  it does the details it sets, as the entry is made and at every save.
+  it does the details it sets, as the entry is made and at every save. What a cancellation
+  holds does not depend on what its sheets show: an input they hide on the cancellation alone,
+  as a condition on `transaction_type` can, is stored and priced as the version holds it. One
+  the version holds nothing in holds nothing: no default is filled in, and a tick box is
+  unticked only where the version's is, which a cancellation's cells say with `false`, where
+  any other entry's leave an unticked box out. An MTA is typed, so it leaves out what its
+  sheets hide as any quote does.
 
   *Out of date.* An entry at quote is out of date once the version it was made from is no
   longer the current one, or that version's `content_version` is no longer its
