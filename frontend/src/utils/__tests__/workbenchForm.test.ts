@@ -963,6 +963,38 @@ describe("what the sheets show", () => {
     expect(many.previous?.outputs.policy).toEqual({ state: "NY" })
   })
 
+  describe("a column moved between the blocks of a version in any shape", () => {
+    const one = (column: string) => ({ [column]: 1 })
+    const list = (column: string) => [{ table_index: 1, [column]: 1 }, { table_index: 2, [column]: 2 }]
+    const parts = { absent: () => undefined, "one row": one, "a list": list }
+    const shapes = Object.keys(parts) as (keyof typeof parts)[]
+    const cases = (["one", "many"] as const).flatMap((rows) => shapes.flatMap((from) => shapes.map((to) => ({ rows, from, to }))))
+    /** Every value the version holds of the table but its index, by column. */
+    const values = (spec: FormSpec) =>
+      [spec.previous?.inputs.equipment, spec.previous?.outputs.equipment]
+        .flat()
+        .flatMap((row) => Object.entries((row ?? {}) as Record<string, unknown>))
+        .filter(([name]) => name !== "table_index")
+        .map(([name, value]) => `${name} ${value}`)
+        .sort()
+
+    it.each(cases)("of a table of $rows, $from moved to $to, loses no value and folds no list", ({ rows, from, to }) => {
+      const table = { ...parts }
+      const inputs = table[from]("value")
+      const outputs = table[to]("premium")
+      const previous = { inputs: inputs === undefined ? {} : { equipment: inputs }, outputs: outputs === undefined ? {} : { equipment: outputs } }
+      const spec = { ...setSchemaTableRows(sheet(), "equipment", rows), previous }
+
+      const moved = moveSchemaColumn(spec, "equipment", "value", "outputs", 0)
+
+      expect(values(moved)).toEqual(values(spec))
+      const held = moved.previous?.outputs.equipment
+      if (inputs === undefined && outputs === undefined) expect(held).toBeUndefined()
+      else expect(Array.isArray(held)).toBe(Array.isArray(inputs) || Array.isArray(outputs))
+      if (inputs === undefined) expect(held).toEqual(outputs)
+    })
+  })
+
   it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
     const fresh = newQuoteSample(sheet())
     const previous = { inputs: {}, outputs: { equipment: [] } }
