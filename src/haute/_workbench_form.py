@@ -1428,6 +1428,8 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "source_reference",
         "source_option",
         "source_relation",
+        "content_version",
+        "source_version",
         "handover_note",
         "note_by",
         "note_at",

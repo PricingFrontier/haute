@@ -1071,7 +1071,9 @@ def _removed_note(
 
 def _column(schema: StoreSchema, step: Step) -> Column[Any]:
     """A fresh copy of the store's column *step* adds, nullable as every column a table gains."""
-    found = schema.by_name(step.table_key).table.c[str(step.column)]
+    activity = step.table_key == ACTIVITY_TABLE
+    table = schema.activity if activity else schema.by_name(step.table_key).table
+    found = table.c[str(step.column)]
     return Column(found.name, found.type, nullable=True)
 
 

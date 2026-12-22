@@ -8,7 +8,8 @@ and each column of the form's tables the database holds and the form does not
 (:class:`Extra`); and the plan (:mod:`._migrate`) that brings the tables to the form from what
 is there. A table or column of the form is the database's of the same name; a column the
 database lacks is a rename of one the database holds and the form does not where the analyst
-paired them (:class:`Rename`). Each other way
+paired them (:class:`Rename`). A column of the store's own the database lacks is added where
+the store lets it take a null. Each other way
 a matched table or column differs (taking a null, its key, its reference, its collation, the
 store's own columns) is a note the plan's SQL heads with, which no statement of it changes.
 
@@ -47,7 +48,13 @@ from haute._quote_store._migrate import (
     retype_superseded,
 )
 from haute._quote_store._providers import Provider
-from haute._quote_store._schema import ACTIVITY_TABLE, StoreSchema, store_schema, structure
+from haute._quote_store._schema import (
+    ACTIVITY_TABLE,
+    StoreSchema,
+    is_store_column,
+    store_schema,
+    structure,
+)
 from haute._quote_store._store import (
     QuoteStoreEnvironmentError,
     QuoteStoreUnreachableError,
@@ -206,6 +213,8 @@ class _Matcher:
         self.differences: list[Difference] = []
         self.extras: list[Extra] = []
         self.notes: list[str] = []
+        #: The store's own columns the plan adds.
+        self.own: list[Step] = []
         self.tables: list[dict[str, Any]] = []
         self.counts: dict[Key, int] | None = {}
 
@@ -254,7 +263,8 @@ class _Matcher:
     ) -> None:
         """The columns of *expected* the store keeps that the form does not (its own, the
         identity of ``haute_activity``), each missing, of another kind or nullable otherwise
-        a note on its field (on the table for activity, which has no schema field)."""
+        marked on its field (on the table for activity, which has no schema field): one missing
+        that takes a null added by the plan, and anything else a note."""
         for column in expected.columns:
             if column.name in skip:
                 continue
@@ -262,9 +272,14 @@ class _Matcher:
             where = f"{expected.name}.{column.name}"
             column_key = column.name if table_key is not None else None
             if held is None:
-                self.note(
-                    table_key, column_key, "store", f"{where}, the store's own column, is missing"
-                )
+                missing = f"{where}, the store's own column, is missing"
+                if column.nullable:
+                    self.differ(table_key, column_key, "store", missing)
+                    self.own.append(
+                        Step("add column", expected.name, expected.name, column.name, column.name)
+                    )
+                else:
+                    self.note(table_key, column_key, "store", missing)
                 continue
             for _, said in column_problems(column, held, self.dialect):
                 self.note(
@@ -334,7 +349,8 @@ def additions_plan(form: FormSpec, catalogue: Catalogue, comparison: Comparison)
     holds under the form's name; and each many-row table's key moved to its index
     (:func:`_key_step`). A column the analyst paired is added afresh at its type, so its
     change is none of these (:func:`retype_superseded`); an index's or a reshaped table's is
-    a note there, never a type change. The structure before is every table and column of the
+    a note there, never a type change. The store's own columns the comparison adds are added
+    here as it adds them. The structure before is every table and column of the
     catalogue by name, those the comparison matched with its keys, types and nullability,
     which a type change and a key's are written from.
 
@@ -410,6 +426,11 @@ def additions_plan(form: FormSpec, catalogue: Catalogue, comparison: Comparison)
             if column["name"].casefold() not in present
         )
         steps.extend(step for step in retypes if step.table_key == table["key"])
+    steps.extend(
+        step
+        for step in compared.steps
+        if step.kind == "add column" and is_store_column(step.table, step.column)
+    )
     live = {table["name"]: table for table in (compared.before or {}).get("tables", [])}
     before: list[dict[str, Any]] = []
     for found in catalogue.tables:
@@ -625,7 +646,12 @@ def compare(
         provider=provider,
         reference_refusals=reference_refused,
     )
-    made = replace(made, activity=activity is None, notes=tuple(matcher.notes))
+    made = replace(
+        made,
+        steps=(*made.steps, *matcher.own),
+        activity=activity is None,
+        notes=tuple(matcher.notes),
+    )
     for step in made.steps:
         # A retyped index is marked with its column's type, as any column's is.
         if step.kind == "reshape table" and step.column_key is None:

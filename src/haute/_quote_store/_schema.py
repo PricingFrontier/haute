@@ -167,7 +167,8 @@ def _index_text() -> TypeEngine[Any]:
 
 
 #: The store's own columns of quote_details, in order: each one's name, type and whether it
-#: may be null. None of them is the form's, and no request holds them.
+#: may be null, as one added since the store's first release is, for the rows before it. None
+#: of them is the form's, and no request holds them.
 STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     ("quote_version", BigInteger, False),
     ("saved_at", UtcDateTime, False),
@@ -176,11 +177,22 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     ("source_reference", _reference, True),
     ("source_option", BigInteger, True),
     ("source_relation", lambda: _exact(RELATION_LENGTH), True),
+    # The quote's version when what it holds last changed, and its source's as it was made.
+    ("content_version", BigInteger, True),
+    ("source_version", BigInteger, True),
     ("handover_note", _text, True),
     ("note_by", lambda: _exact(PRINCIPAL_LENGTH), True),
     ("note_at", UtcDateTime, True),
 )
 STORE_COLUMN_NAMES: frozenset[str] = frozenset(name for name, _, _ in STORE_COLUMNS)
+
+
+def is_store_column(table: str, column: str | None) -> bool:
+    """Whether *column* of *table*, by their names, is one the store keeps beside the form's:
+    any of ``haute_activity``'s, or one of :data:`STORE_COLUMNS`."""
+    return column is not None and (
+        table == ACTIVITY_TABLE or (table == QUOTE_DETAILS_NAME and column in STORE_COLUMN_NAMES)
+    )
 
 
 def _named(kind: str, table_name: str) -> str:

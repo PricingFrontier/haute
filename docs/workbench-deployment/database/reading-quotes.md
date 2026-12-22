@@ -60,6 +60,7 @@ A table holds each quote as it was last saved:
 | **saved_at**, **saved_by** | The last save |
 | **priced_release** | The release that priced it |
 | **source_reference**, **source_option**, **source_relation** | The quote it was made from, and how |
+| **content_version**, **source_version** | **quote_version** when its values last changed, and the same for the quote it was made from, as it was then |
 | **handover_note**, **note_by**, **note_at** | The handover note, who wrote it and when |
 
 Beside your tables sits `haute_activity`, a row for each thing done to a quote, who did it and when.

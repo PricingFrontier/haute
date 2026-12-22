@@ -3649,7 +3649,12 @@ Out of scope:
   when the newest save was made, in UTC, and by whom; `priced_release`, the release whose
   pricing the outputs hold, null while the quote is unpriced; `source_reference`,
   `source_option` and `source_relation`, the quote this one was made from and how (a
-  duplicate, a renewal or an alternative); and the note as it stands, `handover_note` with
+  duplicate, a renewal, an alternative, an MTA or a cancellation); `content_version`, the
+  quote's version when what it holds last changed, by its creation or a save and by nothing
+  else, and `source_version`, the `content_version` of the quote this one was made from as
+  it was made, each null on a quote written before the column and then read as 0, which no
+  write gives, so two of them compare as the versions they are with nothing filled in; and
+  the note as it stands, `handover_note` with
   `note_by` and `note_at`, so a quote's note is read whole. No other table holds a column
   of the store's own: a many-row table's rows are numbered by its index, the form's column.
 
@@ -3934,9 +3939,12 @@ Out of scope:
   alone is
   written afresh by each pricing, so a column of it the form no longer holds is cleared by
   the quote's next save, priced or not; from the database,
+  a column of the store's own it lacks, in `quote_details` or `haute_activity`, added as the
+  store types it where the store lets it take a null, as every column of the store's own
+  added since its first release does;
   each other way its tables differ (a column taking a null otherwise, a table keyed,
-  holding unique or referring otherwise, a collation, the store's own columns missing, of
-  another kind or holding less) as a
+  holding unique or referring otherwise, a collation, another column of the store's own
+  missing, or one of another kind or holding less) as a
   note that the SQL does not change it, and each note on a table or column that holds
   values with the quotes holding them; and a name its engine does not keep whole
   (PostgreSQL's 63 bytes), or a table or column taking the name of one the form removes, as
@@ -3944,8 +3952,9 @@ Out of scope:
   names' order. The SQL is one transaction, so a statement that fails leaves the tables as they
   were, and holds nothing of Haute's beyond the tables: nothing reads it back or records
   that it ran, and the check alone judges the tables. No location, credential or value read
-  from a database is shown, logged or written to the project. A Haute release that changes
-  the store's own columns gives their SQL in its upgrade notes.
+  from a database is shown, logged or written to the project. A Haute release that adds
+  columns of the store's own is prepared for as a form that adds a field is: its SQL is
+  exported against each database and run before the release.
 
   **The database's names for the reference.** What reads a database's catalogue takes its
   names from the catalogue, never from a form. The database's reference is the column of

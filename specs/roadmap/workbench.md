@@ -744,7 +744,7 @@ Built in this order, each step working in the app as it stands:
 1. **Bind.** Built. The bound stage, the rules of each action on an option, Bind and its Undo.
    It changes no database: until step 5 every entry is in term 1, so a reference has one bound
    option and there is no column to hold its term.
-2. **The previous version.** The four new columns of `quote_details`, then the previous
+2. **The previous version.** Built. The four new columns of `quote_details`, then the previous
    version's ports and request section, in every way a pipeline runs, Preview among them.
 3. **MTAs and cancellations.** `content_version` and `source_version`, and with them the SQL
    that adds the store's own columns to a database in use. Until step 5 the new entries are
@@ -1115,10 +1115,11 @@ view's list of the columns (`quoteIdentity.ts`) and the fixtures both sides are 
 change with it. A database gets them from the exported SQL before the release, as for a
 field added. The store's own columns, `term`, `content_version` and `source_version` in
 `quote_details` and `effective_date` and `changes` in `haute_activity`, are not the form's:
-today Compare only notes one missing and the script does not add it. The script gains that,
-for every column the store owns, and gives `content_version` the entry's `quote_version`.
-All allow nulls, for the rows before them alone: a new entry holds a value in each that
-applies to it. A null `transaction_type`, in the store or in a request, reads as `new`, so
+before step 3 Compare only noted one missing and the script did not add it. The script gains
+that, for every column the store owns that takes a null, as each of these does, for the rows
+before them alone: a new entry holds a value in each that applies to it. A null
+`content_version` reads as 0, which no write gives, so nothing is filled in: a fill would
+miss an entry the old release makes between the script and the new one. A null `transaction_type`, in the store or in a request, reads as `new`, so
 no frame holds a null one; any other text is refused naming the three.
 
 *Which script upgrades a database.* The one exported against it, as Compare alone has read
@@ -1126,9 +1127,7 @@ which of the store's own columns it holds. The script written from the form alon
 (`/store-sql`, `offline_plan`) compares two forms, so it knows nothing of a store's own
 columns, nor of one of Haute's that both forms are given as they are read: made for a new
 database it holds every column, and made from an earlier form it says to compare the database
-for Haute's own. `content_version` is filled only where it is null. On SQL Server the script
-is one batch, which is compiled before its first statement runs, so the statement filling a
-column the script adds goes through `sp_executesql`, in the same transaction.
+for Haute's own.
 
 *The effective date's check.* One more check beside a column's rules: on an MTA or a
 cancellation, `effective_date` is given, no earlier than the earliest a change to its source
