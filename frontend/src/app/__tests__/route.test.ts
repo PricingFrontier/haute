@@ -26,6 +26,7 @@ describe("routeOf", () => {
       page: "quotes",
       query: { view: "team", stage: "final", search: "acme", assignee: "jo@example.com", sort: "insured" },
     })
+    expect(at("/?stage=bound")).toMatchObject({ page: "quotes", query: { stage: "bound" } })
     expect(at("/quotes/new")).toEqual({ page: "new", from: null })
     expect(at("/quotes/new?from=ABC+1&option=2&as=renewal")).toEqual({ page: "new", from: { reference: "ABC 1", option: 2, relation: "renewal" } })
     expect(at("/quotes/ABC-1/2/")).toEqual({ page: "quote", reference: "ABC-1", option: 2, mode: "read" })

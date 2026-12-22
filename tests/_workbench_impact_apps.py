@@ -196,14 +196,15 @@ class TwoApps:
         self.prod.__exit__(kind, error, trace)
         use_project(self._root)
 
-    def final_quote(self, reference: str, *, vehicles: str, note: str) -> None:
-        """A quote saved priced on production and marked final, as an underwriter makes one."""
+    def final_quote(self, reference: str, *, vehicles: str, note: str, bound: bool = False) -> None:
+        """A quote saved priced on production and marked final, and *bound* when asked, as an
+        underwriter makes one."""
         release = self.prod.get("/api/app/release", headers=SIGNED_IN).json()
         values = {
             "policy_details": [
                 {"state": "NY", "exposure": "1000", "vehicles": vehicles, "note": note}
             ],
-            "quote_details": [DETAILS],
+            "quote_details": [{**DETAILS, "expiry_date": "2027-10-31"}],
         }
         drawn = {"form_revision": release["form_revision"], "release": release["id"]}
         made = self.prod.post(
@@ -233,6 +234,16 @@ class TwoApps:
             headers=SIGNED_IN,
         )
         assert final.status_code == 200, final.text
+        if bound:
+            sold = self.prod.post(
+                f"{address}/bind",
+                json={
+                    "operation": f"bind-{reference}",
+                    "version": final.json()["quote"]["version"],
+                },
+                headers=SIGNED_IN,
+            )
+            assert sold.status_code == 200, sold.text
 
     def _client_for(self, url: str, headers: Mapping[str, str]) -> tuple[TestClient, str]:
         parts = urllib.parse.urlsplit(url)

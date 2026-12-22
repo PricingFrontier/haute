@@ -1,5 +1,5 @@
 """The underwriter app's quote book (specs/workbench): each quote's current state in the form's
-own tables, written whole by a save and read with plain SQL; the two stages; who did what in
+own tables, written whole by a save and read with plain SQL; the three stages; who did what in
 ``haute_activity``; operation keys that make a repeated write write once; and the Quotes
 page's lists. Each test runs on SQLite and on each SQL Server or PostgreSQL server the
 environment names (tests/_store_servers.py)."""
@@ -445,6 +445,24 @@ def sqlserver_locking(request: pytest.FixtureRequest, tmp_path: Path) -> Iterato
         yield target
 
 
+@pytest.fixture(
+    params=[
+        pytest.param(name, marks=pytest.mark.store_servers)
+        for name in configured()
+        if name == "postgresql"
+    ]
+)
+def postgresql_snapshots(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Target]:
+    """A database of the test's own on PostgreSQL whose default is a transaction reading one
+    snapshot throughout, taken as its first statement runs."""
+    with database(request.param, tmp_path) as target:
+        name = make_url(target.url).database
+        target.script(
+            f"ALTER DATABASE {name} SET default_transaction_isolation TO 'repeatable read'"
+        )
+        yield target
+
+
 def test_two_apps_sent_one_creation_at_once_on_a_locking_sql_server(
     sqlserver_locking: Target,
 ) -> None:
@@ -759,6 +777,379 @@ def test_a_final_quote_takes_no_save_until_it_is_amended_with_a_reason(
         store, "SELECT action, actor, reason FROM haute_activity WHERE action = 'amended'"
     ) == [("amended", JO, "Broker asked for a lower excess")]
     assert save(book, amended).version == amended.version + 1
+
+
+# ── Binding ─────────────────────────────────────────────────────────────────
+
+POLICY_YEAR = {"inception_date": "2027-01-01", "expiry_date": "2027-12-31"}
+
+
+def policy_values(**details: Any) -> dict[str, Any]:
+    """A fully keyed quote with its policy dates, *details* over them."""
+    held = {"quote_name": "Fleet", "insured": "Acme Haulage", **POLICY_YEAR, **details}
+    return values(quote_details=[{name: value for name, value in held.items() if value}])
+
+
+def final_quote(
+    book: QuoteBook, reference: str | None = "A-1", source: Source | None = None, **details: Any
+) -> Any:
+    """A quote of its own, or made from *source*, priced and marked final."""
+    typed = policy_values(**details)
+    made = make(book, reference, source=source, values=typed)  # type: ignore[arg-type]
+    ready = save(book, made, values=typed)
+    return book.finalise(
+        ready.reference, ready.option, version=ready.version, actor=ANA, release=RELEASE
+    )
+
+
+def bind(book: QuoteBook, quote: Any, *, by: str = ANA, operation: str | None = None) -> Any:
+    return book.bind(
+        quote.reference,
+        quote.option,
+        operation=operation or op(),
+        version=quote.version,
+        actor=by,
+    )
+
+
+def undo(
+    book: QuoteBook,
+    quote: Any,
+    *,
+    by: str = ANA,
+    operation: str | None = None,
+    reason: str = "Bound the wrong option",
+) -> Any:
+    return book.undo(
+        quote.reference,
+        quote.option,
+        operation=operation or op(),
+        version=quote.version,
+        actor=by,
+        reason=reason,
+    )
+
+
+def test_a_final_quote_is_bound_holding_what_it_held(book: QuoteBook, store: Target) -> None:
+    final = final_quote(book)
+    before = book.read("A-1", 1)
+
+    bound = bind(book, final, by=JO)
+
+    after = book.read("A-1", 1)
+    assert (after.outputs, after.values["policy"], after.values["vehicles"]) == (
+        before.outputs,
+        before.values["policy"],
+        before.values["vehicles"],
+    )
+    assert (bound.stage, bound.priced_release, bound.version) == (
+        "bound",
+        RELEASE,
+        final.version + 1,
+    )
+    assert (bound.final_by, bound.final_at) == (ANA, final.final_at)
+    assert bound.locked_by == JO and bound.locked_at > final.final_at
+    assert after.quote == bound and bound.bound_option == 1
+    assert sql(store, "SELECT stage FROM quote_details") == [("bound",)]
+    assert [entry.action for entry in book.activity("A-1", 1).entries][-2:] == [
+        "finalised",
+        "bound",
+    ]
+
+
+def test_a_quote_not_final_or_archived_is_not_bound(book: QuoteBook) -> None:
+    draft = save(book, make(book, values=policy_values()), values=policy_values())
+    with pytest.raises(QuoteLockedError, match="Mark A-1/1 final before binding it"):
+        bind(book, draft)
+    final = final_quote(book, "B-1")
+    archived = book.archive("B-1", 1, version=final.version, actor=ANA)
+    with pytest.raises(QuoteLockedError, match="B-1/1 is archived: restore it"):
+        bind(book, archived)
+    with pytest.raises(StaleQuoteError, match="has changed since you opened it"):
+        bind(book, final)
+
+    assert (book.get("A-1", 1).stage, book.get("B-1", 1).stage) == ("draft", "final")
+
+
+@pytest.mark.parametrize(
+    ("details", "why"),
+    [
+        ({"inception_date": ""}, "without a value in Inception date: amend it"),
+        (
+            {"inception_date": "", "expiry_date": ""},
+            "without a value in Inception date and Expiry date: amend it",
+        ),
+        (
+            {"inception_date": "2028-01-01"},
+            "with its Inception date after its Expiry date: amend it",
+        ),
+    ],
+)
+def test_a_quote_is_bound_only_with_its_policy_dates_the_right_way_round(
+    book: QuoteBook, details: dict[str, Any], why: str
+) -> None:
+    final = final_quote(book, **details)
+
+    with pytest.raises(QuoteNotReadyError, match=why):
+        bind(book, final)
+
+    assert book.get("A-1", 1) == final
+
+
+def test_a_policy_of_one_day_is_bound(book: QuoteBook) -> None:
+    final = final_quote(book, expiry_date=POLICY_YEAR["inception_date"])
+
+    assert bind(book, final).stage == "bound"
+
+
+def test_a_bound_quote_takes_no_save_amendment_or_archiving(book: QuoteBook) -> None:
+    bound = bind(book, final_quote(book))
+    held = book.read("A-1", 1)
+
+    refused = pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo the bind")
+    with refused:
+        save(book, bound, values=policy_values())
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo the bind"):
+        book.amend("A-1", 1, version=bound.version, actor=ANA, reason="A lower excess")
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound: undo the bind"):
+        book.archive("A-1", 1, version=bound.version, actor=ANA)
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound already"):
+        book.finalise("A-1", 1, version=bound.version, actor=ANA, release=RELEASE)
+    with pytest.raises(QuoteLockedError, match="A-1/1 is bound already"):
+        bind(book, bound)
+    assert book.read("A-1", 1) == held
+
+    # Who it is with, its note and its Exports go on.
+    book.record_export("A-1", 1, version=bound.version, actor=JO)
+    book.set_note("A-1", 1, actor=JO, note="Documents sent")
+    assigned = book.assign("A-1", 1, version=bound.version, actor=ANA, assignee=JO)
+    assert (assigned.stage, assigned.assignee, assigned.locked_by) == ("bound", JO, ANA)
+
+
+def test_a_reference_has_one_bound_option_and_the_rest_are_no_way_on(book: QuoteBook) -> None:
+    first = final_quote(book)
+    second = final_quote(book, None, Source("A-1", 1, "alternative"))
+    draft = make(book, None, source=Source("A-1", 1, "alternative"), values=policy_values())
+    bound = bind(book, second)
+
+    with pytest.raises(QuoteLockedError, match="A-1/2 is bound already: a reference has one"):
+        bind(book, first)
+    for option in (1, 2, 3):
+        with pytest.raises(QuoteLockedError, match="A-1/2 is bound, so A-1 takes no alternative"):
+            make(book, None, source=Source("A-1", option, "alternative"))
+    with pytest.raises(QuoteLockedError, match="A-1/2 is bound: renew it rather than A-1/1"):
+        make(book, "R-1", source=Source("A-1", 1, "renewal"))
+
+    # What is made from the bound one, or copied from any, is made, and a draft beside it saves
+    # and is marked final.
+    assert make(book, "R-2", source=Source("A-1", 2, "renewal")).source == Source(
+        "A-1", 2, "renewal"
+    )
+    assert make(book, "D-1", source=Source("A-1", 1, "duplicate")).stage == "draft"
+    ready = save(book, draft, values=policy_values())
+    final = book.finalise("A-1", 3, version=ready.version, actor=ANA, release=RELEASE)
+    assert (final.stage, final.bound_option, bound.bound_option) == ("final", 2, 2)
+
+
+def test_an_undo_takes_a_bound_quote_back_to_final_giving_a_reason(book: QuoteBook) -> None:
+    final = final_quote(book)
+    held = book.read("A-1", 1)
+    bound = bind(book, final)
+    with pytest.raises(QuoteStoreError, match="Give a reason for undoing a bind"):
+        undo(book, bound, reason="  ")
+
+    back = undo(book, bound, by=JO)
+
+    after = book.read("A-1", 1)
+    assert (back.stage, back.bound_option, back.locked_by) == ("final", None, None)
+    assert (back.final_by, back.final_at) == (ANA, final.final_at)
+    assert (after.outputs, after.values["policy"]) == (held.outputs, held.values["policy"])
+    newest = book.activity("A-1", 1).entries[-1]
+    assert (newest.action, newest.actor, newest.reason) == ("undone", JO, "Bound the wrong option")
+    with pytest.raises(QuoteLockedError, match="A-1/1 is not bound"):
+        undo(book, back)
+    draft = book.amend("A-1", 1, version=back.version, actor=ANA, reason="A lower excess")
+    assert save(book, draft, values=policy_values()).stage == "draft"
+
+
+def test_an_undo_is_refused_while_a_renewal_rests_on_the_quote(book: QuoteBook) -> None:
+    bound = bind(book, final_quote(book))
+    # A duplicate rests on nothing.
+    make(book, "D-1", source=Source("A-1", 1, "duplicate"))
+    renewal = make(book, "R-1", source=Source("A-1", 1, "renewal"), values=policy_values())
+
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to R-1/1: archive R-1/1"):
+        undo(book, bound)
+    # The renewal archived, its alternative rests on the quote as it did.
+    beside = make(book, None, source=Source("R-1", 1, "alternative"), values=policy_values())
+    book.archive("R-1", 1, version=renewal.version, actor=ANA)
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to R-1/2: archive R-1/2"):
+        undo(book, bound)
+
+    book.archive("R-1", 2, version=beside.version, actor=ANA)
+    assert undo(book, bound).stage == "final"
+
+
+def test_a_bind_and_an_undo_sent_again_act_once(book: QuoteBook) -> None:
+    final = final_quote(book)
+    key, back_key = op(), op()
+
+    bound = bind(book, final, operation=key)
+    assert bind(book, final, operation=key) == bound
+    with pytest.raises(QuoteStoreError, match="used for another write"):
+        undo(book, bound, operation=key)
+
+    back = undo(book, bound, operation=back_key)
+    assert undo(book, bound, operation=back_key) == back
+    actions = [entry.action for entry in book.activity("A-1", 1).entries]
+    assert (actions.count("bound"), actions.count("undone")) == (1, 1)
+
+    # Undone since, the bind sent again says so rather than binding it again.
+    with pytest.raises(WriteSupersededError, match="Your bind of A-1/1 landed at"):
+        bind(book, final, operation=key)
+    assert book.get("A-1", 1) == back
+
+
+def test_the_list_narrows_to_and_counts_each_stage(book: QuoteBook) -> None:
+    make(book, "D-1")
+    final_quote(book, "F-1")
+    bind(book, final_quote(book, "B-1"))
+
+    def listed(*stages: Any) -> list[str]:
+        page = book.page(actor=ANA, view="team", stages=stages, sort="reference")
+        return [quote.label for quote in page.quotes]
+
+    assert listed() == ["B-1/1", "D-1/1", "F-1/1"]
+    assert listed("bound") == ["B-1/1"]
+    assert listed("bound", "final") == ["B-1/1", "F-1/1"]
+    page = book.page(actor=ANA, view="team", stages=("bound",))
+    assert {stage: page.counts[stage] for stage in ("draft", "final", "bound")} == {
+        "draft": 1,
+        "final": 1,
+        "bound": 1,
+    }
+    assert page.quotes[0].bound_option == 1
+
+
+def _sent_as_the_first_was_checked(
+    store: Target, rule: str, first: Any, second: Any
+) -> tuple[Any, Any]:
+    """What *first* and *second* each did, its answer or its refusal, *second* sent by another
+    app once *first*'s *rule* has let it go on and before it writes: finished then, unless it
+    is made to wait for *first* to end."""
+
+    def outcome(work: Any, book: QuoteBook) -> Any:
+        try:
+            return work(book)
+        except QuoteStoreError as refused:
+            return refused
+
+    def opened() -> QuoteBook:
+        return open_book(
+            store.url,
+            FORM,
+            environment=store.environment,
+            haute_version=HAUTE,
+            sign_in=store.sign_in,
+        )
+
+    checked, finished = threading.Event(), threading.Event()
+    with opened() as one, opened() as other, ThreadPoolExecutor(max_workers=2) as apps:
+        allowed = getattr(one, rule)
+
+        def paused(*args: Any) -> None:
+            allowed(*args)
+            checked.set()
+            finished.wait(1)
+
+        setattr(one, rule, paused)
+
+        def later() -> Any:
+            assert checked.wait(20)
+            try:
+                return outcome(second, other)
+            finally:
+                finished.set()
+
+        sent = apps.submit(later)
+        return apps.submit(outcome, first, one).result(60), sent.result(60)
+
+
+def _two_binds_at_once_leave_one(store: Target) -> None:
+    store.make(FORM)
+    with open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        sign_in=store.sign_in,
+    ) as book:
+        options = [final_quote(book), final_quote(book, None, Source("A-1", 1, "alternative"))]
+
+    first, second = _sent_as_the_first_was_checked(
+        store,
+        "_refuse_bind",
+        lambda app: bind(app, options[1]),
+        lambda app: bind(app, options[0]),
+    )
+
+    assert first.stage == "bound"
+    assert isinstance(second, QuoteLockedError) and "A-1/2 is bound already" in str(second)
+    assert sql(store, "SELECT quote_option FROM quote_details WHERE stage = 'bound'") == [(2,)]
+
+
+def _an_undo_and_a_renewal_at_once_leave_one_after_the_other(store: Target) -> None:
+    store.make(FORM)
+    with open_book(
+        store.url,
+        FORM,
+        environment=store.environment,
+        haute_version=HAUTE,
+        sign_in=store.sign_in,
+    ) as book:
+        before, after = (bind(book, final_quote(book, name)) for name in ("A-1", "B-1"))
+
+    def renewed(app: QuoteBook, reference: str) -> Any:
+        return make(app, f"{reference}-R", source=Source(reference, 1, "renewal"))
+
+    # The Undo first: the renewal is then one of a final quote.
+    undone, renewal = _sent_as_the_first_was_checked(
+        store, "_refuse_undo", lambda app: undo(app, before), lambda app: renewed(app, "A-1")
+    )
+    assert (undone.stage, renewal.label) == ("final", "A-1-R/1")
+    # The renewal first: the Undo then reads it, and is refused.
+    renewal, undone = _sent_as_the_first_was_checked(
+        store, "_refuse_derived", lambda app: renewed(app, "B-1"), lambda app: undo(app, after)
+    )
+    assert renewal.label == "B-1-R/1"
+    assert isinstance(undone, QuoteLockedError) and "renewed to B-1-R/1" in str(undone)
+
+
+def test_two_binds_at_once_leave_one(store: Target) -> None:
+    _two_binds_at_once_leave_one(store)
+
+
+def test_two_binds_at_once_on_a_locking_sql_server(sqlserver_locking: Target) -> None:
+    _two_binds_at_once_leave_one(sqlserver_locking)
+
+
+def test_two_binds_at_once_on_a_postgresql_reading_snapshots(
+    postgresql_snapshots: Target,
+) -> None:
+    _two_binds_at_once_leave_one(postgresql_snapshots)
+
+
+def test_an_undo_and_a_renewal_at_once_leave_one_after_the_other(store: Target) -> None:
+    _an_undo_and_a_renewal_at_once_leave_one_after_the_other(store)
+
+
+def test_an_undo_and_a_renewal_at_once_on_a_locking_sql_server(
+    sqlserver_locking: Target,
+) -> None:
+    _an_undo_and_a_renewal_at_once_leave_one_after_the_other(sqlserver_locking)
+
+
+# ── Changing a quote ────────────────────────────────────────────────────────
 
 
 def test_assigning_archiving_and_restoring_keep_the_values_and_the_prices(book: QuoteBook) -> None:
@@ -1280,7 +1671,8 @@ def test_the_quotes_page_lists_searches_counts_and_pages(book: QuoteBook) -> Non
         mine.counts["team"],
         mine.counts["draft"],
         mine.counts["final"],
-    ) == (3, 4, 3, 0)
+        mine.counts["bound"],
+    ) == (3, 4, 3, 0, 0)
     assert [q.reference for q in book.page(actor=ANA, view="team", search="q-2").quotes] == ["Q-2"]
     assert [q.reference for q in book.page(actor=ANA, view="team", search="zed").quotes] == ["JO-1"]
     first = book.page(actor=ANA, view="team", sort="reference", limit=2)

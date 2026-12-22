@@ -33,6 +33,7 @@ from haute._workbench_form import (
     SchemaColumn,
     SchemaTable,
     TrueFalseText,
+    column_label,
     with_quote_details,
 )
 from haute._workbench_input import with_stand_in
@@ -114,17 +115,6 @@ def sheet_name_problem(name: str) -> str | None:
     if name.lower() == "history":
         return "is a name Excel keeps for itself"
     return None
-
-
-def column_label(column: SchemaColumn) -> str:
-    """*column*'s label as the sheets label it, which heads it in a block headed by labels:
-    its own, else its name made readable as ``readableName`` in the view makes it, each run
-    of underscores a space, the ends trimmed and the first character in capitals
-    (``sum_insured`` as ``Sum insured``)."""
-    if column.label:
-        return column.label
-    readable = re.sub(r"_+", " ", column.name).strip()
-    return readable[:1].upper() + readable[1:]
 
 
 def _own_column(spec: FormSpec, cell: ExportCell) -> tuple[SchemaTable, SchemaColumn] | None:

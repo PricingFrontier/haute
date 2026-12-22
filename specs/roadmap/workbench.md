@@ -741,8 +741,8 @@ Everything below is proposed from those, and was changed after Codex reviewed it
 
 Built in this order, each step working in the app as it stands:
 
-1. **Bind.** The bound stage, the rules of each action on an option, Bind and its Undo. It
-   changes no database: until step 5 every entry is in term 1, so a reference has one bound
+1. **Bind.** Built. The bound stage, the rules of each action on an option, Bind and its Undo.
+   It changes no database: until step 5 every entry is in term 1, so a reference has one bound
    option and there is no column to hold its term.
 2. **The previous version.** The four new columns of `quote_details`, then the previous
    version's ports and request section, in every way a pipeline runs, Preview among them.

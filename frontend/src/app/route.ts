@@ -18,7 +18,7 @@ export type AppRoute =
   | { page: "missing" }
 
 const VIEWS = ["mine", "team", "archived"] as const
-const STAGES = ["draft", "final"] as const
+const STAGES = ["draft", "final", "bound"] as const
 const SORTS = ["saved", "reference", "insured"] as const
 const RELATIONS = ["duplicate", "renewal", "alternative"] as const
 

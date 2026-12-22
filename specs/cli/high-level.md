@@ -359,8 +359,8 @@ Out of scope, owned elsewhere:
   Azure CLI's sign-in their service connection gives, and exits 1 naming
   what failed ([workbench](../workbench/high-level.md)).
 - `haute app impact [--sample N]` compares the release a workbench project's staging app
-  runs with production's on up to N of the final quotes production keeps (100 by
-  default), each priced on both apps through their own routes, on the output fields
+  runs with production's on up to N of the final and bound quotes production
+  keeps (100 by default), each priced on both apps through their own routes, on the output fields
   the two releases share, and writes `impact_report.md`: the fields only one release
   has, each quote whose prices moved and how, the quotes that no longer compare or
   that the new release refuses. It changes nothing. It is what the workbench's

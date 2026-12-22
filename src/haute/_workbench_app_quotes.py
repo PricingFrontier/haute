@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -60,7 +60,7 @@ from haute._quote_store import (
     identity_label,
     input_rows,
 )
-from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE
+from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
 from haute._workbench_app import Pricing
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate
@@ -105,6 +105,7 @@ from haute.schemas import (
     WorkbenchAppQuoteActivityResponse,
     WorkbenchAppQuoteAmend,
     WorkbenchAppQuoteAssign,
+    WorkbenchAppQuoteBind,
     WorkbenchAppQuoteChange,
     WorkbenchAppQuoteChangeResponse,
     WorkbenchAppQuoteCreateRequest,
@@ -113,6 +114,8 @@ from haute.schemas import (
     WorkbenchAppQuoteResponse,
     WorkbenchAppQuoteSaveRequest,
     WorkbenchAppQuotesResponse,
+    WorkbenchAppQuoteStage,
+    WorkbenchAppQuoteUndo,
     WorkbenchAppRelatedQuote,
     WorkbenchPricedTables,
     WorkbenchValues,
@@ -174,8 +177,11 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         saved_by=quote.saved_by,
         priced=quote.priced,
         priced_release=quote.priced_release,
+        bound_option=quote.bound_option,
         final_by=quote.final_by,
         final_at=_iso(quote.final_at),
+        locked_by=quote.locked_by,
+        locked_at=_iso(quote.locked_at),
         archived_by=quote.archived_by,
         archived_at=_iso(quote.archived_at),
         note=quote.note,
@@ -433,7 +439,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
     async def list_quotes(
         http: Request,
         view: Literal["mine", "team", "archived"] = "mine",
-        stage: Literal["draft", "final"] | None = None,
+        stage: Annotated[list[WorkbenchAppQuoteStage] | None, Query()] = None,
         search: str = Query(default="", max_length=200),
         assignee: str | None = Query(default=None, max_length=320),
         sort: Literal["saved", "reference", "insured"] = "saved",
@@ -446,7 +452,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
             lambda book: book.page(
                 actor=actor,
                 view=view,
-                stage=stage,
+                stages=stage or (),
                 search=search,
                 assignee=assignee,
                 sort=sort,
@@ -547,12 +553,25 @@ def quote_router(app: QuoteApp) -> APIRouter:
         path: str,
         model: type[WorkbenchAppQuoteChange],
         apply: Callable[[QuoteBook, str, int, Any, str], AppQuote],
+        *,
+        keyed: Action | None = None,
     ) -> None:
         async def route(
             reference: str, option: int, http: Request
         ) -> WorkbenchAppQuoteChangeResponse:
             actor = _editor(http)
             body = await app_body(http, model)
+            if keyed is not None and isinstance(body, WorkbenchAppQuoteBind):
+                # Repeated with its key after its answer was lost, it is answered with what that
+                # key wrote, whoever holds the quote to edit by now.
+                operation = body.operation
+                replay = await _call(
+                    app,
+                    lambda book: book.replayed(operation, actor, keyed, reference, option),
+                    (reference, option),
+                )
+                if replay is not None:
+                    return WorkbenchAppQuoteChangeResponse(quote=quote_model(replay.quote))
             with _writing(app, reference, option, actor):
                 quote = await _call(
                     app,
@@ -596,6 +615,20 @@ def quote_router(app: QuoteApp) -> APIRouter:
         WorkbenchAppQuoteAmend,
         lambda book, r, o, b, a: book.amend(r, o, version=b.version, actor=a, reason=b.reason),
     )
+    change(
+        "bind",
+        WorkbenchAppQuoteBind,
+        lambda book, r, o, b, a: book.bind(r, o, operation=b.operation, version=b.version, actor=a),
+        keyed="bound",
+    )
+    change(
+        "undo",
+        WorkbenchAppQuoteUndo,
+        lambda book, r, o, b, a: book.undo(
+            r, o, operation=b.operation, version=b.version, actor=a, reason=b.reason
+        ),
+        keyed="undone",
+    )
 
     @router.post(
         "/quotes/{reference}/{option}/export",
@@ -603,15 +636,15 @@ def quote_router(app: QuoteApp) -> APIRouter:
         responses={200: {"content": {XLSX_MEDIA_TYPE: {}}, "description": "The workbook."}},
     )
     async def export(reference: str, option: int, http: Request) -> Response:
-        """A final quote's Export to an Excel workbook of cells, run on its values and prices
-        as the store keeps them and recorded in its activity: the workbook, named by the
+        """A final or bound quote's Export to an Excel workbook of cells, run on its values and
+        prices as the store keeps them and recorded in its activity: the workbook, named by the
         Export's file name. Anyone signed in may export, as anyone may read the quote."""
         actor: str = http.state.principal
         body = await app_body(http, WorkbenchAppQuoteExport)
         identity = (reference, option)
         opened = await _call(app, lambda book: book.read(reference, option), identity)
         quote = opened.quote
-        if quote.stage != "final" or quote.priced_release is None:
+        if quote.stage == "draft" or quote.priced_release is None:
             raise RequestRefusedError(
                 {
                     "message": f"Mark {quote.label} final before exporting it.",

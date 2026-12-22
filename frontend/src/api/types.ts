@@ -224,6 +224,8 @@ export type {
   WorkbenchAppQuoteActivityEntry,
   WorkbenchAppQuoteActivityResponse,
   WorkbenchAppQuoteAmend,
+  WorkbenchAppQuoteBind,
+  WorkbenchAppQuoteUndo,
   WorkbenchAppQuoteAssign,
   WorkbenchAppQuoteChange,
   WorkbenchAppQuoteChangeResponse,

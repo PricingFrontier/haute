@@ -995,6 +995,100 @@ def test_mark_final_archive_restore_and_amend_through_the_routes(page: Page) -> 
     assert entries[-2]["reason"] == "Broker asked"
 
 
+#: A quote with both its policy dates, which a quote is bound with.
+POLICY_YEAR = {
+    **VALUES,
+    "quote_details": [{**DETAILS, "expiry_date": "2027-10-31"}],
+}
+
+
+def _final(page: Page, **fields: Any) -> dict[str, Any]:
+    """A new quote of Ana's with its policy dates, saved priced and marked final."""
+    made = page.create(values=POLICY_YEAR, **fields).json()["quote"]
+    saved = page.save(made, values=POLICY_YEAR).json()["quote"]
+    final = page.change(saved, "final")
+    assert final.status_code == 200, final.text
+    quote: dict[str, Any] = final.json()["quote"]
+    return quote
+
+
+def test_bind_and_undo_through_the_routes_each_write_once(page: Page) -> None:
+    final = _final(page)
+    key, back_key = page.key(), page.key()
+
+    bound = page.change(final, "bind", headers=JO, operation=key)
+    again = page.change(final, "bind", headers=JO, operation=key)
+    unreasoned = page.change(bound.json()["quote"], "undo", operation=back_key, reason="")
+    undone = page.change(bound.json()["quote"], "undo", operation=back_key, reason="A slip")
+    after = page.change(final, "bind", headers=JO, operation=key)
+
+    assert bound.status_code == 200, bound.text
+    quote = bound.json()["quote"]
+    assert (quote["stage"], quote["bound_option"]) == ("bound", 1)
+    assert (quote["final_by"], quote["locked_by"]) == ("ana@example.com", "jo@example.com")
+    assert quote["locked_at"] is not None
+    assert again.json() == bound.json()
+    assert unreasoned.status_code == 422
+    assert (undone.json()["quote"]["stage"], undone.json()["quote"]["locked_by"]) == ("final", None)
+    # Undone since, the bind sent again is not made again.
+    assert after.status_code == 409
+    assert after.json()["detail"]["error_code"] == "write_superseded"
+    entries = page.activity(final)["entries"]
+    assert [entry["action"] for entry in entries][-3:] == ["finalised", "bound", "undone"]
+    assert entries[-1]["reason"] == "A slip"
+
+
+def test_a_bind_sent_again_is_answered_though_someone_else_holds_the_quote(page: Page) -> None:
+    final = _final(page)
+    key = page.key()
+    bound = page.change(final, "bind", operation=key).json()
+    held = page.client.post(f"{address(final)}/edit", json={"session": "jo-session-1"}, headers=JO)
+    assert held.status_code == 200, held.text
+
+    again = page.change(final, "bind", operation=key)
+    other = page.change(bound["quote"], "undo", operation=page.key(), reason="A slip")
+
+    assert (again.status_code, again.json()) == (200, bound)
+    assert other.status_code == 409
+    assert other.json()["detail"]["error_code"] == "quote_being_edited"
+
+
+def test_beside_a_bound_option_no_other_is_bound_renewed_or_added(page: Page) -> None:
+    first = _final(page)
+    source = {"reference": first["reference"], "option": 1}
+    second = _final(page, source={**source, "relation": "alternative"})
+    page.change(second, "bind", operation=page.key())
+
+    refused = [
+        page.change(first, "bind", operation=page.key()),
+        page.create(source={**source, "relation": "renewal"}),
+        page.create(source={**source, "relation": "alternative"}),
+    ]
+
+    for answer in refused:
+        assert answer.status_code == 409, answer.text
+        assert answer.json()["detail"]["error_code"] == "quote_locked"
+        assert second["label"] in answer.json()["detail"]["message"]
+    listed = page.client.get(
+        "/api/app/quotes?stage=bound&stage=final&sort=reference", headers=ANA
+    ).json()
+    assert [(q["label"], q["stage"], q["bound_option"]) for q in listed["quotes"]] == [
+        (first["label"], "final", 2),
+        (second["label"], "bound", 2),
+    ]
+    assert (listed["counts"]["final"], listed["counts"]["bound"]) == (1, 1)
+
+
+def test_a_quote_without_its_policy_dates_is_not_bound(page: Page) -> None:
+    final = page.change(page.priced(), "final").json()["quote"]
+
+    refused = page.change(final, "bind", operation=page.key())
+
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["error_code"] == "quote_not_ready"
+    assert "Expiry date" in refused.json()["detail"]["message"]
+
+
 def test_mark_final_needs_a_price_of_the_release_running(
     page: Page, url: str, tmp_path: Path
 ) -> None:
@@ -1324,6 +1418,25 @@ def test_a_final_quotes_export_holds_the_details_the_store_keeps_alone(tmp_path:
         ["quote_reference", "stage", "validation_passed"],
         ["Q-000001", "final", "Yes"],
     ]
+
+
+def test_a_bound_quote_exports(tmp_path: Path) -> None:
+    release = _write_release(tmp_path / "slip", _slip_form())
+    url = _prepared(tmp_path / "slip.sqlite", release)
+    with TestClient(create_app(release, store=StoreLocation(TEST, url))) as client:
+        page = Page(client)
+        final = _final(page)
+        bound = page.change(final, "bind", operation=page.key()).json()["quote"]
+
+        exported = client.post(
+            f"{address(bound)}/export",
+            json={"component": _slip_id(client), "version": bound["version"]},
+            headers=JO,
+        )
+        actions = [entry["action"] for entry in page.activity(bound)["entries"]]
+
+    assert exported.status_code == 200, exported.text
+    assert actions[-2:] == ["bound", "exported"]
 
 
 def test_a_draft_is_not_exported_and_nothing_is_recorded(tmp_path: Path) -> None:

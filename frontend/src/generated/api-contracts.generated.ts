@@ -6782,19 +6782,22 @@ export interface WorkbenchAppQuotesResponse {
 }
 /**
  * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
- * with who marked it final or archived it and when. Times are ISO 8601, in UTC.
+ * with who marked it final, bound or archived it and when. Times are ISO 8601, in UTC.
  */
 export interface WorkbenchAppQuote {
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
   assignee: string;
+  bound_option: number | null;
   details: {
     [k: string]: string | number | boolean | null;
   };
   final_at: string | null;
   final_by: string | null;
   label: string;
+  locked_at: string | null;
+  locked_by: string | null;
   note: string;
   note_at: string | null;
   note_by: string | null;
@@ -6808,7 +6811,7 @@ export interface WorkbenchAppQuote {
   source_label: string | null;
   source_option: number | null;
   source_reference: string | null;
-  stage: 'draft' | 'final';
+  stage: 'draft' | 'final' | 'bound';
   title: string;
   version: number;
 }
@@ -6865,7 +6868,18 @@ export interface WorkbenchAppRelatedQuote {
  * (none for a note or an export), and what it carried.
  */
 export interface WorkbenchAppQuoteActivityEntry {
-  action: 'created' | 'saved' | 'assigned' | 'archived' | 'restored' | 'finalised' | 'amended' | 'noted' | 'exported';
+  action:
+    | 'created'
+    | 'saved'
+    | 'assigned'
+    | 'archived'
+    | 'restored'
+    | 'finalised'
+    | 'amended'
+    | 'bound'
+    | 'undone'
+    | 'noted'
+    | 'exported';
   actor: string;
   assignee: string | null;
   at: string;
@@ -7155,6 +7169,21 @@ export interface WorkbenchAppQuoteAssign {
  * Why a final quote is taken back to draft to amend it.
  */
 export interface WorkbenchAppQuoteAmend {
+  reason: string;
+  version: number;
+}
+/**
+ * A final quote bound. ``operation`` makes a repeated bind write once.
+ */
+export interface WorkbenchAppQuoteBind {
+  operation: string;
+  version: number;
+}
+/**
+ * Why a bound quote is taken back to final.
+ */
+export interface WorkbenchAppQuoteUndo {
+  operation: string;
   reason: string;
   version: number;
 }

@@ -4,13 +4,16 @@ lists.
 
 A quote is identified by its reference and option. A new quote, a duplicate and a renewal take
 the reference the underwriter keys and option 1; an alternative its source's reference and the
-next option under it. A quote is ``draft``, which takes saves, or ``final``, which takes none
-until it is amended back to draft. A save writes the quote's rows whole in one transaction: a
-compare-and-swap on its ``quote_details`` row by its version, every other table's rows deleted
-and inserted again, and its activity row. Each change names the version it was made on and is
-refused, with nothing written, when the quote has moved on; each write carries an operation
-key, bound to who sent it, the quote and what it does, so one repeated after its answer was
-lost writes nothing more.
+next option under it. A quote is ``draft``, which takes saves, ``final``, which takes none
+until it is amended back to draft, or ``bound``, the policy as it was sold, one of a reference's
+options, which takes none until the bind is undone. A save writes the quote's rows whole in one
+transaction: a compare-and-swap on its ``quote_details`` row by its version, every other table's
+rows deleted and inserted again, and its activity row. Each change names the version it was made
+on and is refused, with nothing written, when the quote has moved on; each write carries an
+operation key, bound to who sent it, the quote and what it does, so one repeated after its answer
+was lost writes nothing more. What rests on a reference's other options or on a renewal of the quote
+(binding, undoing, making a quote from another) is checked holding the reference's option 1 row,
+so of two at once the second reads what the first wrote.
 """
 
 from __future__ import annotations
@@ -20,10 +23,10 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from sqlalchemy import (
     ColumnElement,
@@ -84,13 +87,16 @@ from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
     FormSpec,
+    column_label,
     details_columns,
     managed_details,
 )
 from haute._workbench_visibility import visibility
 
-#: A quote's stage: draft, which takes saves, or final.
-Stage = Literal["draft", "final"]
+#: A quote's stage: draft, which takes saves, final, or bound.
+Stage = Literal["draft", "final", "bound"]
+#: Every stage, in the order a quote goes through them.
+STAGES: tuple[Stage, ...] = get_args(Stage)
 #: How a quote was made from another.
 Relation = Literal["duplicate", "renewal", "alternative"]
 #: The lists of the Quotes page: the signed-in underwriter's, everyone's, the archive.
@@ -109,6 +115,8 @@ Action = Literal[
     "restored",
     "finalised",
     "amended",
+    "bound",
+    "undone",
     "noted",
     "exported",
 ]
@@ -125,6 +133,8 @@ READS = 3
 _DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "date")
 _WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
 _SEARCHED = ("quote_name", "insured", "broker")
+#: The policy's dates, which a quote is bound with: its first day and its last.
+_POLICY_DATES = ("inception_date", "expiry_date")
 #: A word of a search naming a reference and an option, as a quote is shown: ``ABC-1/2``.
 _REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
 _OPERATION = re.compile(rf"[A-Za-z0-9_-]{{8,{OPERATION_LENGTH}}}")
@@ -138,7 +148,11 @@ _DONE: dict[str, str] = {
     "restored": "restored",
     "finalised": "marked final",
     "amended": "amended",
+    "bound": "bound",
+    "undone": "undid the bind of",
 }
+#: What each keyed write but a creation is called, once the quote has moved on since it landed.
+_WRITES: dict[str, str] = {"saved": "save", "bound": "bind", "undone": "undo"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,8 +174,8 @@ class PricedOutputs:
 
 @dataclass(frozen=True, slots=True)
 class AppQuote:
-    """A quote as its ``quote_details`` row holds it, with who marked it final or archived it
-    and when, read from its activity."""
+    """A quote as its ``quote_details`` row holds it, with the option of its reference that is
+    bound, and who marked it final, bound or archived it and when, read from its activity."""
 
     reference: str
     option: int
@@ -180,8 +194,13 @@ class AppQuote:
     note: str
     note_by: str | None
     note_at: datetime | None
+    #: The option of its reference that is bound, itself among them; None while none is.
+    bound_option: int | None
     final_by: str | None = None
     final_at: datetime | None = None
+    #: Who bound it, and when.
+    locked_by: str | None = None
+    locked_at: datetime | None = None
     archived_by: str | None = None
     archived_at: datetime | None = None
 
@@ -414,6 +433,18 @@ class QuoteBook:
         self._details = schema.details.table
         self._reference = schema.reference
         self._activity = schema.activity
+        options = self._details.alias("options")
+        #: The option bound under a row's reference, read beside the row.
+        self._bound = (
+            select(func.min(options.c.quote_option))
+            .where(
+                options.c[self._reference] == self._details.c[self._reference],
+                options.c.stage == "bound",
+            )
+            .correlate(self._details)
+            .scalar_subquery()
+            .label("bound_option")
+        )
         self.misfits = misfits
         self.environment = environment
 
@@ -538,16 +569,20 @@ class QuoteBook:
 
     def _get(self, connection: Connection, reference: str, option: int) -> AppQuote:
         row = connection.execute(
-            select(self._details).where(*self._is(reference, option))
+            select(self._details, self._bound).where(*self._is(reference, option))
         ).one_or_none()
         if row is None:
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
         quote = self._quote(row)
         extras: dict[str, Any] = {}
-        if quote.stage == "final":
+        if quote.stage in ("final", "bound"):
             last = self._last(connection, reference, option, "finalised")
             if last is not None:
                 extras.update(final_by=last.actor, final_at=last.occurred_at)
+        if quote.stage == "bound":
+            last = self._last(connection, reference, option, "bound")
+            if last is not None:
+                extras.update(locked_by=last.actor, locked_at=last.occurred_at)
         if quote.archived:
             last = self._last(connection, reference, option, "archived")
             if last is not None:
@@ -599,6 +634,7 @@ class QuoteBook:
             note=mapping["handover_note"] or "",
             note_by=mapping["note_by"],
             note_at=mapping["note_at"],
+            bound_option=mapping[self._bound],
         )
 
     def _rows(self, connection: Connection, reference: str, option: int) -> dict[str, Rows]:
@@ -619,14 +655,14 @@ class QuoteBook:
         *,
         actor: str,
         view: View = "mine",
-        stage: Stage | None = None,
+        stages: Sequence[Stage] = (),
         search: str = "",
         assignee: str | None = None,
         sort: Sort = "saved",
         cursor: str | None = None,
         limit: int = PAGE_SIZE,
     ) -> QuotePage:
-        """A page of *view*'s quotes for *actor*, of *stage* alone when given, matching every
+        """A page of *view*'s quotes for *actor*, of *stages* alone when given, matching every
         word of *search* in the reference (``ABC-1/2`` that option alone), name, insured or
         broker whatever their case, with *assignee* when given, in *sort*'s order, from
         *cursor* (the page before's ``next_cursor``)."""
@@ -637,24 +673,23 @@ class QuoteBook:
             where.append(self._details.c.assignee == assignee)
         where.extend(self._search_filter(term) for term in search.split())
         listed = list(where)
-        if stage is not None:
-            listed.append(self._details.c.stage == stage)
+        if stages:
+            listed.append(self._details.c.stage.in_(stages))
         if cursor is not None:
             listed.append(self._cursor_filter(sort, cursor))
         query = (
-            select(self._details, self._sort_key(sort).label("sort_key"))
+            select(self._details, self._bound, self._sort_key(sort).label("sort_key"))
             .where(*listed)
             .order_by(*self._order(sort))
             .limit(limit + 1)
         )
         views: tuple[View, ...] = ("mine", "team", "archived")
-        stages: tuple[Stage, ...] = ("draft", "final")
         with self._engine.connect() as connection:
             rows = connection.execute(query).all()
             counts: dict[str, int] = {
                 name: self._count(connection, self._view_filter(name, actor)) for name in views
             }
-            for name in stages:
+            for name in STAGES:
                 counts[name] = self._count(connection, *where, self._details.c.stage == name)
         quotes = [self._quote(row) for row in rows[:limit]]
         return QuotePage(
@@ -837,8 +872,8 @@ class QuoteBook:
         option: int | None = None,
     ) -> OpenQuote | None:
         """The quote the write under *operation*'s key wrote, with what it holds, when that
-        write landed; None when it did not. A save whose quote has moved on since is
-        :class:`WriteSupersededError`; a creation answers the quote it made as it stands. The
+        write landed; None when it did not. A creation answers the quote it made as it stands;
+        any other write whose quote has moved on since is :class:`WriteSupersededError`. The
         key of another person, another quote or another kind of write is refused."""
         _check_operation(operation)
         for _ in range(READS):
@@ -847,8 +882,8 @@ class QuoteBook:
             if quote is None:
                 return None
             opened = self.read(quote.reference, quote.option)
-            # A save moved on past while it was read is looked up again, and so superseded.
-            if action != "saved" or opened.quote.version == quote.version:
+            # A write moved on past while it was read is looked up again, and so superseded.
+            if action == "created" or opened.quote.version == quote.version:
                 return opened
         raise QuoteStoreError("The quote kept changing while it was read: open it again.")
 
@@ -879,7 +914,7 @@ class QuoteBook:
                 "This write's operation key was used for another write: make it again."
             )
         quote = self._get(connection, row._mapping[self._reference], int(row.quote_option))
-        if action == "saved" and row.quote_version != quote.version:
+        if action != "created" and row.quote_version != quote.version:
             newest = connection.execute(
                 select(activity.c.actor, activity.c.occurred_at)
                 .where(
@@ -891,7 +926,7 @@ class QuoteBook:
                 .limit(1)
             ).one()
             raise WriteSupersededError(
-                f"Your save of {quote.label} landed at {row.occurred_at:%H:%M} UTC; "
+                f"Your {_WRITES[action]} of {quote.label} landed at {row.occurred_at:%H:%M} UTC; "
                 f"{newest.actor} changed it at {newest.occurred_at:%H:%M} UTC since. Open the "
                 "newest to go on.",
                 landed_at=row.occurred_at,
@@ -916,7 +951,8 @@ class QuoteBook:
         over them, written at *at*, with what it holds as written; made from *source* when
         given. An alternative takes its source's reference and the next option under it and
         names no *reference*; any other quote takes *reference* (:func:`check_reference`) and
-        option 1, refused (:class:`ReferenceTakenError`) when another quote holds it. Repeated
+        option 1, refused (:class:`ReferenceTakenError`) when another quote holds it. One made
+        from a reference with a bound option is refused as :meth:`_refuse_derived` says. Repeated
         with *operation*'s key, it answers the quote that key made as it stands and writes
         nothing."""
         _check_operation(operation)
@@ -928,6 +964,8 @@ class QuoteBook:
         _check_name(details_of(without_app_details(values, self._reference), self._reference))
         try:
             with writing(self._engine) as connection:
+                if source is not None:
+                    self._hold(connection, source.reference)
                 done = self._replayed(connection, operation, actor, "created", None, None)
                 if done is None:
                     return self._insert(connection, operation, actor, values, at, keyed, source)
@@ -956,12 +994,12 @@ class QuoteBook:
         keyed: str | None,
         source: Source | None,
     ) -> OpenQuote:
-        """The new quote written on *connection*: under *keyed* and option 1, refused when
-        another quote holds it, or, keyed none, under its source's reference and the next
-        option."""
+        """The new quote written on *connection*, which holds its source's reference when it
+        has one: under *keyed* and option 1, refused when another quote holds it, or, keyed
+        none, under its source's reference and the next option."""
         self._check_tables(connection)
         if source is not None:
-            self._get(connection, source.reference, source.option)
+            self._refuse_derived(connection, source)
         if keyed is None:
             assert source is not None
             reference = source.reference
@@ -1090,8 +1128,8 @@ class QuoteBook:
         )
 
     def _refuse_change(self, reference: str, option: int, version: int, what: str) -> None:
-        """Raise why the quote took no *what* over *version*: it is gone, moved on, final or
-        archived."""
+        """Raise why the quote took no *what* over *version*: it is gone, moved on, archived,
+        bound or final."""
         with self._engine.connect() as connection:
             quote = self._get(connection, reference, option)
             if quote.version != version:
@@ -1118,6 +1156,10 @@ class QuoteBook:
                 raise StaleQuoteError(f"{quote.label} has changed since you opened it{said}.")
         if quote.archived:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
+        if quote.stage == "bound" and what in ("save", "archived", "amended"):
+            raise QuoteLockedError(
+                f"{quote.label} is bound: undo the bind, giving a reason, to change it."
+            )
         if quote.stage == "final" and what == "save":
             raise QuoteLockedError(
                 f"{quote.label} is final: amend it, giving a reason, to change it."
@@ -1196,9 +1238,10 @@ class QuoteBook:
                 label=label,
             )
 
-    def _next_option(self, connection: Connection, reference: str) -> int:
-        """The next option under *reference*: its option 1 held first, so two alternatives
-        made at once take two."""
+    def _hold(self, connection: Connection, reference: str) -> None:
+        """Hold *reference* for the transaction, by its option 1 row, which every write that
+        rests on more than its own quote holds first: another such write of the reference waits
+        until this one ends, and then reads what it wrote."""
         held = connection.execute(
             update(self._details)
             .where(*self._is(reference, 1))
@@ -1206,6 +1249,22 @@ class QuoteBook:
         )
         if held.rowcount != 1:
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, 1)}.")
+
+    def _refuse_derived(self, connection: Connection, source: Source) -> None:
+        """Refuse what *source*'s reference, held, takes no more once an option of it is bound:
+        an alternative of any of them, and a renewal of any but the one bound."""
+        quote = self._get(connection, source.reference, source.option)
+        if quote.bound_option is None:
+            return
+        bound = identity_label(quote.reference, quote.bound_option)
+        if source.relation == "alternative":
+            raise QuoteLockedError(f"{bound} is bound, so {quote.reference} takes no alternative.")
+        if source.relation == "renewal" and quote.bound_option != quote.option:
+            raise QuoteLockedError(f"{bound} is bound: renew it rather than {quote.label}.")
+
+    def _next_option(self, connection: Connection, reference: str) -> int:
+        """The next option under *reference*, held, so two alternatives made at once take
+        two."""
         highest: int = connection.execute(
             select(func.max(self._details.c.quote_option)).where(
                 self._details.c[self._reference] == reference
@@ -1232,9 +1291,17 @@ class QuoteBook:
         )
 
     def archive(self, reference: str, option: int, *, version: int, actor: str) -> AppQuote:
-        """Take the quote out of the lists in use; it opens read only until restored."""
+        """Take a draft or a final quote out of the lists in use; it opens read only until
+        restored."""
         return self._change(
-            reference, option, version, actor, "archived", {"archived": True}, archived=False
+            reference,
+            option,
+            version,
+            actor,
+            "archived",
+            {"archived": True},
+            archived=False,
+            stages=("draft", "final"),
         )
 
     def restore(self, reference: str, option: int, *, version: int, actor: str) -> AppQuote:
@@ -1259,9 +1326,111 @@ class QuoteBook:
             "amended",
             {"stage": "draft"},
             archived=False,
-            stage="final",
+            stages=("final",),
             carried={"reason": reason},
         )
+
+    def bind(
+        self, reference: str, option: int, *, operation: str, version: int, actor: str
+    ) -> AppQuote:
+        """Make a final quote the bound one of its reference, holding what it holds: nothing is
+        priced or checked again. It needs its policy dates and that no other option of the
+        reference is bound (:meth:`_refuse_bind`). Repeated with *operation*'s key, it writes
+        nothing more."""
+        return self._change(
+            reference,
+            option,
+            version,
+            actor,
+            "bound",
+            {"stage": "bound"},
+            archived=False,
+            stages=("final",),
+            keyed=_Keyed(operation, self._refuse_bind),
+        )
+
+    def undo(
+        self,
+        reference: str,
+        option: int,
+        *,
+        operation: str,
+        version: int,
+        actor: str,
+        reason: str,
+    ) -> AppQuote:
+        """Take a bound quote back to final, holding what it held, giving *reason*: refused while
+        a renewal rests on it (:meth:`_refuse_undo`). Repeated with *operation*'s key, it writes
+        nothing more."""
+        reason = reason.strip()
+        if not reason:
+            raise QuoteStoreError("Give a reason for undoing a bind.")
+        return self._change(
+            reference,
+            option,
+            version,
+            actor,
+            "undone",
+            {"stage": "final"},
+            archived=False,
+            stages=("bound",),
+            carried={"reason": reason},
+            keyed=_Keyed(operation, self._refuse_undo),
+        )
+
+    def _refuse_bind(self, _connection: Connection, quote: AppQuote) -> None:
+        """Refuse to bind *quote*, final and its reference held, when another option of the
+        reference is bound, or it has not both policy dates, the first no later than the
+        second."""
+        if quote.bound_option is not None:
+            bound = identity_label(quote.reference, quote.bound_option)
+            raise QuoteLockedError(f"{bound} is bound already: a reference has one bound quote.")
+        labels = {
+            column.name: column_label(column)
+            for table in self._form.data_schema.tables
+            if table.name == QUOTE_DETAILS_NAME
+            for column in table.columns
+        }
+        inception, expiry = (quote.details.get(name) for name in _POLICY_DATES)
+        missing = [labels[name] for name in _POLICY_DATES if quote.details.get(name) is None]
+        if missing:
+            raise QuoteNotReadyError(
+                f"{quote.label} cannot be bound without a value in {' and '.join(missing)}: "
+                "amend it."
+            )
+        # Both ISO dates, which sort as the days they are.
+        if str(inception) > str(expiry):
+            first, last = (labels[name] for name in _POLICY_DATES)
+            raise QuoteNotReadyError(
+                f"{quote.label} cannot be bound with its {first} after its {last}: amend it."
+            )
+
+    def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:
+        """Refuse to undo *quote*'s bind, its reference held, while a quote not archived is
+        under a reference it was renewed to: one whose option 1 is a renewal of it."""
+        details = self._details
+        renewals = details.alias("renewals")
+        resting = connection.execute(
+            select(details.c[self._reference], details.c.quote_option)
+            .where(
+                details.c.archived == false(),
+                details.c[self._reference].in_(
+                    select(renewals.c[self._reference]).where(
+                        renewals.c.source_reference == quote.reference,
+                        renewals.c.source_option == quote.option,
+                        renewals.c.source_relation == "renewal",
+                        renewals.c.quote_option == 1,
+                    )
+                ),
+            )
+            .order_by(details.c[self._reference], details.c.quote_option)
+            .limit(1)
+        ).one_or_none()
+        if resting is not None:
+            label = identity_label(resting._mapping[self._reference], int(resting.quote_option))
+            raise QuoteLockedError(
+                f"{quote.label} was renewed to {label}: archive {label} before undoing the bind."
+            )
 
     def finalise(
         self, reference: str, option: int, *, version: int, actor: str, release: str
@@ -1294,7 +1463,7 @@ class QuoteBook:
             "finalised",
             {"stage": "final"},
             archived=False,
-            stage="draft",
+            stages=("draft",),
         )
 
     def _set_validation(self, connection: Connection, reference: str, option: int) -> None:
@@ -1324,15 +1493,15 @@ class QuoteBook:
         """Record in the quote's activity that *actor* exported it at *version*, which moves
         no version: refused, nothing recorded, when it has moved past *version* since it was
         read for the export (:class:`StaleQuoteError`) or is no longer final
-        (:class:`QuoteNotReadyError`), since a quote is exported only while it is final and
-        so does not change."""
+        or bound (:class:`QuoteNotReadyError`), since a quote is exported only while it does not
+        change."""
         actor = _check_principal(actor, "Who exports a quote")
         at = self._clock()
         with writing(self._engine) as connection:
             quote = self._get(connection, reference, option)
             if quote.version != version:
                 raise StaleQuoteError(f"{quote.label} has changed since you opened it.")
-            if quote.stage != "final":
+            if quote.stage == "draft":
                 raise QuoteNotReadyError(f"Mark {quote.label} final before exporting it.")
             self._record(
                 connection,
@@ -1380,26 +1549,42 @@ class QuoteBook:
         changed: Mapping[str, Any],
         *,
         archived: bool,
-        stage: Stage | None = None,
+        stages: Sequence[Stage] = STAGES,
         carried: Mapping[str, Any] | None = None,
+        keyed: _Keyed | None = None,
     ) -> AppQuote:
         """One compare-and-swap on the quote's ``quote_details`` row over *version*, where it is
-        *archived* (and at *stage* when given): its *changed* details set, its administration
-        saying who changed it and when, its version moved on, with its activity row."""
+        *archived* and at one of *stages*: its *changed* details set, its administration saying
+        who changed it and when, its version moved on, with its activity row. One *keyed* first
+        holds the quote's reference, in the same transaction: it answers what its key wrote when
+        that landed, and otherwise is refused as its rule says of the quote as it then is."""
         actor = _check_principal(actor, "Who changes a quote")
+        if keyed is not None:
+            _check_operation(keyed.operation)
         at = self._clock()
         details = self._details
         with writing(self._engine) as connection:
-            conditions = [
-                *self._is(reference, option),
-                details.c.quote_version == version,
-                details.c.archived == archived,
-            ]
-            if stage is not None:
-                conditions.append(details.c.stage == stage)
+            if keyed is not None:
+                self._hold(connection, reference)
+                done = self._replayed(connection, keyed.operation, actor, action, reference, option)
+                if done is not None:
+                    return done
+                quote = self._get(connection, reference, option)
+                # One moved on, archived or at another stage is refused by the swap, saying which.
+                if (
+                    quote.version == version
+                    and quote.archived == archived
+                    and quote.stage in stages
+                ):
+                    keyed.refuse(connection, quote)
             moved = connection.execute(
                 update(details)
-                .where(*conditions)
+                .where(
+                    *self._is(reference, option),
+                    details.c.quote_version == version,
+                    details.c.archived == archived,
+                    details.c.stage.in_(stages),
+                )
                 .values(
                     **changed,
                     modified_date=at.astimezone(UTC).date(),
@@ -1411,7 +1596,7 @@ class QuoteBook:
             if moved.rowcount == 1:
                 self._record(
                     connection,
-                    _server_key(),
+                    _server_key() if keyed is None else keyed.operation,
                     reference,
                     option,
                     version + 1,
@@ -1428,8 +1613,25 @@ class QuoteBook:
         if action == "amended":
             raise QuoteLockedError(f"{quote.label} is not final.")
         if action == "finalised":
-            raise QuoteLockedError(f"{quote.label} is final already.")
+            raise QuoteLockedError(f"{quote.label} is {quote.stage} already.")
+        if action == "bound":
+            raise QuoteLockedError(
+                f"{quote.label} is bound already."
+                if quote.stage == "bound"
+                else f"Mark {quote.label} final before binding it."
+            )
+        if action == "undone":
+            raise QuoteLockedError(f"{quote.label} is not bound.")
         raise QuoteLockedError(f"{quote.label} does not take this change as it stands.")
+
+
+@dataclass(frozen=True, slots=True)
+class _Keyed:
+    """A change made once under the page's *operation* key, and what *refuse*s it, read of the
+    quote it is about to change while the quote's reference is held."""
+
+    operation: str
+    refuse: Callable[[Connection, AppQuote], None]
 
 
 class _NotMovedError(Exception):

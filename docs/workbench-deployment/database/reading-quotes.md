@@ -39,7 +39,7 @@ SELECT d.broker, SUM(p.total_premium) AS premium
 FROM quote_details AS d
 JOIN premium AS p ON p.quote_reference = d.quote_reference
                  AND p.quote_option = d.quote_option
-WHERE d.stage = 'final'
+WHERE d.stage IN ('final', 'bound')
 GROUP BY d.broker;
 ```
 

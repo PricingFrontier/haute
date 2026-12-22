@@ -10,7 +10,7 @@ The bar at the top names the release and, beside it, the environment the app kee
 
 ## The Quotes page
 
-The app opens on the Quotes page. On the left are **My work** (the quotes with you), **Team** and **Archived**. Also on the left are the stages of the list on screen, **Draft** and **Final**, each with its count.
+The app opens on the Quotes page. On the left are **My work** (the quotes with you), **Team** and **Archived**. Also on the left are the stages of the list on screen, **Draft**, **Final** and **Bound**, each with its count.
 
 Each row shows:
 
@@ -35,9 +35,9 @@ The **Actions** menu holds what you do to the quote as a whole:
 
 | Action | What it does |
 |---|---|
-| **Duplicate**, **Renew** | Open the [New quote](#new-quote) window over the list, filled from the quote as it is saved, its name included, with the reference blank. For a renewal, **is_renewal** is ticked. Key the new reference and **Create** |
-| **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it |
-| **Archive** | Takes the quote out of the lists; it opens read only until restored. You can undo it from the message it shows, and in **Archived**, **Restore** brings it back. An archived quote is restored from this menu only |
+| **Duplicate**, **Renew** | Open the [New quote](#new-quote) window over the list, filled from the quote as it is saved, its name included, with the reference blank. For a renewal, **is_renewal** is ticked. Key the new reference and **Create**. While an option of the reference is [bound](#binding-a-quote), only that one can be renewed |
+| **Create alternative** | Opens the window filled from the quote with its reference already in place. **Create** makes a new option under that reference (`ABC-1/2` from `ABC-1/1`) and opens it. Greyed out while an option of the reference is bound |
+| **Archive** | Takes the quote out of the lists; it opens read only until restored. You can undo it from the message it shows, and in **Archived**, **Restore** brings it back. An archived quote is restored from this menu only. A bound quote can't be archived |
 | **Copy link** | Copies the quote's address |
 
 A quote made from another is linked to it.
@@ -68,8 +68,9 @@ The bar holds the quote's reference and option (`ABC-1/2`), its name (its `quote
 |---|---|
 | **Save** | Saves the quote with its price ([Saving a quote](#saving-a-quote)) |
 | **Mark final** | Makes the quote the final quotation, once it is saved with a price of the running release and passes every check the analyst set: required columns, ranges, allowed values and validations ([Validation](preview.md#validation)). Until then it is greyed out, and **Validation** lists what fails |
+| **Bind** | On a final quote: makes it the bound quote of its reference ([Binding a quote](#binding-a-quote)) |
 | **Validation** | Outlined green while the quote on the sheets passes every check, and red, with the number failing, while it fails any. Press it to list what fails. It reads what is on the sheets now, saved or not |
-| **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for amending it. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
+| **History** | The handover note, the quotes it came from or that were made from it, and what was done to the quote, by whom and when, with the reasons given for amending it or undoing its bind. The handover note is what a colleague picking the quote up should know: type it under **Note** and press **Save note** |
 
 A final quote can't be saved until someone amends it. On a final quote, **Amend** takes the place of **Mark final**. It asks for a reason and takes the quote back to **Draft**. The quote's next save replaces the final quotation.
 
@@ -79,7 +80,7 @@ Beneath the bar are:
 - where it came from
 - who it is with, which you can change
 
-Assigning, archiving, restoring, marking final and amending a quote change those details alone: its values and price are kept. **Activity**, under **History**, shows when it moved.
+Assigning, archiving, restoring, marking final, amending and binding a quote, and undoing its bind, change those details alone: its values and price are kept. **Activity**, under **History**, shows when it moved.
 
 ### Saving a quote
 
@@ -91,6 +92,16 @@ The quote is priced as you enter it, as Preview prices the sample, with no **Pri
 - The app never shows underwriters whether a quote is priced: what they see is whether it is final.
 
 A quote opens on the sheets of the release the app is running, whichever release it was saved on. In a table with [a row for each value](schema.md#a-row-for-each-value), a row whose value the running release no longer allows is left off the sheets, and the app names it as having no place on them.
+
+### Binding a quote
+
+When the insured takes a final quote up, press **Bind**. The quote becomes **Bound**: the policy as it was sold, with the values and price it was marked final with.
+
+- It needs an inception date and an expiry date, in that order. If one is missing, **Bind** is greyed out: amend the quote, fill the date in and mark it final again.
+- One option of a reference is bound at a time. While one is, no other option can be bound or renewed, and no alternative can be made under the reference. Options already there can still be saved and marked final.
+- A bound quote can't be saved, amended or archived. You can still assign it, write its note, run its Exports, duplicate it and renew it.
+
+If a quote was bound by mistake, **Undo bind**, in **Amend**'s place, takes it back to **Final** and asks for a reason. It is refused while the quote has a renewal that isn't archived, naming the renewal.
 
 ### When someone else saved it
 

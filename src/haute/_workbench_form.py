@@ -820,8 +820,8 @@ ExportTarget = Annotated[CsvExport | ExcelExport | ExcelCellsExport, Field(discr
 class ExportWidget(_Placed):
     """An Export: a button an underwriter presses to take the quote's tables out to a file;
     a saved quote is in the store's database already. It shows no schema columns and takes
-    nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final quote
-    in the underwriter app; every other is drawn disabled where the sheets are used."""
+    nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final or bound
+    quote in the underwriter app; every other is drawn disabled where the sheets are used."""
 
     type: Literal["export"]
     #: The text on the button.
@@ -1437,6 +1437,17 @@ QUOTE_DETAILS_STORE_ONLY: frozenset[str] = frozenset(
 #: decides which rules are checked, so it never decides what shows: a condition on it does
 #: not fit (``haute._workbench_visibility.condition_fits``).
 QUOTE_DETAILS_CHECKED = "validation_passed"
+
+
+def column_label(column: SchemaColumn) -> str:
+    """*column*'s label as the sheets label it, which heads it in a block headed by labels:
+    its own, else its name made readable as ``readableName`` in the view makes it, each run
+    of underscores a space, the ends trimmed and the first character in capitals
+    (``sum_insured`` as ``Sum insured``)."""
+    if column.label:
+        return column.label
+    readable = re.sub(r"_+", " ", column.name).strip()
+    return readable[:1].upper() + readable[1:]
 
 
 def details_columns(reference: str = DEFAULT_REFERENCE) -> tuple[tuple[str, ColumnType], ...]:

@@ -9,12 +9,14 @@ import {
   validateWorkbenchAppPriceRequest,
   validateWorkbenchAppQuoteAmend,
   validateWorkbenchAppQuoteAssign,
+  validateWorkbenchAppQuoteBind,
   validateWorkbenchAppQuoteChange,
   validateWorkbenchAppQuoteCreateRequest,
   validateWorkbenchAppQuoteNote,
   validateWorkbenchAppQuoteSaveRequest,
+  validateWorkbenchAppQuoteUndo,
 } from "../../generated/api-contracts.workbench-app-requests.validators.mjs"
-import { changeAppQuote, createAppQuote, fetchAppQuoteActivity, openAppQuote, priceAppQuote, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
+import { changeAppQuote, changeAppQuoteOnce, createAppQuote, fetchAppQuoteActivity, openAppQuote, priceAppQuote, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
 import { sentHeld } from "../../testSupport/keyedWrites"
 
 const CREATION: QuoteCreation = {
@@ -101,6 +103,20 @@ describe("the app's quote routes on the wire", () => {
     answering(changed({ version: 5 }))
 
     await changeAppQuote("ABC-1", 2, change, 4, fields)
+
+    const { method, url, body } = sent()
+    expect([method, url]).toEqual(["POST", `/api/app/quotes/ABC-1/2/${change}`])
+    expect(validate(body)).toBe(true)
+    expect(body).toEqual(expected)
+  })
+
+  it.each([
+    ["bind", {}, validateWorkbenchAppQuoteBind, { version: 4, operation: "bind-0123456789" }],
+    ["undo", { reason: "A slip" }, validateWorkbenchAppQuoteUndo, { version: 4, operation: "bind-0123456789", reason: "A slip" }],
+  ] as const)("sends the %s change its route reads, under its operation key", async (change, fields, validate, expected) => {
+    answering(changed({ version: 5 }))
+
+    await sentHeld((ticket) => changeAppQuoteOnce("ABC-1", 2, change, 4, fields, "bind-0123456789", ticket))
 
     const { method, url, body } = sent()
     expect([method, url]).toEqual(["POST", `/api/app/quotes/ABC-1/2/${change}`])

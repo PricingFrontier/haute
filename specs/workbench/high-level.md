@@ -87,8 +87,9 @@ Out of scope:
   ([WB-07](../roadmap/workbench.md#wb-07--the-underwriter-app-on-other-hosts)).
 - The underwriter app's host-side delivery: rolling a host to a release and checking it
   there ([WB-08](../roadmap/workbench.md#wb-08--the-workbench-projects-cicd)).
-- Running an Export but to an Excel workbook of cells, in Preview and on a final quote
-  in the underwriter app ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)).
+- Running an Export but to an Excel workbook of cells, in Preview and on a final or
+  bound quote in the underwriter app
+  ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)).
 - `haute init`'s other scaffolding ([cli](../cli/high-level.md),
   [pipeline-config](../pipeline-config/high-level.md)).
 
@@ -451,11 +452,13 @@ Out of scope:
   validate job. A production app whose record is incomplete (one or two of `haute-image`,
   `haute-release` and `haute-commit`, which the rollout sets together) stops the run. When
   staging and production run the same release the report says so and nothing is priced; when
-  production lists no final quote there is no baseline either.
+  production lists no final or bound quote there is no baseline either.
 
-  The sample is production's final quotes, archived ones left out, newest saved first: 100
-  by default, `--sample N` from 1 to 1,000. Drafts are left out, as a half-typed quote says
-  nothing of a release. Each quote is opened on production for its values, by table and
+  The sample is production's final and bound quotes together, archived ones left out,
+  newest saved first: 100 by default, `--sample N` from 1 to 1,000. Drafts are left out,
+  as a half-typed quote says nothing of a release. The list is asked for both stages with
+  `final` last: production may run a Haute from before Bind, whose list takes one stage
+  and reads the last named. Each quote is opened on production for its values, by table and
   column name as production's form reads them, and those values are sent unchanged to
   production's price route and then staging's, one request at a time, each with that app's
   own release and form revision. Each app reads them through its own form as it reads any
@@ -2252,12 +2255,12 @@ Out of scope:
   inert, as every component's picture is. In Preview and in the underwriter app an Import
   runs (Running an Import, below), pressable while it has no problems and nothing it
   fills is read only, and an Export to an Excel workbook of cells runs, in Preview and on a
-  final quote in the app; any other Export is drawn disabled, faded, and a press does
+  final or bound quote in the app; any other Export is drawn disabled, faded, and a press does
   nothing ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)). An Export in
   Preview can
   be pressed while it has no problems and the sample's price is the price of the sample as
   it stands, not out of date; in the app while it has no problems and the quote open is
-  final, so the workbook is of a quote that does not change; otherwise, and while a
+  final or bound, so the workbook is of a quote that does not change; otherwise, and while a
   press is answered, it is drawn disabled. In the app a press sends the Export and the
   quote's version: the server writes the workbook from the quote's values and prices as
   the store keeps them, as Preview's from its sample, the quote's own reference and option
@@ -2681,7 +2684,8 @@ Out of scope:
   the store is checked where it is used, for the tables that use reads and writes. The
   Quotes page's list and the people quotes are with read `quote_details` alone; everything
   done with one quote (making, opening, saving, assigning, noting, archiving, restoring,
-  marking final, amending and exporting it, and reading its activity) reads and writes every
+  marking final, amending, binding, undoing and exporting it, and reading its activity) reads
+  and writes every
   table of the release's form and the store's activity table, and the pricing is held to
   them too, since nothing is priced that could not be saved. Each use is answered 503 naming
   why while what it uses cannot be used: `quote_store_mismatch` with each way the tables it
@@ -2729,16 +2733,18 @@ Out of scope:
   again; the retry lands once). Any other failure of the app's own is answered with words and
   an incident, never a bare "Internal Server Error". `GET /health` answers throughout.
   A quote is named by its reference and option, the reference URL-encoded. The quote routes
-  list a page of quotes (`GET /api/app/quotes`: the list, stage, search, assignee, order,
-  cursor and size), create one (`POST /api/app/quotes`, made from another quote when it names
+  list a page of quotes (`GET /api/app/quotes`: the list, stages, any of which when more
+  than one is named, search, assignee, order, cursor and size), create one (`POST
+  /api/app/quotes`, made from another quote when it names
   one), open one (`GET /api/app/quotes/{reference}/{option}`: its values, its outputs as the
   pricing answered them, the request its values price as, and any preset row that no longer
   fits), save it (`POST /api/app/quotes/{reference}/{option}/save`), assign, note, archive,
-  restore, mark final and amend it (`.../assignee`, `note`, `archive`, `restore`, `final` and
-  `amend`, each answering with the quote as it left it), and read its activity
-  (`.../activity`) and the people quotes are with (`GET /api/app/people`). A creation and a
-  save each carry an operation key, and one repeated with its key is answered first, before
-  anything else is checked; then each names the sheets' revision and the release it was
+  restore, mark final, amend, bind and undo it (`.../assignee`, `note`, `archive`,
+  `restore`, `final`, `amend`, `bind` and `undo`, each answering with the quote as it left
+  it), and read its activity (`.../activity`) and the people quotes are with
+  (`GET /api/app/people`). A creation, a save, a bind and an undo each carry an operation
+  key, and one repeated with its key is answered first, before anything else is checked;
+  then a creation and a save each name the sheets' revision and the release they were
   drawn for, refused (409) for another. The details the app sets, the quote's reference,
   `quote_option`, `stage`, `assignee`, `archived` and the quote's administration, are set
   over whatever the page sent, which is not read, a save stamped with one instant read
@@ -2766,8 +2772,8 @@ Out of scope:
   route takes is a 404 in JSON, never the page.
 - **The Quotes page.** With a quote store, the app opens on the Quotes page, at `/`. On
   the left are the lists, My work (the quotes assigned to the signed-in underwriter), Team
-  (everyone's) and Archived, and the stages of the list showing, Draft and Final, each with
-  its count; a stage picked narrows the list and picked again widens it. Above
+  (everyone's) and Archived, and the stages of the list showing, Draft, Final and Bound,
+  each with its count; a stage picked narrows the list and picked again widens it. Above
   the list are its name, a search box (`/` focuses it) matching every word typed in the
   reference, quote name, insured or broker (`ABC-1/2` matching that option alone, a
   reference matched whatever the case of its letters), in Team an assignee to
@@ -2789,7 +2795,9 @@ Out of scope:
   always shows, a little apart, Read, Edit for one who may change quotes, a filled button in the accent blue,
   and Actions, a button of that word opening a menu of what is done to the quote as a whole:
   Duplicate, Renew, Create alternative, Archive or Restore, and Copy link, Copy link alone
-  for one who may only read quotes. Archive and Restore reload, once answered, the list
+  for one who may only read quotes. An action the quote does not take because an option of
+  its reference is bound (the store, below) is off, saying which is. Archive and Restore
+  reload, once answered, the list
   showing then, whichever list the underwriter has moved to. These are the list's, not the
   quote's: a quote open is for working on it. The list,
   stage, search, assignee and order are in the page's address, so Back returns to the
@@ -2810,8 +2818,9 @@ Out of scope:
   refused naming its editor, and a page whose lease someone else took once it lapsed holds
   the quote read only, saying who is editing it, what was typed kept in the browser. Nothing
   is lost when a lease lapses early: a save over a version the quote moved past is refused
-  as ever. A quote read only says so beside its stage, its Save, Mark final and Amend saying
-  to press Edit, and shows that it is final or archived however it was opened; the notice
+  as ever. A quote read only says so beside its stage, its Save, Mark final, Amend, Bind and
+  Undo bind saying to press Edit, and shows that it is final, bound or archived however it
+  was opened; the notice
   naming who is editing it offers Try again, which takes the quote once it is free, and says
   what was typed is kept only when something was. Back to Quotes returns to the list as it
   was last shown, its list, stage, search and order. The bar names the environment the app
@@ -2821,10 +2830,14 @@ Out of scope:
   the quote has no price yet. The quote is on the sheets,
   under its bar: back to Quotes, its reference and option, its name (its
   `quote_details.quote_name`, given in the New quote window as the quote is made and
-  never changed after), its stage, Draft or Final, and, when archived, Archived (restored from the Quotes page's menu alone, as its notice says), who it is with (reassigned
+  never changed after), its stage, Draft, Final or Bound, and, when archived, Archived
+  (restored from the Quotes page's menu alone, as its notice says), who it is with (reassigned
   from the people quotes are with, or a name typed), Save with History under it, beside them
-  Validation with, under it, Mark final or, for a final quote, Amend, which asks why, and why
-  the quote has no price. Validation
+  Validation with, under it, Mark final or, for a final quote, Amend, which asks why, or,
+  for a bound one, Undo bind, which asks why too, beside them, for a final quote alone,
+  Bind, and why the quote has no price. Bind asks first, and is off, saying why, while
+  another option of the reference is bound or the quote's inception and expiry dates are
+  missing or the wrong way round; the server's answer is the one that counts. Validation
   is outlined green while the quote on the sheets passes every check marking it final
   makes (the store, below), red while it fails any, and says how many fail; pressed, it
   opens a box under it listing the checks failing, and none of those passing: a
@@ -2865,7 +2878,8 @@ Out of scope:
   colleague moved on meanwhile is refused rather than written over theirs; an answer
   arriving once another quote is open, or the quote was left, is that quote's no longer and
   is dropped, and a quote being opened takes nothing typed and saves nothing until it is
-  read. A question asked about a quote (Mark final, Amend, a name for who it is with) is
+  read. A question asked about a quote (Mark final, Amend, Bind, Undo bind, a name for who it
+  is with) is
   dropped as the page moves to another quote or is left, and a change only ever changes the
   quote it was asked about, refused naming it once another is open. A save is written once
   whatever is lost on the way: its operation key stays bound to what it sent, and a save
@@ -2873,11 +2887,13 @@ Out of scope:
   it was sent, in this browser's draft too, so the next Save repeats it exactly before
   saving anything typed since; only a refusal (a status below 500) lets it go, and a repeat
   that landed and was changed since by someone else is let go as done, the page offering
-  the newest. While a save or a change is being made, Save and every control that changes
+  the newest. A Bind and an Undo bind are written once in the same way while the quote
+  stays open: pressed again after a lost answer, one goes under the key it was first sent
+  under. While a save or a change is being made, Save and every control that changes
   the quote are off. The cells of the columns the app sets take no typing, nor, once the quote is made,
   does its name's, which every save keeps as it was made; assigning,
-  restoring, marking final and amending each change the quote's details, its
-  values and prices kept, which the sheets take on, what was typed kept. A new quote is
+  restoring, marking final, amending, binding and undoing each change the quote's details,
+  its values and prices kept, which the sheets take on, what was typed kept. A new quote is
   keyed in a window before it is made. New quote opens it over the Quotes page, its list as
   it was; Duplicate, Renew and Create alternative over the Quotes page they are pressed
   on; and Save as new, after a save conflict, over the quote, its unsaved values kept. The window
@@ -2913,7 +2929,7 @@ Out of scope:
   moved on does not move it, nor does leaving a quote whose unsaved values the leave guard
   keeps, and a quote made where the page did not move says so, "Made" and its label; one who
   may only read quotes makes none. The sheets take no typing and are not priced, and Save is
-  off, while the quote is final or archived. A save the server priced differently from the
+  off, while the quote is final, bound or archived. A save the server priced differently from the
   sheets says so and shows the server's price. A save or change over a quote moved on since
   it was opened names who moved it, keeps the underwriter's values, and offers to open the
   newest or to save the values as a new quote, keyed in the window filled from them, made
@@ -2927,7 +2943,8 @@ Out of scope:
   history's entries kept as they were, and closing the tab warns. Archiving says so with
   Undo, which restores the quote archived whichever is open by then. History, on the right,
   holds the handover note, edited there, the quotes it came from or that were made from it,
-  and what was done to the quote, by whom and when, newest first, with Amend's reasons.
+  and what was done to the quote, by whom and when, newest first, with the reasons given
+  for an Amend and an Undo bind.
   Ctrl+S saves.
   While its store cannot be used the app still opens: the Quotes page says why its list
   cannot be read, asking again until it can, and a quote says why it cannot be opened, made,
@@ -3494,7 +3511,7 @@ Out of scope:
   FROM quote_details AS d
   JOIN premium AS p ON p.quote_reference = d.quote_reference
                    AND p.quote_option = d.quote_option
-  WHERE d.stage = 'final'
+  WHERE d.stage IN ('final', 'bound')
   GROUP BY d.broker;
   ```
 
@@ -3506,7 +3523,8 @@ Out of scope:
   Beside them the app keeps `haute_activity`; a database holds no record of its tables'
   shape, so Haute keeps nothing there of what made them. `haute_activity` grows by a row for
   each thing done to a quote (made, saved, assigned, archived, restored, marked final,
-  amended, noted), holding who did it and when, the quote's version after it, its operation
+  amended, bound, undone, noted, exported), holding who did it and when, the quote's version
+  after it, its operation
   key, and the reason, note, assignee or pricing release it carried; nothing changes or
   removes a row. Haute writes no other table. `quote_details` also holds the store's own
   columns, which the schema editor shows locked beside the form's and no request or frame
@@ -3561,13 +3579,13 @@ Out of scope:
   on two rows or, a Text one, a value beyond either Text index limit, naming each table, row
   and value, the index keying the stored rows, before
   anything is priced; otherwise only when the quote has moved on since the
-  page read it, naming who moved it, what they did and when, when it is final or archived,
+  page read it, naming who moved it, what they did and when, when it is final, bound or archived,
   for one who may only read quotes, and when nothing is typed. Nothing else a quote's cells
   or outputs hold refuses a save: a required input or output left empty, a value outside its
   range or allowed values, and a non-finite output all save. A quote's name (`quote_name`)
   is at most 200 characters, a longer one refused naming the limit.
 
-  A quote is `draft` or `final`. Mark final makes a draft final once it is priced on the
+  A quote is `draft`, `final` or `bound`. Mark final makes a draft final once it is priced on the
   running release and passes every check of its form (`quote_checks`), and is refused
   naming each it fails. The checks are one for each rule a column holds, in the schema's
   order: Required, on an input or an output, that it holds a value; a range, that a value
@@ -3589,20 +3607,53 @@ Out of scope:
   output's are always made, whatever the sheets place or show, as the pipeline fills it
   either way. A
   final quote takes no save; Amend takes it back to draft, giving a reason, and its next
-  save overwrites what was offered. Assigning, archiving and restoring work in both stages
-  and change the quote's details alone, its values and prices kept; an archived quote takes
-  no change but being restored. Each change is one compare-and-swap on the quote's row over
+  save overwrites what was offered. Assigning works in every stage, and archiving and
+  restoring in draft and final, and each changes the quote's details alone, its values and
+  prices kept; an archived quote takes no change but being restored. Each change is one
+  compare-and-swap on the quote's row over
   the version it names, refused with nothing written when the quote has moved on, its
   activity row written in the same transaction. A note moves no version, so it never
   conflicts with another write, and is refused on an archived quote.
 
-  Each creation and save carries an operation key, bound to who sent it, the quote and what
+  Bind makes a final quote `bound`: the policy as it was sold. It changes the stage and
+  nothing the quote holds, pricing nothing and making no check again, whichever release is
+  running, as the price and wording bound are the ones offered. It needs the quote's
+  inception and expiry dates, the first no later than the second, and is refused without
+  them, saying to amend the quote. A bound quote takes no save, amendment or archiving. It
+  is still assigned, noted, exported, duplicated and renewed, and says who marked it final
+  as well as who bound it, and when. A reference has one bound quote: once an option is
+  bound, no other option of the reference is bound or renewed, and no alternative is made
+  of any of them, each refused naming the one bound. A draft beside it still saves and is
+  marked final, and any option can be duplicated.
+
+  Undo corrects a mistaken Bind: a bound quote goes back to final holding what it held,
+  giving a reason, and can then be amended. It is refused, naming the quote, while one not
+  archived rests on it: any option of a reference whose option 1 is a renewal of the
+  quote, so an alternative of a renewal counts though the renewal itself is archived.
+  Duplicates rest on nothing. A final option can be renewed too, so a renewal restored, or
+  made, after the Undo is one of a final quote.
+
+  Two of these at once leave what one after the other would. Bind, Undo, and making a
+  quote from another each are one transaction that first holds the option 1 row of the
+  reference it acts on or makes from, and only then reads what it could be refused for, so
+  the second reads what the first wrote. For that the app's connections to a server
+  database read what is committed (`READ COMMITTED`), which the app sets on each whatever
+  the database's own default, as one reading a snapshot from before it waited would miss
+  it.
+
+  A release on a Haute from before Bind knows neither the stage nor what is recorded of it:
+  its Quotes page fails while it would list a bound quote, and so does the History of any
+  quote ever bound, undone since or not. So once a quote has been bound, a release is undone
+  on the Haute it runs, putting back the pipeline and not the Haute.
+
+  Each creation, save, bind and undo carries an operation key, bound to who sent it, the quote
+  and what
   it does, and the first write under a key is the one that counts. One repeated under its
   key, as the page repeats one whose answer was lost, answers what the first did, before
   the release it was drawn for is checked, with nothing priced or written again: a
-  creation the quote it made as it stands, a save the quote while that save is still its
+  creation the quote it made as it stands, any other the quote while that write is still its
   newest change, and otherwise a refusal of its own (`write_superseded`) saying when the
-  save landed and who changed the quote after it, which the page takes as done; two sent at
+  write landed and who changed the quote after it, which the page takes as done; two sent at
   once under one key are one write, both answered with it, a creation finding its
   reference taken looking its key up again before it says so, since the copy that took
   it may be its own. The key of another person, another quote or another kind of write is

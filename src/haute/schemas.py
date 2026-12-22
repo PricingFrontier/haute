@@ -773,13 +773,13 @@ class WorkbenchAppPriceResponse(BaseModel):
     request: dict[str, Any]
 
 
-WorkbenchAppQuoteStage = Literal["draft", "final"]
+WorkbenchAppQuoteStage = Literal["draft", "final", "bound"]
 WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative"]
 
 
 class WorkbenchAppQuote(BaseModel):
     """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
-    with who marked it final or archived it and when. Times are ISO 8601, in UTC."""
+    with who marked it final, bound or archived it and when. Times are ISO 8601, in UTC."""
 
     reference: str
     #: Which of the quotes offered under its reference it is, from 1.
@@ -800,8 +800,13 @@ class WorkbenchAppQuote(BaseModel):
     #: Whether the output tables hold a pricing, and the release that priced it.
     priced: bool = False
     priced_release: str | None = None
+    #: The option of its reference that is bound, itself among them; null while none is.
+    bound_option: int | None = None
     final_by: str | None = None
     final_at: str | None = None
+    #: Who bound it, and when.
+    locked_by: str | None = None
+    locked_at: str | None = None
     archived_by: str | None = None
     archived_at: str | None = None
     note: str = ""
@@ -890,8 +895,20 @@ class WorkbenchAppQuoteAmend(WorkbenchAppQuoteChange):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+class WorkbenchAppQuoteBind(WorkbenchAppQuoteChange):
+    """A final quote bound. ``operation`` makes a repeated bind write once."""
+
+    operation: str = Field(min_length=8, max_length=64)
+
+
+class WorkbenchAppQuoteUndo(WorkbenchAppQuoteBind):
+    """Why a bound quote is taken back to final."""
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
 class WorkbenchAppQuoteExport(WorkbenchAppQuoteChange):
-    """A final quote exported, at ``version`` of it, by its Export to an Excel workbook of
+    """A final or bound quote exported, at ``version`` of it, by its Export to an Excel workbook of
     cells, by the Export's id (``component``)."""
 
     component: BoundedName
@@ -921,6 +938,8 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "restored",
         "finalised",
         "amended",
+        "bound",
+        "undone",
         "noted",
         "exported",
     ]

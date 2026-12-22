@@ -4,7 +4,7 @@
  * serves it; a quote made in the New quote window, typed, priced and saved in the browser, and
  * read from dev's SQLite file with plain SQL, the values typed in the form's own input table
  * and the price beside them in its output table, each row under the quote's reference and
- * option; marked final, amended giving a reason and saved again, read again as a draft with
+ * option; marked final, bound, the bind undone giving a reason, amended giving a reason and saved again, read again as a draft with
  * the new value and the activity of each step; and a column added to the form, in its table
  * once the app starts again, the quote opening at its address.
  */
@@ -50,6 +50,7 @@ function writeTestQuotes(): void {
 const REFERENCE = "E2E-1"
 const LABEL = `${REFERENCE}/1`
 const AMENDED_BECAUSE = "The broker asked for a higher limit"
+const UNDONE_BECAUSE = "Bound before the broker agreed"
 
 /** The quote's rows in each of the form's tables and in its activity, as SQLite holds them. */
 function quoteRows() {
@@ -88,7 +89,7 @@ test.describe("the underwriter app's quotes", () => {
     }
   })
 
-  test("a quote saved in haute app serve is read from dev's database, marked final, amended and saved again, and a form change refuses dev's quote, naming the column, until the SQL the schema pane writes from dev's tables runs there", async ({ page }, testInfo) => {
+  test("a quote saved in haute app serve is read from dev's database, marked final, bound, its bind undone, amended and saved again, and a form change refuses dev's quote, naming the column, until the SQL the schema pane writes from dev's tables runs there", async ({ page }, testInfo) => {
     // The app's page is built, and the app builds the project's release twice.
     test.setTimeout(5 * 60_000)
     const staticDir = testInfo.outputPath("app-page")
@@ -122,6 +123,8 @@ test.describe("the underwriter app's quotes", () => {
       const newQuote = page.getByRole("dialog", { name: "New quote" })
       await newQuote.getByRole("textbox", { name: "Quote reference" }).fill(REFERENCE)
       await newQuote.getByRole("textbox", { name: "Quote name" }).fill("Fleet")
+      await newQuote.getByLabel("Inception date").fill("2026-11-01")
+      await newQuote.getByLabel("Expiry date").fill("2027-10-31")
       await newQuote.getByRole("button", { name: "Create" }).click()
       await expect(page).toHaveURL(`${app.url}/quotes/${REFERENCE}/1/edit`)
       await expect(page.getByTestId("quote-reference")).toHaveText(LABEL)
@@ -155,6 +158,25 @@ test.describe("the underwriter app's quotes", () => {
       expect(quoteRows().details).toMatchObject([{ stage: "final" }])
     })
 
+    await test.step("bound, holding what it held, and the bind undone giving a reason", async () => {
+      const final = quoteRows()
+      await page.getByRole("button", { name: "Bind", exact: true }).click()
+      await expect(question).toContainText(`Bind ${LABEL}?`)
+      await question.getByRole("button", { name: "Bind" }).click()
+      await expect(page.getByTestId("stage-bound")).toBeVisible()
+      await expect(page.getByTestId("notice-bound")).toContainText(`Bound by ${principal}`)
+      await expect(limit).toBeDisabled()
+      await page.screenshot({ path: testInfo.outputPath("app-quote-bound.png") })
+      const bound = quoteRows()
+      expect(bound.details).toMatchObject([{ stage: "bound" }])
+      expect([bound.policy, bound.pricing]).toEqual([final.policy, final.pricing])
+
+      await page.getByRole("button", { name: "Undo bind" }).click()
+      await question.getByLabel("Why it is being undone").fill(UNDONE_BECAUSE)
+      await question.getByRole("button", { name: "Undo bind" }).click()
+      await expect(page.getByTestId("stage-final")).toBeVisible()
+    })
+
     await test.step("amended giving a reason, changed and saved again", async () => {
       await page.getByRole("button", { name: "Amend" }).click()
       await question.getByLabel("Why it is being amended").fill(AMENDED_BECAUSE)
@@ -178,6 +200,8 @@ test.describe("the underwriter app's quotes", () => {
         { action: "created", reason: null },
         { action: "saved", reason: null },
         { action: "finalised", reason: null },
+        { action: "bound", reason: null },
+        { action: "undone", reason: UNDONE_BECAUSE },
         { action: "amended", reason: AMENDED_BECAUSE },
         { action: "saved", reason: null },
       ])

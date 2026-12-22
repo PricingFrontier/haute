@@ -23,7 +23,7 @@ A change to the schema needs each environment's database changed too. When it ad
 
 ## The impact report
 
-Once staging is rolled out, the same run compares it with production on quotes your underwriters saved (`haute app impact`), for whoever approves production. It prices up to 100 of production's final quotes, newest first, on both apps, changing nothing, and keeps `impact_report.md` as the run's artifact: a file the run keeps, which you download from the run's page ([Releasing a change](#releasing-a-change) says where). The report lists:
+Once staging is rolled out, the same run compares it with production on quotes your underwriters saved (`haute app impact`), for whoever approves production. It prices up to 100 of production's final and bound quotes, newest first, on both apps, changing nothing, and keeps `impact_report.md` as the run's artifact: a file the run keeps, which you download from the run's page ([Releasing a change](#releasing-a-change) says where). The report lists:
 
 - the output fields only one release has, listed once;
 - for each output field both releases have, how many quotes it moved in, and its largest rise and fall;
@@ -95,6 +95,9 @@ Before you start, check whether the release came with a type or key change in th
 
 - A draft is priced again by the earlier release when it is next opened to edit, and must be saved again before it can be marked final.
 - A final quote keeps its price until someone amends it.
+- A bound quote keeps its price. If it was bound at a wrong one, **Undo bind** and **Amend** take it back to a draft.
+
+**Keep the version of Haute once a quote is bound.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a bound quote, nor the history of one that was bound.
 
 ## Trying a branch on the dev app
 

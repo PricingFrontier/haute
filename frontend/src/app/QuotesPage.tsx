@@ -21,6 +21,7 @@ import {
   FileText,
   GitBranchPlus,
   Link2,
+  Lock,
   Plus,
   RefreshCcw,
   RotateCw,
@@ -39,7 +40,7 @@ import { useRequestKind } from "../hooks/useRequestKind"
 import useToastStore from "../stores/useToastStore"
 import { answer, under } from "../utils/answers"
 import { relativeTime } from "../utils/relativeTime"
-import { appErrorMessage, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
+import { appErrorMessage, boundLabel, detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { navigate, newQuotePath, quotePath, quotesPath, quotesQueryOf } from "./route"
 import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, Menu, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
@@ -55,6 +56,7 @@ const VIEWS: ReadonlyArray<{ view: QuotesQuery["view"]; label: string; icon: Luc
 const STAGES: ReadonlyArray<{ stage: NonNullable<QuotesQuery["stage"]>; label: string; icon: LucideIcon }> = [
   { stage: "draft", label: "Draft", icon: CircleDashed },
   { stage: "final", label: "Final", icon: BadgeCheck },
+  { stage: "bound", label: "Bound", icon: Lock },
 ]
 /** The orders: by when saved, by the quote's reference, or by the insured. */
 const SORTS: ReadonlyArray<QuotesQuery["sort"]> = ["saved", "reference", "insured"]
@@ -213,13 +215,16 @@ export default function QuotesPage({ query }: { query: QuotesQuery }) {
   const actions = (quote: WorkbenchAppQuote): MenuItem[] => {
     const from = { reference: quote.reference, option: quote.option }
     const derive = (relation: "duplicate" | "renewal" | "alternative") => () => void useNewQuoteStore.getState().openDerived({ ...from, relation }, { label: quote.label })
+    // What an option of the reference being bound rules out, saying which.
+    const bound = boundLabel(quote)
+    const off = (ruledOut: boolean, title: string) => (ruledOut ? { disabled: true, title: `${bound} is bound` } : { title })
     const changing: MenuItem[] = !editor
       ? []
       : [
           { label: "Duplicate", icon: Copy, run: derive("duplicate"), title: "A new quote with this quote's values" },
-          { label: "Renew", icon: RefreshCcw, run: derive("renewal"), title: "A new quote renewing this one, from its values" },
-          { label: "Create alternative", icon: GitBranchPlus, run: derive("alternative"), title: `A new option under this ${referenceWords(form)}, from this quote's values` },
-          quote.archived ? { label: "Restore", icon: ArchiveRestore, run: () => void restore(quote) } : { label: "Archive", icon: Archive, run: () => void archive(quote) },
+          { label: "Renew", icon: RefreshCcw, run: derive("renewal"), ...off(bound !== null && bound !== quote.label, "A new quote renewing this one, from its values") },
+          { label: "Create alternative", icon: GitBranchPlus, run: derive("alternative"), ...off(bound !== null, `A new option under this ${referenceWords(form)}, from this quote's values`) },
+          quote.archived ? { label: "Restore", icon: ArchiveRestore, run: () => void restore(quote) } : { label: "Archive", icon: Archive, run: () => void archive(quote), ...(quote.stage === "bound" ? off(true, "") : {}) },
         ]
     return [...changing, { label: "Copy link", icon: Link2, run: () => void copyLink(quote) }]
   }

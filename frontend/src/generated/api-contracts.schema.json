@@ -29143,7 +29143,7 @@
       "type": "object"
     },
     "WorkbenchAppQuote": {
-      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final or archived it and when. Times are ISO 8601, in UTC.",
+      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final, bound or archived it and when. Times are ISO 8601, in UTC.",
       "properties": {
         "archived": {
           "default": false,
@@ -29177,6 +29177,18 @@
         "assignee": {
           "title": "Assignee",
           "type": "string"
+        },
+        "bound_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bound Option"
         },
         "details": {
           "additionalProperties": {
@@ -29228,6 +29240,30 @@
         "label": {
           "title": "Label",
           "type": "string"
+        },
+        "locked_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked At"
+        },
+        "locked_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked By"
         },
         "note": {
           "default": "",
@@ -29347,7 +29383,8 @@
         "stage": {
           "enum": [
             "draft",
-            "final"
+            "final",
+            "bound"
           ],
           "title": "Stage",
           "type": "string"
@@ -29375,8 +29412,11 @@
         "saved_by",
         "priced",
         "priced_release",
+        "bound_option",
         "final_by",
         "final_at",
+        "locked_by",
+        "locked_at",
         "archived_by",
         "archived_at",
         "note",
@@ -29402,6 +29442,8 @@
             "restored",
             "finalised",
             "amended",
+            "bound",
+            "undone",
             "noted",
             "exported"
           ],
@@ -29569,6 +29611,28 @@
         "assignee"
       ],
       "title": "WorkbenchAppQuoteAssign",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteBind": {
+      "description": "A final quote bound. ``operation`` makes a repeated bind write once.",
+      "properties": {
+        "operation": {
+          "maxLength": 64,
+          "minLength": 8,
+          "title": "Operation",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "operation"
+      ],
+      "title": "WorkbenchAppQuoteBind",
       "type": "object"
     },
     "WorkbenchAppQuoteChange": {
@@ -29940,6 +30004,35 @@
         "differences"
       ],
       "title": "WorkbenchAppQuoteStore",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteUndo": {
+      "description": "Why a bound quote is taken back to final.",
+      "properties": {
+        "operation": {
+          "maxLength": 64,
+          "minLength": 8,
+          "title": "Operation",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "operation",
+        "reason"
+      ],
+      "title": "WorkbenchAppQuoteUndo",
       "type": "object"
     },
     "WorkbenchAppQuotesResponse": {
@@ -32170,6 +32263,9 @@
     "WorkbenchAppQuoteAssign": {
       "$ref": "#/$defs/WorkbenchAppQuoteAssign"
     },
+    "WorkbenchAppQuoteBind": {
+      "$ref": "#/$defs/WorkbenchAppQuoteBind"
+    },
     "WorkbenchAppQuoteChange": {
       "$ref": "#/$defs/WorkbenchAppQuoteChange"
     },
@@ -32187,6 +32283,9 @@
     },
     "WorkbenchAppQuoteSaveRequest": {
       "$ref": "#/$defs/WorkbenchAppQuoteSaveRequest"
+    },
+    "WorkbenchAppQuoteUndo": {
+      "$ref": "#/$defs/WorkbenchAppQuoteUndo"
     },
     "WorkbenchAppQuotesResponse": {
       "$ref": "#/$defs/WorkbenchAppQuotesResponse"
@@ -32277,6 +32376,8 @@
     "WorkbenchAppQuoteChange",
     "WorkbenchAppQuoteAssign",
     "WorkbenchAppQuoteAmend",
+    "WorkbenchAppQuoteBind",
+    "WorkbenchAppQuoteUndo",
     "WorkbenchAppQuoteNote",
     "WorkbenchAppEditing",
     "WorkbenchTestQuoteSaveRequest",
@@ -32533,6 +32634,8 @@
       "WorkbenchAppQuoteChange",
       "WorkbenchAppQuoteAssign",
       "WorkbenchAppQuoteAmend",
+      "WorkbenchAppQuoteBind",
+      "WorkbenchAppQuoteUndo",
       "WorkbenchAppQuoteNote",
       "WorkbenchAppEditing"
     ],

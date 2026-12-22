@@ -11,19 +11,22 @@
 import { create } from "zustand"
 import {
   changeAppQuote,
+  changeAppQuoteOnce,
   editAppQuote,
   exportAppQuote,
   fetchAppQuoteActivity,
   openAppQuote,
   releaseAppQuote,
   saveAppQuote,
+  type KeyedQuoteChange,
+  type PlainQuoteChange,
   type QuoteChange,
   type QuoteChangeFields,
 } from "../api/app"
-import { keyedWriteSettled, sendHeld, type KeyedHold, type KeyedTicket } from "../api/keyedWrites"
+import { contentWithout, keyedWriteSettled, memoryHold, sendHeld, type KeyedHold, type KeyedTicket } from "../api/keyedWrites"
 import type { CellsExporter } from "../api/workbench"
 import { apiErrorMessage, apiErrorRawDetail, isStaleRevision } from "../api/errors"
-import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteResponse } from "../api/types"
+import type { FormSpec, WorkbenchAppQuote, WorkbenchAppQuoteActivityResponse, WorkbenchAppQuoteChangeResponse, WorkbenchAppQuoteResponse } from "../api/types"
 import useWorkbenchFormStore from "../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import { answer, ask, newest, requestKind, under, watch, type Part } from "../utils/answers"
@@ -62,9 +65,9 @@ import useToastStore from "../stores/useToastStore"
 
 /**
  * Why the quote's values may not change, or null when they may: one who may only read quotes,
- * opened to read, someone else editing it, archived, or final.
+ * opened to read, someone else editing it, archived, final, or bound.
  */
-export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "final" | null
+export type ReadOnlyReason = "reader" | "read" | "editing" | "archived" | "final" | "bound" | null
 
 interface OpenQuoteState {
   status: "idle" | "loading" | "ready" | "error"
@@ -192,11 +195,12 @@ export function readOnlyReason(state: Pick<OpenQuoteState, "quote" | "mode" | "e
   if (state.editedBy !== null) return "editing"
   if (state.quote?.archived) return "archived"
   if (state.quote?.stage === "final") return "final"
+  if (state.quote?.stage === "bound") return "bound"
   return null
 }
 
-/** Whether a quote read only for `reason` still takes changes of its details: one open to edit, final included. */
-export const takesChanges = (reason: ReadOnlyReason): boolean => reason === null || reason === "final"
+/** Whether a quote read only for `reason` still takes changes of its details: one open to edit, final and bound included. */
+export const takesChanges = (reason: ReadOnlyReason): boolean => reason === null || reason === "final" || reason === "bound"
 
 /**
  * Open `quote` to edit when no one else is editing it, held as the asker's; else say who is,
@@ -278,6 +282,39 @@ function forgetSaved(key: string | null, sent: Values): void {
 
 /** Send `write`. */
 const sendWrite = (write: QuoteWrite, ticket: KeyedTicket): Promise<WorkbenchAppQuoteResponse> => saveAppQuote(write.reference, write.option, write.body, write.version, ticket)
+
+/** A change made once, as it is sent under its operation key. */
+interface KeyedChange {
+  change: KeyedQuoteChange
+  reference: string
+  option: number
+  version: number
+  fields: QuoteChangeFields<KeyedQuoteChange>
+  operation: string
+}
+
+const isKeyed = (change: QuoteChange): change is KeyedQuoteChange => change === "bind" || change === "undo"
+
+/** The keyed change sent and not answered, which may have landed. */
+const heldChange = memoryHold<KeyedChange>(
+  (made) => made.operation,
+  (made) => contentWithout(made, "operation"),
+)
+
+/**
+ * Send `change`, a Bind or an Undo, once: asked for again as it was after its answer was lost,
+ * it goes under the key it was first sent under. One held that asked for anything else, another
+ * quote or version among them, is let go: each names the version it is made on, so of two over
+ * one version the server takes one.
+ */
+function changeOnce(asked: Omit<KeyedChange, "operation">): Promise<WorkbenchAppQuoteChangeResponse> {
+  const held = heldChange.held()
+  const made = { ...asked, operation: operationKey() }
+  const again = held !== null && heldChange.content(held) === heldChange.content(made)
+  if (!again) heldChange.hold(null)
+  return sendHeld(heldChange, again ? held : made, (made, ticket) =>
+    changeAppQuoteOnce(made.reference, made.option, made.change, made.version, made.fields, made.operation, ticket))
+}
 
 /**
  * The open quote's loads, newest wins: a save, a change or a read started under one load
@@ -721,8 +758,13 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       const inQuote = ask([under(loads)])
       set({ changing: true, error: null, refusal: null })
       let made: WorkbenchAppQuote | null = null
+      const { reference, option } = quote
+      const version = base ?? quote.version
+      const sent = isKeyed(change)
+        ? changeOnce({ change, reference, option, version, fields: fields as QuoteChangeFields<KeyedQuoteChange> })
+        : changeAppQuote(reference, option, change as PlainQuoteChange, version, fields as QuoteChangeFields<PlainQuoteChange>)
       try {
-        await inQuote.answer(changeAppQuote(quote.reference, quote.option, change, base ?? quote.version, fields), {
+        await inQuote.answer(sent, {
           ok: ({ quote: changed }) => {
             made = changed
             // Every change but a note moves the quote's version on.
@@ -818,13 +860,13 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
 })
 
 /**
- * What runs an Export of `quote` on the sheets: a final quote's, at the version open, while
- * it is final; null for any other, which an Export does not run on.
+ * What runs an Export of `quote` on the sheets: a final or bound quote's, at the version open;
+ * null for a draft, which an Export does not run on.
  */
 export const quoteExporter = (quote: WorkbenchAppQuote | null): CellsExporter | null =>
-  quote === null || quote.stage !== "final" ? null : (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
+  quote === null || quote.stage === "draft" ? null : (componentId) => exportAppQuote(quote.reference, quote.option, componentId, quote.version)
 
-// The sheets' Export runs on the quote open while it is final, whatever opened or changed it.
+// The sheets' Export runs on the quote open while it is final or bound, whatever opened or changed it.
 useOpenQuoteStore.subscribe((state, previous) => {
   if (state.quote !== previous.quote) useWorkbenchPreviewStore.getState().setExporter(quoteExporter(state.quote))
 })

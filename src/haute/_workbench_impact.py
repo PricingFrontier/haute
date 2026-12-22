@@ -359,20 +359,21 @@ def _named(value: Any) -> TypeGuard[str]:
 def _listed(
     side: Side, sample: int, get: Fetch, budget: _Budget, listed: list[tuple[str, int]]
 ) -> None:
-    """Production's final quotes, archived ones left out, newest saved first, *sample* at
-    most, by reference and option, added to *listed* page by page, so a run that stops keeps
-    those listed before it stopped."""
+    """Production's final and bound quotes, archived ones left out, newest saved first,
+    *sample* at most, by reference and option, added to *listed* page by page, so a run that
+    stops keeps those listed before it stopped."""
     cursor: str | None = None
     while len(listed) < sample:
         query = {
             "view": "team",
-            "stage": "final",
+            # Final last: an app from before Bind takes one stage, the last named.
+            "stage": ("bound", "final"),
             "sort": "saved",
             "limit": str(min(_PAGE_LIMIT, sample - len(listed))),
         }
         if cursor is not None:
             query["cursor"] = cursor
-        url = side.url("/api/app/quotes?" + urllib.parse.urlencode(query))
+        url = side.url("/api/app/quotes?" + urllib.parse.urlencode(query, doseq=True))
         answer = budget.ask(lambda url=url: get(url, side.signed()))  # type: ignore[misc]
         if answer.status != 200:
             raise ImpactError(f"prod's app listed its quotes with {_reason(answer)}.")
@@ -548,8 +549,9 @@ def impact(
     clock: Clock = CLOCK,
 ) -> ImpactReport:
     """Production's app (*baseline*) and staging's (*candidate*) compared on up to *sample*
-    of production's final quotes (specs/workbench, Control flow 36). Never raises for an app:
-    one that cannot be reached or used stops the run, which the report's ``verdict`` says."""
+    of production's final and bound quotes (specs/workbench, Control flow 36). Never raises for
+    an app: one that cannot be reached or used stops the run, which the report's ``verdict``
+    says."""
     run = _Run(sample)
     budget = _Budget(clock, clock.now() + IMPACT_TIMEOUT_SECONDS)
     # The transport is looked up when the run starts, the rollout's own unless given.
@@ -610,9 +612,9 @@ def _measure(
     _listed(production, run.sample, get, budget, run.listed)
     run.listed_all = True
     if not run.listed:
-        run.verdict, run.why = "no_baseline", "production holds no final quote"
+        run.verdict, run.why = "no_baseline", "production holds no final or bound quote"
         return
-    say(f"  ✓ {len(run.listed)} of prod's final quotes listed")
+    say(f"  ✓ {len(run.listed)} of prod's final and bound quotes listed")
     for reference, option in run.listed:
         run.quotes.append(_quote(reference, option, production, staging, fields, get, send, budget))
     priced = sum(1 for quote in run.quotes if quote.outcome in _PRICED_ON_BOTH)
@@ -694,8 +696,8 @@ def render_report(report: ImpactReport) -> str:
         lines += ["**The run fails:** staging failed on a quote production prices.", ""]
     priced = sum(1 for quote in report.quotes if quote.outcome in _PRICED_ON_BOTH)
     lines.append(
-        f"Sample: up to {report.sample:,} of production's final quotes, newest saved first; "
-        f"{report.listed:,} listed, {priced:,} priced on both apps."
+        f"Sample: up to {report.sample:,} of production's final and bound quotes, newest saved "
+        f"first; {report.listed:,} listed, {priced:,} priced on both apps."
     )
     if report.timed_out:
         lines.append(

@@ -310,10 +310,13 @@ def test_the_same_release_on_both_prices_nothing() -> None:
     assert "the same release" in render_report(report)
 
 
-def test_production_holding_no_final_quote_has_no_baseline() -> None:
+def test_production_holding_no_final_or_bound_quote_has_no_baseline() -> None:
     report = _run(_apps(count=0))
 
-    assert (report.verdict, report.why) == ("no_baseline", "production holds no final quote")
+    assert (report.verdict, report.why) == (
+        "no_baseline",
+        "production holds no final or bound quote",
+    )
 
 
 @pytest.mark.parametrize("which", ["prod", "staging"])
@@ -340,19 +343,21 @@ def test_an_app_without_a_sign_in_stops_the_run() -> None:
 # ── The sample ────────────────────────────────────────────────────────────
 
 
-def test_the_sample_is_production_final_quotes_listed_across_pages_and_cut() -> None:
+def test_the_sample_is_productions_final_and_bound_quotes_listed_across_pages_and_cut() -> None:
     apps = _apps(count=300)
 
     report = _run(apps, sample=250)
 
+    # Final last, which an app from before Bind, reading one stage, takes alone.
+    asked = {"view": ["team"], "stage": ["bound", "final"], "sort": ["saved"]}
     listed = [
-        dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(path).query))
+        urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
         for method, path, _ in apps.prod.asked
         if path.startswith("/api/app/quotes?")
     ]
     assert listed == [
-        {"view": "team", "stage": "final", "sort": "saved", "limit": "200"},
-        {"view": "team", "stage": "final", "sort": "saved", "limit": "50", "cursor": "200"},
+        {**asked, "limit": ["200"]},
+        {**asked, "limit": ["50"], "cursor": ["200"]},
     ]
     assert (report.listed, len(report.quotes)) == (250, 250)
     assert report.quotes[0].label == "Q-000001/1"
@@ -566,7 +571,7 @@ def test_production_failing_mid_run_stops_the_run_and_the_report_is_written(
 
 def test_quotes_listed_before_a_later_page_fails_are_kept_not_compared() -> None:
     apps = _apps(count=300)
-    query = "/api/app/quotes?view=team&stage=final&sort=saved&limit=200"
+    query = "/api/app/quotes?view=team&stage=bound&stage=final&sort=saved&limit=200"
     first = apps.prod.answer("GET", query, None)
     apps.prod.asked.clear()
     apps.prod.queued["/api/app/quotes"] = [first, _refused(500, "boom")]
@@ -1001,7 +1006,7 @@ def test_the_cli_writes_the_report_and_passes_on_moved_prices(
     result = runner.invoke(cli, ["app", "impact", "--sample", "2"])
 
     assert result.exit_code == 0, result.output
-    assert "✓ 2 of prod's final quotes listed" in result.output
+    assert "✓ 2 of prod's final and bound quotes listed" in result.output
     report = (project / "impact_report.md").read_bytes()
     assert b"\r\n" not in report
     assert "## Quotes that moved" in report.decode("utf-8")
@@ -1127,6 +1132,7 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
     with TwoApps(tmp_path, monkeypatch) as apps:
         apps.final_quote("Q-000001", vehicles="3", note="private")
         apps.final_quote("Q-000002", vehicles="three", note="private")
+        apps.final_quote("Q-000003", vehicles="3", note="private", bound=True)
 
         report = impact(
             apps.prod_host,
@@ -1141,6 +1147,7 @@ def test_saved_quotes_priced_on_two_real_apps_of_different_forms(
     assert report.verdict == "compared", report.why
     assert outcomes["Q-000001/1"].outcome == "moved"
     assert outcomes["Q-000001/1"].moves == (Move("pricing_output", None, "premium", 500.0, 250.0),)
+    assert outcomes["Q-000003/1"].outcome == "moved"
     assert outcomes["Q-000002/1"].outcome == "refused"
     assert outcomes["Q-000002/1"].reason == "HTTP 422: the release refuses the quote's values"
     assert report.fields is not None and report.fields.added == ("pricing_output.fee",)

@@ -75,7 +75,7 @@ On an Import from SQL or an API, **Lookup** offers the Import a second time, as 
 Most Exports don't run yet: in Preview and the underwriter app they are greyed out, and pressing one does nothing. The exception is an Export to Excel laid out as **Cells**:
 
 - In Preview, press it and your browser downloads the workbook of the sample as it was last priced. It is greyed out from the moment you change the sample until its new price arrives.
-- In the underwriter app, it runs on a final quote. The workbook holds the quote as it was saved and records the release that priced it as the workbook's **Haute release** property, and the quote's history shows who exported it. It is greyed out while the quote is a draft.
+- In the underwriter app, it runs on a final or bound quote. The workbook holds the quote as it was saved and records the release that priced it as the workbook's **Haute release** property, and the quote's history shows who exported it. It is greyed out while the quote is a draft.
 
 It is greyed out anywhere while the Export has a problem.
 

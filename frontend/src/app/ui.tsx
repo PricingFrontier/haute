@@ -22,6 +22,7 @@ export const FILL_STYLE = { flex: "none" } as const
 const STAGE_STYLE: Record<WorkbenchAppQuote["stage"] | "archived", { color: string; background: string; border: string }> = {
   draft: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
   final: { color: "var(--quote-final-text)", background: "var(--quote-final-bg)", border: "var(--quote-final-border)" },
+  bound: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
   archived: { color: "var(--warning)", background: "var(--warning-soft)", border: "var(--warning-border-strong)" },
 }
 

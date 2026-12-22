@@ -1,6 +1,6 @@
 /**
- * The Quotes page (specs/workbench): the lists and the stages, Draft and Final, with their
- * counts, the list as a table of the quote list's columns, the search and filters in the
+ * The Quotes page (specs/workbench): the lists and the stages, Draft, Final and Bound, with
+ * their counts, the list as a table of the quote list's columns, the search and filters in the
  * address, a page at a time, each row's menu of actions on the quote it names by reference
  * and option, New quote and a row's Duplicate and Renew opening the New quote window over the
  * list, its Create alternative going to the alternative's address, its Copy link, the order
@@ -37,7 +37,7 @@ const MINE: QuotesQuery = quotesQueryOf("")
 const page = (quotes: WorkbenchAppQuote[], next: string | null = null): WorkbenchAppQuotesResponse => ({
   quotes,
   next_cursor: next,
-  counts: { mine: quotes.length, team: 5, archived: 1, draft: 2, final: 3 },
+  counts: { mine: quotes.length, team: 5, archived: 1, draft: 2, final: 3, bound: 4 },
 })
 
 /** Pick `item` from the menu of the row of the quote labelled `label`. */
@@ -96,9 +96,10 @@ describe("QuotesPage", () => {
       expect(screen.getByRole("columnheader", { name: header })).toBeInTheDocument()
     }
     expect(screen.getByTestId("list-team")).toHaveTextContent("5")
-    // The stages are Draft and Final.
+    // The stages are Draft, Final and Bound.
     expect(screen.getByTestId("stage-filter-draft")).toHaveTextContent("2")
     expect(screen.getByTestId("stage-filter-final")).toHaveTextContent("3")
+    expect(screen.getByTestId("stage-filter-bound")).toHaveTextContent("4")
     expect(screen.queryByTestId("stage-filter-priced")).toBeNull()
     expect(fetchAppQuotes).toHaveBeenCalledWith(MINE)
     // The search says what it finds as the release's form names it.
@@ -271,6 +272,27 @@ describe("QuotesPage", () => {
     expect(within(window_).getByRole("checkbox", { name: "Is renewal" })).toBeChecked()
     expect(within(window_).getByRole("textbox", { name: "Quote reference" })).toHaveValue("")
     expect(window.location.pathname).toBe("/")
+  })
+
+  it("turns off what an option bound under a quote's reference rules out, saying which", async () => {
+    vi.mocked(fetchAppQuotes).mockResolvedValue(
+      page([appQuote({ bound_option: 2 }), appQuote({ option: 2, stage: "bound" }), appQuote({ reference: "Q-000002" })]),
+    )
+    show()
+
+    const off = async (label: string) => {
+      fireEvent.click(await screen.findByRole("button", { name: `Actions for ${label}` }))
+      const items = screen.getAllByRole("menuitem").filter((item) => (item as HTMLButtonElement).disabled)
+      const said = items.map((item) => [item.textContent, item.title])
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+      return said
+    }
+
+    // Beside the bound option, only it is renewed and no alternative is added.
+    expect(await off("Q-000001/1")).toEqual([["Renew", "Q-000001/2 is bound"], ["Create alternative", "Q-000001/2 is bound"]])
+    // The bound option itself is renewed, and stays in the list.
+    expect(await off("Q-000001/2")).toEqual([["Create alternative", "Q-000001/2 is bound"], ["Archive", "Q-000001/2 is bound"]])
+    expect(await off("Q-000002/1")).toEqual([])
   })
 
   it("copies a quote's link", async () => {

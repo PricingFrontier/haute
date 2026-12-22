@@ -1,7 +1,7 @@
 /**
  * A quote in the underwriter app (specs/workbench): its bar and line, an alternative made as
  * it is asked for and taken to its own address, Duplicate, Renew and Save as new opening the
- * New quote window over the quote, marking final and amending, what a save or Mark final was
+ * New quote window over the quote, marking final and amending, binding and undoing it, what a save or Mark final was
  * refused for, the notices of what stands in the way and what each offers, leaving with
  * unsaved values, the keyboard, History, and assigning.
  */
@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 
 vi.mock("../../api/app", () => ({
   changeAppQuote: vi.fn(),
+  changeAppQuoteOnce: vi.fn(),
   createAppQuote: vi.fn(),
   fetchAppPeople: vi.fn(),
   fetchAppQuoteActivity: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock("../../api/app", () => ({
   saveAppQuote: vi.fn(),
 }))
 
-import { changeAppQuote, createAppQuote, editAppQuote, fetchAppPeople, fetchAppQuoteActivity, openAppQuote, releaseAppQuote, saveAppQuote } from "../../api/app"
+import { changeAppQuote, changeAppQuoteOnce, createAppQuote, editAppQuote, fetchAppPeople, fetchAppQuoteActivity, openAppQuote, releaseAppQuote, saveAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
 import type { WorkbenchAppQuoteActivityEntry } from "../../api/types"
 import ToastContainer from "../../components/Toast"
@@ -192,6 +193,69 @@ describe("QuoteView", () => {
     await vi.waitFor(() => expect(screen.queryByTestId("notice-final")).toBeNull())
     expect(screen.getByTestId("stage-draft")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Mark final" })).toBeInTheDocument()
+  })
+
+  it("binds a final quote once asked, and undoes it giving a reason", async () => {
+    const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
+    const final = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", details } as const
+    vi.mocked(openAppQuote).mockResolvedValue(answer(final))
+    vi.mocked(changeAppQuoteOnce)
+      .mockResolvedValueOnce(changed({ ...final, stage: "bound", locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00", version: 2 }))
+      .mockResolvedValueOnce(changed({ ...final, version: 3 }))
+    await opened()
+
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }))
+    expect(screen.getByTestId("question")).toHaveTextContent("Bind Q-000001/1?")
+    confirmQuestion("Bind")
+    expect(await screen.findByTestId("notice-bound")).toHaveTextContent("Bound by ana@example.com")
+    expect(await screen.findByText("Q-000001/1 is bound")).toBeInTheDocument()
+    expect(vi.mocked(changeAppQuoteOnce).mock.calls[0].slice(0, 5)).toEqual(["Q-000001", 1, "bind", 1, {}])
+    expect(screen.getByTestId("stage-bound")).toHaveTextContent("Bound")
+    // A bound quote is neither amended, saved nor bound again: only its bind is undone.
+    for (const name of ["Bind", "Amend", "Mark final"]) expect(screen.queryByRole("button", { name })).toBeNull()
+    expect(screen.queryByTestId("notice-final")).toBeNull()
+    expect(screen.getByTestId("save-quote")).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo bind" }))
+    const undo = within(screen.getByTestId("question")).getByRole("button", { name: "Undo bind" })
+    expect(undo).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Why it is being undone"), { target: { value: "A slip" } })
+    fireEvent.click(undo)
+
+    await vi.waitFor(() => expect(vi.mocked(changeAppQuoteOnce).mock.calls[1]?.slice(0, 5)).toEqual(["Q-000001", 1, "undo", 2, { reason: "A slip" }]))
+    expect(await screen.findByTestId("notice-final")).toBeInTheDocument()
+    expect(await screen.findByText("Q-000001/1 is final again")).toBeInTheDocument()
+    expect(screen.queryByTestId("notice-bound")).toBeNull()
+  })
+
+  it("offers no Bind on a draft, and says why a final quote cannot be bound", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer())
+    const view = await opened()
+    expect(screen.queryByRole("button", { name: "Bind" })).toBeNull()
+    view.unmount()
+
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", bound_option: 2 }))
+    const beside = await opened()
+    expect(screen.getByRole("button", { name: "Bind" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Bind" })).toHaveAttribute("title", "Q-000001/2 is bound already")
+    beside.unmount()
+
+    await opened({ ...QUOTE, mode: "read" })
+    expect(screen.getByRole("button", { name: "Bind" })).toHaveAttribute("title", "Open this quote with Edit on the Quotes page to change it")
+  })
+
+  it("says what the server refused a bind for, the quote still final", async () => {
+    const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", details }))
+    vi.mocked(changeAppQuoteOnce).mockRejectedValue(new ApiError("HTTP 409", 409, "locked", {}, { message: "Q-000001/2 is bound.", error_code: "quote_locked" }))
+    await opened()
+
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }))
+    confirmQuestion("Bind")
+
+    expect(await screen.findByText(/Q-000001\/2 is bound\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Not marked final/)).toBeNull()
+    expect(screen.getByTestId("stage-final")).toBeInTheDocument()
   })
 
   it("does not mark final a quote failing Validation, saying why", async () => {

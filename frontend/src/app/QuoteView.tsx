@@ -1,12 +1,13 @@
 /**
  * A quote in the underwriter app (specs/workbench): the sheets under the quote's bar (back
  * to Quotes, its reference and option, name and stage, Save over History, Validation
- * over Mark final or Amend, the zoom, and why it has no price), a line of who saved it,
+ * over Mark final, Amend or Undo bind, a final quote's Bind, the zoom, and why it has no
+ * price), a line of who saved it,
  * where it came from and who it is with, and the notices of
  * anything that stands in the way. The quote is priced as it is typed. Values not saved are
  * kept in the browser and leaving with them asks first.
  */
-import { ArrowLeft, BadgeCheck, History, LockOpen } from "lucide-react"
+import { ArrowLeft, BadgeCheck, History, Lock, LockOpen, Undo2 } from "lucide-react"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { ToolbarButton, ToolbarColumn, ZoomInOut } from "../haute-ui"
 import { hasModifier, inModalDialog, saveCommittingField } from "../hooks/keyboardTargets"
@@ -25,7 +26,7 @@ import { quoteChecks } from "../utils/quoteChecks"
 import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
 import HistoryPanel from "./HistoryPanel"
-import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
+import { bindBlock, EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, quotePath, setLeaveGuard, type AppRoute } from "./route"
 import { BUTTON, Notice, ReleaseNotice, StageChip } from "./ui"
 import useAppStore from "./useAppStore"
@@ -315,6 +316,39 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
     })
   }
 
+  const bindTitle = reason !== "final" || quote === null ? closedWhy : bindBlock(form, quote)
+
+  const bind = async () => {
+    if (quote === null) return
+    const yes = await confirmed({
+      title: `Bind ${quote.label}?`,
+      text: `It becomes the bound quote of ${quote.reference}, its values and price kept as they are. No other option can then be bound or renewed.`,
+      confirm: "Bind",
+    })
+    if (!yes) return
+    await answer([openQuotePart()], change("bind", {}, quote), {
+      ok: (changed) => {
+        if (changed !== null) addToast("success", `${quote.label} is bound`)
+      },
+    })
+  }
+
+  const undoBind = async () => {
+    if (quote === null) return
+    const given = await useQuestionStore.getState().ask({
+      title: `Undo the bind of ${quote.label}?`,
+      text: "It goes back to final, its values and price kept as they are.",
+      confirm: "Undo bind",
+      reason: { label: "Why it is being undone" },
+    })
+    if (given === null) return
+    await answer([openQuotePart()], change("undo", { reason: given.reason }, quote), {
+      ok: (changed) => {
+        if (changed !== null) addToast("success", `${quote.label} is final again`)
+      },
+    })
+  }
+
   return (
     <AppHeader label="Quote toolbar">
       <a
@@ -365,12 +399,23 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
           <ToolbarButton icon={LockOpen} onClick={() => void amend()} disabled={working || reason !== "final"} title={reason === "final" ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
             Amend
           </ToolbarButton>
+        ) : quote?.stage === "bound" ? (
+          <ToolbarButton icon={Undo2} onClick={() => void undoBind()} disabled={working || reason !== "bound"} title={reason === "bound" ? "Take the quote back to final, giving a reason" : closedWhy}>
+            Undo bind
+          </ToolbarButton>
         ) : (
           <ToolbarButton icon={BadgeCheck} onClick={() => void markFinal()} disabled={working || finalBlock !== null} title={finalBlock ?? "Pin the quote as the final quotation"}>
             Mark final
           </ToolbarButton>
         )}
       </ToolbarColumn>
+      {quote?.stage === "final" && (
+        <ToolbarColumn role="group" aria-label="Bind">
+          <ToolbarButton icon={Lock} onClick={() => void bind()} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its reference"}>
+            Bind
+          </ToolbarButton>
+        </ToolbarColumn>
+      )}
       <ZoomInOut onZoomIn={() => zoomBy(ZOOM_STEP)} onZoomOut={() => zoomBy(-ZOOM_STEP)} />
       {error !== null && (
         <span data-testid="app-pricing-error" className="max-w-96 truncate text-xs" style={{ color: "var(--warning)" }} title={error}>
@@ -583,6 +628,11 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
       {quote !== null && !quote.archived && quote.stage === "final" && quote.final_at !== null && (
         <Notice tone="info" testId="notice-final">
           Marked final by {quote.final_by} {relativeTime(new Date(quote.final_at))}. Amend it, giving a reason, to change it.
+        </Notice>
+      )}
+      {quote !== null && quote.stage === "bound" && quote.locked_at !== null && (
+        <Notice tone="info" testId="notice-bound">
+          Bound by {quote.locked_by} {relativeTime(new Date(quote.locked_at))}.
         </Notice>
       )}
       {moved && (

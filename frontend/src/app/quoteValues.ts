@@ -391,7 +391,29 @@ export function listValue(column: ListColumn, value: unknown): string {
 }
 
 /** The stage as the app names it. */
-export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final" }
+export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final", bound: "Bound" }
+
+/** The option bound under `quote`'s reference as the app shows it, `ABC-1/2`, its own among them; null while none is. */
+export const boundLabel = (quote: Pick<WorkbenchAppQuote, "reference" | "bound_option">): string | null =>
+  quote.bound_option === null ? null : `${quote.reference}/${quote.bound_option}`
+
+/**
+ * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of
+ * its reference is bound, or its policy dates are missing or the wrong way round, each named as
+ * `form` labels it; null when it can.
+ */
+export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): string | null {
+  const bound = boundLabel(quote)
+  if (bound !== null) return `${bound} is bound already`
+  const [inception, expiry] = [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date]
+  const missing = [inception, expiry].filter((name) => !quote.details[name]).map((name) => detailLabel(form, name))
+  if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: amend it first`
+  // Both ISO dates, which sort as the days they are.
+  if (String(quote.details[inception]) > String(quote.details[expiry])) {
+    return `The quote's ${detailLabel(form, inception)} is after its ${detailLabel(form, expiry)}: amend it first`
+  }
+  return null
+}
 
 // ── Time ─────────────────────────────────────────────────────────────────
 
@@ -598,6 +620,10 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, source: Work
       return "marked it final"
     case "amended":
       return entry.reason ? `amended it: ${entry.reason}` : "amended it"
+    case "bound":
+      return "bound it"
+    case "undone":
+      return entry.reason ? `undid the bind: ${entry.reason}` : "undid the bind"
     case "exported":
       return "exported it"
   }

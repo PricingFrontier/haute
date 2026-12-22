@@ -22,9 +22,11 @@ import type {
   WorkbenchAppPeopleResponse,
   WorkbenchAppPriceRequest,
   WorkbenchAppPriceResponse,
+  WorkbenchAppQuote,
   WorkbenchAppQuoteActivityResponse,
   WorkbenchAppQuoteAmend,
   WorkbenchAppQuoteAssign,
+  WorkbenchAppQuoteBind,
   WorkbenchAppQuoteChange,
   WorkbenchAppQuoteChangeResponse,
   WorkbenchAppQuoteCreateRequest,
@@ -33,6 +35,7 @@ import type {
   WorkbenchAppQuoteSaveRequest,
   WorkbenchAppQuoteSource,
   WorkbenchAppQuotesResponse,
+  WorkbenchAppQuoteUndo,
   WorkbenchAppReleaseResponse,
   WorkbenchImportResponse,
 } from "./types"
@@ -90,7 +93,7 @@ export async function priceAppQuote(
 /** A list of the Quotes page as the address holds it. */
 export interface QuotesQuery {
   view: "mine" | "team" | "archived"
-  stage: "draft" | "final" | null
+  stage: WorkbenchAppQuote["stage"] | null
   search: string
   assignee: string | null
   sort: "saved" | "reference" | "insured"
@@ -113,13 +116,21 @@ interface QuoteChangeBodies {
   final: WorkbenchAppQuoteChange
   amend: WorkbenchAppQuoteAmend
   note: WorkbenchAppQuoteNote
+  bind: WorkbenchAppQuoteBind
+  undo: WorkbenchAppQuoteUndo
 }
 
 /** A change a quote takes besides a save, by its route's name. */
 export type QuoteChange = keyof QuoteChangeBodies
 
-/** What change `C` sends besides the version it is made on. */
-export type QuoteChangeFields<C extends QuoteChange> = Omit<QuoteChangeBodies[C], "version">
+/** A change made once under an operation key, sent through `sendHeld` (`changeAppQuoteOnce`). */
+export type KeyedQuoteChange = "bind" | "undo"
+
+/** Any other change, sent as it is asked for (`changeAppQuote`). */
+export type PlainQuoteChange = Exclude<QuoteChange, KeyedQuoteChange>
+
+/** What change `C` sends besides the version it is made on, and its operation key when it has one. */
+export type QuoteChangeFields<C extends QuoteChange> = Omit<QuoteChangeBodies[C], "version" | "operation">
 
 /** The quote `reference`/`option`'s route. */
 const quoteRoute = (reference: string, option: number): string => `/api/app/quotes/${encodeURIComponent(reference)}/${option}`
@@ -149,7 +160,7 @@ export async function createAppQuote(creation: QuoteCreation, source: QuoteSourc
 }
 
 /**
- * The workbook the Export `componentId` writes of the final quote `reference`/`option` at
+ * The workbook the Export `componentId` writes of the final or bound quote `reference`/`option` at
  * `version`, from its values and prices as the store keeps them, recorded in its activity
  * (POST /api/app/quotes/{reference}/{option}/export): a refusal throws with its reason.
  */
@@ -168,11 +179,15 @@ export async function saveAppQuote(reference: string, option: number, save: Quot
   return quoteResponse(await sendKeyed<unknown>(`${quoteRoute(reference, option)}/save`, body, ticket, { timeout: PRICE_TIMEOUT_MS }))
 }
 
+async function changeResponse(data: unknown): Promise<WorkbenchAppQuoteChangeResponse> {
+  return expectGeneratedContract("WorkbenchAppQuoteChangeResponse", (await workbenchValidators()).validateWorkbenchAppQuoteChangeResponse, data)
+}
+
 /**
  * A change to the quote at `version`, with what it changes, answered with the quote as it
  * left it. A note moves no version: it is written over whichever the quote is at.
  */
-export async function changeAppQuote<C extends QuoteChange>(
+export async function changeAppQuote<C extends PlainQuoteChange>(
   reference: string,
   option: number,
   change: C,
@@ -181,8 +196,23 @@ export async function changeAppQuote<C extends QuoteChange>(
 ): Promise<WorkbenchAppQuoteChangeResponse> {
   // A note names no version; every other change's fields are its body's but the version.
   const body = (change === "note" ? fields : { ...fields, version }) as QuoteChangeBodies[C]
-  const data = await post<unknown>(`${quoteRoute(reference, option)}/${change}`, body)
-  return expectGeneratedContract("WorkbenchAppQuoteChangeResponse", (await workbenchValidators()).validateWorkbenchAppQuoteChangeResponse, data)
+  return changeResponse(await post<unknown>(`${quoteRoute(reference, option)}/${change}`, body))
+}
+
+/**
+ * A change to the quote at `version` made once, however often it is sent under `operation`,
+ * answered with the quote as it left it.
+ */
+export async function changeAppQuoteOnce<C extends KeyedQuoteChange>(
+  reference: string,
+  option: number,
+  change: C,
+  version: number,
+  fields: QuoteChangeFields<C>,
+  operation: string,
+  ticket: KeyedTicket,
+): Promise<WorkbenchAppQuoteChangeResponse> {
+  return changeResponse(await sendKeyed<unknown>(`${quoteRoute(reference, option)}/${change}`, { ...fields, version, operation }, ticket))
 }
 
 /** What was done to the quote, and the quotes it came from and that were made from it. */

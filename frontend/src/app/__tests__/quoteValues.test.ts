@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../../api/client"
-import type { FormSpec, SchemaColumn, ShowWhen, WorkbenchAppQuoteActivityEntry } from "../../api/types"
+import type { FormSpec, SchemaColumn, ShowWhen, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry } from "../../api/types"
 import { TABLE_OPTIONS, type Widget } from "../../utils/workbenchForm"
 import { addTo, column, coverForm, detailsTable, fieldsWidget, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
 import {
@@ -15,6 +15,7 @@ import {
   appDetails,
   appErrorMessage,
   asRenewal,
+  bindBlock,
   clearDraft,
   draftKey,
   forgetCreation,
@@ -43,7 +44,7 @@ import {
   type KeptCreation,
   type Values,
 } from "../quoteValues"
-import { MISFIT, storeRefusal, UNREACHED } from "./fixtures"
+import { appQuote, MISFIT, storeRefusal, UNREACHED } from "./fixtures"
 
 describe("values", () => {
   it("are the same quote however blank cells and trailing empty rows were left", () => {
@@ -332,12 +333,37 @@ describe("activityText", () => {
     [entry("restored"), "restored it"],
     [entry("finalised"), "marked it final"],
     [entry("amended", { reason: "Broker asked" }), "amended it: Broker asked"],
+    [entry("bound"), "bound it"],
+    [entry("undone", { reason: "A slip" }), "undid the bind: A slip"],
   ])("says what was done", (happened, said) => {
     expect(activityText(happened)).toBe(said)
   })
 
   it("says what a quote was made from", () => {
     expect(activityText(entry("created"), { reference: "Q-000001", option: 1, label: "Q-000001/1", relation: "renewal" })).toBe("made it as a renewal of Q-000001/1")
+  })
+})
+
+describe("bindBlock", () => {
+  const dated = (inception_date: string | null, expiry_date: string | null, overrides: Partial<WorkbenchAppQuote> = {}) =>
+    appQuote({ stage: "final", details: { ...appQuote().details, inception_date, expiry_date }, ...overrides })
+
+  it.each([
+    ["both dates in order", dated("2026-11-01", "2027-10-31"), null],
+    ["a policy of one day", dated("2026-11-01", "2026-11-01"), null],
+    ["no expiry", dated("2026-11-01", null), "The quote has no Expiry date: amend it first"],
+    ["neither date", dated(null, null), "The quote has no Inception date or Expiry date: amend it first"],
+    ["an expiry before the inception", dated("2026-11-01", "2026-10-31"), "The quote's Inception date is after its Expiry date: amend it first"],
+    ["another option bound", dated("2026-11-01", "2027-10-31", { bound_option: 2 }), "Q-000001/2 is bound already"],
+  ])("reads whether a final quote can be bound: %s", (_case, quote, why) => {
+    expect(bindBlock(null, quote)).toBe(why)
+  })
+
+  it("names each date as the form labels it", () => {
+    const details = detailsTable()
+    const form = { ...sheetForm(), schema: { tables: [{ ...details, inputs: details.inputs.map((column) => (column.name === "expiry_date" ? { ...column, label: "Ends" } : column)) }] } }
+
+    expect(bindBlock(form, dated("2026-11-01", null))).toBe("The quote has no Ends: amend it first")
   })
 })
 

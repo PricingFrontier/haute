@@ -25,13 +25,12 @@ from haute._workbench_export import (
     StaleExportError,
     cell_address,
     cells_problems,
-    column_label,
     export_file_name,
     number_format,
     preview_export,
     sheet_name_problem,
 )
-from haute._workbench_form import FormSpec, SchemaColumn, with_quote_details
+from haute._workbench_form import FormSpec, SchemaColumn, column_label, with_quote_details
 from haute._workbench_tables import sample_quote
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
