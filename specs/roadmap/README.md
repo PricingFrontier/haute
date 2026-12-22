@@ -44,6 +44,17 @@ above, and a phase leaves the plan when it has run. All five phases ran
 from 10 to 16 November 2026 and have left it: it now holds what they did
 not reach.
 
+## The underwriter app on Databricks Apps — 21 December 2026
+
+[The underwriter app on Databricks Apps](databricks-workbench.md) is an
+exploration made on 20 December 2026: whether the app could be hosted on a
+Databricks App and maintained by pricing analysts, where its quotes would be
+kept, and whether that host removes the build machine the Azure set-up keeps
+inside a company's network. It holds a synthesis, a critique and four designs,
+and its [fact sheets](databricks-workbench-facts.md) hold what the repository
+and the Azure Databricks docs said that day. Nothing in it is decided, built or
+run. Both files are supporting reports and own no work.
+
 ## Working protocol
 
 1. Pick one package from its owning component, starting with the package its

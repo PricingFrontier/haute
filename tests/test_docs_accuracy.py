@@ -155,6 +155,8 @@ _REQUIRED_COMPONENT_ROADMAP_HEADINGS = (
 )
 _ROADMAP_SUPPORTING_REPORTS: tuple[str, ...] = (
     "codebase-review-plan.md",
+    "databricks-workbench-facts.md",
+    "databricks-workbench.md",
     "price-contour-polars-2.md",
 )
 # One shared cause each, taken before the packages it lists: one package, no priorities table.
