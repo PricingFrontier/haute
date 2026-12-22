@@ -407,6 +407,12 @@ _SAID = "quote_details.transaction_type is"
             "haute_previous.inputs.items is an object, not a list",
         ),
         (
+            # And one made one row.
+            "mta",
+            lambda r: r["haute_previous"]["outputs"].update(pricing=[{"premium": 60.0}]),
+            "haute_previous.outputs.pricing is a list, not an object",
+        ),
+        (
             "mta",
             lambda r: r["haute_previous"]["inputs"]["items"][1].update(quote_option=1),
             "haute_previous.inputs.items[1].quote_option is given, and a quote gives its "

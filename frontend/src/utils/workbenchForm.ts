@@ -281,19 +281,22 @@ const previousParts = (spec: FormSpec): Record<string, unknown>[] => (spec.previ
 /**
  * Moves the values of the column `columnId` of `table`, as the table was, from one of its
  * blocks to the other in the version the sample changes: each onto the row of the same
- * index, as the quote store keeps a row's inputs and outputs together.
+ * index, as the quote store keeps a row's inputs and outputs together. A table's part stays
+ * the one row or the list it is, whatever the table has become since, so one that no longer
+ * fits still says so when it is priced.
  */
 function carryPrevious({ previous }: FormSpec, table: SchemaTable, columnId: string, from: Block, to: Block): void {
   if (previous === null) return
+  const held = previous[from][table.name]
   const rows = previousRows(previous[to][table.name])
-  const index = table.rows === "many" ? tableIndex(table)?.name : undefined
-  for (const row of previousRows(previous[from][table.name])) {
-    let kept = rows.find((each) => index === undefined || String(each[index]) === String(row[index]))
+  const index = Array.isArray(held) ? tableIndex(table)?.name : undefined
+  previousRows(held).forEach((row, at) => {
+    let kept = index === undefined ? rows[at] : rows.find((each) => String(each[index]) === String(row[index]))
     if (kept === undefined) rows.push((kept = index === undefined ? {} : { [index]: row[index] }))
     if (columnId in row) kept[columnId] = row[columnId]
     delete row[columnId]
-  }
-  if (rows.length > 0) previous[to][table.name] = table.rows === "many" ? rows : rows[0]
+  })
+  if (rows.length > 0) previous[to][table.name] = Array.isArray(held) ? rows : rows[0]
 }
 
 /** A table's rows in one of those blocks: its one row's object, or its list of them. */

@@ -951,6 +951,18 @@ describe("what the sheets show", () => {
     expect(spec.previous).toEqual(previous)
   })
 
+  it("keeps a table's part of the version a list or one row through a move, though the table's rows changed since, so pricing still refuses it", () => {
+    const previous = { inputs: { policy: { state: "NY" }, equipment: [{ table_index: 1, item: "A", value: 60 }, { table_index: 2, item: "B", value: 40 }] }, outputs: {} }
+    const spec = { ...sheet(), previous }
+
+    let one = setSchemaTableRows(spec, "equipment", "one")
+    for (const name of ["item", "value"]) one = moveSchemaColumn(one, "equipment", name, "outputs", 0)
+    expect(one.previous?.inputs).toEqual({ policy: { state: "NY" } })
+    expect(one.previous?.outputs.equipment).toEqual([{ item: "A", value: 60 }, { item: "B", value: 40 }])
+    const many = moveSchemaColumn(setSchemaTableRows(spec, "policy", "many"), "policy", "state", "outputs", 0)
+    expect(many.previous?.outputs.policy).toEqual({ state: "NY" })
+  })
+
   it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
     const fresh = newQuoteSample(sheet())
     const previous = { inputs: {}, outputs: { equipment: [] } }
