@@ -44,7 +44,8 @@ built the run and the main session ran it again on 16 November 2026.
 without stopping Mark final.
 
 `WB-81` was designed with the owner on 22 December 2026. Codex reviewed the
-design that day, and the package was changed for what it found.
+design twice that day and the merged text once more, and the package was changed for what
+each found.
 `WB-82` was found then, and is separate from it.
 
 ## Priorities
@@ -740,12 +741,17 @@ Everything below is proposed from those, and was changed after Codex reviewed it
 
 Built in this order, each step working in the app as it stands:
 
-1. **Bind.** Terms, stages, the rules of each action, Bind and its Undo, and the upgrade of
-   existing databases.
-2. **The previous version.** Its ports and request section, in every way a pipeline runs.
-3. **MTAs and cancellations.** Until step 5 they are rows of today's list, their type shown.
-4. **Endorse.** On final, bound and actioned entries.
-5. **The policy page.** The list by policy, and renewals under the same reference.
+1. **Bind.** The bound stage, the rules of each action on an option, Bind and its Undo. It
+   changes no database: until step 5 every entry is in term 1, so a reference has one bound
+   option and there is no column to hold its term.
+2. **The previous version.** The four new columns of `quote_details`, then the previous
+   version's ports and request section, in every way a pipeline runs, Preview among them.
+3. **MTAs and cancellations.** `content_version` and `source_version`, and with them the SQL
+   that adds the store's own columns to a database in use. Until step 5 the new entries are
+   rows of today's list, their type shown.
+4. **Endorse.** On final, bound and actioned entries, with `haute_activity`'s two columns.
+5. **The policy page.** `term` and the rules between terms, the list by policy, and renewals
+   under the same reference.
 
 #### Entries, terms and stages
 
@@ -790,7 +796,9 @@ it.
 | Assign, handover note | Yes | Yes | Yes | Yes | Yes |
 
 Once a term has a bound entry, no other option of it is bound, endorsed, renewed or given an
-alternative. An archived entry takes no change but being restored, as now.
+alternative. An archived entry takes no change but being restored, as now. What is made from
+an entry is no change to it, so an archived one can still be duplicated, renewed or given an
+alternative by the rules of its stage, as now.
 
 *What an entry was made from.* An MTA's or a cancellation's source (`source_reference`,
 `source_option`) is always the version it is priced against, never the entry its values were
@@ -806,17 +814,25 @@ so Export takes one at quote that meets what Action needs. As it can be saved ag
 the export's activity row holds the `quote_version` and release it was made from, where
 today it holds no version, and History says when a later save changed what was sent. The
 file itself is not kept. The check of the version and the row are one transaction holding
-the entry's own row, so no save falls between them.
+the entry's own row, so no save falls between them. A row naming a version is today read as
+the change that made it, to say who a stale save lost to (`QuoteBook._replayed`,
+`QuoteBook._refuse_change`): both leave an export's row out.
 
-*One at a time.* Bind, Action, Undo, Endorse, and making any entry from another are each one
-transaction that first holds the option 1 row of the reference acted on, or made from, as
-making an alternative does (`QuoteBook._next_option`), and then checks the rules here. A
-renewal or a duplicate to a new reference holds its source's too, which it does not today,
-so an Undo of the source and a renewal of it cannot both succeed. So of two at once the
-second reads what the first wrote. What was priced before the transaction is written only
-when the entry and its source are at the versions it was priced from. Each takes an
-operation key as a save does, so one sent again after a lost answer does nothing more and
-answers what the first did.
+*One at a time.* Bind, Action, Undo, Endorse, Restore, and making any entry from another are
+each one transaction that first holds the option 1 row of each reference its rules read, as
+making an alternative does (`QuoteBook._next_option`), and then checks the rules here. The
+references are the one acted on or made from, which a renewal or a duplicate to a new
+reference does not hold today, and, for a Bind or a Restore under a reference that began as a
+renewal, the one it was renewed from. Two are held in the references' order, so that two
+transactions never wait on each other. So of two at once the second reads what the first
+wrote, and the two leave what one after the other leaves: an Undo of a bound option is
+refused by a renewal already made, or is made first, and the renewal is then of a final
+option, which may be renewed. The app's connections run at `READ COMMITTED` on SQL Server and
+PostgreSQL, set by the app whatever the database's own default, as one that waited must read
+what was written meanwhile. What was priced before the transaction is written only when the
+entry and its source are at the versions it was priced from. Bind, Action, Undo, Endorse and
+making an entry each take an operation key as a save does, so one sent again after a lost
+answer does nothing more and answers what the first did.
 
 *What reads the draft stage today.* Each takes `quote` as a stage that is edited: the save's
 one update and archiving's (`QuoteBook`), the stage a new entry is given
@@ -829,15 +845,23 @@ and tests of whether an entry can be edited (`route.ts`, `QuotesPage.tsx`, `Quot
 route, `QuoteBook.record_export` and the page's `quoteExporter`; `final_by` and `final_at`,
 kept once bound, with who locked an entry and when beside them; and the docs' SQL that reads
 `stage = 'final'`. `haute app impact` samples final, bound and actioned entries together,
-newest saved first.
+newest saved first. The first report after an upgrade asks a production app from before
+Bind, so it names the stages with `final` last, which such an app reads alone.
+
+*Going back.* A release on a Haute from before Bind does not know these stages or what is
+recorded of them: its Quotes page fails while an entry it would list is at one, and so does
+the History of any entry ever bound or actioned, undone since or not, as its activity is
+kept. So once anything has been bound, a release is undone on the Haute it runs, putting back
+the pipeline and not the Haute. The docs say so where they describe rolling back.
 
 #### The Quotes page and the policy page
 
-*The Quotes page* lists each reference once, by its leading entry: the current version of
-the newest term begun by today, or of the first term bound where none has begun, or, while
-nothing is bound, the newest saved of its options. An archived entry leads only where every
-entry is archived. So a policy renewed under the same reference is listed by the term it is
-in until the next begins, whether the renewal is a draft or bound. The row holds the
+*The Quotes page* lists each reference once, by its leading entry: of the terms with a bound
+option, the current version of the newest begun by today, by its bound option's inception, or
+of the first where none has begun; or, while nothing is bound, the newest saved of its
+options. An archived entry leads only where every entry is archived. So a policy renewed
+under the same reference is listed by the term it is in until a bound renewal begins, and a
+renewal not bound is open work under it, whatever its dates. The row holds the
 reference; the leading entry's name, insured, broker and inception; its status; "Renewed
 from 1 January" where the next term is bound; what is open under it, each with who has it;
 and when any of its entries was last saved. A search finds a reference by any of its
@@ -911,8 +935,11 @@ passes as stored and fails as endorsed, though nothing else differs; and either 
 cannot be made, with why. With none of them it writes the endorsement. With any it writes
 nothing: the underwriter goes back, or gives a reason and applies it at the agreed price.
 Confirming does not price again, as an output that holds the time would then differ for
-ever. It sends the reason and what was shown, which the history keeps, and is refused when
-the entry's version or the release is not the one that was checked. A warning and no
+ever. The warning's answer holds a key the server makes from the changes, the effective date,
+the entry's version, the release and what it warned of; the confirmation sends all of them
+back with the reason, and is refused, to be checked again, when they do not make that key or
+the entry or the release has moved on. So the history never holds a warning made of other
+changes. A warning and no
 refusal, as the comparison proves nothing on its own: a referral note that repeats the
 wording differs though no premium moves, and a factor under a minimum premium moves nothing.
 The rates having changed since the entry was priced raises no warning, both prices being
@@ -922,7 +949,10 @@ the history and not sent to the pipeline.
 *What it writes.* The cells changed and the rows added or taken off, and nothing else: not
 the entry written whole from the sheets, as a save does, which would clear what a hidden
 cell holds. A row the form no longer allows (`OpenQuote.dropped`) is left as it is. The
-entry's `content_version` moves on.
+entry's `content_version` moves on. A table with outputs holds each row's price beside its
+inputs, so there an endorsement changes cells alone: its rows are neither added, taken off
+nor moved, and its index takes no typing, as the row's agreed price would go with it. A
+priced item added or taken off is an MTA.
 
 *What refuses one.* An effective date that is empty, after expiry, or earlier than the
 earliest a change can take (below); a changed cell or an added row that breaks a rule of its
@@ -1091,10 +1121,21 @@ All allow nulls, for the rows before them alone: a new entry holds a value in ea
 applies to it. A null `transaction_type`, in the store or in a request, reads as `new`, so
 no frame holds a null one; any other text is refused naming the three.
 
+*Which script upgrades a database.* The one exported against it, as Compare alone has read
+which of the store's own columns it holds. The script written from the form alone
+(`/store-sql`, `offline_plan`) compares two forms, so it knows nothing of a store's own
+columns, nor of one of Haute's that both forms are given as they are read: made for a new
+database it holds every column, and made from an earlier form it says to compare the database
+for Haute's own. `content_version` is filled only where it is null. On SQL Server the script
+is one batch, which is compiled before its first statement runs, so the statement filling a
+column the script adds goes through `sp_executesql`, in the same transaction.
+
 *The effective date's check.* One more check beside a column's rules: on an MTA or a
 cancellation, `effective_date` is given, no earlier than the earliest a change to its source
 can take, and no later than expiry. Action refuses an entry failing it and Validation lists
-it. A save does not, as it refuses no value of the right type.
+it. A save does not, as it refuses no value of the right type. A cancellation's reason has a
+check of its own beside it, that it holds a value, as the column takes no Required rule and
+the reason can be cleared at quote; Create, Validation, Action and Export all make it.
 
 #### Cancellations
 
@@ -1174,7 +1215,8 @@ renamed field's saved values across, which is WB-82's.
   holds as many references as asked for however many entries each has, and the counts are of
   references.
 - A bound policy with a renewal under the same reference, in draft or bound for a day to
-  come, is listed by the term it is in, and by the renewal from its inception. Cancelled
+  come, is listed by the term it is in, and by the renewal from its inception once that is
+  bound; a draft one past its inception leaves the policy listed as it was. Cancelled
   from November and renewed from January, it is Bound, then Cancelled, then Bound. An
   archived draft never stands for a reference that has another entry.
 - A bound policy with nothing open is in All policies and not in My work, and is in it again
@@ -1197,13 +1239,15 @@ renamed field's saved values across, which is WB-82's.
   cancellation or a renewal made from the entry is not archived, and without a reason.
 - An actioned cancellation renewed, the renewal given an alternative that is bound and then
   itself archived, is not undone, under the same reference or a new one. An Undo and a
-  renewal to a new reference sent at once do not both succeed.
+  renewal to a new reference sent at once leave the renewal made and the Undo refused, or the
+  Undo made and the renewal one of a final option; of a cancellation, never both. Nor do an
+  Undo of a cancellation and a Restore of its archived renewal both succeed.
 - Undoing the second of two MTAs and then the first is refused until the second is archived.
 - An option of the second term does not bind before the first term is bound, nor when it
   starts before the first ends; starting that same day, it binds.
 - Bind, Action, Undo and Endorse, each sent twice with one operation key, act once.
 - A bound or actioned entry exports, still says who marked it final if it was, and is in the
-  impact report's sample.
+  impact report's sample, which a production app from before Bind still answers.
 
 *Endorse.*
 
@@ -1219,6 +1263,11 @@ renamed field's saved values across, which is WB-82's.
   confirmed once.
 - A hidden cell's value, a row the form no longer allows and a column outside the form are
   as they were after an endorsement of another field.
+- In a table of inputs and outputs, a Numbered one among them, an endorsement of a cell keeps
+  every row's saved outputs, and one that adds a row, takes one off or changes an index is
+  refused.
+- One checked for a change and confirmed with another, on the same version and release, is
+  refused, the entry and its history as they were.
 - An empty date, one outside the period, one before the newest endorsement's, a changed
   inception date and a required field cleared are each refused.
 
@@ -1231,12 +1280,14 @@ renamed field's saved values across, which is WB-82's.
 - The ways a pipeline runs agree on one MTA (`tests/test_run_parity.py`), a test quote and
   the app's save among them. An MTA without `haute_previous`, or with one holding no output
   or without either date, a new quote with it, and an MTA while the setting is off are each
-  refused. With the setting off, a node's ports and a request's schema are as they were, and
-  the app offers neither MTA nor Cancel policy.
+  refused. With the setting off, a node has no previous port and a request's schema no
+  `haute_previous`, its `quote_details` holding the four new columns either way, and the app
+  offers neither MTA nor Cancel policy.
 - An MTA at quote opens to edit, saves, stays at `quote`, is counted and archives. It
   exports once priced on the running release with its checks passed, and not before, its
   history naming the save sent. A save and an Export at once leave no row naming a version
-  that was not sent.
+  that was not sent. A save, an Export and then a stale save is refused naming who saved, not
+  who exported.
 - A page sending another inception date or transaction type to a save changes neither.
 - With the MTA window open, its source endorsed and Create then pressed, nothing is made. An
   MTA dated before its source's newest endorsement is refused.
@@ -1247,8 +1298,8 @@ renamed field's saved values across, which is WB-82's.
   Action and listed by Validation, in the browser and on the server alike
   (`frontend/src/utils/__tests__/fixtures/quoteChecks.json`).
 - A form and a database from before the new columns take them, the store's own among them,
-  by the exported SQL, every setting and stored quote kept, and a quote saved before them
-  opens and prices as `new`, in term 1.
+  by the SQL exported against that database, run as written on each engine, every setting and
+  stored quote kept, and a quote saved before them opens and prices as `new`, in term 1.
 - `haute app impact` prices an actioned MTA on both releases, staging's store holding none
   of it.
 - In Preview, a priced sample made an MTA, changed, saved and opened again prices the same,
@@ -1259,7 +1310,9 @@ renamed field's saved values across, which is WB-82's.
 - One is made only with a date and a reason, the reason one of its list where it has one,
   and with or without a fee; the pipeline and the store hold all three. It holds the earlier
   version's values whatever a page sends, and is actioned though a field made Required since
-  is empty. A validation that fails still stops it. Actioned, the policy takes no MTA.
+  is empty. A validation that fails still stops it. Its reason cleared, it saves, Validation
+  says the reason needs a value, and Action and Export refuse it. Actioned, the policy takes
+  no MTA.
 
 *Renewals.*
 
