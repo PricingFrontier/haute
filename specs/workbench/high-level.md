@@ -305,8 +305,8 @@ Out of scope:
   exported by each Export to an Excel workbook of cells the form holds, the answer a
   workbook. Each step is printed; one that fails, a quote that cannot be put on the sheets
   among them, fails the command after them all, and a quote that cannot be marked final
-  is said and left unexported. An MTA's or a cancellation's test quote is said and not run:
-  the app makes neither yet. A project with no test quotes opens its store and saves
+  is said and left unexported. An MTA's or a cancellation's test quote is said and not run,
+  whether or not it holds the version it changes: the app makes neither yet. A project with no test quotes opens its store and saves
   nothing. Nothing of a hosted environment is reached.
 - **Rolling the hosted app out.** `haute app rollout ENVIRONMENT` rolls the Container App
   that `[workbench.app.<ENVIRONMENT>]` names to one image and checks the release there, for
@@ -2186,7 +2186,8 @@ Out of scope:
   typing. On a cancellation only its date, reason and fee do: no other cell takes typing, no
   row is added or deleted and no Import runs. The previous version is part of the form:
   saved with the sample, undone as any edit, following a rename of a table or a column and
-  losing one removed, as the sample does. Another change of the schema, as a column given
+  losing one removed, as the sample does; a column moved between its table's inputs and
+  outputs takes its values there with it, as the quote store keeps the two together. Another change of the schema, as a column given
   another type or a table made many rows, does not rewrite it: it is what was priced, so one
   that no longer fits is refused naming the spot until Reset. An Export in Preview is of the
   sample as it was priced, the version it changes included: one of another is refused as
@@ -3281,6 +3282,8 @@ Out of scope:
     those of the version it was made from, so a previous table joins the current one on the
     reference, `quote_option` and the index, as any two of the form's tables join. Its rows
     are the version's as they were kept: no Show when applies, and no default is filled in.
+    A many-row table's are in its index's order, whoever sends them, so a pipeline that reads
+    rows in order prices a change the same from the sheets, the store and a request.
 
     In a request it is one key beside the tables, `haute_previous`, a name no table can
     take, with the version's `inputs` and `outputs`, each table under its name as a request

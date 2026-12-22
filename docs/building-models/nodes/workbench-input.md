@@ -57,7 +57,7 @@ The node then also gives each of the workbench's tables as that version held it:
 | The table's name between `previous_` and `_input` (`previous_ce_equipment_input`) | The table's inputs in the version being changed |
 | The table's name between `previous_` and `_output` (`previous_premium_output`) | The table's outputs in that version, as they were priced |
 
-- **Joining them.** Every row carries the reference and option of the quote being priced. Join a previous table to the current one on the reference, **quote_option** and, for a table with many rows, its index.
+- **Joining them.** Every row carries the reference and option of the quote being priced. Join a previous table to the current one on the reference, **quote_option** and, for a table with many rows, its index. Its rows come in its index's order.
 - **On a new quote.** There is no earlier version. A table with one row per quote is one row of nulls, and a table with many rows has none. Fill the nulls (a previous premium of 0, for example), so one set of steps prices a new quote and an MTA alike.
 - **What a quote is.** `quote_details.transaction_type` says it: `new`, `mta` or `cancellation`.
 - **Turning it off.** The outputs go, with the connections to them. **Undo** brings both back.

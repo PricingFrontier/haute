@@ -66,6 +66,10 @@ NOT_TYPED: dict[str, str] = {
         "the four hex digits of a JSON \\u escape, which a pattern matched, read only to place "
         "a fault msgspec found, not text anyone types into a field"
     ),
+    "haute._json_safe.carried_whole::int(value)": (
+        "a whole number's own digits, which Haute wrote as text for a browser and a pattern "
+        "matched whole, read exactly and never as typed text is"
+    ),
     "haute._env.float_env::float(raw)": (
         "an environment variable, set by whoever runs Haute, not typed into a field"
     ),

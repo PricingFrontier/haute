@@ -138,7 +138,6 @@ READS = 3
 _DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "date")
 _WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
 _SEARCHED = ("quote_name", "insured", "broker")
-#: The policy's dates, which a quote is bound with: its first day and its last.
 #: A word of a search naming a reference and an option, as a quote is shown: ``ABC-1/2``.
 _REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
 _OPERATION = re.compile(rf"[A-Za-z0-9_-]{{8,{OPERATION_LENGTH}}}")

@@ -118,7 +118,7 @@ The quote as it was priced becomes the previous version, and **Undo** takes the 
 
 - Press **MTA** again on a priced MTA to change it in turn, from its own effective date onwards. A cancellation can't be changed.
 - **Reset** goes back to a new quote with no previous version.
-- Renaming or removing a table or a column does the same to the previous version. After another change to the schema, such as a column's type, the previous version may no longer fit it, and pricing says where. Press **Reset** and make the change again.
+- Renaming, moving or removing a table or a column does the same to the previous version. After another change to the schema, such as a column's type, the previous version may no longer fit it, and pricing says where. Press **Reset** and make the change again.
 
 **MTA** and **Cancel policy** are greyed out until **Previous version** is on and the sample is priced with both its dates.
 

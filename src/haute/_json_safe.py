@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
 MAX_SAFE_INTEGER = 2**53 - 1
+_CARRIED_WHOLE = re.compile(r"-?[1-9][0-9]{15,18}")
 NON_FINITE_FLOAT_TYPE = "non_finite_float"
 NON_FINITE_FLOAT_KEY = "__haute_type__"
 NON_FINITE_FLOAT_VALUES = frozenset({"nan", "inf", "-inf"})
@@ -59,6 +61,16 @@ def to_json_safe(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(key): to_json_safe(item) for key, item in value.items()}
     return str(value)
+
+
+def carried_whole(value: object) -> int | None:
+    """The whole number *value* is the text of, as :func:`to_json_safe` writes one too large for
+    a browser's number and as nothing typed by hand would be taken for one: its digits alone,
+    past :data:`MAX_SAFE_INTEGER`, within Int64's length. None for anything else."""
+    if not isinstance(value, str) or _CARRIED_WHOLE.fullmatch(value) is None:
+        return None
+    number = int(value)
+    return number if abs(number) > MAX_SAFE_INTEGER else None
 
 
 def row_to_json_safe(row: dict[str, Any]) -> dict[str, Any]:

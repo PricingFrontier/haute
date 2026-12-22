@@ -129,12 +129,17 @@ def test_a_test_quote_is_priced_saved_opened_and_exported_through_the_app(
     ]
 
 
-def test_a_test_quote_that_changes_a_policy_is_noted_and_not_run(project: Path) -> None:
-    """The app makes no MTA or cancellation yet, so one would be saved as a new quote."""
+@pytest.mark.parametrize("given", [True, False])
+def test_a_test_quote_that_changes_a_policy_is_noted_and_not_run(
+    project: Path, given: bool
+) -> None:
+    """The app makes no MTA or cancellation yet, so one would be priced and saved as a new
+    quote, whether or not it holds the version it changes."""
     spec = _sheets(project)
     changed = _request(spec)
     changed["quote_details"].update(transaction_type="mta", effective_date="2026-08-08")
-    changed["haute_previous"] = {"inputs": {}, "outputs": {"pricing": {"premium": 100.0}}}
+    if given:
+        changed["haute_previous"] = {"inputs": {}, "outputs": {"pricing": {"premium": 100.0}}}
 
     report = _run(project, spec, [("Mid-term", changed), ("Fleet", _request(spec))])
 

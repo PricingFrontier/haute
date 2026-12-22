@@ -107,6 +107,8 @@ def read_quote(
     (:func:`haute._workbench_tables.carries_identity`). It says there what change it is too,
     ``new`` when it says nothing, and an MTA or a cancellation gives the version it changes
     (:func:`_previous_version`), whose tables a new quote leaves with one row of nulls or none.
+    A many-row table's rows are in the order the quote gives them, and that version's in its
+    index's order.
     """
     if not isinstance(quote, dict):
         raise WorkbenchInputError(f"{what} is {_kind(quote)}, not an object")
@@ -128,6 +130,9 @@ def read_quote(
             rows = [_saying_its_type(table, row) for row in rows]
         frame = _frame(table, rows)
         check_request_keys(table, frame)
+        if table.previous and table.key is not None:
+            # In one order whoever sent them: the sheets, the quote store or a caller.
+            frame = frame.sort(table.key)
         frames[table.port] = frame
     if previous:
         _check_previous_version(tables, frames)

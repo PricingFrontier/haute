@@ -921,8 +921,8 @@ describe("what the sheets show", () => {
 
   it("carries a rename, a removal and a move between the blocks to the version the sample changes", () => {
     const previous = {
-      inputs: { policy: { state: "NY" }, equipment: [{ row_number: 1, item: "A", value: 100 }, { row_number: 2, item: "B", value: null }] },
-      outputs: { equipment: [{ row_number: 1, premium: 20 }, { row_number: 2, premium: null }], pricing: { total: 20 } },
+      inputs: { policy: { state: "NY" }, equipment: [{ table_index: 1, item: "A", value: 100 }, { table_index: 2, item: "B", value: null }] },
+      outputs: { equipment: [{ table_index: 1, premium: 20 }, { table_index: 2, premium: null }], pricing: { total: 20 } },
     }
     const spec = { ...sheet(), previous }
 
@@ -930,13 +930,21 @@ describe("what the sheets show", () => {
       inputs: { policy: previous.inputs.policy, plant: previous.inputs.equipment },
       outputs: { pricing: previous.outputs.pricing, plant: previous.outputs.equipment },
     })
-    expect(updateSchemaColumn(spec, "equipment", "value", { name: "sum_insured" }).previous?.inputs.equipment).toEqual([{ row_number: 1, item: "A", sum_insured: 100 }, { row_number: 2, item: "B", sum_insured: null }])
+    expect(updateSchemaColumn(spec, "equipment", "value", { name: "sum_insured" }).previous?.inputs.equipment).toEqual([{ table_index: 1, item: "A", sum_insured: 100 }, { table_index: 2, item: "B", sum_insured: null }])
     expect(removeSchemaColumn(spec, "policy", "state").previous?.inputs).toEqual({ equipment: previous.inputs.equipment })
     expect(removeSchemaTable(spec, "equipment").previous).toEqual({ inputs: { policy: previous.inputs.policy }, outputs: { pricing: previous.outputs.pricing } })
-    // Its value was typed, so as an output the version holds none of it.
-    const moved = moveSchemaColumn(spec, "equipment", "value", "outputs", 0).previous
-    expect(moved?.inputs.equipment).toEqual([{ row_number: 1, item: "A" }, { row_number: 2, item: "B" }])
-    expect(moved?.outputs.equipment).toEqual(previous.outputs.equipment)
+    // Each value goes with its column to the row of the same index, as the store keeps them together.
+    const moved = moveSchemaColumn(spec, "equipment", "value", "outputs", 0)
+    expect(moved.previous?.inputs.equipment).toEqual([{ table_index: 1, item: "A" }, { table_index: 2, item: "B" }])
+    expect(moved.previous?.outputs.equipment).toEqual([{ table_index: 1, premium: 20, value: 100 }, { table_index: 2, premium: null, value: null }])
+    const end = moved.schema.tables.find((each) => each.name === "equipment")?.inputs.length ?? 0
+    expect(moveSchemaColumn(moved, "equipment", "value", "inputs", end).previous?.inputs).toEqual(previous.inputs)
+    // The first column of its block takes its rows, or its one row, with it, and a block left empty goes.
+    const alone = moveSchemaColumn(spec, "policy", "state", "outputs", 0).previous
+    expect(alone?.inputs).toEqual({ equipment: previous.inputs.equipment })
+    expect(alone?.outputs.policy).toEqual({ state: "NY" })
+    const unpriced = { ...spec, previous: { inputs: previous.inputs, outputs: {} } }
+    expect(moveSchemaColumn(unpriced, "equipment", "value", "outputs", 0).previous?.outputs.equipment).toEqual([{ table_index: 1, value: 100 }, { table_index: 2, value: null }])
     // A name its rows hold a value under takes no other column's, as the sample's does not.
     const kept = { ...spec, previous: { ...previous, inputs: { ...previous.inputs, policy: { state: "NY", region: "East" } } } }
     expect(updateSchemaColumn(kept, "policy", "state", { name: "region" })).toBe(kept)

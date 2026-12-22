@@ -278,6 +278,24 @@ export const sampleHolds = (spec: FormSpec, tableName: string, name: string): bo
 /** The two blocks of the version the sample changes, its inputs and its outputs by table; none while it is a new quote. */
 const previousParts = (spec: FormSpec): Record<string, unknown>[] => (spec.previous === null ? [] : [spec.previous.inputs, spec.previous.outputs])
 
+/**
+ * Moves the values of the column `columnId` of `table`, as the table was, from one of its
+ * blocks to the other in the version the sample changes: each onto the row of the same
+ * index, as the quote store keeps a row's inputs and outputs together.
+ */
+function carryPrevious({ previous }: FormSpec, table: SchemaTable, columnId: string, from: Block, to: Block): void {
+  if (previous === null) return
+  const rows = previousRows(previous[to][table.name])
+  const index = table.rows === "many" ? tableIndex(table)?.name : undefined
+  for (const row of previousRows(previous[from][table.name])) {
+    let kept = rows.find((each) => index === undefined || String(each[index]) === String(row[index]))
+    if (kept === undefined) rows.push((kept = index === undefined ? {} : { [index]: row[index] }))
+    if (columnId in row) kept[columnId] = row[columnId]
+    delete row[columnId]
+  }
+  if (rows.length > 0) previous[to][table.name] = table.rows === "many" ? rows : rows[0]
+}
+
 /** A table's rows in one of those blocks: its one row's object, or its list of them. */
 const previousRows = (part: unknown): Record<string, unknown>[] =>
   (Array.isArray(part) ? part : [part]).filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
@@ -765,8 +783,8 @@ const fixedHead = (table: SchemaTable, block: Block): number => {
  * never moved by this, only with the blocks (`withIndexAsNeeded`). A column reaching the
  * outputs loses what only an input takes (`INPUT_ONLY_RULES`: its rules but Required and
  * its default) and its values in the sample, which only what is typed takes; one reaching
- * the inputs loses its validation and its message (`NO_VALIDATION`). Either loses its values
- * in the version the sample changes, which holds a column in the block it was in. Then the table
+ * the inputs loses its validation and its message (`NO_VALIDATION`). Either keeps its values
+ * in the version the sample changes, which move with it (`carryPrevious`). Then the table
  * holds its index as the server holds it (`withIndexAsNeeded`), and the identity heads its first block
  * (`withIdentityPlaced`), so a table whose last typed input moves to its outputs has no
  * inputs left, the identity and then its index heading its outputs: Control flow 18.
@@ -786,7 +804,7 @@ export const moveSchemaColumn = (spec: FormSpec, tableId: string, columnId: stri
       for (const row of draft.sample[tableId] ?? []) delete row[columnId]
     }
     if (own !== block && block === "inputs") Object.assign(column, NO_VALIDATION)
-    if (own !== block) for (const part of previousParts(draft)) for (const row of previousRows(part[tableId])) delete row[columnId]
+    if (own !== block) carryPrevious(draft, table, columnId, own, block)
     held[block].splice(at, 0, column)
     settleBlocks(draft, tableId)
   })

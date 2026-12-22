@@ -16,10 +16,11 @@ import polars as pl
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from polars.testing import assert_frame_equal
 
 from haute import _workbench_test_quotes as test_quotes
 from haute._config_validation import validate_node_config
-from haute._json_safe import to_json_safe
+from haute._json_safe import carried_whole, to_json_safe
 from haute._project_context import current_project
 from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
 from haute._workbench_app import resolve_release
@@ -257,6 +258,54 @@ def test_the_version_the_browser_takes_from_a_priced_sample_reads_as_what_was_pr
     ]
     assert rows("previous_pricing_output") == [{"premium": 100.0, "factor": 2**60 + 1}]
     assert [row["layer_premium"] for row in rows("previous_layers_output")] == [60.0, 40.0]
+
+
+def test_the_version_is_read_in_one_order_whoever_sends_its_rows() -> None:
+    """The sheets, the store and a caller each hold rows their own way, and a pipeline that
+    reads them in order prices the same from each. The fixture holds a table keyed by a typed
+    index and one of outputs alone."""
+    fixture = json.loads(PREVIEWED.read_text(encoding="utf-8"))
+    spec = FormSpec.model_validate({**fixture["form"], **fixture["changed"]})
+    after = workbench_tables(spec)
+    tables = (*after.tables, *after.previous_tables)
+    request = with_stand_in(after.tables, after.sample)
+    turned = copy.deepcopy(request)
+    for block in turned["haute_previous"].values():
+        for rows in block.values():
+            if isinstance(rows, list):
+                rows.reverse()
+    assert turned != request
+
+    as_sent, reversed_rows = read_quote(tables, request), read_quote(tables, turned)
+
+    for table in after.previous_tables:
+        assert_frame_equal(as_sent[table.port], reversed_rows[table.port])
+
+
+@pytest.mark.parametrize("column_type", ["int", "float"])
+@pytest.mark.parametrize("held", ["1,000", "1000", "01234567890123456789", "1e17"])
+def test_text_in_a_column_made_a_number_since_is_refused_and_not_read_as_one(
+    column_type: str, held: str
+) -> None:
+    """The version is what was priced: only a whole number the browser carries as text is that
+    number again (``carried_whole``)."""
+    previous = copy.deepcopy(PREVIOUS)
+    previous["inputs"]["policy"]["state"] = held
+    tables = [form_table("policy", ("state", column_type), ("limit", "int")), *TABLES[1:]]
+    spec = tables_form(tables, {**SAMPLE, "policy": [{"limit": "1,500"}]}, previous=previous)
+    after = workbench_tables(spec)
+
+    with pytest.raises(WorkbenchInputError) as refused:
+        read_quote(
+            (*after.tables, *after.previous_tables), with_stand_in(after.tables, after.sample)
+        )
+
+    assert f"haute_previous.inputs.policy.state is {held!r}" in str(refused.value)
+
+
+@pytest.mark.parametrize("number", [2**53, -(2**53), 2**63 - 1, -(2**63) + 1])
+def test_a_whole_number_a_browser_cannot_hold_comes_back_as_itself(number: int) -> None:
+    assert carried_whole(to_json_safe(number)) == number
 
 
 def test_a_column_the_version_lacks_is_null_and_a_key_the_tables_do_not_name_is_not_read() -> None:

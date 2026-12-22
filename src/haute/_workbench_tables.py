@@ -31,7 +31,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from haute._graph_utils import is_frame_label
-from haute._json_safe import non_finite_float_token, to_json_safe
+from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
 from haute._workbench_form import (
@@ -762,8 +762,8 @@ def previewed_quote(spec: FormSpec) -> dict[str, Any]:
     """The quote the editor's previews and runs read: :func:`sample_quote` and, under
     :data:`PREVIOUS_KEY`, the version of the policy it changes while it is an MTA or a
     cancellation. A whole number past 2^53, which the browser that wrote it holds as text, is
-    read back as its column's Integer; anything else that does not fit is left for the
-    Workbench Input to report."""
+    read back as that number; anything else that does not fit its column, as text in one made
+    a number since, is left for the Workbench Input to refuse."""
     quote = sample_quote(spec)
     if not quote or spec.previous is None:
         return quote
@@ -771,8 +771,8 @@ def previewed_quote(spec: FormSpec) -> dict[str, Any]:
 
 
 def _whole_again(spec: FormSpec, previous: PreviousVersion) -> dict[str, Any]:
-    """*previous* as a request holds it, each text its number columns hold for a whole number
-    (:class:`haute._workbench_form.PreviousVersion`) that number again."""
+    """*previous* as a request holds it, each whole number its number columns carry as text
+    (:func:`haute._json_safe.carried_whole`) that number again."""
     whole = {
         table.name: {
             column.name
@@ -787,9 +787,7 @@ def _whole_again(spec: FormSpec, previous: PreviousVersion) -> dict[str, Any]:
             return row
         return {
             name: number
-            if name in columns
-            and isinstance(value, str)
-            and (number := read_typed_whole(value)) is not None
+            if name in columns and (number := carried_whole(value)) is not None
             else value
             for name, value in row.items()
         }
