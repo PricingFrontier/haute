@@ -315,7 +315,7 @@ Everyone does steps 1, 4 and 5. Steps 2 and 3 are only for companies that contro
     | For | Hosts | Port |
     |---|---|---|
     | Python packages | `pypi.org`, `files.pythonhosted.org` | HTTPS 443 |
-    | Python itself, unless the project's version is 3.12 (section 6, step 5) | `raw.githubusercontent.com`, `github.com`, `release-assets.githubusercontent.com` | HTTPS 443 |
+    | Python itself: on a machine you keep, unless the project's version is 3.12 (section 6, step 5); on a pool of fresh machines, see [A fresh machine for each job](#a-fresh-machine-for-each-job), step 4 | `raw.githubusercontent.com`, `github.com`, `release-assets.githubusercontent.com` | HTTPS 443 |
     | The image's base image | Its registry. For the official `python` image on Docker Hub: `registry-1.docker.io`, `auth.docker.io`, and both `production.cloudfront.docker.com` and `production.cloudflare.docker.com`, which serve the images' layers | HTTPS 443 |
     | Packages the image installs | `deb.debian.org` | HTTP 80 |
     | The packaged app test's SQL Server, which runs in a container on the agent | `mcr.microsoft.com`, `*.data.mcr.microsoft.com` | HTTPS 443 |
@@ -1610,7 +1610,7 @@ Keep the two apart in every step below. Giving `haute-azure-dev` anything on sta
 
     1. Sign in to the Azure CLI on your computer, once, with `az login`, as your account in the Azure DevOps organization. If `az login` stops with **No subscriptions found**, your account has no Azure subscription of its own, which Push doesn't need: run `az login --allow-no-subscriptions` instead.
     2. Press **Commit**, then **Push**. Once your push has landed, Push starts the pipeline's **Package lock** run on your branch and says so. If the run waits for permission to use the agent pool, IT allows it (section 12, step 8). If Push says it brought the package lock in, a run of section 1's had already made it: go to step 4.
-    3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them.
+    3. When the run has finished, press **Push** again. The run shows as failed when it made a lock: that is how it says your branch didn't hold the lock yet. Push brings in `uv.lock` and `requirements.lock.txt`, commits them and pushes them. It then starts one more run, which finds the lock as it should be and passes. With a fresh machine for each job, each of the two runs waits some minutes for its machine first ([A fresh machine for each job](#a-fresh-machine-for-each-job)).
     4. Install from the lock on your computer ([When uv itself is barred](../getting-started/installing-haute.md#when-uv-itself-is-barred)).
 
     If Push says anything else, or your computer has no Azure CLI, see [Bringing the lock in](../deployment/ci/azure-devops.md#bringing-the-lock-in).
@@ -1647,7 +1647,7 @@ Find what you see, and go back to the step. After fixing it, run the failed stag
 |---|---|
 | The run waits for permission to use something | Section 12, step 8, for what it names |
 | The run never starts, because no agent takes it | `runner` in `haute.toml` is the pool's name, and `haute ci update` was run after setting it (section 13). On a machine you keep, the agent is **Online** (section 6). On a pool of fresh machines, each job waits some minutes for its machine before it starts ([A fresh machine for each job](#a-fresh-machine-for-each-job)) |
-| "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python: section 6, step 5 |
+| "Version spec ... did not match any version in Agent.ToolsDirectory" | The agent doesn't have the project's Python. On a machine you keep: section 6, step 5. On a pool of fresh machines, see which versions its image has ([A fresh machine for each job](#a-fresh-machine-for-each-job), step 4) |
 | `uv sync` fails because there is no `uv.lock` | The package lock: section 13, step 3 |
 | **Lock file and ruff checks** fails, saying the lock is missing or out of date | The package lock: section 13, step 3 |
 | A download is refused, or times out | The agents can't reach the host it names: section 2, step 4 |
@@ -1815,7 +1815,7 @@ Microsoft's Managed DevOps Pools makes a build machine for each job and discards
     - Nothing went through the firewall but HTTP on port 80 and HTTPS on port 443.
     - **`md-*.blob.storage.azure.net`**, which Microsoft lists for a pool with a data disk, was asked for by every machine of a pool without one. `*.blob.core.windows.net` doesn't cover it. With it refused, the jobs ran all the same. With it allowed, in the one run that tried it, the six jobs' waits had a median of about 2 and a half minutes, against about 4. A firewall that takes `*` only at the start of a name needs `*.blob.storage.azure.net`.
     - **The image's Python.** Microsoft's [list of the image's contents](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md) names the versions of Python it comes with, but a pool's image can be older than that list. The one Haute was run on had a version the list no longer named, and lacked the list's newest. To see what yours has, give step 5's pipeline the command `ls "$AGENT_TOOLSDIRECTORY/Python"`. Haute hasn't been run on a pool whose image lacks the project's version.
-    - **GitHub** was asked for, although the image had the project's Python: `github.com` and `release-assets.githubusercontent.com` in the jobs that build the release, and `raw.githubusercontent.com` in the jobs that use the Azure CLI. In the first, `haute app build` looks for the exact Python version of the app's base image. When the machine's copy is another version, uv downloads that one: from `releases.astral.sh`, or from GitHub when that is refused. With `releases.astral.sh` and all three GitHub hosts refused it carried on with the machine's copy. One release to the dev app went through that way, for a project on Python 3.14.
+    - **Three of GitHub's hosts** were asked for, although the pipeline runs on Azure DevOps and the image had the project's Python: `github.com` and `release-assets.githubusercontent.com` in the jobs that build the release, and `raw.githubusercontent.com` in the jobs that use the Azure CLI. In the first, `haute app build` looks for the exact Python version of the app's base image. When the machine's copy is another version, uv downloads that one: from `releases.astral.sh`, or from GitHub when that is refused. With `releases.astral.sh` and all three GitHub hosts refused it carried on with the machine's copy. One release to the dev app went through that way, for a project on Python 3.14.
 
 5. **Run a command on a fresh machine.** You can't sign in to one, so a check that says to run a command on a build agent, such as section 9's, runs as a step of a small pipeline. Save this as a file in a repository of the Azure DevOps project, with the command as its last line:
 
