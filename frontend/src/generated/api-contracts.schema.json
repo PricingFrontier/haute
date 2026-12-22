@@ -10277,7 +10277,7 @@
     },
     "ExportWidget": {
       "additionalProperties": false,
-      "description": "An Export: a button an underwriter presses to take the quote's tables out to a file;\na saved quote is in the store's database already. It shows no schema columns and takes\nnothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final quote\nin the underwriter app; every other is drawn disabled where the sheets are used.",
+      "description": "An Export: a button an underwriter presses to take the quote's tables out to a file;\na saved quote is in the store's database already. It shows no schema columns and takes\nnothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final or bound\nquote in the underwriter app; every other is drawn disabled where the sheets are used.",
       "properties": {
         "h": {
           "exclusiveMinimum": 0,
@@ -10748,6 +10748,17 @@
           "title": "Pages",
           "type": "array"
         },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreviousVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "sample": {
           "additionalProperties": {
             "items": {
@@ -10787,7 +10798,8 @@
         "theme",
         "schema",
         "pages",
-        "sample"
+        "sample",
+        "previous"
       ],
       "title": "FormSpec",
       "type": "object"
@@ -13637,6 +13649,48 @@
         "align"
       ],
       "title": "HeadingWidget",
+      "type": "object"
+    },
+    "HeldSample": {
+      "additionalProperties": false,
+      "description": "The sample the workbench view holds, saved or not: its values by table, and the\nversion it changes when it is an MTA or a cancellation.",
+      "properties": {
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreviousVersion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "values": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": "Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "values",
+        "previous"
+      ],
+      "title": "HeldSample",
       "type": "object"
     },
     "HttpImport": {
@@ -22864,6 +22918,28 @@
       "title": "PreviewSeedPlanEntry",
       "type": "object"
     },
+    "PreviousVersion": {
+      "additionalProperties": false,
+      "description": "The version of the policy an MTA or a cancellation is made from, as a request's\n:data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,\nan object for a one-row table and a list for a many-row one. Read through the tables\n(``haute._workbench_input.read_quote``), which say what does not fit them. The editor\ncarries it, so a whole number past 2^53, which a browser would round, is its text, and\n:func:`haute._workbench_tables.previewed_quote` reads it back.",
+      "properties": {
+        "inputs": {
+          "additionalProperties": true,
+          "title": "Inputs",
+          "type": "object"
+        },
+        "outputs": {
+          "additionalProperties": true,
+          "title": "Outputs",
+          "type": "object"
+        }
+      },
+      "required": [
+        "inputs",
+        "outputs"
+      ],
+      "title": "PreviousVersion",
+      "type": "object"
+    },
     "ProjectFileDeleteResponse": {
       "description": "A deleted file, with the save-ledger capture of a pipeline-place delete.",
       "properties": {
@@ -30605,6 +30681,11 @@
           "title": "Input Mapping",
           "type": "object"
         },
+        "previous_version": {
+          "description": "Whether the node also gives the version of the policy an MTA or a cancellation is made\nfrom, each of the form's tables again under `previous_<table>_input` and\n`previous_<table>_output`. Off unless `true`.",
+          "title": "Previous Version",
+          "type": "boolean"
+        },
         "sample": {
           "additionalProperties": true,
           "description": "The form's sample quote, given to the node where it runs; never stored in its config file.",
@@ -31241,6 +31322,10 @@
           "title": "Port",
           "type": "string"
         },
+        "previous": {
+          "title": "Previous",
+          "type": "boolean"
+        },
         "reference": {
           "anyOf": [
             {
@@ -31272,6 +31357,7 @@
       "required": [
         "name",
         "side",
+        "previous",
         "port",
         "rows",
         "columns",
@@ -31285,8 +31371,15 @@
       "type": "object"
     },
     "WorkbenchTablesResponse": {
-      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while\nbuilding, as a request holds it: ``{}`` for none; ``response_tables`` are the tables a\npriced quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.",
+      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them\nwith Previous version on; ``sample`` is the sample quote typed while building, as a\nrequest holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote\nfills in, in the same shape, which a Workbench Output fills: ``[]`` for none.",
       "properties": {
+        "previous_tables": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchTable"
+          },
+          "title": "Previous Tables",
+          "type": "array"
+        },
         "response_tables": {
           "items": {
             "$ref": "#/$defs/WorkbenchTable"
@@ -31309,6 +31402,7 @@
       },
       "required": [
         "tables",
+        "previous_tables",
         "sample",
         "response_tables"
       ],
@@ -31362,7 +31456,7 @@
       "type": "object"
     },
     "WorkbenchTestQuoteOpenResponse": {
-      "description": "A test quote's values as the sheets hold them, and each value it could not place.",
+      "description": "A test quote as the sheets hold one, the version it changes with it, and each value it\ncould not place.",
       "properties": {
         "not_opened": {
           "items": {
@@ -31371,29 +31465,12 @@
           "title": "Not Opened",
           "type": "array"
         },
-        "values": {
-          "additionalProperties": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "boolean"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "title": "Values",
-          "type": "object"
+        "sample": {
+          "$ref": "#/$defs/HeldSample"
         }
       },
       "required": [
-        "values",
+        "sample",
         "not_opened"
       ],
       "title": "WorkbenchTestQuoteOpenResponse",

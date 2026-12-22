@@ -99,6 +99,7 @@ def held_tables(graph: PipelineGraph) -> WorkbenchTables:
     )
     return WorkbenchTables(
         parse_workbench_tables(inputs.get("tables", []), owner="Workbench Input"),
+        (),
         inputs.get("sample", {}),
         parse_workbench_tables(outputs.get("tables", []), owner="Workbench Output"),
     )
@@ -147,10 +148,15 @@ def _form_column(column: FormColumn) -> dict[str, Any]:
 
 
 def tables_form(
-    tables: list[dict[str, Any]], sample: dict[str, Any] | None = None, *, name: str = "x"
+    tables: list[dict[str, Any]],
+    sample: dict[str, Any] | None = None,
+    *,
+    name: str = "x",
+    previous: dict[str, Any] | None = None,
 ) -> FormSpec:
     """A form of one blank sheet whose schema holds *tables* (:func:`form_table`), with
-    *sample* by table and column name, each value as typed, and Haute's ``quote_details``."""
+    *sample* by table and column name, each value as typed, the version it changes,
+    *previous*, when it is an MTA or a cancellation, and Haute's ``quote_details``."""
     return with_quote_details(
         FormSpec.model_validate(
             {
@@ -166,6 +172,7 @@ def tables_form(
                     }
                 ],
                 "sample": sample or {},
+                "previous": previous,
             }
         )
     )
@@ -177,10 +184,11 @@ def workbench_project(
     sample: dict[str, Any] | None = None,
     *,
     pipeline: str = "main.py",
+    previous: dict[str, Any] | None = None,
 ) -> FormSpec:
     """*project* made a workbench project: a ``haute.toml`` naming *pipeline*, its workbench
     enabled, a repository, the pipeline file when it has none yet, and the form folder beside
-    it holding :func:`tables_form` of *tables* and *sample*, which it answers."""
+    it holding :func:`tables_form` of *tables*, *sample* and *previous*, which it answers."""
     (project / ".git").mkdir(exist_ok=True)
     (project / "haute.toml").write_text(
         f'[project]\nname = "x"\npipeline = "{pipeline}"\n\n[workbench]\nenabled = true\n',
@@ -190,7 +198,7 @@ def workbench_project(
     if not pipeline_file.exists():
         pipeline_file.parent.mkdir(parents=True, exist_ok=True)
         pipeline_file.write_text(PIPELINE_SOURCE, encoding="utf-8")
-    spec = tables_form(tables, sample)
+    spec = tables_form(tables, sample, previous=previous)
     folder = pipeline_file.parent / "workbench"
     if folder.exists():
         import shutil

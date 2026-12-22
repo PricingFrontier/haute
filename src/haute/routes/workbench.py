@@ -177,6 +177,7 @@ def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
     # that read it, and never stops the tables updating.
     return WorkbenchTablesResponse(
         tables=[_browser_table(table) for table in tables.tables],
+        previous_tables=[_browser_table(table) for table in tables.previous_tables],
         sample=to_json_safe(tables.sample),
         response_tables=[_browser_table(table) for table in tables.response_tables],
     )
@@ -861,8 +862,8 @@ async def open_test_quote(
             path = _named_file(config, _test_quote_folder(config), file)
             _, quote = _held(path)
         assert quote.input is not None
-        values, not_opened = opened_values(with_quote_details(body.form), quote.input)
-        return WorkbenchTestQuoteOpenResponse(values=values, not_opened=not_opened)
+        sample, not_opened = opened_values(with_quote_details(body.form), quote.input)
+        return WorkbenchTestQuoteOpenResponse(sample=sample, not_opened=not_opened)
 
     try:
         return await run_in_threadpool(read)

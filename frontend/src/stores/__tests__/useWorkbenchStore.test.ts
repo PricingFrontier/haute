@@ -86,7 +86,7 @@ describe("useWorkbenchStore", () => {
 describe("refreshTables", () => {
   /** A table's side as the route answers it: its port is the table's name and its side, and it leads with no quote's reference. */
   const sideOf = (name: string, side: "input" | "output", rows: "one" | "many" = "one", columns: { name: string; type: string }[] = []) =>
-    ({ name, side, port: `${name}_${side}`, rows, columns, key: null, null_key: null, index_kind: null, index_values: [], reference: null })
+    ({ name, side, port: `${name}_${side}`, rows, columns, key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null })
   const tables = (name: string, side: "input" | "output" = "input") => [sideOf(name, side)]
 
   /** Answers each fetch when the test says so, in whatever order it says. */
@@ -126,9 +126,9 @@ describe("refreshTables", () => {
     await Promise.resolve()
     expect(settled).toBe(false)
 
-    server.answer(1, { tables: tables("policy"), sample: {}, response_tables: [] })
+    server.answer(1, { tables: tables("policy"), sample: {}, previous_tables: [], response_tables: [] })
     await expect(second).resolves.toBe(true)
-    server.answer(0, { tables: tables("old"), sample: {}, response_tables: [] })
+    server.answer(0, { tables: tables("old"), sample: {}, previous_tables: [], response_tables: [] })
     await expect(first).resolves.toBe(true)
     expect(useWorkbenchStore.getState().tables?.tables).toEqual(tables("policy"))
 
@@ -152,17 +152,17 @@ describe("refreshTables", () => {
 
     const older = store().refreshTables()
     const newer = store().refreshTables()
-    held.answer(1, { tables: tables("newer"), sample: {}, response_tables: [] })
+    held.answer(1, { tables: tables("newer"), sample: {}, previous_tables: [], response_tables: [] })
     await vi.waitFor(() => expect(store().tables?.fetch).toBe(newer))
-    held.answer(0, { tables: tables("older"), sample: {}, response_tables: [] })
+    held.answer(0, { tables: tables("older"), sample: {}, previous_tables: [], response_tables: [] })
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(older).toBeLessThan(newer!)
-    expect(store().tables).toEqual({ tables: tables("newer"), sample: {}, responseTables: [], fetch: newer })
+    expect(store().tables).toEqual({ tables: tables("newer"), sample: {}, previousTables: [], responseTables: [], fetch: newer })
 
     const failing = store().refreshTables()
     const newest = store().refreshTables()
-    held.answer(3, { tables: tables("newest"), sample: {}, response_tables: [] })
+    held.answer(3, { tables: tables("newest"), sample: {}, previous_tables: [], response_tables: [] })
     await vi.waitFor(() => expect(store().tables?.fetch).toBe(newest))
     held.answer(2, { detail: "v2 table label 'class' must be an ASCII Python identifier", type: "ApiInputSchemaError" }, 422)
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -177,7 +177,7 @@ describe("refreshTables", () => {
     const sample = { policy: { state: "NY" } }
 
     const fetch = store().refreshTables()
-    held.answer(0, { tables: tables("policy"), sample, response_tables: tables("pricing", "output") })
+    held.answer(0, { tables: tables("policy"), sample, previous_tables: [], response_tables: tables("pricing", "output") })
 
     await vi.waitFor(() => expect(store().tables?.fetch).toBe(fetch))
     expect(store().tables?.sample).toEqual(sample)
@@ -195,20 +195,20 @@ describe("refreshTables", () => {
       await vi.waitFor(() => expect(store().tables?.fetch).toBe(fetch))
     }
     const columns = [{ name: "state", type: "str" }, { name: "exposure", type: "float" }]
-    await fetchedAs(0, { tables: [sideOf("policy", "input", "one", columns)], sample: {}, response_tables: [] })
+    await fetchedAs(0, { tables: [sideOf("policy", "input", "one", columns)], sample: {}, previous_tables: [], response_tables: [] })
     const first = epoch()
     const structural = structure()
 
     // The same, its keys written in another order.
-    await fetchedAs(1, { response_tables: [], sample: {}, tables: [{ reference: null, null_key: null, index_kind: null, index_values: [], key: null, columns, rows: "one", port: "policy_input", side: "input", name: "policy" }] })
+    await fetchedAs(1, { previous_tables: [], response_tables: [], sample: {}, tables: [{ reference: null, null_key: null, index_kind: null, previous: false, index_values: [], key: null, columns, rows: "one", port: "policy_input", side: "input", name: "policy" }] })
     expect(epoch()).toBe(first)
     expect(structure()).toBe(structural)
 
-    await fetchedAs(2, { tables: [sideOf("policy", "input", "one", columns)], sample: { policy: { state: "NY" } }, response_tables: [] })
+    await fetchedAs(2, { tables: [sideOf("policy", "input", "one", columns)], sample: { policy: { state: "NY" } }, previous_tables: [], response_tables: [] })
     expect(epoch()).toBe(first + 1)
-    await fetchedAs(3, { tables: [sideOf("policy", "input", "one", columns)], sample: { policy: { state: "NY" } }, response_tables: tables("premiums", "output") })
+    await fetchedAs(3, { tables: [sideOf("policy", "input", "one", columns)], sample: { policy: { state: "NY" } }, previous_tables: [], response_tables: tables("premiums", "output") })
     expect(epoch()).toBe(first + 2)
-    await fetchedAs(4, { tables: [sideOf("policy", "input", "many", columns)], sample: { policy: { state: "NY" } }, response_tables: tables("premiums", "output") })
+    await fetchedAs(4, { tables: [sideOf("policy", "input", "many", columns)], sample: { policy: { state: "NY" } }, previous_tables: [], response_tables: tables("premiums", "output") })
     expect(epoch()).toBe(first + 3)
     // Each change is the graph's structure as every preview, recorded column and job reads it.
     expect(structure()).toBe(structural + 3)
@@ -218,7 +218,7 @@ describe("refreshTables", () => {
     const held = heldResponses()
     const store = useWorkbenchStore.getState
     store().refreshTables()
-    held.answer(0, { tables: tables("policy"), sample: {}, response_tables: [] })
+    held.answer(0, { tables: tables("policy"), sample: {}, previous_tables: [], response_tables: [] })
     await vi.waitFor(() => expect(store().tables).not.toBeNull())
     const kept = store().tables
 
@@ -237,7 +237,7 @@ describe("refreshTables", () => {
   describe("noteSample", () => {
     const epoch = () => useNodeDataStore.getState().epoch
     const structure = () => useGraphStore.getState().structuralVersion
-    const typed = (limit: string) => ({ policy: [{ state: "NY", limit }] })
+    const typed = (limit: string) => ({ values: { policy: [{ state: "NY", limit }] }, previous: null })
 
     it("publishes the sample for the pipeline editor's reads, the first one noted, the folder's, raising nothing", () => {
       const first = epoch()

@@ -851,14 +851,16 @@ export function quotedSchema(schema: FormSchema, hidden: ReadonlySet<string>): F
 const NO_COLUMNS: ReadonlySet<string> = new Set()
 
 /**
- * `rowsByTable` with each locked column's cells as `held` holds them, row for row: rows set
- * whole, as an Import or a grid's insert sets them, change no cell that takes no typing, in
- * Preview as in the app.
+ * `rowsByTable` with each locked column's cells as `held` holds them, row for row, and
+ * without a table of `schema`'s whose rows are locked (`rowsLocked`): rows set whole, as an
+ * Import or a grid's insert sets them, change no cell that takes no typing, in Preview as in
+ * the app.
  */
-export function withLocked<R extends Record<string, unknown>>(held: Readonly<Record<string, readonly R[]>>, rowsByTable: Record<string, R[]>, locked: ReadonlySet<string>): Record<string, R[]> {
+export function withLocked<R extends Record<string, unknown>>(schema: FormSchema, held: Readonly<Record<string, readonly R[]>>, rowsByTable: Record<string, R[]>, locked: ReadonlySet<string>): Record<string, R[]> {
   if (locked.size === 0) return rowsByTable
+  const fixed = new Set(schema.tables.filter((table) => rowsLocked(table, locked)).map((table) => table.name))
   return Object.fromEntries(
-    Object.entries(rowsByTable).map(([tableId, rows]) => [
+    Object.entries(rowsByTable).filter(([tableId]) => !fixed.has(tableId)).map(([tableId, rows]) => [
       tableId,
       rows.map((row, at) => {
         const before: Record<string, unknown> = held[tableId]?.[at] ?? {}
@@ -894,6 +896,36 @@ export function appSetColumns(form: Pick<FormSpec, "schema"> | null, type: Trans
   return made
 }
 
+/** What an underwriter types on a cancellation, the rest of which is the version it cancels. */
+const CANCELLATION_TYPED: ReadonlySet<string> = new Set(
+  [QUOTE_DETAILS.effective_date, QUOTE_DETAILS.cancellation_reason, QUOTE_DETAILS.cancellation_fee].map((id) => columnKey(QUOTE_DETAILS_NAME, id)),
+)
+const lockedBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType, ReadonlySet<string>>>>()
+
+/**
+ * The columns, by `columnKey`, whose cells take no typing on an entry of `type`: those the
+ * app sets (`appSetColumns`), an MTA's inception and expiry date, which are the version's it
+ * changes, and on a cancellation every column but its effective date, reason and fee. The
+ * same set for the same schema and type.
+ */
+export function lockedColumns(form: Pick<FormSpec, "schema"> | null, type: TransactionType): ReadonlySet<string> {
+  const appSet = appSetColumns(form, type)
+  if (form === null || type === "new") return appSet
+  const held = lockedBySchema.get(form.schema) ?? {}
+  const made = held[type] ?? new Set([
+    ...appSet,
+    ...(type === "mta"
+      ? [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date].map((id) => columnKey(QUOTE_DETAILS_NAME, id))
+      : form.schema.tables.flatMap((table) => table.inputs.map((column) => columnKey(table.name, column.name))).filter((key) => !CANCELLATION_TYPED.has(key))),
+  ])
+  lockedBySchema.set(form.schema, { ...held, [type]: made })
+  return made
+}
+
+/** Whether `table`'s rows are what they are, none added, deleted or replaced: no input of it takes typing. */
+export const rowsLocked = (table: Pick<SchemaTable, "name" | "inputs">, locked: ReadonlySet<string>): boolean =>
+  table.inputs.length > 0 && table.inputs.every((column) => locked.has(columnKey(table.name, column.name)))
+
 /**
  * Whether a quote has anything typed to price or save, as the server counts it: a value in
  * a column the sheets show, other than a column the app sets (`locked`, by `columnKey`),
@@ -920,16 +952,16 @@ const enteredValue = (value: string | boolean | null | undefined): string | true
  * quote starts them with (`startingValue`), in any row: a tick taken off a column ticked to
  * start, or text cleared from a default, counts, as does a value where none starts; a box
  * left unticked or text left blank where nothing starts does not, nor does a table holding
- * no row, a column the app sets (`locked`) or the store keeps, a numbered index or an index
+ * no row, a column the app sets (`appSet`) or the store keeps, a numbered index or an index
  * of values. What a closed section's bar counts, and what opens one that starts closed.
  */
-export function changedColumns(schema: FormSchema, values: RowsByTable, keys: Iterable<string>, locked: ReadonlySet<string>): Set<string> {
+export function changedColumns(schema: FormSchema, values: RowsByTable, keys: Iterable<string>, appSet: ReadonlySet<string>): Set<string> {
   const wanted = new Set(keys)
   const changed = new Set<string>()
   for (const table of schema.tables) {
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)
-      if (!wanted.has(key) || locked.has(key) || STORE_ONLY_KEYS.has(key) || !isTyping(column)) continue
+      if (!wanted.has(key) || appSet.has(key) || STORE_ONLY_KEYS.has(key) || !isTyping(column)) continue
       const held = values[table.name] ?? []
       const rows = table.rows === "one" ? held.slice(0, 1) : presetRows(table, held)
       const start = enteredValue(startingValue(table, column))

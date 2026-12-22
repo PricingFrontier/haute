@@ -382,7 +382,9 @@ useWorkbenchFormStore.subscribe((state, previous) => {
   if (state.dirty !== previous.dirty) useWorkbenchStore.setState({ formDirty: state.dirty })
   if (state.reads !== previous.reads) useWorkbenchStore.setState({ formEdits: null })
   else if (state.form !== previous.form) useWorkbenchStore.setState({ formEdits: state.form })
-  if (state.form?.sample !== previous.form?.sample) useWorkbenchStore.getState().noteSample(state.form?.sample ?? null)
+  if (state.form?.sample !== previous.form?.sample || state.form?.previous !== previous.form?.previous) {
+    useWorkbenchStore.getState().noteSample(state.form === null ? null : { values: state.form.sample, previous: state.form.previous })
+  }
   // A question asked of the form before it was read anew is nobody's: what it would delete
   // may be gone, or another thing under the same id.
   if (state.reads !== previous.reads) useQuestionStore.getState().answer(null)

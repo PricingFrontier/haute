@@ -31,7 +31,7 @@ from haute._workbench_export import (
     sheet_name_problem,
 )
 from haute._workbench_form import FormSpec, SchemaColumn, column_label, with_quote_details
-from haute._workbench_tables import sample_quote
+from haute._workbench_tables import previewed_quote, sample_quote
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
 from tests._project import use_project
@@ -258,6 +258,11 @@ def with_blocks(*blocks: dict[str, Any], cells: tuple[dict[str, str], ...] = ())
     form = with_cells(*cells, blocks=list(blocks))
     form["sample"]["items"] = copy.deepcopy(ITEMS_SAMPLE)
     return form
+
+
+def written(data: bytes) -> dict[str, list[tuple[Any, ...]]]:
+    """Every value of the workbook *data*, by sheet and row."""
+    return {sheet.title: list(sheet.values) for sheet in load_workbook(io.BytesIO(data))}
 
 
 def values_of(sheet: Any, cells: str) -> list[list[Any]]:
@@ -963,6 +968,21 @@ def test_a_cell_at_excel_s_last_address_on_a_sheet_of_the_longest_name_is_writte
     _, data = export(form)
 
     assert load_workbook(io.BytesIO(data))[name]["XFD1048576"].value == "Acme Ltd"
+
+
+def test_a_priced_mta_is_exported_and_one_changing_another_version_is_refused_as_stale() -> None:
+    """The version an MTA changes is priced with it, so it is part of what was priced, and
+    none of it is written."""
+    form = copy.deepcopy(FORM)
+    form["sample"]["quote_details"][0].update(transaction_type="mta", effective_date="2026-08-08")
+    form["previous"] = {"inputs": {"policy": {"state": "TX"}}, "outputs": {"pricing": {}}}
+    priced = to_json_safe(previewed_quote(with_quote_details(spec_of(form))))
+
+    _, data = preview_export(spec_of(form), EXPORT_ID, priced, PRICED)
+
+    assert written(data) == written(export()[1])
+    with pytest.raises(StaleExportError):
+        preview_export(spec_of(form), EXPORT_ID, priced_sample(form), PRICED)
 
 
 def test_a_sample_other_than_the_one_priced_is_refused_as_stale() -> None:

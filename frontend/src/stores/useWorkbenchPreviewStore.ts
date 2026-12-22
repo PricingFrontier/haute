@@ -145,8 +145,9 @@ const useWorkbenchPreviewStore = create<WorkbenchPreviewState>()((set, get) => {
       get().schedule()
     },
     setRows: (rowsByTable) => {
-      if (get().readOnly) return
-      set((s) => ({ quote: { ...s.quote, ...withLocked(s.quote, rowsByTable, s.locked) } }))
+      const { form } = useWorkbenchFormStore.getState()
+      if (get().readOnly || form === null) return
+      set((s) => ({ quote: { ...s.quote, ...withLocked(form.schema, s.quote, rowsByTable, s.locked) } }))
       get().schedule()
     },
     open: (quote, price, readOnly) => put(quote, price, readOnly, true),

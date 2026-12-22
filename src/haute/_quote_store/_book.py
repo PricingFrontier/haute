@@ -83,6 +83,7 @@ from haute._quote_store._store import (
 )
 from haute._workbench_checks import check_text, quote_checks
 from haute._workbench_form import (
+    POLICY_DATES,
     QUOTE_DETAILS_AFTER_REFERENCE,
     QUOTE_DETAILS_FIXED_NAMES,
     QUOTE_DETAILS_NAME,
@@ -138,7 +139,6 @@ _DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind 
 _WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
 _SEARCHED = ("quote_name", "insured", "broker")
 #: The policy's dates, which a quote is bound with: its first day and its last.
-_POLICY_DATES = ("inception_date", "expiry_date")
 #: A word of a search naming a reference and an option, as a quote is shown: ``ABC-1/2``.
 _REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
 _OPERATION = re.compile(rf"[A-Za-z0-9_-]{{8,{OPERATION_LENGTH}}}")
@@ -1423,8 +1423,8 @@ class QuoteBook:
             if table.name == QUOTE_DETAILS_NAME
             for column in table.columns
         }
-        inception, expiry = (quote.details.get(name) for name in _POLICY_DATES)
-        missing = [labels[name] for name in _POLICY_DATES if quote.details.get(name) is None]
+        inception, expiry = (quote.details.get(name) for name in POLICY_DATES)
+        missing = [labels[name] for name in POLICY_DATES if quote.details.get(name) is None]
         if missing:
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be bound without a value in {' and '.join(missing)}: "
@@ -1432,7 +1432,7 @@ class QuoteBook:
             )
         # Both ISO dates, which sort as the days they are.
         if str(inception) > str(expiry):
-            first, last = (labels[name] for name in _POLICY_DATES)
+            first, last = (labels[name] for name in POLICY_DATES)
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be bound with its {first} after its {last}: amend it."
             )

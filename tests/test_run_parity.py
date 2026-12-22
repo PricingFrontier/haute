@@ -1495,6 +1495,21 @@ def test_a_quote_answered_with_several_rows_is_answered_alone(
 _REFERENCES = ["quote_reference", "policy_number"]
 
 
+#: An MTA raising a policy's limit from 1,000 to 1,500, as the sheets hold it, and the
+#: version it changes, as a request does.
+_MTA_SAMPLE = {
+    "quote_details": [{"transaction_type": "mta", "effective_date": "2026-08-08"}],
+    "policy": [{"state": "NY", "limit": "1,500"}],
+}
+_MTA_PREVIOUS: dict[str, Any] = {
+    "inputs": {
+        "quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"},
+        "policy": {"state": "NY", "limit": 1000},
+    },
+    "outputs": {"pricing": {"premium": 100.0, "state": "NY"}},
+}
+
+
 @pytest.mark.parametrize("reference", _REFERENCES)
 def test_a_workbench_project_is_released_as_its_app(
     tmp_path: Path,
@@ -1541,10 +1556,57 @@ def test_a_workbench_sample_is_priced_under_one_identity_every_way(
     assert python == [expected]
 
 
-def _workbench_project(tmp_path: Path, reference: str = "quote_reference") -> Project:
+@pytest.mark.parametrize("reference", _REFERENCES)
+def test_an_mta_is_priced_from_the_version_it_changes_every_way(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], reference: str
+) -> None:
+    """WB-81: a change is priced from the version of the policy it changes, which every way
+    reads as the same frames: the sample's in a preview, ``haute run`` and
+    ``pipeline.run()``, the request's in a test quote, priced as the underwriter app prices
+    one, and the frames themselves in ``pipeline.score()``."""
+    from haute._workbench_app import resolve_release
+    from haute._workbench_input import read_quote, workbench_input_tables
+    from haute._workbench_test_quotes import effective_request, price_request
+
+    project = _workbench_project(tmp_path, reference, mta=True)
+    (target,) = project.targets
+    preview = _preview(project, target)
+    run = _haute_run(project, target, capsys)
+    document = _python(project, target)
+    release = resolve_release(project.root)
+    try:
+        request = effective_request(release.form)
+        test_quote = price_request(release, request)["pricing"]
+        source = release.resolved.pruned_graph.node_map["workbench_input"].data.config
+        frames = read_quote(workbench_input_tables(source), request)
+    finally:
+        release.close()
+    connected = {port: frames[port] for port in ("policy_input", "previous_pricing_output")}
+    with _imported(project.pipeline) as namespace:
+        scored = Answer.of_frame(namespace["pipeline"].score(connected))
+
+    # The new premium of 150 less the 100 charged before.
+    expected = {reference: "PREVIEW", "quote_option": 1, "premium": 50.0, "state": "NY"}
+    for answer in (preview, run):
+        assert answer.refusal is None, answer.show()
+        assert [json.loads(row) for row in answer.rows] == [expected], answer.show()
+    # The pipeline answers with its response document, a table a column.
+    for answer in (document, scored):
+        assert answer.refusal is None, answer.show()
+    assert [json.loads(row)["pricing"] for row in document.rows] == [expected]
+    assert test_quote == [expected]
+    # Given the frames its connections take, quote_details not among them, it names no quote.
+    unnamed = {"premium": 50.0, "state": "NY"}
+    assert [json.loads(row)["pricing"] for row in scored.rows] == [unnamed]
+
+
+def _workbench_project(
+    tmp_path: Path, reference: str = "quote_reference", *, mta: bool = False
+) -> Project:
     """A workbench project: a Workbench Input's quote priced by a Transform into a
     Workbench Output, its form beside the pipeline, as the editor saves them, the form
-    naming the quote's reference *reference*."""
+    naming the quote's reference *reference*. For an *mta* its sample changes a policy, and
+    the premium is the new one less the one before it."""
     from haute._types import GraphEdge, PipelineGraph
     from haute.codegen import graph_to_code_multi
     from haute.graph_utils import GraphNode, NodeData
@@ -1554,14 +1616,22 @@ def _workbench_project(tmp_path: Path, reference: str = "quote_reference") -> Pr
     def node(nid: str, node_type: NodeType, config: dict[str, Any]) -> GraphNode:
         return GraphNode(id=nid, data=NodeData(label=nid, nodeType=node_type, config=config))
 
+    premium = "pl.col('limit') / 10"
+    priced = f"df = policy_input.with_columns(premium={premium})"
+    if mta:
+        priced = (
+            f"df = policy_input.join(previous_pricing_output, on=['{reference}', "
+            "'quote_option'], how='left', validate='1:1', maintain_order='left', "
+            f"suffix='_before').with_columns(premium={premium} - pl.col('premium'))"
+        )
     graph = PipelineGraph(
         nodes=[
-            node("workbench_input", NodeType.WORKBENCH_INPUT, {}),
             node(
-                "priced",
-                NodeType.POLARS,
-                {"code": "df = policy_input.with_columns(premium=pl.col('limit') / 10)"},
+                "workbench_input",
+                NodeType.WORKBENCH_INPUT,
+                {"previous_version": True} if mta else {},
             ),
+            node("priced", NodeType.POLARS, {"code": priced}),
             node("workbench_output", NodeType.WORKBENCH_OUTPUT, {}),
         ],
         edges=[
@@ -1570,6 +1640,18 @@ def _workbench_project(tmp_path: Path, reference: str = "quote_reference") -> Pr
             ),
             GraphEdge(
                 id="e2", source="priced", target="workbench_output", targetHandle="pricing_output"
+            ),
+            *(
+                [
+                    GraphEdge(
+                        id="e3",
+                        source="workbench_input",
+                        target="priced",
+                        sourceHandle="previous_pricing_output",
+                    )
+                ]
+                if mta
+                else []
             ),
         ],
     )
@@ -1595,7 +1677,8 @@ def _workbench_project(tmp_path: Path, reference: str = "quote_reference") -> Pr
             form_table("policy", ("state", "str"), ("limit", "int")),
             form_table("pricing", outputs=[("premium", "float"), ("state", "str")]),
         ],
-        {"policy": [{"state": "NY", "limit": "1,000"}]},
+        _MTA_SAMPLE if mta else {"policy": [{"state": "NY", "limit": "1,000"}]},
+        previous=_MTA_PREVIOUS if mta else None,
     )
     _finish_project(root)
     return Project(

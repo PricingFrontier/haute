@@ -103,6 +103,43 @@ describe("validation_passed on the sheets", () => {
     })
   })
 
+  it("takes from the version an MTA changes its dates, the rest of it typed as on any quote", () => {
+    const sample = { ...values("40", true), quote_details: [{ transaction_type: "mta", effective_date: "2026-08-08", inception_date: "2026-01-01", expiry_date: "2026-12-31", insured: "Acme" }] }
+    useWorkbenchFormStore.setState({ form: { ...form, sample }, status: "ready" })
+    const { result } = renderHook(() => useSampleValues())
+
+    act(() => result.current.setCell("quote_details", 0, "expiry_date", "2027-12-31"))
+    act(() => result.current.setCell("quote_details", 0, "cancellation_fee", "50"))
+    expect(useWorkbenchFormStore.getState().form?.sample).toEqual(sample)
+    act(() => result.current.setCell("quote_details", 0, "effective_date", "2026-09-01"))
+    act(() => result.current.setCell("policy", 0, "age", "41"))
+    expect(useWorkbenchFormStore.getState().form?.sample).toEqual({
+      quote_details: [{ ...sample.quote_details[0], effective_date: "2026-09-01" }],
+      policy: [{ ...TYPED, age: "41" }],
+    })
+    expect(result.current.importRows).not.toBeNull()
+  })
+
+  it("takes from the version a cancellation cancels everything but its date, reason and fee, rows set whole included", () => {
+    const sample = { ...values("40", true), quote_details: [{ transaction_type: "cancellation", effective_date: "2026-08-08", insured: "Acme" }] }
+    const schema = { tables: [detailsTable(), ...form.schema.tables] }
+    useWorkbenchFormStore.setState({ form: { ...form, schema, sample }, status: "ready" })
+    const { result } = renderHook(() => useSampleValues())
+
+    act(() => result.current.setCell("policy", 0, "age", "41"))
+    act(() => result.current.setCell("quote_details", 0, "insured", "Other"))
+    act(() => result.current.setRows({ policy: [{ age: "41" }, {}], quote_details: [{ effective_date: "2026-08-08", insured: "Other", cancellation_fee: "50" }] }))
+    act(() => result.current.setCell("quote_details", 0, "cancellation_reason", "Sold"))
+
+    expect(useWorkbenchFormStore.getState().form?.sample).toEqual({
+      policy: sample.policy,
+      quote_details: [{ transaction_type: "cancellation", effective_date: "2026-08-08", insured: "Acme", cancellation_fee: "50", cancellation_reason: "Sold" }],
+    })
+    expect(result.current.importRows).toBeNull()
+    // Its values still count as typed: a section holding them starts open.
+    expect(result.current.appSet.has(columnKey("policy", "age"))).toBe(false)
+  })
+
   it("is unticked in Preview until the sample is priced, a validation the pipeline fills being unfilled", () => {
     useWorkbenchFormStore.setState({ form: { ...form, sample: values("40", true) }, status: "ready" })
 

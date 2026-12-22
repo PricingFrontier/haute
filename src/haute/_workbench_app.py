@@ -52,7 +52,7 @@ from haute._project_settings import settings_path
 from haute._types import PipelineGraph
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate, no_environment
 from haute._workbench_config import ENVIRONMENT_ENV, StoreEnvironment, store_environments
-from haute._workbench_form import FormSpec, form_revision, render_form
+from haute._workbench_form import FormSpec, form_revision, render_form, without_sample
 from haute._workbench_import import (
     ImportRefusedError,
     ImportSourceError,
@@ -311,7 +311,7 @@ def write_release(
     """Beside the bundle already in *release_dir*: the form without its sample, what the
     release is, named for the *runtime* it prices on too, with the quote store's
     *environments*, and the entry point."""
-    shipped = render_form(form.model_copy(update={"sample": {}})).encode("utf-8")
+    shipped = render_form(without_sample(form)).encode("utf-8")
     # Written as rendered, so the file's revision is the one the release records.
     (release_dir / FORM_FILE).write_bytes(shipped)
     manifest = json.loads((release_dir / MANIFEST_FILE).read_text(encoding="utf-8"))

@@ -289,6 +289,7 @@ describe("WorkbenchView", () => {
         },
       ],
       sample: {},
+      previous: null,
     }
     useWorkbenchFormStore.setState({ form })
     const { unmount } = renderView()

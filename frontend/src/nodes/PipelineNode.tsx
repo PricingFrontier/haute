@@ -178,7 +178,7 @@ function PipelineNode(props: NodeProps<PipelineFlowNode>) {
   )
   // A Workbench Output's tables are its input ports (specs/workbench).
   const tableLabels = useMemo<string[]>(
-    () => (isWorkbenchOutput ? workbenchNodePorts(nodeType, workbench) : []),
+    () => (isWorkbenchOutput ? workbenchNodePorts({ nodeType }, workbench) : []),
     [isWorkbenchOutput, nodeType, workbench],
   )
 

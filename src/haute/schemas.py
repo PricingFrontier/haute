@@ -70,7 +70,7 @@ from haute._types import GraphNode as GraphNode
 from haute._types import NodeData as GraphNodeData  # noqa: F401
 from haute._types import NodeEditorState, NodeType
 from haute._types import PipelineGraph as Graph
-from haute._workbench_form import Cell, FormSpec
+from haute._workbench_form import Cell, FormSpec, HeldSample
 from haute._workbench_tables import WorkbenchTable
 
 
@@ -284,12 +284,14 @@ class WorkbenchStatusResponse(BaseModel):
 class WorkbenchTablesResponse(BaseModel):
     """The workbench's tables, as the pipeline holds them, as its form defines them now.
 
-    ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while
-    building, as a request holds it: ``{}`` for none; ``response_tables`` are the tables a
-    priced quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+    ``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them
+    with Previous version on; ``sample`` is the sample quote typed while building, as a
+    request holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote
+    fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
     """
 
     tables: list[WorkbenchTable]
+    previous_tables: list[WorkbenchTable] = Field(default_factory=list)
     sample: dict[str, Any] = Field(default_factory=dict)
     response_tables: list[WorkbenchTable] = Field(default_factory=list)
 
@@ -577,16 +579,20 @@ RequestWorkbenchPricedTables = dict[
 ]
 
 
+class WorkbenchHeldSample(HeldSample):
+    """The sample the view holds as a request carries it, every table, row and cell bounded."""
+
+    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+
+
 class EditorSampleRequest(BaseModel):
     """A pipeline editor's read of the pipeline's data, which carries the sample the workbench
     view holds (specs/workbench, Live sample)."""
 
-    #: The sample the view holds, saved or not: the Workbench Input takes it in place of the
-    #: saved sample, over the saved form. None reads the form folder's. In the cache identity
-    #: through the node's config.
-    workbench_sample: RequestWorkbenchValues | None = Field(
-        default=None, max_length=MAX_REQUEST_ITEMS
-    )
+    #: The sample the view holds, saved or not, with the version it changes: the Workbench
+    #: Input takes it in place of the saved sample, over the saved form. None reads the form
+    #: folder's. In the cache identity through the node's config.
+    workbench_sample: WorkbenchHeldSample | None = None
 
 
 class WorkbenchTestQuoteSummary(BaseModel):
@@ -637,9 +643,10 @@ class WorkbenchTestQuoteOpenRequest(BaseModel):
 
 
 class WorkbenchTestQuoteOpenResponse(BaseModel):
-    """A test quote's values as the sheets hold them, and each value it could not place."""
+    """A test quote as the sheets hold one, the version it changes with it, and each value it
+    could not place."""
 
-    values: WorkbenchValues
+    sample: HeldSample
     not_opened: list[str]
 
 

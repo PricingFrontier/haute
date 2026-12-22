@@ -888,7 +888,8 @@
         ]
       }
     ],
-    "sample": {}
+    "sample": {},
+    "previous": null
   },
   "cases": [
     {

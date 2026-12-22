@@ -18,6 +18,7 @@ A save writes only the files that changed:
 | `workbench/sheets/<sheet>.json` | A sheet: its width and its sections, each with its height and, by name, the components in it and where each sits |
 | `workbench/components/<component>.json` | A component: what it shows and how it looks |
 | `workbench/sample/<table>.json` | The sample quote's rows for a table with inputs. The file is there only while the sample has rows for that table |
+| `workbench/previous.json` | The version of the policy the sample changes. The file is there only while the sample is [an MTA or a cancellation](preview.md#an-mta-or-a-cancellation) |
 
 - Files are named in lower case: a table's after the table, a component's after its **Component name**, and a sheet's after its title (**BR Coverages** is `br_coverages.json`).
 - A file holds only what is set: a setting left at its default is not written.

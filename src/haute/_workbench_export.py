@@ -41,8 +41,8 @@ from haute._workbench_tables import (
     COLUMN_DTYPES,
     finite_tables,
     input_tables,
+    previewed_quote,
     quote_request_rows,
-    sample_quote,
     stored_quote,
 )
 from haute._workbench_visibility import visibility
@@ -670,10 +670,10 @@ def preview_export(
     tables: Mapping[str, list[Any]],
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
-    Preview's last pricing gave: *sample*, the server's typing of the sample it priced
-    (``sample_quote``), and *tables*, the priced rows by table, read as the quote store would
-    keep them (:func:`~haute._workbench_tables.finite_tables`: an output that is no finite
-    number is empty, as on a saved quote).
+    Preview's last pricing gave: *sample*, the server's typing of the sample it priced and
+    of the version it changes (``previewed_quote``), and *tables*, the priced rows by table,
+    read as the quote store would keep them (:func:`~haute._workbench_tables.finite_tables`:
+    an output that is no finite number is empty, as on a saved quote).
 
     The sample is no saved quote, so of the details only the app sets its ``quote_details``
     holds the stand-in identity and ``validation_passed``, what the checks come to on the
@@ -686,7 +686,7 @@ def preview_export(
     """
     spec = with_quote_details(form)
     tables = finite_tables(tables)
-    typed = sample_quote(spec)
+    typed = previewed_quote(spec)
     if to_json_safe(typed) != to_json_safe(dict(sample)):
         raise StaleExportError(
             "The sample changed after it was priced: export once it is priced again."

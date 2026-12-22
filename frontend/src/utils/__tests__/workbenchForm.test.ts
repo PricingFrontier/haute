@@ -210,6 +210,7 @@ const blank = (): FormSpec => ({
   schema: { tables: [] },
   pages: [{ id: "p", title: "Sheet 1", width: 1280, show_when: { match: "all", conditions: [] }, sections: [section("s", "Section 1", 560)] }],
   sample: {},
+  previous: null,
 })
 
 /** The components of a sheet's section, the first of the first sheet unless said otherwise. */
@@ -916,6 +917,41 @@ describe("what the sheets show", () => {
     expect(spec.schema.tables.map((t) => t.name)).toEqual(["equipment"])
     expect(fields(spec, "w_boxes")).toEqual([])
     expect(Object.keys(spec.sample)).toEqual(["equipment"])
+  })
+
+  it("carries a rename, a removal and a move between the blocks to the version the sample changes", () => {
+    const previous = {
+      inputs: { policy: { state: "NY" }, equipment: [{ row_number: 1, item: "A", value: 100 }, { row_number: 2, item: "B", value: null }] },
+      outputs: { equipment: [{ row_number: 1, premium: 20 }, { row_number: 2, premium: null }], pricing: { total: 20 } },
+    }
+    const spec = { ...sheet(), previous }
+
+    expect(updateSchemaTable(spec, "equipment", { name: "plant" }).previous).toEqual({
+      inputs: { policy: previous.inputs.policy, plant: previous.inputs.equipment },
+      outputs: { pricing: previous.outputs.pricing, plant: previous.outputs.equipment },
+    })
+    expect(updateSchemaColumn(spec, "equipment", "value", { name: "sum_insured" }).previous?.inputs.equipment).toEqual([{ row_number: 1, item: "A", sum_insured: 100 }, { row_number: 2, item: "B", sum_insured: null }])
+    expect(removeSchemaColumn(spec, "policy", "state").previous?.inputs).toEqual({ equipment: previous.inputs.equipment })
+    expect(removeSchemaTable(spec, "equipment").previous).toEqual({ inputs: { policy: previous.inputs.policy }, outputs: { pricing: previous.outputs.pricing } })
+    // Its value was typed, so as an output the version holds none of it.
+    const moved = moveSchemaColumn(spec, "equipment", "value", "outputs", 0).previous
+    expect(moved?.inputs.equipment).toEqual([{ row_number: 1, item: "A" }, { row_number: 2, item: "B" }])
+    expect(moved?.outputs.equipment).toEqual(previous.outputs.equipment)
+    // A name its rows hold a value under takes no other column's, as the sample's does not.
+    const kept = { ...spec, previous: { ...previous, inputs: { ...previous.inputs, policy: { state: "NY", region: "East" } } } }
+    expect(updateSchemaColumn(kept, "policy", "state", { name: "region" })).toBe(kept)
+    expect(spec.previous).toEqual(previous)
+  })
+
+  it("starts the sample again with no version to change, and prices one changing another as another sample", () => {
+    const fresh = newQuoteSample(sheet())
+    const previous = { inputs: {}, outputs: { equipment: [] } }
+    const changing = { ...fresh, previous }
+
+    expect(isNewQuoteSample(fresh)).toBe(true)
+    expect(isNewQuoteSample(changing)).toBe(false)
+    expect(newQuoteSample(changing)).toEqual(fresh)
+    expect(pricingBasis(changing)).not.toBe(pricingBasis(fresh))
   })
 
   it("renames a table or a column in every use of its old name, and refuses a name taken whatever its case", () => {

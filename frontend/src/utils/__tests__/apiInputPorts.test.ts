@@ -870,7 +870,7 @@ describe("a Workbench Input's frames", () => {
     name: string,
     columns: { name: string; type: "int" | "str" | "float" }[] = [{ name: "c", type: "int" }],
     side: "input" | "output" = "input",
-  ) => ({ name, side, port: `${name}_${side}`, rows: "one" as const, columns, key: null, null_key: null, index_kind: null, index_values: [], reference: null })
+  ) => ({ name, side, port: `${name}_${side}`, rows: "one" as const, columns, key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null })
   const workbench = {
     tables: [
       workbenchTable("policy"),
@@ -878,7 +878,7 @@ describe("a Workbench Input's frames", () => {
       workbenchTable("items", [{ name: "item_id", type: "str" }, { name: "value", type: "float" }]),
     ],
     sample: {},
-    responseTables: [workbenchTable("pricing", undefined, "output")],
+    previousTables: [], responseTables: [workbenchTable("pricing", undefined, "output")],
     fetch: 1,
   }
   const workbenchInput = { id: "wb_in", data: { nodeType: NODE_TYPES.WORKBENCH_INPUT, config: {}, _sourceHandleInputNames: {} } }

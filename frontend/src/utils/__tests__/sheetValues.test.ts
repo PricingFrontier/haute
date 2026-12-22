@@ -354,9 +354,9 @@ describe("typedIndexProblems", () => {
 })
 
 describe("valuesBasis", () => {
-  it("is what pricing the sample depends on, the schema, the columns hidden and the values", () => {
-    const form = { version: 1 as const, name: "x", theme: { ...BLANK_THEME }, schema: { tables: [policy] }, pages: [], sample: { policy: [{ state: "NY" }] } }
-    expect(pricingBasis(form)).toBe(valuesBasis(form.schema, new Set(), form.sample))
+  it("is what pricing the sample depends on, the schema, the columns hidden and the values, beside the version it changes", () => {
+    const form = { version: 1 as const, name: "x", theme: { ...BLANK_THEME }, schema: { tables: [policy] }, pages: [], previous: null, sample: { policy: [{ state: "NY" }] } }
+    expect(pricingBasis(form)).toBe(`${valuesBasis(form.schema, new Set(), form.sample)}|null`)
     expect(valuesBasis(form.schema, new Set(), { policy: [{ state: "CA" }] })).not.toBe(pricingBasis(form))
     expect(valuesBasis(form.schema, new Set(["policy:state"]), form.sample)).not.toBe(pricingBasis(form))
     // The columns hidden are a set: the order they were found in changes nothing.
@@ -423,6 +423,7 @@ describe("a table of both blocks lined up by its key", () => {
     schema: { tables },
     pages: [],
     sample,
+    previous: null,
   })
 
   it("lines its own answer up by the key value of each typed row, whatever order the answer comes in", () => {

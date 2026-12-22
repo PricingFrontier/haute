@@ -49,6 +49,7 @@ const form: FormSpec = {
   schema: { tables: [policy, pricing] },
   pages: [sheet("p", "Sheet 1")],
   sample: { policy_details: [{ exposure: "100000" }] },
+  previous: null,
 }
 
 /** A Collection of the policy's columns, always shown. */

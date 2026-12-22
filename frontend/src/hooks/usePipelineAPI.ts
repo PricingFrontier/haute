@@ -157,7 +157,7 @@ function previewPortLabel(
   // tables, else of its first.
   let ports: string[]
   if (data.nodeType === NODE_TYPES.WORKBENCH_OUTPUT) {
-    ports = workbenchNodePorts(data.nodeType, workbench)
+    ports = workbenchNodePorts(data, workbench)
   } else if (isRequestInputType(data.nodeType)) {
     ports = requestInputSourceHandles({ id: node.id, data }, workbench)
   } else {

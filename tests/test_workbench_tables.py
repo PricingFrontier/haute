@@ -127,6 +127,7 @@ def side(
     return {
         "name": name,
         "side": of,
+        "previous": False,
         "port": f"{name}_{of}",
         "rows": rows,
         "columns": list(columns),
@@ -207,6 +208,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "equipment",
             "side": "input",
+            "previous": False,
             "port": "equipment_input",
             "rows": "many",
             "columns": [
@@ -223,6 +225,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "perils",
             "side": "input",
+            "previous": False,
             "port": "perils_input",
             "rows": "many",
             "columns": [
@@ -239,6 +242,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "policy_details",
             "side": "input",
+            "previous": False,
             "port": "policy_details_input",
             "rows": "one",
             "columns": [
@@ -255,6 +259,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "pricing",
             "side": "input",
+            "previous": False,
             "port": "pricing_input",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "discount", "type": "float"}],
@@ -272,6 +277,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "equipment",
             "side": "output",
+            "previous": False,
             "port": "equipment_output",
             "rows": "many",
             "columns": [
@@ -288,6 +294,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "perils",
             "side": "output",
+            "previous": False,
             "port": "perils_output",
             "rows": "many",
             "columns": [
@@ -304,6 +311,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "layers",
             "side": "output",
+            "previous": False,
             "port": "layers_output",
             "rows": "many",
             "columns": [
@@ -321,6 +329,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "pricing",
             "side": "output",
+            "previous": False,
             "port": "pricing_output",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "charged", "type": "float"}],
@@ -429,7 +438,7 @@ def test_output_only_table_leads_with_identity_and_keys_its_rows_by_its_index(
         ),
         pytest.param(
             {"key": "line", "null_key": 1},
-            "holds a null key, which only an input side does",
+            "holds a null key, which only a quote's inputs do",
             id="a null key on an output side",
         ),
     ],
@@ -918,7 +927,7 @@ _REFUSED = {
         "(tables[0].path: Extra inputs are not permitted)",
     ),
     "a key missing": (
-        [{"name": "a", "side": "input", "port": "a_input", "reference": None}],
+        [{"name": "a", "side": "input", "previous": False, "port": "a_input", "reference": None}],
         "(tables[0].rows: Field required)",
     ),
     "a side missing": (
@@ -950,7 +959,7 @@ _REFUSED = {
     ),
     "a null key on an output side": (
         [side("a", "many", {"name": "x", "type": "int"}, of="output", key="x", null_key=1)],
-        "(tables[0]: Value error, a_output holds a null key, which only an input side does)",
+        "(tables[0]: Value error, a_output holds a null key, which only a quote's inputs do)",
     ),
     # How the index gets its values is said on a table of outputs alone's output side alone.
     "an index kind on an input side": (
@@ -1847,6 +1856,7 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
         {
             "name": "layer_premiums",
             "side": "output",
+            "previous": False,
             "port": "layer_premiums_output",
             "rows": "many",
             "columns": [
@@ -1864,6 +1874,7 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
         {
             "name": "pricing_output",
             "side": "output",
+            "previous": False,
             "port": "pricing_output_output",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "charged_premium", "type": "float"}],

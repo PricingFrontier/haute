@@ -3373,6 +3373,12 @@ export interface WorkbenchInputConfig {
     [k: string]: string;
   };
   /**
+   * Whether the node also gives the version of the policy an MTA or a cancellation is made
+   * from, each of the form's tables again under `previous_<table>_input` and
+   * `previous_<table>_output`. Off unless `true`.
+   */
+  previous_version?: boolean;
+  /**
    * The form's sample quote, given to the node where it runs; never stored in its config file.
    */
   sample?: {
@@ -5838,11 +5844,13 @@ export interface WorkbenchStatusResponse {
 /**
  * The workbench's tables, as the pipeline holds them, as its form defines them now.
  *
- * ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while
- * building, as a request holds it: ``{}`` for none; ``response_tables`` are the tables a
- * priced quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+ * ``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them
+ * with Previous version on; ``sample`` is the sample quote typed while building, as a
+ * request holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote
+ * fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
  */
 export interface WorkbenchTablesResponse {
+  previous_tables: WorkbenchTable[];
   response_tables: WorkbenchTable[];
   sample: {
     [k: string]: unknown;
@@ -5861,6 +5869,7 @@ export interface WorkbenchTable {
   name: string;
   null_key: string | number | null;
   port: string;
+  previous: boolean;
   reference: string | null;
   rows: 'one' | 'many';
   side: 'input' | 'output';
@@ -5889,6 +5898,7 @@ export interface FormSpec {
    * @minItems 1
    */
   pages: Page[];
+  previous: PreviousVersion | null;
   sample: {
     [k: string]: {
       [k: string]: string | boolean;
@@ -6296,8 +6306,8 @@ export interface HttpImport {
 /**
  * An Export: a button an underwriter presses to take the quote's tables out to a file;
  * a saved quote is in the store's database already. It shows no schema columns and takes
- * nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final quote
- * in the underwriter app; every other is drawn disabled where the sheets are used.
+ * nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final or bound
+ * quote in the underwriter app; every other is drawn disabled where the sheets are used.
  */
 export interface ExportWidget {
   h: number;
@@ -6400,6 +6410,22 @@ export interface ExportCell {
   sheet: string;
   table: string;
   true_false: TrueFalseText | null;
+}
+/**
+ * The version of the policy an MTA or a cancellation is made from, as a request's
+ * :data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,
+ * an object for a one-row table and a list for a many-row one. Read through the tables
+ * (``haute._workbench_input.read_quote``), which say what does not fit them. The editor
+ * carries it, so a whole number past 2^53, which a browser would round, is its text, and
+ * :func:`haute._workbench_tables.previewed_quote` reads it back.
+ */
+export interface PreviousVersion {
+  inputs: {
+    [k: string]: unknown;
+  };
+  outputs: {
+    [k: string]: unknown;
+  };
 }
 /**
  * The data the sheets work with: tables of named, typed columns.
@@ -6666,10 +6692,19 @@ export interface WorkbenchTestQuoteWriteResponse {
   warnings: string[];
 }
 /**
- * A test quote's values as the sheets hold them, and each value it could not place.
+ * A test quote as the sheets hold one, the version it changes with it, and each value it
+ * could not place.
  */
 export interface WorkbenchTestQuoteOpenResponse {
   not_opened: string[];
+  sample: HeldSample;
+}
+/**
+ * The sample the workbench view holds, saved or not: its values by table, and the
+ * version it changes when it is an MTA or a cancellation.
+ */
+export interface HeldSample {
+  previous: PreviousVersion | null;
   values: {
     [k: string]: {
       [k: string]: string | boolean;

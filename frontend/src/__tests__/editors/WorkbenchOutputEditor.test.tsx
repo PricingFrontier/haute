@@ -28,7 +28,7 @@ const outputSide = (
   key,
   null_key: null,
   index_kind: null,
-  index_values: [],
+  previous: false, index_values: [],
   reference,
 })
 const responseTables: WorkbenchTable[] = [
@@ -39,7 +39,7 @@ const responseTables: WorkbenchTable[] = [
 ]
 /** The newest fetch of the workbench's tables, whose response tables the panel shows. */
 const fetched = (tables: WorkbenchTable[] = responseTables) =>
-  useWorkbenchStore.setState({ tables: { tables: [], sample: {}, responseTables: tables, fetch: 1 } })
+  useWorkbenchStore.setState({ tables: { tables: [], sample: {}, previousTables: [], responseTables: tables, fetch: 1 } })
 const priced: InputSource = {
   sourceNodeId: "priced",
   name: "priced",

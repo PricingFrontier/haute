@@ -1251,6 +1251,7 @@ class TestOutputSchemaConservativeFallback:
         table = {
             "name": "quotes",
             "side": "input",
+            "previous": False,
             "port": "quotes_input",
             "rows": rows,
             "key": "segment" if rows == "many" else None,

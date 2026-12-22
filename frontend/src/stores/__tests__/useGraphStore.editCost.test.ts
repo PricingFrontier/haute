@@ -82,7 +82,7 @@ function typeThroughEditor(nodeId: string, character: string): void {
     readOnly: false,
     graph: canvasGraph(),
     submodels: useGraphStore.getState().submodels,
-    reservedApiInputFrameLabels: new Set(),
+    workbench: null, reservedApiInputFrameLabels: new Set(),
   })
   if (!prepared.ok) throw new Error(prepared.error)
   // What the editor's commit controller hands the store (`App.tsx`'s `commitGraph`).

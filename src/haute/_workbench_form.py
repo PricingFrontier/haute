@@ -35,11 +35,13 @@ from pydantic import (
     Field,
     Strict,
     Tag,
+    field_validator,
     model_validator,
 )
 
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
 from haute._hashing import content_hash_bytes
+from haute._json_safe import to_json_safe
 from haute._workbench_config import WorkbenchError
 
 #: The column types of the Quote Input's tables (``haute._api_input_schema.ColumnType``).
@@ -1145,6 +1147,36 @@ class Theme(_Strict):
     output_cell_color: Colour | None = None
 
 
+#: The key a request holds the version of the policy it changes under, beside its tables:
+#: a name no table can take, as the quote store keeps those starting ``haute_``.
+PREVIOUS_KEY = "haute_previous"
+
+
+class PreviousVersion(_Strict):
+    """The version of the policy an MTA or a cancellation is made from, as a request's
+    :data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,
+    an object for a one-row table and a list for a many-row one. Read through the tables
+    (``haute._workbench_input.read_quote``), which say what does not fit them. The editor
+    carries it, so a whole number past 2^53, which a browser would round, is its text, and
+    :func:`haute._workbench_tables.previewed_quote` reads it back."""
+
+    inputs: dict[str, Any]
+    outputs: dict[str, Any]
+
+    @field_validator("inputs", "outputs")
+    @classmethod
+    def _holds_what_a_browser_keeps(cls, value: dict[str, Any]) -> Any:
+        return to_json_safe(value)
+
+
+class HeldSample(_Strict):
+    """The sample the workbench view holds, saved or not: its values by table, and the
+    version it changes when it is an MTA or a cancellation."""
+
+    values: dict[str, list[dict[str, Cell]]]
+    previous: PreviousVersion | None
+
+
 class FormSpec(_Strict):
     """The form: what the workbench edits and its ``workbench/`` folder stores."""
 
@@ -1160,6 +1192,8 @@ class FormSpec(_Strict):
     #: column name, each value as typed (text, or a tick). The Workbench Input's previews run on it.
     #: Held as typed, strictly: a number or a null for a cell is not a form the view writes.
     sample: dict[str, list[dict[str, Cell]]] = Field(default_factory=dict)
+    #: The version of the policy the sample changes, while it is an MTA or a cancellation.
+    previous: PreviousVersion | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -1498,6 +1532,10 @@ def managed_details(reference: str) -> frozenset[str]:
     return _MANAGED_AFTER_REFERENCE | {reference}
 
 
+#: The two days of ``quote_details`` a policy runs from and to, by name.
+POLICY_DATES = ("inception_date", "expiry_date")
+
+
 def untyped_details(transaction_type: TransactionType) -> frozenset[str]:
     """The columns that say what a change is that are empty on an entry of
     *transaction_type* and take no typing there (:data:`CHANGE_DETAILS`)."""
@@ -1773,6 +1811,12 @@ def render_form(spec: FormSpec) -> str:
         },
     )
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def without_sample(spec: FormSpec) -> FormSpec:
+    """*spec* without the quote typed while building, nor the version it changes: what a
+    release ships, and what a test quote prices on."""
+    return spec.model_copy(update={"sample": {}, "previous": None})
 
 
 def form_revision(data: bytes) -> str:

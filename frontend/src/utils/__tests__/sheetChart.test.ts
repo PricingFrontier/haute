@@ -137,6 +137,7 @@ const motorForm = (): FormSpec => ({
     },
   ],
   sample: {},
+  previous: null,
 })
 
 /** A Chart of `fields`, with `options`, placed in the motor form's section beside its other components. */

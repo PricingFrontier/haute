@@ -3,7 +3,7 @@
  * each table's inputs by its port, `<table>_input`, read-only, with each port's problem and
  * what previews run on.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import WorkbenchInputEditor from "../../panels/editors/WorkbenchInputEditor"
 import useWorkbenchStore from "../../stores/useWorkbenchStore"
@@ -22,7 +22,7 @@ const inputSide = (name: string, rows: WorkbenchTable["rows"], columns: Workbenc
   key,
   null_key: key === null ? null : 1,
   index_kind: null,
-  index_values: [],
+  previous: false, index_values: [],
   reference: null,
 })
 const tables: WorkbenchTable[] = [
@@ -34,9 +34,9 @@ const tables: WorkbenchTable[] = [
 ]
 /** The newest fetch of the workbench's tables, with the sample quote it gave. */
 const fetched = (sample: Record<string, unknown> = {}) =>
-  useWorkbenchStore.setState({ tables: { tables, sample, responseTables: [], fetch: 1 } })
-function renderEditor() {
-  return render(<WorkbenchInputEditor reservedFrameLabels={RESERVED} />)
+  useWorkbenchStore.setState({ tables: { tables, sample, previousTables: [], responseTables: [], fetch: 1 } })
+function renderEditor(config: Record<string, unknown> = {}, onUpdate = vi.fn()) {
+  return { onUpdate, ...render(<WorkbenchInputEditor config={config} onUpdate={onUpdate} reservedFrameLabels={RESERVED} />) }
 }
 
 describe("WorkbenchInputEditor", () => {
@@ -91,11 +91,29 @@ describe("WorkbenchInputEditor", () => {
 
   it("says a port is reserved when its name is one of the document's reserved labels", () => {
     fetched()
-    render(<WorkbenchInputEditor reservedFrameLabels={new Set(["pl_input"])} />)
+    render(<WorkbenchInputEditor config={{}} onUpdate={vi.fn()} reservedFrameLabels={new Set(["pl_input"])} />)
 
     expect(within(screen.getByTestId("workbench-table-pl_input")).getByRole("alert")).toHaveTextContent(
       "cannot be a Python hard keyword or a name node code binds itself",
     )
+  })
+
+  it("turns Previous version on and off, showing the previous version's tables after the rest while it is on", () => {
+    fetched()
+    const before = { ...inputSide("pl", "one", [column("x", "int")]), previous: true, port: "previous_pl_input" }
+    useWorkbenchStore.setState((state) => ({ tables: { ...state.tables!, previousTables: [before] } }))
+    const { onUpdate } = renderEditor()
+    expect(screen.queryByTestId("workbench-table-previous_pl_input")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Previous version" }))
+    expect(onUpdate).toHaveBeenLastCalledWith("previous_version", true)
+
+    cleanup()
+    const on = renderEditor({ previous_version: true })
+    expect(screen.getByTestId("workbench-input-tables").querySelectorAll('[data-testid^="workbench-table-"]')).toHaveLength(tables.length + 1)
+    expect(screen.getByTestId("workbench-table-previous_pl_input")).toHaveTextContent("one per quote")
+    fireEvent.click(screen.getByRole("checkbox", { name: "Previous version" }))
+    expect(on.onUpdate).toHaveBeenLastCalledWith("previous_version", false)
   })
 
   it("offers to edit the tables in the workbench's view while the workbench is enabled", () => {

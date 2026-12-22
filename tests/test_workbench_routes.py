@@ -75,6 +75,7 @@ PRICING = {
 DETAILS = {
     "name": "quote_details",
     "side": "input",
+    "previous": False,
     "port": "quote_details_input",
     "rows": "one",
     "columns": [
@@ -199,6 +200,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         {
             "name": "policy_details",
             "side": "input",
+            "previous": False,
             "port": "policy_details_input",
             "rows": "one",
             "columns": [
@@ -217,7 +219,13 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
     assert body["sample"] == {"policy_details": {"state": "NY", "exposure": 1000.0}}
     assert [t["name"] for t in body["response_tables"]] == ["pricing_output"]
     # Nothing of the quote store's own columns, which no view of the editor lists.
-    assert set(body) == {"tables", "sample", "response_tables"}
+    assert set(body) == {"tables", "previous_tables", "sample", "response_tables"}
+    # Each side again, as a Workbench Input with Previous version on holds them.
+    assert [table["port"] for table in body["previous_tables"]] == [
+        "previous_quote_details_input",
+        "previous_policy_details_input",
+        "previous_pricing_output_output",
+    ]
 
     # Nothing is cached: a form changed on disk is served on the next request.
     folder = project / FORM

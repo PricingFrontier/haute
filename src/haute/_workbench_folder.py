@@ -80,6 +80,7 @@ from haute._workbench_form import (
     FormSpec,
     HttpImport,
     ImportWidget,
+    PreviousVersion,
     SchemaColumn,
     SchemaTable,
     SqlImport,
@@ -99,6 +100,8 @@ SCHEMA_DIR = "schema"
 SHEETS_DIR = "sheets"
 COMPONENTS_DIR = "components"
 SAMPLE_DIR = "sample"
+#: The version of the policy the sample changes, while it is an MTA or a cancellation.
+PREVIOUS_FILE = "previous.json"
 #: The folder format: what each file holds and each setting's default. Version 1 kept each
 #: sheet's components in its file, by their numbers in their sections, and where they sat in
 #: a layout file beside it.
@@ -574,6 +577,8 @@ def folder_files(spec: FormSpec, folder: Path) -> dict[str, bytes]:
             problems.append(f"the sample holds rows for {table_name!r}, which is no input table")
             continue
         files[_sample_file(sampled.name)] = render_folder_file(_sample_rows(sampled, rows))
+    if spec.previous is not None:
+        files[PREVIOUS_FILE] = render_folder_file(spec.previous)
     if problems:
         raise FormFolderNameError(list(dict.fromkeys(problems)))
     return files
@@ -1000,7 +1005,8 @@ def _check_inventory(
 ) -> None:
     """Refuse the folder unless it holds exactly the files its index and its sheets name,
     each named in lower case: each component placed once and its file there, no component
-    file no sheet places, and samples only of tables the index names."""
+    file no sheet places, samples only of tables the index names, and the version the sample
+    changes, there or not."""
     placed: dict[str, _Placement] = {}
     for name, sheet in sheets.items():
         for section in sheet.sections:
@@ -1022,12 +1028,12 @@ def _check_inventory(
         *(_sheet_path(name) for name in index.sheets),
         *components,
     }
-    samples = {_sample_file(name) for name in index.tables}
+    optional = {PREVIOUS_FILE, *(_sample_file(name) for name in index.tables)}
     for path in sorted(files):
-        if path in expected or path in samples:
+        if path in expected or path in optional:
             continue
         lowered = path.lower()
-        if lowered != path and (lowered in expected or lowered in samples):
+        if lowered != path and (lowered in expected or lowered in optional):
             raise WorkbenchFormError(
                 f"{config.form}/{path} must be named in lower case: rename it "
                 f"{lowered.rsplit('/', 1)[-1]}"
@@ -1129,6 +1135,9 @@ def form_from_files(
         "schema": {"tables": tables},
         "pages": pages,
         "sample": sample,
+        "previous": _parse(config, files, PREVIOUS_FILE, PreviousVersion).model_dump()
+        if PREVIOUS_FILE in files
+        else None,
     }
     repairs = _grown_to_hold(document)
     try:

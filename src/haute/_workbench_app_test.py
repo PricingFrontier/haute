@@ -380,11 +380,17 @@ def run_app_test(
         report.passed.append("the app opened its store")
         app = _App(address, state["id"], state["form_revision"])
         for place, (name, request) in enumerate(quotes, 1):
-            values, not_opened = opened_values(form, request)
+            sample, not_opened = opened_values(form, request)
             if not_opened:
                 report.failed.append(f"{name}: put on the sheets, but not " + ", ".join(not_opened))
                 continue
-            _quote_run(app, form, name, values, f"APP-TEST-{place}", report)
+            if sample.previous is not None:
+                report.notes.append(
+                    f"{name}: not run, as it changes a policy and the app makes no MTA or "
+                    "cancellation yet"
+                )
+                continue
+            _quote_run(app, form, name, sample.values, f"APP-TEST-{place}", report)
     if not quotes:
         report.notes.append("no test quotes: the app opened its store and saved no quote")
     for line in report.passed:

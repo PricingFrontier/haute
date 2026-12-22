@@ -1,0 +1,91 @@
+/**
+ * The sample made an MTA or a cancellation in Preview (specs/workbench, The sample): the
+ * dates either may take effect on, the version of the policy the change is priced from,
+ * which is the sample as it was priced, and the sample made the change. The previous version
+ * is held as a request holds it under `haute_previous` and as the quote store keeps a quote:
+ * a row for each input row, whatever the answer gave it, and none of the quote's identity.
+ */
+import type { FormSpec, SchemaTable } from "../api/types"
+import { hasInputs, hasOutputs, identityNames, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import type { PricedRows } from "./sheetValues"
+import type { SampleRow } from "./workbenchForm"
+import { holdsOutput } from "./workbenchTables"
+
+type PreviousVersion = NonNullable<FormSpec["previous"]>
+
+/** What a quote already made is changed to. */
+export type PolicyChange = Exclude<TransactionType, "new">
+
+/** What pricing the sample gave: the values it priced, as the server typed them, and its rows by table. */
+interface Priced {
+  readonly sample: Readonly<Record<string, unknown>>
+  readonly tables: Readonly<Record<string, PricedRows>>
+}
+
+type Row = Readonly<Record<string, unknown>>
+
+/** A request's rows of a table: one for a one-row table's object, none for a table it holds nothing of. */
+const requestRows = (part: unknown): readonly Row[] => (Array.isArray(part) ? (part as Row[]) : part === null || part === undefined ? [] : [part as Row])
+
+/** The first and last date a change of the quote may take effect on, as ISO dates. */
+export interface ChangeDates {
+  min: string
+  max: string
+}
+
+/**
+ * The dates an MTA or a cancellation of the priced sample may take effect on: from its
+ * inception, or from its own effective date when it is an MTA, to its expiry. Null for a
+ * sample without both, and for a cancellation, which nothing changes.
+ */
+export function changeDates(price: Priced): ChangeDates | null {
+  const [details = {}] = requestRows(price.sample[QUOTE_DETAILS_NAME])
+  const type = transactionType({ [QUOTE_DETAILS_NAME]: [details] })
+  if (type === "cancellation") return null
+  const inception = details[QUOTE_DETAILS.inception_date]
+  const max = details[QUOTE_DETAILS.expiry_date]
+  if (typeof inception !== "string" || typeof max !== "string") return null
+  const effective = details[QUOTE_DETAILS.effective_date]
+  return { min: type === "mta" && typeof effective === "string" ? effective : inception, max }
+}
+
+/** `table`'s outputs in the answer's `row`, each null where it gave none the quote store keeps. */
+const keptOutputs = (table: SchemaTable, row: Row | undefined): Record<string, unknown> =>
+  Object.fromEntries(ownOutputs(table).map(({ name }) => [name, holdsOutput(row?.[name]) ? row?.[name] : null]))
+
+/** `table`'s priced rows as the quote store keeps them: one for each of its input rows, by its index, or the answer's own for a table of outputs alone. */
+function keptRows(table: SchemaTable, inputs: readonly Row[], answer: PricedRows): Record<string, unknown> | Record<string, unknown>[] {
+  const index = tableIndex(table)?.name
+  if (index === undefined) return keptOutputs(table, answer[0])
+  if (!hasInputs(table)) return answer.map((row) => keptOutputs(table, row))
+  return inputs.map((typed) => ({
+    [index]: typed[index],
+    ...keptOutputs(table, answer.find((row) => String(row[index]) === String(typed[index]))),
+  }))
+}
+
+/** The priced sample as the version of the policy a change is made from. */
+export function pricedVersion(form: FormSpec, price: Priced): PreviousVersion {
+  const identity = identityNames(referenceName(form))
+  const withoutIdentity = (row: Row): Record<string, unknown> => Object.fromEntries(Object.entries(row).filter(([name]) => !identity.has(name)))
+  const version: PreviousVersion = { inputs: {}, outputs: {} }
+  for (const table of form.schema.tables) {
+    const rows = requestRows(price.sample[table.name]).map(withoutIdentity)
+    if (hasInputs(table)) version.inputs[table.name] = table.rows === "many" ? rows : (rows[0] ?? {})
+    if (hasOutputs(table)) version.outputs[table.name] = keptRows(table, rows, price.tables[table.name] ?? [])
+  }
+  return version
+}
+
+/**
+ * `form` with its sample, which `price` is the price of, made an MTA or a cancellation from
+ * the ISO date `effective`: its values as they are but for what says what the change is, and
+ * the sample as priced the version it changes, in place of any it changed itself.
+ */
+export function withPolicyChange(form: FormSpec, price: Priced, change: PolicyChange, effective: string): FormSpec {
+  const [details = {}, ...rest] = form.sample[QUOTE_DETAILS_NAME] ?? []
+  const row: SampleRow = { ...details, [QUOTE_DETAILS.transaction_type]: change, [QUOTE_DETAILS.effective_date]: effective }
+  delete row[QUOTE_DETAILS.cancellation_reason]
+  delete row[QUOTE_DETAILS.cancellation_fee]
+  return { ...form, sample: { ...form.sample, [QUOTE_DETAILS_NAME]: [row, ...rest] }, previous: pricedVersion(form, price) }
+}

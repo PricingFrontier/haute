@@ -129,6 +129,26 @@ def test_a_test_quote_is_priced_saved_opened_and_exported_through_the_app(
     ]
 
 
+def test_a_test_quote_that_changes_a_policy_is_noted_and_not_run(project: Path) -> None:
+    """The app makes no MTA or cancellation yet, so one would be saved as a new quote."""
+    spec = _sheets(project)
+    changed = _request(spec)
+    changed["quote_details"].update(transaction_type="mta", effective_date="2026-08-08")
+    changed["haute_previous"] = {"inputs": {}, "outputs": {"pricing": {"premium": 100.0}}}
+
+    report = _run(project, spec, [("Mid-term", changed), ("Fleet", _request(spec))])
+
+    assert report.failed == []
+    assert report.passed == [
+        "the app opened its store",
+        "Fleet: priced, saved and opened again",
+    ]
+    assert (
+        "Mid-term: not run, as it changes a policy and the app makes no MTA or cancellation yet"
+        in report.notes
+    )
+
+
 def test_an_export_that_cannot_be_written_fails_the_run_naming_it(project: Path) -> None:
     # A cell of a many-row table, which holds a value per row: a problem of the Export's.
     spec = _sheets(project, _export([_cell("items", "value", "B1")]))

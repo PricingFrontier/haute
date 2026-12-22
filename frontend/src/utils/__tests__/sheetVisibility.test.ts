@@ -180,6 +180,7 @@ const formOf = (pages: Page[], tables: SchemaTable[] = [policy, items, premium])
   schema: { tables },
   pages,
   sample: {},
+  previous: null,
 })
 
 describe("withPrice", () => {

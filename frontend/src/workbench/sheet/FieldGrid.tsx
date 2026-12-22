@@ -8,7 +8,7 @@ import { answer as whenAnswered } from "../../utils/answers"
 import { isOutputColumn } from "../../utils/quoteIdentity"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { cellKey, formattedNumber, valuesIndex } from "../../utils/sheetValues"
-import { columnKey } from "../../utils/sheetVisibility"
+import { columnKey, rowsLocked } from "../../utils/sheetVisibility"
 import {
   answeredOutputs,
   gridInputTables,
@@ -205,8 +205,8 @@ export function FieldGrid({
     found.table.rows === "one" ? price?.tables[found.table.name]?.[0]?.[found.column.name] : matched.get(found.table.name)?.[row]?.[found.column.name]
 
   const { row_numbers: numbered, gridlines, striped, transposed } = options
-  // Rows are not inserted or deleted in a grid of fixed rows, of rows a column gives or of no input table, or while the values are read only.
-  const fixed = options.fixed_rows || given || readOnly || inputTables.length === 0
+  // Rows are not inserted or deleted in a grid of fixed rows, of rows a column gives, of no input table or of one no input of which takes typing, or while the values are read only.
+  const fixed = options.fixed_rows || given || readOnly || inputs.length === 0 || inputs.some((table) => rowsLocked(table, locked))
   // The fields in the order they are drawn, transposed the indexes heading the columns first.
   const drawn = transposed ? [...fields.filter(headsColumns), ...fields.filter((field) => !headsColumns(field))] : fields
   /**

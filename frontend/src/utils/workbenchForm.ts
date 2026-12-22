@@ -269,10 +269,18 @@ export const nameTaken = (names: readonly string[], name: string, own: string): 
 /**
  * Whether a sample row of the table `tableName` holds a value under `name`, one kept from a
  * column the schema no longer has: a column renamed to it would take that row's value over
- * its own, so the rename is refused rather than one value lost (READ-23).
+ * its own, so the rename is refused rather than one value lost (READ-23). The rows of the
+ * version the sample changes count as its own do.
  */
 export const sampleHolds = (spec: FormSpec, tableName: string, name: string): boolean =>
-  (spec.sample[tableName] ?? []).some((row) => name in row)
+  [...(spec.sample[tableName] ?? []), ...previousParts(spec).flatMap((part) => previousRows(part[tableName]))].some((row) => name in row)
+
+/** The two blocks of the version the sample changes, its inputs and its outputs by table; none while it is a new quote. */
+const previousParts = (spec: FormSpec): Record<string, unknown>[] => (spec.previous === null ? [] : [spec.previous.inputs, spec.previous.outputs])
+
+/** A table's rows in one of those blocks: its one row's object, or its list of them. */
+const previousRows = (part: unknown): Record<string, unknown>[] =>
+  (Array.isArray(part) ? part : [part]).filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null)
 
 /** `sum_insured` as "Sum insured": what a column is called until it has a label. */
 export const readableName = (name: string): string =>
@@ -390,6 +398,7 @@ function dropColumnUses(draft: FormSpec, tableId: string, columnId: string): voi
   dropConditions(draft, (condition) => withoutColumn(condition, tableId, columnId))
   for (const widget of allWidgets(draft)) dropButtonUses(widget, () => false, gone)
   for (const row of draft.sample[tableId] ?? []) delete row[columnId]
+  for (const part of previousParts(draft)) for (const row of previousRows(part[tableId])) delete row[columnId]
 }
 
 /**
@@ -438,12 +447,18 @@ export const withIndexAsNeeded = (spec: FormSpec, tableId: string): FormSpec => 
 /**
  * Within an edit: the index placed, then the identity, as Control flow 18 orders
  * them; and a table left with no inputs, its last moved to the outputs or removed, gives up
- * its rows in the sample, which holds input tables' alone, as the form folder's save does.
+ * its rows in the sample, which holds input tables' alone, as the form folder's save does, and
+ * in the inputs of the version the sample changes, as one left with no outputs does in its outputs.
  */
 const settleBlocks = (draft: FormSpec, tableId: string): void => {
   placeIndex(draft, tableId)
   placeIdentity(draft, tableId)
-  if (!hasInputs(schemaTableOf(draft, tableId))) delete draft.sample[tableId]
+  const table = schemaTableOf(draft, tableId)
+  if (!hasInputs(table)) {
+    delete draft.sample[tableId]
+    delete draft.previous?.inputs[tableId]
+  }
+  if (!hasOutputs(table)) delete draft.previous?.outputs[tableId]
 }
 
 /**
@@ -477,9 +492,11 @@ function renameTableUses(draft: FormSpec, from: string, to: string): void {
       ? { ...condition, table: renamed(condition.table) }
       : { ...condition, table: renamed(condition.table), field: condition.field === null ? null : field(condition.field) },
   )
-  if (from in draft.sample) {
-    draft.sample[to] = draft.sample[from]
-    delete draft.sample[from]
+  for (const held of [draft.sample, ...previousParts(draft)] as Record<string, unknown>[]) {
+    if (from in held) {
+      held[to] = held[from]
+      delete held[from]
+    }
   }
 }
 
@@ -530,7 +547,7 @@ function renameColumnUses(draft: FormSpec, tableName: string, from: string, to: 
     const where = condition.where.map((test) => ({ ...test, column: own(test.column), field: test.field === null ? null : own(test.field) }))
     return isRowTotal(condition) ? { ...condition, where, column: own(condition.column) } : { ...condition, where }
   })
-  for (const row of draft.sample[tableName] ?? []) {
+  for (const row of [...(draft.sample[tableName] ?? []), ...previousParts(draft).flatMap((part) => previousRows(part[tableName]))]) {
     if (from in row) {
       row[to] = row[from]
       delete row[from]
@@ -678,7 +695,7 @@ export const removeSchemaTable = (spec: FormSpec, id: string): FormSpec =>
     dropFields(draft, (field) => field.table === id)
     dropConditions(draft, (condition) => (conditionTables(condition).includes(id) ? null : condition))
     for (const widget of allWidgets(draft)) dropButtonUses(widget, (table) => table === id, (field) => field.table === id)
-    delete draft.sample[id]
+    for (const held of [draft.sample, ...previousParts(draft)]) delete held[id]
   })
 
 /**
@@ -748,7 +765,8 @@ const fixedHead = (table: SchemaTable, block: Block): number => {
  * never moved by this, only with the blocks (`withIndexAsNeeded`). A column reaching the
  * outputs loses what only an input takes (`INPUT_ONLY_RULES`: its rules but Required and
  * its default) and its values in the sample, which only what is typed takes; one reaching
- * the inputs loses its validation and its message (`NO_VALIDATION`). Then the table
+ * the inputs loses its validation and its message (`NO_VALIDATION`). Either loses its values
+ * in the version the sample changes, which holds a column in the block it was in. Then the table
  * holds its index as the server holds it (`withIndexAsNeeded`), and the identity heads its first block
  * (`withIdentityPlaced`), so a table whose last typed input moves to its outputs has no
  * inputs left, the identity and then its index heading its outputs: Control flow 18.
@@ -768,6 +786,7 @@ export const moveSchemaColumn = (spec: FormSpec, tableId: string, columnId: stri
       for (const row of draft.sample[tableId] ?? []) delete row[columnId]
     }
     if (own !== block && block === "inputs") Object.assign(column, NO_VALIDATION)
+    if (own !== block) for (const part of previousParts(draft)) for (const row of previousRows(part[tableId])) delete row[columnId]
     held[block].splice(at, 0, column)
     settleBlocks(draft, tableId)
   })
@@ -2561,16 +2580,16 @@ export const withSampleRows = (spec: FormSpec, rowsByTable: Record<string, Sampl
 
 /**
  * Whether the sample holds a new quote's values and nothing else (`newQuoteValues`): a row
- * left empty in a grid shows, so it counts.
+ * left empty in a grid shows, so it counts, and so does a version it changes.
  */
-export const isNewQuoteSample = (spec: FormSpec): boolean => canonicalJson(spec.sample) === canonicalJson(newQuoteValues(spec.schema))
+export const isNewQuoteSample = (spec: FormSpec): boolean => spec.previous === null && canonicalJson(spec.sample) === canonicalJson(newQuoteValues(spec.schema))
 
 /**
- * The sample started again as a new quote, its one-row tables' defaults alone, as Preview's
- * Reset makes it; the form itself while the sample is one already.
+ * The sample started again as a new quote, its one-row tables' defaults alone and changing no
+ * version, as Preview's Reset makes it; the form itself while the sample is one already.
  */
 export const newQuoteSample = (spec: FormSpec): FormSpec =>
-  isNewQuoteSample(spec) ? spec : { ...spec, sample: structuredClone(newQuoteValues(spec.schema)) as Record<string, SampleRow[]> }
+  isNewQuoteSample(spec) ? spec : { ...spec, sample: structuredClone(newQuoteValues(spec.schema)) as Record<string, SampleRow[]>, previous: null }
 
 /** `rows` with empty rows added to make `length`. */
 export const padRows = (rows: readonly SampleRow[], length: number): SampleRow[] => [
@@ -2603,13 +2622,13 @@ const bases = new WeakMap<FormSpec, string>()
 
 /**
  * What pricing the sample depends on, as one string to compare (`basisOf`): the schema,
- * the columns the sheets hide as the sample sets them, and the sample. A sheet laid out
+ * the columns the sheets hide as the sample sets them, the sample, and the version it changes. A sheet laid out
  * differently prices the same, while a condition that hides or shows a column does not.
  */
 export function pricingBasis(spec: FormSpec): string {
   let basis = bases.get(spec)
   if (basis === undefined) {
-    basis = basisOf(spec, spec.sample)
+    basis = `${basisOf(spec, spec.sample)}|${canonicalJson(spec.previous)}`
     bases.set(spec, basis)
   }
   return basis

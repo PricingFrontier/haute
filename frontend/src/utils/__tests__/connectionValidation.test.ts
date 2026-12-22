@@ -266,9 +266,9 @@ describe("a Workbench Output's tables", () => {
   const workbench = {
     tables: [],
     sample: {},
-    responseTables: [
-      { name: "pricing", side: "output" as const, port: "pricing_output", rows: "one" as const, columns: [{ name: "premium", type: "float" as const }], key: null, null_key: null, index_kind: null, index_values: [], reference: null },
-      { name: "layers", side: "output" as const, port: "layers_output", rows: "many" as const, columns: [{ name: "layer", type: "int" as const }], key: null, null_key: null, index_kind: null, index_values: [], reference: null },
+    previousTables: [], responseTables: [
+      { name: "pricing", side: "output" as const, port: "pricing_output", rows: "one" as const, columns: [{ name: "premium", type: "float" as const }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null },
+      { name: "layers", side: "output" as const, port: "layers_output", rows: "many" as const, columns: [{ name: "layer", type: "int" as const }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null },
     ],
     fetch: 1,
   }

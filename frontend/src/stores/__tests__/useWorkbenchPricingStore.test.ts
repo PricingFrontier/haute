@@ -61,6 +61,7 @@ const form: FormSpec = {
     },
   ],
   sample: { policy_details: [{ exposure: "100000" }] },
+  previous: null,
 }
 
 const priced = (premium: number | null): PricedSample => ({ tables: { pricing_output: [{ model_premium: premium }] } })
@@ -69,7 +70,7 @@ const priced = (premium: number | null): PricedSample => ({ tables: { pricing_ou
 const workbenchOf = (spec: FormSpec): WorkbenchTablesResponse => ({
   tables: [],
   sample: { policy_details: { exposure: spec.sample.policy_details?.[0]?.exposure } },
-  response_tables: [],
+  previous_tables: [], response_tables: [],
 })
 
 /** What a Collection would show for the model premium now, and whether it is dimmed. */
@@ -131,9 +132,9 @@ describe("useWorkbenchPricingStore", () => {
     const output: WorkbenchTable = {
       name: "products", side: "output", port: "products_output", rows: "many",
       columns: [{ name: "product", type: "str" }, { name: "premium", type: "float" }],
-      key: "product", null_key: null, index_kind: kind, index_values: kind === "values" ? ["1", "2", "3"] : [], reference: null,
+      key: "product", null_key: null, index_kind: kind, previous: false, index_values: kind === "values" ? ["1", "2", "3"] : [], reference: null,
     }
-    vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), response_tables: [output] })
+    vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), previous_tables: [], response_tables: [output] })
     const rows = [{ product: "1", premium: 10 }, { product: "2", premium: null },
       { product: "3", premium: { __haute_type__: "non_finite_float", value: "nan" } }]
     useWorkbenchPricingStore.getState().setPricer(async () => ({ tables: { products: rows } }))
@@ -157,9 +158,9 @@ describe("useWorkbenchPricingStore", () => {
     const output: WorkbenchTable = {
       name: "products", side: "output", port: "products_output", rows: "many",
       columns: [{ name: "product", type: "int" }, { name: "premium", type: "float" }],
-      key: "product", null_key: null, index_kind: "values", index_values: keys, reference: null,
+      key: "product", null_key: null, index_kind: "values", previous: false, index_values: keys, reference: null,
     }
-    vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), response_tables: [output] })
+    vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), previous_tables: [], response_tables: [output] })
     const rows = keys.map((product, at) => ({ product, premium: at + 10 }))
     useWorkbenchPricingStore.getState().setPricer(async () => ({ tables: { products: rows } }))
     await useWorkbenchPricingStore.getState().priceNow()
@@ -373,14 +374,14 @@ describe("useWorkbenchPricingStore", () => {
       rows: "many",
       columns: [...identity, { name: "item_number", type: "int" }, { name: "final_premium", type: "float" }, { name: "referral", type: "str" }],
       key: "item_number",
-      null_key: null, index_kind: null, index_values: [], reference: "policy_number",
+      null_key: null, index_kind: null, previous: false, index_values: [], reference: "policy_number",
     }
-    const unkeyed: WorkbenchTable = { name: "pricing_output", side: "output", port: "pricing_output_output", rows: "one", columns: [{ name: "model_premium", type: "float" }], key: null, null_key: null, index_kind: null, index_values: [], reference: null }
+    const unkeyed: WorkbenchTable = { name: "pricing_output", side: "output", port: "pricing_output_output", rows: "one", columns: [{ name: "model_premium", type: "float" }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }
     /** What the server makes of the form: the schedule's typed rows, numbered by its index, and both output sides. */
     const keyedOf = (spec: FormSpec): WorkbenchTablesResponse => ({
       ...workbenchOf(spec),
       sample: { ...workbenchOf(spec).sample, ce_equipment: [{ item_number: 1, limit: 10 }, { item_number: 2, limit: 20 }] },
-      response_tables: [equipment, unkeyed],
+      previous_tables: [], response_tables: [equipment, unkeyed],
     })
     const answered = (rows: Record<string, unknown>[]): PricedSample => ({ tables: { ce_equipment: rows, pricing_output: [{ model_premium: null }] } })
     const NAN = { __haute_type__: "non_finite_float", value: "nan" }

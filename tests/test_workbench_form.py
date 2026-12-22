@@ -361,6 +361,7 @@ FORM: dict[str, Any] = {
         }
     ],
     "sample": {"policy_details": [{"state": "NY", "exposure": "$100,000"}]},
+    "previous": None,
 }
 
 
@@ -520,6 +521,7 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
             }
         ],
         "sample": {},
+        "previous": None,
     }
     assert text.endswith("}\n")
 

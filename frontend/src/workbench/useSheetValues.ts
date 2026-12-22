@@ -10,7 +10,8 @@
  * the sheet uses one at a time, and stays the same object through a change that leaves
  * what it holds and shows alone, as dragging a component makes, so the components on the
  * sheet are not drawn again. Preview and the app lock the same cells, the quote_details
- * columns the app sets (`appSetColumns`), and in both the validation_passed cell is
+ * columns the app sets (`appSetColumns`), with those that are the earlier version's on an MTA
+ * and a cancellation (`lockedColumns`), and in both the validation_passed cell is
  * worked out, whatever the values hold for it: whether they and their price pass every
  * check, as Validation says it (`withValidationPassed`). Preview shows the identity its
  * sample is priced under and what change it is (`withStandIn`).
@@ -27,7 +28,7 @@ import { watch, type Part } from "../utils/answers"
 import { quoteChecks } from "../utils/quoteChecks"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, transactionType } from "../utils/quoteIdentity"
 import { indexProblemCells, newQuoteValues, quoteProblems, withPresetRows, type RowsByTable } from "../utils/sheetValues"
-import { appSetColumns, basisOf, columnKey, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
+import { appSetColumns, basisOf, columnKey, lockedColumns, quoteEligible, quoteIndexProblems, quotedSchema, sheetVisibility, withLocked, withPrice, type SheetVisibility } from "../utils/sheetVisibility"
 import { withSampleCell, withSampleRows, type SampleRow, type SampleValue } from "../utils/workbenchForm"
 
 export interface SheetValues {
@@ -48,8 +49,10 @@ export interface SheetValues {
   quoted: FormSchema
   /** The values may not change: the cells take no typing and rows are not added or deleted. */
   readOnly: boolean
-  /** The columns, by `columnKey`, whose cells take no typing: the underwriter app sets them. */
+  /** The columns, by `columnKey`, whose cells take no typing: those the underwriter app sets, and those an MTA or a cancellation takes from the version it changes. */
   locked: ReadonlySet<string>
+  /** The columns, by `columnKey`, the underwriter app sets, which nothing counts as typed. */
+  appSet: ReadonlySet<string>
   /**
    * What runs an Export to an Excel workbook of cells on these values: in Preview on the
    * sample's price while it is the price of the sample as it stands, in the app on the
@@ -181,6 +184,7 @@ export function useNewQuoteValues(active = true): SheetValues {
       quoted,
       readOnly: false,
       locked: NOTHING_LOCKED,
+      appSet: NOTHING_LOCKED,
       exportCells: null,
       importRows: null,
     }),
@@ -205,12 +209,14 @@ export function useSampleValues(active = true): SheetValues {
     () => (form === null || schema === null || sample === null ? NO_ROWS : withStandIn(form, withValidationPassed(form, sample, withPresetRows(schema, sample), price))),
     [form, schema, sample, price],
   )
-  // The columns the app sets take no typing, as in the app: one set while the form names the reference so.
-  const locked = appSetColumns(form, transactionType(sample ?? NO_ROWS))
+  // What takes no typing on the sample as in the app: one set for the same schema and change.
+  const type = transactionType(sample ?? NO_ROWS)
+  const appSet = appSetColumns(form, type)
+  const locked = lockedColumns(form, type)
   const shown = useMemo(() => (form === null ? NO_VISIBILITY : withPrice(form, form.sample, sheetVisibility(form, form.sample), price)), [form, price])
   const visibility = useSteadyVisibility(shown)
   const quoted = useQuoted(schema, visibility)
-  const eligible = useMemo(() => form !== null && quoteEligible(form, form.sample, locked), [form, locked])
+  const eligible = useMemo(() => form !== null && quoteEligible(form, form.sample, appSet), [form, appSet])
   const problems = useMemo(() => (eligible && form !== null ? cellProblems(form, quoted, rows) : NO_PROBLEMS), [eligible, form, quoted, rows])
   const basis = useMemo(() => (form === null ? "" : previewBasis(form, context)), [form, context])
   // The workbook holds the sample as last priced, so it runs while that price is current.
@@ -218,19 +224,19 @@ export function useSampleValues(active = true): SheetValues {
     () => (form === null || price === null || price.basis !== basis ? null : (componentId) => exportWorkbenchFile(form, componentId, price)),
     [form, price, basis],
   )
+  // An Import types into cells, and on a cancellation none but its own three takes typing.
   const importRows = useMemo<RowsImporter | null>(
-    () => (form === null ? null : (componentId, file) => importWorkbenchRows(form, componentId, form.sample, file)),
-    [form],
+    () => (form === null || type === "cancellation" ? null : (componentId, file) => importWorkbenchRows(form, componentId, form.sample, file)),
+    [form, type],
   )
   return useMemo<SheetValues>(
     () => ({
       rows,
       setCell: (tableId, row, columnId, value) => {
-        // A column the app sets takes no typing, as in the app.
         if (!locked.has(columnKey(tableId, columnId))) change((spec) => withSampleCell(spec, tableId, row, columnId, value))
       },
       // Rows set whole, as an Import sets them, change no cell of one either.
-      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.sample, rowsByTable, appSetColumns(spec, transactionType(spec.sample))))),
+      setRows: (rowsByTable) => change((spec) => withSampleRows(spec, withLocked(spec.schema, spec.sample, rowsByTable, lockedColumns(spec, transactionType(spec.sample))))),
       price,
       basis,
       problems,
@@ -238,10 +244,11 @@ export function useSampleValues(active = true): SheetValues {
       quoted,
       readOnly: false,
       locked,
+      appSet,
       exportCells,
       importRows,
     }),
-    [rows, change, locked, price, basis, problems, visibility, quoted, exportCells, importRows],
+    [rows, change, locked, appSet, price, basis, problems, visibility, quoted, exportCells, importRows],
   )
 }
 
@@ -277,7 +284,7 @@ export function useQuoteValues(active = true): SheetValues {
     [importer, readOnly, quote],
   )
   return useMemo<SheetValues>(
-    () => ({ rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, exportCells, importRows }),
+    () => ({ rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, appSet: locked, exportCells, importRows }),
     [rows, setCell, setRows, price, basis, problems, visibility, quoted, readOnly, locked, exportCells, importRows],
   )
 }

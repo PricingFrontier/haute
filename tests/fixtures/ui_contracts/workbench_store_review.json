@@ -687,7 +687,8 @@
         ]
       }
     ],
-    "sample": {}
+    "sample": {},
+    "previous": null
   },
   "tables": [
     {

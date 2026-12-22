@@ -16,6 +16,7 @@ import {
   steppedSurfaceAllowsInputReferences,
 } from "./polarsStepInputs"
 import { isPlainObject } from "../types/guards"
+import { workbenchNodePorts, type WorkbenchTables } from "./workbenchTables"
 
 type RenamePair = { from: string; to: string }
 
@@ -57,6 +58,8 @@ export type PrepareNodeUpdateInput = {
   graph: { nodes: Node[]; edges: Edge[] }
   submodels: Record<string, unknown>
   reservedApiInputFrameLabels: ReadonlySet<string>
+  /** The newest fetch of the workbench's tables, which a Workbench Input's ports are. */
+  workbench: WorkbenchTables | null
 }
 
 type EdgeReconciliation = {
@@ -97,6 +100,19 @@ function remapRecordValues(value: unknown, renames: readonly RenamePair[]): unkn
   return changed ? next : value
 }
 
+/** *edges* without those out of *nodeId* on a port it had *before* and has not *now*. */
+function withoutLostPorts(
+  nodeId: string,
+  before: readonly string[],
+  now: readonly string[],
+  edges: Edge[],
+): Pick<EdgeReconciliation, "edges" | "rebound" | "removed"> {
+  const lost = new Set(before.filter((port) => !now.includes(port)))
+  const goes = (edge: Edge): boolean => edge.source === nodeId && lost.has(edge.sourceHandle ?? "")
+  const removed = edges.filter(goes).map((edge) => ({ edge, sourceHandle: edge.sourceHandle ?? null }))
+  return { edges: removed.length === 0 ? edges : edges.filter((edge) => !goes(edge)), rebound: [], removed }
+}
+
 function reconcileSourceEdges({
   nodeId,
   data,
@@ -105,15 +121,16 @@ function reconcileSourceEdges({
   submodels,
   refreshSourceIdentity,
   reservedApiInputFrameLabels,
+  workbench,
 }: Omit<PrepareNodeUpdateInput, "readOnly"> & { previousNode: Node }): EdgeReconciliation | NodeUpdatePlanFailure {
   if (isRequestInputType(data.nodeType)) {
     const config = (data.config ?? {}) as Record<string, unknown>
     const previousConfig = ((previousNode.data as Record<string, unknown>).config ?? {}) as Record<string, unknown>
-    // A Workbench Input's ports are the tables the workbench store fetched, which no update
-    // of the node changes (specs/workbench): its connections are held to them as each
-    // fetch lands (`useWorkbenchConnections`).
+    // A Workbench Input's ports are the tables the workbench store fetched, held as each
+    // fetch lands (`useWorkbenchConnections`): an update of the node takes away only those
+    // Previous version gave it (specs/workbench).
     const result = data.nodeType === NODE_TYPES.WORKBENCH_INPUT
-      ? { edges: graph.edges, rebound: [], removed: [] }
+      ? withoutLostPorts(nodeId, workbenchNodePorts(previousNode.data, workbench), workbenchNodePorts(data, workbench), graph.edges)
       : applyApiInputConfigChange({
         nodeId,
         prevConfig: previousConfig,

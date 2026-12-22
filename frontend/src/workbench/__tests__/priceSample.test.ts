@@ -30,7 +30,7 @@ const side = (name: string, which: WorkbenchTable["side"], rows: WorkbenchTable[
   key: null,
   null_key: null,
   index_kind: null,
-  index_values: [],
+  previous: false, index_values: [],
   reference: null,
 })
 const policy = side("policy_details", "input", "one", [{ name: "exposure", type: "float" }])
@@ -41,7 +41,7 @@ const typed = { policy_details: { exposure: 100000 } }
 const workbench = (responseTables: WorkbenchTable[]): WorkbenchTablesResponse => ({
   tables: [policy],
   sample: typed,
-  response_tables: responseTables,
+  previous_tables: [], response_tables: responseTables,
 })
 /** The form the view holds; its content is the server's business. */
 const form = { name: "Commercial property" } as unknown as FormSpec

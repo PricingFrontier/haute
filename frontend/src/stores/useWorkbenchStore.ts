@@ -47,7 +47,8 @@ interface WorkbenchState {
    */
   formEdits: object | null
   /**
-   * The form store's sample, given whenever it changes (null once it has no form), published
+   * The form store's sample, with the version it changes, given whenever either changes (null
+   * once it has no form), published
    * for the pipeline editor's reads of the pipeline's data (`setWorkbenchSample`), which send
    * it in place of the saved sample. While the pipeline's view shows, a sample other than the
    * one those reads last took raises the node-data epoch, so the preview on screen runs again;
@@ -99,7 +100,7 @@ const tablesAsked = requestKind()
 const statusAsked = requestKind()
 /** What a fetch gives the workbench nodes, compared by content: the order of keys never reads as a change. */
 const given = (workbench: WorkbenchTables): string =>
-  canonicalJson([workbench.tables, workbench.sample, workbench.responseTables])
+  canonicalJson([workbench.tables, workbench.previousTables, workbench.sample, workbench.responseTables])
 /** The newest fetch's settlement: whether it published. */
 let settling: Promise<boolean> = Promise.resolve(true)
 
@@ -144,6 +145,7 @@ const useWorkbenchStore = create<WorkbenchState>()((set, get) => ({
         const previous = get().tables
         const tables = {
           tables: response.tables,
+          previousTables: response.previous_tables,
           sample: response.sample,
           responseTables: response.response_tables,
           fetch,

@@ -142,7 +142,7 @@ const side = (name: string, which: WorkbenchTable["side"], rows: WorkbenchTable[
   key: null,
   null_key: null,
   index_kind: null,
-  index_values: [],
+  previous: false, index_values: [],
   reference: null,
 })
 
@@ -160,7 +160,7 @@ function workbenchOutput(data: Record<string, unknown> = {}): Node {
 
 /** The workbench's response tables as the newest fetch gave them. */
 function fetchedResponseTables(responseTables: WorkbenchTable[]) {
-  useWorkbenchStore.setState({ tables: { tables: [], sample: {}, responseTables, fetch: 1 } })
+  useWorkbenchStore.setState({ tables: { tables: [], sample: {}, previousTables: [], responseTables, fetch: 1 } })
 }
 
 /** A fetch of the workbench's tables, answered with *answer*, landed. */
@@ -367,7 +367,7 @@ describe("usePipelineAPI - previews and the node-data epoch", () => {
               side("claims", "input", "many", [{ name: "premium", type: "float" }]),
             ],
             sample: {},
-            responseTables: [],
+            previousTables: [], responseTables: [],
             fetch: 1,
           },
         })
@@ -421,7 +421,7 @@ describe("usePipelineAPI - previews and the node-data epoch", () => {
     // What a Workbench Input is given changes what everything below it previews, though
     // nothing in the graph changes with it.
     const policy: WorkbenchTable = side("policy", "input", "one", [{ name: "exposure", type: "float" }])
-    await fetchTables({ tables: [policy], sample: {}, response_tables: [] })
+    await fetchTables({ tables: [policy], sample: {}, previous_tables: [], response_tables: [] })
     mockPreview.mockResolvedValue(envelope())
     const quote = makeNode("quote", "workbenchInput", {
       data: { label: "quote", nodeType: "workbenchInput", config: {}, _sourceHandleInputNames: {} },
@@ -434,11 +434,11 @@ describe("usePipelineAPI - previews and the node-data epoch", () => {
     await settle(result)
     expect(mockPreview).toHaveBeenCalledTimes(1)
 
-    await fetchTables({ tables: [policy], sample: {}, response_tables: [] })
+    await fetchTables({ tables: [policy], sample: {}, previous_tables: [], response_tables: [] })
     await settle(result)
     expect(mockPreview).toHaveBeenCalledTimes(1)
 
-    await fetchTables({ tables: [policy], sample: { policy: { exposure: 250000 } }, response_tables: [] })
+    await fetchTables({ tables: [policy], sample: { policy: { exposure: 250000 } }, previous_tables: [], response_tables: [] })
     await waitFor(() => expect(mockPreview).toHaveBeenCalledTimes(2), { timeout: STEP_TIMEOUT_MS })
     await settle(result)
     expect(useNodeResultsStore.getState().getPreview("priced")?.nodeDataEpoch).toBe(epoch())

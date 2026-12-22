@@ -10,6 +10,7 @@ import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import useWorkbenchTestQuotesStore from "../stores/useWorkbenchTestQuotesStore"
 import useWorkbenchViewStore, { ZOOM_STEP } from "../stores/useWorkbenchViewStore"
 import { isNewQuoteSample, newQuoteSample } from "../utils/workbenchForm"
+import PolicyChangeButtons from "./PolicyChangeButtons"
 import WorkbenchDisplay from "./WorkbenchDisplay"
 
 interface WorkbenchToolbarProps {
@@ -36,7 +37,8 @@ interface WorkbenchToolbarProps {
  * Schema, opening and closing the schema's pane in either mode, over Display and the box of
  * the sheets' colours it opens, disabled in Preview; Reset, in Preview, starting the sample
  * again as a new quote, one undo step, over Test quotes, in Preview, opening and closing the
- * test quotes' panel; Validation, in Preview, saying whether the sample would be marked
+ * test quotes' panel; MTA over Cancel policy, in Preview, making the sample a change to the
+ * policy it holds (`PolicyChangeButtons`); Validation, in Preview, saying whether the sample would be marked
  * final and listing what it fails; in Preview, why pricing the sample last failed; and
  * the project's controls, the host's and the same as the pipeline toolbar's: Save saves the
  * project, the form and then the pipeline, and Commit records a milestone after that save.
@@ -105,6 +107,7 @@ export default function WorkbenchToolbar({
             Test quotes
           </ToolbarButton>
         </ToolbarColumn>
+        <PolicyChangeButtons disabled={!ready || !previewing} />
         <ToolbarColumn>
           <ValidationButton form={form} values={form?.sample ?? NO_SAMPLE} tables={price?.tables ?? null} disabled={!ready || !previewing} />
         </ToolbarColumn>

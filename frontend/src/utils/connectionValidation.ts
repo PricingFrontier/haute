@@ -106,7 +106,7 @@ function workbenchOutputConnectionFailure(
 ): string | null {
   const name = (nodeId: string) => String(nodesById.get(nodeId)?.data.label ?? nodeId)
   const table = candidate.targetHandle
-  if (typeof table !== "string" || !workbenchNodePorts(target.data.nodeType, workbench).includes(table)) {
+  if (typeof table !== "string" || !workbenchNodePorts(target.data, workbench).includes(table)) {
     return `Connect to one of ${name(target.id)}'s tables`
   }
   const incoming = edges.filter((edge) => edge.target === target.id)

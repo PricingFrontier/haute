@@ -604,11 +604,11 @@ describe("PipelineNode", () => {
   describe("a workbench node's ports, the tables the workbench store fetched", () => {
     /** A table's side, as a fetch gives it: its port is the table's name and its side. */
     const sideOf = (side: "input" | "output") => (name: string, columns: { name: string; type: "int" | "float" | "str" }[] = [{ name: "x", type: "int" }]) =>
-      ({ name, side, port: `${name}_${side}`, rows: "one" as const, columns, key: null, null_key: null, index_kind: null, index_values: [], reference: null })
+      ({ name, side, port: `${name}_${side}`, rows: "one" as const, columns, key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null })
     const table = sideOf("input")
     const response = sideOf("output")
     const fetched = (tables: ReturnType<typeof table>[], responseTables: ReturnType<typeof response>[]) =>
-      useWorkbenchStore.setState({ tables: { tables, sample: {}, responseTables, fetch: 1 } })
+      useWorkbenchStore.setState({ tables: { tables, sample: {}, previousTables: [], responseTables, fetch: 1 } })
     afterEach(() => useWorkbenchStore.setState({ tables: null }))
 
     it("gives a Workbench Input a source port per input table with a column, its input side, and follows each fetch", () => {

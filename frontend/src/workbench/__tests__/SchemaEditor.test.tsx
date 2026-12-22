@@ -92,6 +92,7 @@ const form = (...tables: SchemaTable[]): FormSpec => ({
     },
   ],
   sample: {},
+  previous: null,
 })
 
 const POLICY = table("policy_details", {

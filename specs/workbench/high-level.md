@@ -305,7 +305,8 @@ Out of scope:
   exported by each Export to an Excel workbook of cells the form holds, the answer a
   workbook. Each step is printed; one that fails, a quote that cannot be put on the sheets
   among them, fails the command after them all, and a quote that cannot be marked final
-  is said and left unexported. A project with no test quotes opens its store and saves
+  is said and left unexported. An MTA's or a cancellation's test quote is said and not run:
+  the app makes neither yet. A project with no test quotes opens its store and saves
   nothing. Nothing of a hosted environment is reached.
 - **Rolling the hosted app out.** `haute app rollout ENVIRONMENT` rolls the Container App
   that `[workbench.app.<ENVIRONMENT>]` names to one image and checks the release there, for
@@ -536,7 +537,9 @@ Out of scope:
   staging failed on a quote, after writing the report.
 - **The form.** The form is one document as the editor, the routes, a release and the
   quote store hold it: `version` (1), `name`, `schema` (its tables), `pages` (its sheets,
-  at least one) and `sample` (the quote typed while building, `{}` for none). The form
+  at least one), `sample` (the quote typed while building, `{}` for none) and `previous`
+  (the version of the policy that quote changes, null for none; The previous version,
+  below). The form
   folder spells it as files (below). Every field has one canonical spelling and an unknown
   field is refused. A schema table has a name, which identifies it, no two in a form
   differing only in case, `rows` (`one` per quote, such as policy details, or `many`,
@@ -884,6 +887,9 @@ Out of scope:
     and priced nowhere, as a value under a column dropped always was. A column given
     that name later takes the value at the next read; a row that holds the column's own
     value as well is refused at save, naming the row, since a file holds a name once.
+  - `previous.json`, while the sample is an MTA or a cancellation: the version of the policy
+    it changes, its `inputs` and `outputs` by table as a request's `haute_previous` holds
+    them (The previous version, below).
 
   Only what is set is written. The keys that say what a thing is are always written: the
   index's `version`, `name`, `schema` and `sheets`; a table's `rows`, and its `inputs` and
@@ -956,7 +962,8 @@ Out of scope:
   folder's path from the project root (`rating/workbench`). The editor reads it once when it starts. While the workbench is not
   enabled nothing in the editor changes on its account.
 - **The tables.** `GET /api/workbench/tables` answers each input table's inputs as `tables`,
-  the sample quote as `sample`, each output table's outputs as `response_tables`, as the
+  the previous version's tables as `previous_tables` (The previous version, below), the
+  sample quote as `sample`, each output table's outputs as `response_tables`, as the
   pipeline holds them (The tables as the pipeline holds them, below) and as the form defines
   them now. It answers nothing of the columns the quote store keeps beside the form's, which
   the schema editor lists none of (its schema view, below, hides the storage-only fields;
@@ -1028,8 +1035,8 @@ Out of scope:
     Assistant, Help, the branch, Save and Commit) and shows the view's own, the same in
     both modes, so the toolbar keeps its layout as the mode changes: the form's Undo and
     Redo and Zoom In over Zoom Out, where the pipeline toolbar has its own Undo and Redo and
-    zoom, then Build over Preview, Schema over Display, Reset over Test quotes and
-    Validation, then, in
+    zoom, then Build over Preview, Schema over Display, Reset over Test quotes, MTA over
+    Cancel policy and Validation, then, in
     Preview, why pricing the sample last failed; there is no Price and no Clear. Validation
     says whether the sample would be marked final and lists what it fails
     (Validation, under the underwriter app's quote, below). Reset
@@ -1042,6 +1049,7 @@ Out of scope:
     |---|---|
     | Display | In Preview |
     | Reset | While building, and while the sample holds a new quote's values and nothing else |
+    | MTA, Cancel policy | While building, while no Workbench Input has Previous version on, and while the sample is not priced as it stands, lacks an inception or an expiry date, or is a cancellation |
     | Test quotes | While building, and until the form is read |
     | Validation | While building, and until the form is read |
 
@@ -2161,8 +2169,30 @@ Out of scope:
   any edit, in Preview as while building, and dropped with a column or table removed from
   the schema. The toolbar's Reset, in Preview, starts it again as a new quote, as one
   undo step and without asking: each one-row input table holding its columns' defaults,
-  nothing else, so each grid shows its starting rows, empty; a new quote's values alone
-  are not priced (below).
+  nothing else, with no previous version, so each grid shows its starting rows, empty; a
+  new quote's values alone are not priced (below).
+- **An MTA or a cancellation in Preview.** The toolbar's MTA and Cancel policy make the
+  sample a change to the quote it holds, while the pipeline's Workbench Input has Previous
+  version on. Either asks for the effective date, no earlier than the inception date, or
+  than the effective date of the MTA the sample already is, and no later than the expiry
+  date, then takes the sample and its price as the previous version and makes the sample an
+  MTA or a cancellation from that date, all in one undo step; the analyst then types the
+  change, and a cancellation's reason and fee on the sheets. The previous version is what
+  was priced: the request the sample built, and the answer's rows, with a row for each input
+  row the answer gave nothing for, as the quote store holds them. An MTA of an MTA takes the
+  first as its previous version, with none of the one before it.
+
+  An MTA's inception date, expiry date and name are the earlier version's and take no
+  typing. On a cancellation only its date, reason and fee do: no other cell takes typing, no
+  row is added or deleted and no Import runs. The previous version is part of the form:
+  saved with the sample, undone as any edit, following a rename of a table or a column and
+  losing one removed, as the sample does. Another change of the schema, as a column given
+  another type or a table made many rows, does not rewrite it: it is what was priced, so one
+  that no longer fits is refused naming the spot until Reset. An Export in Preview is of the
+  sample as it was priced, the version it changes included: one of another is refused as
+  another sample is. A browser cannot hold a whole number past 2^53, so
+  one is text there and in its file, and is read back as its column's number wherever the
+  form gives it; a request a deployed pipeline takes still refuses text for a number.
 - **Priced live.** While Preview shows, the sample is priced on the pipeline open in the
   editor whenever the schema, the sample or which of the sample's values are left out
   (Shown when, below) changes, as soon as a value is entered (a text, number or date
@@ -2520,11 +2550,12 @@ Out of scope:
   values build as a pricing builds it (a cell the sheets hide left out, `quote_details`
   whole but for the columns the quote store keeps alone), tables and columns by name, under
   the identity Preview prices a quote under (reference `PREVIEW`, option 1), so the file
-  prices as it stands wherever it is read. `expected` is the Workbench Output's answer as
-  the underwriter app's price route gives it: every output table's outputs by its name as a
-  list of its rows, each a table with inputs holding its index, a one-row table's included,
-  values as JSON carries them (a date as ISO text, a
-  number that is not finite as null) and a value left empty left out. A file in the folder
+  prices as it stands wherever it is read; an MTA's or a cancellation's holds
+  `haute_previous`, so it is priced from the same previous version however the project moves.
+  `expected` is the Workbench Output's answer as the underwriter app's price route gives it:
+  every output table's outputs by its name as a list of its rows, each a table with inputs
+  holding its index, a one-row table's included, values as JSON carries them (a date as ISO
+  text, a number that is not finite as null) and a value left empty left out. A file in the folder
   holding anything else (several rows, a row without `expected`, an `expected` that is not
   tables of rows) is one of deploy's test quotes, which the panel lists as one it cannot
   open and the build scores as deploy does. The toolbar's Test quotes, in Preview, opens a
@@ -2553,7 +2584,8 @@ Out of scope:
     value whose table or column the form no longer has, or that its column's type or
     allowed values no longer take, compared as the column's type reads both, is listed as
     not opened, and a row whose index value is no longer allowed is listed and left out
-    whole. What is opened can be changed and saved as a new test quote, or replace
+    whole. An MTA's or a cancellation's previous version opens with it, as it is held. What
+    is opened can be changed and saved as a new test quote, or replace
     the one opened, after asking.
   - **Run.** Run prices every test quote, or those ticked, one at a time, showing how far
     it has come and able to be stopped, each from its stored request (never rebuilt from
@@ -3203,10 +3235,11 @@ Out of scope:
   group with the Quote Input's colour and shape and an icon of its own. Its tables are the
   form's input tables and its sample the form's sample quote (The tables as the pipeline
   holds them), read from the form folder wherever the pipeline runs (below).
-  - **Read as dataframes.** A Workbench Input has one port per input table, `<table>_input`,
-    and reads a quote into them with no JSON path, each table under its own name in the
-    quote: a one-row table is its one row
-    (of nulls when the quote does not hold it) and a many-row table the rows the quote holds.
+  - **Read as dataframes.** A Workbench Input has one port per input table, `<table>_input`
+    (and, with Previous version on, the previous version's ports, below), and reads a quote
+    into them with no JSON path, each table under its own name in the quote: a one-row table
+    is its one row (of nulls when the quote does not hold it) and a many-row table the rows
+    the quote holds.
     Each value is read as its column's type holds it: a whole number for an Integer, a
     number for a Decimal, text for Text, true or false, and a `YYYY-MM-DD` date; a value that
     is not, a part of the quote that is not of its table's shape, or a quote that is not an
@@ -3237,6 +3270,59 @@ Out of scope:
     sets. Those others a request may leave out, null then: a deploy caller's values are
     priced as sent, the null quote holds them null and the sample holds what the analyst
     typed.
+  - **The previous version.** An MTA charges for what changed and a cancellation returns
+    what is left, so the pipeline has to see the version of the policy the change is made
+    from. The node's one setting, Previous version (`previous_version` in its config, off
+    unless it is on there), gives it more ports: for each table with inputs
+    `previous_<table>_input`, and for each with outputs `previous_<table>_output`, holding
+    that block's columns as its own port holds them. Off, nothing about the node changes.
+
+    Every previous frame leads with the reference and option of the quote being priced, not
+    those of the version it was made from, so a previous table joins the current one on the
+    reference, `quote_option` and the index, as any two of the form's tables join. Its rows
+    are the version's as they were kept: no Show when applies, and no default is filled in.
+
+    In a request it is one key beside the tables, `haute_previous`, a name no table can
+    take, with the version's `inputs` and `outputs`, each table under its name as a request
+    and a response hold it:
+
+    ```json
+    {
+      "quote_details": {"quote_reference": "ABC-1", "quote_option": 3,
+                        "transaction_type": "mta", "effective_date": "2026-08-08"},
+      "policy": {"sum_insured": 500000},
+      "haute_previous": {
+        "inputs": {"quote_details": {"inception_date": "2026-01-01", "expiry_date": "2026-12-31"},
+                   "policy": {"sum_insured": 400000}},
+        "outputs": {"premium": {"annual_premium": 12000}}
+      }
+    }
+    ```
+
+    It is read as the rest of the request is, each value typed and refused as there, naming
+    the spot (`haute_previous.inputs.policy.sum_insured`): a key the tables do not name is
+    not read and a column left out is null. It gives no reference or option. A new quote has
+    none: each one-row previous table is one row of nulls, and each many-row one has no
+    rows, in the null quote too.
+
+    What a quote is and what it holds are held together, since a change priced with nothing
+    to change from would charge for the whole risk again, and nobody would be told:
+
+    | | Refused |
+    |---|---|
+    | A new quote | With `haute_previous` |
+    | An MTA or a cancellation | While the setting is off; without `haute_previous`; without both policy dates in its `inputs`; with no value in its `outputs` |
+
+    Beyond that a value the pipeline needs and the version lacks is the pipeline's to check,
+    with a validation. A port the setting gives that is also a table's own, as a table named
+    `previous_policy` beside `policy` makes `previous_policy_input` twice, is refused naming
+    both, while the setting is on. Building the app and deploying refuse a pipeline with it
+    on while nothing the response is made from reads one of its ports: every change would be
+    priced as if it were a new quote. Previews, runs and training read the sample's previous version (In Preview,
+    below); `Pipeline.score` is given the previous frames by port, as any other. A deployed
+    pipeline's input schema holds `haute_previous` while the setting is on. The null quote
+    deploy's dry run and the app's build price is a new one, so only a test quote checks an
+    MTA there. Until the app makes MTAs and cancellations it sends no `haute_previous`.
   - **No data file; the sample.** A Workbench Input reads no data file. Without a request, in editor
     runs and previews and in generated code's `run()`, it reads its sample as it reads a
     request, so the sample prices as the quote it stands for would when deployed: each port
@@ -3307,11 +3393,13 @@ Out of scope:
     folder once and carry the tables in the bundle, the sample left out (No data file;
     the sample, below), so a deployed pipeline and a release run on the tables they were built
     with and never read a folder. A Workbench Input inside a submodel reads the same form.
-    Its config holds neither: `tables` or `sample` in it is refused (Failure model).
+    Its config holds neither, only its `previous_version` setting: `tables` or `sample` in it
+    is refused (Failure model).
   - **Live sample.** The pipeline editor previews what the sheets hold, saved or not: a
     value typed into Preview reaches the Workbench Input's previews with no save. Once the
     form is read into the view, each of the editor's reads of the pipeline's data sends the
-    sample the view holds, and the Workbench Input takes it in place of the saved sample,
+    sample the view holds, with the previous version it changes when it is an MTA or a
+    cancellation, and the Workbench Input takes it in place of the saved sample,
     over the saved form: the schema, the sheets and their Shown when rules stay as saved,
     so a table or column added, renamed or removed in the view reaches the pipeline only
     with a save, and a value held under a name the saved schema does not have reads as
@@ -3338,7 +3426,8 @@ Out of scope:
     the workbench enabled, each time it adopts a pipeline document (opening one, or reloading
     it after a branch switch or a change on disk), whenever the form folder changes on disk
     and after each save of the form; only the newest fetch counts. A Workbench Input's ports
-    are the tables fetched, at the top level and inside a submodel alike. Nothing of them is
+    are the tables fetched, at the top level and inside a submodel alike, the previous
+    version's among them while its own setting is on. Nothing of them is
     in the node, so an edit of the graph, an undo and a redo never change them, and a fetch
     never changes a Quote Input.
   - **Connections follow port names.** A connection to a port the tables
@@ -3350,9 +3439,12 @@ Out of scope:
     table is a new port, and a table that loses its last input loses its port. A connection
     to a port the tables do not have, as one written into
     the pipeline file by hand can be, fails the run naming the port. A Quote Input's
-    connections still follow a renamed table by position.
-  - **Its panel** shows the tables fetched, read-only, under "Tables from the workbench",
-    each by its port's name, with whatever the editor finds wrong with it as a port (not an
+    connections still follow a renamed table by position. Turning Previous version off takes
+    the ports it gave and the connections to them away in one undo step, and says so: the
+    setting is the node's, so undo brings both back.
+  - **Its panel** has the tick box Previous version, and shows the tables fetched, read-only,
+    under "Tables from the workbench", the previous version's after the others while it is
+    ticked, each by its port's name, with whatever the editor finds wrong with it as a port (not an
     identifier, a reserved word, a repeat), and a note on what previews run on: "Previews run on the
     workbench's sample values, read as a request is: a table with many rows and nothing
     typed has none." while the sample has values, and "Previews run on one row of nulls per
@@ -4322,6 +4414,12 @@ Out of scope:
   The two share one decision, that either is the request input, and nothing else: the Quote
   Input's reader stays its own, the workbench's tables carry nothing derived, and a test
   reports a check that names the Quote Input alone where it means a request input.
+- **The previous version is a setting, under the current identity.** Always giving its ports
+  would treble every Workbench Input's outputs for projects that adjust nothing. Its rows
+  lead with the quote being priced's reference and option because a pipeline joins them to
+  the current ones: with the earlier option on them that join would match nothing, and an
+  MTA would charge nothing without saying so. For the same reason a change with no previous
+  version, or an empty one, is refused rather than read as nulls.
 - **Read from the form folder, not copied.** A Workbench Input and a Workbench Output once
   kept copies of the tables in their configs, and the Input a copy of the sample, so that
   runs, tests, generated code and deploy never read the form; the editor kept the copies
@@ -4705,6 +4803,11 @@ Out of scope:
   where it is, as it shows a field on a column dropped. A sample value under a name its
   table does not hold stops neither: the sample prices it nowhere, and a release ships no
   sample.
+- `haute app build` and `haute deploy` refuse a Workbench Input with Previous version on
+  while nothing the response is made from reads one of the ports it gives, naming the node:
+  "Workbench Input 'workbench_input' has Previous version on, and nothing the response is
+  made from reads one of its previous tables, so an MTA would be priced as a new quote:
+  connect one, or turn Previous version off."
 - `haute app build` refuses a workbench project whose `haute.toml` declares no environment
   of the quote store, once the project has resolved and before anything is written:
   "haute.toml declares no quote store environment, so the app could keep no quotes: declare
@@ -4836,6 +4939,17 @@ Out of scope:
   value, `null` or a list). Resolving a table point and the cache report read the tables
   alone, so a misfit sample never stops them. A sample the view holds that does not fit
   fails the editor's previews alike, before it is saved.
+- A quote whose type and previous version do not go together (The previous version) is
+  refused wherever it is read, in the words of whatever read it: "quote_details.transaction_type
+  is 'mta' and haute_previous is not given: an MTA is priced from the version it changes",
+  "haute_previous is given and quote_details.transaction_type is 'new': a new quote has no
+  previous version", "haute_previous.inputs.quote_details holds no expiry_date",
+  "haute_previous.outputs holds no value", and, while the setting is off,
+  "quote_details.transaction_type is 'mta' and this Workbench Input does not read the previous
+  version: turn on Previous version in its panel". So turning the setting off with an MTA on
+  the sheets fails the previews until Reset. Two ports of one name while it is on: "The
+  Workbench Input's port 'previous_policy_input' is table 'previous_policy''s own and the
+  previous version of 'policy''s: rename the table, or turn Previous version off."
 - A preview request giving both a form and a sample is refused with 422, "Give
   workbench_form for a whole form or workbench_sample for a sample over the saved one,
   not both.", and a sample whose cells are not text or ticks, or past the request's

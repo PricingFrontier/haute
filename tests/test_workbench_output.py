@@ -94,6 +94,7 @@ def _table(
     table: dict[str, Any] = {
         "name": name,
         "side": side,
+        "previous": False,
         "port": f"{name}_{side}",
         "rows": "many" if many else "one",
         "columns": [_column(column, kind) for column, kind in columns],

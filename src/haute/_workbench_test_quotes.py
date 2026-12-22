@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from pydantic import ValidationError
+
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
 from haute._output_assembler import render_output_document
@@ -31,8 +33,11 @@ from haute._workbench_compare import (
 )
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
+    PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     FormSpec,
+    HeldSample,
+    PreviousVersion,
     SchemaColumn,
     SchemaTable,
     identity_names,
@@ -43,8 +48,8 @@ from haute._workbench_tables import (
     finite_document,
     input_tables,
     preset_rows,
+    previewed_quote,
     priced_tables,
-    quote_request,
     sheet_cell,
 )
 
@@ -283,9 +288,10 @@ def too_large(request: Mapping[str, Any]) -> str | None:
 
 
 def effective_request(form: FormSpec) -> dict[str, Any]:
-    """The request Preview prices for the form's sample: the request its values build, under
-    the stand-in identity; empty when nothing is typed."""
-    request = quote_request(form, form.sample)
+    """The request Preview prices for the form's sample: the request its values build, with
+    the version it changes when it is an MTA or a cancellation, under the stand-in identity;
+    empty when nothing is typed."""
+    request = previewed_quote(form)
     if not request:
         return {}
     return with_stand_in(input_tables(form), request)
@@ -324,16 +330,14 @@ def basis(release: ResolvedRelease) -> str:
     the allowed values its params files give, ``[deploy] output_fields``, each artifact's
     content digest as resolution recorded it, and the bundled ``utility`` code. A run's basis
     that differs from the project's now means the pricing may have changed."""
-    from haute._workbench_form import form_revision, render_form
+    from haute._workbench_form import form_revision, render_form, without_sample
     from haute.deploy._utils import shipped_graph
 
     resolved = release.resolved
     held = {
         "graph": shipped_graph(resolved.pruned_graph),
         # The sample is left out: typing in Preview changes no pricing a test quote replays.
-        "form": form_revision(
-            render_form(release.form.model_copy(update={"sample": {}})).encode("utf-8")
-        ),
+        "form": form_revision(render_form(without_sample(release.form)).encode("utf-8")),
         "output_fields": resolved.config.output_fields,
         "artifacts": dict(sorted(resolved.artifact_digests.items())),
         "utility": _utility_digest(resolved.project_modules.utility),
@@ -497,15 +501,21 @@ def _row_values(
     return cells
 
 
-def opened_values(
-    form: FormSpec, request: Mapping[str, Any]
-) -> tuple[dict[str, list[dict[str, str | bool]]], list[str]]:
+def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSample, list[str]]:
     """*request* put back on *form*'s sheets: each input table's rows by table and column
-    name as the sheets hold values, and each value it cannot place, named."""
+    name as the sheets hold values, the version it changes as it is held, and each value it
+    cannot place, named."""
     tables = {table.name: table for table in form.data_schema.tables if table.has_inputs}
     values: dict[str, list[dict[str, str | bool]]] = {}
     not_opened: list[str] = []
+    previous: PreviousVersion | None = None
     for name, held in request.items():
+        if name == PREVIOUS_KEY:
+            try:
+                previous = PreviousVersion.model_validate(held)
+            except ValidationError:
+                not_opened.append(name)
+            continue
         table = tables.get(name)
         if table is None:
             not_opened.append(name)
@@ -523,7 +533,7 @@ def opened_values(
         )
         cells = [row for row in read if row is not None]
         values[table.name] = [dict(row) for row in preset_rows(table, cells)]
-    return values, not_opened
+    return HeldSample(values=values, previous=previous), not_opened
 
 
 # ---------------------------------------------------------------------------
