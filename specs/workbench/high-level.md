@@ -3057,7 +3057,8 @@ Out of scope:
   either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
   the prices on the sheets are the agreed ones throughout. What no endorsement changes takes
   no typing: what the app sets, the quote's name and its policy dates, and, in a many-row table
-  that holds outputs, the index, whose rows are neither added nor taken off. Only a cell the
+  that holds outputs, the index, whose rows are neither added nor taken off, a gap between its
+  numbered rows among them. Only a cell the
   endorsement changes is marked for breaking a rule of its column, and `validation_passed` stays
   as it was stored. No Import runs, as its rows would be none of the rows stored, and no Export,
   as the sheets hold wording the store does not. A notice names each MTA and cancellation at
@@ -3068,7 +3069,12 @@ Out of scope:
   Cancel goes back to the sheets as they were typed. Applied, the quote is read as it now
   stands. Cancel on the bar asks first when anything was typed.
   What is typed is kept in the browser as unsaved values are, marked as an endorsement, with
-  its date. Opened to edit again, the quote offers it back and is endorsed again; one typed over
+  its date and with what its sheets opened with, so what was typed is told from what was there.
+  Opened to edit again, the quote offers it back and is endorsed again: the cells typed, the rows
+  added and the rows taken off are put back on the sheets as they open now, and everything else is
+  as they open. So one kept across a release changes nothing nobody typed: a row the form allows
+  again, a new column and what the store keeps outside the form are as the quote has them, and what
+  was typed into a column or a row the sheets no longer show is named and left out. One typed over
   contents the quote no longer has is only discarded, its rows being those of other contents.
   An endorsement whose answer was lost may have been made, so it is sent again as it was, as a
   save is: until it is answered its sheets take no typing, Cancel is off and Apply sends that

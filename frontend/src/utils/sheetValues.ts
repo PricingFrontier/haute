@@ -418,5 +418,11 @@ export function pricedRows(
  */
 export const KEPT_KEY = "$kept"
 
+/** The field of a many-row table's row saying which stored row it is, on the sheets of a quote opened to endorse: it stays with its row as `KEPT_KEY` does. */
+export const ROW_KEY = "$row"
+
+/** Whether `row` is one the quote being endorsed is stored with, not one added, nor a gap in a numbered table's numbers. */
+export const isStoredRow = (row: SampleRow | undefined): boolean => typeof row?.[ROW_KEY] === "string"
+
 /** Whether a row holds anything a save keeps: a value typed (`rowFilled`), or values in its kept field. */
 export const rowHolds = (table: SchemaTable, row: SampleRow | undefined): boolean => rowFilled(table, row) || (row !== undefined && KEPT_KEY in row)

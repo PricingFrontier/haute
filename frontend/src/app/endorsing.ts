@@ -4,15 +4,15 @@
  * rules; why Apply is off; what was typed kept in this browser until it is applied or
  * discarded, and put back; and what one changed and was warned of, in words.
  */
-import type { FormSpec, SchemaColumn, WorkbenchAppEndorsementCheck, WorkbenchAppEndorsementWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteEndorseRequest } from "../api/types"
+import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppEndorsementCheck, WorkbenchAppEndorsementWarning, WorkbenchAppQuote, WorkbenchAppQuoteChanged, WorkbenchAppQuoteEndorseRequest } from "../api/types"
 import type { EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
 import { formatValue } from "../utils/formatValue"
 import { inPeriod, periodText, type Period } from "../utils/quoteChecks"
-import { CHANGE_DETAILS, hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableColumns, tableIndex, transactionType, VERSION_DETAILS } from "../utils/quoteIdentity"
-import { formattedNumber, isTyping } from "../utils/sheetValues"
+import { CHANGE_DETAILS, hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, VERSION_DETAILS } from "../utils/quoteIdentity"
+import { formattedNumber, isStoredRow, isTyping, KEPT_KEY, ROW_KEY } from "../utils/sheetValues"
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibility } from "../utils/sheetVisibility"
 import { readableName, type SampleRow } from "../utils/workbenchForm"
-import { lostPlaces, onSheets, readKept, ROW_KEY, valuesKey, withAppDetails, type Values } from "./quoteValues"
+import { readKept, valuesKey, type Values } from "./quoteValues"
 
 /** The endorsement being typed: the day it takes effect on, as entered, and the changes at quote it leaves out of date. */
 export interface Endorsing {
@@ -25,8 +25,15 @@ export interface Endorsing {
 /** The quote_details columns no endorsement changes beside those the app sets: the quote's name and its policy's dates, and what says what a change is. */
 const STANDING = [...VERSION_DETAILS, ...Object.keys(CHANGE_DETAILS)].map((name) => columnKey(QUOTE_DETAILS_NAME, name))
 
-/** Which stored row a row is, by its table: the one a many-row table's row names, or a one-row table's one. */
-const storedRow = (table: string, row: SampleRow): string => `${table}:${typeof row[ROW_KEY] === "string" ? row[ROW_KEY] : ""}`
+/** Which stored row `row` of `table` is: the one a many-row table's row names, or a one-row table's one; null for one added, or a gap in its numbers. */
+const storedAs = (table: SchemaTable, row: SampleRow): string | null => (table.rows === "one" ? "" : isStoredRow(row) ? String(row[ROW_KEY]) : null)
+
+/** The rows of `table` among `rows` that are stored, by which each is. */
+const storedRows = (table: SchemaTable, rows: readonly SampleRow[] | undefined): Map<string, SampleRow> =>
+  new Map((rows ?? []).flatMap((row) => {
+    const as = storedAs(table, row)
+    return as === null ? [] : [[as, row] as const]
+  }))
 
 /**
  * What `form`'s sheets take of the quote `opened` to endorse: no typing in what no endorsement
@@ -37,10 +44,7 @@ const storedRow = (table: string, row: SampleRow): string => `${table}:${typeof 
 export function endorsingSheets(form: FormSpec, opened: Values): EndorsingSheets {
   const priced = form.schema.tables.filter((table) => table.rows === "many" && hasInputs(table) && table.outputs.length > 0)
   const { hidden } = sheetVisibility(form, opened)
-  const stored = new Map<string, SampleRow>()
-  for (const table of form.schema.tables) {
-    for (const row of opened[table.name] ?? []) if (table.rows === "one" || ROW_KEY in row) stored.set(storedRow(table.name, row), row)
-  }
+  const tables = new Map(form.schema.tables.map((table) => [table.name, { table, stored: storedRows(table, opened[table.name]) }]))
   return {
     locked: new Set([
       ...lockedColumns(form, transactionType(opened)),
@@ -49,19 +53,23 @@ export function endorsingSheets(form: FormSpec, opened: Values): EndorsingSheets
       ...priced.flatMap((table) => (tableIndex(table)?.index === "typed" ? [columnKey(table.name, tableIndex(table)?.name ?? "")] : [])),
     ]),
     fixedRows: new Set(priced.map((table) => table.name)),
-    held: (table, row, column) => {
-      const was = stored.get(storedRow(table, row))
-      return was === undefined || hidden.has(columnKey(table, column)) || enteredValue(was[column]) !== enteredValue(row[column])
+    held: (name, row, column) => {
+      const { table, stored } = tables.get(name) ?? {}
+      const as = table === undefined ? null : storedAs(table, row)
+      const was = as === null ? undefined : stored?.get(as)
+      return was === undefined || hidden.has(columnKey(name, column)) || enteredValue(was[column]) !== enteredValue(row[column])
     },
     takesRows: (name, rows) => {
       const table = priced.find((candidate) => candidate.name === name)
       if (table === undefined) return true
-      const stands = (opened[name] ?? []).map((row) => row[ROW_KEY])
-      // An index of values places its rows itself, one of a value allowed since among them while nothing is typed on it.
-      const byValue = tableIndex(table)?.index === "values"
       const typedOn = (row: SampleRow) => table.inputs.some((column) => isTyping(column) && enteredValue(row[column.name]) !== null)
-      const now = rows.filter((row) => !byValue || ROW_KEY in row || typedOn(row)).map((row) => row[ROW_KEY])
-      return now.length === stands.length && now.every((row, at) => (byValue ? stands.includes(row) : row === stands[at]))
+      // A row not stored, a gap in its numbers or a value of its index allowed since, takes nothing typed.
+      if (rows.some((row) => !isStoredRow(row) && typedOn(row))) return false
+      const stands = opened[name] ?? []
+      if (tableIndex(table)?.index !== "values") return rows.length === stands.length && rows.every((row, at) => row[ROW_KEY] === stands[at][ROW_KEY])
+      // An index of values places its rows itself.
+      const now = rows.filter(isStoredRow).map((row) => row[ROW_KEY])
+      return now.length === stands.length && stands.every((row) => now.includes(row[ROW_KEY]))
     },
   }
 }
@@ -112,8 +120,8 @@ export interface EndorsementDraft {
   /** The quote's contents it was typed over, by their version (`content_version`): its rows are rows of these alone. */
   contents: number
   effective: string
-  /** The columns, by `columnKey`, on the sheets it was typed into. */
-  columns: string[]
+  /** What the sheets it was typed into opened with, which what was typed is told from. */
+  opened: Values
   /** Where each value sat on them, as a draft keeps them (`cellPlaces`). */
   places: Record<string, string>
   keptAt: string
@@ -127,36 +135,56 @@ export const endorsementKey = (app: string, principal: string, quote: string): s
 /** The endorsement kept under `key`, or null. */
 export function readEndorsement(key: string): EndorsementDraft | null {
   const kept = readKept<EndorsementDraft>(key)
-  if (kept === null || typeof kept.contents !== "number" || typeof kept.effective !== "string" || !Array.isArray(kept.columns)) return null
+  if (kept === null || typeof kept.contents !== "number" || typeof kept.effective !== "string" || typeof kept.opened !== "object" || kept.opened === null) return null
   const body = kept.pending?.body
   return { ...kept, pending: typeof body?.operation === "string" && typeof body.values === "object" ? kept.pending : null }
 }
 
-/** Every column of `form`'s sheets, by `columnKey`. */
-export const sheetColumnKeys = (form: FormSpec): string[] => form.schema.tables.flatMap((table) => table.inputs.map((column) => columnKey(table.name, column.name)))
+/** The columns of a row whose cells were typed, `row` as it was left and `was` as it opened. */
+const typedCells = (was: SampleRow, row: SampleRow): string[] =>
+  [...new Set([...Object.keys(was), ...Object.keys(row)])].filter((name) => name !== ROW_KEY && name !== KEPT_KEY && enteredValue(was[name]) !== enteredValue(row[name]))
 
 /**
- * What `kept` puts back on `form`'s sheets, the quote `opened` on them to endorse again: what was
- * typed, over what the quote holds in a column the sheets it was typed into had not, so an
- * endorsement kept across a release clears nothing it never showed; and each place of it these
- * sheets have not.
+ * What `kept` puts back on `form`'s sheets, the quote `opened` on them to endorse again: the
+ * cells typed, the rows added and the rows taken off, each told from what its own sheets opened
+ * with, and everything else as it opens now, so one kept across a release changes nothing nobody
+ * typed, a column or a row these sheets have gained among it; and each place typed into that
+ * these sheets have not.
  */
 export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft): { values: Values; dropped: string[] } {
-  const back = onSheets(form, kept.values)
-  const typedInto = new Set(kept.columns)
-  const values: Values = {}
-  for (const table of form.schema.tables) {
-    if (!hasInputs(table)) continue
-    const added = table.inputs.map((column) => column.name).filter((name) => !typedInto.has(columnKey(table.name, name)))
-    const stored = new Map((opened[table.name] ?? []).map((row) => [storedRow(table.name, row), row]))
-    const held = (row: SampleRow): SampleRow => {
-      const was = stored.get(storedRow(table.name, row))
-      return was === undefined ? {} : Object.fromEntries(added.filter((name) => name in was).map((name) => [name, was[name]]))
-    }
-    const rows = added.length === table.inputs.length ? opened[table.name] : back[table.name]?.map((row) => ({ ...held(row), ...row }))
-    if (rows !== undefined) values[table.name] = rows
+  const values: Values = { ...opened }
+  const dropped = new Set<string>()
+  const lose = (table: string, names: string[]) => {
+    for (const name of names) dropped.add(kept.places[columnKey(table, name)] ?? `${table}.${name}`)
   }
-  return { values: withAppDetails(values, opened, referenceName(form)), dropped: lostPlaces(kept.values, back, kept.places) }
+  for (const [name, typed] of Object.entries(kept.values)) {
+    const table = form.schema.tables.find((candidate) => candidate.name === name)
+    if (table === undefined || !hasInputs(table)) {
+      for (const row of typed) lose(name, typedCells({}, row))
+      continue
+    }
+    const columns = new Set(table.inputs.map((column) => column.name))
+    const was = storedRows(table, kept.opened[name])
+    const now = storedRows(table, opened[name])
+    const rows = typed.flatMap((row) => {
+      const as = storedAs(table, row)
+      const before = (as === null ? undefined : was.get(as)) ?? {}
+      const cells = typedCells(before, row)
+      const stands = as === null ? {} : (now.get(as) ?? (table.rows === "one" ? {} : undefined))
+      // One these sheets do not open stays as it is stored.
+      if (stands === undefined) {
+        lose(name, cells)
+        return []
+      }
+      lose(name, cells.filter((cell) => !columns.has(cell)))
+      // A row added is as it was left, its boxes unticked among it.
+      const put = as === null ? Object.keys(row) : cells
+      return [{ ...stands, ...Object.fromEntries(put.filter((cell) => columns.has(cell)).map((cell) => [cell, row[cell]])) }]
+    })
+    const left = storedRows(table, typed)
+    values[name] = [...rows, ...[...now].filter(([as]) => !was.has(as) && !left.has(as)).map(([, row]) => row)]
+  }
+  return { values, dropped: [...dropped] }
 }
 
 // ── In words ─────────────────────────────────────────────────────────────

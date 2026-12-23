@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import type { FormSpec, WorkbenchAppEndorsementWarning, WorkbenchAppQuoteChanged } from "../../api/types"
 import { columnKey } from "../../utils/sheetVisibility"
 import { column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
-import { applyBlock, changeText, endorsementKey, endorsingSheets, readEndorsement, restored, sheetColumnKeys, warningTexts, withoutRowKeys, type EndorsementDraft } from "../endorsing"
+import { applyBlock, changeText, endorsementKey, endorsingSheets, readEndorsement, restored, warningTexts, withoutRowKeys, type EndorsementDraft } from "../endorsing"
 import { draftKey, readDraft, valuesKey, writeDraft, writeKept, type Values } from "../quoteValues"
 import { appQuote } from "./fixtures"
 
@@ -57,6 +57,16 @@ describe("endorsingSheets", () => {
     expect(takesRows("items", [seven, { item_id: "9", note: "b" }])).toBe(false)
   })
 
+  it("takes nothing typed in a gap between a priced table's numbered rows", () => {
+    const form = endorsedForm()
+    form.schema.tables.push(table("locations", { rows: "many", inputs: [indexColumn("location", "numbered"), column("address")], outputs: [column("charge", { type: "float" })] }))
+    const [first, third] = [{ $row: "1", address: "1 High St" }, { $row: "3", address: "3 High St" }]
+    const { takesRows } = endorsingSheets(form, { ...OPENED, locations: [first, {}, third] })
+
+    expect(takesRows("locations", [first, {}, { ...third, address: "33 High St" }])).toBe(true)
+    expect(takesRows("locations", [first, { address: "2 High St" }, third])).toBe(false)
+  })
+
   it("takes the rows an index of values places, in its order, a value allowed since among them only while blank", () => {
     const { takesRows } = endorsingSheets(endorsedForm(), OPENED)
     const [eq, aop] = OPENED.perils
@@ -102,7 +112,7 @@ describe("applyBlock", () => {
 describe("an endorsement kept in this browser", () => {
   const form = endorsedForm()
   const kept = (values: Values, extra: Partial<EndorsementDraft> = {}): EndorsementDraft => ({
-    values, contents: 1, effective: "2026-04-01", columns: sheetColumnKeys(form), places: {}, keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
+    values, opened: OPENED, contents: 1, effective: "2026-04-01", places: {}, keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
   })
 
   it("is kept apart from a draft of the same quote, and only read whole", () => {
@@ -115,24 +125,69 @@ describe("an endorsement kept in this browser", () => {
     expect(readEndorsement(draft)).toBeNull()
   })
 
-  it("puts back what was typed on the rows it was typed on, what the app sets as the quote has it now", () => {
-    const typed: Values = { ...OPENED, quote_details: [{ quote_name: "Old", insured: "Acme" }], equipment: [{ $row: "2", item: "Hoist" }] }
-    const back = restored(form, OPENED, kept(typed))
-    expect(back.values.equipment).toEqual([{ $row: "2", item: "Hoist" }])
-    expect(back.values.items).toEqual(OPENED.items)
+  it("puts back the cells typed, the rows added and the rows taken off, and nothing else", () => {
+    const typed: Values = {
+      ...OPENED,
+      policy: [{ state: "", year: "2020" }],
+      equipment: [{ item: "Winch", hired: false }, { $row: "2", item: "Hoist" }],
+    }
+    // What nobody typed reads otherwise on the sheets of now: they are right.
+    const opened: Values = { ...OPENED, policy: [{ state: "NY", year: "2020.0" }], quote_details: [{ ...OPENED.quote_details[0], assignee: "jo" }] }
+    const since = endorsedForm()
+    since.schema.tables[2].inputs.push(column("hired", { type: "bool" }))
+
+    const back = restored(since, opened, kept(typed))
+
+    expect(back.values).toEqual({ ...opened, policy: [{ state: "", year: "2020.0" }], equipment: typed.equipment })
     expect(back.dropped).toEqual([])
+  })
+
+  it("leaves as it is stored a row the sheets have gained, one taken off staying off", () => {
+    const flood = { $row: "FLOOD", peril: "FLOOD", clause: "As agreed" }
+    const [eq, aop] = OPENED.perils
+    const typed: Values = { ...OPENED, perils: [{ ...eq, clause: "y" }] }
+
+    const back = restored(form, { ...OPENED, perils: [aop, flood, eq] }, kept(typed))
+
+    expect(back.values.perils).toEqual([{ ...eq, clause: "y" }, flood])
+    expect(back.dropped).toEqual([])
+  })
+
+  it("leaves out a row the sheets no longer open, naming what was typed on it alone", () => {
+    const [eq, aop] = OPENED.perils
+    const typed: Values = { ...OPENED, perils: [{ ...eq, clause: "y" }, aop] }
+    const places = { [columnKey("perils", "clause")]: "perils.clause", [columnKey("perils", "peril")]: "perils.peril" }
+
+    const back = restored(form, { ...OPENED, perils: [aop] }, kept(typed, { places }))
+
+    expect(back.values.perils).toEqual([aop])
+    expect(back.dropped).toEqual(["perils.clause"])
+    expect(restored(form, { ...OPENED, perils: [aop] }, kept(OPENED, { places })).dropped).toEqual([])
+  })
+
+  it("carries what the store keeps of a row outside the sheets as the quote has it now", () => {
+    const was: Values = { ...OPENED, equipment: [{ $row: "1", $kept: '{"ledger":"A1","crew":"4"}', item: "Crane" }] }
+    const typed: Values = { ...was, equipment: [{ ...was.equipment[0], item: "Hoist" }] }
+    // The release has made the ledger an input.
+    const since = endorsedForm()
+    since.schema.tables[2].inputs.push(column("ledger"))
+    const opened: Values = { ...OPENED, equipment: [{ $row: "1", $kept: '{"crew":"4"}', item: "Crane", ledger: "A1" }] }
+
+    expect(restored(since, opened, kept(typed, { opened: was })).values.equipment).toEqual([{ $row: "1", $kept: '{"crew":"4"}', item: "Hoist", ledger: "A1" }])
   })
 
   it("clears nothing in a column the sheets have gained, and names what has no place on them", () => {
     const since = endorsedForm()
     since.schema.tables[1].inputs = [column("state"), column("territory")]
     const opened: Values = { ...OPENED, policy: [{ state: "NY", territory: "North" }] }
-    const typed: Values = { ...OPENED, policy: [{ state: "CA", year: "2020" }] }
+    const places = { [columnKey("policy", "year")]: "policy.year" }
 
-    const back = restored(since, opened, kept(typed, { places: { [columnKey("policy", "year")]: "policy.year" } }))
-
+    const back = restored(since, opened, kept({ ...OPENED, policy: [{ state: "CA", year: "2021" }] }, { places }))
     expect(back.values.policy).toEqual([{ state: "CA", territory: "North" }])
     expect(back.dropped).toEqual(["policy.year"])
+
+    // A year nobody typed has nothing to lose.
+    expect(restored(since, opened, kept({ ...OPENED, policy: [{ state: "CA", year: "2020" }] }, { places })).dropped).toEqual([])
   })
 
   it("leaves no row saying which stored row it is once the sheets are the quote's again", () => {

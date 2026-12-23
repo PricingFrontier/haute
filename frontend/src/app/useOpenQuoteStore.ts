@@ -42,7 +42,6 @@ import {
   endorsingSheets,
   readEndorsement,
   restored,
-  sheetColumnKeys,
   withoutRowKeys,
   type ConfirmedEndorsement,
   type EndorsementAnswer,
@@ -526,7 +525,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
   /** The endorsement on the sheets kept in this browser while it is not applied; false when the browser would not keep it. */
   const keepEndorsement = (): boolean => {
     const { form } = useAppStore.getState()
-    const { quote, endorsing, unanswered, offered, baseline, status } = get()
+    const { quote, endorsing, unanswered, offered, baseline, savedValues, status } = get()
     const key = openEndorsementKey(get())
     if (key === null || form === null || quote === null || endorsing === null || status !== "ready") return true
     const values = useWorkbenchPreviewStore.getState().quote
@@ -538,7 +537,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       values,
       contents: quote.content_version,
       effective: endorsing.effective,
-      columns: sheetColumnKeys(form),
+      opened: savedValues,
       places: cellPlaces(form, values),
       keptAt: new Date().toISOString(),
       pending: unanswered,

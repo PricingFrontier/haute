@@ -15,7 +15,7 @@ import { formatValue } from "../utils/formatValue"
 import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
 import { hasInputs, tableIndex, TRANSACTION_TYPES, type TransactionType } from "../utils/quoteIdentity"
-import { formattedNumber, indexKey, KEPT_KEY, withPresetRows } from "../utils/sheetValues"
+import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
 
@@ -23,8 +23,6 @@ export type Values = Record<string, SampleRow[]>
 
 export { KEPT_KEY }
 
-/** The field of a many-row table's row saying which stored row it is, on the sheets of a quote opened to endorse: it stays with its row as `KEPT_KEY` does. */
-export const ROW_KEY = "$row"
 
 /** `values` without what is not a value: blank cells, rows left empty at the end, tables with none. */
 export function normalisedValues(values: Readonly<Record<string, readonly SampleRow[]>>): Values {

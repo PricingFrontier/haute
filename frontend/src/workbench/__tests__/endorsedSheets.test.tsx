@@ -37,9 +37,9 @@ function Sheet({ children }: { children: React.ReactNode }) {
 }
 
 /** `OPENED` opened to endorse on `form`'s sheets. */
-function endorse(form: FormSpec): void {
+function endorse(form: FormSpec, opened = OPENED): void {
   loadForm(form)
-  useWorkbenchPreviewStore.getState().endorse(OPENED, PRICE, endorsingSheets(currentForm(), OPENED))
+  useWorkbenchPreviewStore.getState().endorse(opened, PRICE, endorsingSheets(currentForm(), opened))
 }
 const quote = () => useWorkbenchPreviewStore.getState().quote
 
@@ -122,8 +122,8 @@ describe("the sheets of a quote being endorsed", () => {
   })
 
   describe("in a grid", () => {
-    const grid = (priced: boolean) => {
-      endorse(formWith(priced))
+    const grid = (priced: boolean, opened = OPENED) => {
+      endorse(formWith(priced), opened)
       const widget = widgetsOf(currentForm()).find(({ id }) => id === "w_grid")!
       render(<Sheet><WidgetBody widget={widget} drawn={everyField(currentForm().schema, widget)} /></Sheet>)
     }
@@ -143,6 +143,16 @@ describe("the sheets of a quote being endorsed", () => {
       paste(cell("Item row 1")!, "Hoist\t5\r\nWinch\t6\r\nDerrick\t7\r\n")
 
       expect(quote().equipment.map(({ $row }) => $row)).toEqual(["1", "2"])
+    })
+
+    it("takes no typing nor paste in a gap between a priced table's rows", () => {
+      const [first, third] = [OPENED.equipment[0], { $row: "3", item: "Lift" }]
+      grid(true, { ...OPENED, equipment: [first, {}, third] })
+      expect(cell("Item row 2")).toBeNull()
+
+      paste(cell("Item row 1")!, "Hoist\r\nWinch\r\nDerrick\r\n")
+
+      expect(quote().equipment).toEqual([{ ...first, item: "Hoist" }, {}, { ...third, item: "Derrick" }])
     })
 
     it("inserts and types rows of a table without outputs", () => {
