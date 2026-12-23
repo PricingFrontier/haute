@@ -3212,7 +3212,7 @@ no longer has; and `InputSource` in
   source's values under its reference, which takes no typing, the quote's name required, a
   quote's name shown in its bar and its cell taking no typing, the reference's rules, the kept creation's storage and the Reference order's
   label.
-- What change an entry is (WB-81): `tests/test_workbench_form.py` covers the four columns
+- What change an entry is (WB-81's outcome): `tests/test_workbench_form.py` covers the four columns
   taken by a form saved without them, the rules each takes and refuses and the view's table
   of them held to the server's (`CHANGE_DETAILS`); `tests/test_workbench_tables.py` covers a
   request that says no type read as `new` and one that says none of the three refused;

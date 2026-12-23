@@ -91,6 +91,12 @@ Out of scope:
 - Running an Export but to an Excel workbook of cells, in Preview and on a final or
   bound quote in the underwriter app
   ([WB-11](../roadmap/workbench.md#wb-11--exports-from-templates)).
+- Of a policy: a change dated before one already made; an endorsement whose fields change
+  only from its date; undoing an endorsement, which another corrects, or any entry but the
+  current version; reinstating a policy cancelled; changing the policy's period; a policy
+  bound outside the workbench; carrying what was typed on an entry gone out of date onto a new
+  one; fields of a cancellation beyond its date, reason and fee; keeping the file an Export
+  made; and a permission of its own to bind, action or undo.
 - `haute init`'s other scaffolding ([cli](../cli/high-level.md),
   [pipeline-config](../pipeline-config/high-level.md)).
 
