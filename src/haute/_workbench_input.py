@@ -47,6 +47,7 @@ from haute._workbench_tables import (
     port_tables,
     request_columns,
     request_key_problem,
+    unplaced_problem,
 )
 
 #: The identity a quote that is not one of the app's is priced under: the sample in the
@@ -413,7 +414,9 @@ def workbench_table_frames(
     :func:`null_quote`, so the pipeline previews before the workbench supplies values. The
     sample is read whole, every port and every column whatever *port_columns* asks for, and
     only then cut to it, so every reader finds the same misfit. The sample is priced under
-    the stand-in identity (:func:`with_stand_in`).
+    the stand-in identity (:func:`with_stand_in`). A sample's rows are those the sheets have a
+    place for, so one changing a version with a row they have none for is refused here
+    (:func:`unplaced_problem`); a request's are the caller's own.
     """
     tables = workbench_input_tables(config)
     sample = config.get("sample")
@@ -425,6 +428,10 @@ def workbench_table_frames(
         quote = sample
     try:
         read = read_quote(tables, quote, what="the sample")
+        version = quote.get(PREVIOUS_KEY) if isinstance(quote, dict) else None
+        unplaced = None if version is None else unplaced_problem(tables, version["inputs"])
+        if unplaced is not None:
+            raise WorkbenchInputError(unplaced)
     except WorkbenchInputError as exc:
         raise WorkbenchInputError(
             f"The workbench's sample does not fit this Workbench Input's tables: {exc}. "

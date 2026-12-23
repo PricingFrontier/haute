@@ -248,6 +248,7 @@ def test_a_change_of_a_version_holding_a_row_a_release_no_longer_allows_is_not_p
         for answer in refused:
             assert 400 <= answer.status_code < 500, answer.text
             assert "covers row 2 (theft), which the form no longer allows" in answer.text
+        # Which the impact report counts as refused by the release, not failed.
         assert refused[-1].status_code == 422
 
 

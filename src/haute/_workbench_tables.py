@@ -175,7 +175,9 @@ class WorkbenchTable(_Strict):
     #: :attr:`index_values`. None on every other side, whose rows the quote's input rows key,
     #: and on the version the quote changes, which was priced already.
     index_kind: IndexKind | None = None
-    #: With ``index_kind`` ``values``, the index's values in their order, typed as it.
+    #: With ``index_kind`` ``values``, the index's values in their order, typed as it; and the
+    #: same on the input side of the version the quote changes, for a table whose index gives a
+    #: row for each value, so a row the form no longer allows is known (:func:`unplaced_problem`).
     index_values: list[KeyValue] = Field(default_factory=list)
     #: The name of the quote's reference it holds: ``quote_details``' own, and the head of
     #: every other table the form leads with the quote's identity; None for a table that
@@ -207,7 +209,10 @@ class WorkbenchTable(_Strict):
                 f"{self.port} says how its index gets its values, which only the output side "
                 "of a table of outputs alone does"
             )
-        if bool(self.index_values) != (self.index_kind == "values"):
+        versions = self.previous and self.side == "input" and not self.one_row
+        if (self.index_kind == "values" and not self.index_values) or (
+            self.index_values and self.index_kind != "values" and not versions
+        ):
             raise ValueError(
                 f"{self.port} holds its index's values exactly when its index gives a row for "
                 "each value"
@@ -402,9 +407,7 @@ class WorkbenchTables:
 
 def workbench_tables(spec: FormSpec) -> WorkbenchTables:
     tables, response_tables = input_tables(spec), output_tables(spec)
-    return WorkbenchTables(
-        tables, previous_tables(tables, response_tables), previewed_quote(spec), response_tables
-    )
+    return WorkbenchTables(tables, previous_tables(spec), previewed_quote(spec), response_tables)
 
 
 def input_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
@@ -423,13 +426,17 @@ def output_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
     return tables
 
 
-def previous_tables(
-    tables: Iterable[WorkbenchTable], response_tables: Iterable[WorkbenchTable]
-) -> tuple[WorkbenchTable, ...]:
+def previous_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
     """The version of the policy a quote changes, as a Workbench Input with Previous version
-    on holds it: each of the form's *tables* and then each of its *response_tables*, with the
-    same columns, read from the request alike. Their ports are checked beside the node's own,
+    on holds it: each of the form's :func:`input_tables` and then each of its
+    :func:`output_tables`, with the same columns, read from the request alike, an index of
+    values' inputs with the values it allows. Their ports are checked beside the node's own,
     where the setting is on (:func:`parse_workbench_tables`)."""
+    allowed = {
+        table.name: index_values(table.index)
+        for table in spec.data_schema.tables
+        if table.index is not None
+    }
     return tuple(
         WorkbenchTable(
             name=table.name,
@@ -439,9 +446,10 @@ def previous_tables(
             rows=table.rows,
             columns=table.columns,
             key=table.key,
+            index_values=allowed.get(table.name, []) if table.side == "input" else [],
             reference=table.reference,
         )
-        for table in (*tables, *response_tables)
+        for table in (*input_tables(spec), *output_tables(spec))
     )
 
 
@@ -1058,24 +1066,29 @@ def numbered_rows(
     ]
 
 
-def unplaced_rows(spec: FormSpec, inputs: Mapping[str, Any]) -> list[str]:
-    """Each row of *inputs*, those of a version as a request holds them, whose index of values
-    holds one *spec* no longer allows, named ``table row N (value)``. No sheet has a place for it,
-    so a change priced from that version would read as taking it off the policy
-    (``unplacedRow`` in the view)."""
+def unplaced_problem(tables: Iterable[WorkbenchTable], inputs: Mapping[str, Any]) -> str | None:
+    """Why a change typed on the sheets cannot be priced from a version holding *inputs*, by
+    *tables*, those a Workbench Input reads it through (:func:`previous_tables`): a row whose
+    index of values holds one the form no longer allows, named ``table row N (value)``. No sheet
+    has a place for it, so the change is without it and would read as taking it off the policy.
+    None when every row has its place; what is no row, or holds no index, is left for the
+    Workbench Input to refuse."""
     unplaced: list[str] = []
-    for table in spec.data_schema.tables:
-        column = _values_index(table)
+    for table in tables:
         rows = inputs.get(table.name)
-        if column is None or not isinstance(rows, list):
+        if not (table.previous and table.index_values) or not isinstance(rows, list):
             continue
-        allowed = {_typed(column.type, value) for value in column.options}
+        allowed = set(table.index_values)
         for number, row in enumerate(rows, 1):
-            value = row.get(column.name) if isinstance(row, Mapping) else None
-            cell = sheet_cell(column, value)
-            if isinstance(cell, str) and _typed(column.type, cell) not in allowed:
+            value = row.get(table.key) if isinstance(row, Mapping) else None
+            if isinstance(value, str | int) and value not in allowed:
                 unplaced.append(f"{table.name} row {number} ({value})")
-    return unplaced
+    if not unplaced:
+        return None
+    return (
+        f"the version it changes holds {', '.join(unplaced)}, which the form no longer allows, "
+        "so the change would take that off the policy"
+    )
 
 
 @dataclass(frozen=True, slots=True)

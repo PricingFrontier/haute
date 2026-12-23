@@ -43,15 +43,17 @@ from haute._workbench_form import (
     cancels,
     identity_names,
 )
-from haute._workbench_input import with_stand_in
+from haute._workbench_input import WorkbenchInputError, with_stand_in
 from haute._workbench_tables import (
     allowed_values,
     finite_document,
     input_tables,
     numbered_rows,
     previewed_quote,
+    previous_tables,
     priced_tables,
     sheet_cell,
+    unplaced_problem,
 )
 
 if TYPE_CHECKING:
@@ -291,10 +293,15 @@ def too_large(request: Mapping[str, Any]) -> str | None:
 def effective_request(form: FormSpec) -> dict[str, Any]:
     """The request Preview prices for the form's sample: the request its values build, with
     the version it changes when it is an MTA or a cancellation, under the stand-in identity;
-    empty when nothing is typed."""
+    empty when nothing is typed. Refused as Preview refuses it when that version holds a row
+    the form no longer allows (:func:`haute._workbench_tables.unplaced_problem`)."""
     request = previewed_quote(form)
     if not request:
         return {}
+    if PREVIOUS_KEY in request:
+        unplaced = unplaced_problem(previous_tables(form), request[PREVIOUS_KEY]["inputs"])
+        if unplaced is not None:
+            raise WorkbenchInputError(unplaced)
     return with_stand_in(input_tables(form), request)
 
 

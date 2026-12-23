@@ -69,9 +69,10 @@ from haute._workbench_import import (
 from haute._workbench_nodes import reads_previous_version
 from haute._workbench_tables import (
     finite_document,
+    previous_tables,
     priced_tables,
     quote_request,
-    unplaced_rows,
+    unplaced_problem,
     version_as_held,
 )
 from haute.deploy._request_limits import (
@@ -1060,12 +1061,9 @@ def create_app(
         previous: Mapping[str, Any] | None = None
         if body.previous is not None:
             previous = version_as_held(form, body.previous.model_dump())
-            unplaced = unplaced_rows(form, previous["inputs"])
-            if unplaced:
-                raise UnprocessableError(
-                    f"The version this changes holds {', '.join(unplaced)}, which the form no "
-                    "longer allows: the change would take that off the policy."
-                )
+            unplaced = unplaced_problem(previous_tables(form), previous["inputs"])
+            if unplaced is not None:
+                raise UnprocessableError(f"The quote cannot be priced: {unplaced}.")
         if body.entry is not None:
             named = body.entry
             values, previous = await change_priced(

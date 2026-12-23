@@ -19,6 +19,7 @@ package's delivery turns it green. A node type or a way without a row here fails
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import json
 import re
@@ -1600,13 +1601,38 @@ def test_an_mta_is_priced_from_the_version_it_changes_every_way(
     assert [json.loads(row)["pricing"] for row in scored.rows] == [unnamed]
 
 
+def test_a_change_of_a_version_with_a_row_the_form_no_longer_allows_is_refused_every_way(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """WB-81: the sheets have no place for the row, so the sample would be priced as if the
+    change took it off the policy, whichever way it is run."""
+    project = _workbench_project(tmp_path, mta=True, covers=("fire", "flood"))
+    (target,) = project.targets
+    answers = [_preview(project, target), _haute_run(project, target, capsys)]
+    for answer in (*answers, _python(project, target)):
+        assert answer.refusal is None, answer.show()
+
+    _write(project.pipeline.parent, "files/params/covers.csv", "cover\nflood\n")
+
+    answers = [_preview(project, target), _trace(project, target, 1)]
+    answers += [_haute_run(project, target, capsys), _python(project, target)]
+    for answer in answers:
+        assert answer.refusal is not None, answer.show()
+        assert "covers row 1 (fire), which the form no longer allows" in answer.refusal
+
+
 def _workbench_project(
-    tmp_path: Path, reference: str = "quote_reference", *, mta: bool = False
+    tmp_path: Path,
+    reference: str = "quote_reference",
+    *,
+    mta: bool = False,
+    covers: Sequence[str] = (),
 ) -> Project:
     """A workbench project: a Workbench Input's quote priced by a Transform into a
     Workbench Output, its form beside the pipeline, as the editor saves them, the form
     naming the quote's reference *reference*. For an *mta* its sample changes a policy, and
-    the premium is the new one less the one before it."""
+    the premium is the new one less the one before it, the policy holding a row for each of
+    *covers*, the values a params file allows."""
     from haute._types import GraphEdge, PipelineGraph
     from haute.codegen import graph_to_code_multi
     from haute.graph_utils import GraphNode, NodeData
@@ -1662,28 +1688,48 @@ def _workbench_project(
         **graph_to_code_multi(saved, pipeline_name="main"),
         **SavePipelineService._collect_node_configs_recursive(saved),
     }
+    # A params file is kept beside a pipeline in a folder of its own.
+    folder = root / "rating" if covers else root
     for relative, content in files.items():
-        _write(root, relative, content)
+        _write(folder, relative, content)
     # quote_details naming the reference, where the form gives it a name of its own.
     named = (
         []
         if reference == "quote_reference"
         else [{"name": "quote_details", "inputs": [{"name": reference, "type": "str"}]}]
     )
+    sample = _MTA_SAMPLE if mta else {"policy": [{"state": "NY", "limit": "1,000"}]}
+    previous = copy.deepcopy(_MTA_PREVIOUS) if mta else None
+    covered = []
+    if covers:
+        index = {
+            "name": "cover",
+            "type": "str",
+            "index": "values",
+            "options": list(covers),
+            "options_source": {"file": "covers.csv", "column": "cover"},
+        }
+        covered = [form_table("covers", index, ("insured", "int"), many=True, index=None)]
+        assert previous is not None
+        previous["inputs"]["covers"] = [{"cover": cover, "insured": 1} for cover in covers]
+        sample = {**sample, "covers": [{"cover": cover, "insured": "1"} for cover in covers]}
+        _write(folder, "files/params/covers.csv", "\n".join(["cover", *covers, ""]))
     workbench_project(
         root,
         [
             *named,
             form_table("policy", ("state", "str"), ("limit", "int")),
             form_table("pricing", outputs=[("premium", "float"), ("state", "str")]),
+            *covered,
         ],
-        _MTA_SAMPLE if mta else {"policy": [{"state": "NY", "limit": "1,000"}]},
-        previous=_MTA_PREVIOUS if mta else None,
+        sample,
+        pipeline=(folder / "main.py").relative_to(root).as_posix(),
+        previous=previous,
     )
     _finish_project(root)
     return Project(
         root=root,
-        pipeline=root / "main.py",
+        pipeline=folder / "main.py",
         targets=[Target("workbench_output")],
         request=[{"policy": {"state": "NY", "limit": 1000}}],
         response="workbench_output",

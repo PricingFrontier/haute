@@ -419,7 +419,7 @@ def version_section(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, dict[
     allows and one without an output among them, with no default filled in and nothing hidden
     left out; a date is its ISO text and a whole number itself, however large."""
     section: dict[str, dict[str, Any]] = {"inputs": {}, "outputs": {}}
-    for table in previous_tables(input_tables(form), output_tables(form)):
+    for table in previous_tables(form):
         names = [column.name for column in request_columns(table)]
         held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
         section[table.block][table.name] = (held[0] if held else {}) if table.one_row else held

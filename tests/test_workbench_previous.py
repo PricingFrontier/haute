@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -32,7 +33,14 @@ from haute._workbench_form import (
     render_form,
     without_sample,
 )
-from haute._workbench_input import WorkbenchInputError, null_quote, read_quote, with_stand_in
+from haute._workbench_input import (
+    WorkbenchInputError,
+    null_quote,
+    read_quote,
+    with_stand_in,
+    workbench_input_tables,
+    workbench_table_frames,
+)
 from haute._workbench_nodes import given_config
 from haute._workbench_tables import (
     WorkbenchTable,
@@ -41,7 +49,7 @@ from haute._workbench_tables import (
     previewed_quote,
     request_schema,
     sample_quote,
-    unplaced_rows,
+    unplaced_problem,
     version_as_held,
     workbench_tables,
 )
@@ -313,18 +321,59 @@ def test_a_cancellations_test_quote_opens_holding_what_its_version_does() -> Non
     }
 
 
-def test_the_rows_a_version_holds_that_the_form_no_longer_allows_are_named() -> None:
-    form = _cancelled("Fire", "Flood", "Theft")
-    assert form.previous is not None
-    inputs = form.previous.inputs
+def test_a_sample_changing_a_version_with_a_row_the_form_no_longer_allows_is_refused() -> None:
+    """Its sheets have no place for the row, so it would be priced as if it took it off."""
 
-    assert unplaced_rows(form, inputs) == []
-    assert unplaced_rows(_cancelled("Flood"), inputs) == [
-        "covers row 1 (Fire)",
-        "covers row 3 (Theft)",
+    def frames(form: FormSpec) -> Any:
+        tables = workbench_tables(form)
+        config = given_config(NodeType.WORKBENCH_INPUT, {"previous_version": True}, tables)
+        return workbench_table_frames(config)
+
+    allowed = _cancelled("Fire", "Flood", "Theft")
+    assert frames(allowed)["previous_covers_input"].collect().height == 3
+    now = _cancelled("Flood")
+    for refused in (lambda: frames(now), lambda: test_quotes.effective_request(now)):
+        with pytest.raises(
+            WorkbenchInputError,
+            match=re.escape(
+                "the version it changes holds covers row 1 (Fire), covers row 3 (Theft), which "
+                "the form no longer allows, so the change would take that off the policy"
+            ),
+        ):
+            refused()
+
+    # A request's rows are the caller's own, so one holding the row too is read as it is.
+    request = test_quotes.effective_request(allowed)
+    tables = workbench_tables(now)
+    after = given_config(NodeType.WORKBENCH_INPUT, {"previous_version": True}, tables)
+    read = read_quote(workbench_input_tables(after), request)
+    assert read["covers_input"]["peril"].to_list() == ["Fire", "Flood", "Theft"]
+
+
+def test_what_is_no_row_of_a_version_or_holds_no_index_is_left_for_its_own_refusal() -> None:
+    tables = workbench_tables(_cancelled("Flood")).previous_tables
+
+    assert unplaced_problem(tables, {}) is None
+    assert unplaced_problem(tables, {"covers": [None, {"peril": None}, {"peril": []}]}) is None
+    assert unplaced_problem(tables, {"covers": {"peril": "Fire"}}) is None
+    # The version's outputs, and the quote's own rows, are not what the sheets hold it by.
+    assert [table.port for table in tables if table.index_values] == [
+        "previous_covers_input",
+        "previous_extensions_input",
     ]
-    # What is no row, or gives no value, is the Workbench Input's to refuse.
-    assert unplaced_rows(form, {"covers": [None, {"peril": None}], "extensions": "x"}) == []
+
+
+def test_a_malformed_row_of_a_samples_version_is_refused_naming_the_spot() -> None:
+    form = _cancelled("Flood")
+    assert form.previous is not None
+    held = {**form.previous.inputs, "covers": [None]}
+    broken = form.model_copy(update={"previous": form.previous.model_copy(update={"inputs": held})})
+    config = given_config(
+        NodeType.WORKBENCH_INPUT, {"previous_version": True}, workbench_tables(broken)
+    )
+
+    with pytest.raises(WorkbenchInputError, match=re.escape("haute_previous.inputs.covers[0]")):
+        workbench_table_frames(config)
 
 
 def test_the_version_is_read_in_one_order_whoever_sends_its_rows() -> None:

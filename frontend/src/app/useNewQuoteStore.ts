@@ -191,8 +191,8 @@ export function windowProblems(form: FormSpec, fields: readonly ShownField[], sh
  * Why the window `shown` can make nothing whatever is typed: the policy a change is made of
  * holds a row with no place on the current sheets, which it would read as taken off.
  */
-export const windowBlock = (shown: Pick<NewQuoteWindow, "kind" | "dropped">): string | null =>
-  shown.dropped.length > 0 && shown.kind !== "new" ? "The policy holds a row with no place on the current sheets" : null
+export const windowBlock = (shown: Pick<NewQuoteWindow, "source" | "dropped">): string | null =>
+  shown.dropped.length > 0 && (shown.source?.relation === "mta" || shown.source?.relation === "cancellation") ? "The policy holds a row with no place on the current sheets" : null
 
 /** The reference's name in the release's form the app holds, which the window's values are read by. */
 const heldReference = (): string => referenceName(useAppStore.getState().form)

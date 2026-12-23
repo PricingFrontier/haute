@@ -7,7 +7,7 @@
  */
 import type { FormSpec, SchemaTable } from "../api/types"
 import { earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
-import { indexKey, rowFilled, valuesIndex, withPresetRows, type PricedRows } from "./sheetValues"
+import { rowFilled, withPresetRows, type PricedRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
 import type { SampleRow } from "./workbenchForm"
 import { holdsOutput } from "./workbenchTables"
@@ -50,24 +50,6 @@ export function changeDates(price: Priced): ChangeDates | null {
 /** The earliest day the change `form`'s sample is can take effect on: its previous version's (`earliestChange`); null for a new quote's. */
 export const sampleEarliest = (form: Pick<FormSpec, "previous">): string | null =>
   form.previous === null ? null : earliestChange(requestRows(form.previous.inputs[QUOTE_DETAILS_NAME])[0] ?? {})
-
-/**
- * Why the change `form`'s sample is has no price: the version it changes holds a row whose value
- * its table's index no longer allows, which no sheet has a place for and the change would read
- * as taking off the policy (`unplaced_rows` on the server). Null while every row has one.
- */
-export function unplacedRow(form: Pick<FormSpec, "previous" | "schema">): string | null {
-  const unplaced = form.schema.tables.flatMap((table) => {
-    const index = valuesIndex(table)
-    if (index === null) return []
-    const allowed = new Set(index.options.map((value) => indexKey(index, value)))
-    return requestRows(form.previous?.inputs[table.name]).flatMap((row, at) => {
-      const value = row[index.name]
-      return value === null || value === undefined || allowed.has(indexKey(index, String(value))) ? [] : [`${table.name} row ${at + 1} (${String(value)})`]
-    })
-  })
-  return unplaced.length === 0 ? null : `The previous version holds ${unplaced.join(", ")}, which the form no longer allows`
-}
 
 /** `table`'s outputs in the answer's `row`, each null where it gave none the quote store keeps. */
 const keptOutputs = (table: SchemaTable, row: Row | undefined): Record<string, unknown> =>

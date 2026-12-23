@@ -453,6 +453,16 @@ def test_a_many_row_side_that_does_not_name_its_index_as_its_kind_takes_is_refus
         )
 
 
+def test_only_the_inputs_of_the_version_a_quote_changes_hold_an_input_indexs_values() -> None:
+    columns = [{"name": "line", "type": "int"}, {"name": "value", "type": "float"}]
+    given = {"key": "line", "index_values": [1]}
+    held = {"previous": True, "port": "previous_t_input", **given}
+    [table] = parse_workbench_tables([side("t", "many", *columns, **held)], owner="Workbench Input")
+    assert table.index_values == [1]
+    with pytest.raises(WorkbenchTablesError, match="holds its index's values exactly when"):
+        parse_workbench_tables([side("t", "many", *columns, **given)], owner="Workbench Input")
+
+
 def test_an_input_side_says_nothing_of_how_its_index_gets_its_values() -> None:
     with pytest.raises(WorkbenchTablesError, match="only the output side of a table of outputs"):
         parse_workbench_tables(

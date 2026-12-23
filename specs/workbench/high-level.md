@@ -2204,7 +2204,8 @@ Out of scope:
   another type or a table made many rows, does not rewrite it: it is what was priced, so one
   that no longer fits is refused naming the spot until Reset. So is one holding a row whose
   value its table's index no longer allows, naming the row, which the change would read as
-  taken off; a value allowed since gives a cancellation no row, as its version has none. An
+  taken off, wherever the pipeline runs on the sample and as a test quote is saved from it; a
+  value allowed since gives a cancellation no row, as its version has none. An
   Export in Preview is of the
   sample as it was priced, the version it changes included: one of another is refused as
   another sample is. A browser cannot hold a whole number past 2^53, so

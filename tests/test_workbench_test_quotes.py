@@ -129,6 +129,28 @@ def _run(http: TestClient, name: str = "Fleet") -> Any:
 # ── Saving ────────────────────────────────────────────────────────────────
 
 
+def test_a_sample_that_makes_no_request_is_not_kept_and_says_why(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As one changing a version with a row the form no longer allows is
+    (tests/test_workbench_previous.py)."""
+
+    from haute._workbench_tables import WorkbenchTablesError
+    from haute.routes import workbench as routes
+
+    def refused(form: FormSpec) -> dict[str, Any]:
+        raise WorkbenchTablesError("the version it changes holds covers row 1 (Fire)")
+
+    monkeypatch.setattr(routes, "effective_request", refused)
+    saved = _save(client())
+
+    assert saved.status_code == 422
+    assert saved.json()["detail"] == (
+        "The quote cannot be kept: the version it changes holds covers row 1 (Fire)."
+    )
+    assert not _file(project).exists()
+
+
 def test_a_saved_quote_is_one_file_in_deploys_shape_captured_on_the_ledger(
     project: Path,
 ) -> None:

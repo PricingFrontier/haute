@@ -264,10 +264,12 @@ describe("NewQuoteWindow", () => {
       expect(createAppQuote).not.toHaveBeenCalled()
       act(() => store().close())
 
-      // An alternative of an MTA is another MTA.
+      // An alternative of an MTA is made of the policy's version, which the server reads: a row the
+      // MTA alone holds, added to it while it was allowed, is named and goes no further.
       policy({ ...HELD, transaction_type: "mta", effective_date: "2026-08-08" }, { option: 2, stage: "quote", details: changeQuote().details, relation: "mta" }, ["policy row 2 (CA)"])
       await open("alternative", 2)
-      expect(create()).toHaveAttribute("title", "The policy holds a row with no place on the current sheets")
+      expect(create()).toBeEnabled()
+      expect(windowShown()).toHaveTextContent("policy row 2 (CA)")
       act(() => store().close())
 
       policy(HELD, {}, ["policy row 2 (CA)"])

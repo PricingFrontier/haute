@@ -16,7 +16,6 @@ import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchTable, WorkbenchTabl
 import { fetchWorkbenchFormTables } from "../../api/workbench"
 import { BLANK_THEME, COLLECTION_OPTIONS, setIndexKind, withSampleCell } from "../../utils/workbenchForm"
 import type { PricedSample } from "../../utils/workbenchTables"
-import cancelled from "../../utils/__tests__/fixtures/policyCancelled.json"
 import { hiddenPerilsForm, sheetForm } from "../../workbench/__tests__/fixtures"
 import useDataEpochStore from "../useDataEpochStore"
 import useDocumentStatusStore from "../useDocumentStatusStore"
@@ -191,26 +190,6 @@ describe("useWorkbenchPricingStore", () => {
     await useWorkbenchPricingStore.getState().priceNow()
     expect(pricer).toHaveBeenCalledOnce()
     expect(useWorkbenchPricingStore.getState().error).toBeNull()
-  })
-
-  it("prices no change of a version holding a row the form no longer allows, which it would read as taken off", async () => {
-    const made = { ...cancelled.form, ...cancelled.changed } as unknown as FormSpec
-    const allowing = (...perils: string[]) => ({
-      ...made,
-      schema: { ...made.schema, tables: made.schema.tables.map((table) => ({ ...table, inputs: table.inputs.map((each) => (each.name === "peril" ? { ...each, options: perils } : each)) })) },
-    })
-    useWorkbenchFormStore.setState({ form: allowing("Flood", "Theft") })
-    const pricer = vi.fn(() => Promise.resolve(priced(2000)))
-    useWorkbenchPricingStore.getState().setPricer(pricer)
-
-    await useWorkbenchPricingStore.getState().priceNow()
-
-    expect(pricer).not.toHaveBeenCalled()
-    expect(useWorkbenchPricingStore.getState()).toMatchObject({ price: null, error: "The previous version holds covers row 1 (Fire), which the form no longer allows" })
-
-    useWorkbenchFormStore.setState({ form: allowing("Fire", "Flood", "Theft") })
-    await useWorkbenchPricingStore.getState().priceNow()
-    expect(pricer).toHaveBeenCalledOnce()
   })
 
   it("shows a price stale once the pipeline, its submodels, its source, its data or the document moves", async () => {

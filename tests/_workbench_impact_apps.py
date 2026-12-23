@@ -105,7 +105,7 @@ def _graph(spec: dict[str, Any], code: str, *, previous_version: bool) -> Pipeli
     form = FormSpec.model_validate(spec)
     tables = input_tables(form)
     if previous_version:
-        tables = [*tables, *previous_tables(tables, output_tables(form))]
+        tables = [*tables, *previous_tables(form)]
     before = [
         GraphEdge(
             id="e0",

@@ -776,7 +776,10 @@ async def save_test_quote(body: WorkbenchTestQuoteSaveRequest) -> WorkbenchTestQ
                 "saved it: save the project "
                 "again to save this quote.",
             )
-        request = effective_request(release.form)
+        try:
+            request = effective_request(release.form)
+        except WorkbenchTablesError as exc:
+            raise _RefusedError(422, f"The quote cannot be kept: {exc}.") from None
         if not request:
             raise _RefusedError(422, "Type the quote first.")
         large = too_large(request)
