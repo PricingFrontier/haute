@@ -33,6 +33,7 @@ import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
+import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
 import { endorsementKey } from "../endorsing"
 import QuoteView from "../QuoteView"
@@ -142,7 +143,7 @@ describe("endorsing on the quote's page", () => {
     type("CA")
     expect(apply).toHaveAttribute("title", "Give the effective date")
     date("2027-04-01")
-    expect(apply).toHaveAttribute("title", "Effective date: 1 Jan 2026 to 31 Dec 2026")
+    expect(apply).toHaveAttribute("title", `Effective date: ${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
     expect(apply).toBeDisabled()
     date("2026-04-01")
     expect(apply).toBeEnabled()
@@ -311,7 +312,7 @@ describe("endorsing on the quote's page", () => {
     await opened()
     fireEvent.click(button("History"))
     const entry = await screen.findByTestId("activity-endorsed")
-    expect(entry).toHaveTextContent("ana endorsed it from 1 Apr 2026: Broker asked")
+    expect(entry).toHaveTextContent(`ana endorsed it from ${dayText("2026-04-01")}: Broker asked`)
     expect(within(entry).getByTestId("endorsed-changes")).toHaveTextContent(/policy · state: NY → CA/i)
     expect(within(entry).getByTestId("endorsed-warnings")).toHaveTextContent(/120 as stored, 130 as endorsed/)
   })

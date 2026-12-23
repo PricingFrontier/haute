@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest"
 import type { FormSpec, WorkbenchAppEndorsementWarning, WorkbenchAppQuoteChanged } from "../../api/types"
+import { dayText } from "../../utils/isoDate"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
 import { withPresetRows } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
@@ -101,8 +102,9 @@ describe("applyBlock", () => {
   it("asks for a change, then a date the endorsement can take, and then nothing", () => {
     expect(block(OPENED, "2026-04-01")).toBe("Nothing is changed yet")
     expect(block(changed, "")).toBe("Give the effective date")
-    expect(block(changed, "2026-02-28")).toBe("Effective date: 1 Mar 2026 to 31 Dec 2026")
-    expect(block(changed, "2027-01-01")).toBe("Effective date: 1 Mar 2026 to 31 Dec 2026")
+    const period = `Effective date: ${dayText("2026-03-01")} to ${dayText("2026-12-31")}`
+    expect(block(changed, "2026-02-28")).toBe(period)
+    expect(block(changed, "2027-01-01")).toBe(period)
     expect(block(changed, "2026-03-01")).toBeNull()
     expect(block(changed, "2026-12-31")).toBeNull()
   })

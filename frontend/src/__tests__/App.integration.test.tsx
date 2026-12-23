@@ -64,6 +64,7 @@ vi.mock("../api/workbench", () => ({
         sections: [{ id: "section_1", title: "Section 1", height: 560, show_when: { match: "all", conditions: [] }, widgets: [] }],
       }],
       sample: {},
+      previous: null,
     },
     revision: "form-rev-0",
     repairs: [],
