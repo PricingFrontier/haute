@@ -1063,6 +1063,7 @@ Out of scope:
     | Display | In Preview |
     | Reset | While building, and while the sample holds a new quote's values and nothing else |
     | MTA, Cancel policy | While building, while no Workbench Input has Previous version on, and while the sample is not priced as it stands, lacks an inception or an expiry date, or is a cancellation |
+    | Close MTA in MTA's place, Close cancellation in Cancel policy's, while the sample is one | While building |
     | Test quotes | While building, and until the form is read |
     | Validation | While building, and until the form is read |
 
@@ -2192,8 +2193,15 @@ Out of scope:
   MTA or a cancellation from that date, all in one undo step; the analyst then types the
   change, and a cancellation's reason and fee on the sheets. The previous version is what
   was priced: the request the sample built, and the answer's rows, with a row for each input
-  row the answer gave nothing for, as the quote store holds them. An MTA of an MTA takes the
-  first as its previous version, with none of the one before it.
+  row the answer gave nothing for, as the quote store holds them. A cancellation of an MTA
+  takes the MTA as its previous version, with none of the one before it.
+
+  While the sample is an MTA, its button is Close MTA, and while it is a cancellation Cancel
+  policy's is Close cancellation. Closing makes the sample a new quote again, in one undo
+  step: the sheets keep what they hold, and what said what the change was (its type, its
+  date, a cancellation's reason and fee) and the previous version go. It needs no price and
+  no setting, so a change that cannot be priced is closed all the same. So the toolbar makes
+  no MTA of an MTA; the underwriter app does.
 
   An MTA's inception date, expiry date and name are the earlier version's and take no
   typing. On a cancellation only its date, reason and fee do: no other cell takes typing, no
@@ -5325,8 +5333,10 @@ Out of scope:
   previous version", "haute_previous.inputs.quote_details holds no expiry_date",
   "haute_previous.outputs holds no value", and, while the setting is off,
   "quote_details.transaction_type is 'mta' and this Workbench Input does not read the previous
-  version: turn on Previous version in its panel". So turning the setting off with an MTA on
-  the sheets fails the previews until Reset. Two ports of one name while it is on: "The
+  version: turn on Previous version in its panel". Turning the setting off with an MTA on the
+  sheets fails the previews until it is closed, in words of their own: "The workbench's sample
+  is an MTA, and this Workbench Input does not read the previous version: turn on Previous
+  version in its panel, or press Close MTA in the workbench's Preview and save it." Two ports of one name while it is on: "The
   Workbench Input's port 'previous_policy_input' is table 'previous_policy''s own and the
   previous version of 'policy''s: rename the table, or turn Previous version off."
 - A preview request giving both a form and a sample is refused with 422, "Give

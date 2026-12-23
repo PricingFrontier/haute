@@ -321,6 +321,27 @@ def test_a_cancellations_test_quote_opens_holding_what_its_version_does() -> Non
     }
 
 
+@pytest.mark.parametrize(
+    ("kind", "what", "close"),
+    [("mta", "an MTA", "Close MTA"), ("cancellation", "a cancellation", "Close cancellation")],
+)
+def test_a_sample_that_is_a_change_says_how_to_go_on_while_the_setting_is_off(
+    kind: str, what: str, close: str
+) -> None:
+    fixture = json.loads(PREVIEWED.read_text(encoding="utf-8"))
+    form = FormSpec.model_validate({**fixture["form"], **fixture["changed"]})
+    form.sample["quote_details"][0]["transaction_type"] = kind
+    config = given_config(NodeType.WORKBENCH_INPUT, {}, workbench_tables(form))
+
+    with pytest.raises(WorkbenchInputError) as refused:
+        workbench_table_frames(config)
+    assert str(refused.value) == (
+        f"The workbench's sample is {what}, and this Workbench Input does not read the previous "
+        f"version: turn on Previous version in its panel, or press {close} in the workbench's "
+        "Preview and save it."
+    )
+
+
 def test_a_sample_changing_a_version_with_a_row_the_form_no_longer_allows_is_refused() -> None:
     """Its sheets have no place for the row, so it would be priced as if it took it off."""
 

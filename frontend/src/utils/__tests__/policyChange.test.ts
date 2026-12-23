@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { FormSpec } from "../../api/types"
-import { changeDates, sampleEarliest, withPolicyChange } from "../policyChange"
+import { changeDates, sampleEarliest, withoutPolicyChange, withPolicyChange } from "../policyChange"
 import type { PricedRows } from "../sheetValues"
 import cancelled from "./fixtures/policyCancelled.json"
 import fixture from "./fixtures/policyChange.json"
@@ -48,6 +48,34 @@ describe("withPolicyChange", () => {
     expect(second.previous?.inputs.quote_details).toEqual(details)
     expect(second.previous?.inputs).not.toHaveProperty("haute_previous")
     expect(second.sample.quote_details[0]).toMatchObject({ transaction_type: "mta", effective_date: "2026-10-01" })
+  })
+})
+
+describe("withoutPolicyChange", () => {
+  it("makes an MTA the new quote it was made of, whatever was typed since kept", () => {
+    const changed = withPolicyChange(form, price, "mta", "2026-08-08")
+    expect(withoutPolicyChange(changed)).toEqual(form)
+
+    const typed = { ...changed, sample: { ...changed.sample, policy: [{ state: "CA", limit: "2,000" }] } }
+    expect(withoutPolicyChange(typed)).toEqual({ ...form, sample: { ...form.sample, policy: [{ state: "CA", limit: "2,000" }] } })
+  })
+
+  it("makes a cancellation a new quote, without its reason and fee and with no cell for an unticked box, as a new quote's", () => {
+    const version = cancelled.form as unknown as FormSpec
+    const changed = withPolicyChange(version, cancelled.price as unknown as typeof price, "cancellation", "2026-09-01")
+    const [details] = changed.sample.quote_details
+    const typed = { ...changed, sample: { ...changed.sample, quote_details: [{ ...details, cancellation_reason: "Sold", cancellation_fee: "50" }] } }
+
+    expect(withoutPolicyChange(typed)).toEqual({
+      ...version,
+      sample: {
+        quote_details: version.sample.quote_details,
+        policy: [{ state: "NY" }],
+        covers: [{ peril: "Fire" }, { peril: "Flood" }, { peril: "Theft" }],
+        extensions: [{ extension: "Glass" }, { extension: "Keys", chosen: true }],
+        items: version.sample.items,
+      },
+    })
   })
 })
 

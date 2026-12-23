@@ -1,7 +1,8 @@
 /**
  * MTA and Cancel policy in Preview's toolbar (specs/workbench): on while a Workbench Input
  * has Previous version on and the sample is priced as it stands with both its dates, each
- * asking the effective date and making the sample a change in one undo step.
+ * asking the effective date and making the sample a change in one undo step, and then closing
+ * the change it made, whatever stops it being priced.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
@@ -21,6 +22,9 @@ const priced = (spec: FormSpec, sample: Record<string, unknown> = fixture.price.
   useWorkbenchPricingStore.setState({ price: { basis: previewBasis(spec), sample, tables: fixture.price.tables } as unknown as SamplePrice })
 const mta = () => screen.getByRole("button", { name: "MTA" })
 const cancel = () => screen.getByRole("button", { name: "Cancel policy" })
+const close = (what: string) => screen.getByRole("button", { name: `Close ${what}` })
+const changed = { ...form, ...fixture.changed } as unknown as FormSpec
+const cancelled = { ...changed, sample: { ...changed.sample, quote_details: [{ ...changed.sample.quote_details[0], transaction_type: "cancellation" }] } }
 const date = () => screen.getByLabelText<HTMLInputElement>("Effective date")
 
 beforeEach(() => {
@@ -54,9 +58,49 @@ describe("PolicyChangeButtons", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(useWorkbenchFormStore.getState().form).toEqual({ ...form, ...fixture.changed })
     expect(useWorkbenchFormStore.getState().undoStack).toEqual([form])
-    // Its price is the new quote's: nothing to change again from until it is priced itself.
-    expect(mta()).toBeDisabled()
+    // Its price is the new quote's: nothing to cancel until it is priced itself.
     expect(cancel()).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "MTA" })).not.toBeInTheDocument()
+
+    fireEvent.click(close("MTA"))
+    expect(useWorkbenchFormStore.getState().form).toEqual(form)
+    expect(useWorkbenchFormStore.getState().undoStack).toEqual([form, changed])
+    expect(mta()).toBeEnabled()
+  })
+
+  it.each([
+    ["an MTA", changed, "MTA", "Cancel policy"],
+    ["a cancellation", cancelled, "cancellation", "MTA"],
+  ])("closes %s that is not priced while Previous version is off", (_what, spec, name, other) => {
+    useGraphStore.setState({ nodes: [workbenchInput(false)] })
+    useWorkbenchFormStore.setState({ form: spec })
+    useWorkbenchPricingStore.setState({ price: null })
+    render(<PolicyChangeButtons disabled={false} />)
+
+    expect(screen.getByRole("button", { name: other })).toBeDisabled()
+    fireEvent.click(close(name))
+    expect(useWorkbenchFormStore.getState().form).toEqual(form)
+  })
+
+  it("closes nothing while building", () => {
+    useWorkbenchFormStore.setState({ form: changed })
+    render(<PolicyChangeButtons disabled />)
+
+    expect(close("MTA")).toBeDisabled()
+  })
+
+  it("cancels an MTA priced as it stands, and changes no cancellation", () => {
+    useWorkbenchFormStore.setState({ form: changed })
+    priced(changed, { ...fixture.price.sample, quote_details: { ...fixture.price.sample.quote_details, transaction_type: "mta", effective_date: "2026-08-08" } })
+    const view = render(<PolicyChangeButtons disabled={false} />)
+    fireEvent.click(cancel())
+    expect([date().min, date().max]).toEqual(["2026-08-08", "2026-12-31"])
+    view.unmount()
+
+    useWorkbenchFormStore.setState({ form: cancelled })
+    priced(cancelled, { ...fixture.price.sample, quote_details: { ...fixture.price.sample.quote_details, transaction_type: "cancellation", effective_date: "2026-08-08" } })
+    render(<PolicyChangeButtons disabled={false} />)
+    expect(mta()).toBeDisabled()
   })
 
   it("makes it a cancellation, and leaves it as it was when the window is left", () => {
@@ -77,7 +121,6 @@ describe("PolicyChangeButtons", () => {
     ["with no price", () => useWorkbenchPricingStore.setState({ price: null }), false],
     ["while the price is another sample's", () => useWorkbenchFormStore.setState({ form: { ...form, sample: { ...form.sample, policy: [{ state: "TX" }] } } }), false],
     ["without an expiry date", () => priced(form, { ...fixture.price.sample, quote_details: { inception_date: "2026-01-01" } }), false],
-    ["on a cancellation", () => priced(form, { ...fixture.price.sample, quote_details: { ...fixture.price.sample.quote_details, transaction_type: "cancellation" } }), false],
   ])("is off %s", (_when, given, disabled) => {
     given()
     render(<PolicyChangeButtons disabled={disabled} />)

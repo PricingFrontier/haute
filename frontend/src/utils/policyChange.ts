@@ -4,9 +4,10 @@
  * which is the sample as it was priced, and the sample made the change. The previous version
  * is held as a request holds it under `haute_previous` and as the quote store keeps a quote:
  * a row for each input row, whatever the answer gave it, and none of the quote's identity.
+ * Closed, the change is a new quote again.
  */
 import type { FormSpec, SchemaTable } from "../api/types"
-import { earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
+import { CHANGE_DETAILS, earliestChange, hasInputs, hasOutputs, identityNames, managedDetails, ownOutputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, referenceName, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { rowFilled, withPresetRows, type PricedRows } from "./sheetValues"
 import { columnKey, sheetVisibility } from "./sheetVisibility"
 import type { SampleRow } from "./workbenchForm"
@@ -91,6 +92,19 @@ export function withPolicyChange(form: FormSpec, price: Priced, change: PolicyCh
   delete row[QUOTE_DETAILS.cancellation_fee]
   const sample = { ...form.sample, [QUOTE_DETAILS_NAME]: [row, ...rest] }
   return { ...form, sample: change === "cancellation" ? asCancelled(form, sample) : sample, previous: pricedVersion(form, price) }
+}
+
+/**
+ * `form` with its sample, an MTA or a cancellation, a new quote again: what its sheets hold as
+ * it is, without what said what the change was and the version it changed, an unticked box
+ * a cancellation held as a cell of its own (`asCancelled`) no cell, as a new quote's.
+ */
+export function withoutPolicyChange(form: FormSpec): FormSpec {
+  const said = (table: string, name: string): boolean => table === QUOTE_DETAILS_NAME && (name === QUOTE_DETAILS.transaction_type || name in CHANGE_DETAILS)
+  const sample = Object.fromEntries(
+    Object.entries(form.sample).map(([table, rows]) => [table, rows.map((row) => Object.fromEntries(Object.entries(row).filter(([name, value]) => value !== false && !said(table, name))))]),
+  )
+  return { ...form, sample, previous: null }
 }
 
 /**

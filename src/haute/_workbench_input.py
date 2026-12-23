@@ -400,6 +400,20 @@ def with_stand_in(tables: Sequence[WorkbenchTable], quote: Mapping[str, Any]) ->
     return {**quote, QUOTE_DETAILS_NAME: row}
 
 
+def _refuse_unread_change(tables: Sequence[WorkbenchTable], sample: Mapping[str, Any]) -> None:
+    """Refuse a *sample* that is an MTA or a cancellation while its *tables* hold no previous
+    version, as one is left when the setting is turned off, naming both ways on."""
+    details = sample.get(QUOTE_DETAILS_NAME)
+    kind = entry_type(details.get(TRANSACTION_TYPE)) if isinstance(details, dict) else None
+    if kind is None or kind == "new" or any(table.previous for table in tables):
+        return
+    raise WorkbenchInputError(
+        f"The workbench's sample is {CHANGE_NAMES[kind]}, and this Workbench Input does not read "
+        "the previous version: turn on Previous version in its panel, or press Close "
+        f"{'MTA' if kind == 'mta' else 'cancellation'} in the workbench's Preview and save it."
+    )
+
+
 def workbench_table_frames(
     config: Mapping[str, Any],
     *,
@@ -416,13 +430,15 @@ def workbench_table_frames(
     only then cut to it, so every reader finds the same misfit. The sample is priced under
     the stand-in identity (:func:`with_stand_in`). A sample's rows are those the sheets have a
     place for, so one changing a version with a row they have none for is refused here
-    (:func:`unplaced_problem`); a request's are the caller's own.
+    (:func:`unplaced_problem`); a request's are the caller's own. One that is a change while
+    the *config* reads no previous version is refused naming the button that closes it.
     """
     tables = workbench_input_tables(config)
     sample = config.get("sample")
     if sample is None or sample == {}:
         quote: object = null_quote(tables)
     elif isinstance(sample, dict):
+        _refuse_unread_change(tables, sample)
         quote = with_stand_in(tables, sample)
     else:
         quote = sample

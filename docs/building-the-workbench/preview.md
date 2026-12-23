@@ -109,15 +109,16 @@ Make the sample a change to the policy it holds, to see the pipeline price a mid
 3. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the expiry date.
 4. Type the change. The price is now the change's.
 
-The quote as it was priced becomes the previous version, and **Undo** takes the change back.
+The quote as it was priced becomes the previous version. The button you pressed now says **Close MTA** or **Close cancellation**. Press it to make the sample a new quote again, with everything you've typed kept. To go back to the quote as it was before the change, press **Undo** instead.
 
 | | What you can type |
 |---|---|
 | **MTA** | Everything but the inception date, the expiry date and the quote's name |
 | **Cancel policy** | The effective date, the cancellation reason and the cancellation fee, where a sheet shows them |
 
-- Press **MTA** again on a priced MTA to change it in turn, from its own effective date onwards. A cancellation can't be changed.
-- **Reset** goes back to a new quote with no previous version.
+- Press **Cancel policy** on a priced MTA to cancel the policy as the MTA left it, from the MTA's effective date onwards. A cancellation can't be changed.
+- If you turn **Previous version** off while the sample is an MTA or a cancellation, pricing fails until you close it.
+- **Reset** clears the sheets as well, for an empty new quote.
 - Renaming, moving or removing a table or a column does the same to the previous version. After another change to the schema, such as a column's type, the previous version may no longer fit it, and pricing says where. Press **Reset** and make the change again.
 
 **MTA** and **Cancel policy** are greyed out until **Previous version** is on and the sample is priced with both its dates.
