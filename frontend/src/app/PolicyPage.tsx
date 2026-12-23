@@ -181,7 +181,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
           ))}
         </colgroup>
         <thead style={{ background: "var(--bg-elevated)" }}>
-          <tr className="text-left text-[11px] tracking-wider uppercase" style={MUTED}>
+          <tr className="text-left text-[11px] tracking-wider uppercase" style={{ color: "var(--text-primary)" }}>
             <th className={HEAD}>Type</th>
             <th className={HEAD}>{referenceHeading}</th>
             <th className={HEAD}>{detailLabel(form, QUOTE_DETAILS.quote_option)}</th>
