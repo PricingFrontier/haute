@@ -75,7 +75,7 @@ For a field `levy`, beside it:
 | `levy_override` | What is typed over what Haute worked out, signed as a charge | The underwriter, on an MTA or a cancellation |
 | `levy_charged` | What this entry charges | Haute |
 
-A field charged on cancellations has no override, as it is typed itself. Then, once in the table:
+Every field has both. Then, once in the table:
 
 | Column | Holds | Set by |
 |---|---|---|
@@ -231,7 +231,7 @@ that names `quote_details` for it asks the rule: `locked_inputs`, `untyped_detai
 |---|---|
 | `cancelled_from_inception`, `cancellation_reason`, `refund_fees` | A cancellation |
 | `rates_basis` | An MTA |
-| `effective_date`, `override_reason`, `_override` | An MTA and a cancellation; the override of a field typed on that entry takes none |
+| `effective_date`, `override_reason`, `_override` | An MTA and a cancellation; but on an MTA, no override of a field typed on MTAs |
 | A typed field | The entries it is charged on |
 
 On any other entry each of these is empty and takes no typing, whatever a page sends. `rating_date`,
@@ -366,8 +366,9 @@ sheets and part of no sheet. An analyst places nothing for it.
 
 - **A line** shows for every Over the term field, every Once field charged on the entry, and on a
   cancellation every Once field the term was charged. A field typed on the entry has its own box in
-  place of an override. An MTA has **Add a fee or refund**, which shows the other Once fields, so a
-  policy fee can be given back or charged. A field outside the total is below it.
+  place of an override, and an override beside it only on a cancellation of a term charged it, as
+  one moved to cancellations since. An MTA has **Add a fee or refund**, which shows the other Once
+  fields, so a policy fee can be given back or charged. A field outside the total is below it.
 - **Signs.** A cancellation's boxes ask for the refund, and turn its sign to be stored. An MTA's ask
   for the charge.
 - Its boxes are the cells of the two tables, so one an analyst also put on a sheet holds the same
@@ -664,13 +665,14 @@ that extends the policy; and an MTA or a cancellation through a deployed endpoin
     stays so when it is bound by the earlier release and amended by this one. The query of what a term
     cost answers `NULL` for it, and the sum once it is filled in. The app opens no quote before its SQL
     is run, and an earlier release still saves after.
-17. A field added after a policy is bound counts as 0 on it: the policy's cost and its refund are what
-    they were. With a premium of 100 and a commission of 20 outside the total, counting the commission
-    after it was charged works out no refund, and neither does removing or renaming a levy that was
-    charged, moving a typed fee that was charged to cancellations, or taking a fee of 20 out of the
-    total while a commission of 20 is counted; each is typed. The renamed levy's values and name moved
-    in the database, the refund is worked out again. A field named `option` or `from` is charged and
-    refunded as any.
+17. A field added after a policy is bound counts as 0 on it: the policy's cost and its refund are
+    what they were. With a premium of 100 and a commission of 20 outside the total, counting the
+    commission after it was charged works out no refund, and neither does removing or renaming a
+    levy that was charged, moving a typed fee that was charged to cancellations, or taking a fee of
+    20 out of the total while a commission of 20 is counted; each is typed. The fee moved, charged
+    at 20 with a smallest value of 0, is refunded by typing 20 over it, and the cancellation is
+    actioned. The renamed levy's values and name moved in the database, the refund is worked out
+    again. A field named `option` is charged and refunded as any.
 18. A deployed endpoint answers the outputs of `transaction_amounts`, and refuses an MTA, a
     cancellation, a request holding `transaction_amounts`, a new quote sent with `haute_previous`, and
     a `rating_date` that is not the inception date, on the container and on Databricks. With an MTA
