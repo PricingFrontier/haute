@@ -753,30 +753,32 @@ mis-prices without saying so. The pipeline should price a policy for its full te
 nothing else, the same for a new quote and an MTA.
 
 **Plan:** Specified in [What an MTA or a cancellation charges](workbench-change-charges.md), its
-rules settled with the product owner on 23 December 2026. In short:
+main points settled with the product owner on 23 December 2026. In short:
 
-- The analyst ticks **Premium** on one output column, and the pipeline prices every quote for its
-  full term.
+- Haute adds a table to every schema, `transaction_amounts`: the premium and the fees of each quote,
+  MTA and cancellation, with fields a project adds, each held for the full term as the pipeline
+  prices it and as this transaction charges it.
 - On an MTA the underwriter chooses the effective date and the rates, inception or the effective
   date's. Haute prices the old and new details on them and charges the difference for the days left.
-- A cancellation refunds the unused part of the premium in force, or, cancelled from inception,
-  everything the policy was charged, less an optional fee.
-- Either amount can be typed over, with a reason.
+- A cancellation refunds the unused part of what was charged, or, cancelled from inception, all of
+  it, with or without the fees.
+- What Haute works out can be typed over, with a reason.
 - **Previous version** and its ports go.
 
 **Acceptance:** The tests of [the specification](workbench-change-charges.md#tests) pass: its worked
-examples charge what they say in the app, in Preview and as test quotes, with one column ticked and
-nothing else built; what a policy's entries charged, read with SQL, adds up to its cost worked out
-day by day; and no pipeline node reads the version a change is made from.
+examples charge what they say in the app, in Preview and as test quotes, with the pipeline filling
+the table's outputs and nothing else built; what a policy's entries charged, read with SQL, adds up
+to its cost worked out day by day; and no pipeline node reads the version a change is made from.
 
-**Dependencies:** None. The premium in force is Haute's own column, so renaming the premium column
-(WB-82) loses none.
+**Dependencies:** None. Haute's own fields are not renamed. A field a project adds has the columns
+Haute makes from it, which a rename (WB-82) moves with it.
 
 **Evidence:** `src/haute/_workbench_input.py` (the `previous_<table>` ports and the reading of
-`haute_previous`); `src/haute/_workbench_form.py::SchemaColumn` (`validation`, which the tick
-follows); `src/haute/_workbench_app_quotes.py` (an endorsement priced twice, and the refusal of
-a change while the setting is off); `src/haute/_quote_store/_book.py::QuoteBook` (`previous`,
-`action`); `src/haute/_workbench_checks.py` (`in_period`, which refuses a date before the change
-before it); `frontend/src/workbench/PolicyChangeButtons.tsx` (Preview's buttons);
-`docs/building-the-workbench/mtas-and-cancellations.md` (the arithmetic an analyst builds
-today).
+`haute_previous`); `src/haute/_workbench_form.py::SchemaColumn` (`validation`, a setting of one
+column, as the new fields' are); `src/haute/_workbench_form.py::quote_details_table` (Haute's own
+table, whose rules the second one shares); `src/haute/_workbench_app_quotes.py` (an endorsement
+priced twice, and the refusal of a change while the setting is off);
+`src/haute/_quote_store/_book.py::QuoteBook` (`previous`, `action`);
+`src/haute/_workbench_checks.py` (`in_period`, which refuses a date before the change before it);
+`frontend/src/workbench/PolicyChangeButtons.tsx` (Preview's buttons);
+`docs/building-the-workbench/mtas-and-cancellations.md` (the arithmetic an analyst builds today).
