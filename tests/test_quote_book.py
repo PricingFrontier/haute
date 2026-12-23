@@ -1270,13 +1270,8 @@ def test_two_references_binds_are_undone_at_once_on_a_locking_sql_server(
     assert [(each.reference, each.stage) for each in undone] == [("A-1", "final"), ("B-1", "final")]
 
 
-@pytest.mark.parametrize(
-    "read",
-    [lambda book: book.page().quotes[0], lambda book: book.policy("A-1").entries[0]],
-    ids=["report", "policy"],
-)
 def test_quotes_whose_rows_and_options_bound_disagree_are_read_again(
-    book: QuoteBook, monkeypatch: pytest.MonkeyPatch, read: Any
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """As an Undo landing between the two reads leaves them: the row bound, and no version."""
     bind(book, final_quote(book))
@@ -1290,12 +1285,12 @@ def test_quotes_whose_rows_and_options_bound_disagree_are_read_again(
 
     monkeypatch.setattr(book, "_policies", moved)
 
-    seen = read(book)
+    seen = book.page().quotes[0]
     assert (seen.stage, seen.bound_option) == ("bound", 1)
 
     between[0] = 100
     with pytest.raises(QuoteStoreError, match="kept changing"):
-        read(book)
+        book.page()
 
 
 def _given(parameters: Any) -> tuple[Any, ...]:
@@ -1362,7 +1357,8 @@ def test_every_write_of_a_quote_holds_its_reference_before_anything_else(
     ran.clear()
     renewed = final_quote(book, None, Source("B-1", 1, "alternative"))
     bind(book, renewed)
-    for held in (ran[0], ran[-1]):
+    make(book, None, source=Source("B-1", 2, "renewal", continues=True))
+    for held in (ran[0], ran[-2], ran[-1]):
         assert held[0].startswith("SELECT"), held[0]
         assert holds(held[1], "A-1") and holds(held[2], "B-1"), held[1:3]
 

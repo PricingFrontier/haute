@@ -16,7 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import insert
+from sqlalchemy import event, insert
 
 from haute._quote_store import (
     PolicyEntry,
@@ -28,6 +28,7 @@ from haute._quote_store import (
     QuoteStoreError,
     Source,
 )
+from haute._quote_store._policy_list import policy_standings
 from tests._store_servers import Target
 from tests.test_quote_book import (
     ANA,
@@ -54,6 +55,7 @@ from tests.test_quote_book_changes import (
     change,
     save_change,
 )
+from tests.test_quote_book_endorse import endorse
 
 #: The year after the policy's, from the day its own ends and from the day after.
 SAME_DAY = {"inception_date": "2027-12-31", "expiry_date": "2028-12-30"}
@@ -252,6 +254,105 @@ def test_an_option_renewed_from_an_mta_undone_goes_no_further_and_those_beside_i
 
     action(book, back)
     assert book.restore("A-1", 5, version=put_by[5].version, actor=ANA).stage == "final"
+
+
+def test_no_term_of_a_reference_renewed_from_an_mta_undone_goes_further(
+    book: QuoteBook, bound: Any
+) -> None:
+    """An Undo asks after every option of the reference, so each asks after what was undone."""
+    adjusted = actioned(book, bound)
+    made = [final_quote(book, "R-1", Source("A-1", 2, "renewal"), **NEXT_YEAR)]
+    made.append(final_quote(book, None, continued(1, "R-1"), **NEXT_YEAR))
+    for quote in made:
+        with pytest.raises(QuoteLockedError, match=f"A-1/2 was renewed to R-1/{quote.option}"):
+            undo(book, adjusted)
+        book.archive("R-1", quote.option, version=quote.version, actor=ANA)
+    back = undo(book, adjusted)
+
+    def restored() -> Any:
+        held = book.get("R-1", 2)
+        return book.restore("R-1", 2, version=held.version, actor=ANA)
+
+    ways = [
+        restored,
+        lambda: make(book, None, source=Source("R-1", 2, "alternative")),
+        lambda: make(book, None, source=continued(1, "R-1")),
+        lambda: make(book, None, source=continued(2, "R-1")),
+        lambda: make(book, "R-2", source=Source("R-1", 1, "renewal")),
+    ]
+    for way in ways:
+        with pytest.raises(
+            QuoteLockedError, match="R-1.* was renewed from A-1/2, which was undone"
+        ):
+            way()
+    # A duplicate is a quote of its own.
+    assert make(book, "R-3", source=Source("R-1", 1, "duplicate")).term == 1
+
+    action(book, back)
+    assert [way() for way in ways][0].stage == "final"
+
+
+def _worded(book: QuoteBook) -> Any:
+    held = book.get("A-1", 1)
+    sheets = book.endorsing("A-1", 1).opened.values
+    sheets["quote_details"][0]["broker"] = f"Marsh {held.version}"
+    return endorse(book, held, sheets)
+
+
+def _changed(book: QuoteBook) -> Any:
+    return actioned(book, book.get("A-1", book.get("A-1", 1).current_option or 1))
+
+
+@pytest.mark.parametrize("write", [_worded, _changed])
+def test_a_policy_is_of_one_set_of_entries_whichever_read_a_write_lands_before(
+    book: QuoteBook, bound: Any, store: Target, write: Any
+) -> None:
+    """Its statements each read what is committed as they run."""
+    if store.backend == "sqlite":
+        pytest.skip("SQLite reads it in one transaction, which no write lands in")
+    change(book, bound)
+    make(book, "R-1", source=Source("A-1", 1, "renewal"))
+    ran: list[str] = []
+    due = -1
+
+    def landing(_c: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        nonlocal due
+        ran.append(statement)
+        if len(ran) - 1 == due:
+            due = -1
+            write(book)
+
+    event.listen(book._engine, "before_cursor_execute", landing)
+    book.policy("A-1")
+    statements = len(ran)
+    assert statements > 5
+    for each in range(statements):
+        ran.clear()
+        due = each
+        seen = book.policy("A-1")
+        assert due == -1
+        assert seen == book.policy("A-1"), each
+
+
+def test_a_policy_that_keeps_changing_as_it_is_read_is_read_again_and_then_refused(
+    book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = [1]
+
+    def before(*args: Any) -> Any:
+        row, standings = policy_standings(*args)  # type: ignore[misc]
+        if stale[0]:
+            stale[0] -= 1
+            standings[1] = replace(standings[1], version=standings[1].version - 1)
+        return row, standings
+
+    monkeypatch.setattr("haute._quote_store._book.policy_standings", before)
+    assert [entry.version for entry in book.policy("A-1").entries] == [bound.version]
+    assert stale == [0]
+
+    stale[0] = 100
+    with pytest.raises(QuoteStoreError, match="kept changing"):
+        book.policy("A-1")
 
 
 # ── The policy's page ───────────────────────────────────────────────────────

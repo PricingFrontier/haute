@@ -18,7 +18,7 @@ vi.mock("../../api/app", () => ({
 
 import { changeAppQuote, editAppQuote, fetchAppPolicy, openAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
-import type { WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../../api/types"
+import type { WorkbenchAppPolicyQuote, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../../api/types"
 import ToastContainer from "../../components/Toast"
 import useToastStore from "../../stores/useToastStore"
 import { dayText } from "../../utils/isoDate"
@@ -122,6 +122,19 @@ describe("PolicyPage", () => {
   ])("says %s", async (_, quote, overrides, said) => {
     await show(policyOf([quote], overrides))
     expect(screen.queryByTestId("policy-in-force")?.textContent ?? null).toBe(said)
+  })
+
+  it("dates a policy and each term by what it stands at, and by one archived only when all are", async () => {
+    const dated = (option_: number, year: number, more: Partial<WorkbenchAppPolicyQuote> = {}) =>
+      option({ option: option_, saved_at: `2026-0${option_}-01T09:00:00Z`, ...more }, { inception_date: `${year}-01-01`, expiry_date: `${year}-12-31` })
+    const dates = (year: number) => `${dayText(`${year}-01-01`)} to ${dayText(`${year}-12-31`)}`
+    const later = { term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 } as const
+    const entries = [dated(1, 2027), dated(2, 2026), dated(3, 2028, { archived: true }), dated(4, 2030, { ...later, archived: true }), dated(5, 2029, { ...later, archived: true })]
+    await show(policyOf(entries, { leads: 2 }))
+
+    expect(screen.getByTestId("policy-head")).toHaveTextContent(dates(2026))
+    expect(screen.getByTestId("term-1")).toHaveTextContent(`Term 1${dates(2026)}`)
+    expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dates(2029)}`)
   })
 
   it("links the policies a term was renewed from and to, each to its own page", async () => {

@@ -1080,7 +1080,9 @@ class QuoteBook:
 
     def policy(self, reference: str) -> Policy:
         """Everything under *reference* (:class:`Policy`). Read again, :data:`READS` times at
-        most, when an entry of it changed while it was read."""
+        most, when an entry of it was changed or made while it was read: every change of one moves
+        its version on, so those the last statement finds, as the first did, are of entries that
+        stood still for all between."""
         details = self._details
         today = self._today()
         entries_of = details.c[self._reference] == reference
@@ -1111,12 +1113,17 @@ class QuoteBook:
                     if renewed
                     else ()
                 )
+                versions = {
+                    int(held.quote_option): int(held.quote_version)
+                    for held in connection.execute(
+                        select(details.c.quote_option, details.c.quote_version).where(entries_of)
+                    )
+                }
             if found is None:
                 raise QuoteNotFoundError(f"The app keeps nothing under the reference {reference}.")
             row, standings = found
-            entries = [self._quote(held, policies) for held in rows]
-            read = {entry.option: entry.version for entry in entries}
-            if policies.agree(entries) and read == {o: s.version for o, s in standings.items()}:
+            if versions == {option: stands.version for option, stands in standings.items()}:
+                entries = [self._quote(held, policies) for held in rows]
                 return Policy(
                     row=row,
                     entries=entries,
@@ -1316,8 +1323,8 @@ class QuoteBook:
                     self._refuse_taken(connection, keyed)
             with writing(self._engine) as connection:
                 if source is not None:
-                    # An alternative is one more option of what its source was renewed from.
-                    renewal = source.relation == "alternative"
+                    # Both rest on what their source was renewed from (:meth:`_refuse_undone`).
+                    renewal = source.relation in ("alternative", "renewal")
                     self._hold(connection, source.reference, source.option, renewal=renewal)
                 done = self._replayed(connection, operation, actor, "created", None, None)
                 if done is None:
@@ -1627,13 +1634,14 @@ class QuoteBook:
         of the reference is written or a rule read, so that no two writes each hold a row the
         other reads. Refused, naming the quote asked for, *option*'s, when there is none.
 
-        With *renewal*, the reference *option* was renewed from is held too when it is another, for
-        a rule that reads both (:meth:`_refuse_undone`), and before it: a reference is only ever
-        renewed from one made before it, and an Undo holds the earlier as it reads the later. Which
-        it is is read holding neither, as nothing changes what a quote was made from."""
-        renewed = self._renewed_from(connection, reference, option) if renewal else None
-        if renewed is not None and renewed[0] != reference:
-            self._hold_one(connection, renewed[0])
+        With *renewal*, the reference this one was renewed from is held too, for a rule that reads
+        both (:meth:`_refuse_undone`), and before it: a reference is only ever renewed from one made
+        before it, and an Undo holds the earlier as it reads the later. Which it is is read holding
+        neither, as nothing changes what a quote was made from."""
+        if renewal:
+            for earlier, _ in self._renewals(connection, reference, option):
+                if earlier != reference:
+                    self._hold_one(connection, earlier)
         if not self._hold_one(connection, reference):
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
 
@@ -1645,11 +1653,14 @@ class QuoteBook:
         )
         return bool(held.rowcount == 1)
 
-    def _renewed_from(
+    def _renewals(
         self, connection: Connection, reference: str, option: int
-    ) -> tuple[str, int] | None:
-        """The quote *option* of *reference* was made as a renewal of, itself or through the option
-        it is an alternative of, by its reference and option; None for one made otherwise."""
+    ) -> dict[tuple[str, int], str]:
+        """The quotes that *option* of *reference* rests on as a renewal, by their reference and
+        option, each with what was renewed from it: the quote itself, or the option it is an
+        alternative of, and its whole reference, whatever its term, from what option 1 was. An
+        Undo of any is refused while the quote is in use (:meth:`_refuse_undo`). No option but the
+        first is renewed from another reference."""
         details = self._details
         made = {
             int(row.quote_option): row
@@ -1662,29 +1673,31 @@ class QuoteBook:
                 ).where(details.c[self._reference] == reference)
             )
         }
-        at = made.get(option)
-        while at is not None and at.source_relation == "alternative":
-            at = made.get(int(at.source_option))
-        if at is None or at.source_relation != "renewal":
-            return None
-        return (at.source_reference, int(at.source_option))
+        found: dict[tuple[str, int], str] = {}
+        for renewed, at in (
+            (identity_label(reference, option), made.get(option)),
+            (reference, made.get(1)),
+        ):
+            while at is not None and at.source_relation == "alternative":
+                at = made.get(int(at.source_option))
+            if at is not None and at.source_relation == "renewal":
+                found.setdefault((at.source_reference, int(at.source_option)), renewed)
+        return found
 
     def _refuse_undone(self, connection: Connection, quote: AppQuote) -> None:
-        """Refuse a way on for *quote*, its reference held with the one it was renewed from, while
-        what it was renewed from is a change of a policy that was undone since, which could not be
-        renewed now."""
-        renewed = self._renewed_from(connection, quote.reference, quote.option)
-        if renewed is None:
-            return
-        stage = connection.execute(
-            select(self._details.c.stage).where(*self._is(*renewed))
-        ).scalar_one_or_none()
-        if stage == "quote":
-            label = identity_label(*renewed)
-            raise QuoteLockedError(
-                f"{quote.label} was renewed from {label}, which was undone since: action {label} "
-                "first."
-            )
+        """Refuse a way on for *quote*, its reference held with the one that was renewed from,
+        while something it rests on as a renewal (:meth:`_renewals`) is a change of a policy that
+        was undone since, which could not be renewed now."""
+        for source, renewed in self._renewals(connection, quote.reference, quote.option).items():
+            stage = connection.execute(
+                select(self._details.c.stage).where(*self._is(*source))
+            ).scalar_one_or_none()
+            if stage == "quote":
+                label = identity_label(*source)
+                raise QuoteLockedError(
+                    f"{renewed} was renewed from {label}, which was undone since: action {label} "
+                    "first."
+                )
 
     def _made_of(self, connection: Connection, source: Source) -> _Made:
         """What a quote made from *source*, its reference held, is, or why it is not made, by the
@@ -1704,11 +1717,12 @@ class QuoteBook:
             if quote.bound_option is not None:
                 bound = identity_label(quote.reference, quote.bound_option)
                 raise QuoteLockedError(f"{bound} is bound, so its term takes no alternative.")
-            self._refuse_undone(connection, quote)
         if source.relation == "renewal":
             if quote.stage == "quote":
                 raise QuoteLockedError(f"Action {quote.label} before renewing it.")
             self._refuse_not_current(quote, f"renew it rather than {quote.label}")
+        if source.relation in ("alternative", "renewal"):
+            self._refuse_undone(connection, quote)
         term = quote.term if source.relation == "alternative" else 1
         if source.continues:
             term = quote.term + 1

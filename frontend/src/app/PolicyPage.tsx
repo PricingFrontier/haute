@@ -32,10 +32,14 @@ const startOf = (entry: WorkbenchAppPolicyQuote): unknown => entry.details[quote
 
 const day = (value: unknown): string => (typeof value === "string" && value !== "" ? dayText(value) : "—")
 
-/** The days of the term `entries` are of: its current version's, or, none bound, those of the entry saved last. */
-function termDates(entries: readonly WorkbenchAppPolicyQuote[]): string {
-  const stands = entries.find((entry) => entry.option === entry.current_option) ?? [...entries].sort((a, b) => a.saved_at.localeCompare(b.saved_at)).at(-1)
-  const [from, to] = [stands?.details[QUOTE_DETAILS.inception_date], stands?.details[QUOTE_DETAILS.expiry_date]]
+/** What the term `entries` are of stands at: its current version, or, none bound, the entry saved last, one not archived before any that is. */
+const standing = (entries: readonly WorkbenchAppPolicyQuote[]): WorkbenchAppPolicyQuote =>
+  entries.find((entry) => entry.option === entry.current_option) ??
+  entries.reduce((last, entry) => ((entry.archived === last.archived ? entry.saved_at >= last.saved_at : last.archived) ? entry : last))
+
+/** The policy dates `entry` holds. */
+function datesOf(entry: WorkbenchAppPolicyQuote): string {
+  const [from, to] = [entry.details[QUOTE_DETAILS.inception_date], entry.details[QUOTE_DETAILS.expiry_date]]
   return from || to ? `${day(from)} to ${day(to)}` : ""
 }
 
@@ -114,7 +118,7 @@ function PolicyShown({ policy }: { policy: WorkbenchAppPolicyResponse }) {
           <span className="font-medium" style={{ color: "var(--text-primary)" }}>
             {[held(QUOTE_DETAILS.insured), held(QUOTE_DETAILS.broker)].filter(Boolean).join(" · ") || leading.title}
           </span>
-          <span style={MUTED}>{termDates(entries.filter((entry) => entry.term === leading.term))}</span>
+          <span style={MUTED}>{datesOf(leading)}</span>
           {leading.current_option !== null && (
             <span style={MUTED} data-testid="policy-in-force">
               {inForce === undefined ? "Nothing in force today" : `In force today: ${entryName(inForce)} (${inForce.label})`}
@@ -183,7 +187,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
   const form = useAppStore((s) => s.form)
   const from = entries.find((entry) => entry.relation === "renewal" && entry.source_reference !== null && entry.source_reference !== policy.reference)?.source_reference ?? null
   const to = policy.renewed_to.filter((renewal) => entries.some((entry) => entry.option === renewal.source_option))
-  const dates = termDates(entries)
+  const dates = datesOf(standing(entries))
   const link = (reference: string) => (
     <a key={reference} href={policyPath(reference)} onClick={(event) => followLink(event, policyPath(reference))} className="font-mono text-[11px]" style={{ color: "var(--text-accent)" }}>
       {reference}

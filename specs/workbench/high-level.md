@@ -2911,7 +2911,7 @@ Out of scope:
 - **The policy's page.** Open on a row of the Quotes page opens the policy's page, at
   `/policies/{reference}`, the reference URL-encoded, so a policy whose reference is `new`
   opens as any other does; a reference with one entry has the same page. Its head holds the
-  reference, the leading entry's insured and broker, the dates of its term, its status, and
+  reference, the leading entry's insured, broker and policy dates, its status, and
   which version is in force today: of the newest term begun by today, the newest entry,
   bound or actioned, whose effective date has come, an option's being its inception; none
   before the first term begins, once that entry is a cancellation, or after the term's
@@ -2924,7 +2924,9 @@ Out of scope:
   edit and ask there what they ask on its own bar, so what is changed is on the sheets as it
   is asked.
 
-  Beneath, for each term, newest first, are its number and dates, a link to the policy it
+  Beneath, for each term, newest first, are its number and dates, its current version's or,
+  while none is bound, those of the option saved last, one not archived before any that is, a
+  link to the policy it
   was renewed from or to under another reference, and a table of its entries in the order
   they were made: each one's type and number and how many endorsements it has had, its
   reference and option, `ABC-1/2`, its stage, Archived when it is, and, for an MTA or a
@@ -4011,7 +4013,8 @@ Out of scope:
   entry undone, either: an MTA or a
   cancellation is not restored while the version it was made from is neither bound nor
   actioned, and no option renewed from an entry at quote, itself or through the option it is
-  an alternative of, is made, bound or restored, as that entry could not be renewed. An
+  an alternative of, nor any of a reference whose option 1 was, is made, bound, restored or
+  renewed, as that entry could not be renewed. An
   option beside it, renewed from an earlier version, is another matter: one MTA undone does
   not stop a policy being renewed. A final option can be renewed too, so a
   renewal restored, or made, after the Undo of a Bind is one of a final quote.
@@ -4093,15 +4096,17 @@ Out of scope:
   its own option and then read which is bound would against a Bind. Across references, one
   held waits only for those made from it, never the other way: a reference already taken is
   refused before the source is held, Undo reads the rows of the references made from its
-  quote and no others, and making, binding or restoring an option of a reference that was
+  quote and no others, and making, binding, restoring or renewing an option of a reference that was
   renewed from another holds that other first, which was always made before it; which it is
   is read before either is held, as nothing changes what a quote was made from. For that the app's
   connections to a server database read what is committed (`READ COMMITTED`), which the app
   sets on each whatever the database's own default, as one reading a snapshot from before it
   waited would miss it. Which option is bound is read by a statement of its own, so that on
-  a SQL Server whose reads lock, opening a quote as it is bound ends neither, and a policy's
-  page, or a page of the report's quotes, whose entries and versions disagree, one having been
-  bound, actioned or undone between the two, is read again. The Quotes page's list is one
+  a SQL Server whose reads lock, opening a quote as it is bound ends neither, and a
+  page of the report's quotes whose entries and versions disagree, one having been bound,
+  actioned or undone between the two, is read again, and so is a policy's page when any entry
+  under its reference was changed or made between the first of its statements and the last. The
+  Quotes page's list is one
   reading of `quote_details` a statement, joined to nothing, for the same reason.
 
   A release on a Haute from before Bind knows neither these stages nor what is recorded of

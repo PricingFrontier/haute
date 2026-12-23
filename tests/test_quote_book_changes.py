@@ -809,15 +809,22 @@ def _an_undo_and_a_restored_renewal_at_once_leave_one_after_the_other(target: Ta
     target.make(FORM)
     with _opened(target) as setting:
         pairs = []
-        for name in ("A-1", "B-1", "C-1", "D-1"):
+        for name in ("A-1", "B-1", "C-1", "D-1", "E-1", "F-1"):
             version = bind(setting, final_quote(setting, name))
             done = actioned(setting, version, "cancellation")
             # Renewed under a reference of its own, or under the same one.
             continues = name in ("C-1", "D-1")
             source = Source(name, 2, "renewal", continues=continues)
             made = final_quote(setting, None if continues else f"{name}-R", source)
-            by = {"version": made.version, "actor": ANA}
-            pairs.append((done, setting.archive(made.reference, made.option, **by)))
+            put_by = [made]
+            if name in ("E-1", "F-1"):
+                # Two terms on under the reference of its own.
+                later = Source(made.reference, 1, "renewal", continues=True)
+                put_by.append(final_quote(setting, None, later))
+            for quote in put_by:
+                by = {"version": quote.version, "actor": ANA}
+                archived = setting.archive(quote.reference, quote.option, **by)
+            pairs.append((done, archived))
 
     def restored(app: QuoteBook, quote: Any) -> Any:
         return app.restore(quote.reference, quote.option, version=quote.version, actor=ANA)
