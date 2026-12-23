@@ -116,9 +116,9 @@ Beside your tables sits `haute_activity`, a row for each thing done to a quote:
 | **occurred_at**, **actor** | When, and by whom |
 | **quote_version** | The quote's **quote_version** after it, or the one exported |
 | **reason** | Why, where the app asked |
-| **effective_date**, **changes** | On an [endorsement](../../building-the-workbench/underwriter-app.md#endorsing-a-quote): the day it takes effect, and what it changed and was warned of, as JSON text |
+| **effective_date**, **changes** | On an [amendment of a bound quote](../../building-the-workbench/underwriter-app.md#amending-a-bound-quote), `endorsed`: the day it takes effect, and what it changed and was warned of, as JSON text |
 
-Your tables hold a quote's newest wording from the moment it is endorsed. What it said before is in **changes**:
+Your tables hold a quote's newest wording from the moment it is amended. What it said before is in **changes**:
 
 ```sql
 SELECT quote_reference, quote_option, effective_date, actor, reason, changes

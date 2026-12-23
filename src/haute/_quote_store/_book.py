@@ -189,7 +189,7 @@ _DONE: dict[str, str] = {
     "bound": "bound",
     "actioned": "actioned",
     "undone": "undid",
-    "endorsed": "endorsed",
+    "endorsed": "amended",
 }
 #: What each keyed write but a creation is called, once the quote has moved on since it landed.
 _WRITES: dict[str, str] = {
@@ -197,7 +197,7 @@ _WRITES: dict[str, str] = {
     "bound": "bind",
     "actioned": "action",
     "undone": "undo",
-    "endorsed": "endorsement",
+    "endorsed": "amendment",
 }
 
 
@@ -2136,7 +2136,7 @@ class QuoteBook:
         if not in_period(effective_date.isoformat(), period):
             why = "".join(f": {since}" for since in _endorsed_since(quote))
             raise QuoteNotReadyError(
-                f"The effective date of an endorsement of {quote.label} {period_text(period)}{why}."
+                f"The effective date of an amendment of {quote.label} {period_text(period)}{why}."
             )
         rows = self._rows(connection, reference, option)
         kept = self._schema.kept
@@ -2156,7 +2156,7 @@ class QuoteBook:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
         if quote.stage not in ENDORSED_STAGES:
             raise QuoteLockedError(f"{quote.label} still takes changes: save it instead.")
-        self._refuse_not_current(quote, f"endorse it rather than {quote.label}")
+        self._refuse_not_current(quote, f"amend it rather than {quote.label}")
         if quote.kind == "cancellation":
             raise QuoteLockedError(
                 f"{quote.label} cancels the policy, which takes no other change until that is "
@@ -2168,7 +2168,7 @@ class QuoteBook:
         self._refuse_change(reference, option, version, "endorsed")
         raise StaleQuoteError(
             f"{identity_label(reference, option)} has changed since you opened it: open it again "
-            "to endorse it."
+            "to amend it."
         )
 
     def _refuse_bind(self, connection: Connection, quote: AppQuote) -> None:
@@ -2536,7 +2536,7 @@ def _endorsed_since(quote: AppQuote) -> list[str]:
     day = quote.endorsed_from
     if day is None or day != quote.earliest:
         return []
-    return [f"{quote.label} was endorsed from {day_text(day)}"]
+    return [f"{quote.label} was amended from {day_text(day)}"]
 
 
 def _resting(quote: AppQuote, reference: str, option: int) -> QuoteLockedError:

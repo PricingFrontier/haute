@@ -285,7 +285,7 @@ def test_an_mta_is_endorsed_on_the_version_it_changed(page: Page) -> None:
     # The version it changed takes no more endorsements.
     refused = page.client.get(f"{address(bound)}/endorse", headers=ANA)
     assert refused.status_code == 409
-    assert "endorse it rather than" in refused.json()["detail"]["message"]
+    assert "amend it rather than" in refused.json()["detail"]["message"]
 
 
 def test_an_app_too_busy_to_price_warns_of_nothing_and_writes_nothing(

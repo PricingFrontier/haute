@@ -798,7 +798,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 if confirmed is None:
                     raise RequestRefusedError(
                         {
-                            "message": "The app has started again since this endorsement was "
+                            "message": "The app has started again since this amendment was "
                             "checked: apply it again.",
                             "error_code": "endorsement_unconfirmed",
                         },

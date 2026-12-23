@@ -560,9 +560,9 @@ def test_an_effective_date_is_in_the_period_and_not_before_the_last_change(
     assert (first.earliest, first.endorsed_from) == ("2027-09-01", "2027-09-01")
     values = sheets(book, first)
     values["policy"][0]["address"] = "3 Mid Ln"
-    _refused(book, first, values, "A-1/1 was endorsed from 1 September 2027", date(2027, 8, 31))
+    _refused(book, first, values, "A-1/1 was amended from 1 September 2027", date(2027, 8, 31))
     # An MTA would carry the wording early, and says why it is refused.
-    with pytest.raises(QuoteStoreError, match="A-1/1 was endorsed from 1 September 2027"):
+    with pytest.raises(QuoteStoreError, match="A-1/1 was amended from 1 September 2027"):
         change(book, first, effective_date="2027-08-15")
     assert change(book, first, effective_date="2027-09-01").earliest == "2027-09-01"
     assert endorse(book, first, values).quote.endorsed_from == "2027-09-01"
@@ -606,16 +606,16 @@ def test_the_policys_current_version_and_a_final_option_before_a_bind_take_one(
     first, second = _alternative(book)
     assert book.endorsing("A-1", 2).opened.quote == second
     bound = bind(book, first)
-    take(second, "endorse it rather than A-1/2")
+    take(second, "amend it rather than A-1/2")
     changed = change(book, bound)
     take(changed, "A-1/3 still takes changes")
     typed = {**VALUES, "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}]}
     mta = action(book, save(book, changed, values=typed, document=DOCUMENT))
-    take(book.get("A-1", 1), "endorse it rather than A-1/1")
+    take(book.get("A-1", 1), "amend it rather than A-1/1")
     ended = {**typed, "quote_details": [{"effective_date": MIDYEAR, "cancellation_reason": "Sold"}]}
     over = change(book, mta, "cancellation")
     action(book, save(book, over, values=ended, document=DOCUMENT))
-    take(book.get("A-1", 3), "endorse it rather than A-1/3")
+    take(book.get("A-1", 3), "amend it rather than A-1/3")
     take(book.get("A-1", 4), "A-1/4 cancels the policy")
 
     other = final(book, "E-1")

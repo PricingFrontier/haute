@@ -2937,13 +2937,7 @@ Out of scope:
   bound or actioned, whose effective date has come, an option's being its inception; none
   before the first term begins, once that entry is a cancellation, or after the term's
   expiry; named by its type and number and its reference and option, as each term numbers its
-  own. New option (Create alternative), MTA, Cancel policy, Endorse, Renew and Undo are
-  beside it for one who may change quotes, each of the leading entry, which for a policy is
-  its current version, and off, saying why, while that does not take it, Undo while anything on
-  the page rests on it (the store, below), naming it; MTA and Cancel
-  policy are there in a release that prices them alone. Endorse and Undo open the entry to
-  edit and ask there what they ask on its own bar, so what is changed is on the sheets as it
-  is asked.
+  own. It has no buttons: what is done to an entry is in its row's Actions (below).
 
   Beneath, for each term, newest first, are its number and dates, its current version's or,
   while none is bound, those of the option saved last, one not archived before any that is, a
@@ -2957,12 +2951,17 @@ Out of scope:
   Validation a green tick where its `validation_passed` is true and a red cross where it is
   false (neither for one whose row holds none), who it is with, and when it was saved. Each
   row shows, a little apart, Read, Edit for one who may change quotes, a filled button in
-  the accent blue, and Actions, a button of that word opening a menu of what is done to the
-  entry as a whole: Duplicate, Renew, Create alternative, MTA, Cancel policy, Archive or
+  the accent blue, and Actions, a button of that word opening a menu of all that is done to
+  the entry: what its stage takes, Mark final on a draft, Bind and Amend on a final one,
+  Action on a change at quote, Amend and Undo bind on a bound one, and Amend and Undo action
+  on an actioned one (no Amend on a cancellation), each opening the entry to edit and asking
+  there what its own bar asks, so what is changed is on the sheets as it is asked; then MTA,
+  Cancel policy, Renew, Create alternative, Duplicate, Archive or
   Restore, and Copy link, Copy link alone for one who may only read quotes, MTA and Cancel
-  policy in a release that prices them alone. An action the entry does not take as it stands
+  policy in a release that prices them alone. Undo is off while anything on the page rests on
+  the entry (the store, below), naming it. An action the entry does not take as it stands
   (the store, below) is off, saying why, as that an option of its term is bound, naming it.
-  These are the policy's page's, not the quote's: a quote open is for working on it. The
+  What is made from an entry is the policy's page's alone: a quote open is for working on it. The
   page is read again, once answered, after an Archive or a Restore, if it still shows that
   policy. Back to Quotes returns to the list as it was last shown. Loading shows placeholder
   rows, a failure says why with Retry, a refusal of the quote store asked again as the
@@ -3144,10 +3143,11 @@ Out of scope:
   priced or saved, naming each table and column that does not fit. One who may only read quotes is offered nothing that changes them: no
   New quote on the Quotes page, nothing but Read and Copy link on a policy's, and every
   quote read only, saying that changing it needs the app's edit role.
-- **Endorsing a quote in the app.** Endorse is on the bar of a quote opened to edit that is
-  final, bound or an actioned MTA, and off, saying why, while another option of its term
-  is bound or a later version of the term stands. Pressed, it reads the quote again and its
-  sheets take typing. The bar then says Endorsing, with a box for the effective date beside
+- **Endorsing a quote in the app.** The app calls an endorsement amending: Amend is on the
+  bar of a quote opened to edit that is bound or an actioned MTA, and off, saying why, while
+  a later version of the term stands. On a final quote Amend takes it back to draft, so the
+  app endorses none, though the store would. Pressed, it reads the quote again and its
+  sheets take typing. The bar then says Amending, with a box for the effective date beside
   it, Apply in Save's place, which Ctrl+S presses, and Cancel in place of Amend, Bind and
   either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
   the prices on the sheets are the agreed ones throughout. What no endorsement changes takes
