@@ -153,6 +153,40 @@ describe("an endorsement kept in this browser", () => {
     expect(back.dropped).toEqual([])
   })
 
+  /** A table without outputs, its rows by an index as `index` says, or by its numbers. */
+  const crew = (index: "values" | "numbered") =>
+    table("crew", { rows: "many", inputs: [column("berth", index === "values" ? { type: "int", index, options: ["2", "1"], options_source: { file: "berths.csv", column: "berth" } } : { type: "int", index }), column("name")] })
+  const [two, one] = [{ $row: "2", berth: "2", name: "Bo" }, { $row: "1", berth: "1", name: "Al" }]
+  const since = endorsedForm()
+  since.schema.tables.push(crew("numbered"))
+  const were: Values = { ...OPENED, crew: [two, one] }
+  const are: Values = { ...OPENED, crew: [one, two] }
+
+  it("leaves the rows of a table nobody rearranged where the quote has them now", () => {
+    // The index lost its allowed values, whose order its rows were in, so a row's place is now its number.
+    const elsewhere = restored(since, are, kept({ ...were, policy: [{ state: "CA", year: "2020" }] }, { opened: were }))
+    expect(elsewhere).toEqual({ values: { ...are, policy: [{ state: "CA", year: "2020" }] }, dropped: [] })
+
+    const cell = restored(since, are, kept({ ...were, crew: [{ ...two, name: "Cy" }, one] }, { opened: were }))
+    expect(cell).toEqual({ values: { ...are, crew: [one, { ...two, name: "Cy" }] }, dropped: [] })
+  })
+
+  it("names the rows added and taken off that no longer have the places they were typed in", () => {
+    const back = restored(since, are, kept({ ...were, crew: [{ name: "Di" }, { ...one, name: "Ed" }] }, { opened: were }))
+    expect(back.values.crew).toEqual([{ ...one, name: "Ed" }, two])
+    expect(back.dropped).toEqual(["crew.name", "crew"])
+  })
+
+  it("names of a table the sheets no longer have what was changed alone", () => {
+    const without = endorsedForm()
+    const places = { [columnKey("crew", "name")]: "crew.name", [columnKey("crew", "berth")]: "crew.berth" }
+    const lost = (rows: Values[string]) => restored(without, OPENED, kept({ ...were, crew: rows }, { opened: were, places })).dropped
+
+    expect(lost([two, one])).toEqual([])
+    expect(lost([two, { ...one, name: "Ed" }])).toEqual(["crew.name"])
+    expect(lost([one])).toEqual(["crew"])
+  })
+
   it("leaves out a row the sheets no longer open, naming what was typed on it alone", () => {
     const [eq, aop] = OPENED.perils
     const typed: Values = { ...OPENED, perils: [{ ...eq, clause: "y" }, aop] }
