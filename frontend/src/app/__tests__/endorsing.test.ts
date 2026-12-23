@@ -6,9 +6,12 @@
  */
 import { afterEach, describe, expect, it } from "vitest"
 import type { FormSpec, WorkbenchAppEndorsementWarning, WorkbenchAppQuoteChanged } from "../../api/types"
+import { inputRowLayout } from "../../utils/sheetRowAlignment"
+import { withPresetRows } from "../../utils/sheetValues"
 import { columnKey } from "../../utils/sheetVisibility"
 import { column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
-import { applyBlock, changeText, endorsementKey, endorsingSheets, readEndorsement, restored, warningTexts, withoutRowKeys, type EndorsementDraft } from "../endorsing"
+import { withGridCells } from "../../workbench/sheet/gridCells"
+import { applyBlock, changeText, endorsementKey, endorsingSheets, keptSheets, readEndorsement, restored, warningTexts, withoutRowKeys, type EndorsementDraft } from "../endorsing"
 import { draftKey, readDraft, valuesKey, writeDraft, writeKept, type Values } from "../quoteValues"
 import { appQuote } from "./fixtures"
 
@@ -112,7 +115,7 @@ describe("applyBlock", () => {
 describe("an endorsement kept in this browser", () => {
   const form = endorsedForm()
   const kept = (values: Values, extra: Partial<EndorsementDraft> = {}): EndorsementDraft => ({
-    values, opened: OPENED, contents: 1, effective: "2026-04-01", places: {}, keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
+    ...keptSheets(form, OPENED, values), values, opened: OPENED, contents: 1, effective: "2026-04-01", places: {}, keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
   })
 
   it("is kept apart from a draft of the same quote, and only read whole", () => {
@@ -153,12 +156,14 @@ describe("an endorsement kept in this browser", () => {
     expect(back.dropped).toEqual([])
   })
 
-  /** A table without outputs, its rows by an index as `index` says, or by its numbers. */
-  const crew = (index: "values" | "numbered") =>
-    table("crew", { rows: "many", inputs: [column("berth", index === "values" ? { type: "int", index, options: ["2", "1"], options_source: { file: "berths.csv", column: "berth" } } : { type: "int", index }), column("name")] })
+  /** The sheets with a crew, a table without outputs, its rows by their numbers or by a berth typed. */
+  const crewed = (index: "typed" | "numbered") => {
+    const sheets = endorsedForm()
+    sheets.schema.tables.push(table("crew", { rows: "many", inputs: [column("berth", { type: "int", index }), column("name")] }))
+    return sheets
+  }
   const [two, one] = [{ $row: "2", berth: "2", name: "Bo" }, { $row: "1", berth: "1", name: "Al" }]
-  const since = endorsedForm()
-  since.schema.tables.push(crew("numbered"))
+  const since = crewed("numbered")
   const were: Values = { ...OPENED, crew: [two, one] }
   const are: Values = { ...OPENED, crew: [one, two] }
 
@@ -175,6 +180,33 @@ describe("an endorsement kept in this browser", () => {
     const back = restored(since, are, kept({ ...were, crew: [{ name: "Di" }, { ...one, name: "Ed" }] }, { opened: were }))
     expect(back.values.crew).toEqual([{ ...one, name: "Ed" }, two])
     expect(back.dropped).toEqual(["crew.name", "crew"])
+  })
+
+  it("takes no row the sheets filled in for an allowed value as one added", () => {
+    const allowed = endorsedForm()
+    const berth = column("berth", { type: "int", index: "values", options: ["1", "99", "2"], options_source: { file: "berths.csv", column: "berth" } })
+    const crew = table("crew", { rows: "many", inputs: [berth, column("name")] })
+    allowed.schema.tables.push(crew)
+    // Typed as the grid types it: every allowed value then has its row.
+    const held = withPresetRows(allowed.schema, are)
+    const grid = { inputs: [crew], held, layout: inputRowLayout([crew], held), start: 3 }
+    const typed: Values = { ...are, ...withGridCells(grid, [{ table: "crew", row: 0, column: "name", value: "Ed" }]) }
+    expect(typed.crew).toHaveLength(3)
+    const draft = kept(typed, keptSheets(allowed, are, typed))
+
+    expect(restored(since, are, draft)).toEqual({ values: { ...are, crew: [{ ...one, name: "Ed" }, two] }, dropped: [] })
+    expect(restored(endorsedForm(), OPENED, draft).dropped).toEqual(["crew.name"])
+  })
+
+  it("puts a row added back among the others only while its place says what it did", () => {
+    const sheets = crewed("typed")
+    const added = kept({ ...are, crew: [one, { berth: "9", name: "Di" }, { ...two, berth: "3" }] }, keptSheets(sheets, are, { ...are, crew: [one, { berth: "9", name: "Di" }, { ...two, berth: "3" }] }))
+    expect(restored(sheets, are, added)).toEqual({ values: { ...are, crew: added.values.crew }, dropped: [] })
+
+    // The index numbers its rows now: put between them, the row would take the second one's number.
+    const back = restored(since, are, added)
+    expect(back.values.crew).toEqual([one, two])
+    expect(back.dropped).toEqual(["crew.berth", "crew.name"])
   })
 
   it("names of a table the sheets no longer have what was changed alone", () => {

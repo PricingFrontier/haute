@@ -9,10 +9,10 @@ import type { EndorsingSheets } from "../stores/useWorkbenchPreviewStore"
 import { formatValue } from "../utils/formatValue"
 import { inPeriod, periodText, type Period } from "../utils/quoteChecks"
 import { CHANGE_DETAILS, hasInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, VERSION_DETAILS } from "../utils/quoteIdentity"
-import { formattedNumber, isStoredRow, isTyping, KEPT_KEY, ROW_KEY } from "../utils/sheetValues"
+import { formattedNumber, isStoredRow, isTyping, KEPT_KEY, ROW_KEY, withPresetRows } from "../utils/sheetValues"
 import { columnKey, enteredValue, lockedColumns, quoteIndexProblems, sheetVisibility } from "../utils/sheetVisibility"
 import { readableName, type SampleRow } from "../utils/workbenchForm"
-import { readKept, valuesKey, type Values } from "./quoteValues"
+import { cellPlaces, readKept, valuesKey, type Values } from "./quoteValues"
 
 /** The endorsement being typed: the day it takes effect on, as entered, and the changes at quote it leaves out of date. */
 export interface Endorsing {
@@ -122,6 +122,8 @@ export interface EndorsementDraft {
   effective: string
   /** What the sheets it was typed into opened with, which what was typed is told from. */
   opened: Values
+  /** The tables of those sheets whose rows are known by their places (`numberedTables`). */
+  numbered: string[]
   /** Where each value sat on them, as a draft keeps them (`cellPlaces`). */
   places: Record<string, string>
   keptAt: string
@@ -135,10 +137,26 @@ export const endorsementKey = (app: string, principal: string, quote: string): s
 /** The endorsement kept under `key`, or null. */
 export function readEndorsement(key: string): EndorsementDraft | null {
   const kept = readKept<EndorsementDraft>(key)
-  if (kept === null || typeof kept.contents !== "number" || typeof kept.effective !== "string" || typeof kept.opened !== "object" || kept.opened === null) return null
+  if (kept === null || typeof kept.contents !== "number" || typeof kept.effective !== "string" || typeof kept.opened !== "object" || kept.opened === null || !Array.isArray(kept.numbered)) return null
   const body = kept.pending?.body
   return { ...kept, pending: typeof body?.operation === "string" && typeof body.values === "object" ? kept.pending : null }
 }
+
+/** The many-row tables of `form` whose rows' places are their numbers, so that a row put between two is one before the second. */
+const numberedTables = (form: FormSpec): string[] =>
+  form.schema.tables.filter((table) => table.rows === "many" && (tableIndex(table)?.index ?? "numbered") === "numbered").map((table) => table.name)
+
+/**
+ * What this browser keeps of `values`, typed on `form`'s sheets, which opened with `opened`: both
+ * as those sheets show them, an index of values giving a table its rows, so a row the sheets
+ * filled in as another was typed on is no change.
+ */
+export const keptSheets = (form: FormSpec, opened: Values, values: Values): Pick<EndorsementDraft, "values" | "opened" | "numbered" | "places"> => ({
+  values: withPresetRows(form.schema, values) as Values,
+  opened: withPresetRows(form.schema, opened) as Values,
+  numbered: numberedTables(form),
+  places: cellPlaces(form, values),
+})
 
 /** The columns of a row whose cells were typed, `row` as it was left and `was` as it opened. */
 const typedCells = (was: SampleRow, row: SampleRow): string[] =>
@@ -156,12 +174,13 @@ const sameRows = (a: readonly SampleRow[], b: readonly SampleRow[]): boolean => 
  * cells typed, the rows added and the rows taken off, each told from what its own sheets opened
  * with, and everything else as it opens now, its rows in their places, so one kept across a
  * release changes nothing nobody typed. With it, each place it changed that is left out: one
- * these sheets have not, and a table's rows added and taken off where its rows' places say which
- * they are and those are no longer the places they were typed in.
+ * these sheets have not, and a table's rows added and taken off where its rows' places are their
+ * numbers now or were then, and are not the places they were typed in.
  */
 export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft): { values: Values; dropped: string[] } {
   const values: Values = { ...opened }
   const dropped = new Set<string>()
+  const numbered = numberedTables(form)
   for (const [name, typed] of Object.entries(kept.values)) {
     const table = form.schema.tables.find((candidate) => candidate.name === name)
     const was = kept.opened[name] ?? []
@@ -176,7 +195,8 @@ export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft)
       if (takenOff) dropped.add(name)
       continue
     }
-    const columns = new Set(table.inputs.map((column) => column.name))
+    // A number is its row's place, never a cell.
+    const columns = new Set(table.inputs.filter((column) => column.index !== "numbered").map((column) => column.name))
     const back = typed.map((row, at): SampleRow | null => {
       const added = table.rows === "many" && !isStoredRow(row)
       const stands = added ? {} : table.rows === "one" ? (now[0] ?? {}) : now.find((held) => held[ROW_KEY] === row[ROW_KEY])
@@ -188,8 +208,8 @@ export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft)
       return { ...stands, ...Object.fromEntries(cells.filter((cell) => columns.has(cell)).map((cell) => [cell, row[cell]])) }
     })
     const rearranged = !sameRows(typed, was) || typed.some((row, at) => !isStoredRow(row) && typedOn[at].length > 0)
-    const byPlace = table.rows === "many" && tableIndex(table)?.index !== "values"
-    if (rearranged && (!byPlace || sameRows(was, now))) {
+    const byPlace = numbered.includes(name)
+    if (rearranged && byPlace === kept.numbered.includes(name) && (!byPlace || sameRows(was, now))) {
       const gained = now.filter((row) => isStoredRow(row) && !was.some((held) => held[ROW_KEY] === row[ROW_KEY]))
       values[name] = [...back.filter((row) => row !== null), ...gained]
       continue

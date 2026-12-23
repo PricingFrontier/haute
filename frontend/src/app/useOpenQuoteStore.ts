@@ -40,6 +40,7 @@ import {
   applyBlock,
   endorsementKey,
   endorsingSheets,
+  keptSheets,
   readEndorsement,
   restored,
   withoutRowKeys,
@@ -534,11 +535,9 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       return keepOffer(key, offered)
     }
     const kept: EndorsementDraft = {
-      values,
+      ...keptSheets(form, savedValues, values),
       contents: quote.content_version,
       effective: endorsing.effective,
-      opened: savedValues,
-      places: cellPlaces(form, values),
       keptAt: new Date().toISOString(),
       pending: unanswered,
     }
