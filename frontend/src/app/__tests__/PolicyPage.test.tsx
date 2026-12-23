@@ -54,6 +54,7 @@ const Shown = ({ reference }: { reference: string }) => (
 const row = (label: string) => screen.getByTestId(`entry-${label}`)
 /** What each cell of the entry labelled `label` says, but for its buttons. */
 const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 8).map((cell) => cell.textContent)
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
 /** Pick `item` from the menu of the row of the entry labelled `label`. */
 const pick = (label: string, item: string) => {
   fireEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }))
@@ -183,7 +184,7 @@ describe("PolicyPage", () => {
       const view = await show(policyOf([entry]))
       const items = menu(entry.label)
       view.unmount()
-      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate", "Undo bind", "Undo action", entry.archived ? "Restore" : "Archive", "Copy link"])
+      expect(items.map(([name]) => name)).toEqual(["Mark final", "Bind", "Action", "Amend", "MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate", "Undo bind", "Undo action"])
       const why = Object.fromEntries(items)
       return ["Mark final", "Bind", "Action", "Amend", "Undo bind", "Undo action"].map((item) => why[item])
     }
@@ -266,10 +267,13 @@ describe("PolicyPage", () => {
   it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {
     await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final", previous_ends: "2026-01-01" })], { leads: 2 }))
 
-    const made = ["MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate", "Archive"]
+    const made = ["MTA", "Cancel policy", "Renew", "Create alternative", "Duplicate"]
     const off = (label: string) => menu(label).filter(([item, why]) => why !== null && made.includes(item ?? ""))
     expect(off("ABC-1/1")).toEqual(["MTA", "Cancel policy", "Renew", "Create alternative"].map((item) => [item, "ABC-1/2 is bound"]))
-    expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"], ["Archive", "ABC-1/2 is bound"]])
+    expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"]])
+    expect(screen.getByRole("button", { name: "Archive ABC-1/2" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Archive ABC-1/2" })).toHaveAttribute("title", "Archive: ABC-1/2 is bound")
+    expect(screen.getByRole("button", { name: "Archive ABC-1/1" })).toBeEnabled()
     expect(whyOff("ABC-1/2", "Undo bind")).toBe("Archive ABC-1/3 first")
     // An option of the next term is none of the first term's.
     expect(off("ABC-1/3")).toEqual([["MTA", "Bind it first"], ["Cancel policy", "Bind it first"]])
@@ -312,7 +316,7 @@ describe("PolicyPage", () => {
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
     await show(policyOf([option({ reference: "ABC 1", option: 2 })]))
 
-    pick("ABC 1/2", "Copy link")
+    press("Copy link to ABC 1/2")
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/quotes/ABC%201/2`))
     expect(await screen.findByText("Link to ABC 1/2 copied")).toBeInTheDocument()
   })
@@ -351,7 +355,7 @@ describe("PolicyPage", () => {
     vi.mocked(changeAppQuote).mockResolvedValueOnce(changed({ reference: "ABC-1", archived: true, version: 2 })).mockResolvedValueOnce(changed({ reference: "ABC-1", version: 3 }))
     await show(policyOf([option()]))
 
-    pick("ABC-1/1", "Archive")
+    press("Archive ABC-1/1")
     fireEvent.click(await undoOf("Archived ABC-1/1"))
 
     await vi.waitFor(() => expect(changeAppQuote).toHaveBeenCalledTimes(2))
@@ -365,7 +369,7 @@ describe("PolicyPage", () => {
   it("leaves the policy showing when an entry of the one before it is restored late", async () => {
     vi.mocked(changeAppQuote).mockResolvedValue(changed({ reference: "ABC-1", archived: true, version: 2 }))
     const view = await show(policyOf([option()]))
-    pick("ABC-1/1", "Archive")
+    press("Archive ABC-1/1")
     const undo = await undoOf("Archived ABC-1/1")
 
     vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([option({ reference: "XYZ-2" })]))
@@ -383,10 +387,10 @@ describe("PolicyPage", () => {
     vi.mocked(changeAppQuote).mockResolvedValueOnce(changed({ reference: "ABC-1", version: 2 })).mockRejectedValueOnce(new ApiError("HTTP 409", 409, "moved", {}, { message: "ABC-1/2 has changed" }))
     await show(policyOf([option({ archived: true }), option({ option: 2 })]))
 
-    pick("ABC-1/1", "Restore")
+    press("Restore ABC-1/1")
     expect(await screen.findByText("Restored ABC-1/1")).toBeInTheDocument()
     expect(changeAppQuote).toHaveBeenCalledWith("ABC-1", 1, "restore", 1, {})
-    pick("ABC-1/2", "Archive")
+    press("Archive ABC-1/2")
     expect(await screen.findByText("Could not archive ABC-1/2: ABC-1/2 has changed")).toBeInTheDocument()
   })
 
@@ -395,9 +399,7 @@ describe("PolicyPage", () => {
     await show(policyOf([BOUND]))
 
     expect(screen.getByRole("button", { name: "Read ABC-1/1" })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Edit ABC-1/1" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
-    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy link"])
+    expect(within(row("ABC-1/1")).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Copy link to ABC-1/1", "Read ABC-1/1"])
   })
 
   it("leads back to the list as it was last shown", async () => {

@@ -17,6 +17,7 @@ export const BUTTON = "toolbar-btn inline-flex items-center gap-1 rounded-md px-
 export const ROW = "h-11 transition-colors hover:bg-[var(--bg-hover)]"
 /** A text button in a list's row, and the filled one beside it, of one size. */
 export const ROW_BUTTON = "toolbar-btn inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium"
+export const ROW_ICON_BUTTON = "toolbar-btn inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-md disabled:opacity-40"
 export const ROW_FILL_BUTTON = "toolbar-fill toolbar-fill-save toolbar-fill-row inline-flex items-center"
 export const ICON_BUTTON = "toolbar-btn inline-flex items-center rounded-md p-1 disabled:opacity-50"
 export const FILL_BUTTON = "toolbar-fill toolbar-fill-save inline-flex items-center gap-1 px-2.5"

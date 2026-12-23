@@ -2950,11 +2950,12 @@ Out of scope:
   option's inception), under
   Validation a green tick where its `validation_passed` is true and a red cross where it is
   false (neither for one whose row holds none), who it is with, and when it was saved. Each
-  row shows, a little apart, Read, Edit for one who may change quotes, a filled button in
-  the accent blue, and Actions, a button of that word opening a menu of all that is done to
-  an entry, the same list for each: Mark final, Bind, Action, Amend, MTA, Cancel policy,
-  Renew, Create alternative, Duplicate, Undo bind, Undo action, Archive or Restore, and Copy
-  link; Copy link alone for one who may only read quotes. An action the entry does not take
+  row shows, a little apart, Copy link and Archive, or Restore once archived, each an icon,
+  then Read, Edit, a filled button in the accent blue, and Actions, a button of that word
+  opening a menu of what else is done to an entry, the same list for each: Mark final, Bind,
+  Action, Amend, MTA, Cancel policy, Renew, Create alternative, Duplicate, Undo bind and Undo
+  action; Copy link and Read alone for one who may only read quotes. An action, Archive among
+  them, the entry does not take
   as it stands (the store, below) is off, saying why: its stage or its type, as that a draft
   is marked final before it is bound; that an option of its term is bound, or that something
   on the page rests on an entry to undo, naming it; or, of MTA and Cancel policy, that the

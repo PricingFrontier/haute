@@ -1,9 +1,9 @@
 /**
  * The policy's page (specs/workbench): everything under one reference. Its head says who it is
  * for, its term's dates, where it stands and which version is in force today; beneath, a table
- * for each term, newest first, of its entries, each with Read, Edit (for one who may change
- * quotes) and Actions, a menu of all that is done to the entry, each off saying why while the
- * entry does not take it (`quoteActions`).
+ * for each term, newest first, of its entries, each with Copy link and Read and, for one who may
+ * change quotes, Archive, Edit and Actions, a menu of what is done to the entry, each off saying
+ * why while the entry does not take it (`quoteActions`).
  */
 import { Archive, ArchiveRestore, ArrowLeft, BadgeCheck, CalendarX2, Check, CheckCheck, ChevronDown, Copy, FilePenLine, GitBranchPlus, Link2, Lock, PenLine, RefreshCcw, RotateCw, Undo2, X, type LucideIcon } from "lucide-react"
 import { useEffect } from "react"
@@ -20,7 +20,7 @@ import AppHeader from "./AppHeader"
 import { archiveBlock, bindBlock, CHANGE_LABEL, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, savedBlock, stageBlock, takesEndorsement, undoBlock, type EntryStep, type Relation } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
-import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
+import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, ROW_ICON_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import { editQuote, type QuoteStart } from "./useOpenQuoteStore"
@@ -149,7 +149,7 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
 /** A column's title, wrapped in its fixed width: the form names the reference and the dates, at any length. */
 const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [175, 145, 75, 110, null, 95, 90, 95, 75, 215] as const
+const WIDTHS = [165, 130, 70, 100, null, 92, 86, 90, 72, 285] as const
 
 /** A term of the policy: its dates, the policies it was renewed from and to, and its entries in the order they were made. */
 function Term({ term, policy, entries, referenceHeading }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; referenceHeading: string }) {
@@ -244,33 +244,25 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
   /** A change of the policy made from the entry, off where the release prices none. */
   const ofPolicy = (relation: PolicyChange, title: string, unpriced: string) => ({ ...derive(relation, title), ...(changesPolicies ? {} : { disabled: true, title: unpriced }) })
   const undoWhy = undoBlock(entry) ?? restingBlock(entry, policy)
-  // The same list for every entry, what it does not take off and saying why; for one who may only read quotes, Copy link alone.
+  // The same list for every entry, what it does not take off and saying why; one who may only read quotes has no menu.
   const items: MenuItem[] = [
-    ...(!editor
-      ? []
-      : [
-          { label: "Mark final", icon: BadgeCheck, ...onPage("final", "final", savedBlock(entry, release), "Pin the quote as the final quotation") },
-          { label: "Bind", icon: Lock, ...onPage("bind", "bind", bindBlock(form, entry), "Make this the bound quote of its term") },
-          { label: "Action", icon: CheckCheck, ...onPage("action", "action", stale ?? savedBlock(entry, release), "Make this what the policy holds") },
-          {
-            label: "Amend",
-            icon: PenLine,
-            ...(takesEndorsement(entry)
-              ? onPage("amend", "endorse", endorseBlock(entry), "Change its wording at its agreed price")
-              : onPage("amend", "amend", null, "Take it back to draft, giving a reason")),
-          },
-          { label: "MTA", icon: FilePenLine, ...ofPolicy("mta", "A mid-term adjustment of this policy", "This app does not price MTAs") },
-          { label: "Cancel policy", icon: CalendarX2, ...ofPolicy("cancellation", "A cancellation of this policy", "This app does not price cancellations") },
-          { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
-          { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
-          { label: "Duplicate", icon: Copy, ...derive("duplicate", "A new quote with this quote's values") },
-          { label: "Undo bind", icon: Undo2, ...onPage("undo bind", "undo", undoWhy, "Take it back to final, giving a reason") },
-          { label: "Undo action", icon: Undo2, ...onPage("undo action", "undo", undoWhy, "Take it back to quote, giving a reason") },
-          entry.archived
-            ? { label: "Restore", icon: ArchiveRestore, run: () => void restore() }
-            : { label: "Archive", icon: Archive, run: () => void archive(), disabled: archiveWhy !== null, title: archiveWhy ?? undefined },
-        ]),
-    { label: "Copy link", icon: Link2, run: () => void copyLink() },
+    { label: "Mark final", icon: BadgeCheck, ...onPage("final", "final", savedBlock(entry, release), "Pin the quote as the final quotation") },
+    { label: "Bind", icon: Lock, ...onPage("bind", "bind", bindBlock(form, entry), "Make this the bound quote of its term") },
+    { label: "Action", icon: CheckCheck, ...onPage("action", "action", stale ?? savedBlock(entry, release), "Make this what the policy holds") },
+    {
+      label: "Amend",
+      icon: PenLine,
+      ...(takesEndorsement(entry)
+        ? onPage("amend", "endorse", endorseBlock(entry), "Change its wording at its agreed price")
+        : onPage("amend", "amend", null, "Take it back to draft, giving a reason")),
+    },
+    { label: "MTA", icon: FilePenLine, ...ofPolicy("mta", "A mid-term adjustment of this policy", "This app does not price MTAs") },
+    { label: "Cancel policy", icon: CalendarX2, ...ofPolicy("cancellation", "A cancellation of this policy", "This app does not price cancellations") },
+    { label: "Renew", icon: RefreshCcw, ...derive("renewal", "A new quote renewing this one, from its values") },
+    { label: "Create alternative", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from this quote's values`) },
+    { label: "Duplicate", icon: Copy, ...derive("duplicate", "A new quote with this quote's values") },
+    { label: "Undo bind", icon: Undo2, ...onPage("undo bind", "undo", undoWhy, "Take it back to final, giving a reason") },
+    { label: "Undo action", icon: Undo2, ...onPage("undo action", "undo", undoWhy, "Take it back to quote, giving a reason") },
   ]
   const mark = (Icon: LucideIcon, said: string, color: string) => <Icon size={14} role="img" aria-label={said} style={{ color }} />
   return (
@@ -319,7 +311,22 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
         {relativeTime(new Date(entry.saved_at))}
       </td>
       <td className="px-2">
-        <span className="flex items-center justify-end gap-2">
+        <span className="flex items-center justify-end gap-1.5">
+          <button type="button" className={ROW_ICON_BUTTON} onClick={() => void copyLink()} title="Copy link" aria-label={`Copy link to ${label}`}>
+            <Link2 size={14} aria-hidden="true" />
+          </button>
+          {editor && (
+            <button
+              type="button"
+              className={ROW_ICON_BUTTON}
+              onClick={() => void (entry.archived ? restore() : archive())}
+              disabled={archiveWhy !== null}
+              title={entry.archived ? "Restore" : archiveWhy === null ? "Archive" : `Archive: ${archiveWhy}`}
+              aria-label={`${entry.archived ? "Restore" : "Archive"} ${label}`}
+            >
+              {entry.archived ? <ArchiveRestore size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
+            </button>
+          )}
           <button type="button" className={ROW_BUTTON} onClick={() => void navigate(quotePath(entry.reference, entry.option))} title={`Read ${label}, changing nothing`} aria-label={`Read ${label}`}>
             Read
           </button>
@@ -328,7 +335,7 @@ function Entry({ entry, policy }: { entry: WorkbenchAppPolicyQuote; policy: Work
               Edit
             </button>
           )}
-          <Menu label={`Actions for ${label}`} text="Actions" icon={ChevronDown} items={items} testId={`quote-actions-${label}`} />
+          {editor && <Menu label={`Actions for ${label}`} text="Actions" icon={ChevronDown} items={items} testId={`quote-actions-${label}`} />}
         </span>
       </td>
     </tr>
