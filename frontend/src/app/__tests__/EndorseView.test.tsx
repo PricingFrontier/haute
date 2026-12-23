@@ -38,7 +38,7 @@ import { endorsementKey } from "../endorsing"
 import QuoteView from "../QuoteView"
 import { navigate, setLeaveGuard, type AppRoute } from "../route"
 import useAppStore from "../useAppStore"
-import useOpenQuoteStore from "../useOpenQuoteStore"
+import useOpenQuoteStore, { editQuote } from "../useOpenQuoteStore"
 import { answer, changeQuote, release, VALUES } from "./fixtures"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
@@ -110,11 +110,23 @@ describe("endorsing on the quote's page", () => {
   it.each<[string, Partial<WorkbenchAppQuote>, QuoteRoute, string]>([
     ["another option is bound", { stage: "final", bound_option: 2, current_option: 2 }, QUOTE, "Q-000001/2 is bound"],
     ["a later version stands", { ...BOUND, current_option: 3 }, QUOTE, "Q-000001/3 is actioned"],
-    ["it is opened to read", BOUND, { ...QUOTE, mode: "read" }, "Open this quote with Edit on the Quotes page to change it"],
+    ["it is opened to read", BOUND, { ...QUOTE, mode: "read" }, "Open this quote with Edit on its policy's page to change it"],
   ])("is off, saying why, while %s", async (_, quote, route, why) => {
     await opened(quote, route)
     expect(button("Endorse")).toBeDisabled()
     expect(button("Endorse")).toHaveAttribute("title", why)
+  })
+
+  it.each<[string, Partial<WorkbenchAppQuote>, number]>([
+    ["at once", BOUND, 1],
+    ["not at all where a later version stands since", { ...BOUND, current_option: 3 }, 0],
+  ])("starts %s when its policy's page opened it to be endorsed", async (_, quote, asked) => {
+    await navigate("/policies/Q-000001", { force: true })
+    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, "endorse")
+    await opened(quote)
+    await waitFor(() => expect(useOpenQuoteStore.getState().starting).toBeNull())
+    expect(screen.queryAllByTestId("quote-endorsing")).toHaveLength(asked)
+    expect(openToEndorse).toHaveBeenCalledTimes(asked)
   })
 
   it("puts Apply, Cancel and the date in place of every other change, Apply off until it can be sent", async () => {

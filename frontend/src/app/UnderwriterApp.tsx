@@ -8,6 +8,7 @@ import useWorkbenchPricingStore from "../stores/useWorkbenchPricingStore"
 import AppHeader from "./AppHeader"
 import NewQuoteWindow from "./NewQuoteWindow"
 import { openRelease } from "./openRelease"
+import PolicyPage from "./PolicyPage"
 import QuotesPage from "./QuotesPage"
 import QuoteView from "./QuoteView"
 import { ask, newest } from "../utils/answers"
@@ -135,6 +136,7 @@ function RoutedPage({ route }: { route: AppRoute }) {
       </>
     )
   }
+  if (route.page === "policy") return <PolicyPage reference={route.reference} />
   if (route.page === "missing") {
     return (
       <>

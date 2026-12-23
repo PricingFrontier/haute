@@ -1,0 +1,631 @@
+"""What is under one reference (specs/workbench): its terms, each with options, one bound, and a
+current version of its own; the renewals that continue it; the policy's page; and the Quotes page's
+list, each reference once. Each test runs on SQLite and on each SQL Server or PostgreSQL server the
+environment names, as tests/test_quote_book.py's do."""
+
+# The fixtures the files share are imported, and each test names those it takes.
+# ruff: noqa: F401, F811
+
+from __future__ import annotations
+
+import random
+import re
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import pytest
+from sqlalchemy import insert
+
+from haute._quote_store import (
+    PolicyEntry,
+    PolicyRow,
+    QuoteBook,
+    QuoteLockedError,
+    QuoteNotFoundError,
+    QuoteNotReadyError,
+    QuoteStoreError,
+    Source,
+)
+from tests._store_servers import Target
+from tests.test_quote_book import (
+    ANA,
+    JO,
+    POLICY_YEAR,
+    RELEASE,
+    Clock,
+    bind,
+    book,
+    final_quote,
+    make,
+    policy_values,
+    save,
+    sql,
+    store,
+    undo,
+)
+from tests.test_quote_book_changes import (
+    MIDYEAR,
+    _documented_sql,
+    action,
+    actioned,
+    bound,
+    change,
+    save_change,
+)
+
+#: The year after the policy's, from the day its own ends and from the day after.
+SAME_DAY = {"inception_date": "2027-12-31", "expiry_date": "2028-12-30"}
+NEXT_YEAR = {"inception_date": "2028-01-01", "expiry_date": "2028-12-31"}
+
+
+#: What a quote opened is given from its activity.
+BY_ACTIVITY = ("final_by", "final_at", "locked_by", "locked_at", "archived_by", "archived_at")
+
+
+def continued(option: int, reference: str = "A-1") -> Source:
+    """A renewal of *option* that keeps its reference."""
+    return Source(reference, option, "renewal", continues=True)
+
+
+def on(book: QuoteBook, monkeypatch: pytest.MonkeyPatch, day: str) -> None:
+    """The store's day from here on."""
+    monkeypatch.setattr(book, "_clock", lambda: datetime.fromisoformat(f"{day}T12:00:00+00:00"))
+
+
+# ── Terms ───────────────────────────────────────────────────────────────────
+
+
+def test_a_renewal_that_continues_is_the_next_option_in_the_term_after(
+    book: QuoteBook, bound: Any, store: Target
+) -> None:
+    renewal = make(book, None, source=continued(1), values=policy_values(**NEXT_YEAR))
+
+    assert (renewal.label, renewal.stage, renewal.kind, renewal.term) == (
+        "A-1/2",
+        "draft",
+        "new",
+        2,
+    )
+    assert renewal.source == Source("A-1", 1, "renewal", bound.content_version)
+    assert (renewal.bound_option, renewal.current_option) == (None, None)
+    assert (renewal.previous_ends, renewal.next_bound) == (POLICY_YEAR["expiry_date"], None)
+    assert book.get("A-1", 1) == bound
+    # Another option of it is in its term, whether renewed again or made beside it.
+    assert make(book, None, source=continued(1)).term == 2
+    assert make(book, None, source=Source("A-1", 2, "alternative")).term == 2
+    # One under a reference of its own begins that.
+    assert make(book, "R-1", source=Source("A-1", 1, "renewal")).term == 1
+    assert sql(
+        store,
+        "SELECT quote_option, term, source_relation FROM quote_details "
+        "WHERE quote_reference = 'A-1' ORDER BY quote_option",
+    ) == [(1, 1, None), (2, 2, "renewal"), (3, 2, "renewal"), (4, 2, "alternative")]
+
+
+def test_a_quote_written_before_the_column_is_in_the_first_term(
+    book: QuoteBook, bound: Any, store: Target
+) -> None:
+    store.script("UPDATE quote_details SET term = NULL;")
+
+    assert book.get("A-1", 1) == bound
+    assert make(book, None, source=continued(1)).term == 2
+    # Its rests are told from it as from any other.
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to A-1/2: archive A-1/2 before"):
+        undo(book, bound)
+
+
+def test_nothing_but_a_renewal_continues_and_one_that_does_names_no_reference(
+    book: QuoteBook, bound: Any
+) -> None:
+    with pytest.raises(QuoteStoreError, match="Nothing but a renewal continues"):
+        make(book, None, source=Source("A-1", 1, "duplicate", continues=True))
+    with pytest.raises(QuoteStoreError):
+        make(book, "A-2", source=continued(1))
+
+
+def test_each_term_has_a_bound_option_and_changes_of_its_own(book: QuoteBook, bound: Any) -> None:
+    adjusted = actioned(book, bound)
+    renewed = bind(book, final_quote(book, None, continued(2), **NEXT_YEAR))
+
+    assert (renewed.label, renewed.bound_option, renewed.current_option) == ("A-1/3", 3, 3)
+    # The term before still stands at its MTA, and takes another once the next is bound.
+    before = book.get("A-1", 2)
+    assert (before.bound_option, before.current_option, before.next_bound) == (1, 2, 3)
+    late = actioned(book, before, effective_date="2027-09-01")
+    assert (late.label, late.term, late.current_option) == ("A-1/4", 1, 4)
+    assert book.get("A-1", 3).current_option == 3
+    assert book.get("A-1", 3).previous_ends == POLICY_YEAR["expiry_date"]
+    after = actioned(book, renewed, effective_date="2028-06-01")
+    assert (after.term, after.current_option, adjusted.term) == (2, 5, 1)
+
+
+def test_a_term_is_bound_once_the_one_before_it_is_and_has_ended(
+    book: QuoteBook, bound: Any
+) -> None:
+    early = final_quote(
+        book, None, continued(1), inception_date="2027-12-30", expiry_date="2028-12-29"
+    )
+    with pytest.raises(
+        QuoteNotReadyError, match="before the term before it ends, on 31 December 2027"
+    ):
+        bind(book, early)
+    same = final_quote(book, None, continued(1), **SAME_DAY)
+    after = final_quote(book, None, continued(1), **NEXT_YEAR)
+
+    # The day it ends is one some policies begin on.
+    taken = bind(book, same)
+    with pytest.raises(QuoteLockedError, match="A-1/3 is bound already: a term has one"):
+        bind(book, after)
+    assert (
+        bind(
+            book,
+            final_quote(
+                book, None, continued(3), inception_date="2028-12-31", expiry_date="2029-12-30"
+            ),
+        ).term
+        == 3
+    )
+    assert taken.term == 2
+
+
+def test_no_option_of_a_term_is_bound_before_one_of_the_term_before(book: QuoteBook) -> None:
+    first = final_quote(book)
+    renewal = final_quote(book, None, continued(1), **NEXT_YEAR)
+
+    with pytest.raises(
+        QuoteLockedError, match="A-1/2 is in term 2 of A-1: bind an option of term 1 first"
+    ):
+        bind(book, renewal)
+
+    bind(book, first)
+    assert bind(book, renewal).stage == "bound"
+
+
+def test_a_cancelled_term_ends_the_day_its_cancellation_takes_effect(
+    book: QuoteBook, bound: Any
+) -> None:
+    renewal = final_quote(
+        book, None, continued(1), inception_date=MIDYEAR, expiry_date="2028-02-29"
+    )
+    with pytest.raises(QuoteNotReadyError, match="before the term before it ends"):
+        bind(book, renewal)
+
+    actioned(book, bound, "cancellation", effective_date=MIDYEAR)
+
+    assert book.get("A-1", 2).previous_ends == MIDYEAR
+    assert bind(book, renewal).stage == "bound"
+
+
+def test_a_term_whose_next_is_bound_is_continued_no_more(book: QuoteBook, bound: Any) -> None:
+    bind(book, final_quote(book, None, continued(1), **NEXT_YEAR))
+
+    with pytest.raises(
+        QuoteLockedError, match="A-1/2 is bound for the next term: renew it rather than A-1/1"
+    ):
+        make(book, None, source=continued(1))
+
+    assert make(book, None, source=continued(2)).term == 3
+    # Under a reference of its own it is another policy.
+    assert make(book, "R-1", source=Source("A-1", 1, "renewal")).term == 1
+
+
+def test_a_version_is_not_undone_while_an_entry_of_the_next_term_is_in_use(
+    book: QuoteBook, bound: Any
+) -> None:
+    renewal = final_quote(book, None, continued(1), **NEXT_YEAR)
+    beside = final_quote(book, None, Source("A-1", 2, "alternative"), **NEXT_YEAR)
+    book.archive("A-1", 2, version=renewal.version, actor=ANA)
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to A-1/3: archive A-1/3 before"):
+        undo(book, bound)
+    term = bind(book, beside)
+    with pytest.raises(QuoteLockedError, match="A-1/1 was renewed to A-1/3"):
+        undo(book, bound)
+
+    # The later term undone and put by, the earlier one is undone.
+    back = undo(book, term)
+    book.archive("A-1", 3, version=back.version, actor=ANA)
+    assert undo(book, bound).stage == "final"
+
+
+def test_an_option_renewed_from_an_mta_undone_goes_no_further_and_those_beside_it_do(
+    book: QuoteBook, bound: Any
+) -> None:
+    """Options of one term can be renewed from different versions of the term before."""
+    earlier = final_quote(book, None, continued(1), **NEXT_YEAR)
+    adjusted = actioned(book, bound)
+    renewal = final_quote(book, None, continued(3), **NEXT_YEAR)
+    beside = final_quote(book, None, Source("A-1", 4, "alternative"), **NEXT_YEAR)
+    put_by = {
+        quote.option: book.archive("A-1", quote.option, version=quote.version, actor=ANA)
+        for quote in (earlier, renewal, beside)
+    }
+    back = undo(book, adjusted)
+
+    for option in (4, 5):
+        said = f"A-1/{option} was renewed from A-1/3, which was undone since: action A-1/3 first"
+        with pytest.raises(QuoteLockedError, match=said):
+            book.restore("A-1", option, version=put_by[option].version, actor=ANA)
+    restored = book.restore("A-1", 2, version=put_by[2].version, actor=ANA)
+    assert bind(book, restored).stage == "bound"
+
+    action(book, back)
+    assert book.restore("A-1", 5, version=put_by[5].version, actor=ANA).stage == "final"
+
+
+# ── The policy's page ───────────────────────────────────────────────────────
+
+
+def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_term(
+    book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make(book, "B-1")
+    adjusted = actioned(book, bound)
+    renewal = make(book, None, source=continued(2), values=policy_values(**NEXT_YEAR))
+    second = change(book, adjusted, effective_date="2027-06-01")
+    beside = make(
+        book, None, source=Source("A-1", 3, "alternative"), values=policy_values(**NEXT_YEAR)
+    )
+    make(book, "R-1", source=Source("A-1", 2, "renewal"))
+    make(book, "R-2", source=Source("A-1", 2, "duplicate"))
+    on(book, monkeypatch, "2027-07-01")
+
+    policy = book.policy("A-1")
+
+    for option, entry in enumerate(policy.entries, 1):
+        # As a list has it, without who marked it final or bound it, which its activity says.
+        opened = book.get("A-1", option)
+        assert entry == replace(opened, **dict.fromkeys(BY_ACTIVITY))
+    assert policy.numbers == {1: 1, 2: 1, 3: 1, 4: 2, 5: 2}
+    assert (policy.leads, policy.in_force, policy.row.status) == (2, 2, "bound")
+    assert [(made.reference, made.source_option) for made in policy.renewed_to] == [("R-1", 2)]
+    assert policy.row.in_progress == [
+        PolicyEntry(3, "new", 1, "draft", ANA),
+        PolicyEntry(4, "mta", 2, "quote", ANA),
+        PolicyEntry(5, "new", 2, "draft", ANA),
+    ]
+    assert (renewal.term, second.term, beside.term) == (2, 1, 2)
+    assert policy.row == next(
+        row for row in book.policies(actor=ANA).policies if row.reference == "A-1"
+    )
+    with pytest.raises(QuoteNotFoundError, match="keeps nothing under the reference Z-1"):
+        book.policy("Z-1")
+
+
+def test_the_docs_sql_agrees_with_the_policys_page_on_every_day_of_two_terms(
+    book: QuoteBook, bound: Any, store: Target, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    in_force, cost = _documented_sql()
+    adjusted = actioned(book, bound)
+    # The next term from the day the first ends, its first option made before the first's last MTA.
+    renewed = bind(book, final_quote(book, None, continued(2), **SAME_DAY))
+    actioned(book, book.get("A-1", adjusted.option), effective_date="2027-09-01")
+    actioned(book, renewed, "cancellation", effective_date="2028-06-01")
+
+    read = {}
+    for day in [
+        "2026-12-31", "2027-01-01", "2027-02-28", MIDYEAR, "2027-08-31", "2027-09-01",
+        "2027-12-30", "2027-12-31", "2028-05-31", "2028-06-01", "2028-12-31",
+    ]:  # fmt: skip
+        on(book, monkeypatch, day)
+        read[day] = book.policy("A-1").in_force
+        assert sql(store, in_force.replace("2026-08-08", day)) == (
+            [] if read[day] is None else [("A-1", read[day])]
+        ), day
+    assert [read[day] for day in ("2026-12-31", "2027-09-01", "2027-12-31", "2028-06-01")] == [
+        None,
+        4,
+        3,
+        None,
+    ]
+    charged = cost.replace("pricing AS p", "premium AS p").replace("p.amount", "p.total_premium")
+    [(each,)] = set(sql(store, "SELECT total_premium FROM premium"))
+    assert sorted(sql(store, charged)) == [
+        ("A-1", 1, pytest.approx(3 * each)),
+        ("A-1", 2, pytest.approx(2 * each)),
+    ]
+
+
+def test_a_policy_is_in_force_at_the_newest_version_come_until_it_ends(
+    book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adjusted = actioned(book, bound, effective_date=MIDYEAR)
+    renewed = bind(
+        book,
+        final_quote(
+            book, None, continued(2), inception_date="2028-02-01", expiry_date="2029-01-31"
+        ),
+    )
+    actioned(book, renewed, "cancellation", effective_date="2028-10-01")
+    assert adjusted.option == 2
+
+    def standing(day: str) -> tuple[Any, ...]:
+        on(book, monkeypatch, day)
+        policy = book.policy("A-1")
+        return (
+            policy.leads,
+            policy.in_force,
+            policy.row.status,
+            policy.row.cancelled_from,
+            policy.row.renews_on,
+        )
+
+    begins, cancels = date(2028, 2, 1), date(2028, 10, 1)
+    # Before it begins its first term leads all the same, at the version it stands at.
+    assert standing("2026-12-31") == (2, None, "bound", None, begins)
+    assert standing("2027-01-01") == (2, 1, "bound", None, begins)
+    assert standing(MIDYEAR) == (2, 2, "bound", None, begins)
+    assert standing("2027-12-31") == (2, 2, "bound", None, begins)
+    # Between the two terms nothing is.
+    assert standing("2028-01-01") == (2, None, "bound", None, begins)
+    assert standing("2028-02-01") == (4, 3, "bound", cancels, None)
+    assert standing("2028-10-01") == (4, None, "cancelled", cancels, None)
+
+
+def test_a_policy_cancelled_and_renewed_since_is_listed_by_the_term_it_is_in(
+    book: QuoteBook, bound: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done = actioned(book, bound, "cancellation", effective_date="2027-11-01")
+    draft = make(book, None, source=continued(2), values=policy_values(**NEXT_YEAR))
+
+    def listed(day: str) -> tuple[Any, ...]:
+        on(book, monkeypatch, day)
+        [row] = book.policies(actor=ANA).policies
+        return row.status, row.inception_date, [entry.option for entry in row.in_progress]
+
+    first, second = date(2027, 1, 1), date(2028, 1, 1)
+    # A renewal not bound leaves the policy listed as it was, whatever its dates.
+    assert listed("2027-10-31") == ("bound", first, [3])
+    assert listed("2027-11-01") == ("cancelled", first, [3])
+    assert listed("2028-06-01") == ("cancelled", first, [3])
+
+    ready = save(book, draft, values=policy_values(**NEXT_YEAR))
+    bind(book, book.finalise("A-1", 3, version=ready.version, actor=ANA, release=RELEASE))
+    assert listed("2027-10-31") == ("bound", first, [])
+    assert listed("2027-12-31") == ("cancelled", first, [])
+    assert listed("2028-01-01") == ("bound", second, [])
+    assert done.option == 2
+
+
+# ── The Quotes page's list ──────────────────────────────────────────────────
+
+TODAY = date(2026, 6, 15)
+_COMMON: dict[str, Any] = {
+    "created_date": TODAY,
+    "created_by": ANA,
+    "modified_date": TODAY,
+    "modified_by": ANA,
+    "quote_version": 1,
+    "saved_by": ANA,
+}
+
+
+def _reference(rng: random.Random, name: str) -> Iterator[dict[str, Any]]:
+    """The rows of a reference the rules could have left: terms, one bound option in each but
+    perhaps the last, changes of it in a line, and changes at quote, in date and out."""
+    options = iter(range(1, 100))
+    began = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=rng.randrange(100_000))
+    start = TODAY + timedelta(days=rng.choice([-400, -100, 0, 1, 90]))
+
+    def entry(**held: Any) -> dict[str, Any]:
+        return {
+            "quote_reference": name,
+            "quote_option": next(options),
+            "archived": rng.random() < 0.3,
+            "assignee": rng.choice([ANA, JO]),
+            "saved_at": began + timedelta(minutes=rng.randrange(5000)),
+            "quote_name": rng.choice([None, "Fleet", "Hull "]),
+            "insured": rng.choice([None, "Acme", "acme", "Zed", "Éclair"]),
+            "broker": rng.choice([None, "Marsh_1"]),
+            "content_version": rng.choice([None, 1, 2]),
+            "inception_date": start,
+            "expiry_date": start + timedelta(days=364),
+            "effective_date": None,
+            "source_option": None,
+            "source_relation": None,
+            "source_version": None,
+            **held,
+        }
+
+    for term in range(1, rng.choice([1, 1, 2, 3]) + 1):
+        written = None if term == 1 and rng.random() < 0.5 else term
+        made = [
+            entry(term=written, stage=rng.choice(["draft", "final"]))
+            for _ in range(rng.choice([1, 1, 2, 3]))
+        ]
+        stands = rng.choice(made) if rng.random() < 0.7 else None
+        if stands is not None:
+            stands.update(stage="bound", archived=False)
+        yield from made
+        if stands is None:
+            return
+        for _ in range(rng.choice([0, 0, 1, 2, 3])):
+            relation, stage = (
+                rng.choice(["mta", "mta", "cancellation"]),
+                rng.choice(["quote", "actioned"]),
+            )
+            in_date = stage == "actioned" or rng.random() < 0.8
+            changed = entry(
+                term=written,
+                stage=stage,
+                source_option=stands["quote_option"],
+                source_relation=relation,
+                source_version=stands["content_version"] if in_date else 9,
+                effective_date=start + timedelta(days=rng.randrange(364)),
+            )
+            if stage == "actioned":
+                changed["archived"], stands = False, changed
+            yield changed
+            if stage == "actioned" and relation == "cancellation":
+                break
+        start += timedelta(days=365)
+
+
+def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
+    """The row of the reference *name* as the rules say it, one entry at a time."""
+
+    def term(entry: dict[str, Any]) -> int:
+        return entry["term"] or 1
+
+    def kind(entry: dict[str, Any]) -> Any:
+        return entry["source_relation"] if entry["stage"] in ("quote", "actioned") else "new"
+
+    versions: dict[int, list[dict[str, Any]]] = {}
+    for entry in entries:
+        if entry["stage"] in ("bound", "actioned"):
+            versions.setdefault(term(entry), []).append(entry)
+
+    def in_progress(entry: dict[str, Any]) -> bool:
+        stands = versions.get(term(entry), [])[-1:]
+        if entry["archived"] or entry["stage"] in ("bound", "actioned"):
+            return False
+        if entry["stage"] != "quote":
+            return not stands
+        return (entry["source_option"], entry["source_version"] or 0) == (
+            stands[0]["quote_option"],
+            stands[0]["content_version"] or 0,
+        )
+
+    def number(entry: dict[str, Any]) -> int:
+        alike = [e for e in entries if (term(e), kind(e)) == (term(entry), kind(entry))]
+        return alike.index(entry) + 1
+
+    if versions:
+        begun = [each for each, held in versions.items() if held[0]["inception_date"] <= TODAY]
+        leads = versions[max(begun) if begun else min(versions)][-1]
+    else:
+        live = [entry for entry in entries if not entry["archived"]] or entries
+        leads = max(live, key=lambda entry: (entry["saved_at"], entry["quote_option"]))
+    cancels = leads["effective_date"] if kind(leads) == "cancellation" else None
+    stage = leads["stage"] if leads["stage"] in ("draft", "final") else "bound"
+    following = versions.get(term(leads) + 1)
+    named = [leads[column] for column in ("quote_name", "insured") if leads[column]]
+    return PolicyRow(
+        reference=name,
+        title=named[0].strip() if named else f"{name}/{leads['quote_option']}",
+        insured=leads["insured"],
+        broker=leads["broker"],
+        inception_date=leads["inception_date"],
+        status="cancelled" if cancels is not None and cancels <= TODAY else stage,
+        cancelled_from=cancels,
+        renews_on=following[0]["inception_date"] if following else None,
+        archived=leads["archived"],
+        in_progress=[
+            PolicyEntry(e["quote_option"], kind(e), number(e), e["stage"], e["assignee"])
+            for e in entries
+            if in_progress(e)
+        ],
+        saved_at=max(entry["saved_at"] for entry in entries),
+    )
+
+
+def _found(entry: dict[str, Any], word: str) -> bool:
+    option = re.fullmatch(r"(.+)/(\d+)", word)
+    if option is not None:
+        named = option[1].lower() in entry["quote_reference"].lower()
+        return named and entry["quote_option"] == int(option[2])
+    searched = ("quote_reference", "quote_name", "insured", "broker")
+    return any(word.lower() in (entry[column] or "").lower() for column in searched)
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_the_list_is_what_the_rules_say_of_each_reference(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch, seed: int
+) -> None:
+    rng = random.Random(seed)
+    names = [f"R-{at:03d}" if at % 5 else f"r_{at}%x" for at in range(60)]
+    held = {name: list(_reference(rng, name)) for name in names}
+    with book._engine.begin() as connection:
+        rows = [{**_COMMON, **row} for entries in held.values() for row in entries]
+        connection.execute(insert(book._details), rows)
+    on(book, monkeypatch, TODAY.isoformat())
+    want = {name: _expected(name, entries) for name, entries in held.items()}
+
+    def lists(name: str) -> set[str]:
+        put_by = {entry["archived"] for entry in held[name]}
+        mine = any(entry.assignee == ANA for entry in want[name].in_progress)
+        on_it = {"all": False in put_by, "mine": mine, "archived": True in put_by}
+        return {view for view, holds in on_it.items() if holds}
+
+    views = ("all", "mine", "archived")
+    counts = {view: sum(view in lists(name) for name in names) for view in views}
+    searches = ["", "acme", "r_ x", "R-00/1", "fleet MARSH_1", "nothing"]
+    for view in views:
+        for search in searches:
+            for assignee in (None, JO):
+                narrowed = [
+                    want[name]
+                    for name in names
+                    if view in lists(name)
+                    and any(all(_found(e, word) for word in search.split()) for e in held[name])
+                    and (
+                        assignee is None
+                        or any(e.assignee == assignee for e in want[name].in_progress)
+                    )
+                ]
+                sort = rng.choice(["saved", "reference", "insured"])
+                for status in (None, "bound", rng.choice(["draft", "final", "cancelled"])):
+                    said = (view, search, assignee, sort, status)
+                    got: list[PolicyRow] = []
+                    cursor = None
+                    while True:
+                        page = book.policies(
+                            actor=ANA, view=view, status=status, search=search, assignee=assignee,
+                            sort=sort, cursor=cursor, limit=7,
+                        )  # fmt: skip
+                        assert len(page.policies) <= 7, said
+                        got += page.policies
+                        assert page.counts == {
+                            **counts,
+                            **{
+                                each: sum(row.status == each for row in narrowed)
+                                for each in ("draft", "final", "bound", "cancelled")
+                            },
+                        }, said
+                        cursor = page.next_cursor
+                        if cursor is None:
+                            break
+                    listed = [row for row in narrowed if status in (None, row.status)]
+                    by_reference = {row.reference: row for row in got}
+                    assert len(by_reference) == len(got), said
+                    assert by_reference == {row.reference: row for row in listed}, said
+                    if sort == "saved":
+                        # The others are in the database's own order of letters.
+                        moments = [row.saved_at for row in got]
+                        assert moments == sorted(moments, reverse=True), said
+    for name in names[:12]:
+        policy = book.policy(name)
+        assert policy.row == want[name]
+        assert [entry.option for entry in policy.entries] == [e["quote_option"] for e in held[name]]
+        assert policy.entries[policy.leads - 1].archived == want[name].archived
+
+
+def test_the_list_is_in_order_and_one_page_after_another(book: QuoteBook) -> None:
+    for reference, insured in (("Q-2", "Beta"), ("Q-1", "acme"), ("Q-3", "Acme")):
+        make(book, reference, values=policy_values(insured=insured))
+    jo = make(book, "JO-1", values=policy_values(insured="Zed"))
+    book.assign("JO-1", 1, version=jo.version, actor=ANA, assignee=JO)
+    # Saved last as an option of an earlier reference, which it brings to the top.
+    make(book, None, source=Source("Q-2", 1, "alternative"), values=policy_values(insured="Beta"))
+
+    def listed(sort: Any, **narrowed: Any) -> list[str]:
+        found: list[str] = []
+        cursor = None
+        while True:
+            page = book.policies(actor=ANA, sort=sort, limit=1, cursor=cursor, **narrowed)
+            found += [row.reference for row in page.policies]
+            cursor = page.next_cursor
+            if cursor is None:
+                return found
+
+    assert listed("saved") == ["Q-2", "JO-1", "Q-3", "Q-1"]
+    assert listed("reference") == ["JO-1", "Q-1", "Q-2", "Q-3"]
+    # Whatever the case, ties in the references' order.
+    assert listed("insured") == ["Q-1", "Q-3", "Q-2", "JO-1"]
+    assert listed("saved", view="mine") == ["Q-2", "Q-3", "Q-1"]
+    assert listed("saved", assignee=JO) == ["JO-1"]
+    given = book.policies(actor=ANA, sort="reference", limit=1).next_cursor
+    for sort, cursor in (("saved", given), ("reference", "x"), ("reference", "W10=")):
+        with pytest.raises(QuoteStoreError, match="not one this list gave"):
+            book.policies(actor=ANA, sort=sort, cursor=cursor)  # type: ignore[arg-type]

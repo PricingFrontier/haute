@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal, TypeVar
+from typing import Annotated, Any, TypeVar
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -43,6 +43,10 @@ from haute._quote_store import (
     AppQuote,
     Endorsement,
     OpenQuote,
+    PolicyList,
+    PolicyRow,
+    PolicySort,
+    PolicyStatus,
     PricedOutputs,
     QuoteBook,
     QuoteLockedError,
@@ -106,6 +110,12 @@ from haute.schemas import (
     WorkbenchAppEndorsementCheck,
     WorkbenchAppEndorsementWarning,
     WorkbenchAppPeopleResponse,
+    WorkbenchAppPoliciesResponse,
+    WorkbenchAppPolicyEntry,
+    WorkbenchAppPolicyQuote,
+    WorkbenchAppPolicyRenewal,
+    WorkbenchAppPolicyResponse,
+    WorkbenchAppPolicyRow,
     WorkbenchAppPreviousVersion,
     WorkbenchAppQuote,
     WorkbenchAppQuoteActivityEntry,
@@ -196,9 +206,13 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         saved_by=quote.saved_by,
         priced=quote.priced,
         priced_release=quote.priced_release,
+        term=quote.term,
         bound_option=quote.bound_option,
         current_option=quote.current_option,
+        previous_ends=quote.previous_ends,
+        next_bound=quote.next_bound,
         earliest=quote.earliest,
+        endorsements=quote.endorsements,
         endorsed_from=quote.endorsed_from,
         out_of_date=quote.out_of_date,
         final_by=quote.final_by,
@@ -214,6 +228,32 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         source_option=None if source is None else source.option,
         source_label=None if source is None else identity_label(source.reference, source.option),
         relation=None if source is None else source.relation,
+    )
+
+
+def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
+    """A reference as the Quotes page's route answers it."""
+    return WorkbenchAppPolicyRow(
+        reference=row.reference,
+        title=row.title,
+        insured=row.insured,
+        broker=row.broker,
+        inception_date=_iso(row.inception_date),
+        status=row.status,
+        cancelled_from=_iso(row.cancelled_from),
+        renews_on=_iso(row.renews_on),
+        archived=row.archived,
+        in_progress=[
+            WorkbenchAppPolicyEntry(
+                option=entry.option,
+                kind=entry.kind,
+                number=entry.number,
+                stage=entry.stage,
+                assignee=entry.assignee,
+            )
+            for entry in row.in_progress
+        ],
+        saved_at=row.saved_at.isoformat(),
     )
 
 
@@ -529,24 +569,24 @@ def quote_router(app: QuoteApp) -> APIRouter:
             moved=_moved(app.form, opened.outputs, shown),
         )
 
-    @router.get("/quotes", response_model=WorkbenchAppQuotesResponse)
-    async def list_quotes(
+    @router.get("/policies", response_model=WorkbenchAppPoliciesResponse)
+    async def list_policies(
         http: Request,
-        view: Literal["mine", "team", "archived"] = "mine",
-        stage: Annotated[list[WorkbenchAppQuoteStage] | None, Query()] = None,
+        view: PolicyList = "all",
+        status: PolicyStatus | None = None,
         search: str = Query(default="", max_length=200),
         assignee: str | None = Query(default=None, max_length=320),
-        sort: Literal["saved", "reference", "insured"] = "saved",
+        sort: PolicySort = "saved",
         cursor: str | None = Query(default=None, max_length=2000),
         limit: int = Query(default=PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    ) -> WorkbenchAppQuotesResponse:
+    ) -> WorkbenchAppPoliciesResponse:
         actor: str = http.state.principal
         page = await _call(
             app,
-            lambda book: book.page(
+            lambda book: book.policies(
                 actor=actor,
                 view=view,
-                stages=stage or (),
+                status=status,
                 search=search,
                 assignee=assignee,
                 sort=sort,
@@ -555,10 +595,49 @@ def quote_router(app: QuoteApp) -> APIRouter:
             ),
             use="list",
         )
-        return WorkbenchAppQuotesResponse(
-            quotes=[quote_model(quote) for quote in page.quotes],
+        return WorkbenchAppPoliciesResponse(
+            policies=[policy_model(row) for row in page.policies],
             next_cursor=page.next_cursor,
             counts=page.counts,
+        )
+
+    @router.get("/policies/{reference}", response_model=WorkbenchAppPolicyResponse)
+    async def open_policy(reference: str) -> WorkbenchAppPolicyResponse:
+        policy = await _call(app, lambda book: book.policy(reference))
+        return WorkbenchAppPolicyResponse(
+            **policy_model(policy.row).model_dump(),
+            entries=[
+                WorkbenchAppPolicyQuote(
+                    **quote_model(entry).model_dump(),
+                    kind=entry.kind,
+                    number=policy.numbers[entry.option],
+                )
+                for entry in policy.entries
+            ],
+            leads=policy.leads,
+            in_force=policy.in_force,
+            renewed_to=[
+                WorkbenchAppPolicyRenewal(
+                    reference=renewal.reference, source_option=renewal.source_option
+                )
+                for renewal in policy.renewed_to
+            ],
+        )
+
+    @router.get("/quotes", response_model=WorkbenchAppQuotesResponse)
+    async def list_quotes(
+        stage: Annotated[list[WorkbenchAppQuoteStage] | None, Query()] = None,
+        cursor: str | None = Query(default=None, max_length=2000),
+        limit: int = Query(default=PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    ) -> WorkbenchAppQuotesResponse:
+        """The quotes not archived, newest saved first, for the impact report, which asks an
+        app of any release: one from before the policy's page took a list and an order too."""
+        page = await _call(
+            app,
+            lambda book: book.page(stages=stage or (), cursor=cursor, limit=limit),
+        )
+        return WorkbenchAppQuotesResponse(
+            quotes=[quote_model(quote) for quote in page.quotes], next_cursor=page.next_cursor
         )
 
     @router.post("/quotes", response_model=WorkbenchAppQuoteResponse)
@@ -582,6 +661,7 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 body.source.option,
                 body.source.relation,
                 body.source.content_version,
+                body.source.continues,
             )
         made = await _call(
             app,

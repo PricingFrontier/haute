@@ -8,7 +8,7 @@
  */
 import type { QuoteSave, QuoteSource } from "../api/app"
 import { apiErrorCode, apiErrorMessage, apiErrorRawDetail, apiErrorStatus } from "../api/errors"
-import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppRelatedQuote } from "../api/types"
+import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppPolicyRow, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppRelatedQuote } from "../api/types"
 import type { SamplePrice } from "../stores/useWorkbenchPricingStore"
 import { canonicalJson } from "../utils/canonicalJson"
 import { formatValue } from "../utils/formatValue"
@@ -336,16 +336,16 @@ export function refusalOf(error: unknown): Refusal | null {
 
 // ── The Quotes page's columns ────────────────────────────────────────────
 
+/** The quote_details columns the Quotes page lists after the quote's reference and title. */
+const LISTED = ["insured", "broker", "inception_date"] as const satisfies readonly QuoteDetailName[]
+
 export interface ListColumn {
-  /** The quote_details column's name, which the quote's details are keyed by. */
-  key: string
+  /** The quote_details column's name, which a listed policy's own values are keyed by. */
+  key: (typeof LISTED)[number]
   label: string
   /** The schema column, which says how a value shows; null when the sheets have none. */
   column: SchemaColumn | null
 }
-
-/** The quote_details columns the Quotes page lists after the quote's reference and title. */
-const LISTED = ["insured", "broker", "inception_date"] as const satisfies readonly QuoteDetailName[]
 
 /** The quote_details column `key` of `form`'s schema, or null when it has none. */
 function detailColumn(form: FormSpec | null, key: string): SchemaColumn | null {
@@ -380,7 +380,7 @@ export function listColumns(form: FormSpec | null): ListColumn[] {
 }
 
 /** A value as the list shows it: a date as a day, a number as its column formats it, a dash when blank. */
-export function listValue(column: ListColumn, value: unknown): string {
+export function listValue(column: Pick<ListColumn, "column">, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—"
   if (typeof value === "boolean") return value ? "Yes" : "No"
   if (column.column?.type === "date" && typeof value === "string") return dayText(value)
@@ -393,6 +393,9 @@ export function listValue(column: ListColumn, value: unknown): string {
 
 /** The stage as the app names it. */
 export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final", bound: "Bound", quote: "Quote", actioned: "Actioned" }
+
+/** A policy's status as the app names it. */
+export const STATUS_LABEL: Record<WorkbenchAppPolicyRow["status"], string> = { draft: "Draft", final: "Final", bound: "Bound", cancelled: "Cancelled" }
 
 // ── Time ─────────────────────────────────────────────────────────────────
 

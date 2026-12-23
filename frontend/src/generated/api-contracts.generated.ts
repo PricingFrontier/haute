@@ -6806,22 +6806,69 @@ export interface WorkbenchAppPriceResponse {
   };
 }
 /**
- * A page of a list of quotes, the cursor of the next, and each list's and stage's
- * count.
+ * A page of a list of references, the cursor of the next, and each list's and status's count
+ * of them.
  */
-export interface WorkbenchAppQuotesResponse {
+export interface WorkbenchAppPoliciesResponse {
   counts: {
     [k: string]: number;
   };
   next_cursor: string | null;
-  quotes: WorkbenchAppQuote[];
+  policies: WorkbenchAppPolicyRow[];
 }
 /**
- * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
- * with who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,
- * in UTC.
+ * A reference as the Quotes page lists it: what its leading entry holds, where it stands,
+ * what is in progress under it, and when any entry of it was last saved.
  */
-export interface WorkbenchAppQuote {
+export interface WorkbenchAppPolicyRow {
+  archived: boolean;
+  broker: string | null;
+  cancelled_from: string | null;
+  in_progress: WorkbenchAppPolicyEntry[];
+  inception_date: string | null;
+  insured: string | null;
+  reference: string;
+  renews_on: string | null;
+  saved_at: string;
+  status: 'draft' | 'final' | 'bound' | 'cancelled';
+  title: string;
+}
+/**
+ * An entry in progress under a reference, as the Quotes page names it.
+ */
+export interface WorkbenchAppPolicyEntry {
+  assignee: string;
+  kind: 'new' | 'mta' | 'cancellation';
+  number: number;
+  option: number;
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
+}
+/**
+ * Everything under one reference: its entries in the order they were made, the option that
+ * leads it, the one in force today (null while none is), and the references it was renewed
+ * to.
+ */
+export interface WorkbenchAppPolicyResponse {
+  archived: boolean;
+  broker: string | null;
+  cancelled_from: string | null;
+  entries: WorkbenchAppPolicyQuote[];
+  in_force: number | null;
+  in_progress: WorkbenchAppPolicyEntry[];
+  inception_date: string | null;
+  insured: string | null;
+  leads: number;
+  reference: string;
+  renewed_to: WorkbenchAppPolicyRenewal[];
+  renews_on: string | null;
+  saved_at: string;
+  status: 'draft' | 'final' | 'bound' | 'cancelled';
+  title: string;
+}
+/**
+ * An entry of a policy, as the policy's page shows it.
+ */
+export interface WorkbenchAppPolicyQuote {
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
@@ -6834,16 +6881,21 @@ export interface WorkbenchAppQuote {
   };
   earliest: string | null;
   endorsed_from: string | null;
+  endorsements: number;
   final_at: string | null;
   final_by: string | null;
+  kind: 'new' | 'mta' | 'cancellation';
   label: string;
   locked_at: string | null;
   locked_by: string | null;
+  next_bound: number | null;
   note: string;
   note_at: string | null;
   note_by: string | null;
+  number: number;
   option: number;
   out_of_date: string | null;
+  previous_ends: string | null;
   priced: boolean;
   priced_release: string | null;
   reference: string;
@@ -6854,8 +6906,16 @@ export interface WorkbenchAppQuote {
   source_option: number | null;
   source_reference: string | null;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
+  term: number;
   title: string;
   version: number;
+}
+/**
+ * A reference a policy was renewed to, and which of its entries was, by its option.
+ */
+export interface WorkbenchAppPolicyRenewal {
+  reference: string;
+  source_option: number;
 }
 /**
  * A quote with what it holds: its values as on the release's sheets, its output tables
@@ -6880,6 +6940,51 @@ export interface WorkbenchAppQuoteResponse {
       [k: string]: string | boolean;
     }[];
   };
+}
+/**
+ * An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
+ * with who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,
+ * in UTC.
+ */
+export interface WorkbenchAppQuote {
+  archived: boolean;
+  archived_at: string | null;
+  archived_by: string | null;
+  assignee: string;
+  bound_option: number | null;
+  content_version: number;
+  current_option: number | null;
+  details: {
+    [k: string]: string | number | boolean | null;
+  };
+  earliest: string | null;
+  endorsed_from: string | null;
+  endorsements: number;
+  final_at: string | null;
+  final_by: string | null;
+  label: string;
+  locked_at: string | null;
+  locked_by: string | null;
+  next_bound: number | null;
+  note: string;
+  note_at: string | null;
+  note_by: string | null;
+  option: number;
+  out_of_date: string | null;
+  previous_ends: string | null;
+  priced: boolean;
+  priced_release: string | null;
+  reference: string;
+  relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation' | null;
+  saved_at: string;
+  saved_by: string;
+  source_label: string | null;
+  source_option: number | null;
+  source_reference: string | null;
+  stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
+  term: number;
+  title: string;
+  version: number;
 }
 /**
  * The quote as the change left it.
@@ -7247,8 +7352,8 @@ export interface WorkbenchAppPreviousVersion {
 /**
  * A new quote, made unpriced from the values on the sheets and priced as it opens.
  * ``operation`` makes a repeated creation make one quote; ``reference`` is the reference the
- * underwriter keyed, which every creation names but an alternative's, an MTA's and a
- * cancellation's, which take their source's.
+ * underwriter keyed, which every creation names but an alternative's, an MTA's, a
+ * cancellation's and that of a renewal that continues, which take their source's.
  */
 export interface WorkbenchAppQuoteCreateRequest {
   form_revision: string;
@@ -7270,6 +7375,7 @@ export interface WorkbenchAppQuoteCreateRequest {
  */
 export interface WorkbenchAppQuoteSource {
   content_version?: number | null;
+  continues?: boolean;
   option: number;
   reference: string;
   relation: 'duplicate' | 'renewal' | 'alternative' | 'mta' | 'cancellation';

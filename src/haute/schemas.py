@@ -818,6 +818,8 @@ class WorkbenchAppPriceResponse(BaseModel):
 
 WorkbenchAppQuoteStage = Literal["draft", "final", "bound", "quote", "actioned"]
 WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
+WorkbenchAppTransactionType = Literal["new", "mta", "cancellation"]
+WorkbenchAppPolicyStatus = Literal["draft", "final", "bound", "cancelled"]
 
 
 class WorkbenchAppQuote(BaseModel):
@@ -847,14 +849,23 @@ class WorkbenchAppQuote(BaseModel):
     #: Whether the output tables hold a pricing, and the release that priced it.
     priced: bool = False
     priced_release: str | None = None
-    #: The option of its reference that is bound, itself among them; null while none is.
+    #: Which of its reference's terms it is of, from 1.
+    term: int
+    #: The option of its term that is bound, itself among them; null while none is.
     bound_option: int | None = None
-    #: The option its reference's policy stands at, bound or the newest actioned, itself among
-    #: them; null while none is bound.
+    #: The option its term stands at, bound or the newest actioned, itself among them; null
+    #: while none is bound.
     current_option: int | None = None
+    #: The day the term before its own ends; null in the first term, and while that one has none
+    #: bound.
+    previous_ends: str | None = None
+    #: The option bound in the term after its own; null while none is.
+    next_bound: int | None = None
     #: The earliest day a change can take effect on: this one's own, at quote, and otherwise one
     #: made of it; null when it is not known.
     earliest: str | None = None
+    #: How many endorsements it has had, whatever was saved since.
+    endorsements: int
     #: The effective date of its newest endorsement; null when it has none, or was saved since.
     endorsed_from: str | None = None
     #: What was done since an MTA or a cancellation at quote was made that it would undo, said
@@ -878,12 +889,76 @@ class WorkbenchAppQuote(BaseModel):
 
 
 class WorkbenchAppQuotesResponse(BaseModel):
-    """A page of a list of quotes, the cursor of the next, and each list's and stage's
-    count."""
+    """A page of a list of quotes, and the cursor of the next."""
 
     quotes: list[WorkbenchAppQuote]
     next_cursor: str | None = None
+
+
+class WorkbenchAppPolicyEntry(BaseModel):
+    """An entry in progress under a reference, as the Quotes page names it."""
+
+    option: int
+    kind: WorkbenchAppTransactionType
+    #: Which of its term's entries of its kind it is, from 1.
+    number: int
+    stage: WorkbenchAppQuoteStage
+    assignee: str
+
+
+class WorkbenchAppPolicyRow(BaseModel):
+    """A reference as the Quotes page lists it: what its leading entry holds, where it stands,
+    what is in progress under it, and when any entry of it was last saved."""
+
+    reference: str
+    title: str
+    insured: str | None = None
+    broker: str | None = None
+    inception_date: str | None = None
+    status: WorkbenchAppPolicyStatus
+    #: The day its cancellation takes effect on, come or to come; null while none is actioned.
+    cancelled_from: str | None = None
+    #: The day its next term, bound, begins; null while that is not bound.
+    renews_on: str | None = None
+    #: Every entry of it is archived.
+    archived: bool = False
+    in_progress: list[WorkbenchAppPolicyEntry]
+    saved_at: str
+
+
+class WorkbenchAppPoliciesResponse(BaseModel):
+    """A page of a list of references, the cursor of the next, and each list's and status's count
+    of them."""
+
+    policies: list[WorkbenchAppPolicyRow]
+    next_cursor: str | None = None
     counts: dict[str, int]
+
+
+class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
+    """An entry of a policy, as the policy's page shows it."""
+
+    kind: WorkbenchAppTransactionType
+    #: Which of its term's entries of its kind it is, from 1.
+    number: int
+
+
+class WorkbenchAppPolicyRenewal(BaseModel):
+    """A reference a policy was renewed to, and which of its entries was, by its option."""
+
+    reference: str
+    source_option: int
+
+
+class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):
+    """Everything under one reference: its entries in the order they were made, the option that
+    leads it, the one in force today (null while none is), and the references it was renewed
+    to."""
+
+    entries: list[WorkbenchAppPolicyQuote]
+    leads: int
+    in_force: int | None = None
+    renewed_to: list[WorkbenchAppPolicyRenewal]
 
 
 class WorkbenchAppQuoteResponse(BaseModel):
@@ -909,6 +984,14 @@ class WorkbenchAppQuoteSource(BaseModel):
     #: The ``content_version`` of the source the window of an MTA or a cancellation was filled
     #: from; none for any other.
     content_version: int | None = Field(default=None, ge=0)
+    #: Asked of a renewal: under its source's reference, in the term after its source's.
+    continues: bool = False
+
+    @model_validator(mode="after")
+    def _continues_a_policy_it_renews(self) -> Self:
+        if self.continues and self.relation != "renewal":
+            raise ValueError("nothing but a renewal continues its source's reference")
+        return self
 
     @model_validator(mode="after")
     def _names_the_contents_it_changes(self) -> Self:
@@ -923,8 +1006,8 @@ class WorkbenchAppQuoteSource(BaseModel):
 class WorkbenchAppQuoteCreateRequest(BaseModel):
     """A new quote, made unpriced from the values on the sheets and priced as it opens.
     ``operation`` makes a repeated creation make one quote; ``reference`` is the reference the
-    underwriter keyed, which every creation names but an alternative's, an MTA's and a
-    cancellation's, which take their source's."""
+    underwriter keyed, which every creation names but an alternative's, an MTA's, a
+    cancellation's and that of a renewal that continues, which take their source's."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName

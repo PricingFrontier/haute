@@ -144,6 +144,6 @@ The app starts whatever its database holds. Until the tables fit its release, it
 
 These are fine: a column holding more than the schema's SQL makes, a key or index named otherwise, and a missing index that isn't unique.
 
-Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
+Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a policy's page or a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
 
 The app's identity needs to read, insert and change `quote_details`, to read, insert and delete in the form's other tables, and to read and insert in `haute_activity`.

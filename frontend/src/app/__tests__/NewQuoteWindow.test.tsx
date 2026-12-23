@@ -404,12 +404,12 @@ describe("NewQuoteWindow", () => {
     await vi.waitFor(() => expect(create()).toHaveTextContent("Creating…"))
 
     await act(async () => {
-      await navigate("/?view=team", { force: true })
+      await navigate("/?view=mine", { force: true })
     })
     await act(async () => answering(made()))
 
     await vi.waitFor(() => expect(screen.queryByTestId("new-quote-window")).toBeNull())
-    expect(`${window.location.pathname}${window.location.search}`).toBe("/?view=team")
+    expect(`${window.location.pathname}${window.location.search}`).toBe("/?view=mine")
     expect(readKeptCreation(KEPT)).toBeNull()
   })
 
@@ -545,13 +545,16 @@ describe("NewQuoteWindow", () => {
     expect(within(windowShown()).getByRole("button", { name: "Create" })).toBeInTheDocument()
   })
 
+  const renewal = { reference: "Q-000001", option: 1, relation: "renewal" as const }
+  const pick = (which: string) => fireEvent.click(within(windowShown()).getByRole("radio", { name: which }))
+
   it("fills a renewal from the quote as it is kept, its reference blank and is_renewal ticked, and makes it from that quote", async () => {
     const values = { policy: [{ state: "CA" }], quote_details: [{ quote_reference: "Q-000001", quote_option: "1", stage: "final", quote_name: "Fleet", insured: "Acme" }] }
     vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final" }, { values, dropped: ["equipment row 2 (Crane)"] }))
     vi.mocked(createAppQuote).mockResolvedValue(made({ reference: "DEF-2", relation: "renewal" }))
     shown()
 
-    await act(() => store().openDerived({ reference: "Q-000001", option: 1, relation: "renewal" }, { label: "Q-000001/1" }))
+    await act(() => store().openDerived(renewal, { label: "Q-000001/1" }))
 
     expect(screen.getByRole("dialog", { name: "Renew Q-000001/1" })).toBeInTheDocument()
     expect(openAppQuote).toHaveBeenCalledWith("Q-000001", 1)
@@ -559,15 +562,81 @@ describe("NewQuoteWindow", () => {
     expect(field("Quote name")).toHaveValue("Fleet")
     expect(field("Is renewal")).toBeChecked()
     expect(field("Quote reference")).toHaveValue("")
+    expect(field("Quote reference")).toBeDisabled()
+    pick("New reference")
     expect(screen.getByTestId("new-quote-dropped")).toHaveTextContent("No place on the current sheets for: equipment row 2 (Crane).")
     key("Quote reference", "DEF-2")
     fireEvent.click(create())
 
     await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/DEF-2/1/edit"))
     const [body, source, reference] = vi.mocked(createAppQuote).mock.calls[0]
-    expect([source, reference]).toEqual([{ reference: "Q-000001", option: 1, relation: "renewal" }, "DEF-2"])
+    expect([source, reference]).toEqual([{ ...renewal, continues: false }, "DEF-2"])
     // Without the details the app set for its source, which are not the new quote's; its name kept.
     expect(body.values).toEqual({ policy: [{ state: "CA" }], quote_details: [{ quote_name: "Fleet", insured: "Acme", is_renewal: true }] })
+  })
+
+  it("asks which reference a renewal goes under before it is made, and makes one that continues under its source's", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "bound" }))
+    vi.mocked(createAppQuote).mockRejectedValueOnce(new ServerUnreachableError("/api/app/quotes", new TypeError("Failed to fetch"))).mockResolvedValue(made({ reference: "Q-000001", option: 2, relation: "renewal", term: 2 }))
+    shown()
+    await act(() => store().openDerived(renewal, { label: "Q-000001/1" }))
+    key("Quote name", "Fleet 2027")
+
+    const continued = within(windowShown()).getByRole("radio", { name: "Continue Q-000001" })
+    const other = within(windowShown()).getByRole("radio", { name: "New reference" })
+    expect([continued, other].map((radio) => (radio as HTMLInputElement).checked)).toEqual([false, false])
+    expect(create()).toBeDisabled()
+    expect(create()).toHaveAttribute("title", "Pick Continue or New reference")
+    await act(async () => store().create())
+    expect(createAppQuote).not.toHaveBeenCalled()
+
+    // Under a new one its reference is keyed; continued, it is its source's and takes no typing.
+    pick("New reference")
+    expect(create()).toHaveAttribute("title", "Quote reference: Required")
+    key("Quote reference", "DEF-2")
+    expect(create()).toBeEnabled()
+    pick("Continue Q-000001")
+    expect(field("Quote reference")).toHaveValue("Q-000001")
+    expect(field("Quote reference")).toBeDisabled()
+    pick("New reference")
+    expect(field("Quote reference")).toHaveValue("")
+    pick("Continue Q-000001")
+    fireEvent.click(create())
+
+    // Its answer lost, it is offered again as it was picked, and sent again exactly so.
+    await screen.findByTestId("new-quote-unknown")
+    fireEvent.click(within(windowShown()).getByRole("button", { name: "Close" }))
+    act(() => store().openNew())
+    expect(within(windowShown()).getByRole("radio", { name: "Continue Q-000001" })).toBeChecked()
+    fireEvent.click(screen.getByTestId("new-quote-try-again"))
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/Q-000001/2/edit"))
+    const sent = vi.mocked(createAppQuote).mock.calls
+    expect(sent[0].slice(1, 3)).toEqual([{ ...renewal, continues: true }, null])
+    expect(sent[1]).toEqual(sent[0])
+  })
+
+  it("continues no reference whose next term is bound, naming the option to renew instead", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "bound", next_bound: 4 }))
+    shown()
+    await act(() => store().openDerived(renewal, { label: "Q-000001/1" }))
+
+    const continued = within(windowShown()).getByRole("radio", { name: "Continue Q-000001" })
+    expect(continued).toBeDisabled()
+    expect(continued.closest("label")).toHaveAttribute("title", "Q-000001/4 is bound for the next term")
+    act(() => store().setContinues(true))
+    expect(store().shown?.continues).toBeNull()
+    pick("New reference")
+    expect(field("Quote reference")).toBeEnabled()
+  })
+
+  it("asks no other quote which reference it goes under", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final" }))
+    shown()
+    for (const relation of ["duplicate", "alternative"] as const) {
+      await act(() => store().openDerived({ ...renewal, relation }))
+      expect(within(windowShown()).queryByRole("radio")).toBeNull()
+      act(() => store().close())
+    }
   })
 
   it("says why the quote to fill it from could not be read, and makes nothing", async () => {
@@ -585,7 +654,7 @@ describe("NewQuoteWindow", () => {
     act(() => store().openNew())
 
     await act(async () => {
-      await navigate("/?view=team", { force: true })
+      await navigate("/?view=mine", { force: true })
     })
 
     expect(screen.queryByTestId("new-quote-window")).toBeNull()

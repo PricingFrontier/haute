@@ -232,7 +232,7 @@ def test_the_shared_readers_refuse_in_words(read: object, text: str) -> None:
 _READS_WHAT_WAS_WRITTEN_FOR_IT = {
     "_temporal_text.py": 4,  # behind _refuse_what_pythons_read_apart, each of them
     "schemas.py": 2,  # created_at and generated_at of the server's own responses
-    "_quote_store/_book.py": 1,  # the saved time of a list page's own cursor
+    "_quote_store/_policy_list.py": 1,  # the saved time of a list page's own cursor
     "modelling/_candidate_run.py": 1,  # trained_at, as the training run wrote it
     "_ci_lock_run.py": 1,  # GitHub's created_at of a workflow run
     "_uc_transport.py": 1,  # a claim's heartbeat, as Haute stamped it

@@ -21,7 +21,7 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -59,6 +59,11 @@ from haute._workbench_form import (
 
 #: Haute's own table: what was done to each quote.
 ACTIVITY_TABLE = "haute_activity"
+
+#: A quote's stage: draft, final or bound; or, an MTA's or a cancellation's, quote or actioned.
+Stage = Literal["draft", "final", "bound", "quote", "actioned"]
+#: The stages of the versions of a policy, no price of a quote changing at either.
+LOCKED_STAGES: tuple[Stage, ...] = ("bound", "actioned")
 
 #: The longest reference a quote keys, its option's place, a principal, a release, a stage,
 #: a relation and an operation key.
@@ -180,6 +185,8 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     # The quote's version when what it holds last changed, and its source's as it was made.
     ("content_version", BigInteger, True),
     ("source_version", BigInteger, True),
+    # Which of its reference's terms the quote is of, from 1.
+    ("term", BigInteger, True),
     ("handover_note", _text, True),
     ("note_by", lambda: _exact(PRINCIPAL_LENGTH), True),
     ("note_at", UtcDateTime, True),

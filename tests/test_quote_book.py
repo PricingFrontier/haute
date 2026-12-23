@@ -933,16 +933,18 @@ def test_a_bound_quote_takes_no_save_amendment_or_archiving(book: QuoteBook) -> 
     assert (assigned.stage, assigned.assignee, assigned.locked_by) == ("bound", JO, ANA)
 
 
-def test_a_reference_has_one_bound_option_and_the_rest_are_no_way_on(book: QuoteBook) -> None:
+def test_a_term_has_one_bound_option_and_the_rest_are_no_way_on(book: QuoteBook) -> None:
     first = final_quote(book)
     second = final_quote(book, None, Source("A-1", 1, "alternative"))
     draft = make(book, None, source=Source("A-1", 1, "alternative"), values=policy_values())
     bound = bind(book, second)
 
-    with pytest.raises(QuoteLockedError, match="A-1/2 is bound already: a reference has one"):
+    with pytest.raises(QuoteLockedError, match="A-1/2 is bound already: a term has one"):
         bind(book, first)
     for option in (1, 2, 3):
-        with pytest.raises(QuoteLockedError, match="A-1/2 is bound, so A-1 takes no alternative"):
+        with pytest.raises(
+            QuoteLockedError, match="A-1/2 is bound, so its term takes no alternative"
+        ):
             make(book, None, source=Source("A-1", option, "alternative"))
     with pytest.raises(QuoteLockedError, match="A-1/2 is bound: renew it rather than A-1/1"):
         make(book, "R-1", source=Source("A-1", 1, "renewal"))
@@ -1016,25 +1018,27 @@ def test_a_bind_and_an_undo_sent_again_act_once(book: QuoteBook) -> None:
     assert book.get("A-1", 1) == back
 
 
-def test_the_list_narrows_to_and_counts_each_stage(book: QuoteBook) -> None:
+def test_the_quotes_of_each_stage_are_paged_newest_saved_first(book: QuoteBook) -> None:
     make(book, "D-1")
     final_quote(book, "F-1")
     bind(book, final_quote(book, "B-1"))
+    put_by = make(book, "X-1")
+    book.archive("X-1", 1, version=put_by.version, actor=ANA)
 
     def listed(*stages: Any) -> list[str]:
-        page = book.page(actor=ANA, view="team", stages=stages, sort="reference")
-        return [quote.label for quote in page.quotes]
+        return [quote.label for quote in book.page(stages=stages).quotes]
 
-    assert listed() == ["B-1/1", "D-1/1", "F-1/1"]
+    assert listed() == ["B-1/1", "F-1/1", "D-1/1"]
     assert listed("bound") == ["B-1/1"]
     assert listed("bound", "final") == ["B-1/1", "F-1/1"]
-    page = book.page(actor=ANA, view="team", stages=("bound",))
-    assert {stage: page.counts[stage] for stage in ("draft", "final", "bound")} == {
-        "draft": 1,
-        "final": 1,
-        "bound": 1,
-    }
-    assert page.quotes[0].bound_option == 1
+    assert book.page(stages=("bound",)).quotes[0].bound_option == 1
+
+    first = book.page(limit=2)
+    second = book.page(limit=2, cursor=first.next_cursor)
+    assert [quote.reference for quote in first.quotes + second.quotes] == ["B-1", "F-1", "D-1"]
+    assert second.next_cursor is None
+    with pytest.raises(QuoteStoreError, match="not one this list gave"):
+        book.page(cursor=book.policies(actor=ANA, limit=1).next_cursor)
 
 
 def _sent_as_the_first_was_checked(
@@ -1205,10 +1209,12 @@ def test_a_write_of_one_option_and_a_bind_of_another_both_land_on_a_locking_sql_
     "read",
     [
         lambda app, held: app.read("A-1", 2).quote,
-        lambda app, held: app.page(actor=ANA, view="team").quotes[0],
-        lambda app, held: app.page(actor=ANA, view="team", sort="reference").quotes[0],
+        lambda app, held: app.page().quotes[0],
+        lambda app, held: app.policies(actor=ANA).policies[0],
+        lambda app, held: app.policies(actor=ANA, sort="reference", search="A-1").policies[0],
+        lambda app, held: app.policy("A-1").row,
     ],
-    ids=["open", "list", "list-by-reference"],
+    ids=["open", "report", "list", "list-searched", "policy"],
 )
 def test_a_quote_read_as_it_is_bound_ends_neither_on_a_locking_sql_server(
     sqlserver_locking: Target, read: Any
@@ -1264,27 +1270,32 @@ def test_two_references_binds_are_undone_at_once_on_a_locking_sql_server(
     assert [(each.reference, each.stage) for each in undone] == [("A-1", "final"), ("B-1", "final")]
 
 
-def test_a_list_whose_rows_and_options_bound_disagree_is_read_again(
-    book: QuoteBook, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "read",
+    [lambda book: book.page().quotes[0], lambda book: book.policy("A-1").entries[0]],
+    ids=["report", "policy"],
+)
+def test_quotes_whose_rows_and_options_bound_disagree_are_read_again(
+    book: QuoteBook, monkeypatch: pytest.MonkeyPatch, read: Any
 ) -> None:
     """As an Undo landing between the two reads leaves them: the row bound, and no version."""
     bind(book, final_quote(book))
-    read, between = book._policies, [1]
+    versions, between = book._policies, [1]
 
     def moved(*args: Any) -> Any:
         if between[0]:
             between[0] -= 1
-            return replace(read(*args), versions={})
-        return read(*args)
+            return replace(versions(*args), versions={})
+        return versions(*args)
 
     monkeypatch.setattr(book, "_policies", moved)
 
-    (seen,) = book.page(actor=ANA, view="team").quotes
+    seen = read(book)
     assert (seen.stage, seen.bound_option) == ("bound", 1)
 
     between[0] = 100
     with pytest.raises(QuoteStoreError, match="kept changing"):
-        book.page(actor=ANA, view="team")
+        read(book)
 
 
 def _given(parameters: Any) -> tuple[Any, ...]:
@@ -1476,7 +1487,7 @@ def test_a_quote_kept_before_its_type_was_opens_and_is_listed_as_new(
 
     assert opened.quote.details["transaction_type"] == "new"
     assert opened.values["quote_details"][0]["transaction_type"] == "new"
-    [listed] = book.page(actor=ANA, view="team").quotes
+    [listed] = book.page().quotes
     assert listed.details["transaction_type"] == "new"
 
 
@@ -1877,30 +1888,7 @@ def test_a_pricing_that_does_not_fit_the_quotes_rows_is_not_saved(
     assert sql(store, "SELECT premium FROM equipment") == [(None,), (None,)]
 
 
-# ── The Quotes page, the activity and the people ────────────────────────────
-
-
-def test_the_quotes_page_lists_searches_counts_and_pages(book: QuoteBook) -> None:
-    for number in range(1, 4):
-        make(book, f"Q-{number}", values=values(quote_details=[{"insured": f"Insured {number}"}]))
-    jo = make(book, "JO-1", values=values(quote_details=[{"insured": "Zed"}]))
-    book.assign("JO-1", 1, version=jo.version, actor=ANA, assignee=JO)
-
-    mine = book.page(actor=ANA, view="mine")
-    assert [quote.reference for quote in mine.quotes] == ["Q-3", "Q-2", "Q-1"]
-    assert (
-        mine.counts["mine"],
-        mine.counts["team"],
-        mine.counts["draft"],
-        mine.counts["final"],
-        mine.counts["bound"],
-    ) == (3, 4, 3, 0, 0)
-    assert [q.reference for q in book.page(actor=ANA, view="team", search="q-2").quotes] == ["Q-2"]
-    assert [q.reference for q in book.page(actor=ANA, view="team", search="zed").quotes] == ["JO-1"]
-    first = book.page(actor=ANA, view="team", sort="reference", limit=2)
-    second = book.page(actor=ANA, view="team", sort="reference", limit=2, cursor=first.next_cursor)
-    assert [q.reference for q in first.quotes + second.quotes] == ["JO-1", "Q-1", "Q-2", "Q-3"]
-    assert second.next_cursor is None
+# ── The activity and the people ─────────────────────────────────────────────
 
 
 def test_a_quotes_activity_names_who_did_what_and_the_quotes_made_from_it(book: QuoteBook) -> None:

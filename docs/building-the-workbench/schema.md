@@ -118,7 +118,7 @@ A CSV saved from Excel reads as it is.
 
 Every workbench has Haute's own table, `quote_details`. It is first in the schema and stays there.
 
-It is one row of the quote's administration, the same for every company and line of business. The underwriter app keeps it with each saved quote and lists it on its Quotes page.
+It is one row of the quote's administration, the same for every company and line of business. The underwriter app keeps it with each saved quote and lists quotes by it.
 
 Its columns are fixed, in this order:
 

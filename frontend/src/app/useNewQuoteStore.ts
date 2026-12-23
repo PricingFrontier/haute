@@ -7,7 +7,8 @@
  * source's reference, which takes no typing; MTA and Cancel policy from the policy's current
  * version, under its reference too, asking when the change takes effect and why, over the
  * contents it was filled from, which the creation names; Save as new from the values on the open quote's
- * sheets. The reference and the quote's name must be keyed, the name as it is never changed
+ * sheets. Renew asks first whether the renewal continues its source's reference, as its next term,
+ * or takes a new one, and picks neither. The reference and the quote's name must be keyed, the name as it is never changed
  * after: a required detail left empty is asked for as the quote is marked final. Create makes
  * the whole creation once and keeps it in the tab as it is sent: refused, it is let go and the
  * window takes typing again, saying why; unanswered, it may have been made, so it is kept and
@@ -27,7 +28,7 @@ import { CHANGE_CHECKS, changePeriod, inPeriod, periodText, type Period } from "
 import { isChangeDetail, isLockedInput, untypedDetails, type TransactionType } from "../utils/quoteIdentity"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, managedDetails, referenceName, type SampleRow, type SampleValue, type ShownField } from "../utils/workbenchForm"
 import { answer, newest, requestKind, under } from "../utils/answers"
-import { quoteKind, underSource, type Relation } from "./quoteActions"
+import { nextBound, quoteKind, underSource, type Relation } from "./quoteActions"
 import {
   appErrorMessage,
   asRenewal,
@@ -54,7 +55,7 @@ import useOpenQuoteStore, { openDraftKey } from "./useOpenQuoteStore"
 export const NAME_COLUMN = QUOTE_DETAILS.quote_name
 
 /** The quote a quote is made from in the window, and how. */
-export type WindowOrigin = Omit<QuoteSource, "content_version">
+export type WindowOrigin = Omit<QuoteSource, "content_version" | "continues">
 
 /**
  * Where the window is: being filled from a quote, or failing to be; taking typing; sending
@@ -77,6 +78,10 @@ export interface NewQuoteWindow {
   /** The values the creation is made over: a new quote's defaults, its source's values or the sheets'. */
   base: Values
   source: QuoteSource | null
+  /** A renewal's: whether it continues its source's reference; null until it is picked. */
+  continues: boolean | null
+  /** Why a renewal cannot continue its source's reference; null while it can. */
+  continueBlock: string | null
   /** Each row of its source that has no place on the current sheets, `table row N (value)`. */
   dropped: string[]
   /** Why the last Create was refused or found no answer, or why the window could not be filled. */
@@ -109,6 +114,8 @@ interface NewQuoteState {
   /** Offer back a creation kept in the tab, its answer lost: true when there is one. */
   offerKept: () => boolean
   setReference: (reference: string) => void
+  /** Pick whether a renewal continues its source's reference. */
+  setContinues: (continues: boolean) => void
   setDetail: (columnId: string, value: SampleValue) => void
   /** Make the quote, once every field fits; with a field that does not, mark them all. */
   create: () => Promise<void>
@@ -148,6 +155,9 @@ export function windowFields(form: FormSpec, kind: TransactionType): ShownField[
   ]
   return columns.map((column) => ({ key: columnKey(table.name, column.name), found: { table, column } }))
 }
+
+/** The window is a renewal's that has not said which reference it goes under. */
+export const asksReference = (shown: Pick<NewQuoteWindow, "source" | "continues">): boolean => shown.source?.relation === "renewal" && shown.continues === null
 
 /** The days the window's change can take effect on; null for a quote of its own. */
 const windowPeriod = (shown: Pick<NewQuoteWindow, "kind" | "earliest" | "details">): Period | null => (shown.kind === "new" ? null : changePeriod(shown.details, shown.earliest))
@@ -222,6 +232,8 @@ function opened(title: string, base: Values, source: QuoteSource | null, address
     details: typedDetails(base, "new"),
     base,
     source,
+    continues: null,
+    continueBlock: null,
     dropped: [],
     error: null,
     taken: null,
@@ -274,7 +286,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
     }
     // One made under its source's reference names none of its own.
     const sending = sendHeld(hold, creation, ({ operation, form_revision, release, values, source, reference }, ticket) =>
-      createAppQuote({ operation, form_revision, release, values }, source, underSource(source?.relation) ? null : reference, ticket))
+      createAppQuote({ operation, form_revision, release, values }, source, underSource(source) ? null : reference, ticket))
     // The window closes nothing while it sends (`shut`), and opens no other: its answer is always
     // the window's.
     await answer([under(fills)], sending, {
@@ -324,6 +336,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
         ...opened(kept.title, kept.values, kept.source, false),
         status: "offered",
         reference: kept.reference,
+        continues: kept.source?.relation === "renewal" ? (kept.source.continues ?? false) : null,
         kind: kept.kind,
         earliest: kept.earliest,
         details: typedDetails(kept.values, kept.kind),
@@ -360,7 +373,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       const source: QuoteSource = { reference, option, relation }
       const belongsTo = [newest(fills)] as const
       const shown = opened(WINDOW_TITLE[relation](options.label ?? "quote"), {}, source, options.addressed ?? false)
-      set({ shown: { ...shown, reference: underSource(relation) ? reference : "", status: "loading" } })
+      set({ shown: { ...shown, reference: underSource(source) ? reference : "", status: "loading" } })
       // Its values on the current sheets, without the details the app set for it.
       await answer(belongsTo, openAppQuote(reference, option), {
         ok: ({ quote, values: held, dropped }) => {
@@ -373,6 +386,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
             source: change === null ? source : { ...source, content_version: quote.content_version },
             kind,
             earliest: kind === "new" ? null : quote.earliest,
+            continueBlock: nextBound(quote),
             base,
             details: typedDetails(base, change === null ? kind : "new"),
             dropped,
@@ -398,7 +412,15 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
 
     setReference: (reference) => {
       const { shown } = get()
-      if (shown?.status === "editing" && !underSource(shown.source?.relation)) update({ reference })
+      if (shown?.status === "editing" && !underSource(shown.source) && !asksReference(shown)) update({ reference })
+    },
+
+    setContinues: (continues) => {
+      const { shown } = get()
+      if (shown?.status !== "editing" || shown.source === null || (continues && shown.continueBlock !== null)) return
+      // Its source's reference while it continues that, none of it in a new one.
+      const reference = continues ? shown.source.reference : shown.continues === true ? "" : shown.reference
+      update({ continues, reference, source: { ...shown.source, continues }, error: null, taken: null })
     },
 
     setDetail: (columnId, value) => {
@@ -410,7 +432,7 @@ const useNewQuoteStore = create<NewQuoteState>()((set, get) => {
       const { shown } = get()
       const { form, revision, release } = useAppStore.getState()
       if (shown === null || shown.status !== "editing" || form === null || release === null) return
-      if (windowBlock(shown) !== null) return
+      if (windowBlock(shown) !== null || asksReference(shown)) return
       if (Object.keys(windowProblems(form, windowFields(form, shown.kind), shown)).length > 0) {
         update({ checked: true })
         return

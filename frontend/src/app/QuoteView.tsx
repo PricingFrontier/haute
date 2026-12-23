@@ -1,6 +1,6 @@
 /**
  * A quote in the underwriter app (specs/workbench): the sheets under the quote's bar (back
- * to Quotes, its reference and option, name, the change it is and its stage, Save over
+ * to its policy, its reference and option, name, the change it is and its stage, Save over
  * History, Validation over Mark final, Amend, Undo bind, Action or Undo action, a final quote's
  * Bind, Endorse, the zoom, and why it has no
  * price; while it is endorsed, Apply, Cancel and the effective date), a line of who saved it,
@@ -33,7 +33,7 @@ import { applyBlock, endorsedPeriod, warningTexts, type ConfirmedEndorsement, ty
 import HistoryPanel from "./HistoryPanel"
 import { bindBlock, CHANGE_LABEL, endorseBlock, madeBlock, ownEarliest, quoteKind, takesEndorsement, undoBlock } from "./quoteActions"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
-import { editPath, followLink, listPath, navigate, quotePath, setLeaveGuard, type AppRoute } from "./route"
+import { editPath, followLink, listPath, navigate, policyPath, quotePath, setLeaveGuard, type AppRoute } from "./route"
 import { BUTTON, ChangeLabel, Notice, ReleaseNotice, StageChip } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
@@ -223,7 +223,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
 
   return (
     <>
-      <QuoteBar dirty={dirty} />
+      <QuoteBar reference={route.reference} dirty={dirty} />
       {status === "loading" && (
         <div role="status" className="flex flex-1 items-center justify-center text-[13px]" style={{ color: "var(--text-muted)" }}>
           Opening the quote…
@@ -257,8 +257,8 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
   )
 }
 
-/** The quote's bar: back, its identity, its actions and the zoom. */
-function QuoteBar({ dirty }: { dirty: boolean }) {
+/** The quote's bar: back to the policy of `reference`, its identity, its actions and the zoom. */
+function QuoteBar({ reference, dirty }: { reference: string; dirty: boolean }) {
   const form = useAppStore((s) => s.form)
   const release = useAppStore((s) => s.release)
   const status = useOpenQuoteStore((s) => s.status)
@@ -300,7 +300,7 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
   // Why a quote read only takes no change, in the words its controls say it in.
   const closedWhy =
     reason === "read"
-      ? "Open this quote with Edit on the Quotes page to change it"
+      ? "Open this quote with Edit on its policy's page to change it"
       : reason === "editing"
         ? "Someone else is editing this quote"
         : reason === "out_of_date"
@@ -370,7 +370,7 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
     if (quote === null) return
     const yes = await confirmed({
       title: `Bind ${quote.label}?`,
-      text: `It becomes the bound quote of ${quote.reference}, its values and price kept as they are. No other option can then be bound or renewed.`,
+      text: `It becomes the bound quote of ${quote.reference}, its values and price kept as they are. No other option of its term can then be bound or renewed.`,
       confirm: "Bind",
     })
     if (!yes) return
@@ -400,9 +400,10 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
     })
   }
 
-  /** Undo the Bind or the Action the quote stands by: `done` names it, and the quote is `back` at the stage before. */
-  const undo = async (done: "bind" | "action", back: "final" | "at quote") => {
+  /** Undo the Bind or the Action the quote stands by, back at the stage before. */
+  const undo = async () => {
     if (quote === null) return
+    const [done, back] = quote.stage === "bound" ? ["bind", "final"] : ["action", "at quote"]
     const given = await useQuestionStore.getState().ask({
       title: `Undo the ${done} of ${quote.label}?`,
       text: `It goes back to ${back === "final" ? "final" : "quote"}, its values and price kept as they are.`,
@@ -420,6 +421,18 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
 
   // Only a quote read only for its stage alone is endorsed, and one sent before is answered first.
   const endorseTitle = quote === null || reason !== quote.stage ? closedWhy : (endorseBlock(quote) ?? (offered !== null && offered.pending !== null ? "An endorsement sent before has no answer yet" : null))
+
+  // Opened from its policy's page to be endorsed or undone, it is at once, where it takes it.
+  const starting = useOpenQuoteStore((s) => (s.status === "ready" ? s.starting : null))
+  useEffect(() => {
+    if (starting === null || useOpenQuoteStore.getState().starting === null) return
+    useOpenQuoteStore.getState().started()
+    if (starting === "endorse" && endorseTitle === null) void useOpenQuoteStore.getState().startEndorsing()
+    if (starting === "undo" && undoTitle === null) void undo()
+    // Once, as the quote opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [starting])
+
   const applyTitle = endorsing === null || form === null || quote === null || unanswered !== null ? null : applyBlock(form, quote, values, baseline, endorsing.effective)
 
   const stopEndorsing = async () => {
@@ -430,14 +443,14 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
   return (
     <AppHeader label="Quote toolbar">
       <a
-        href={listPath()}
-        onClick={(event) => followLink(event, listPath())}
+        href={policyPath(reference)}
+        onClick={(event) => followLink(event, policyPath(reference))}
         className="toolbar-btn toolbar-action w-auto"
         style={{ width: "auto" }}
-        title="Back to Quotes"
-        data-testid="back-to-quotes"
+        title={`Back to ${reference}`}
+        data-testid="back-to-policy"
       >
-        <ArrowLeft size={13} aria-hidden="true" /> Quotes
+        <ArrowLeft size={13} aria-hidden="true" /> Policy
       </a>
       <div className="flex min-w-[180px] max-w-[320px] flex-col gap-0.5" data-testid="quote-identity">
         <div className="flex items-center gap-1.5">
@@ -494,11 +507,11 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
             Amend
           </ToolbarButton>
         ) : quote?.stage === "bound" ? (
-          <ToolbarButton icon={Undo2} onClick={() => void undo("bind", "final")} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to final, giving a reason"}>
+          <ToolbarButton icon={Undo2} onClick={() => void undo()} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to final, giving a reason"}>
             Undo bind
           </ToolbarButton>
         ) : quote?.stage === "actioned" ? (
-          <ToolbarButton icon={Undo2} onClick={() => void undo("action", "at quote")} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to quote, giving a reason"}>
+          <ToolbarButton icon={Undo2} onClick={() => void undo()} disabled={working || undoTitle !== null} title={undoTitle ?? "Take the quote back to quote, giving a reason"}>
             Undo action
           </ToolbarButton>
         ) : quote?.stage === "quote" ? (
@@ -515,7 +528,7 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
       {endorsing === null && quote !== null && takesEndorsement(quote) && (
         <ToolbarColumn role="group" aria-label={quote.stage === "final" ? "Bind and endorse" : "Endorse"}>
           {quote.stage === "final" && (
-            <ToolbarButton icon={Lock} onClick={() => void bind()} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its reference"}>
+            <ToolbarButton icon={Lock} onClick={() => void bind()} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its term"}>
               Bind
             </ToolbarButton>
           )}
@@ -799,7 +812,7 @@ function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
       {endorsing === null && offered !== null && quote !== null && <EndorsementOffer quote={quote} offered={offered} />}
       {quote !== null && quote.archived && (
         <Notice tone="info" testId="notice-archived">
-          Archived{quote.archived_by !== null && ` by ${quote.archived_by}`}{quote.archived_at !== null && ` ${relativeTime(new Date(quote.archived_at))}`}, read only. Restore it from the Quotes page to change it.
+          Archived{quote.archived_by !== null && ` by ${quote.archived_by}`}{quote.archived_at !== null && ` ${relativeTime(new Date(quote.archived_at))}`}, read only. Restore it from its policy's page to change it.
         </Notice>
       )}
       {reason === "editing" && editedBy !== null && (

@@ -711,7 +711,8 @@ Out of scope:
   it fails to price, refused naming `quote_details` and the reference's new name, in
   Preview's Run and in `haute app build`, until it is opened and replaced. The underwriter
   app reads the reference by its release's form: its Quotes page heads its list and names
-  its sort by the reference's name read as words ("Policy number"), the New quote window's
+  its sort by the reference's name read as words ("Policy number"), as a policy's page heads
+  its entries', the New quote window's
   field is labelled so, and the search box, the Create alternative tip and the refusals of a
   keyed reference say it in place of "reference"; a quote's address, the routes and their
   `reference` field are unchanged. `haute app impact` prices production's values on both
@@ -2755,10 +2756,11 @@ Out of scope:
   in SQL, starting from the SQL the schema's pane writes.
   The app starts whatever its store holds, and its page opens whatever the store holds too:
   the store is checked where it is used, for the tables that use reads and writes. The
-  Quotes page's list and the people quotes are with read `quote_details` alone; everything
+  Quotes page's list and the people quotes are with read `quote_details` alone; a policy's
+  page, the impact report's quotes and everything
   done with one quote (making, opening, saving, assigning, noting, archiving, restoring,
-  marking final, amending, binding, undoing and exporting it, and reading its activity) reads
-  and writes every
+  marking final, amending, binding, undoing and exporting it, and reading its activity) are
+  held to every
   table of the release's form and the store's activity table, and the pricing is held to
   them too, since nothing is priced that could not be saved. Each use is answered 503 naming
   why while what it uses cannot be used: `quote_store_mismatch` with each way the tables it
@@ -2786,7 +2788,7 @@ Out of scope:
   any other by its own words, as "Holds string, not integer: policy.year"), and
   nothing more, as whoever
   reads it knows who looks after the database: the Quotes page says why where its list would
-  be, and asks for it again every 10
+  be, and a policy's page where its entries would, and each asks again every 10
   seconds until it is read; a quote that cannot be opened says why where it would open, and
   asks for it again on the same bound, still saying why, until it opens; one that cannot be
   made says why in the New quote window, nothing made or kept; and a quote open when its pricing or a save is refused stays open, saying why, its
@@ -2805,10 +2807,14 @@ Out of scope:
   lost part-way through a write `quote_store_connection_lost` (503: nothing was saved, send it
   again; the retry lands once). Any other failure of the app's own is answered with words and
   an incident, never a bare "Internal Server Error". `GET /health` answers throughout.
-  A quote is named by its reference and option, the reference URL-encoded. The quote routes
-  list a page of quotes (`GET /api/app/quotes`: the list, stages, any of which when more
-  than one is named, search, assignee, order, cursor and size), create one (`POST
-  /api/app/quotes`, made from another quote when it names
+  A quote is named by its reference and option, the reference URL-encoded. The Quotes page
+  reads a page of policies (`GET /api/app/policies`: the list, status, search, assignee,
+  order, cursor and size) and the policy's page one (`GET /api/app/policies/{reference}`:
+  its entries, each with its number, which of them leads and which is in force, and the
+  references it was renewed to). The quote routes name the entries at any of the stages
+  asked for, archived ones left out, newest saved first and a page at a time, for the impact
+  report (`GET /api/app/quotes`), create one (`POST /api/app/quotes`, made from another
+  quote when it names
   one), open one (`GET /api/app/quotes/{reference}/{option}`: its values, its outputs as the
   pricing answered them, the request its values price as, and any preset row that no longer
   fits), save it (`POST /api/app/quotes/{reference}/{option}/save`), assign, note, archive,
@@ -2828,7 +2834,8 @@ Out of scope:
   A creation of an MTA or a cancellation is refused (409) on a release whose Workbench Input
   has Previous version off, which `GET /api/app/release` says (`previous_version`), as
   nothing could price it. A creation names the reference the underwriter keyed
-  (`reference`), every creation but an alternative's, an MTA's or a cancellation's, which
+  (`reference`), every creation but an alternative's, an MTA's, a cancellation's or that of a
+  renewal which says it `continues` its source's, each of which
   takes its source's and names none (422 otherwise); a reference
   missing or breaking its rules is refused (422), and a reference another quote holds is
   refused (409, `reference_taken`) naming that quote. A save keeps the quote unpriced, or,
@@ -2842,54 +2849,103 @@ Out of scope:
   from a browser that does not say, whose origin is not the app's host, is refused (403). The
   app has one page, which reads its route in the browser, and the app answers every address
   with it but its API's and its files', as the editor's server does: no list of pages is kept
-  beside the browser's routes, so an address the page moves to (`/quotes/new`,
+  beside the browser's routes, so an address the page moves to (`/policies/{reference}`,
+  `/quotes/new`,
   `/quotes/{reference}/{option}`, `/quotes/{reference}/{option}/edit`) opens the same after a
   reload, from a bookmark or as a link sent to a colleague, and an address the page does not
   know is its own Not found, with the way back to Quotes. An address under `/api/` that no
   route takes is a 404 in JSON, never the page.
-- **The Quotes page.** With a quote store, the app opens on the Quotes page, at `/`. On
-  the left are the lists, My work (the quotes assigned to the signed-in underwriter), Team
-  (everyone's) and Archived, and the stages of the list showing, Draft, Final, Bound and,
-  where the release prices a change of a policy or the list holds one, Quote and Actioned,
-  each with its count; a stage picked narrows the list and picked again widens it. Above
-  the list are its name, a search box (`/` focuses it) matching every word typed in the
-  reference, quote name, insured or broker (`ABC-1/2` matching that option alone, a
-  reference matched whatever the case of its letters), in Team an assignee to
-  narrow it to, the order (newest saved, quote reference, A to Z with each reference's
-  options in order, or insured) and New quote (`N`), which opens the new quote's window over the list;
-  neither key acts from a control it is typed or picked in, so `N` in a select picks its
-  option. The list is a table at Haute's
-  density, 50 quotes at a time with Load more, read from the quotes' `quote_details`: each
-  quote's reference and option, `ABC-1/2`, its title (its quote name, else its insured,
-  else its reference and option), each under its column's name as the schema names
-  quote_details' columns (its label, else its name read as words: Quote reference, Quote
-  name), as the order names them too, its insured, broker and inception date under their columns'
-  labels on the sheets, the date as a day, its stage, MTA or Cancellation before it on an
-  entry that is one, under Validation a green tick where
-  its `validation_passed` is true and a red cross where it is false (neither for a quote
-  whose row holds none), who it is with and when it was saved,
-  relative, with the time on hover. Relative times in the app read as everywhere in Haute:
-  "just now" under a minute, then minutes, hours and days ago ("5m ago", "3h ago", "2d
-  ago") below a week, then the day and month, with the year when it is not this year. A row opens nothing, its reference included, and
-  always shows, a little apart, Read, Edit for one who may change quotes, a filled button in the accent blue,
-  and Actions, a button of that word opening a menu of what is done to the quote as a whole:
-  Duplicate, Renew, Create alternative, MTA, Cancel policy, Archive or Restore, and Copy
-  link, Copy link alone for one who may only read quotes. MTA and Cancel policy are there in
-  a release that prices them alone. An action the quote does not take as it stands (the
-  store, below) is off, saying why, as that an option of its reference is bound, naming it.
-  Archive and Restore
-  reload, once answered, the list
-  showing then, whichever list the underwriter has moved to. These are the list's, not the
-  quote's: a quote open is for working on it. The list,
-  stage, search, assignee and order are in the page's address, so Back returns to the
-  list as it was. Loading shows placeholder rows, a failure says why with Retry, and an
-  empty list says why: no quotes yet, with New quote; none matching, with Clear search;
-  none archived.
+- **The Quotes page.** With a quote store, the app opens on the Quotes page, at `/`. It
+  lists each reference once, however many options, MTAs and cancellations are under it, a
+  quote not yet bound as a policy in its third term is. On the left are the lists, All
+  policies (each reference with an entry not archived), which the page opens on, My work
+  (each with an entry in progress that the signed-in underwriter has) and Archived (each
+  with an archived entry, so a reference can be in it and in All policies), and the statuses
+  of the list showing, Draft, Final, Bound and Cancelled, each with its count, of
+  references; a status picked narrows the list and picked again widens it. Above the list
+  are its name, a search box (`/` focuses it), which finds a reference by any one of its
+  entries matching every word typed in the reference, quote name, insured or broker
+  (`ABC-1/2` matching that option alone, a reference matched whatever the case of its
+  letters), in All policies an assignee to narrow it to the references with an entry in
+  progress they have, the order (newest saved, by the newest save of any of its entries;
+  quote reference, A to Z; or insured, the leading entry's; ties in the references' order)
+  and New quote (`N`), which opens the new quote's window over the list; neither key acts
+  from a control it is typed or picked in, so `N` in a select picks its option. The list is
+  a table at Haute's density, 50 references at a time with Load more, read from the entries'
+  `quote_details`: each reference with what its leading entry holds, its title (its quote
+  name, else its insured, else its reference and option), insured, broker and inception
+  date, under their columns' names as the schema names quote_details' columns (its label,
+  else its name read as words: Quote reference, Quote name), as the order names them too,
+  the date as a day; its status; what is in progress under it; when any of its entries was
+  last saved, relative, with the time on hover; and Open, a filled button in the accent
+  blue, which opens the policy's page and is the one thing in a row that opens anything.
+  Relative times in the app read as everywhere in Haute: "just now" under a minute, then
+  minutes, hours and days ago ("5m ago", "3h ago", "2d ago") below a week, then the day and
+  month, with the year when it is not this year.
+
+  *The leading entry* is, once a term (the store, below) has a bound option, the version its
+  policy stands at: of the newest term begun by today, by its bound option's inception, or
+  of the first where none has begun. While none is bound it is the option saved last. An
+  archived entry leads only where every entry is archived. So a policy renewed under its own
+  reference is listed by the term it is in until a bound renewal begins, and a renewal not
+  bound is work in progress under it, whatever its dates. Today is the store's day, in UTC,
+  as its other dates are.
+
+  *Its status* is the leading entry's: Draft, Final or Bound, a policy an MTA has changed
+  being Bound; and, once a cancellation is actioned, "Cancelled from 1 Nov 2026" until that
+  day, counted as Bound, and Cancelled from it. "Renewed from 1 Jan 2027" stands beside it
+  where the next term is bound.
+
+  *In progress* is each entry someone may still act on: an option at draft or final of a
+  term with none bound, and an MTA or a cancellation at quote and in date, none of them
+  archived. Each is named by its type and its number among those of its type in its term,
+  `Option 2` or `MTA 1`, with who has it, "You" for the underwriter's own. So a bound policy
+  with nothing in progress is in All policies and not in My work, and is in it again with an
+  MTA at quote of theirs, whoever has the bound entry.
+
+  The list, status, search, assignee and order are in the page's address, so Back returns to
+  the list as it was. Loading shows placeholder rows, a failure says why with Retry, and an
+  empty list says why: no quotes yet, with New quote; none matching, with Clear search; none
+  archived.
+- **The policy's page.** Open on a row of the Quotes page opens the policy's page, at
+  `/policies/{reference}`, the reference URL-encoded, so a policy whose reference is `new`
+  opens as any other does; a reference with one entry has the same page. Its head holds the
+  reference, the leading entry's insured and broker, the dates of its term, its status, and
+  which version is in force today: of the newest term begun by today, the newest entry,
+  bound or actioned, whose effective date has come, an option's being its inception; none
+  before the first term begins, once that entry is a cancellation, or after the term's
+  expiry. New option (Create alternative), MTA, Cancel policy, Endorse, Renew and Undo are
+  beside it for one who may change quotes, each of the leading entry, which for a policy is
+  its current version, and off, saying why, while that does not take it; MTA and Cancel
+  policy are there in a release that prices them alone. Endorse and Undo open the entry to
+  edit and ask there what they ask on its own bar, so what is changed is on the sheets as it
+  is asked.
+
+  Beneath, for each term, newest first, are its number and dates, a link to the policy it
+  was renewed from or to under another reference, and a table of its entries in the order
+  they were made: each one's type and number and how many endorsements it has had, its
+  reference and option, `ABC-1/2`, its stage, Archived when it is, and, for an MTA or a
+  cancellation out of date, that it is and what was done since; its effective date (an
+  option's inception), under
+  Validation a green tick where its `validation_passed` is true and a red cross where it is
+  false (neither for one whose row holds none), who it is with, and when it was saved. Each
+  row shows, a little apart, Read, Edit for one who may change quotes, a filled button in
+  the accent blue, and Actions, a button of that word opening a menu of what is done to the
+  entry as a whole: Duplicate, Renew, Create alternative, MTA, Cancel policy, Archive or
+  Restore, and Copy link, Copy link alone for one who may only read quotes, MTA and Cancel
+  policy in a release that prices them alone. An action the entry does not take as it stands
+  (the store, below) is off, saying why, as that an option of its term is bound, naming it.
+  These are the policy's page's, not the quote's: a quote open is for working on it. The
+  page is read again, once answered, after an Archive or a Restore, if it still shows that
+  policy. Back to Quotes returns to the list as it was last shown. Loading shows placeholder
+  rows, a failure says why with Retry, a refusal of the quote store asked again as the
+  list's is, and a reference the app keeps nothing under says so.
 - **A quote in the app.** A quote opens to read at `/quotes/{reference}/{option}`, the
   address Copy link copies, and to edit at `/quotes/{reference}/{option}/edit`, a new quote
   opening to edit once it is made. Read shows the quote as saved, its price as saved, taking
   no typing and no change, under the bar a quote opened to edit has, each button where it is
-  there and Save greyed out: the bar holds no Edit, which the Quotes page's row has. One person edits a quote at a time, the same
+  there and Save greyed out: the bar holds no Edit, which its row on
+  the policy's page has. One person edits a quote at a time, the same
   person from any tab: Edit holds the quote for its editor, and pressed on a quote someone
   else is editing it says who and opens nothing. The hold is a lease the page renews every 30
   seconds while the quote is open to edit, let go as the page leaves the quote or the tab
@@ -2903,25 +2959,27 @@ Out of scope:
   Undo bind, Action and Undo action saying to press Edit, and shows that it is final, bound,
   actioned, archived or out of date however it was opened; the notice
   naming who is editing it offers Try again, which takes the quote once it is free, and says
-  what was typed is kept only when something was. Back to Quotes returns to the list as it
-  was last shown, its list, stage, search and order. The bar names the environment the app
+  what was typed is kept only when something was. The bar leads back to the policy's page, and
+  Back to Quotes from there to the list as it was last shown, its list, status, search and
+  order. The bar names the environment the app
   keeps its quotes in beside the release. Once the release is read, an app whose environment
   is not `prod` (dev, staging, any other name, or none named) is framed in a thin red border
   on every page, so a test app is never taken for production; prod's has none. Mark final on a quote saved without a price says
   the quote has no price yet. The quote is on the sheets,
-  under its bar: back to Quotes, its reference and option, its name (its
+  under its bar: back to its policy, its reference and option, its name (its
   `quote_details.quote_name`, given in the New quote window as the quote is made and
   never changed after), that it is an MTA or a Cancellation when it is one, its stage, and,
   when archived, Archived
-  (restored from the Quotes page's menu alone, as its notice says), who it is with (reassigned
+  (restored from the policy's page alone, as its notice says), who it is with (reassigned
   from the people quotes are with, or a name typed), Save with History under it, beside them
   Validation with, under it, Mark final or, for a final quote, Amend, which asks why, or,
   for a bound one, Undo bind, which asks why too, or, for an MTA or a cancellation, Action
   and, once it is actioned, Undo action, which asks why, beside them, for a final quote alone,
   Bind, and why the quote has no price. Bind asks first, and is off, saying why, while
-  another option of the reference is bound or the quote's inception and expiry dates are
+  another option of its term is bound, while the term before it has none bound or ends after
+  the quote's inception, or while the quote's inception and expiry dates are
   missing or the wrong way round. Action asks first, and is off for what Mark final is off
-  for. Undo bind and Undo action are off, naming it, while a later version of the policy
+  for. Undo bind and Undo action are off, naming it, while a later version of the term
   stands. The server's answer is the one that counts. Validation
   is outlined green while the quote on the sheets passes every check marking it final, or
   actioning it, makes (the store, below), red while it fails any, and says how many fail; pressed, it
@@ -2981,7 +3039,8 @@ Out of scope:
   restoring, marking final, amending, binding, actioning and undoing each change the quote's details,
   its values and prices kept, which the sheets take on, what was typed kept. A new quote is
   keyed in a window before it is made. New quote opens it over the Quotes page, its list as
-  it was; Duplicate, Renew, Create alternative, MTA and Cancel policy over the Quotes page they are pressed
+  it was; Duplicate, Renew, Create alternative, MTA and Cancel policy over the policy's page
+  they are pressed
   on; and Save as new, after a save conflict, over the quote, its unsaved values kept. The window
   holds the quote's reference and the other columns of `quote_details` the underwriter types on
   a new quote
@@ -2998,10 +3057,17 @@ Out of scope:
   `broker` and `is_renewal`): the date required and within the days a change of the version can
   take effect on, the reason required, one of its list where it has one, and the fee left
   empty or within its range. The rest is the version's, as the window was filled from it;
-  one holding a row with no place on the current sheets makes none, naming it. New quote's starts as a new quote's defaults;
+  one holding a row with no place on the current sheets makes none, naming it. Renew's asks
+  first which reference the renewal goes under, Continue `ABC-1`, its source's, or New
+  reference, with neither picked, and Create waits for one: continued, it is the next option
+  of its source's reference, in the term after its source's, and the reference takes no
+  typing; under a new one it is a policy of its own, its reference keyed. Continue is off,
+  naming it, once that next term has a bound option, which is the one to renew. New quote's
+  starts as a new quote's defaults;
   Duplicate's, Renew's and Create alternative's are filled from the source as it is kept,
   without the details the app set for it, its name kept, its reference blank, but
-  for an alternative, whose reference is the source's and takes no typing (an MTA's, which
+  for an alternative, or a renewal that continues it, whose reference is the source's and
+  takes no typing (an MTA's, which
   is another MTA, has an MTA's window, its date filled in), a renewal with `is_renewal` ticked, which the
   underwriter can untick, as one not made by Renew can be ticked by hand; Save as new's from
   the values on the sheets. A reference is trimmed and kept as keyed, in Unicode's composed
@@ -3009,8 +3075,8 @@ Out of scope:
   character, and not `.` or `..`; two are one reference only when they are the same, case
   included, so `ABC-1` and `abc-1` are two. Create makes the quote from what the window holds
   over a new quote's defaults, the source's values or the sheets' values, under the reference
-  keyed as option 1, an alternative under its source's reference as its next option, and
-  moves to its own address; a reference in use is refused naming the
+  keyed as option 1, an alternative or a renewal that continues under its source's as its
+  next option, and moves to its own address; a reference in use is refused naming the
   quote holding it, with Open it. The whole creation is kept in the tab before it is sent:
   while unanswered the window takes no typing; a refusal lets it go and opens the window for
   typing again; an answer lost, or a failure of the server, offers Try again, which sends
@@ -3045,13 +3111,14 @@ Out of scope:
   changed what was sent.
   Ctrl+S saves.
   While its store cannot be used the app still opens: the Quotes page says why its list
-  cannot be read, asking again until it can, and a quote says why it cannot be opened, made,
+  cannot be read, and a policy's page why it cannot, each asking again until it can, and a
+  quote says why it cannot be opened, made,
   priced or saved, naming each table and column that does not fit. One who may only read quotes is offered nothing that changes them: no
-  New quote, Duplicate, Archive or Restore on the Quotes page, and every quote read only,
-  saying that changing it needs the app's edit role.
+  New quote on the Quotes page, nothing but Read and Copy link on a policy's, and every
+  quote read only, saying that changing it needs the app's edit role.
 - **Endorsing a quote in the app.** Endorse is on the bar of a quote opened to edit that is
-  final, bound or an actioned MTA, and off, saying why, while another option of its reference
-  is bound or a later version of the policy stands. Pressed, it reads the quote again and its
+  final, bound or an actioned MTA, and off, saying why, while another option of its term
+  is bound or a later version of the term stands. Pressed, it reads the quote again and its
   sheets take typing. The bar then says Endorsing, with a box for the effective date beside
   it, Apply in Save's place, which Ctrl+S presses, and Cancel in place of Amend, Bind and
   either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
@@ -3735,7 +3802,9 @@ Out of scope:
   when the newest save was made, in UTC, and by whom; `priced_release`, the release whose
   pricing the outputs hold, null while the quote is unpriced; `source_reference`,
   `source_option` and `source_relation`, the quote this one was made from and how (a
-  duplicate, a renewal, an alternative, an MTA or a cancellation); `content_version`, the
+  duplicate, a renewal, an alternative, an MTA or a cancellation); `term`, which of its
+  reference's terms it is of, from 1 (Terms, below), null on a quote written before the column
+  and then read as 1; `content_version`, the
   quote's version when what it holds last changed, by its creation, a save or an endorsement
   and by nothing else, and `source_version`, the `content_version` of the quote this one was made from as
   it was made, each null on a quote written before the column and then read as 0, which no
@@ -3862,18 +3931,32 @@ Out of scope:
   inception and expiry dates, the first no later than the second, and is refused without
   them, saying to amend the quote. A bound quote takes no save, amendment or archiving. It
   is still assigned, noted, exported, duplicated and renewed, and says who marked it final
-  as well as who bound it, and when. A reference has one bound quote: once an option is
-  bound, no other option of the reference is bound or renewed, and no alternative is made
+  as well as who bound it, and when. A term has one bound quote: once an option is
+  bound, no other option of the term is bound, endorsed or renewed, and no alternative is made
   of any of them, each refused naming the one bound. A draft beside it still saves and is
   marked final, and any option can be duplicated.
 
+  *Terms.* A policy renewed can keep its reference, so what is under a reference is in
+  terms, its periods in order, each with options, one of them bound, and a current version
+  of its own. A new quote, a duplicate and a renewal under a reference of its own are in
+  term 1; an alternative, an MTA and a cancellation are in their source's term; and a
+  renewal that continues its source's reference is in the term after its source's, a draft,
+  another option of it where it has others, and refused, naming it, where it has one bound,
+  which is the one to renew. The terms before it are left as they are, and an earlier term
+  still takes MTAs once the next is bound. Terms are bound in order: an option of a later
+  one can be drafted and marked final, but is not bound until the term before it has a bound
+  option, nor when its inception is before the day that term ends, its expiry or its
+  actioned cancellation's date. The same day is taken, as some policies run to the day the
+  next begins and some to the day before.
+
   An MTA and a cancellation each change a policy, and each is an entry of its own under the
   policy's reference, its next option, priced against the version of the policy it was made
-  from (The previous version, above). The *current version* is the entry, bound or actioned,
+  from (The previous version, above). A term's *current version* is its entry, bound or
+  actioned,
   that no other bound or actioned entry was made from: the bound quote, then each change
   actioned in turn. As each is made from the one before it, it is always the highest option
-  of them. It alone is changed, renewed or undone, and once it is a cancellation the policy
-  takes no other change.
+  of the term's. It alone is changed, renewed or undone, and once it is a cancellation the
+  term takes no other change.
 
   One is made at `quote`, unpriced, holding what the underwriter keyed over what its version
   holds, and its creation names the `content_version` of the version its window was filled
@@ -3919,17 +4002,20 @@ Out of scope:
   Undo corrects a mistaken Bind or Action: the current version goes back from bound to final,
   or from actioned to quote, holding what it held, giving a reason, and can then be amended or
   saved. It is refused, naming the entry, while one not archived rests on it: an MTA or a
-  cancellation made from it, or any option of a reference whose option 1 is a renewal of it,
-  so an alternative of a renewal counts though the renewal itself is archived. Duplicates rest
-  on nothing. Nothing not archived comes to rest on an entry undone, either: an MTA or a
+  cancellation made from it, any entry of the next term, or any option of a reference whose
+  option 1 is a renewal of it, so an alternative of a renewal counts though the renewal
+  itself is archived. Duplicates rest on nothing. Nothing not archived comes to rest on an
+  entry undone, either: an MTA or a
   cancellation is not restored while the version it was made from is neither bound nor
-  actioned, and no option of a reference renewed from an entry at quote is made, bound or
-  restored, as that entry could not be renewed. A final option can be renewed too, so a
+  actioned, and no option renewed from an entry at quote, itself or through the option it is
+  an alternative of, is made, bound or restored, as that entry could not be renewed. An
+  option beside it, renewed from an earlier version, is another matter: one MTA undone does
+  not stop a policy being renewed. A final option can be renewed too, so a
   renewal restored, or made, after the Undo of a Bind is one of a final quote.
 
   Endorse changes what an entry holds and not what it costs: an address, a name, a clause. A
-  final quote takes one while no other option of its reference is bound, and so does the
-  policy's current version, unless it is a cancellation. The entry keeps its stage, its
+  final quote takes one while no other option of its term is bound, and so does the
+  term's current version, unless it is a cancellation. The entry keeps its stage, its
   outputs, the release that priced it and who saved it and when. Its version and its
   `content_version` move on, so an MTA or a cancellation at quote made of it is out of date,
   which the app says before the endorsement is made, naming them.
@@ -4010,9 +4096,10 @@ Out of scope:
   connections to a server database read what is committed (`READ COMMITTED`), which the app
   sets on each whatever the database's own default, as one reading a snapshot from before it
   waited would miss it. Which option is bound is read by a statement of its own, so that on
-  a SQL Server whose reads lock, opening a quote as it is bound ends neither, and a list
-  whose rows and options bound or actioned disagree, one having been bound, actioned or undone
-  between the two, is read again.
+  a SQL Server whose reads lock, opening a quote as it is bound ends neither, and a policy's
+  page, or a page of the report's quotes, whose entries and versions disagree, one having been
+  bound, actioned or undone between the two, is read again. The Quotes page's list is one
+  reading of `quote_details` a statement, joined to nothing, for the same reason.
 
   A release on a Haute from before Bind knows neither these stages nor what is recorded of
   them: its Quotes page fails while it would list a quote at bound, quote or actioned, and so
@@ -4037,8 +4124,9 @@ Out of scope:
   refused.
 
   A new quote, a duplicate and a renewal take the reference the underwriter keys, and option
-  1; an alternative, an MTA and a cancellation take their source's reference and the next
-  option, its option 1 held while the highest option is read, so two made at once take two. A reference is
+  1; an alternative, an MTA, a cancellation and a renewal that continues take their source's
+  reference and the next option, its option 1 held while the highest option is read, so two
+  made at once take two. A reference is
   trimmed, 1 to 40 characters, holds no `/` or control or format character, and is not `.`
   or `..`; it is kept in Unicode's composed form (NFC), and two references are one only when
   they are the same, case included, so `ABC-1` and `abc-1` are two quotes. A reference
@@ -4071,12 +4159,12 @@ Out of scope:
   silently renumbers saved records, or changes stored data on a refused open or save. A
   value comes back as its value,
   so `£1,000` comes back as `1000`, which its column's format shows. A preset row whose
-  value is no longer allowed is named as dropped. The app's lists read `quote_details`
-  alone, a page at a time: the quotes assigned to the signed-in underwriter, the team's or
-  the archive, of one stage when asked, matching every word searched for against the
-  reference, quote name, insured or broker whatever their case (`ABC-1/2` matching that
-  option alone), newest saved first, by reference from A to Z with its options in order, or
-  by insured, with each list's count and each stage's.
+  value is no longer allowed is named as dropped. The Quotes page's list reads
+  `quote_details` alone, each row's leading entry, status and entries in progress worked out
+  in the database as it is read and kept in no column, since nothing writes a row on the day
+  a renewal or a cancellation takes effect; it is grouped by reference there, and answered a
+  page of references at a time with each list's count and each status's (The Quotes page,
+  above).
 
   A project's quotes live in the environments its `haute.toml` declares (`dev`, `staging`,
   `prod`), each a `[workbench.store.<name>]` table naming its database's
@@ -4810,6 +4898,17 @@ Out of scope:
   without one, and it fails when run without one. On Azure DevOps, which checks a run's
   service connections as it is queued, the stage is in a run only when the box asking for it
   is ticked, so a project with no dev connection fails only that run.
+- **A row a policy, and its entries on its page.** Decided with the owner on 22 December
+  2026. The list held every option, MTA and cancellation as a row of its own, with nowhere
+  that showed a policy whole, and underwriters work on each other's policies more than on a
+  list of their own, so it lists each reference once and opens on everyone's. What an
+  underwriter still has to do is said on the row and is what My work is, since who a bound
+  entry is with asks nothing of them.
+- **A renewal's term is a number under its reference.** The owner wanted a renewal to keep
+  the policy's reference or take a new one, asked each time. Kept, two bound options stand
+  under one reference, so which period each entry is of is held in a column: `is_renewal`
+  says only that a quote is a renewal of something, ticked by hand on one from another
+  platform too, and an entry's dates can be wrong until it is bound.
 - **The rules gate final, never a save.** An underwriter saves whenever they like, a draft
   with any field empty or out of its range; only a value the store cannot hold as its
   column's type refuses a save, since writing it would lose it. The rules are what a quote

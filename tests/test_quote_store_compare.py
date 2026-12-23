@@ -993,7 +993,8 @@ def test_the_export_adds_the_columns_a_later_haute_keeps_for_itself(target: Targ
         and is_store_column(table.name, column.name)
         and column.name not in indexed
     ]
-    assert {("quote_details", "content_version"), ("quote_details", "source_version")} <= set(lost)
+    own = ("term", "content_version", "source_version")
+    assert {("quote_details", name) for name in own} <= set(lost)
     assert ("haute_activity", "reason") in lost
     target.run(*(f"ALTER TABLE {table} DROP COLUMN {column}" for table, column in lost))
     before = compared(target, RELEASED)

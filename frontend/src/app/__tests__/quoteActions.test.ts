@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest"
 import type { WorkbenchAppQuote } from "../../api/types"
+import { dayText } from "../../utils/isoDate"
 import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
 import { archiveBlock, bindBlock, madeBlock, quoteKind, undoBlock, underSource, type Relation } from "../quoteActions"
 import { appQuote, changeQuote } from "./fixtures"
@@ -53,14 +54,15 @@ describe("madeBlock", () => {
 
 it("undoes the current version alone, and archives none that a policy stands by", () => {
   const bound = policy({ stage: "bound" })
-  expect([undoBlock(bound), undoBlock({ ...bound, current_option: 2 })]).toEqual([null, "ABC-1/2 is actioned"])
+  expect([undoBlock(bound), undoBlock({ ...bound, current_option: 2 }), undoBlock({ ...bound, next_bound: 3 })]).toEqual([null, "ABC-1/2 is actioned", "ABC-1/3 is bound for the next term"])
   expect([policy(), changeQuote(), bound, changeQuote({ stage: "actioned" })].map(archiveBlock)).toEqual([null, null, "ABC-1/1 is bound", "ABC-1/2 is actioned"])
 })
 
 it("reads what a quote is, one from before changes a quote of its own, and which are made under their source's reference", () => {
   expect([quoteKind(appQuote()), quoteKind(changeQuote()), quoteKind(changeQuote({}, "cancellation"))]).toEqual(["new", "mta", "cancellation"])
-  expect(RELATIONS.filter(underSource)).toEqual(["alternative", "mta", "cancellation"])
-  expect(underSource(undefined)).toBe(false)
+  expect(RELATIONS.filter((relation) => underSource({ relation }))).toEqual(["alternative", "mta", "cancellation"])
+  expect(underSource({ relation: "renewal", continues: true })).toBe(true)
+  expect(underSource(null)).toBe(false)
 })
 
 describe("bindBlock", () => {
@@ -74,6 +76,9 @@ describe("bindBlock", () => {
     ["neither date", dated(null, null), "The quote has no Inception date or Expiry date: amend it first"],
     ["an expiry before the inception", dated("2026-11-01", "2026-10-31"), "The quote's Inception date is after its Expiry date: amend it first"],
     ["another option bound", dated("2026-11-01", "2027-10-31", { bound_option: 2 }), "Q-000001/2 is bound already"],
+    ["the term before with none bound", dated("2026-11-01", "2027-10-31", { term: 2 }), "Bind an option of term 1 first"],
+    ["the term before ending that day", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-01" }), null],
+    ["the term before ending after it", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-02" }), `The quote's Inception date is before the term before it ends, on ${dayText("2026-11-02")}: amend it first`],
   ])("reads whether a final quote can be bound: %s", (_case, quote, why) => {
     expect(bindBlock(null, quote)).toBe(why)
   })

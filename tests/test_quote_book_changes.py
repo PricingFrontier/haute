@@ -323,7 +323,7 @@ def test_a_change_misdated_or_without_a_reason_is_not_made(
         change(book, bound, relation, **details)
 
     assert len(refused.value.failing) == 1
-    assert len(book.page(actor=ANA, view="team").quotes) == 1
+    assert len(book.page().quotes) == 1
 
 
 def test_a_change_is_dated_from_the_one_before_it_to_the_policys_last_day(
@@ -550,7 +550,7 @@ def test_one_of_two_changes_actioned_leaves_the_other_out_of_date_until_it_is_un
     done = action(book, second)
 
     _refused_out_of_date(book, first, "A-1/3 was actioned since")
-    listed = {q.option: q.out_of_date for q in book.page(actor=ANA, view="team").quotes}
+    listed = {q.option: q.out_of_date for q in book.page().quotes}
     assert listed[2] == "A-1/3 was actioned since" and listed[3] is None
 
     undo(book, done)
@@ -604,7 +604,7 @@ def test_a_version_undone_leaves_nothing_of_a_renewal_to_go_on(
     put_by = book.archive("R-1", 1, version=renewal.version, actor=ANA)
     back = undo(book, done)
 
-    said = "R-1 was renewed from A-1/2, which was undone since: action A-1/2 first"
+    said = "R-1/1 was renewed from A-1/2, which was undone since: action A-1/2 first"
     with pytest.raises(QuoteLockedError, match=said):
         book.restore("R-1", 1, version=put_by.version, actor=ANA)
     with pytest.raises(QuoteLockedError, match=said):
@@ -791,37 +791,58 @@ def _two_actions_at_once_leave_one(target: Target) -> None:
     assert sql(target, "SELECT quote_option FROM quote_details WHERE stage = 'actioned'") == [(2,)]
 
 
+def _two_renewals_at_once_are_two_options_of_the_next_term(target: Target) -> None:
+    target.make(FORM)
+    with _opened(target) as book:
+        bind(book, final_quote(book))
+    continued = Source("A-1", 1, "renewal", continues=True)
+
+    def renewed(app: QuoteBook) -> Any:
+        return make(app, None, source=continued)  # type: ignore[arg-type]
+
+    made = _sent_as_the_first_was_checked(target, "_made_of", renewed, renewed)
+
+    assert [(each.label, each.term) for each in made] == [("A-1/2", 2), ("A-1/3", 2)]
+
+
 def _an_undo_and_a_restored_renewal_at_once_leave_one_after_the_other(target: Target) -> None:
     target.make(FORM)
     with _opened(target) as setting:
-        done, put_by = [], []
-        for name in ("A-1", "B-1"):
+        pairs = []
+        for name in ("A-1", "B-1", "C-1", "D-1"):
             version = bind(setting, final_quote(setting, name))
-            done.append(actioned(setting, version))
-            renewal = final_quote(setting, f"{name}-R", Source(name, 2, "renewal"))
-            put_by.append(setting.archive(f"{name}-R", 1, version=renewal.version, actor=ANA))
+            done = actioned(setting, version, "cancellation")
+            # Renewed under a reference of its own, or under the same one.
+            continues = name in ("C-1", "D-1")
+            source = Source(name, 2, "renewal", continues=continues)
+            made = final_quote(setting, None if continues else f"{name}-R", source)
+            by = {"version": made.version, "actor": ANA}
+            pairs.append((done, setting.archive(made.reference, made.option, **by)))
 
     def restored(app: QuoteBook, quote: Any) -> Any:
-        return app.restore(quote.reference, 1, version=quote.version, actor=ANA)
+        return app.restore(quote.reference, quote.option, version=quote.version, actor=ANA)
 
-    # The Undo first: the renewal then reads it, and is refused.
-    undone, refused = _sent_as_the_first_was_checked(
-        target,
-        "_refuse_undo",
-        lambda app: undo(app, done[0]),
-        lambda app: restored(app, put_by[0]),
-    )
-    assert undone.stage == "quote"
-    assert isinstance(refused, QuoteLockedError) and "undone since" in str(refused)
-    # The renewal first: the Undo then reads it, and is refused.
-    back, refused = _sent_as_the_first_was_checked(
-        target,
-        "_refuse_restore",
-        lambda app: restored(app, put_by[1]),
-        lambda app: undo(app, done[1]),
-    )
-    assert not back.archived
-    assert isinstance(refused, QuoteLockedError) and "renewed to B-1-R/1" in str(refused)
+    for done, put_by in pairs[::2]:
+        # The Undo first: the renewal then reads it, and is refused.
+        undone, refused = _sent_as_the_first_was_checked(
+            target,
+            "_refuse_undo",
+            lambda app, done=done: undo(app, done),
+            lambda app, put_by=put_by: restored(app, put_by),
+        )
+        assert undone.stage == "quote"
+        assert isinstance(refused, QuoteLockedError) and "undone since" in str(refused)
+    for done, put_by in pairs[1::2]:
+        # The renewal first: the Undo then reads it, and is refused.
+        back, refused = _sent_as_the_first_was_checked(
+            target,
+            "_refuse_restore",
+            lambda app, put_by=put_by: restored(app, put_by),
+            lambda app, done=done: undo(app, done),
+        )
+        assert not back.archived
+        said = f"{done.label} was renewed to {put_by.label}"
+        assert isinstance(refused, QuoteLockedError) and said in str(refused)
 
 
 def _a_save_and_an_action_at_once_save_nothing_out_of_date(target: Target) -> None:
@@ -845,6 +866,7 @@ def _a_save_and_an_action_at_once_save_nothing_out_of_date(target: Target) -> No
 
 AT_ONCE = [
     _two_actions_at_once_leave_one,
+    _two_renewals_at_once_are_two_options_of_the_next_term,
     _an_undo_and_a_restored_renewal_at_once_leave_one_after_the_other,
     _a_save_and_an_action_at_once_save_nothing_out_of_date,
 ]
@@ -863,10 +885,10 @@ def test_two_writes_at_once_on_a_locking_sql_server(
     sent(sqlserver_locking)
 
 
-# ── The list ────────────────────────────────────────────────────────────────
+# ── The report's list ───────────────────────────────────────────────────────
 
 
-def test_the_list_narrows_to_and_counts_the_stages_of_a_change(
+def test_the_quotes_paged_narrow_to_the_stages_of_a_change(
     book: QuoteBook,
     bound: Any,
 ) -> None:
@@ -874,16 +896,10 @@ def test_the_list_narrows_to_and_counts_the_stages_of_a_change(
     change(book, first, effective_date="2027-04-01")
 
     def listed(*stages: Any) -> list[str]:
-        return [q.label for q in book.page(actor=ANA, view="team", stages=stages).quotes]
+        return [q.label for q in book.page(stages=stages).quotes]
 
     assert listed("actioned") == ["A-1/2"] and listed("quote") == ["A-1/3"]
-    page = book.page(actor=ANA, view="team")
-    assert {name: page.counts[name] for name in ("bound", "quote", "actioned")} == {
-        "bound": 1,
-        "quote": 1,
-        "actioned": 1,
-    }
-    assert {quote.current_option for quote in page.quotes} == {2}
+    assert {quote.current_option for quote in book.page().quotes} == {2}
 
 
 def test_what_was_written_for_a_change_is_what_a_save_of_it_keeps(
@@ -922,7 +938,7 @@ def test_what_was_written_for_a_change_is_what_a_save_of_it_keeps(
 
 def _documented_sql() -> tuple[str, str]:
     """The page's two queries of policies and their changes, as printed: the options in force
-    on 8 August 2026, and what each policy has cost."""
+    on 8 August 2026, and what each term of a policy has cost."""
     page = (
         Path(__file__).parents[1] / "docs/workbench-deployment/database/reading-quotes.md"
     ).read_text(encoding="utf-8")
@@ -963,4 +979,4 @@ def test_the_docs_sql_reads_the_version_in_force_on_a_day_and_what_a_policy_has_
     # The form's own table and output in place of the page's.
     charged = cost.replace("pricing AS p", "premium AS p").replace("p.amount", "p.total_premium")
     [(each,)] = set(sql(store, "SELECT total_premium FROM premium WHERE quote_reference = 'A-1'"))
-    assert sql(store, charged) == [("A-1", pytest.approx(3 * each))]
+    assert sql(store, charged) == [("A-1", 1, pytest.approx(3 * each))]

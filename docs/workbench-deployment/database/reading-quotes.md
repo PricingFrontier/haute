@@ -52,6 +52,7 @@ A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbe
 | **transaction_type** | `new`, `mta` or `cancellation`. It can be empty on a quote saved before Haute had the column, which is a `new` one |
 | **stage** | `draft`, `final` or `bound` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
 | **effective_date** | The day the change takes effect. Empty on a quote |
+| **term** | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. It can be empty on a quote saved before Haute had the column, which is in term 1 |
 
 The option of each policy in force on a day, here 8 August 2026:
 
@@ -61,27 +62,30 @@ FROM quote_details AS d
 WHERE d.stage IN ('bound', 'actioned')
   AND COALESCE(d.transaction_type, 'new') <> 'cancellation'
   AND '2026-08-08' BETWEEN d.inception_date AND d.expiry_date
-  AND d.quote_option = (
-    SELECT MAX(v.quote_option)
+  AND COALESCE(d.effective_date, d.inception_date) <= '2026-08-08'
+  AND NOT EXISTS (
+    SELECT 1
     FROM quote_details AS v
     WHERE v.quote_reference = d.quote_reference
       AND v.stage IN ('bound', 'actioned')
-      AND '2026-08-08' BETWEEN v.inception_date AND v.expiry_date
       AND COALESCE(v.effective_date, v.inception_date) <= '2026-08-08'
+      AND (COALESCE(v.term, 1) > COALESCE(d.term, 1)
+           OR (COALESCE(v.term, 1) = COALESCE(d.term, 1)
+               AND v.quote_option > d.quote_option))
   );
 ```
 
-Changes are made in the order of their dates, so the highest option to have started is the one in force. A policy is not in force on the day its cancellation takes effect. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
+A term's changes are made in the order of their dates, so the one in force is the highest option to have started in the newest term to have begun. A policy is not in force on the day its cancellation takes effect. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
 
-What each policy has cost in all is the sum of what its bound quote and its actioned changes each charged. With `amount` in a `pricing` table, as in [the example pipeline](../../building-the-workbench/mtas-and-cancellations.md#the-example):
+What each term of a policy has cost in all is the sum of what its bound quote and its actioned changes each charged. With `amount` in a `pricing` table, as in [the example pipeline](../../building-the-workbench/mtas-and-cancellations.md#the-example):
 
 ```sql
-SELECT d.quote_reference, SUM(p.amount) AS premium
+SELECT d.quote_reference, COALESCE(d.term, 1) AS term, SUM(p.amount) AS premium
 FROM quote_details AS d
 JOIN pricing AS p ON p.quote_reference = d.quote_reference
                  AND p.quote_option = d.quote_option
 WHERE d.stage IN ('bound', 'actioned')
-GROUP BY d.quote_reference;
+GROUP BY d.quote_reference, COALESCE(d.term, 1);
 ```
 
 ## What the tables hold

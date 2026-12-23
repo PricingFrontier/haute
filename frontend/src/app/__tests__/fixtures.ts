@@ -1,6 +1,9 @@
 /** Quotes as the underwriter app's routes answer them, for its tests. */
 import { ApiError } from "../../api/client"
 import type {
+  WorkbenchAppPolicyQuote,
+  WorkbenchAppPolicyResponse,
+  WorkbenchAppPolicyRow,
   WorkbenchAppQuote,
   WorkbenchAppQuoteChangeResponse,
   WorkbenchAppQuoteResponse,
@@ -76,9 +79,13 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     saved_by: "ana@example.com",
     priced: pricedRelease !== null,
     priced_release: pricedRelease,
+    term: 1,
     bound_option: overrides.stage === "bound" ? (overrides.option ?? 1) : null,
     current_option: stands ? (overrides.option ?? 1) : null,
+    previous_ends: null,
+    next_bound: null,
     earliest: null,
+    endorsements: 0,
     endorsed_from: null,
     out_of_date: null,
     final_by: null,
@@ -115,6 +122,36 @@ export function changeQuote(overrides: Partial<WorkbenchAppQuote> = {}, kind: "m
   })
   const held = { quote_reference: quote.reference, quote_option: quote.option, inception_date: "2026-01-01", expiry_date: "2026-12-31", transaction_type: kind, effective_date: "2026-08-08", stage: quote.stage, validation_passed: true }
   return { ...quote, details: overrides.details ?? { ...quote.details, ...held } }
+}
+
+/** A reference as the Quotes page's route lists it: one draft of Ana's, unless the test says more. */
+export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): WorkbenchAppPolicyRow {
+  return {
+    reference: "Q-000001",
+    title: "Fleet",
+    insured: "Acme",
+    broker: null,
+    inception_date: null,
+    status: "draft",
+    cancelled_from: null,
+    renews_on: null,
+    archived: false,
+    in_progress: [{ option: 1, kind: "new", number: 1, stage: "draft", assignee: "ana@example.com" }],
+    saved_at: "2026-10-12T09:00:00+00:00",
+    ...overrides,
+  }
+}
+
+/** `quotes`, all of one reference, as its policy's page's route answers them, led by the first unless the test names another. */
+export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<WorkbenchAppPolicyResponse> = {}): WorkbenchAppPolicyResponse {
+  const seen = new Map<string, number>()
+  const entries: WorkbenchAppPolicyQuote[] = quotes.map((quote) => {
+    const kind = quote.relation === "mta" || quote.relation === "cancellation" ? quote.relation : "new"
+    const number = (seen.get(`${quote.term} ${kind}`) ?? 0) + 1
+    seen.set(`${quote.term} ${kind}`, number)
+    return { ...quote, kind, number }
+  })
+  return { ...policyRow({ reference: quotes[0].reference }), entries, leads: quotes[0].option, in_force: null, renewed_to: [], ...overrides }
 }
 
 /**

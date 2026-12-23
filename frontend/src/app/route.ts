@@ -1,24 +1,26 @@
 /**
  * The underwriter app's routes (specs/workbench): its one page reads where it is from the
  * address, so a quote has a link of its own, a reload stays on it and Back returns to the
- * list as it was. `/` is the Quotes page, its list in the query; `/quotes/new` the Quotes
+ * list as it was. `/` is the Quotes page, its list in the query; `/policies/{reference}` the
+ * policy's page, the reference URL-encoded; `/quotes/new` the Quotes
  * page with the New quote window open, filled from a quote to duplicate, renew, make an
  * alternative of, adjust or cancel when the query names one; `/quotes/{reference}/{option}` a quote opened to
  * read, its reference URL-encoded; and `/quotes/{reference}/{option}/edit` one opened to edit. A leave guard, set while
  * a quote has unsaved values, is asked before the page moves, Back included.
  */
 import { useSyncExternalStore, type MouseEvent } from "react"
-import type { QuoteSource, QuotesQuery } from "../api/app"
+import type { PoliciesQuery, QuoteSource } from "../api/app"
 import { answer, newest, requestKind, type Part } from "../utils/answers"
 
 export type AppRoute =
-  | { page: "quotes"; query: QuotesQuery }
-  | { page: "new"; from: QuoteSource | null }
+  | { page: "quotes"; query: PoliciesQuery }
+  | { page: "policy"; reference: string }
+  | { page: "new"; from: Omit<QuoteSource, "continues"> | null }
   | { page: "quote"; reference: string; option: number; mode: QuoteMode }
   | { page: "missing" }
 
-const VIEWS = ["mine", "team", "archived"] as const
-const STAGES = ["draft", "final", "bound", "quote", "actioned"] as const
+const VIEWS = ["all", "mine", "archived"] as const
+const STATUSES = ["draft", "final", "bound", "cancelled"] as const
 const SORTS = ["saved", "reference", "insured"] as const
 const RELATIONS = ["duplicate", "renewal", "alternative", "mta", "cancellation"] as const
 
@@ -26,11 +28,11 @@ const oneOf = <T extends string>(values: readonly T[], value: string | null): T 
   value !== null && (values as readonly string[]).includes(value) ? (value as T) : null
 
 /** The list the Quotes page shows for `search`, a location's query. */
-export function quotesQueryOf(search: string): QuotesQuery {
+export function quotesQueryOf(search: string): PoliciesQuery {
   const params = new URLSearchParams(search)
   return {
-    view: oneOf(VIEWS, params.get("view")) ?? "mine",
-    stage: oneOf(STAGES, params.get("stage")),
+    view: oneOf(VIEWS, params.get("view")) ?? "all",
+    status: oneOf(STATUSES, params.get("status")),
     search: params.get("q") ?? "",
     assignee: params.get("assignee") || null,
     sort: oneOf(SORTS, params.get("sort")) ?? "saved",
@@ -38,16 +40,19 @@ export function quotesQueryOf(search: string): QuotesQuery {
 }
 
 /** The Quotes page's address for `query`, the defaults left out. */
-export function quotesPath(query: QuotesQuery): string {
+export function quotesPath(query: PoliciesQuery): string {
   const params = new URLSearchParams()
-  if (query.view !== "mine") params.set("view", query.view)
-  if (query.stage !== null) params.set("stage", query.stage)
+  if (query.view !== "all") params.set("view", query.view)
+  if (query.status !== null) params.set("status", query.status)
   if (query.search !== "") params.set("q", query.search)
   if (query.assignee !== null) params.set("assignee", query.assignee)
   if (query.sort !== "saved") params.set("sort", query.sort)
   const text = params.toString()
   return text === "" ? "/" : `/?${text}`
 }
+
+/** The policy's page of `reference`. */
+export const policyPath = (reference: string): string => `/policies/${encodeURIComponent(reference)}`
 
 /** How a quote is opened: to read it, or to edit it, held by the one editing it. */
 export type QuoteMode = "read" | "edit"
@@ -57,7 +62,7 @@ export const quotePath = (reference: string, option: number): string => `/quotes
 
 /** The quote `reference`/`option` opened to edit. */
 export const editPath = (reference: string, option: number): string => `${quotePath(reference, option)}/edit`
-export const newQuotePath = (from?: QuoteSource): string =>
+export const newQuotePath = (from?: Pick<QuoteSource, "reference" | "option" | "relation">): string =>
   from === undefined
     ? "/quotes/new"
     : `/quotes/new?${new URLSearchParams({ from: from.reference, option: String(from.option), as: from.relation }).toString()}`
@@ -71,7 +76,7 @@ function decoded(text: string): string | null {
   }
 }
 
-/** The Quotes page's address as it was last shown, its list, stage, search and order. */
+/** The Quotes page's address as it was last shown, its list, status, search and order. */
 let lastList = "/"
 
 /** The Quotes page as the underwriter left it: where Back to Quotes goes. */
@@ -93,6 +98,9 @@ export function routeOf(location: { pathname: string; search: string }): AppRout
     const from = reference && Number.isInteger(option) && option >= 1 && relation !== null ? { reference, option, relation } : null
     return { page: "new", from }
   }
+  const policy = /^\/policies\/([^/]+)$/.exec(path)
+  const under = policy === null ? null : decoded(policy[1])
+  if (under !== null) return { page: "policy", reference: under }
   const quote = /^\/quotes\/([^/]+)\/(\d+)(\/edit)?$/.exec(path)
   const reference = quote === null ? null : decoded(quote[1])
   if (quote !== null && reference !== null && Number(quote[2]) >= 1) {

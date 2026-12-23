@@ -37,7 +37,7 @@ import { navigate, setLeaveGuard, type AppRoute } from "../route"
 import QuestionDialog from "../../components/QuestionDialog"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useAppStore from "../useAppStore"
-import useOpenQuoteStore from "../useOpenQuoteStore"
+import useOpenQuoteStore, { editQuote } from "../useOpenQuoteStore"
 import { answer, appQuote, changed, changeQuote, release, VALUES } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
@@ -231,6 +231,23 @@ describe("QuoteView", () => {
     expect(screen.queryByTestId("notice-bound")).toBeNull()
   })
 
+  it("asks why a bound quote is undone as it opens from its policy's page to be, and no more once answered", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "bound", locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }))
+    await navigate("/policies/Q-000001", { force: true })
+    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, "undo")
+    const first = await opened()
+
+    expect(await screen.findByTestId("question")).toHaveTextContent("Undo the bind of Q-000001/1?")
+    fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: "Cancel" }))
+    await vi.waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
+    expect(changeAppQuoteOnce).not.toHaveBeenCalled()
+    first.unmount()
+
+    // Opened again, not from there, it asks nothing.
+    await opened()
+    expect(screen.queryByTestId("question")).toBeNull()
+  })
+
   describe("on an MTA or a cancellation", () => {
     const MTA: QuoteRoute = { page: "quote", reference: "ABC-1", option: 2, mode: "edit" }
     const held = (quote: WorkbenchAppQuote) => {
@@ -321,7 +338,7 @@ describe("QuoteView", () => {
     beside.unmount()
 
     await opened({ ...QUOTE, mode: "read" })
-    expect(screen.getByRole("button", { name: "Bind" })).toHaveAttribute("title", "Open this quote with Edit on the Quotes page to change it")
+    expect(screen.getByRole("button", { name: "Bind" })).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
   })
 
   it("says what the server refused a bind for, the quote still final", async () => {
@@ -533,16 +550,16 @@ describe("QuoteView", () => {
     expect(screen.queryByTestId("notice-dropped")).toBeNull()
   })
 
-  it("says an archived quote is archived, its Restore the Quotes page's alone", async () => {
+  it("says an archived quote is archived, its Restore the policy's page's alone", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ archived: true, archived_at: "2026-10-12T10:00:00+00:00", archived_by: "jo@example.com" }))
     await opened()
 
     expect(screen.getByTestId("notice-archived")).toHaveTextContent("Archived by jo@example.com")
-    expect(screen.getByTestId("notice-archived")).toHaveTextContent("Restore it from the Quotes page to change it.")
+    expect(screen.getByTestId("notice-archived")).toHaveTextContent("Restore it from its policy's page to change it.")
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
   })
 
-  it("keeps what is done to the quote as a whole off its bar, for the Quotes page", async () => {
+  it("keeps what is done to the quote as a whole off its bar, for the policy's page", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     await opened()
 
@@ -677,8 +694,8 @@ describe("QuoteView", () => {
 
     expect(screen.getByTestId("quote-read-only")).toHaveTextContent("Read only")
     expect(screen.getByTestId("notice-final")).toHaveTextContent("Marked final by jo@example.com")
-    expect(screen.getByTestId("save-quote")).toHaveAttribute("title", "Open this quote with Edit on the Quotes page to change it")
-    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Open this quote with Edit on the Quotes page to change it")
+    expect(screen.getByTestId("save-quote")).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
+    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
   })
 
   it("holds a quote open to edit, renewing it while it is open and letting it go as it is left", async () => {

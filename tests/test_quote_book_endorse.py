@@ -580,6 +580,7 @@ def test_a_final_quote_saved_again_is_held_to_its_own_dates_alone(book: QuoteBoo
     saved = save(book, draft, values=VALUES, document=DOCUMENT)
 
     assert (saved.endorsed_from, saved.earliest) == (None, POLICY_YEAR["inception_date"])
+    assert (quote.endorsements, endorsed.endorsements, saved.endorsements) == (0, 1, 1)
 
 
 # ── Which quotes take one ───────────────────────────────────────────────────

@@ -4,16 +4,18 @@
  * the words its control says it in. The server's answer is the one that counts.
  */
 import type { QuoteSource } from "../api/app"
-import type { FormSpec, WorkbenchAppQuote } from "../api/types"
+import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppQuote } from "../api/types"
 import { earliestChange, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
+import { dayText } from "../utils/isoDate"
 import type { PolicyChange } from "../utils/policyChange"
 import { detailLabel } from "./quoteValues"
 
 /** How a quote is made from another. */
 export type Relation = QuoteSource["relation"]
 
-/** The relations whose quote goes under its source's reference, as its next option, and so names none (`UNDER_SOURCE`). */
-export const underSource = (relation: Relation | undefined): boolean => relation === "alternative" || relation === "mta" || relation === "cancellation"
+/** Whether the quote made from `source` goes under its reference, as its next option, and so names none (`Source.under`). */
+export const underSource = (source: Pick<QuoteSource, "relation" | "continues"> | null): boolean =>
+  source !== null && (source.continues === true || source.relation === "alternative" || source.relation === "mta" || source.relation === "cancellation")
 
 /** What `quote` is: a quote of its own, or an MTA or a cancellation of one. */
 export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): TransactionType => entryType(quote.details[QUOTE_DETAILS.transaction_type]) ?? "new"
@@ -21,9 +23,12 @@ export const quoteKind = (quote: Pick<WorkbenchAppQuote, "details">): Transactio
 /** An MTA and a cancellation as the app names each. */
 export const CHANGE_LABEL: Readonly<Record<PolicyChange, string>> = { mta: "MTA", cancellation: "Cancellation" }
 
+/** An entry by its type and its number among those of its type in its term: `Option 2`, `MTA 1`. */
+export const entryName = (entry: Pick<WorkbenchAppPolicyEntry, "kind" | "number">): string => `${entry.kind === "new" ? "Option" : CHANGE_LABEL[entry.kind]} ${entry.number}`
+
 type Versions = Pick<WorkbenchAppQuote, "reference" | "option" | "bound_option" | "current_option">
 
-/** What of `quote`'s reference stands in the way of another entry: that its policy's current version is another, naming it; null while it is this quote or there is none. */
+/** What of `quote`'s term stands in the way of another entry: that its current version is another, naming it; null while it is this quote or there is none. */
 function supersededBy(quote: Versions): string | null {
   if (quote.current_option === null || quote.current_option === quote.option) return null
   return `${quote.reference}/${quote.current_option} is ${quote.current_option === quote.bound_option ? "bound" : "actioned"}`
@@ -61,25 +66,33 @@ export const ownEarliest = (quote: Pick<WorkbenchAppQuote, "stage" | "earliest" 
 /** Whether `quote` is one an endorsement changes the wording of: final, bound or an actioned MTA. */
 export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "final" || quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
 
-/** Why such a `quote` is not endorsed: another option of its reference is bound, or a later version of its policy stands. */
+/** Why such a `quote` is not endorsed: another option of its term is bound, or a later version of it stands. */
 export const endorseBlock = (quote: Versions): string | null => supersededBy(quote)
 
-/** Why the bound or actioned `quote` is not undone: a later version of its policy stands. */
-export const undoBlock = (quote: Versions): string | null => supersededBy(quote)
+/** That an option of the term after `quote`'s is bound, naming it; null while none is. */
+export const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bound">): string | null =>
+  quote.next_bound === null ? null : `${quote.reference}/${quote.next_bound} is bound for the next term`
+
+/** Why the bound or actioned `quote` is not undone: a later version of its term stands, or the next term is bound. */
+export const undoBlock = (quote: Versions & Pick<WorkbenchAppQuote, "next_bound">): string | null => supersededBy(quote) ?? nextBound(quote)
 
 /**
  * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of
- * its reference is bound, or its policy dates are missing or the wrong way round, each named as
- * `form` labels it.
+ * its term is bound, the term before it has none bound or ends after it begins, or its policy
+ * dates are missing or the wrong way round, each named as `form` labels it.
  */
 export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): string | null {
   if (quote.bound_option !== null) return `${quote.reference}/${quote.bound_option} is bound already`
+  if (quote.term > 1 && quote.previous_ends === null) return `Bind an option of term ${quote.term - 1} first`
   const [inception, expiry] = [QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date]
   const missing = [inception, expiry].filter((name) => !quote.details[name]).map((name) => detailLabel(form, name))
   if (missing.length > 0) return `The quote has no ${missing.join(" or ")}: amend it first`
   // Both ISO dates, which sort as the days they are.
   if (String(quote.details[inception]) > String(quote.details[expiry])) {
     return `The quote's ${detailLabel(form, inception)} is after its ${detailLabel(form, expiry)}: amend it first`
+  }
+  if (quote.previous_ends !== null && String(quote.details[inception]) < quote.previous_ends) {
+    return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: amend it first`
   }
   return null
 }

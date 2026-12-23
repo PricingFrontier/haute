@@ -1695,6 +1695,22 @@
           "quotes": 0
         },
         {
+          "name": "term",
+          "kind": "integer",
+          "type": "BIGINT",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
           "name": "handover_note",
           "kind": "string",
           "type": "TEXT",

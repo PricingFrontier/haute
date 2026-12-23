@@ -1,0 +1,362 @@
+/**
+ * The policy's page (specs/workbench): who a reference is for, where it stands and what is in
+ * force today, what is done to its leading entry from its head, a table for each term of its
+ * entries, each read, edited and acted on from its row, an archive and its Undo reading the
+ * page again, and what a loading, missing or refused policy says.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+
+vi.mock("../../api/app", () => ({
+  fetchAppPolicy: vi.fn(),
+  changeAppQuote: vi.fn(),
+  openAppQuote: vi.fn(),
+  editAppQuote: vi.fn(async () => ({ editor: "ana@example.com", lease_seconds: 180 })),
+  releaseAppQuote: vi.fn(async () => {}),
+  createAppQuote: vi.fn(),
+}))
+
+import { changeAppQuote, editAppQuote, fetchAppPolicy, openAppQuote } from "../../api/app"
+import { ApiError } from "../../api/client"
+import type { WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../../api/types"
+import ToastContainer from "../../components/Toast"
+import useToastStore from "../../stores/useToastStore"
+import { dayText } from "../../utils/isoDate"
+import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
+import NewQuoteWindow from "../NewQuoteWindow"
+import PolicyPage from "../PolicyPage"
+import { QUOTES_RECHECK_MS } from "../quoteValues"
+import { navigate, routeOf, setLeaveGuard } from "../route"
+import useAppStore from "../useAppStore"
+import useNewQuoteStore from "../useNewQuoteStore"
+import usePolicyStore from "../usePolicyStore"
+import { answer, appQuote, changeQuote, changed, MISFIT, policyOf, release, storeRefusal } from "./fixtures"
+
+const YEAR = { inception_date: "2026-01-01", expiry_date: "2026-12-31" }
+/** An option of `ABC-1`, dated for its year unless the test says. */
+const option = (overrides: Partial<WorkbenchAppQuote> = {}, details: Record<string, string | number | boolean | null> = {}) =>
+  appQuote({ reference: "ABC-1", ...overrides, details: { insured: "Acme", broker: "Marsh", ...YEAR, ...details } })
+const BOUND = option({ stage: "bound" })
+
+async function show(policy: WorkbenchAppPolicyResponse) {
+  vi.mocked(fetchAppPolicy).mockResolvedValue(policy)
+  const view = render(<Shown reference={policy.reference} />)
+  await screen.findByTestId("policy-head")
+  return view
+}
+const Shown = ({ reference }: { reference: string }) => (
+  <>
+    <PolicyPage reference={reference} />
+    <NewQuoteWindow />
+    <ToastContainer />
+  </>
+)
+const row = (label: string) => screen.getByTestId(`entry-${label}`)
+/** What each cell of the entry labelled `label` says, but for its buttons. */
+const cells = (label: string) => [...row(label).querySelectorAll("td")].slice(0, 6).map((cell) => cell.textContent)
+const head = (name: string) => within(screen.getByRole("group", { name: "Actions for ABC-1" })).queryByRole("button", { name })
+/** Pick `item` from the menu of the row of the entry labelled `label`. */
+const pick = (label: string, item: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }))
+  fireEvent.click(screen.getByRole("menuitem", { name: item }))
+}
+/** The Undo of the toast saying `said`, not the head's. */
+const undoOf = async (said: string) => within((await screen.findByText(said)).closest("[role]") as HTMLElement).getByRole("button", { name: "Undo" })
+/** What the menu of the entry labelled `label` holds that is off, and why. */
+const off = (label: string) => {
+  fireEvent.click(screen.getByRole("button", { name: `Actions for ${label}` }))
+  const said = screen.getAllByRole("menuitem").filter((item) => (item as HTMLButtonElement).disabled).map((item) => [item.textContent, item.title])
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+  return said
+}
+
+describe("PolicyPage", () => {
+  beforeEach(async () => {
+    const sheets = sheetForm()
+    useAppStore.setState({ release, form: { ...sheets, schema: { tables: [detailsTable(), ...sheets.schema.tables] } }, revision: "rev-9", people: [] })
+    usePolicyStore.setState({ reference: null, policy: null, status: "idle", error: null, refusals: 0 })
+    useNewQuoteStore.setState({ shown: null })
+    useToastStore.setState({ toasts: [] })
+    await navigate("/policies/ABC-1", { force: true })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+    setLeaveGuard(null)
+    window.sessionStorage.clear()
+  })
+
+  it("shows who a policy is for, where it stands, what is in force and every entry of each term", async () => {
+    const other = option({ option: 2, bound_option: 1, current_option: 3, assignee: "jo@example.com" }, { validation_passed: false })
+    const mta = changeQuote({ option: 3, stage: "actioned", current_option: 3, endorsements: 2 })
+    const stale = changeQuote({ option: 4, current_option: 3, out_of_date: "ABC-1/3 was actioned since", endorsements: 1 })
+    const renewal = option({ option: 5, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 3, archived: true }, { inception_date: "2027-01-01", expiry_date: null })
+    const policy = policyOf([{ ...BOUND, current_option: 3 }, other, mta, stale, renewal], { status: "bound", leads: 3, in_force: 1, cancelled_from: null, renews_on: null })
+    await show({ ...policy, entries: policy.entries.map((entry) => (entry.option === 3 ? { ...entry, details: { ...entry.details, insured: "Acme", broker: "Marsh" } } : entry)) })
+
+    expect(fetchAppPolicy).toHaveBeenCalledWith("ABC-1")
+    const header = screen.getByTestId("policy-head")
+    expect(within(header).getByRole("heading", { name: "ABC-1" })).toBeInTheDocument()
+    expect(within(header).getByTestId("status-bound")).toHaveTextContent("Bound")
+    expect(header).toHaveTextContent("Acme · Marsh")
+    expect(header).toHaveTextContent(`${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
+    expect(screen.getByTestId("policy-in-force")).toHaveTextContent("In force today: Option 1")
+
+    // Each term's entries in the order they were made, the newest term first.
+    expect(screen.getAllByRole("table").map((table) => [table.getAttribute("aria-label"), within(table).getAllByTestId(/^entry-/).length])).toEqual([["Term 2", 1], ["Term 1", 4]])
+    expect(screen.getByTestId("term-2")).toHaveTextContent(`Term 2${dayText("2027-01-01")} to —`)
+    expect(cells("ABC-1/1")).toEqual(["Option 1", "ABC-1/1", "Bound", dayText("2026-01-01"), "", "You"])
+    expect(cells("ABC-1/2")).toEqual(["Option 2", "ABC-1/2", "Draft", dayText("2026-01-01"), "", "jo@example.com"])
+    expect(cells("ABC-1/3")).toEqual(["MTA 1 · 2 endorsements", "ABC-1/3", "Actioned", dayText("2026-08-08"), "", "You"])
+    expect(cells("ABC-1/4")).toEqual(["MTA 2 · 1 endorsement", "ABC-1/4", "QuoteOut of date: ABC-1/3 was actioned since", dayText("2026-08-08"), "", "You"])
+    expect(cells("ABC-1/5")).toEqual(["Option 1", "ABC-1/5", "DraftArchived", dayText("2027-01-01"), "", "You"])
+    // A quote saved before the store held whether it passes says neither.
+    expect([1, 2, 3].map((each) => within(row(`ABC-1/${each}`)).queryByRole("img")?.getAttribute("aria-label"))).toEqual([undefined, "Validation failed", "Validation passed"])
+  })
+
+  it.each([
+    ["nothing in force before it begins or after it ends", BOUND, {}, "Nothing in force today"],
+    ["nothing said of a policy not yet bound", option(), {}, null],
+  ])("says %s", async (_, quote, overrides, said) => {
+    await show(policyOf([quote], overrides))
+    expect(screen.queryByTestId("policy-in-force")?.textContent ?? null).toBe(said)
+  })
+
+  it("links the policies a term was renewed from and to, each to its own page", async () => {
+    const first = option({ stage: "bound", relation: "renewal", source_reference: "OLD 7", source_option: 1 })
+    await show(policyOf([first], { renewed_to: [{ reference: "ABC-9", source_option: 1 }, { reference: "ABC-10", source_option: 1 }] }))
+
+    expect(screen.getAllByRole("link").map((link) => [link.textContent?.trim(), link.getAttribute("href")])).toEqual(
+      expect.arrayContaining([["OLD 7", "/policies/OLD%207"], ["ABC-9", "/policies/ABC-9"], ["ABC-10", "/policies/ABC-10"]]),
+    )
+    fireEvent.click(screen.getByRole("link", { name: "OLD 7" }))
+    expect(window.location.pathname).toBe("/policies/OLD%207")
+  })
+
+  it("links no policy for a renewal that continues it", async () => {
+    await show(policyOf([BOUND, option({ option: 2, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 })]))
+    expect(within(screen.getByTestId("policy-page")).queryByRole("link")).toBeNull()
+  })
+
+  it("reads an entry from its row's Read and edits it from Edit, the row itself opening nothing", async () => {
+    await show(policyOf([BOUND]))
+
+    fireEvent.click(within(row("ABC-1/1")).getByText("ABC-1/1"))
+    expect(window.location.pathname).toBe("/policies/ABC-1")
+    fireEvent.click(screen.getByRole("button", { name: "Read ABC-1/1" }))
+    expect(window.location.pathname).toBe("/quotes/ABC-1/1")
+    await navigate("/policies/ABC-1", { force: true })
+    fireEvent.click(screen.getByRole("button", { name: "Edit ABC-1/1" }))
+    // Held as the asker's first, then opened to edit.
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/1/edit"))
+    expect(editAppQuote).toHaveBeenCalledWith("ABC-1", 1, expect.any(String))
+  })
+
+  it("says who is editing an entry whose Edit is pressed, staying on the page", async () => {
+    const detail = { message: "jo@example.com is editing ABC-1/1.", error_code: "quote_being_edited", editor: "jo@example.com" }
+    vi.mocked(editAppQuote).mockRejectedValueOnce(new ApiError("HTTP 409", 409, detail.message, { detail }, detail))
+    await show(policyOf([BOUND]))
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit ABC-1/1" }))
+
+    expect(await screen.findByText("jo@example.com is editing ABC-1/1")).toBeInTheDocument()
+    expect(window.location.pathname).toBe("/policies/ABC-1")
+  })
+
+  it("does to the leading entry from the head what it takes, saying why of what it does not", async () => {
+    const titles = () => Object.fromEntries(["New option", "MTA", "Cancel policy", "Endorse", "Renew", "Undo"].map((name) => [name, (head(name) as HTMLButtonElement).disabled ? head(name)?.title : null]))
+    const view = await show(policyOf([option()]))
+    expect(titles()).toEqual({ "New option": null, MTA: "Bind it first", "Cancel policy": "Bind it first", Endorse: "Mark it final first", Renew: null, Undo: "Nothing is bound" })
+    view.unmount()
+
+    const bound = await show(policyOf([BOUND]))
+    expect(titles()).toEqual({ "New option": "ABC-1/1 is bound", MTA: null, "Cancel policy": null, Endorse: null, Renew: null, Undo: null })
+    bound.unmount()
+
+    const renewed = await show(policyOf([{ ...BOUND, next_bound: 2 }]))
+    expect(titles().Undo).toBe("ABC-1/2 is bound for the next term")
+    renewed.unmount()
+
+    const put = await show(policyOf([option({ stage: "final", archived: true })]))
+    expect([titles().Endorse, titles().Undo]).toEqual(["Restore it first", "Restore it first"])
+    put.unmount()
+
+    await show(policyOf([{ ...BOUND, current_option: 2 }, changeQuote({ stage: "actioned", current_option: 2 }, "cancellation")], { leads: 2 }))
+    expect(titles()).toEqual({ "New option": "ABC-1/2 is a cancellation", MTA: "The policy is cancelled", "Cancel policy": "The policy is cancelled", Endorse: "The policy is cancelled", Renew: null, Undo: null })
+  })
+
+  it("makes an MTA of the leading entry in the window over the page", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", earliest: "2026-01-01" }))
+    await show(policyOf([BOUND]))
+
+    fireEvent.click(head("MTA") as HTMLElement)
+
+    expect(await screen.findByRole("dialog", { name: "MTA of ABC-1/1" })).toBeInTheDocument()
+    expect(openAppQuote).toHaveBeenCalledWith("ABC-1", 1)
+    expect(window.location.pathname).toBe("/policies/ABC-1")
+  })
+
+  it.each(["Endorse", "Undo"])("opens the leading entry to edit to %s it there", async (name) => {
+    await show(policyOf([BOUND]))
+    fireEvent.click(head(name) as HTMLElement)
+    await vi.waitFor(() => expect(window.location.pathname).toBe("/quotes/ABC-1/1/edit"))
+    expect(editAppQuote).toHaveBeenCalledTimes(1)
+  })
+
+  it("turns off in a row's menu what an option bound in its term rules out, saying which", async () => {
+    await show(policyOf([option({ bound_option: 2, current_option: 2 }), option({ option: 2, stage: "bound" }), option({ option: 3, term: 2, stage: "final" })], { leads: 2 }))
+
+    expect(off("ABC-1/1")).toEqual(["Renew", "Create alternative", "MTA", "Cancel policy"].map((item) => [item, "ABC-1/2 is bound"]))
+    expect(off("ABC-1/2")).toEqual([["Create alternative", "ABC-1/2 is bound"], ["Archive", "ABC-1/2 is bound"]])
+    // An option of the next term is none of the first term's.
+    expect(off("ABC-1/3")).toEqual([["MTA", "Bind it first"], ["Cancel policy", "Bind it first"]])
+  })
+
+  it("offers no change of a policy where the release prices none", async () => {
+    useAppStore.setState({ release: { ...release, previous_version: false } })
+    await show(policyOf([BOUND]))
+
+    expect([head("MTA"), head("Cancel policy")]).toEqual([null, null])
+    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Duplicate", "Renew", "Create alternative", "Archive", "Copy link"])
+  })
+
+  it("names the reference as the release's form names it where an alternative is offered", async () => {
+    const sheets = sheetForm()
+    useAppStore.setState({ form: { ...sheets, schema: { tables: [detailsTable({}, "policy_number"), ...sheets.schema.tables] } } })
+    await show(policyOf([option()]))
+
+    expect(screen.getByRole("columnheader", { name: "Policy number" })).toBeInTheDocument()
+    expect(head("New option")).toHaveAttribute("title", "A new option under this policy number, from ABC-1/1's values")
+  })
+
+  it.each([
+    ["Duplicate", "Duplicate ABC-1/1"],
+    ["Renew", "Renew ABC-1/1"],
+    ["Create alternative", "Alternative of ABC-1/1"],
+  ])("opens the window for %s from a row's menu", async (item, title) => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1" }, { values: { quote_details: [{ insured: "Acme" }] } }))
+    await show(policyOf([option()]))
+    pick("ABC-1/1", item)
+    const opened = await screen.findByRole("dialog", { name: title })
+    await vi.waitFor(() => expect(within(opened).getByRole("textbox", { name: "Insured" })).toHaveValue("Acme"))
+  })
+
+  it("copies an entry's link", async () => {
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    await show(policyOf([option({ reference: "ABC 1", option: 2 })]))
+
+    pick("ABC 1/2", "Copy link")
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/quotes/ABC%201/2`))
+    expect(await screen.findByText("Link to ABC 1/2 copied")).toBeInTheDocument()
+  })
+
+  it("keeps one row's menu open at a time, closing one the focus leaves, and gives the focus back on Escape", async () => {
+    await show(policyOf([option(), option({ option: 2 })]))
+    const [first, second] = [1, 2].map((each) => screen.getByRole("button", { name: `Actions for ABC-1/${each}` }))
+    fireEvent.click(first)
+    expect(screen.getByRole("menuitem", { name: "Duplicate" })).toHaveFocus()
+
+    // Shift+Tab to the next row's button, and Enter on it.
+    act(() => second.focus())
+    fireEvent.click(second)
+    expect(screen.getAllByRole("menu").map((menu) => menu.getAttribute("aria-label"))).toEqual(["Actions for ABC-1/2"])
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(second).toHaveFocus()
+  })
+
+  it("archives an entry with Undo, which restores it, the page read again after each", async () => {
+    vi.mocked(changeAppQuote).mockResolvedValueOnce(changed({ reference: "ABC-1", archived: true, version: 2 })).mockResolvedValueOnce(changed({ reference: "ABC-1", version: 3 }))
+    await show(policyOf([option()]))
+
+    pick("ABC-1/1", "Archive")
+    fireEvent.click(await undoOf("Archived ABC-1/1"))
+
+    await vi.waitFor(() => expect(changeAppQuote).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(changeAppQuote).mock.calls).toEqual([
+      ["ABC-1", 1, "archive", 1, {}],
+      ["ABC-1", 1, "restore", 2, {}],
+    ])
+    await vi.waitFor(() => expect(fetchAppPolicy).toHaveBeenCalledTimes(3))
+  })
+
+  it("leaves the policy showing when an entry of the one before it is restored late", async () => {
+    vi.mocked(changeAppQuote).mockResolvedValue(changed({ reference: "ABC-1", archived: true, version: 2 }))
+    const view = await show(policyOf([option()]))
+    pick("ABC-1/1", "Archive")
+    const undo = await undoOf("Archived ABC-1/1")
+
+    vi.mocked(fetchAppPolicy).mockResolvedValue(policyOf([option({ reference: "XYZ-2" })]))
+    view.rerender(<Shown reference="XYZ-2" />)
+    await screen.findByRole("heading", { name: "XYZ-2" })
+    vi.mocked(fetchAppPolicy).mockClear()
+    await act(async () => fireEvent.click(undo))
+
+    expect(changeAppQuote).toHaveBeenCalledTimes(2)
+    expect(fetchAppPolicy).not.toHaveBeenCalled()
+    expect(screen.getByRole("heading", { name: "XYZ-2" })).toBeInTheDocument()
+  })
+
+  it("restores an archived entry, and says when one could not be archived", async () => {
+    vi.mocked(changeAppQuote).mockResolvedValueOnce(changed({ reference: "ABC-1", version: 2 })).mockRejectedValueOnce(new ApiError("HTTP 409", 409, "moved", {}, { message: "ABC-1/2 has changed" }))
+    await show(policyOf([option({ archived: true }), option({ option: 2 })]))
+
+    pick("ABC-1/1", "Restore")
+    expect(await screen.findByText("Restored ABC-1/1")).toBeInTheDocument()
+    expect(changeAppQuote).toHaveBeenCalledWith("ABC-1", 1, "restore", 1, {})
+    pick("ABC-1/2", "Archive")
+    expect(await screen.findByText("Could not archive ABC-1/2: ABC-1/2 has changed")).toBeInTheDocument()
+  })
+
+  it("offers one who may only read quotes Read and Copy link alone", async () => {
+    useAppStore.setState({ release: { ...release, can_edit: false, edit_role: "Quotes.Edit" } })
+    await show(policyOf([BOUND]))
+
+    expect(screen.queryByRole("group", { name: "Actions for ABC-1" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Read ABC-1/1" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Edit ABC-1/1" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Actions for ABC-1/1" }))
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy link"])
+  })
+
+  it("leads back to the list as it was last shown", async () => {
+    routeOf({ pathname: "/", search: "?view=mine&q=acme" })
+    await show(policyOf([BOUND]))
+    expect(screen.getByRole("link", { name: "Quotes" })).toHaveAttribute("href", "/?view=mine&q=acme")
+  })
+
+  it("says a reference the app keeps nothing under is none of its own", async () => {
+    vi.mocked(fetchAppPolicy).mockRejectedValue(new ApiError("HTTP 404", 404, "The app keeps nothing under ABC-1."))
+    render(<Shown reference="ABC-1" />)
+    expect(screen.getByRole("status", { name: "Reading the policy" })).toBeInTheDocument()
+    expect(await screen.findByTestId("policy-missing")).toHaveTextContent("The app keeps nothing under ABC-1.")
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+  })
+
+  it("says why a policy could not be read, and reads it again on Retry", async () => {
+    vi.mocked(fetchAppPolicy).mockRejectedValueOnce(new ApiError("HTTP 500", 500, "The store is down")).mockResolvedValue(policyOf([BOUND]))
+    render(<Shown reference="ABC-1" />)
+    expect(await screen.findByRole("alert")).toHaveTextContent("The policy could not be read: The store is down")
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(await screen.findByTestId("policy-head")).toBeInTheDocument()
+  })
+
+  it("asks again for a policy the quote store refused, saying why until it is read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.mocked(fetchAppPolicy).mockRejectedValueOnce(storeRefusal(MISFIT)).mockRejectedValueOnce(storeRefusal(MISFIT)).mockResolvedValue(policyOf([BOUND]))
+    render(<Shown reference="ABC-1" />)
+
+    expect(await screen.findByTestId("policy-error")).toHaveTextContent("Missing fields: policy.state")
+    await act(async () => vi.advanceTimersByTime(QUOTES_RECHECK_MS))
+    expect(fetchAppPolicy).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId("policy-error")).toHaveTextContent("Missing fields: policy.state")
+    await act(async () => vi.advanceTimersByTime(QUOTES_RECHECK_MS))
+    expect(await screen.findByTestId("policy-head")).toBeInTheDocument()
+    await act(async () => vi.advanceTimersByTime(QUOTES_RECHECK_MS * 3))
+    expect(fetchAppPolicy).toHaveBeenCalledTimes(3)
+  })
+})

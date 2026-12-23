@@ -161,7 +161,7 @@ NOT_TYPED: dict[str, str] = {
     "haute._project_python.pinned_python_version::int(match.group(1))": (
         "a Python version's digits in the project's .python-version"
     ),
-    "haute._quote_store._book.QuoteBook._search_filter::int(named.group(2))": (
+    "haute._quote_store._policy_list._matches::int(named.group(2))": (
         "an option number in a searched reference (ABC-1/2), digits matched by its pattern"
     ),
     "haute._quote_store._book.details_of::int(value)": (

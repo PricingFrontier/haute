@@ -15,6 +15,9 @@ import { exportedFile, type ExportedFile } from "./workbench"
 import { fileText, importedRows, IMPORT_TIMEOUT_MS } from "./workbenchImport"
 import type { KeyedTicket } from "./keyedWrites"
 import type {
+  WorkbenchAppPoliciesResponse,
+  WorkbenchAppPolicyResponse,
+  WorkbenchAppPolicyRow,
   WorkbenchAppEditing,
   WorkbenchAppEditingResponse,
   WorkbenchAppFormResponse,
@@ -22,7 +25,6 @@ import type {
   WorkbenchAppPeopleResponse,
   WorkbenchAppPriceRequest,
   WorkbenchAppPriceResponse,
-  WorkbenchAppQuote,
   WorkbenchAppQuoteEntry,
   WorkbenchAppQuoteActivityResponse,
   WorkbenchAppQuoteAmend,
@@ -38,7 +40,6 @@ import type {
   WorkbenchAppQuoteResponse,
   WorkbenchAppQuoteSaveRequest,
   WorkbenchAppQuoteSource,
-  WorkbenchAppQuotesResponse,
   WorkbenchAppQuoteUndo,
   WorkbenchAppReleaseResponse,
   WorkbenchImportResponse,
@@ -100,9 +101,9 @@ export async function priceAppQuote(
 }
 
 /** A list of the Quotes page as the address holds it. */
-export interface QuotesQuery {
-  view: "mine" | "team" | "archived"
-  stage: WorkbenchAppQuote["stage"] | null
+export interface PoliciesQuery {
+  view: "all" | "mine" | "archived"
+  status: WorkbenchAppPolicyRow["status"] | null
   search: string
   assignee: string | null
   sort: "saved" | "reference" | "insured"
@@ -146,14 +147,20 @@ export type QuoteChangeFields<C extends QuoteChange> = Omit<QuoteChangeBodies[C]
 const quoteRoute = (reference: string, option: number): string => `/api/app/quotes/${encodeURIComponent(reference)}/${option}`
 
 /** A page of `query`'s list, after `cursor` when given. */
-export async function fetchAppQuotes(query: QuotesQuery, cursor: string | null = null): Promise<WorkbenchAppQuotesResponse> {
+export async function fetchAppPolicies(query: PoliciesQuery, cursor: string | null = null): Promise<WorkbenchAppPoliciesResponse> {
   const params = new URLSearchParams({ view: query.view, sort: query.sort })
-  if (query.stage !== null) params.set("stage", query.stage)
+  if (query.status !== null) params.set("status", query.status)
   if (query.search.trim() !== "") params.set("search", query.search.trim())
   if (query.assignee !== null) params.set("assignee", query.assignee)
   if (cursor !== null) params.set("cursor", cursor)
-  const data = await request<unknown>(`/api/app/quotes?${params.toString()}`)
-  return expectGeneratedContract("WorkbenchAppQuotesResponse", (await workbenchValidators()).validateWorkbenchAppQuotesResponse, data)
+  const data = await request<unknown>(`/api/app/policies?${params.toString()}`)
+  return expectGeneratedContract("WorkbenchAppPoliciesResponse", (await workbenchValidators()).validateWorkbenchAppPoliciesResponse, data)
+}
+
+/** Everything under `reference`, for the policy's page. */
+export async function fetchAppPolicy(reference: string): Promise<WorkbenchAppPolicyResponse> {
+  const data = await request<unknown>(`/api/app/policies/${encodeURIComponent(reference)}`)
+  return expectGeneratedContract("WorkbenchAppPolicyResponse", (await workbenchValidators()).validateWorkbenchAppPolicyResponse, data)
 }
 
 async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> {
@@ -162,8 +169,8 @@ async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> 
 
 /**
  * A new quote, made unpriced, under `reference`, the reference the underwriter keyed, made
- * from `source` when given; one under its source's reference, an alternative, an MTA or a
- * cancellation, names none.
+ * from `source` when given; one under its source's reference, an alternative, an MTA, a
+ * cancellation or a renewal that continues it, names none.
  */
 export async function createAppQuote(creation: QuoteCreation, source: QuoteSource | null, reference: string | null, ticket: KeyedTicket): Promise<WorkbenchAppQuoteResponse> {
   const body: WorkbenchAppQuoteCreateRequest = { ...creation, source, reference }

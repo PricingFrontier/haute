@@ -1,13 +1,15 @@
 """The underwriter app's quotes (specs/workbench): each quote's current state in the form's
-own tables, what was done to it in ``haute_activity``, and the pages of quotes the Quotes page
-lists.
+own tables, what was done to it in ``haute_activity``, and everything under one reference. The
+Quotes page's list of references is ``_policy_list``'s.
 
 A quote is identified by its reference and option. A new quote, a duplicate and a renewal take
-the reference the underwriter keys and option 1; an alternative, an MTA and a cancellation their
-source's reference and the next option under it. A quote is ``draft``, which takes saves,
-``final``, which takes none until it is amended back to draft, or ``bound``, the policy as it was
-sold, one of a reference's options, which takes none until the bind is undone. An MTA or a
-cancellation changes the policy from the version it is made of, the reference's current one: it is
+the reference the underwriter keys and option 1; an alternative, an MTA, a cancellation and a
+renewal that continues its source's reference take that and the next option under it. What is under
+a reference is in terms, the periods of its policy in order: a continued renewal is in the term
+after its source's. A quote is ``draft``, which takes saves, ``final``, which takes none until it is
+amended back to draft, or ``bound``, the policy as it was sold, one of a term's options, which takes
+none until the bind is undone. An MTA or a
+cancellation changes the policy from the version it is made of, its term's current one: it is
 ``quote``, which takes saves while that version stands as it was, and then ``actioned``, the
 current version itself, which takes none until that is undone. A save writes the quote's rows
 whole in one
@@ -24,7 +26,6 @@ option 1 row, so of two at once the second reads what the first wrote.
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 import unicodedata
@@ -49,13 +50,24 @@ from sqlalchemy import (
     literal_column,
     or_,
     select,
-    true,
     union,
     update,
 )
 from sqlalchemy.exc import IntegrityError
 
 from haute._quote_store._endorse import Change, TableWrites, endorsed, write
+from haute._quote_store._policy_list import (
+    PolicyList,
+    PolicyPage,
+    PolicyRow,
+    PolicySort,
+    PolicyStatus,
+    cursor_of,
+    entry_title,
+    policy_page,
+    policy_standings,
+    read_cursor,
+)
 from haute._quote_store._rows import (
     PricedTables,
     Rows,
@@ -69,10 +81,12 @@ from haute._quote_store._rows import (
     with_outputs,
 )
 from haute._quote_store._schema import (
+    LOCKED_STAGES,
     NAME_LENGTH,
     OPERATION_LENGTH,
     PRINCIPAL_LENGTH,
     REFERENCE_LENGTH,
+    Stage,
     StoreSchema,
     carries_kept,
 )
@@ -120,24 +134,16 @@ from haute._workbench_form import (
 )
 from haute._workbench_visibility import visibility
 
-#: A quote's stage: draft, final or bound; or, an MTA's or a cancellation's, quote or actioned.
-Stage = Literal["draft", "final", "bound", "quote", "actioned"]
 #: Every stage, in the order a quote goes through them, and then a change of a policy.
 STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
-#: The stages of the versions of a policy, no price of a quote changing at either.
-LOCKED_STAGES: tuple[Stage, ...] = ("bound", "actioned")
 #: The stages that take an endorsement, which leaves the price as it was agreed.
 ENDORSED_STAGES: tuple[Stage, ...] = ("final", "bound", "actioned")
 #: How a quote was made from another.
 Relation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
-#: Those of a quote under its source's reference, as its next option.
+#: Those of a quote always under its source's reference, as its next option.
 UNDER_SOURCE: frozenset[Relation] = frozenset({"alternative", "mta", "cancellation"})
-#: The lists of the Quotes page: the signed-in underwriter's, everyone's, the archive.
-View = Literal["mine", "team", "archived"]
-#: The orders a list is read in.
-Sort = Literal["saved", "reference", "insured"]
 #: What a request uses the store for: the Quotes page's list and the people quotes are with,
 #: which read ``quote_details`` alone, or one quote, which reads and writes every table.
 StoreUse = Literal["list", "quote"]
@@ -169,9 +175,6 @@ READS = 3
 # quote_details are among Haute's own columns after it.
 _DATES = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "date")
 _WHOLE = frozenset(name for name, kind in QUOTE_DETAILS_AFTER_REFERENCE if kind == "int")
-_SEARCHED = ("quote_name", "insured", "broker")
-#: A word of a search naming a reference and an option, as a quote is shown: ``ABC-1/2``.
-_REFERENCE_OPTION = re.compile(r"(.+)/(\d+)")
 _OPERATION = re.compile(rf"[A-Za-z0-9_-]{{8,{OPERATION_LENGTH}}}")
 #: What each action says a person did, in a stale save's refusal.
 _DONE: dict[str, str] = {
@@ -209,10 +212,17 @@ class Source:
     #: made before that was kept. A creation of an MTA or a cancellation names the one its
     #: window was filled from; any other names none.
     content_version: int | None = None
+    #: Asked of a renewal: under its source's reference, in the term after its source's.
+    continues: bool = False
 
     @property
     def label(self) -> str:
         return identity_label(self.reference, self.option)
+
+    @property
+    def under(self) -> bool:
+        """Whether what is made is under the source's reference, as its next option."""
+        return self.continues or self.relation in UNDER_SOURCE
 
 
 @dataclass(frozen=True, slots=True)
@@ -248,14 +258,23 @@ class AppQuote:
     note: str
     note_by: str | None
     note_at: datetime | None
-    #: The option of its reference that is bound, itself among them; None while none is.
+    #: Which of its reference's terms it is of, from 1.
+    term: int
+    #: The option of its term that is bound, itself among them; None while none is.
     bound_option: int | None
-    #: The option its reference's policy stands at, bound or the newest actioned, itself among
-    #: them; None while none is bound.
+    #: The option its term stands at, bound or the newest actioned, itself among them; None while
+    #: none is bound.
     current_option: int | None
+    #: The day, as ISO text, the term before its own ends, its expiry or its cancellation's; None
+    #: in the first term, and while that one has none bound.
+    previous_ends: str | None
+    #: The option bound in the term after its own; None while none is.
+    next_bound: int | None
     #: The earliest day, as ISO text, a change can take effect on: this one's own, at quote, and
     #: otherwise one made of it. None when it is not known.
     earliest: str | None
+    #: How many endorsements it has had, whatever was saved since.
+    endorsements: int
     #: The effective date of its newest endorsement, as ISO text; None when it has none, or was
     #: saved since.
     endorsed_from: str | None
@@ -283,11 +302,7 @@ class AppQuote:
     @property
     def title(self) -> str:
         """What a list shows as the quote: its name, else its insured, else its label."""
-        for name in ("quote_name", "insured"):
-            value = self.details.get(name)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-        return self.label
+        return entry_title(self.details, self.label)
 
     @property
     def priced(self) -> bool:
@@ -296,30 +311,45 @@ class AppQuote:
 
 @dataclass(frozen=True, slots=True)
 class _Version:
-    """A version of a reference's policy, a bound or an actioned option of it, as the rules of
-    its other options read it."""
+    """A version of a term of a policy, a bound or an actioned option of it, as the rules of the
+    reference's other options read it."""
 
     option: int
     stage: Stage
     content_version: int
     #: The earliest day a change made of it can take effect on.
     earliest: str | None
+    #: The day its term ends while it is the current version: a cancellation's, or its expiry.
+    ends: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class _Policies:
-    """What a quote's own row does not say of it: by reference, the versions of its policy, in
-    the order they came to be, which is their options', each made of the one before it, so the
-    newest is the one no other was made of; and by reference and option the newest endorsement,
-    the version it left the quote at and its effective date."""
+    """What a quote's own row does not say of it: by reference and term, the versions of the
+    policy in that term, in the order they came to be, which is their options', each made of the one
+    before it, so the newest is the one no other was made of; and by reference and option its
+    endorsements in the order they were made, each the version it left the quote at and its
+    effective date."""
 
-    versions: Mapping[str, Sequence[_Version]]
-    endorsed: Mapping[tuple[str, int], tuple[int, str]]
+    versions: Mapping[tuple[str, int], Sequence[_Version]]
+    endorsed: Mapping[tuple[str, int], Sequence[tuple[int, str]]]
+
+    def agree(self, quotes: Iterable[AppQuote]) -> bool:
+        """Whether each of *quotes*, its row read by another statement, is at a stage of a version
+        where these hold it as one: one bound, actioned or undone between the two is not."""
+        return all(
+            (quote.stage in LOCKED_STAGES)
+            == any(
+                version.option == quote.option
+                for version in self.versions.get((quote.reference, quote.term), ())
+            )
+            for quote in quotes
+        )
 
     def endorsed_from(self, reference: str, option: int, content_version: int) -> str | None:
         """The effective date of a quote's newest endorsement, as ISO text, while what it holds
         is as that left it: a save since writes it whole, on dates of its own."""
-        left_at, day = self.endorsed.get((reference, option), (None, None))
+        left_at, day = self.endorsed.get((reference, option), [(None, None)])[-1]
         return day if left_at == content_version else None
 
 
@@ -360,12 +390,32 @@ class Endorsement:
 
 @dataclass(frozen=True, slots=True)
 class QuotePage:
-    """One page of a list, the cursor of the next when there is one, and the counts the
-    Quotes page shows: each list's quotes, and each stage's in the list asked for."""
+    """One page of a list of quotes, and the cursor of the next when there is one."""
 
     quotes: list[AppQuote]
     next_cursor: str | None
-    counts: dict[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class RenewedTo:
+    """A reference a policy was renewed to, and which of its entries, by its option."""
+
+    reference: str
+    source_option: int
+
+
+@dataclass(frozen=True, slots=True)
+class Policy:
+    """A reference with everything under it: its *row* on the Quotes page, its *entries* in the
+    order they were made, each's *number* among those of its type in its term, by its option, the
+    option that *leads* it, the one *in_force* today, and what it was renewed to."""
+
+    row: PolicyRow
+    entries: list[AppQuote]
+    numbers: Mapping[int, int]
+    leads: int
+    in_force: int | None
+    renewed_to: list[RenewedTo]
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,7 +551,7 @@ def as_cancelled(values: Values, held: Values, reference: str) -> Values:
 
 def _out_of_date(source: Source, versions: Sequence[_Version]) -> str | None:
     """What was done since a change was made of *source* that it would undo, by the *versions* of
-    its reference's policy; None while *source* is the current one and holds what it held."""
+    its term; None while *source* is the current one and holds what it held."""
     version = next((held for held in versions if held.option == source.option), None)
     if version is None:
         return f"{source.label} was undone since"
@@ -518,6 +568,24 @@ def _earliest(details: Mapping[str, Any], endorsed_from: str | None) -> str | No
     return max((day for day in (earliest_change(details), endorsed_from) if day), default=None)
 
 
+def _in_force(entries: Iterable[AppQuote], today: date) -> int | None:
+    """The option of *entries*, a reference's in order, that is the policy on *today*: of the
+    newest term begun by then, the newest version whose own date has come. None before the first
+    begins, once that is a cancellation, and after the term has expired."""
+    day = today.isoformat()
+    found: AppQuote | None = None
+    for entry in entries:
+        starts = entry.details.get("inception_date" if entry.kind == "new" else "effective_date")
+        if entry.stage not in LOCKED_STAGES or starts is None or starts > day:
+            continue
+        if found is None or entry.term >= found.term:
+            found = entry
+    if found is None or found.kind == "cancellation":
+        return None
+    expiry = found.details.get("expiry_date")
+    return found.option if expiry is not None and expiry >= day else None
+
+
 def _detail_cell(value: Any) -> Any:
     """A detail as a cell holds it: a whole number as its text; text and ticks as they are."""
     return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
@@ -526,12 +594,6 @@ def _detail_cell(value: Any) -> Any:
 def _day(moment: datetime) -> str:
     """The date of *moment* in UTC, as the store keeps its times, as its ISO text."""
     return moment.astimezone(UTC).date().isoformat()
-
-
-def _like(term: str) -> str:
-    """A ``LIKE`` pattern for *term* anywhere, its wildcards escaped."""
-    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
 
 
 def _check_operation(operation: str) -> None:
@@ -605,6 +667,10 @@ class QuoteBook:
         """The refusal of *use* naming what of the database does not fit it; None when it fits."""
         unfit = self.unfit(use)
         return store_mismatch(unfit, self.environment) if unfit else None
+
+    def _today(self) -> date:
+        """The store's day, in UTC, as its other dates are."""
+        return self._clock().astimezone(UTC).date()
 
     def now(self) -> datetime:
         """The moment a save is stamped with, read once before it is priced, so its request
@@ -793,12 +859,12 @@ class QuoteBook:
         return _replaced(quote, extras)
 
     def _policies(self, connection: Connection, references: Collection[str]) -> _Policies:
-        """The versions of the policy of each of *references* that has one bound, and the newest
-        endorsement of each of their quotes. Each read by a statement of its own, never beside a
+        """The versions of each term of each of *references* that has one bound, and the
+        endorsements of each of their quotes. Each read by a statement of its own, never beside a
         quote's row: a SQL Server whose reads lock would hold the row as it waited for its
         sibling, and a write of the reference wait the other way round."""
         activity = self._activity
-        endorsed: dict[tuple[str, int], tuple[int, str]] = {}
+        endorsed: dict[tuple[str, int], list[tuple[int, str]]] = {}
         for row in connection.execute(
             select(
                 activity.c[self._reference],
@@ -812,9 +878,8 @@ class QuoteBook:
             )
             .order_by(activity.c.activity_id)
         ):
-            endorsed[(row[0], int(row.quote_option))] = (
-                int(row.quote_version),
-                row.effective_date.isoformat(),
+            endorsed.setdefault((row[0], int(row.quote_option)), []).append(
+                (int(row.quote_version), row.effective_date.isoformat())
             )
         policies = _Policies({}, endorsed)
         details = self._details
@@ -824,23 +889,28 @@ class QuoteBook:
                 reference,
                 details.c.quote_option,
                 details.c.stage,
+                details.c.term,
+                details.c.source_relation,
                 details.c.content_version,
                 details.c.inception_date,
+                details.c.expiry_date,
                 details.c.effective_date,
             )
             .where(reference.in_(sorted(references)), details.c.stage.in_(LOCKED_STAGES))
             .order_by(reference, details.c.quote_option)
         )
-        versions: dict[str, list[_Version]] = {}
+        versions: dict[tuple[str, int], list[_Version]] = {}
         for row in held:
             contents = int(row.content_version or 0)
             since = policies.endorsed_from(row[0], int(row.quote_option), contents)
-            versions.setdefault(row[0], []).append(
+            ends = row.effective_date if row.source_relation == "cancellation" else row.expiry_date
+            versions.setdefault((row[0], int(row.term or 1)), []).append(
                 _Version(
                     option=int(row.quote_option),
                     stage=row.stage,
                     content_version=contents,
                     earliest=_earliest(dict(row._mapping), since),
+                    ends=None if ends is None else ends.isoformat(),
                 )
             )
         return replace(policies, versions=versions)
@@ -863,11 +933,13 @@ class QuoteBook:
     def _quote(self, row: Row[Any], policies: _Policies) -> AppQuote:
         """*row* as the quote it is, with what its reference's *policies* say of it."""
         mapping = row._mapping
-        held = policies.versions.get(mapping[self._reference], ())
-        contents = int(mapping["content_version"] or 0)
-        endorsed_from = policies.endorsed_from(
-            mapping[self._reference], int(mapping["quote_option"]), contents
+        reference, option = mapping[self._reference], int(mapping["quote_option"])
+        term = int(mapping["term"] or 1)
+        before, held, after = (
+            policies.versions.get((reference, at), ()) for at in (term - 1, term, term + 1)
         )
+        contents = int(mapping["content_version"] or 0)
+        endorsed_from = policies.endorsed_from(reference, option, contents)
         details: dict[str, Any] = {}
         for name, _ in details_columns(self._reference):
             value = mapping[name]
@@ -889,8 +961,8 @@ class QuoteBook:
         # option, when a change of it can.
         changed = source if mapping["stage"] == "quote" else None
         return AppQuote(
-            reference=mapping[self._reference],
-            option=int(mapping["quote_option"]),
+            reference=reference,
+            option=option,
             details=details,
             stage=mapping["stage"],
             assignee=mapping["assignee"],
@@ -904,13 +976,17 @@ class QuoteBook:
             note=mapping["handover_note"] or "",
             note_by=mapping["note_by"],
             note_at=mapping["note_at"],
+            term=term,
             bound_option=next((v.option for v in held if v.stage == "bound"), None),
             current_option=held[-1].option if held else None,
+            previous_ends=before[-1].ends if before else None,
+            next_bound=next((v.option for v in after if v.stage == "bound"), None),
             earliest=(
                 _earliest(details, endorsed_from)
                 if changed is None
                 else next((v.earliest for v in held if v.option == changed.option), None)
             ),
+            endorsements=len(policies.endorsed.get((reference, option), ())),
             endorsed_from=endorsed_from,
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
@@ -929,157 +1005,114 @@ class QuoteBook:
         return rows
 
     def page(
-        self,
-        *,
-        actor: str,
-        view: View = "mine",
-        stages: Sequence[Stage] = (),
-        search: str = "",
-        assignee: str | None = None,
-        sort: Sort = "saved",
-        cursor: str | None = None,
-        limit: int = PAGE_SIZE,
+        self, *, stages: Sequence[Stage] = (), cursor: str | None = None, limit: int = PAGE_SIZE
     ) -> QuotePage:
-        """A page of *view*'s quotes for *actor*, of *stages* alone when given, matching every
-        word of *search* in the reference (``ABC-1/2`` that option alone), name, insured or
-        broker whatever their case, with *assignee* when given, in *sort*'s order, from
-        *cursor* (the page before's ``next_cursor``). Read again, :data:`READS` times at most,
-        when a quote on it was bound, actioned or undone while it was read."""
+        """A page of the quotes not archived, of *stages* alone when given, newest saved first,
+        from *cursor* (the page before's ``next_cursor``). Read again, :data:`READS` times at
+        most, when a quote on it was bound, actioned or undone while it was read."""
         if not 1 <= limit <= MAX_PAGE_SIZE:
             raise QuoteStoreError(f"A page holds 1 to {MAX_PAGE_SIZE} quotes.")
-        where = [self._view_filter(view, actor)]
-        if assignee is not None:
-            where.append(self._details.c.assignee == assignee)
-        where.extend(self._search_filter(term) for term in search.split())
-        listed = list(where)
+        held = self._details.c
+        order = (held.saved_at, held[self._reference], held.quote_option)
+        # archived takes no null, and SQL Server takes no IS beside a bit: = on every engine.
+        query = select(self._details).where(held.archived == false())
         if stages:
-            listed.append(self._details.c.stage.in_(stages))
+            query = query.where(held.stage.in_(stages))
         if cursor is not None:
-            listed.append(self._cursor_filter(sort, cursor))
-        query = (
-            select(self._details, self._sort_key(sort).label("sort_key"))
-            .where(*listed)
-            .order_by(*self._order(sort))
-            .limit(limit + 1)
-        )
-        views: tuple[View, ...] = ("mine", "team", "archived")
+            saved, reference, option = read_cursor(cursor, datetime, str, int)
+            query = query.where(
+                or_(
+                    held.saved_at < saved,
+                    and_(held.saved_at == saved, order[1] < reference),
+                    and_(held.saved_at == saved, order[1] == reference, order[2] < option),
+                )
+            )
+        query = query.order_by(*(column.desc() for column in order)).limit(limit + 1)
         for _ in range(READS):
             with self._engine.connect() as connection:
                 rows = connection.execute(query).all()
                 references = {row._mapping[self._reference] for row in rows}
                 policies = self._policies(connection, references)
-                counts: dict[str, int] = {
-                    name: self._count(connection, self._view_filter(name, actor)) for name in views
-                }
-                for name in STAGES:
-                    counts[name] = self._count(connection, *where, self._details.c.stage == name)
             quotes = [self._quote(row, policies) for row in rows[:limit]]
-            # One bound, actioned or undone between the two reads is one thing in its row and
-            # another among its policy's versions: the page is read again.
-            if all(
-                (quote.stage in LOCKED_STAGES)
-                == any(v.option == quote.option for v in policies.versions.get(quote.reference, ()))
-                for quote in quotes
-            ):
-                more = len(rows) > limit
+            if policies.agree(quotes):
+                last = rows[limit - 1]._mapping if len(rows) > limit else None
                 return QuotePage(
                     quotes=quotes,
-                    next_cursor=self._encode_cursor(sort, rows[limit - 1]) if more else None,
-                    counts=counts,
+                    next_cursor=None if last is None else cursor_of(*(last[c] for c in order)),
                 )
         raise QuoteStoreError("The quotes kept changing while they were read: open the page again.")
 
-    def _count(self, connection: Connection, *where: ColumnElement[bool]) -> int:
-        query = select(func.count()).select_from(self._details).where(*where)
-        return int(connection.execute(query).scalar_one())
-
-    def _view_filter(self, view: View, actor: str) -> ColumnElement[bool]:
-        details = self._details
-        # archived takes no null, and SQL Server takes no IS beside a bit: = on every engine.
-        if view == "archived":
-            return details.c.archived == true()
-        live = details.c.archived == false()
-        return and_(live, details.c.assignee == actor) if view == "mine" else live
-
-    def _search_filter(self, term: str) -> ColumnElement[bool]:
-        """A search word's match, whatever the case: a reference; ``ABC-1/2`` that option
-        alone; a name, an insured and a broker."""
-        details = self._details
-        named = _REFERENCE_OPTION.fullmatch(term)
-        if named is not None:
-            return and_(
-                func.lower(details.c[self._reference]).like(
-                    _like(named.group(1).lower()), escape="\\"
-                ),
-                details.c.quote_option == int(named.group(2)),
+    def policies(
+        self,
+        *,
+        actor: str,
+        view: PolicyList = "all",
+        status: PolicyStatus | None = None,
+        search: str = "",
+        assignee: str | None = None,
+        sort: PolicySort = "saved",
+        cursor: str | None = None,
+        limit: int = PAGE_SIZE,
+    ) -> PolicyPage:
+        """A page of *view*'s references for *actor*, each once, of *status* alone when given,
+        with one entry matching every word of *search* in its reference (``ABC-1/2`` that option
+        alone), name, insured or broker whatever their case, and with one in progress *assignee*
+        has when given, in *sort*'s order, from *cursor* (the page before's ``next_cursor``)."""
+        if not 1 <= limit <= MAX_PAGE_SIZE:
+            raise QuoteStoreError(f"A page holds 1 to {MAX_PAGE_SIZE} policies.")
+        with self._engine.connect() as connection:
+            return policy_page(
+                connection,
+                self._details,
+                self._reference,
+                self._today(),
+                actor=actor,
+                view=view,
+                status=status,
+                search=search,
+                assignee=assignee,
+                sort=sort,
+                cursor=cursor,
+                limit=limit,
             )
-        like = _like(term.lower())
-        return or_(
-            func.lower(details.c[self._reference]).like(like, escape="\\"),
-            *(
-                func.lower(func.coalesce(details.c[name], "")).like(like, escape="\\")
-                for name in _SEARCHED
-            ),
-        )
 
-    def _sort_key(self, sort: Sort) -> Any:
+    def policy(self, reference: str) -> Policy:
+        """Everything under *reference* (:class:`Policy`). Read again, :data:`READS` times at
+        most, when an entry of it changed while it was read."""
         details = self._details
-        if sort == "saved":
-            return details.c.saved_at
-        if sort == "reference":
-            return details.c[self._reference]
-        return func.lower(func.coalesce(details.c.insured, ""))
-
-    def _encode_cursor(self, sort: Sort, row: Row[Any]) -> str:
-        """The cursor after *row*: its sort key as the database made it, and its identity,
-        which breaks ties."""
-        mapping = row._mapping
-        key = mapping["sort_key"]
-        if isinstance(key, datetime):
-            key = key.isoformat()
-        raw = json.dumps(
-            [sort, key, mapping[self._reference], int(mapping["quote_option"])]
-        ).encode("utf-8")
-        return base64.urlsafe_b64encode(raw).decode("ascii")
-
-    def _cursor_filter(self, sort: Sort, cursor: str) -> ColumnElement[bool]:
-        try:
-            named, key, reference, option = json.loads(
-                base64.urlsafe_b64decode(cursor.encode("ascii"))
-            )
-            if (
-                named != sort
-                or not isinstance(key, str)
-                or not isinstance(reference, str)
-                or not isinstance(option, int)
-            ):
-                raise ValueError(cursor)
-            value: Any = datetime.fromisoformat(key) if sort == "saved" else key
-        except (ValueError, TypeError) as exc:
-            raise QuoteStoreError("The page asked for is not one this list gave.") from exc
-        details = self._details
-        column = self._sort_key(sort)
-        after = or_(
-            details.c[self._reference] > reference,
-            and_(details.c[self._reference] == reference, details.c.quote_option > option),
-        )
-        before = or_(
-            details.c[self._reference] < reference,
-            and_(details.c[self._reference] == reference, details.c.quote_option < option),
-        )
-        if sort == "saved":
-            return or_(column < value, and_(column == value, before))
-        return or_(column > value, and_(column == value, after))
-
-    def _order(self, sort: Sort) -> list[Any]:
-        details = self._details
-        if sort == "reference":
-            # The key is the reference itself, which SQL Server takes once in an ORDER BY.
-            return [details.c[self._reference].asc(), details.c.quote_option.asc()]
-        column = self._sort_key(sort)
-        if sort == "saved":
-            return [column.desc(), details.c[self._reference].desc(), details.c.quote_option.desc()]
-        return [column.asc(), details.c[self._reference].asc(), details.c.quote_option.asc()]
+        today = self._today()
+        entries_of = details.c[self._reference] == reference
+        for _ in range(READS):
+            with self._engine.connect() as connection:
+                found = policy_standings(connection, details, self._reference, reference, today)
+                rows = connection.execute(
+                    select(details).where(entries_of).order_by(details.c.quote_option)
+                ).all()
+                policies = self._policies(connection, [reference])
+                renewed = connection.execute(
+                    select(details.c[self._reference], details.c.source_option)
+                    .where(
+                        details.c.source_reference == reference,
+                        details.c.source_relation == "renewal",
+                        details.c.quote_option == 1,
+                    )
+                    .order_by(details.c[self._reference])
+                ).all()
+            if found is None:
+                raise QuoteNotFoundError(f"The app keeps nothing under the reference {reference}.")
+            row, standings = found
+            entries = [self._quote(held, policies) for held in rows]
+            read = {entry.option: entry.version for entry in entries}
+            if policies.agree(entries) and read == {o: s.version for o, s in standings.items()}:
+                return Policy(
+                    row=row,
+                    entries=entries,
+                    numbers={option: stands.number for option, stands in standings.items()},
+                    leads=next(option for option, stands in standings.items() if stands.leads),
+                    in_force=_in_force(entries, today),
+                    renewed_to=[RenewedTo(made[0], int(made[1])) for made in renewed],
+                )
+        raise QuoteStoreError("The policy kept changing while it was read: open it again.")
 
     def activity(self, reference: str, option: int) -> QuoteActivity:
         """What was done to the quote in order, the quote it was made from and those made
@@ -1244,15 +1277,18 @@ class QuoteBook:
     ) -> OpenQuote:
         """A new quote, unpriced, with *actor*, its details from *values* with the app's set
         over them, written at *at*, with what it holds as written; made from *source* when
-        given. An alternative, an MTA and a cancellation take their source's reference and the next
-        option under it and name no *reference*; any other quote takes *reference*
+        given. An alternative, an MTA, a cancellation and a renewal that continues take their
+        source's reference and the next option under it and name no *reference*; any other quote
+        takes *reference*
         (:func:`check_reference`) and option 1, refused (:class:`ReferenceTakenError`) when another
         quote holds it. What *source* can be made into goes by its stage and the versions of its
         policy (:meth:`_made_of`). Repeated with *operation*'s key, it answers the quote that key
         made as it stands and writes nothing."""
         _check_operation(operation)
         actor = _check_principal(actor, "Who makes a quote")
-        under_source = source is not None and source.relation in UNDER_SOURCE
+        under_source = source is not None and source.under
+        if source is not None and source.continues and source.relation != "renewal":
+            raise QuoteStoreError("Nothing but a renewal continues its source's reference.")
         if under_source and reference is not None:
             raise QuoteStoreError("It takes the reference of the quote it is made from: name none.")
         keyed = None if under_source else check_reference(reference)
@@ -1265,7 +1301,7 @@ class QuoteBook:
                     self._refuse_taken(connection, keyed)
             with writing(self._engine) as connection:
                 if source is not None:
-                    # An alternative is one more option of what its reference was renewed from.
+                    # An alternative is one more option of what its source was renewed from.
                     renewal = source.relation == "alternative"
                     self._hold(connection, source.reference, source.option, renewal=renewal)
                 done = self._replayed(connection, operation, actor, "created", None, None)
@@ -1301,7 +1337,7 @@ class QuoteBook:
         reference and the next option. A change of a policy is refused, naming each, when a check
         of its date, its reason or its fee fails."""
         self._check_tables(connection)
-        made = _Made("new", None) if source is None else self._made_of(connection, source)
+        made = _Made("new", None, 1) if source is None else self._made_of(connection, source)
         source = made.source
         if keyed is None:
             assert source is not None
@@ -1336,6 +1372,7 @@ class QuoteBook:
                 source_option=None if source is None else source.option,
                 source_relation=None if source is None else source.relation,
                 source_version=None if source is None else source.content_version,
+                term=made.term,
             )
         )
         self._write_rows(connection, rows)
@@ -1561,7 +1598,7 @@ class QuoteBook:
         self, reference: str, option: int, *, renewal: bool = False
     ) -> Iterator[Connection]:
         """A write transaction on the quote, holding its reference from its start, and with
-        *renewal* the one that was renewed from (:meth:`_hold`). Every write of a quote the store
+        *renewal* the one it was renewed from (:meth:`_hold`). Every write of a quote the store
         keeps goes through here."""
         with writing(self._engine) as connection:
             self._hold(connection, reference, option, renewal=renewal)
@@ -1575,12 +1612,12 @@ class QuoteBook:
         of the reference is written or a rule read, so that no two writes each hold a row the
         other reads. Refused, naming the quote asked for, *option*'s, when there is none.
 
-        With *renewal*, the reference it was renewed from is held too when it was, for a rule that
-        reads both (:meth:`_refuse_undone`), and before it: a reference is only ever renewed from
-        one made before it, and an Undo holds the earlier as it reads the later. Which it is is
-        read holding neither, as nothing changes what a quote was made from."""
-        renewed = self._renewed_from(connection, reference) if renewal else None
-        if renewed is not None:
+        With *renewal*, the reference *option* was renewed from is held too when it is another, for
+        a rule that reads both (:meth:`_refuse_undone`), and before it: a reference is only ever
+        renewed from one made before it, and an Undo holds the earlier as it reads the later. Which
+        it is is read holding neither, as nothing changes what a quote was made from."""
+        renewed = self._renewed_from(connection, reference, option) if renewal else None
+        if renewed is not None and renewed[0] != reference:
             self._hold_one(connection, renewed[0])
         if not self._hold_one(connection, reference):
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
@@ -1593,22 +1630,35 @@ class QuoteBook:
         )
         return bool(held.rowcount == 1)
 
-    def _renewed_from(self, connection: Connection, reference: str) -> tuple[str, int] | None:
-        """The quote *reference* was made as a renewal of, by its reference and option; None for
-        a reference made otherwise."""
+    def _renewed_from(
+        self, connection: Connection, reference: str, option: int
+    ) -> tuple[str, int] | None:
+        """The quote *option* of *reference* was made as a renewal of, itself or through the option
+        it is an alternative of, by its reference and option; None for one made otherwise."""
         details = self._details
-        row = connection.execute(
-            select(details.c.source_reference, details.c.source_option).where(
-                *self._is(reference, 1), details.c.source_relation == "renewal"
+        made = {
+            int(row.quote_option): row
+            for row in connection.execute(
+                select(
+                    details.c.quote_option,
+                    details.c.source_reference,
+                    details.c.source_option,
+                    details.c.source_relation,
+                ).where(details.c[self._reference] == reference)
             )
-        ).one_or_none()
-        return None if row is None else (row.source_reference, int(row.source_option))
+        }
+        at = made.get(option)
+        while at is not None and at.source_relation == "alternative":
+            at = made.get(int(at.source_option))
+        if at is None or at.source_relation != "renewal":
+            return None
+        return (at.source_reference, int(at.source_option))
 
-    def _refuse_undone(self, connection: Connection, reference: str) -> None:
-        """Refuse a way on for an option of *reference*, held with the one it was renewed from,
-        while the quote it was renewed from is a change of a policy that was undone since, which
-        could not be renewed now."""
-        renewed = self._renewed_from(connection, reference)
+    def _refuse_undone(self, connection: Connection, quote: AppQuote) -> None:
+        """Refuse a way on for *quote*, its reference held with the one it was renewed from, while
+        what it was renewed from is a change of a policy that was undone since, which could not be
+        renewed now."""
+        renewed = self._renewed_from(connection, quote.reference, quote.option)
         if renewed is None:
             return
         stage = connection.execute(
@@ -1617,7 +1667,7 @@ class QuoteBook:
         if stage == "quote":
             label = identity_label(*renewed)
             raise QuoteLockedError(
-                f"{reference} was renewed from {label}, which was undone since: action {label} "
+                f"{quote.label} was renewed from {label}, which was undone since: action {label} "
                 "first."
             )
 
@@ -1634,23 +1684,29 @@ class QuoteBook:
         if source.relation == "alternative" and quote.stage == "quote":
             # Another MTA of the same version of the policy, holding what this one does.
             _refuse_out_of_date(quote)
-            return _Made("mta", quote.source, version=quote)
+            return _Made("mta", quote.source, quote.term, version=quote)
         if source.relation == "alternative":
             if quote.bound_option is not None:
                 bound = identity_label(quote.reference, quote.bound_option)
-                raise QuoteLockedError(
-                    f"{bound} is bound, so {quote.reference} takes no alternative."
-                )
-            self._refuse_undone(connection, quote.reference)
+                raise QuoteLockedError(f"{bound} is bound, so its term takes no alternative.")
+            self._refuse_undone(connection, quote)
         if source.relation == "renewal":
             if quote.stage == "quote":
                 raise QuoteLockedError(f"Action {quote.label} before renewing it.")
             self._refuse_not_current(quote, f"renew it rather than {quote.label}")
-        return _Made("new", replace(source, content_version=quote.content_version))
+        term = quote.term if source.relation == "alternative" else 1
+        if source.continues:
+            term = quote.term + 1
+            if quote.next_bound is not None:
+                bound = identity_label(quote.reference, quote.next_bound)
+                raise QuoteLockedError(
+                    f"{bound} is bound for the next term: renew it rather than {quote.label}."
+                )
+        return _Made("new", replace(source, content_version=quote.content_version), term)
 
     def _change_of(self, connection: Connection, quote: AppQuote, source: Source) -> _Made:
         """The MTA or the cancellation *source* asks for of *quote*: refused unless *quote* is its
-        policy's current version, still as the window *source* was filled in was filled from it,
+        term's current version, still as the window *source* was filled in was filled from it,
         and is no cancellation, and when it holds a row the form no longer allows."""
         kind: TransactionType = "mta" if source.relation == "mta" else "cancellation"
         said = CHANGE_NAMES[kind]
@@ -1674,11 +1730,12 @@ class QuoteBook:
                 f"{quote.label} holds {', '.join(dropped)}, which the form no longer "
                 f"allows: {said} of it would take that off the policy."
             )
-        return _Made(kind, source, quote, values if kind == "cancellation" else None)
+        held = values if kind == "cancellation" else None
+        return _Made(kind, source, quote.term, version=quote, held=held)
 
     def _refuse_not_current(self, quote: AppQuote, instead: str) -> None:
-        """Refuse what only the current version of a policy takes, once *quote*'s reference has
-        one that is not *quote*, saying what to do *instead*."""
+        """Refuse what only the current version of a term takes, once *quote*'s has one that is
+        not *quote*, saying what to do *instead*."""
         if quote.current_option is None or quote.current_option == quote.option:
             return
         current = identity_label(quote.reference, quote.current_option)
@@ -1769,15 +1826,16 @@ class QuoteBook:
         )
 
     def _refuse_restore(self, connection: Connection, quote: AppQuote) -> None:
-        """Refuse to restore *quote*, its reference held and the one that was renewed from: an MTA
+        """Refuse to restore *quote*, its reference held and the one it was renewed from: an MTA
         or a cancellation while the version it changes is neither bound nor actioned, and an option
-        of a reference renewed from a change undone since. Undo leaves nothing resting on what it
+        renewed from a change undone since. Undo leaves nothing resting on what it
         undoes, and this brings nothing back to."""
         if quote.kind == "new":
-            self._refuse_undone(connection, quote.reference)
+            self._refuse_undone(connection, quote)
             return
         source = quote.source
-        held = self._policies(connection, [quote.reference]).versions.get(quote.reference, ())
+        versions = self._policies(connection, [quote.reference]).versions
+        held = versions.get((quote.reference, quote.term), ())
         if source is not None and all(version.option != source.option for version in held):
             raise QuoteLockedError(
                 f"{quote.label} changes {source.label}, which was undone since: it can be restored "
@@ -1807,10 +1865,11 @@ class QuoteBook:
     def bind(
         self, reference: str, option: int, *, operation: str, version: int, actor: str
     ) -> AppQuote:
-        """Make a final quote the bound one of its reference, holding what it holds: nothing is
-        priced or checked again. It needs its policy dates, that no other option of the reference
-        is bound, and that what the reference was renewed from still stands (:meth:`_refuse_bind`).
-        Repeated with *operation*'s key, it writes nothing more."""
+        """Make a final quote the bound one of its term, holding what it holds: nothing is
+        priced or checked again. It needs its policy dates, that no other option of the term is
+        bound, that the term before it is and has ended by then, and that what it was renewed from
+        still stands (:meth:`_refuse_bind`). Repeated with *operation*'s key, it writes nothing
+        more."""
         return self._change(
             reference,
             option,
@@ -2051,7 +2110,7 @@ class QuoteBook:
 
     def _refuse_endorse(self, quote: AppQuote) -> None:
         """Refuse to endorse *quote* unless it is what its policy stands at, bound or an MTA
-        actioned, or a final option of a reference with none bound."""
+        actioned, or a final option of a term with none bound."""
         if quote.archived:
             raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
         if quote.stage not in ENDORSED_STAGES:
@@ -2072,13 +2131,19 @@ class QuoteBook:
         )
 
     def _refuse_bind(self, connection: Connection, quote: AppQuote) -> None:
-        """Refuse to bind *quote*, final and its reference held, with the one that was renewed
-        from, when another option of the reference is bound, when what it was renewed from was
-        undone since, or when it has not both policy dates, the first no later than the second."""
+        """Refuse to bind *quote*, final and its reference held, with the one it was renewed
+        from, when another option of its term is bound or none of the term before is, when what it
+        was renewed from was undone since, or when it has not both policy dates, the first no later
+        than the second and no earlier than the day the term before ends."""
         if quote.bound_option is not None:
             bound = identity_label(quote.reference, quote.bound_option)
-            raise QuoteLockedError(f"{bound} is bound already: a reference has one bound quote.")
-        self._refuse_undone(connection, quote.reference)
+            raise QuoteLockedError(f"{bound} is bound already: a term has one bound quote.")
+        self._refuse_undone(connection, quote)
+        if quote.term > 1 and quote.previous_ends is None:
+            raise QuoteLockedError(
+                f"{quote.label} is in term {quote.term} of {quote.reference}: bind an option of "
+                f"term {quote.term - 1} first."
+            )
         labels = {
             column.name: column_label(column)
             for table in self._form.data_schema.tables
@@ -2098,11 +2163,17 @@ class QuoteBook:
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be bound with its {first} after its {last}: amend it."
             )
+        if quote.previous_ends is not None and str(inception) < quote.previous_ends:
+            raise QuoteNotReadyError(
+                f"{quote.label} cannot be bound with its {labels[POLICY_DATES[0]]} before the term "
+                f"before it ends, on {day_text(quote.previous_ends)}: amend it."
+            )
 
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to undo *quote*, its reference held, while a quote not archived rests on it: an
-        MTA or a cancellation made of it, or any option of a reference it was renewed to, one whose
-        option 1 is a renewal of it. So only the current version of a policy is undone.
+        MTA or a cancellation made of it, any option of the next term, or any of a reference it was
+        renewed to, one whose option 1 is a renewal of it. So only the current version of a term is
+        undone.
 
         The references made from it are found from the index of sources alone, and only their
         rows are read. One statement asking both reads every quote of a small table on SQL
@@ -2127,6 +2198,18 @@ class QuoteBook:
                 f"{label} is {CHANGE_NAMES[change.source_relation]} of {quote.label}: {way} "
                 f"{label} before undoing {quote.label}."
             )
+        later = connection.execute(
+            select(details.c.quote_option)
+            .where(
+                reference == quote.reference,
+                details.c.term == quote.term + 1,
+                details.c.archived == false(),
+            )
+            .order_by(details.c.quote_option)
+            .limit(1)
+        ).scalar_one_or_none()
+        if later is not None:
+            raise _resting(quote, quote.reference, int(later))
         made: Sequence[str] = (
             connection.execute(
                 select(reference).where(
@@ -2148,11 +2231,7 @@ class QuoteBook:
         renewed = {row[0] for row in rows if row[1] == 1 and row.source_relation == "renewal"}
         resting = next((row for row in rows if row[0] in renewed and not row.archived), None)
         if resting is not None:
-            label = identity_label(resting[0], int(resting[1]))
-            raise QuoteLockedError(
-                f"{quote.label} was renewed to {label}: archive {label} before undoing "
-                f"{quote.label}."
-            )
+            raise _resting(quote, resting[0], int(resting[1]))
 
     def finalise(
         self, reference: str, option: int, *, version: int, actor: str, release: str
@@ -2401,10 +2480,12 @@ class _Made:
     """What a new quote is by what it is made from: an option of its own, or an MTA or a
     cancellation; the *source* its row names, with that one's contents; for a change, the entry
     its policy's dates and name are taken from, the *version* it changes or an MTA of the same
-    one; and for a cancellation the values that version *held*, which are its own."""
+    one; and for a cancellation the values that version *held*, which are its own. *term* is the
+    one of its reference it is of."""
 
     kind: TransactionType
     source: Source | None
+    term: int
     version: AppQuote | None = None
     held: Values | None = None
 
@@ -2415,6 +2496,15 @@ def _endorsed_since(quote: AppQuote) -> list[str]:
     if day is None or day != quote.earliest:
         return []
     return [f"{quote.label} was endorsed from {day_text(day)}"]
+
+
+def _resting(quote: AppQuote, reference: str, option: int) -> QuoteLockedError:
+    """Why *quote* is not undone while *option* of *reference*, which it was renewed to, is in
+    use."""
+    label = identity_label(reference, option)
+    return QuoteLockedError(
+        f"{quote.label} was renewed to {label}: archive {label} before undoing {quote.label}."
+    )
 
 
 def _refuse_out_of_date(quote: AppQuote) -> None:

@@ -115,7 +115,7 @@ def test_the_list_and_the_people_are_read_while_a_table_only_a_quote_reads_misfi
 
     with open_book(url, form(POLICY, VEHICLES), environment="test", haute_version="1") as book:
         assert book.unfit("list") == ()
-        assert book.page(actor="uw@example.com").quotes == []
+        assert book.policies(actor="uw@example.com").policies == []
         assert book.people() == []
         assert [m.text for m in book.unfit("quote")] == ["vehicles.value is missing"]
 

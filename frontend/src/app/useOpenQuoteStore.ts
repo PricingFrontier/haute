@@ -199,6 +199,9 @@ interface OpenQuoteState {
    * not keep them.
    */
   keepDraft: () => boolean
+  /** What it was opened to do at once, which its page starts and then lets go of (`started`). */
+  starting: "endorse" | "undo" | null
+  started: () => void
   /** Leave the quote: what is typed kept in this browser, and any answer still to come dropped. */
   close: () => void
   restoreDraft: () => void
@@ -235,6 +238,7 @@ const CLOSED: Closed = {
   renewals: 0,
   heldTyping: null,
   lease: null,
+  starting: null,
 }
 
 /** Why `quote` may not change. */
@@ -255,9 +259,9 @@ export const takesChanges = (reason: ReadOnlyReason): boolean => reason !== "rea
 
 /**
  * Open `quote` to edit when no one else is editing it, held as the asker's; else say who is,
- * the page staying where it is.
+ * the page staying where it is. What it is opened to `start`, its page then starts.
  */
-export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">): Promise<void> {
+export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "option" | "label">, start: OpenQuoteState["starting"] = null): Promise<void> {
   const { reference, option } = quote
   const session = operationKey()
   const letGo = () => void releaseAppQuote(reference, option, session).catch(() => undefined)
@@ -266,7 +270,7 @@ export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "op
   await answer([routePart()], editAppQuote(reference, option, session), {
     ok: async () => {
       // The quote's page holds it under the session that took it.
-      handedOver = { reference, option, session }
+      handedOver = { reference, option, session, start }
       if ((await navigate(editPath(reference, option))) !== "moved") {
         handedOver = null
         letGo()
@@ -286,8 +290,8 @@ export async function editQuote(quote: Pick<WorkbenchAppQuote, "reference" | "op
 /** The session whose renewal is waiting for its answer. */
 let renewing: string | null = null
 
-/** A lease `editQuote` took for the quote's page to hold, until that page opens. */
-let handedOver: { reference: string; option: number; session: string } | null = null
+/** A lease `editQuote` took for the quote's page to hold, and what that page is to start, until it opens. */
+let handedOver: { reference: string; option: number; session: string; start: OpenQuoteState["starting"] } | null = null
 
 /** A save or a change is being made: no other is started, and the controls that make one are off. */
 export const busy = (state: Pick<OpenQuoteState, "saving" | "changing">): boolean => state.saving || state.changing
@@ -846,12 +850,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       // of this one's.
       const handed = handedOver
       handedOver = null
-      const session =
-        held !== null && sameQuote(held, { reference, option })
-          ? held.session
-          : handed !== null && sameQuote(handed, { reference, option })
-            ? handed.session
-            : operationKey()
+      const taken = handed !== null && sameQuote(handed, { reference, option }) ? handed : null
+      const session = held !== null && sameQuote(held, { reference, option }) ? held.session : (taken?.session ?? operationKey())
       const lease = mode === "edit" && canEdit() ? { reference, option, session } : null
       set({ mode, editedBy: null, heldTyping: null, lease })
       const opening = ask(belongsTo)
@@ -870,7 +870,7 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
         await opening.answer(openAppQuote(reference, option), {
           ok: (answer) => {
             show(answer)
-            set({ status: "ready", loadError: null, refusedOpen: null })
+            set({ status: "ready", loadError: null, refusedOpen: null, starting: taken?.start ?? null })
             offerDraft()
             offerEndorsement()
             if (get().historyOpen) void get().loadActivity()
@@ -1132,6 +1132,8 @@ const useOpenQuoteStore = create<OpenQuoteState>()((set, get, api) => {
       set({ historyOpen: open })
       if (open) void get().loadActivity()
     },
+
+    started: () => set({ starting: null }),
 
     dismiss: (notice) => {
       if (notice === "error") set({ error: null })

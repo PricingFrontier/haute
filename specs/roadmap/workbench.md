@@ -750,7 +750,7 @@ Built in this order, each step working in the app as it stands:
    that adds the store's own columns to a database in use. Until step 5 the new entries are
    rows of today's list, their type shown.
 4. **Endorse.** Built. On final, bound and actioned entries, with `haute_activity`'s two columns.
-5. **The policy page.** `term` and the rules between terms, the list by policy, and renewals
+5. **The policy page.** Built. `term` and the rules between terms, the list by policy, and renewals
    under the same reference.
 
 #### Entries, terms and stages

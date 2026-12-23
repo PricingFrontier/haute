@@ -230,6 +230,13 @@ class Page:
         body = {"version": quote["version"], **fields}
         return self.client.post(f"{address(quote)}/{what}", json=body, headers=headers)
 
+    def listed(self, query: str = "") -> list[dict[str, Any]]:
+        """The entries the app keeps, as the impact report lists them."""
+        answered = self.client.get(f"/api/app/quotes{query}", headers=ANA)
+        assert answered.status_code == 200, answered.text
+        quotes: list[dict[str, Any]] = answered.json()["quotes"]
+        return quotes
+
     def activity(self, quote: dict[str, Any]) -> dict[str, Any]:
         answered: dict[str, Any] = self.client.get(f"{address(quote)}/activity", headers=ANA).json()
         return answered
@@ -636,7 +643,7 @@ def test_a_new_quote_without_a_reference_that_fits_is_refused(
 
     assert refused.status_code == 422
     assert message in refused.json()["detail"]["message"]
-    assert page.client.get("/api/app/quotes?view=team", headers=ANA).json()["quotes"] == []
+    assert page.listed() == []
 
 
 def test_a_quote_whose_reference_an_address_escapes_opens_and_saves(page: Page) -> None:
@@ -728,7 +735,7 @@ def test_a_write_from_a_page_of_another_release_is_refused(page: Page) -> None:
         for refused in (page.create(**fields), page.save(quote, **fields)):
             assert refused.status_code == 409
             assert "reload it" in refused.json()["detail"]
-    assert len(page.client.get("/api/app/quotes?view=team", headers=ANA).json()["quotes"]) == 1
+    assert len(page.listed()) == 1
 
 
 def test_a_quote_opens_with_what_it_holds(page: Page) -> None:
@@ -847,8 +854,7 @@ def test_a_creation_repeated_with_its_key_makes_one_quote_and_one_option(page: P
     assert [answer.status_code for answer in made + options] == [200] * 4
     assert made[0].json()["quote"] == made[1].json()["quote"]
     assert [answer.json()["quote"]["label"] for answer in options] == ["Q-000001/2"] * 2
-    listed = page.client.get("/api/app/quotes?view=team", headers=ANA).json()
-    assert listed["counts"]["team"] == 2
+    assert len(page.listed()) == 2
 
 
 def test_a_key_reused_for_another_quote_is_refused(page: Page) -> None:
@@ -878,22 +884,117 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
         },
     )
 
-    listed = page.client.get("/api/app/quotes", headers=ANA).json()
-    team = page.client.get("/api/app/quotes?view=team&limit=1", headers=ANA).json()
-    found = page.client.get("/api/app/quotes?view=team&search=cal&stage=draft", headers=ANA)
+    def ask(**asked: Any) -> dict[str, Any]:
+        answered = page.client.get("/api/app/policies", params=asked, headers=ANA)
+        assert answered.status_code == 200, answered.text
+        return dict(answered.json())
 
-    assert [q["label"] for q in listed["quotes"]] == [mine["label"]]
-    assert listed["counts"]["team"] == 2
-    assert len(team["quotes"]) == 1 and team["next_cursor"] is not None
-    following = page.client.get(
-        "/api/app/quotes", params={"view": "team", "cursor": team["next_cursor"]}, headers=ANA
-    ).json()
-    assert following["quotes"][0]["reference"] == "Q-000001"
-    assert [q["title"] for q in found.json()["quotes"]] == ["Cal"]
-    assert page.client.get("/api/app/quotes?stage=priced", headers=ANA).status_code == 422
-    bad = page.client.get("/api/app/quotes?cursor=x", headers=ANA)
+    everyones, own = ask(), ask(view="mine")
+    first = ask(limit=1)
+
+    assert [row["reference"] for row in everyones["policies"]] == ["Q-000002", "Q-000001"]
+    assert everyones["counts"] == {
+        **{"all": 2, "mine": 1, "archived": 0},
+        **{"draft": 2, "final": 0, "bound": 0, "cancelled": 0},
+    }
+    assert [row["reference"] for row in own["policies"]] == [mine["reference"]]
+    assert own["policies"][0] == {
+        **{"reference": "Q-000001", "title": "Fleet", "insured": "Acme", "broker": None},
+        **{"inception_date": "2026-11-01", "status": "draft", "archived": False},
+        **{"cancelled_from": None, "renews_on": None, "saved_at": mine["saved_at"]},
+        "in_progress": [
+            {
+                **{"option": 1, "kind": "new", "number": 1, "stage": "draft"},
+                "assignee": "ana@example.com",
+            }
+        ],
+    }
+    assert len(first["policies"]) == 1 and first["next_cursor"] is not None
+    [following] = ask(cursor=first["next_cursor"])["policies"]
+    assert following["reference"] == "Q-000001"
+    assert [row["title"] for row in ask(search="cal", status="draft")["policies"]] == ["Cal"]
+    assert [row["title"] for row in ask(assignee="jo@example.com")["policies"]] == ["Cal"]
+    assert ask(status="bound")["policies"] == []
+
+
+@pytest.mark.parametrize(
+    ("listed", "unknown"), [("quotes", "stage=priced"), ("policies", "status=priced")]
+)
+def test_a_page_of_a_list_is_asked_for_as_it_can_be_read(
+    page: Page, listed: str, unknown: str
+) -> None:
+    for asked in (unknown, "limit=0", "limit=201"):
+        assert page.client.get(f"/api/app/{listed}?{asked}", headers=ANA).status_code == 422
+    bad = page.client.get(f"/api/app/{listed}?cursor=x", headers=ANA)
     assert bad.status_code == 422
     assert bad.json()["detail"]["error_code"] == "quote_store_invalid"
+
+
+def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> None:
+    """`new` is a reference as any other, and one an address escapes is read back."""
+    for reference in ("new", "ABC 1?#é"):
+        dates = {**DETAILS, "expiry_date": "2027-10-31"}
+        values = {**VALUES, "quote_details": [dates]}
+        quote = page.create(reference=reference, values=values).json()["quote"]
+        saved = page.save(quote, values=values).json()["quote"]
+        final = page.change(saved, "final").json()["quote"]
+        bound = page.change(final, "bind", operation=page.key()).json()["quote"]
+        source = {"reference": reference, "option": 1, "relation": "renewal"}
+        renewed = page.create(source={**source, "continues": True}, reference=None, values=values)
+        assert renewed.status_code == 200, renewed.text
+        elsewhere = page.create(source=source, values=values)
+        assert elsewhere.status_code == 200, elsewhere.text
+
+        answered = page.client.get(f"/api/app/policies/{escaped(reference, safe='')}", headers=ANA)
+
+        assert answered.status_code == 200, answered.text
+        policy = answered.json()
+        assert (policy["reference"], policy["status"], policy["leads"]) == (reference, "bound", 1)
+        assert [
+            (each["label"], each["kind"], each["number"], each["term"], each["stage"])
+            for each in policy["entries"]
+        ] == [
+            (f"{reference}/1", "new", 1, 1, "bound"),
+            (f"{reference}/2", "new", 1, 2, "draft"),
+        ]
+        assert {key: policy["entries"][0][key] for key in bound} == {
+            # Who marked it final and who bound it are read as a quote is opened.
+            **bound,
+            **{"final_by": None, "final_at": None, "locked_by": None, "locked_at": None},
+        }
+        assert policy["renewed_to"] == [
+            {"reference": elsewhere.json()["quote"]["reference"], "source_option": 1}
+        ]
+
+
+def test_a_reference_the_app_keeps_nothing_under_is_not_found(page: Page) -> None:
+    missing = page.client.get("/api/app/policies/nope", headers=ANA)
+
+    assert missing.status_code == 404
+    assert missing.json()["detail"]["error_code"] == "quote_not_found"
+
+
+@pytest.mark.parametrize("relation", ["duplicate", "alternative"])
+def test_only_a_renewal_continues_its_sources_reference(page: Page, relation: str) -> None:
+    quote = page.create().json()["quote"]
+    source = {"reference": quote["reference"], "option": 1, "relation": relation}
+
+    refused = page.create(source={**source, "continues": True}, reference=None)
+
+    assert refused.status_code == 422, refused.text
+    assert len(page.listed()) == 1
+
+
+def test_a_renewal_that_continues_names_no_reference_of_its_own(page: Page) -> None:
+    quote = page.create().json()["quote"]
+    source = {"reference": quote["reference"], "option": 1, "relation": "renewal"}
+
+    for refused in (
+        page.create(source={**source, "continues": True}, reference="R-1"),
+        page.create(source=source, reference=None),
+    ):
+        assert refused.status_code == 422, refused.text
+    assert len(page.listed()) == 1
 
 
 def test_the_activity_names_who_did_what_and_the_quotes_made_from_it(page: Page) -> None:
@@ -929,10 +1030,19 @@ def test_an_alternative_is_the_next_option_of_its_sources_reference(page: Page) 
         "Q-000001/2",
     )
     assert (alternative["source_option"], alternative["source_label"]) == (1, "Q-000001/1")
-    listed = page.client.get(
-        "/api/app/quotes", params={"view": "team", "search": "Q-000001/2"}, headers=ANA
-    ).json()
-    assert [q["label"] for q in listed["quotes"]] == ["Q-000001/2"]
+    assert [quote["label"] for quote in page.listed()] == ["Q-000001/2", "Q-000001/1"]
+    # The search box takes an option as it is shown, and lists its policy.
+    asked = {"search": "Q-000001/2"}
+    [row] = page.client.get("/api/app/policies", params=asked, headers=ANA).json()["policies"]
+    assert [entry["option"] for entry in row["in_progress"]] == [1, 2]
+    assert page.client.get("/api/app/policies?search=Q-000001/3", headers=ANA).json() == {
+        **{"policies": [], "next_cursor": None},
+        "counts": {
+            # A list's own is of the whole list, and a status's of what the search finds.
+            **{"all": 1, "mine": 1, "archived": 0},
+            **{"draft": 0, "final": 0, "bound": 0, "cancelled": 0},
+        },
+    }
 
 
 def test_a_price_differing_only_in_the_quotes_identity_has_not_moved() -> None:
@@ -1078,14 +1188,12 @@ def test_beside_a_bound_option_no_other_is_bound_renewed_or_added(page: Page) ->
         assert answer.status_code == 409, answer.text
         assert answer.json()["detail"]["error_code"] == "quote_locked"
         assert second["label"] in answer.json()["detail"]["message"]
-    listed = page.client.get(
-        "/api/app/quotes?stage=bound&stage=final&sort=reference", headers=ANA
-    ).json()
-    assert [(q["label"], q["stage"], q["bound_option"]) for q in listed["quotes"]] == [
+    listed = page.listed("?stage=bound&stage=final")
+    assert sorted((q["label"], q["stage"], q["bound_option"]) for q in listed) == [
         (first["label"], "final", 2),
         (second["label"], "bound", 2),
     ]
-    assert (listed["counts"]["final"], listed["counts"]["bound"]) == (1, 1)
+    assert page.listed("?stage=draft") == []
 
 
 def test_a_quote_without_its_policy_dates_is_not_bound(page: Page) -> None:
@@ -1483,7 +1591,7 @@ def test_a_store_the_app_cannot_reach_is_answered_503_naming_none_of_it(
         raise OperationalError(None, None, Exception(said))
 
     monkeypatch.setattr(QuoteBook, "page", unreachable)
-    answered = page.client.get("/api/app/quotes?view=team", headers=ANA)
+    answered = page.client.get("/api/app/quotes", headers=ANA)
 
     assert answered.status_code == 503
     assert answered.json()["detail"]["error_code"] == "quote_store_unreachable"
@@ -1517,7 +1625,7 @@ def test_closing_the_quotes_on_an_unreachable_store_never_stalls_the_app(
     def ask(name: str, path: str) -> None:
         answers[name] = page.client.get(path, headers=ANA)
 
-    listing = context_thread(ask, args=("quotes", "/api/app/quotes?view=team"))
+    listing = context_thread(ask, args=("quotes", "/api/app/quotes"))
     listing.start()
     try:
         assert waiting.wait(10)
@@ -1613,8 +1721,10 @@ def test_an_app_whose_quote_tables_lag_its_form_lists_its_quotes_and_refuses_a_q
     with TestClient(create_app(release_dir, store=StoreLocation(DEV, url))) as app:
         quotes = app.get("/api/app/release", headers=ANA).json()["quotes"]
         assert (quotes["open"], quotes["error_code"]) == (False, "quote_store_mismatch")
-        assert app.get("/api/app/quotes", headers=ANA).status_code == 200
+        assert app.get("/api/app/policies", headers=ANA).status_code == 200
         assert app.get("/api/app/people", headers=ANA).status_code == 200
+        for path in ("quotes", "policies/Q-1"):
+            assert app.get(f"/api/app/{path}", headers=ANA).status_code == 503
         page = Page(app)
         for refused in (page.create(), page.price(VALUES)):
             assert refused.status_code == 503, refused.text
@@ -1655,7 +1765,7 @@ def test_a_column_dropped_under_a_running_app_refuses_its_quotes_and_not_the_lis
     opened = page.client.get(address(saved), headers=ANA)
     assert opened.status_code == 503
     assert opened.json()["detail"]["differences"] == detail["differences"]
-    assert page.client.get("/api/app/quotes", headers=ANA).status_code == 200
+    assert page.client.get("/api/app/policies", headers=ANA).status_code == 200
     assert page.client.get("/api/app/people", headers=ANA).status_code == 200
 
 
@@ -1668,7 +1778,7 @@ def test_a_statement_refused_on_tables_as_checked_is_said_with_an_incident(
     monkeypatch.setattr(QuoteBook, "page", fails)
 
     with capture_logs() as logs:
-        answered = page.client.get("/api/app/quotes?view=team", headers=ANA)
+        answered = page.client.get("/api/app/quotes", headers=ANA)
 
     assert answered.status_code == 422, answered.text
     detail = answered.json()["detail"]
@@ -1719,7 +1829,7 @@ def test_a_commit_another_program_blocks_says_so_and_leaves_the_quotes_open(
 
     listing = QuoteBook.page
     monkeypatch.setattr(QuoteBook, "page", busy)
-    answered = page.client.get("/api/app/quotes?view=team", headers=ANA)
+    answered = page.client.get("/api/app/quotes", headers=ANA)
 
     assert answered.status_code == 409, answered.text
     assert "Another program holds the quote store's file" in answered.json()["detail"]
@@ -1812,7 +1922,7 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 assert each.json()["detail"]["error_code"] == "quote_read_only"
             activity = client.get(f"{address(quote)}/activity", headers=reader).json()
             assert [entry["action"] for entry in activity["entries"]] == ["created"]
-            assert client.get("/api/app/quotes?view=team", headers=reader).status_code == 200
+            assert client.get("/api/app/quotes", headers=reader).status_code == 200
             assert priced.status_code == 200
             for headers in (ANA, {**ANA, EASY_AUTH_PRINCIPAL: "%%%"}):
                 unread = client.get("/api/app/release", headers=headers)
@@ -1834,7 +1944,7 @@ def dev_url(release_dir: Path, tmp_path: Path) -> str:
 def _quotes_kept(url: str, release_dir: Path) -> int:
     _, spec, _ = read_release(release_dir)
     with open_book(url, spec, environment=DEV, haute_version="9.9.9") as book:
-        return book.page(actor="ana@example.com", view="team").counts["team"]
+        return len(book.page().quotes)
 
 
 def test_serving_locally_refuses_another_host_and_forwarded_requests(
@@ -1912,7 +2022,7 @@ def test_no_log_or_answer_of_the_app_names_where_its_database_is(
     quote = page.priced()
     answers = [
         page.client.get("/api/app/release", headers=ANA),
-        page.client.get("/api/app/quotes?view=team", headers=ANA),
+        page.client.get("/api/app/quotes", headers=ANA),
         page.client.get(address(quote), headers=ANA),
         page.client.get(f"{address(quote)}/activity", headers=ANA),
         page.save(quote),

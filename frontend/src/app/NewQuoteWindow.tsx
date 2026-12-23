@@ -1,6 +1,7 @@
 /**
  * The New quote window (specs/workbench), over the page it was asked for from: the
- * reference, its source's and taking no typing for an alternative, an MTA or a cancellation, then
+ * reference, its source's and taking no typing for an alternative, an MTA or a cancellation, and
+ * for a renewal which reference it goes under, asked first, then
  * the columns of quote_details the underwriter types on what is made, drawn as a Collection draws them, with Create and
  * Cancel; while its creation is unanswered it takes no typing, and with no answer it offers
  * Try again, sending what was sent, and Close, keeping it.
@@ -20,7 +21,7 @@ import { NO_VISIBILITY, SheetValuesContext, type SheetValues } from "../workbenc
 import { underSource } from "./quoteActions"
 import { navigate, quotePath, useAppRoute } from "./route"
 import useAppStore from "./useAppStore"
-import useNewQuoteStore, { windowBlock, windowFields, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
+import useNewQuoteStore, { asksReference, windowBlock, windowFields, windowProblems, type NewQuoteWindow as Shown } from "./useNewQuoteStore"
 
 const BUTTON = "px-3 py-1.5 text-[12px] font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 const QUIET_STYLE = { color: "var(--text-secondary)" }
@@ -45,6 +46,7 @@ export default function NewQuoteWindow() {
 
 function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const setReference = useNewQuoteStore((s) => s.setReference)
+  const setContinues = useNewQuoteStore((s) => s.setContinues)
   const setDetail = useNewQuoteStore((s) => s.setDetail)
   const create = useNewQuoteStore((s) => s.create)
   const tryAgain = useNewQuoteStore((s) => s.tryAgain)
@@ -59,6 +61,8 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   const problems = windowProblems(form, fields, shown)
   const fits = Object.keys(problems).length === 0
   const editing = shown.status === "editing"
+  // A renewal's reference is keyed once it is to be a new one.
+  const unpicked = asksReference(shown)
   // A field being typed in holds what it has not committed yet: Create stays on while it is,
   // the press committing it first and then checking every field.
   const [typingIn, setTypingIn] = useState(false)
@@ -79,7 +83,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
     quoted: form.schema,
     readOnly: !editing,
     // The reference takes typing here, as it does nowhere else, unless it is its source's.
-    locked: underSource(shown.source?.relation) ? referenceLocked : NOTHING_LOCKED,
+    locked: underSource(shown.source) || unpicked ? referenceLocked : NOTHING_LOCKED,
     fixedRows: NOTHING_LOCKED,
     appSet: NOTHING_LOCKED,
     // A quote not made yet is exported nowhere.
@@ -88,7 +92,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
   }
   const ruledOut = windowBlock(shown)
   // What stops Create while nothing is being typed: the first field that does not fit.
-  const blocked = ruledOut ?? fields.flatMap(({ found }) => {
+  const blocked = ruledOut ?? (unpicked ? "Pick Continue or New reference" : null) ?? fields.flatMap(({ found }) => {
     const problem = found === null ? undefined : problems[cellKey(found.table.name, 0, found.column.name)]
     return found === null || problem === undefined ? [] : [`${fieldLabel(found)}: ${problem}`]
   })[0]
@@ -132,9 +136,22 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
               ref={holder}
               className="flex max-h-[60vh] min-h-0 flex-col px-4 pt-3"
               data-testid="new-quote-fields"
-              onFocus={(event) => setTypingIn(event.target instanceof HTMLInputElement && event.target.type !== "checkbox")}
+              onFocus={(event) => setTypingIn(event.target instanceof HTMLInputElement && event.target.type !== "checkbox" && event.target.type !== "radio")}
               onBlur={() => setTypingIn(false)}
             >
+              {shown.source?.relation === "renewal" && (
+                <div role="radiogroup" aria-label="Reference" className="flex flex-wrap gap-x-5 gap-y-1 pb-2 text-[12px]" style={{ color: "var(--text-primary)" }}>
+                  {[
+                    { continues: true, label: `Continue ${shown.source.reference}`, why: shown.continueBlock },
+                    { continues: false, label: "New reference", why: null },
+                  ].map(({ continues, label, why }) => (
+                    <label key={label} className="flex items-center gap-1.5" style={why === null ? undefined : { opacity: 0.5 }} title={why ?? undefined}>
+                      <input type="radio" name="renewal-reference" checked={shown.continues === continues} disabled={!editing || why !== null} onChange={() => setContinues(continues)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              )}
               <FieldBoxes fields={fields} spacers={[]} marks={NO_MARKS} columns={2} options={COLLECTION_OPTIONS} colours={sheetColours(form.theme)} />
             </div>
           </SheetValuesContext>
@@ -170,8 +187,8 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
                 type="submit"
                 className={BUTTON}
                 style={YES_STYLE}
-                disabled={!editing || ruledOut !== null || (!fits && !typingIn)}
-                title={!editing || ((fits || typingIn) && ruledOut === null) ? undefined : blocked}
+                disabled={!editing || ruledOut !== null || unpicked || (!fits && !typingIn)}
+                title={!editing || ((fits || typingIn) && ruledOut === null && !unpicked) ? undefined : blocked}
                 // Pressed, it keeps the focus where it is: the field's blur would turn Create off
                 // before the press lands. The submit commits that field.
                 onMouseDown={(event) => event.preventDefault()}
