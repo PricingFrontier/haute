@@ -765,8 +765,11 @@ nothing else, the same for a new quote and an MTA.
   - premium = held + price after - price before
   - charge = (premium - held) x days left / days in the policy, the first and last days both
     counted, rounded once
-- **A cancellation.** It is not priced. Its charge is -held x days left / days in the policy,
-  and its premium is 0. `cancellation_fee` stays a column of its own, added once.
+- **A cancellation.** Decided on 23 December 2026: a pro rata refund of the premium the policy
+  was sold at, with no pricing and no choice of rates. Its charge is -held x days left / days
+  in the policy, and its premium is 0. *Held* is the original premium with any MTA since added
+  to it, so a vessel added by an MTA is refunded for its days left too. `cancellation_fee`
+  stays a column of its own, added once, and may be left empty.
 - **What is saved.** The ticked column holds the premium as the policy now stands, which the
   next change starts from. Beside it Haute keeps `<name>_charged`, what this transaction
   charged: for a new quote or a renewal, the whole premium. A policy's cost is the charges of
@@ -830,9 +833,9 @@ premium; and a change that extends the policy.
 **Acceptance:** With one column ticked and nothing else built, the table's rows charge what it
 says in the app, in Preview and as test quotes. An MTA on inception rates that do not give
 what is held cannot be actioned until its premium is agreed with a reason. A second MTA, and a
-cancellation after it, start from the premium the change before them left. The charges and the fee of a policy read
-from the database with SQL add up to its cost, worked out day by day. No pipeline node reads
-the version a change is made from.
+cancellation after it, start from the premium the change before them left. The charges and
+the fee of a policy read from the database with SQL add up to its cost, worked out day by day.
+No pipeline node reads the version a change is made from.
 
 **Dependencies:** The decision above. WB-82 matters more once this is in: a renamed
 premium column leaves the held premium in the old one.
