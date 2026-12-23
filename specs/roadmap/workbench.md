@@ -751,8 +751,8 @@ nothing else, the same for a new quote and an MTA.
 - its **rates**: **Inception**, chosen unless they change it, or **Effective date**;
 - an **override**: another charge typed over the one Haute works out, with a reason.
 
-On a cancellation, its effective date and reason, as now, an optional fee, and the same
-override over the refund.
+On a cancellation, its effective date, or a tick for **Cancelled from inception** in its place;
+its reason, as now; an optional fee; and the same override over the refund.
 
 *What Haute works out.* The pipeline prices a policy for its full term, whatever the quote is.
 
@@ -761,6 +761,9 @@ override over the refund.
   charge = (new details - old details) x days left / days in the policy. The first and last
   days both count.
 - **A cancellation.** Not priced. Refund = premium in force x days left / days in the policy.
+- **A cancellation from inception.** Not priced. Refund = everything the policy was charged in its
+  term, the quote's premium and each MTA's charge. The premium in force would refund an MTA for a
+  full term: with the tug in the first row below added, 15,000 where 13,200 was charged.
 - **The premium in force** is the full-term premium a policy stands at, which the next change
   starts from: the pipeline's price for a new quote or a renewal, plus each MTA's difference
   after it, and 0 once cancelled. Under an override the difference is the charge typed, put
@@ -784,6 +787,16 @@ The effective date's rates are all 10% higher:
 | The same, 160 typed over it | Effective date | 13,200 | 13,200 | 160 | 12,400 |
 
 Cancelled that day instead, it refunds 4,800, or 4,750 after a fee of 50.
+
+*Cancelled from inception.* A True/false column of `quote_details`, typed on a cancellation alone.
+Ticked, the server sets the effective date to the inception date and the date takes no typing, so
+the two never disagree. It is the one change dated before those already made: no MTA or
+endorsement holds its date back. They stay in the history as they were, and undoing the
+cancellation leaves the policy as it stood before it. The policy reads **Cancelled from
+inception** as soon as it is actioned, even where its inception is still to come. The fee and the
+override work as on any cancellation, so one that keeps the premium is a refund of 0 typed over
+it. Preview's **Cancel policy** and the test quotes have the tick too, and hold what the policy was
+charged beside the version being cancelled.
 
 *What the page shows.* The charge on both rates, as the underwriter chooses, so a pipeline that
 takes no notice of the choice shows the same figure twice. Every input that differs between the
@@ -823,7 +836,8 @@ which is kept beside it, whenever a quote is priced or saved. Each MTA is chosen
 alternative of one keeps its choice; a duplicate and a renewal have none.
 
 *What is kept.* The pipeline's outputs stay as it answered them. `quote_details` gains Haute's own
-columns: the rates chosen, `rating_date`, the premium in force and the premium charged. A new
+columns: the rates chosen, `rating_date`, the premium in force and the premium charged; and
+`cancelled_from_inception`, which the underwriter ticks. A new
 quote charges its whole premium, so a policy's cost is the sum of what its bound and actioned
 transactions charged, and its cancellation fee. The history holds Haute's figure, both prices,
 the days, and an override with its reason. An endorsement changes none of them.
@@ -859,8 +873,10 @@ rounding of each. On a 365-day policy at 365, 10 typed with two days left makes 
 force 2,190; an MTA adding 365 on the last day charges 1; and cancelling that day refunds 7. An
 MTA whose old version cannot be priced is actioned on a typed charge, and one whose own details
 cannot be is not. A policy bound before the column was ticked, filled in at 1,000 with 1,000
-charged and cancelled halfway through, reports a cost of 500. A cancellation is saved, actioned, undone and exported with no pricing. No
-pipeline node reads the version a change is made from.
+charged and cancelled halfway through, reports a cost of 500. Cancelled from inception after an
+MTA and an endorsement, a policy reports a cost of 0, or of the fee, and the same date typed
+without the tick is refused. A cancellation is saved, actioned, undone and exported with no
+pricing. No pipeline node reads the version a change is made from.
 
 **Dependencies:** None. The premium in force is Haute's own column, so renaming the premium column
 (WB-82) loses none.
@@ -869,6 +885,7 @@ pipeline node reads the version a change is made from.
 `haute_previous`); `src/haute/_workbench_form.py::SchemaColumn` (`validation`, which the tick
 follows); `src/haute/_workbench_app_quotes.py` (an endorsement priced twice, and the refusal of
 a change while the setting is off); `src/haute/_quote_store/_book.py::QuoteBook` (`previous`,
-`action`); `frontend/src/workbench/PolicyChangeButtons.tsx` (Preview's buttons);
+`action`); `src/haute/_workbench_checks.py` (`in_period`, which refuses a date before the change
+before it); `frontend/src/workbench/PolicyChangeButtons.tsx` (Preview's buttons);
 `docs/building-the-workbench/mtas-and-cancellations.md` (the arithmetic an analyst builds
 today).
