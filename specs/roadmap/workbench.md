@@ -781,10 +781,16 @@ nothing else, the same for a new quote and an MTA.
   its bound and actioned transactions, and its cancellation fee. The two prices, the days and
   any reason are kept in the history.
 - **Refunds.** Decided on 23 December 2026: what is taken off a policy is refunded at what was
-  charged for it, never at a later price. So today's rates are for an MTA that adds premium.
-  One on today's rates that lowers the premium, or takes a row off, is refused, saying to make
-  the reduction as an MTA of its own on inception rates, and the addition after it.
-- **When inception rates do not give what is held.** The pipeline has not kept the old rates,
+  charged for it, never at a later price, and an MTA that adds and takes off is one MTA with
+  one net charge. So Haute works out an MTA on today's rates in two parts, and adds them:
+  1. The rows taken off, on inception rates: the old version against the old version without
+     them.
+  2. Everything else, on today's rates: that version against the MTA. When this part lowers
+     the premium, it is worked out on inception rates instead.
+
+  The page shows both parts. An MTA on inception rates needs only the one.
+- **When inception rates do not give what is held.** This is for an MTA on inception rates, and
+  for the part of any other that is worked out on them. The pipeline has not kept the old rates,
   the premium was an agreed one, or an earlier MTA was priced on its own day's rates. No
   formula is then right every time, so Haute says so and shows its figure, and the underwriter
   agrees it or types the premium, with a reason. The charge is worked out from the premium
@@ -808,22 +814,24 @@ left:
 | The same | Today's, all up 10% | 13,200 | 16,500 | 15,300 | 1,320 |
 | Nothing that is rated | Today's, all up 10% | 13,200 | 13,200 | 12,000 | 0 |
 | The first tug taken off | Inception | 12,000 | 8,000 | 8,000 | -1,600 |
-| The same | Today's, all up 10% | 13,200 | 8,800 | Refused | |
+| The same | Today's, all up 10% | 12,000 | 8,000 | 8,000 | -1,600 |
+| The first tug swapped for another worth 200,000 | Today's, all up 10% | 12,000, then 8,800 | 8,000, then 13,200 | 12,400 | 160 |
 | Cancelled, with a fee of 50 | Not priced | | | 0 | -4,800, and the fee |
 
 On today's rates a vessel added pays them and the others keep the price they were sold at. The
-fifth row would refund 1,760 for a tug that 1,600 was paid for. A tug swapped for one worth the
-same shows why the two are kept apart: one MTA on today's rates would charge nothing, where
-taking the first off returns 1,600 and adding the second charges 1,760.
+tug taken off is refunded the 1,600 paid for it, not the 1,760 that today's rates give. The swap
+returns 1,600 for the first tug and charges 1,760 for the second; priced in one part on today's
+rates it would charge nothing.
 
 Set aside: the new price less the held one, which charges a rate rise on vessels nobody
 touched (1,800 in the second row); held x price after / price before, which is wrong for a
 vessel added, or taken off, when only one type's rates moved; and inception rates by running
 the release the policy was bound on, which needs every past release kept with the data it read.
 
-The specification then settles: what the app offers while no column is ticked; what Action
-needs of a cancellation, which would have no price of the running release, and what its other
-outputs hold; whether an MTA whose old version the pipeline can no longer price is refused, or
+The specification then settles: how a row is known again when its table's index is numbered, so
+that one taken off is not mistaken for another changed; what the app offers while no column
+is ticked; what Action needs of a cancellation, which would have no price of the running
+release, and what its other outputs hold; whether an MTA whose old version the pipeline can no longer price is refused, or
 has its premium typed; how a save and an endorsement compare prices, once a ticked column can
 differ from what the pipeline answered; and a table that already has a `<name>_charged`
 column.
@@ -831,7 +839,7 @@ column.
 Three things Haute cannot see, for the docs: a pipeline that works out part of a year itself is
 charged for part of it twice; rates that move in opposite directions can leave the price
 before equal to what is held; and an MTA on today's rates that raises one value and lowers
-another, taking no row off, nets the two. A flat fee is an output left unticked.
+another nets the two, as neither is a row taken off. A flat fee is an output left unticked.
 
 Not in the first version: premiums and refunds for each vessel or other row, which need a
 place for the refund of a row taken off; short-period scales and minimum retained premiums
@@ -839,8 +847,7 @@ that Haute works out itself; and a change that extends the policy.
 
 **Acceptance:** With one column ticked and nothing else built, the table's rows charge what it
 says in the app, in Preview and as test quotes. An MTA on inception rates that do not give
-what is held cannot be actioned until its premium is agreed with a reason, and one on today's
-rates that lowers the premium or takes a row off is refused. A second MTA, and a
+what is held cannot be actioned until its premium is agreed with a reason. A second MTA, and a
 cancellation after it, start from the premium the change before them left. The charges and
 the fee of a policy read from the database with SQL add up to its cost, worked out day by day.
 A cancellation's refund typed over, with its reason, is the one saved and counted. No pipeline
