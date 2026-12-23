@@ -307,9 +307,8 @@ def _changed(book: QuoteBook) -> Any:
 def test_a_policy_is_of_one_set_of_entries_whichever_read_a_write_lands_before(
     book: QuoteBook, bound: Any, store: Target, write: Any
 ) -> None:
-    """Its statements each read what is committed as they run."""
-    if store.backend == "sqlite":
-        pytest.skip("SQLite reads it in one transaction, which no write lands in")
+    """Each of its statements reads what is committed as it runs, but on SQLite, which reads them
+    in one transaction: a write lands before the first or after the last."""
     change(book, bound)
     make(book, "R-1", source=Source("A-1", 1, "renewal"))
     ran: list[str] = []
@@ -326,7 +325,7 @@ def test_a_policy_is_of_one_set_of_entries_whichever_read_a_write_lands_before(
     book.policy("A-1")
     statements = len(ran)
     assert statements > 5
-    for each in range(statements):
+    for each in range(1 if store.backend == "sqlite" else statements):
         ran.clear()
         due = each
         seen = book.policy("A-1")
