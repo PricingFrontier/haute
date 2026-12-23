@@ -33,18 +33,21 @@ Every amount is a full-term amount or a charge. A charge is signed: a refund is 
 
 | Entry | Premium charged | Premium in force after it |
 |---|---|---|
-| New quote, renewal | premium, rounded | premium |
-| MTA | (new − old) × days left ÷ days, rounded | before + (new − old) |
-| MTA, overridden | What was typed, rounded | before + typed × days ÷ days left |
+| New quote, renewal | premium, rounded | premium, rounded |
+| MTA | (new − old) × days left ÷ days, rounded | before + (new − old), rounded |
+| MTA, overridden | What was typed, rounded | before + typed × days ÷ days left, rounded |
 | Cancellation | −(before × days left ÷ days), rounded | 0 |
 | Cancelled from inception | −(charged so far) | 0 |
 | Either cancellation, overridden | −(the refund typed), rounded | 0 |
 
-- **Rounding.** A charge is rounded once, half away from zero, to the premium column's decimal
-  places. The premium in force is not rounded. An override is rounded before it is put back to a
-  full term.
+- **Rounding.** A charge and a premium in force are each rounded once, half away from zero, to the
+  premium column's decimal places, and an override before it is put back to a full term. Old and new
+  are not. The premium in force is so what the page shows, what the database holds and what the next
+  change starts from, and anyone can work a refund out again from it. It costs at most half of the
+  last decimal place for each amount rounded.
 - **Exact arithmetic.** The sums are made on exact fractions of the numbers as they are written
-  (`Fraction(repr(value))`), never on binary floats, so a half is a half. One module does them,
+  (`Fraction(repr(value))`), never on binary floats, so a half is a half. A rounded amount is the
+  same number back from a database's double, from JSON and from a file. One module does the sums,
   `src/haute/_workbench_charge.py`; the browser never does, and shows what the server answers.
 - **The fee** is `cancellation_fee`, charged as typed and never part of premium charged. A policy's
   cost is the sum of premium charged and cancellation fee over its bound and actioned entries.
@@ -110,6 +113,11 @@ After `cancellation_fee`, in this order:
 - `charge_override` is signed as a charge is, so SQL adds it up. Haute's own box for a cancellation
   asks for the refund, and turns its sign.
 - `haute_activity` gains `charge`, JSON text (What the history keeps, below).
+- `quote_details` also gains `charge_version`, one of the store's own columns: the `content_version`
+  both amounts were worked out for. **An amount counts only while the two are equal.** A release
+  from before this saves a quote without knowing the amounts, moving `content_version` on and
+  leaving them, so after going back to one and forward again such a quote holds no amount rather
+  than an old one. An amendment moves both on.
 - A project's hosted tables gain these through the SQL the schema pane exports, as any column Haute
   adds. Until it is run the app opens no quote, naming them.
 
@@ -117,7 +125,8 @@ After `cancellation_fee`, in this order:
 `rates_basis` is `Effective date`, and the inception date on every other entry, so a renewal is on
 its own. One function works it out, `rating_date(details)`, for the reader, the store and the
 sheets. A request can leave it out; one giving another day than Haute works out is refused, naming
-both. The pipeline looks its rates up by it. A pipeline that takes no notice of it prices both
+both. It is stored as every column of `quote_details` is, so SQL can group a book by the rates it was
+sold on, and every write of a quote's details sets it. The pipeline looks its rates up by it. A pipeline that takes no notice of it prices both
 choices alike, and rates from inception are there only as long as the pipeline keeps them.
 
 ## Pricing an MTA
@@ -150,17 +159,22 @@ in force, and what was charged so far.
   it is not charged. An amount charged once for a change is typed as an override, or is an output of
   its own that no refund includes.
 
-*Both rates.* The two prices are made on the rates chosen and again on the other, so the underwriter
-sees each charge before choosing: four pricings, or two when the effective date is the inception
-date. They run one after the other in the one place a pricing takes, within its one time limit: new
-and old on the rates chosen, then new and old on the other.
+*Both rates.* A Refresh prices the two on the rates chosen, then again on the other, so the
+underwriter sees each charge before choosing: four pricings, or two when the effective date is the
+inception date. They run one after the other within the one time limit a pricing has. The first two
+are the answer. The other two are only for comparing, so whatever happens to them, running out of
+time among them, that choice shows why and the answer stands. A pricing left running past the limit
+keeps its place until it ends, as now.
+
+A save prices the first two alone. The page keeps the other choice's charge from its last Refresh,
+as nothing it was priced on has changed.
 
 | What cannot be priced | What happens |
 |---|---|
 | New, on the rates chosen | The MTA is not priced, refused as any quote is, naming why |
 | New, with an empty premium | It is priced, and Haute works out no charge. The premium is Required, so Action is stopped, with an override or without |
 | Old, on the rates chosen, or its premium is empty | It is priced, and Haute works out no charge, saying why. The underwriter can type one |
-| Either, on the other rates | That choice shows why in place of its charge |
+| Either, on the other rates, or no time is left for them | That choice shows why in place of its charge |
 | An app too busy to price | Refused to be tried again, as any pricing is |
 
 The MTA's outputs are those of **new** on the rates chosen, saved as the pipeline answered them. On
@@ -254,31 +268,35 @@ so far is summed over the bound and actioned entries of the term up to that vers
 | Cancellation | `effective_date`: Required, and the period unless from inception. `cancellation_reason`: Required |
 | Either | `override_reason`: Required once `charge_override` is typed. `premium_charged` holds a value: "ABC-1/3's charge could not be worked out: type one" |
 
-A cancellation is checked on these alone, and none of its outputs or validations. `validation_passed`
-says what they come to. The view's copy, `frontend/src/utils/quoteChecks.ts`, makes the same checks.
+The rules of the columns a change is typed in stay: a cancellation's reason is one of its allowed
+values and its fee within its smallest and largest, as now. None of a cancellation's outputs or
+validations is checked. `validation_passed` says what they come to. The view's copy, `frontend/src/utils/quoteChecks.ts`, makes the same checks.
 
 *What each step needs:*
 
 | Step | Rule |
 |---|---|
 | Mark final | As now, with the premium held |
-| Bind | Refused while the form has a premium column and the quote holds no premium in force, as one marked final before the tick: "ABC-1/1 holds no premium in force: amend it, then save it and mark it final again" |
+| Bind | Refused while the form has a premium column and the quote holds no premium in force that counts, as one marked final before the tick: "ABC-1/1 holds no premium in force: amend it, then save it and mark it final again" |
 | MTA, Cancel policy | A premium column, and a version that holds a premium in force; to cancel from inception, every bound and actioned entry of the term holds what it charged |
 | Action | In date and passing its checks; an MTA priced on the running release, as now; a cancellation needs no release's price |
 | Amend a bound quote or an MTA | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
 | Undo | As now; the amounts are kept |
 
-*What the history keeps.* A save's row holds in `charge` what was worked out: the rates chosen, both
-rating dates, old and new on each or why not, days and days left, Haute's own figure, the override
+*What the history keeps.* A save's row holds in `charge` what was worked out: the rates chosen, their
+rating date, old and new or why not, days and days left, Haute's own figure, the override
 and its reason, the premium in force before and after, charged so far, and the notices. The history
-shows its charge, and the override with its reason. The panel of a saved entry is drawn from it.
+shows its charge, and the override with its reason. The panel of a saved entry is drawn from it, the
+other choice's charge left out until the next Refresh.
 
 ### Policies bound before the tick
 
 They hold neither amount, so they take no MTA or cancellation: "ABC-1/1 holds no premium in force".
-The docs give the SQL that fills them in, for each bound and actioned entry both its
-`premium_charged` and its `premium_in_force`: one alone would leave the policy's cost wrong, or a
-cancellation from inception refused. A policy filled in at 1,000 with 1,000 charged, and cancelled
+The docs give the SQL that fills them in, for each bound and actioned entry its `premium_charged`,
+its `premium_in_force`, and `charge_version` set to its `content_version`: one alone would leave the
+policy's cost wrong, or a change refused. They also give the query listing every bound and actioned
+entry whose amounts are missing or do not count, for the first release with this and for any return
+from an earlier one. A policy filled in at 1,000 with 1,000 charged, and cancelled
 halfway through, then costs 500.
 
 ## Where a change is priced
@@ -289,10 +307,11 @@ a change goes through it, so all of them charge alike:
 | Where | What changes |
 |---|---|
 | The app's price route | Answers `charge` beside the tables: the panel's amounts, what changed and the notices. For a new quote, its two amounts. A cancellation's `tables` are empty |
-| The app's save | The same, worked out again on the server. What the page shows is never saved |
+| The app's save | The same on the rates chosen, worked out again on the server. What the page shows is never saved: it sends both amounts it shows (`shown_charge`) beside its tables, and the save says the price moved when either differs, as when only the old details' price did |
 | Preview | A route of its own, `POST /api/workbench/price`, taking what a preview of the Workbench Output takes, runs each pricing on the pipeline open in the editor and answers the tables and `charge`. Preview prices every sample through it |
 | A test quote | Its `input` holds `haute_previous`, and its `expected` a `haute_charge` with both amounts, compared as any number is, within its tolerance. A cancellation's `expected` holds that alone |
-| `haute app test`, and deploy's own run of the test quotes | Price a change as above |
+| `haute app test`, and the test-quote run of a workbench project's CI | Price a change as above |
+| `haute deploy`, `haute smoke` and `haute impact`, which send test quotes to an endpoint | Leave out those that are an MTA or a cancellation, saying how many: "2 test quotes are MTAs or cancellations, which the endpoint does not price: left out". A folder holding nothing else is refused as an empty one is |
 | The impact report | Compares the two amounts too. `GET .../previous` answers the new shape, so a change on an app from an earlier Haute is not compared, saying so |
 
 *Preview.* MTA asks the date and the rates, and Cancel policy the date or the tick; the rest is typed
@@ -317,6 +336,11 @@ cannot. Its schema no longer holds `haute_previous`.
 - A config file still holding `previous_version` has it removed as a retired field, as any setting
   Haute no longer has. A connection from a port that is gone is refused naming it, to be deleted in
   the editor.
+- The version before as an earlier Haute kept it, with `outputs` and no amounts. In `previous.json` it is
+  read as holding none, so the project opens, and Preview refuses to price the sample until it is
+  closed: "The sample is an MTA of a quote an earlier Haute kept: press Close MTA, then MTA again". A
+  test quote holding one fails, saying to open it in Preview and save it again as a new MTA. Nothing
+  is converted, as the two amounts are not in it.
 - `previous_version` in the app's release answer: the page reads the premium column from the form.
 - The example pipeline of `docs/building-the-workbench/mtas-and-cancellations.md`, and the tests of
   the ports.
@@ -375,16 +399,19 @@ policy; and an MTA or a cancellation through a deployed endpoint.
 1. Each row of the worked examples charges what it says in the app, in Preview and as a test quote,
    from one form with one column ticked and nothing else built.
 2. Two MTAs and a cancellation, on both rates and with an override among them, sum to the policy's
-   cost worked out day by day, to within the rounding of each.
+   cost worked out day by day, to within half of the last decimal place for each amount rounded.
 3. On a 365-day policy at 365: 10 typed with two days left leaves 2,190 in force; an MTA worth 365 on
    the last day charges 1; cancelling that day refunds 7.
 4. Rounding: a charge of exactly half a penny goes away from zero on both signs, and with 0 decimal
-   places. A sum that a binary float gets wrong is right.
+   places. A sum that a binary float gets wrong is right. On a 365-day policy at 3,650, 1.01 typed
+   with six days left stores 3,711.44 in force, and cancelling with three days left refunds 30.50,
+   the same worked out from the store, from a request, from `previous.json` and by hand.
 5. An MTA whose old version cannot be priced shows why, is actioned on a typed charge with a reason,
    and not without either. One whose own details cannot be priced, or whose premium is empty, is not
    actioned on a typed charge.
 6. A pipeline that adds 50 on every MTA charges nothing for it. One that reads no `rating_date` shows
-   one charge twice. Rates missing for the other choice show why there and stop nothing.
+   one charge twice. Rates missing for the other choice, or a pipeline that hangs on them until the
+   time limit, show why there, and the chosen charge is answered and saved. A save prices twice.
 7. Each notice shows on the examples it is for and on no other.
 8. What changed lists a field added to the form since, a row added and one taken off, and one row,
    not every row, when the first of a Numbered table is deleted.
@@ -393,13 +420,20 @@ policy; and an MTA or a cancellation through a deployed endpoint.
    begins leaves the term in force Bound. The next term is bound from the same day.
 10. A cancellation is made, saved, actioned, undone and exported with the pipeline failing on every
     quote.
-11. A version amended, or changed by another's Action, while an MTA is priced: the save is refused
+11. With the new outputs unchanged and only the old details' price moved since the page was priced, a
+    save says the price moved. A version amended, or changed by another's Action, while an MTA is priced: the save is refused
     and nothing is written.
 12. A policy with neither amount takes no change until SQL fills both in. A final quote from before
-    the tick is not bound until it is saved again.
+    the tick is not bound until it is saved again. A quote saved by a release from before this, after
+    one with it, holds no amount: it is not bound, and takes no change, until it is saved again or
+    filled in. The app opens no quote before its SQL is run, and an earlier release still saves after.
 13. A deployed endpoint refuses an MTA, a cancellation, and a new quote sent with `haute_previous`, on
-    the container and on Databricks, and a `rating_date` that is not the inception date.
+    the container and on Databricks, and a `rating_date` that is not the inception date. With an MTA
+    among the test quotes, `haute deploy`, `haute smoke` and `haute impact` pass on the rest, saying
+    it was left out.
 14. An amended bound quote and an amended MTA keep every amount, and are warned of on their own
     rating dates.
 15. The premium column renamed (WB-82) loses no amount.
-16. The view's checks and the server's agree on each case above, from one set of examples.
+16. The view's checks and the server's agree on each case above, from one set of examples, a fee
+    past its largest and a reason not among its allowed values with them.
+17. A project whose sample an earlier Haute made an MTA opens, says to close it, and prices once it is.

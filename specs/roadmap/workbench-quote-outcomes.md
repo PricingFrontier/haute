@@ -55,9 +55,9 @@ columns stay as they are, but for the two new rows.
   for a closed one too.
 - **A bound quote** is marked neither. A policy the client never took up is cancelled from
   inception ([its own specification](workbench-change-charges.md#cancelled-from-inception)).
-- **Amend** takes a closed quote back to draft, giving a reason, as it does a final one. It is then
-  saved and marked final again before it is bound, so it is offered again on the running release's
-  prices.
+- **Amend** takes a closed quote back to draft, giving a reason, as it does a final one. It is marked
+  final again before it is bound, by the rules Mark final has: as it stands while its price is of the
+  running release and passes its checks, else saved first.
 - **Export.** One not taken up holds what was offered, so it exports as a final quote does. One
   declined may never have been final, so it does not.
 - **Undo bind.** A closed option of the next term, or a closed quote renewed under another
@@ -67,7 +67,7 @@ columns stay as they are, but for the two new rows.
 
 ## Closing a quote
 
-`QuoteBook.close(reference, option, *, outcome, version, actor, reason)`, where `outcome` is
+`QuoteBook.record_outcome(reference, option, *, outcome, version, actor, reason)`, where `outcome` is
 `declined` or `not_taken_up`, makes one compare-and-swap through `_change`, as `amend` does: the
 stage set to the outcome, `archived` false, and `stages` those the outcome is marked from. The
 reason is stripped, and a blank one is refused with "Give a reason for declining it." or "Give a
@@ -156,8 +156,8 @@ who marked it final and when.
 2. A draft marked not taken up, a bound quote, an MTA, an archived quote and a closed one are each
    refused with the words above.
 3. A closed quote takes no save, Mark final, Bind or Endorse, and takes Amend, an alternative, a
-   duplicate, a renewal, an archive, an assignee and a note. Amended, saved and marked final, it is
-   bound.
+   duplicate, a renewal, an archive, an assignee and a note. Amended, it is marked final and bound
+   with no save while its price is of the running release, and not until one when it is not.
 4. With one of two options declined, the reference is listed by the other, whichever was saved
    last; with both, as Declined; with one not taken up and the other archived, as Not taken up.
 5. With one option bound, the other is marked not taken up and the reference still reads Bound. A
