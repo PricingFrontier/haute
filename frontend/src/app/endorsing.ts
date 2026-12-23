@@ -176,19 +176,23 @@ const sameRows = (a: readonly SampleRow[], b: readonly SampleRow[]): boolean => 
  * with, and everything else as it opens now, its rows in their places, so one kept across a
  * release changes nothing nobody typed. Its rows go back as rows only on a table that tells them
  * apart as its own did: by their places while those are the same, or by an index's values while
- * each still has its row; a number or a value the sheets give a row is never put back. With it,
- * each place it changed that is left out.
+ * each still has its row; a number or a value the sheets give a row is never put back. Nothing
+ * goes where these sheets take none (`endorsingSheets`), as in a table priced since. With it, each
+ * place it changed that is left out.
  */
 export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft): { values: Values; dropped: string[] } {
   const values: Values = { ...opened }
   const dropped = new Set<string>()
+  const { locked, fixedRows } = endorsingSheets(form, opened)
   for (const [name, typed] of Object.entries(kept.values)) {
     const table = form.schema.tables.find((candidate) => candidate.name === name)
     const [was, now] = [kept.opened[name] ?? [], opened[name] ?? []]
     const told = kept.told[name]
     const by = table !== undefined && hasInputs(table) ? rowsBy(table) : null
     const typedOn = typed.map((row, at) => typedCells(openedAs(was, row, at), row))
-    const typings = new Set((table?.inputs ?? []).filter(isTyping).map((column) => column.name))
+    const typings = new Set((table?.inputs ?? []).filter((column) => isTyping(column) && !locked.has(columnKey(name, column.name))).map((column) => column.name))
+    // Its rows go back as rows.
+    const alike = by === told && !fixedRows.has(name)
     const lose = (cells: readonly string[]) => {
       for (const cell of cells) dropped.add(kept.places[columnKey(name, cell)] ?? `${name}.${cell}`)
     }
@@ -215,7 +219,7 @@ export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft)
     }
     const back = typed.map((row, at) => (isStoredRow(row) ? stored(row, typedOn[at]) : null))
     const added = typed.map((row, at) => !isStoredRow(row) && typedOn[at].length > 0)
-    if (by === told && (by === "typed" || (by === "numbered" && sameRows(was, now))) && (added.includes(true) || !sameRows(typed, was))) {
+    if (alike && (by === "typed" || (by === "numbered" && sameRows(was, now))) && (added.includes(true) || !sameRows(typed, was))) {
       const gained = now.filter((row) => isStoredRow(row) && !was.some((held) => held[ROW_KEY] === row[ROW_KEY]))
       // A row added is as it was left, its boxes unticked among it.
       const left = typed.flatMap((row, at): SampleRow[] => {
@@ -226,7 +230,7 @@ export function restored(form: FormSpec, opened: Values, kept: EndorsementDraft)
       values[name] = [...left, ...gained]
       continue
     }
-    const index = by === told && table !== undefined ? valuesIndex(table) : null
+    const index = alike && table !== undefined ? valuesIndex(table) : null
     /** Whether `row`, added, has a row of its own among the index's values, none stored there. */
     const hasPlace = (row: SampleRow): boolean => {
       const key = index === null ? null : indexKey(index, row[index.name])

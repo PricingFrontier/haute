@@ -213,10 +213,28 @@ describe("an endorsement kept in this browser", () => {
     expect(restored(crewed("values", ["1", "2"]), are, filled)).toEqual({ values: are, dropped: ["crew.name"] })
   })
 
+  it("puts back on a table priced since the cells typed alone, its rows and their index standing", () => {
+    const priced = crewed("typed")
+    priced.schema.tables.at(-1)?.outputs.push(column("cost", { type: "float" }))
+    const back = (crew: Values["crew"]) => restored(priced, are, kept({ ...are, crew }, { on: crewed("typed"), opened: are }))
+
+    expect(back([{ ...one, berth: "9", name: "Ed" }, two])).toEqual({ values: { ...are, crew: [{ ...one, name: "Ed" }, two] }, dropped: ["crew.berth"] })
+    expect(back([one, two, { berth: "9", name: "Di" }])).toEqual({ values: are, dropped: ["crew.berth", "crew.name"] })
+    expect(back([two])).toEqual({ values: are, dropped: ["crew"] })
+  })
+
   it("shows on any sheets everything typed on any others, or names it, and nothing nobody typed", () => {
     const single = endorsedForm()
     single.schema.tables.push(table("crew", { inputs: [column("berth"), column("name")] }))
-    const kinds = { typed: crewed("typed"), numbered: since, values: crewed("values", ["1", "99", "2"]), other: crewed("values", ["2", "7", "99"]), single, none: endorsedForm() }
+    const priced = (sheets: FormSpec) => {
+      sheets.schema.tables.at(-1)?.outputs.push(column("cost", { type: "float" }))
+      return sheets
+    }
+    const values = ["1", "99", "2"]
+    const kinds = {
+      typed: crewed("typed"), numbered: since, values: crewed("values", values), other: crewed("values", ["2", "7", "99"]), single, none: endorsedForm(),
+      pricedTyped: priced(crewed("typed")), pricedNumbered: priced(crewed("numbered")), pricedValues: priced(crewed("values", values)),
+    }
     type Kind = keyof typeof kinds
     /** The crew as the sheets of `kind` open them: of a table of values, those allowed, and of one of one row, that row. */
     const opens = (kind: Kind): Values => {
@@ -224,12 +242,14 @@ describe("an endorsement kept in this browser", () => {
       if (kind === "single") return { ...OPENED, crew: [{ berth: "1", name: "Al" }] }
       return kind === "other" ? { ...OPENED, crew: [two] } : are
     }
+    const cell = [[{ ...one, name: "Ed" }, two]]
     const edits: Record<Exclude<Kind, "none">, Values["crew"][]> = {
       typed: [[one, two], [{ ...one, name: "Ed" }, two], [{ ...one, name: "" }, two], [one, { ...two, berth: "3" }], [two], [two, one], [{ berth: "99", name: "Di" }, one, two], [{ ...two, name: "Ed" }, { berth: "7", name: "Di" }]],
       numbered: [[one, two], [{ ...one, name: "Ed" }, two], [two], [two, one], [one, { name: "Di" }, two], [one, two, { name: "Di" }]],
       values: [[one, two], [{ ...one, name: "Ed" }, two], [one, { berth: "99", name: "Di" }, { ...two, name: "" }]],
       other: [[two], [{ ...two, name: "Ed" }, { berth: "7", name: "Di" }], [{ berth: "99", name: "Di" }, two]],
       single: [[{ berth: "1", name: "Al" }], [{ berth: "5", name: "" }]],
+      pricedTyped: cell, pricedNumbered: cell, pricedValues: cell,
     }
     const cells = (row: Record<string, unknown> | undefined) => ["berth", "name"].map((name) => row?.[name] || "")
     for (const [told, typings] of Object.entries(edits) as [Exclude<Kind, "none">, Values["crew"][]][]) {
@@ -237,11 +257,12 @@ describe("an endorsement kept in this browser", () => {
         for (const by of Object.keys(kinds) as Kind[]) {
           const said = `${JSON.stringify(crew)} typed on ${told}, put back on ${by}`
           const [was, now] = [opens(told).crew, opens(by).crew ?? []]
-          const { values, dropped } = restored(kinds[by], opens(by), kept({ ...opens(told), crew }, { on: kinds[told], opened: opens(told) }))
-          const shown = by === "none" ? [] : (withPresetRows(kinds[by].schema, values) as Values).crew
+          const back = restored(kinds[by], opens(by), kept({ ...opens(told), crew }, { on: kinds[told], opened: opens(told) }))
+          const { dropped } = back
+          const shown = by === "none" ? [] : (withPresetRows(kinds[by].schema, back.values) as Values).crew
           for (const row of crew) {
             const stood = told === "single" ? was[0] : was.find((held) => held.$row === row.$row && "$row" in row)
-            const typed = (["berth", "name"] as const).filter((cell) => (row[cell] || "") !== (stood?.[cell] || "") && !(cell === "berth" && (told === "values" || told === "other")))
+            const typed = (["berth", "name"] as const).filter((cell) => (row[cell] || "") !== (stood?.[cell] || "") && !(cell === "berth" && kinds[told].schema.tables.at(-1)?.inputs[0].index === "values"))
             const at = by === "single" ? shown[0] : row.$row === undefined ? shown.find((held) => held.$row === undefined && typed.every((cell) => held[cell] === row[cell])) : shown.find((held) => held.$row === row.$row)
             for (const cell of typed) expect((at !== undefined && (at[cell] || "") === (row[cell] || "")) || dropped.includes(`crew.${cell}`), `${said}: ${cell}`).toBe(true)
           }
@@ -257,10 +278,12 @@ describe("an endorsement kept in this browser", () => {
           // A row moved where its place is its number is where it was put.
           const moved = told === "numbered" && was.some((row, at) => crew[at]?.$row !== row.$row)
           if (moved && crew.some((row, at) => row.$row !== shown[at]?.$row)) expect(dropped, said).toContain("crew")
+          // The sheets take it, to be typed on and applied.
+          const takes = endorsingSheets(kinds[by], opens(by))
+          if (by !== "none") expect(takes.takesRows("crew", shown), said).toBe(true)
+          if (takes.locked.has(columnKey("crew", "berth"))) expect(shown.map((row) => row.berth), said).toEqual(now.map((row) => row.berth))
           // Kept as it now is and put back on the same sheets, it is the same.
-          expect(shown.length === 0 ? values : restored(kinds[by], opens(by), kept({ ...values, crew: shown }, { on: kinds[by], opened: opens(by) })), said).toEqual(
-            shown.length === 0 ? values : { values, dropped: [] },
-          )
+          if (by !== "none") expect(restored(kinds[by], opens(by), kept({ ...back.values, crew: shown }, { on: kinds[by], opened: opens(by) })), said).toEqual({ values: back.values, dropped: [] })
         }
       }
     }
