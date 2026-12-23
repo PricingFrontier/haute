@@ -325,6 +325,9 @@ bound:
   no check and prices nothing. The history keeps who marked it, when and why.
 - **Changing it back.** **Amend** takes either back to draft, giving a reason, as it does a final
   quote, so one the client comes back for is saved and marked final again before it is bound.
+- **Beside a bound option.** The options of a policy that were not the one bound can still be marked
+  either, so what else was offered does not read as open. A bound quote takes neither: a policy the
+  client never took up is cancelled from inception (WB-83).
 - **What else it takes.** What a final quote does, but being bound or endorsed. One declined is not
   exported, as it may never have been final.
 - **In the lists.** It is no longer in progress, so it leaves My work. The Quotes page has both
@@ -353,6 +356,7 @@ changed.
 `src/haute/_quote_store/_book.py::QuoteBook` (the quotes and their changes);
 `src/haute/_quote_store/_policy_list.py` (what is in progress, and the status a reference is
 listed by); `frontend/src/app/quoteActions.ts` (`stageBlock`, why an action is off);
+`docs/workbench-deployment/database/reading-quotes.md` (the stages a query meets);
 `frontend/src/app/QuotesPage.tsx::QuotesPage` (one quote changed at a time).
 
 ### WB-25 — The app's sign-in
