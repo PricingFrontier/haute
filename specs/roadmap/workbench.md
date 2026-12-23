@@ -15,6 +15,9 @@ database, in step with the form, and the server databases it runs on; how underw
 manage their quotes in the app, and endorse, adjust and cancel those bound;
 exports from the app; and test quotes analysts keep and price again.
 
+`WB-13`'s two outcomes, Declined and Not taken up, were chosen by the product owner on
+23 December 2026.
+
 `WB-25` is the app's sign-in, which waits on the Azure work.
 
 `WB-38` comes from the 25 October 2026 codebase review (finding FWB-7): what it found
@@ -59,7 +62,7 @@ app, and its rules were settled that day.
 | WB-08 | Planned | P3 | An export template's change starts a workbench project's release, and CI drives the packaged app's sheets in a browser. |
 | WB-11 | Planned | P3 | An Export fills the analyst's own workbook template, writes a cell for each row of a table, and names its cells as a template names them. |
 | WB-12 | Planned | P3 | An analyst saves the quote typed in Preview as a test quote in `tests/quotes`, prices every test quote again from Preview as the pipeline changes and accepts what moved, and CI reports the test quotes whose outputs moved. |
-| WB-13 | Planned | P3 | An underwriter records how a final quote that was not bound ended, and archives or reassigns many quotes at once. |
+| WB-13 | Planned | P2 | An underwriter marks a quote Declined or Not taken up, giving a reason, and archives or reassigns many quotes at once. |
 | WB-25 | Planned | P3 | The underwriter app refuses to trust sign-in headers it was not put behind. |
 | WB-38 | Decision | P3 | Allowed values typed into an older form are either refused by the form schema or canonical; the Allowed field stops calling a shape the server accepts "older". |
 | WB-50 | Planned | P3 | A save the store is bound to refuse is refused before the quote is priced. |
@@ -305,24 +308,52 @@ so the lists cannot tell open work from closed; and archiving or reassigning man
 one at a time. The store keeps no revisions, so comparing two of them is not part of this
 package.
 
-**Plan:** Decisions first, recorded here before each slice: which outcomes a quote can close
-with, and whether a project names its own. Then, each usable on `haute app serve`:
-outcomes, recorded on a final quote in its activity log with who and when, and listed apart
-from the open quotes; and archiving and reassigning a selection of quotes at once, each
-checked against its version, a quote moved on since named without undoing the rest. Exports
-stay WB-11's.
+**Plan:** Two slices, each usable on `haute app serve`: the outcomes, then archiving and
+reassigning a selection of quotes at once, each checked against its version, a quote moved on
+since named without undoing the rest. Exports stay WB-11's.
+
+*The outcomes.* Two, the same in every project, each a stage of a quote beside draft, final and
+bound:
+
+| | Declined | Not taken up |
+|---|---|---|
+| What it says | The insurer will not offer the risk | The client did not take what was offered |
+| Marked from | Draft or final | Final, as a draft was never offered |
+
+- **Marking one.** **Mark declined** and **Mark not taken up** join the menu of the quote's row on
+  the policy's page, off with the reason where it takes neither. Each asks for a reason and makes
+  no check and prices nothing. The history keeps who marked it, when and why.
+- **Changing it back.** **Amend** takes either back to draft, giving a reason, as it does a final
+  quote, so one the client comes back for is saved and marked final again before it is bound.
+- **What else it takes.** What a final quote does, but being bound or endorsed. One declined is not
+  exported, as it may never have been final.
+- **In the lists.** It is no longer in progress, so it leaves My work. The Quotes page has both
+  among its statuses, each with its count. A reference with no option bound is listed by its
+  option saved last that is still open, and by one declined or not taken up once none is. So a
+  renewal not taken up leaves its policy reading Bound.
+- **An MTA or a cancellation** takes neither: at quote it is archived, as now.
+
+Each option is marked on its own. Set aside until asked for: marking every option of a quote at
+once, a list of reasons to pick from, and marking a quote by itself once it is some days old.
+
 A quote's validity left with `quote_details.valid_until`, taken out on 2026-10-24 as no
 project used it; a project that needs it keeps a date of its own.
 
-**Acceptance:** An outcome recorded on a final quote is listed with who recorded it and
-when, and the quote leaves the open lists; a selection of quotes is archived or reassigned
-at once, a quote moved on since refused by name and the rest changed.
+**Acceptance:** A draft is marked declined and a final quote declined or not taken up, each only
+with a reason, and its history says who, when and why. It then leaves My work, is counted under
+its own status, and takes no save or bind until it is amended. A draft is not marked not taken up.
+With one of two options declined, the quote is listed by the other; with both, as Declined. A
+renewal not taken up under its policy's reference leaves the policy reading Bound. A selection of
+quotes is archived or reassigned at once, a quote moved on since refused by name and the rest
+changed.
 
-**Dependencies:** The decisions above. The outcomes sit beside the bound stage.
+**Dependencies:** None. The stage is held as text, so the quote store's tables do not change.
 
-**Evidence:** `src/haute/_quote_store/_book.py::QuoteBook` (the quotes, their changes and
-lists, without outcomes); `frontend/src/app/QuotesPage.tsx::QuotesPage` (one quote changed
-at a time).
+**Evidence:** `src/haute/_quote_store/_schema.py` (`Stage`, without the outcomes);
+`src/haute/_quote_store/_book.py::QuoteBook` (the quotes and their changes);
+`src/haute/_quote_store/_policy_list.py` (what is in progress, and the status a reference is
+listed by); `frontend/src/app/quoteActions.ts` (`stageBlock`, why an action is off);
+`frontend/src/app/QuotesPage.tsx::QuotesPage` (one quote changed at a time).
 
 ### WB-25 — The app's sign-in
 **Why:** The app trusts the Easy Auth headers because `release.json` names the host, so a
