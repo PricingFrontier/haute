@@ -105,7 +105,17 @@ def widget(id_: str, type_: str, *fields: str) -> dict[str, Any]:
 
 
 def dumped(tables: tuple[WorkbenchTable, ...]) -> list[dict[str, Any]]:
-    return [table.model_dump() for table in tables]
+    """*tables* as data, a column's decimal places only where it has any, as an amount does."""
+    return [
+        {
+            **table.model_dump(),
+            "columns": [
+                {name: value for name, value in held.model_dump().items() if value is not None}
+                for held in table.columns
+            ],
+        }
+        for table in tables
+    ]
 
 
 def index(name: str = "row_number") -> dict[str, Any]:
@@ -1282,7 +1292,7 @@ def test_a_numbered_index_numbers_the_rows_as_they_stand_in_its_type(
     (table,) = input_tables(spec)
 
     # The index is of the type the form holds for it, and the table's key.
-    assert table.columns[2].model_dump() == {"name": "line", "type": kind}
+    assert (table.columns[2].name, table.columns[2].type) == ("line", kind)
     assert table.key == "line"
     # Each row's number as the rows stand: the empty second row is not sent.
     assert sample_quote(spec) == {

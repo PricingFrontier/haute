@@ -1,5 +1,5 @@
 {
-  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, each with the earliest day a change of its version can take effect on (null when it is not known); a period's check holds its first and last day.",
+  "description": "The checks a quote must pass to be marked final: a form, and for each case the values typed into its sheets, the tables their price gave (null for no price) and every check with whether it passes and the rows failing it. quoteChecks in frontend/src/utils/quoteChecks.ts is held to them on the values and the price, and quote_checks in src/haute/_workbench_checks.py on the quote as the store writes it. The cases of an MTA and a cancellation are on a form of their own, each with the earliest day a change of its version can take effect on (null when it is not known), and hold transaction_amounts, whose outputs are asked for on the entries they are charged on; a period's check holds its first and last day.",
   "form": {
     "version": 1,
     "name": "checks",
@@ -4254,8 +4254,8 @@
               "label": "",
               "group": "",
               "required": false,
-              "min": null,
-              "max": null,
+              "min": 0.01,
+              "max": 25.0,
               "options": [],
               "options_source": null,
               "validation": false,
@@ -4853,6 +4853,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
         ]
       },
       "earliest": "2026-01-01",
@@ -4874,6 +4880,20 @@
             "2026-01-01",
             "2026-12-31"
           ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
         },
         {
           "kind": "required",
@@ -4940,6 +4960,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
         ]
       },
       "earliest": "2026-01-01",
@@ -4961,6 +4987,20 @@
             "2026-01-01",
             "2026-12-31"
           ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
         },
         {
           "kind": "required",
@@ -5028,6 +5068,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
         ]
       },
       "earliest": "2026-06-01",
@@ -5049,6 +5095,20 @@
             "2026-06-01",
             "2026-12-31"
           ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
         },
         {
           "kind": "required",
@@ -5116,6 +5176,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
         ]
       },
       "earliest": "2026-06-01",
@@ -5137,6 +5203,20 @@
             "2026-06-01",
             "2026-12-31"
           ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
         },
         {
           "kind": "required",
@@ -5204,6 +5284,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
         ]
       },
       "earliest": "2026-06-01",
@@ -5225,6 +5311,20 @@
             "2026-06-01",
             "2026-12-31"
           ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
         },
         {
           "kind": "required",
@@ -5292,6 +5392,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
         ]
       },
       "earliest": null,
@@ -5313,6 +5419,20 @@
             "2026-01-01",
             "2026-12-31"
           ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
         },
         {
           "kind": "required",
@@ -5377,6 +5497,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
         ]
       },
       "earliest": null,
@@ -5398,6 +5524,20 @@
             null,
             null
           ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
         },
         {
           "kind": "required",
@@ -5704,6 +5844,12 @@
           {
             "premium": 100.0
           }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": 20.0
+          }
         ]
       },
       "earliest": "2026-06-01",
@@ -5719,6 +5865,559 @@
           "kind": "required",
           "table": "quote_details",
           "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "policy_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a new quote needs every amount the pipeline charges it, none of a fee being 0",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "new"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 0.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "earliest": "2026-06-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "quote_name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "policy_fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a new quote whose pipeline fills no amounts, and what is typed on an MTA held to no rule",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "new"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "mta_fee": "900"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ]
+      },
+      "earliest": "2026-06-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "quote_name",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "inception_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "policy_fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "an MTA needs its premium, and takes no notice of a policy fee",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": null,
+            "policy_fee": 20.0
+          }
+        ]
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a fee typed on an MTA is held to its rules as it is rounded, within them",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "mta_fee": "25.004"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "region",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "policy",
+          "column": "sum_insured",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "policy",
+          "column": "premium",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "range",
+          "table": "drivers",
+          "column": "age",
+          "passed": true,
+          "rows": []
+        }
+      ]
+    },
+    {
+      "name": "a fee typed on an MTA is held to its rules as it is rounded, outside them",
+      "values": {
+        "quote_details": [
+          {
+            "quote_name": "Fleet",
+            "inception_date": "2026-01-01",
+            "expiry_date": "2026-12-31",
+            "transaction_type": "mta",
+            "effective_date": "2026-08-08"
+          }
+        ],
+        "policy": [
+          {
+            "region": "north",
+            "sum_insured": "500000"
+          }
+        ],
+        "drivers": [
+          {
+            "age": "40"
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "mta_fee": "0.004"
+          }
+        ]
+      },
+      "tables": {
+        "policy": [
+          {
+            "premium": 100.0
+          }
+        ],
+        "transaction_amounts": [
+          {
+            "premium": 120.0,
+            "policy_fee": null
+          }
+        ]
+      },
+      "earliest": "2026-01-01",
+      "expected": [
+        {
+          "kind": "required",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": []
+        },
+        {
+          "kind": "period",
+          "table": "quote_details",
+          "column": "effective_date",
+          "passed": true,
+          "rows": [],
+          "period": [
+            "2026-01-01",
+            "2026-12-31"
+          ]
+        },
+        {
+          "kind": "range",
+          "table": "transaction_amounts",
+          "column": "mta_fee",
+          "passed": false,
+          "rows": []
+        },
+        {
+          "kind": "required",
+          "table": "transaction_amounts",
+          "column": "premium",
           "passed": true,
           "rows": []
         },

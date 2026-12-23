@@ -19,6 +19,7 @@ import {
   madeFor,
   newCharge,
   onceOn,
+  roundedAmount,
   takesCharge,
   withMadeColumns,
 } from "../transactionAmounts"
@@ -110,6 +111,12 @@ describe("a field's name", () => {
     expect(fieldNameProblem(table, "Levy", DEFAULT_REFERENCE, "levy")).toBeNull()
     expect(fieldNameProblem(table, "levy_charged", DEFAULT_REFERENCE, "levy")).toBeNull()
     expect(fieldNameProblem(table, "Levy", DEFAULT_REFERENCE)).not.toBeNull()
+  })
+})
+
+describe("an amount", () => {
+  it.each(examples.rounded)("is rounded by the number it is written as, half away from zero: $value to $places", ({ value, places, is }) => {
+    expect(roundedAmount(value, places)).toBe(is)
   })
 })
 

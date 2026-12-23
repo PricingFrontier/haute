@@ -39,9 +39,9 @@ const side = (
 /** The quote's identity as a default form's tables lead with it. */
 const IDENTITY = identityColumns(DEFAULT_REFERENCE)
 
-const table = side("policy_details", "input", "one", [{ name: "state", type: "str" }])
+const table = side("policy_details", "input", "one", [{ name: "state", type: "str", decimal_places: null }])
 const sample = { policy_details: { state: "NY" } }
-const responseTable = side("layers", "output", "many", [{ name: "layer", type: "int" }])
+const responseTable = side("layers", "output", "many", [{ name: "layer", type: "int", decimal_places: null }])
 const fetched: WorkbenchTables = {
   tables: [table],
   sample,
@@ -55,7 +55,7 @@ describe("workbenchTablePorts", () => {
       responseTable,
       side("bare", "output", "one", []),
       table,
-      side("layers", "output", "one", [{ name: "again", type: "int" }]),
+      side("layers", "output", "one", [{ name: "again", type: "int", decimal_places: null }]),
     ]
 
     expect(workbenchTablePorts(tables)).toEqual(["layers_output", "policy_details_input"])
@@ -72,7 +72,7 @@ describe("a workbench node's tables", () => {
   })
 
   it("are a Workbench Input's and then the previous version's while its Previous version is on", () => {
-    const before = side("policy_details", "input", "one", [{ name: "state", type: "str" }])
+    const before = side("policy_details", "input", "one", [{ name: "state", type: "str", decimal_places: null }])
     const held = { ...fetched, previousTables: [{ ...before, previous: true, port: "previous_policy_details_input" }] }
 
     expect(workbenchNodePorts({ nodeType: "workbenchInput", config: { previous_version: true } }, held)).toEqual(["policy_details_input", "previous_policy_details_input"])
@@ -90,7 +90,7 @@ describe("a workbench node's tables", () => {
 })
 
 describe("workbenchDisconnections", () => {
-  const port = (which: WorkbenchTable["side"]) => (name: string) => side(name, which, "one", [{ name: "c", type: "int" }])
+  const port = (which: WorkbenchTable["side"]) => (name: string) => side(name, which, "one", [{ name: "c", type: "int", decimal_places: null }])
   const tablesOf = (inputs: string[], outputs: string[] = []): WorkbenchTables =>
     ({ tables: inputs.map(port("input")), sample: {}, previousTables: [], responseTables: outputs.map(port("output")), fetch: 1 })
   const node = (id: string, nodeType: string) => ({ id, data: { label: id, nodeType } })
@@ -187,8 +187,8 @@ describe("dtypeFits", () => {
 })
 
 describe("a node table's identity", () => {
-  const head: WorkbenchColumn[] = [{ name: "policy_number", type: "str" }, { name: "quote_option", type: "int" }]
-  const premium: WorkbenchColumn = { name: "premium", type: "float" }
+  const head: WorkbenchColumn[] = [{ name: "policy_number", type: "str", decimal_places: null }, { name: "quote_option", type: "int", decimal_places: null }]
+  const premium: WorkbenchColumn = { name: "premium", type: "float", decimal_places: null }
   const frame = [{ name: "premium", dtype: "Float64" }]
 
   it("is what the table says it leads with, under whatever name the form gives the reference", () => {
@@ -209,12 +209,12 @@ describe("a node table's identity", () => {
   })
 
   it("is not quote_details', which holds the identity as its own columns, but is the previous version's, led by the quote that changes it", () => {
-    const details = side("quote_details", "input", "one", [...head, { name: "insured", type: "str" }], null, "policy_number")
+    const details = side("quote_details", "input", "one", [...head, { name: "insured", type: "str", decimal_places: null }], null, "policy_number")
 
     expect(carriesIdentity(details)).toBe(false)
     expect(ownColumns(details)).toEqual(details.columns)
     expect(carriesIdentity({ ...details, previous: true })).toBe(true)
-    expect(ownColumns({ ...details, previous: true })).toEqual([{ name: "insured", type: "str" }])
+    expect(ownColumns({ ...details, previous: true })).toEqual([{ name: "insured", type: "str", decimal_places: null }])
   })
 })
 
@@ -289,12 +289,12 @@ describe("outputMisfit", () => {
   })
 
   it("is null for a side with no key: a one-row table's, or a table of outputs alone's", () => {
-    const outputs = side("premium", "output", "many", [{ name: "layer", type: "int" }])
+    const outputs = side("premium", "output", "many", [{ name: "layer", type: "int", decimal_places: null }])
     expect(outputMisfit(outputs, [null, 1, 1], [])).toBeNull()
   })
 
   it("tells a key typed as text from one typed as a number", () => {
-    const keyed = side("ce_equipment", "output", "many", [{ name: "item_number", type: "int" }], "item_number")
+    const keyed = side("ce_equipment", "output", "many", [{ name: "item_number", type: "int", decimal_places: null }], "item_number")
     expect(outputMisfit(keyed, ["1"], [1])).toBe('ce_equipment_output does not fit ce_equipment\'s rows: item_number 1 is on no row priced.')
   })
 })

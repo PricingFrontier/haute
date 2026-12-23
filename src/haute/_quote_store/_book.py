@@ -44,6 +44,7 @@ from sqlalchemy import (
     Row,
     Select,
     and_,
+    case,
     delete,
     false,
     func,
@@ -79,6 +80,7 @@ from haute._quote_store._rows import (
     output_rows,
     rendered_outputs,
     version_section,
+    with_charges,
     with_hidden_defaults,
     with_outputs,
 )
@@ -110,6 +112,7 @@ from haute._quote_store._store import (
     writing,
 )
 from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_charge import amount_fields, charges
 from haute._workbench_checks import (
     Check,
     check_text,
@@ -267,6 +270,9 @@ class AppQuote:
     version: int
     #: Its version when what it holds last changed; 0 for one written before that was kept.
     content_version: int
+    #: Whether the amounts it holds are those of what it holds: false while it has none, and for
+    #: one a Haute without them saved since.
+    amounts_held: bool
     saved_at: datetime
     saved_by: str
     #: The release whose pricing the output tables hold; None while unpriced.
@@ -1042,6 +1048,7 @@ class QuoteBook:
             archived=bool(mapping["archived"]),
             version=int(mapping["quote_version"]),
             content_version=contents,
+            amounts_held=contents > 0 and mapping["charge_version"] == contents,
             saved_at=mapping["saved_at"],
             saved_by=mapping["saved_by"],
             priced_release=mapping["priced_release"],
@@ -1515,6 +1522,12 @@ class QuoteBook:
                     },
                     document,
                 )
+                charged = None
+                if priced is not None and current.kind == "new":
+                    fields, places = amount_fields(self._form)
+                    charged = charges(fields, places, rows[AMOUNTS_NAME][0])
+                rows = with_charges(rows, charged)
+                counts = charged is not None and charged.complete
                 details = rows.pop(QUOTE_DETAILS_NAME)[0]
                 moved = connection.execute(
                     update(self._details)
@@ -1536,6 +1549,10 @@ class QuoteBook:
                         priced_release=None if priced is None else priced.release,
                         quote_version=self._details.c.quote_version + 1,
                         content_version=self._details.c.quote_version + 1,
+                        charge_version=self._details.c.quote_version + 1 if counts else None,
+                        charge_fields=(
+                            ",".join(charged.counted) if charged is not None and counts else None
+                        ),
                     )
                 )
                 if moved.rowcount != 1:
@@ -2009,10 +2026,10 @@ class QuoteBook:
         self, reference: str, option: int, *, operation: str, version: int, actor: str
     ) -> AppQuote:
         """Make a final quote the bound one of its term, holding what it holds: nothing is
-        priced or checked again. It needs its policy dates, that no other option of the term is
-        bound, that the term before it is and has ended by then, and that what it was renewed from
-        still stands (:meth:`_refuse_bind`). Repeated with *operation*'s key, it writes nothing
-        more."""
+        priced or checked again. It needs its policy dates and its amounts, that no other option of
+        the term is bound, that the term before it is and has ended by then, and that what it was
+        renewed from still stands (:meth:`_refuse_bind`). Repeated with *operation*'s key, it
+        writes nothing more."""
         return self._change(
             reference,
             option,
@@ -2184,6 +2201,14 @@ class QuoteBook:
                         haute_version=self.haute_version,
                         quote_version=details.c.quote_version + 1,
                         content_version=details.c.quote_version + 1,
+                        # No amount changes: those that counted do still, and no others.
+                        charge_version=case(
+                            (
+                                details.c.charge_version == details.c.content_version,
+                                details.c.quote_version + 1,
+                            ),
+                            else_=details.c.charge_version,
+                        ),
                     )
                 )
                 if moved.rowcount != 1:
@@ -2277,8 +2302,9 @@ class QuoteBook:
     def _refuse_bind(self, connection: Connection, quote: AppQuote) -> None:
         """Refuse to bind *quote*, final and its reference held, with the one it was renewed
         from, when another option of its term is bound or none of the term before is, when what it
-        was renewed from was undone since, or when it has not both policy dates, the first no later
-        than the second and no earlier than the day the term before ends."""
+        was renewed from was undone since, when it has not both policy dates, the first no later
+        than the second and no earlier than the day the term before ends, or when the amounts it
+        holds do not count, as those of one marked final before it held any."""
         if quote.bound_option is not None:
             bound = identity_label(quote.reference, quote.bound_option)
             raise QuoteLockedError(f"{bound} is bound already: a term has one bound quote.")
@@ -2311,6 +2337,10 @@ class QuoteBook:
             raise QuoteNotReadyError(
                 f"{quote.label} cannot be bound with its {labels[POLICY_DATES[0]]} before the term "
                 f"before it ends, on {day_text(quote.previous_ends)}: amend it."
+            )
+        if not quote.amounts_held:
+            raise QuoteNotReadyError(
+                f"{quote.label} holds no amounts: amend it, then save it and mark it final again."
             )
 
     def _refuse_undo(self, connection: Connection, quote: AppQuote) -> None:

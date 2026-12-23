@@ -10,7 +10,8 @@
  * it, or every row of a many-row table does, a table without rows passing; a failing check
  * of a many-row table names its rows by their index. An empty value passes a range and
  * allowed values. The rules of an input the sheets hide for the values are not checked;
- * an output's always are. An MTA and a cancellation have checks of their own, made whatever
+ * an output's always are, and one of `transaction_amounts` is Required on the entries it is
+ * charged on and no other. An MTA and a cancellation have checks of their own, made whatever
  * the sheets hide: that its effective date, and a cancellation's reason, hold a value, and that
  * the date is in the period a change can take effect in; and the rules of an input either
  * takes from the version it changes are not checked.
@@ -18,6 +19,7 @@
 import type { FormSpec, SchemaColumn, SchemaTable } from "../api/types"
 import { earliestChange, hasInputs, isOutputColumn, QUOTE_DETAILS, QUOTE_DETAILS_NAME, tableColumns, tableIndex, transactionType, type TransactionType } from "./quoteIdentity"
 import { isLockedInput } from "./entryTyping"
+import { isAmounts, isChargedOn, roundedAmount } from "./transactionAmounts"
 import { dayText } from "./isoDate"
 import { KEPT_KEY, rowFilled, typedIndexValue, withPresetRows, type PricedRows, type RowsByTable } from "./sheetValues"
 import { columnKey, quotedSchema, sheetVisibility } from "./sheetVisibility"
@@ -50,12 +52,16 @@ export interface QuoteCheck {
   period?: Period
 }
 
-/** The checks a column gives, in their order (`_kinds`): none of an index, and none of the rules of an input the sheets hide. */
-function kinds(column: SchemaColumn, hidden: boolean): CheckKind[] {
+/**
+ * The checks a column gives, in their order (`_kinds`): none of an index, and none of the rules
+ * of an input the sheets hide. One `charged` is an amount the pipeline fills on an entry it is
+ * charged on, which is Required.
+ */
+function kinds(column: SchemaColumn, hidden: boolean, charged: boolean): CheckKind[] {
   if (column.index !== null) return []
   const given: CheckKind[] = []
   if (!hidden) {
-    if (column.required) given.push("required")
+    if (column.required || charged) given.push("required")
     if (column.min !== null || column.max !== null) given.push("range")
     if (column.options.length > 0) given.push("allowed")
   }
@@ -70,8 +76,8 @@ const typedSame = (column: SchemaColumn, text: string): string => {
   return read === null ? `text:${text}` : `number:${String(read)}`
 }
 
-/** Whether a typed cell passes a rule of its input column, as the server reads the value stored for it. */
-function typedPasses(kind: CheckKind, column: SchemaColumn, value: SampleValue | undefined, rowHeld: boolean): boolean {
+/** Whether a typed cell passes a rule of its input `column` of `table`, as the server reads the value stored for it, an amount of `transaction_amounts` rounded as it is stored. */
+function typedPasses(kind: CheckKind, table: SchemaTable, column: SchemaColumn, value: SampleValue | undefined, rowHeld: boolean): boolean {
   // A tick box in a row holding anything is stored ticked or not, and false is a value; a
   // one-row table's row with nothing typed in it holds null.
   if (column.type === "bool") return rowHeld
@@ -79,8 +85,9 @@ function typedPasses(kind: CheckKind, column: SchemaColumn, value: SampleValue |
   if (kind === "required") return text !== ""
   if (text === "") return true
   if (kind === "allowed") return column.options.some((option) => typedSame(column, trimTyped(option)) === typedSame(column, text))
-  const number = readTypedNumber(text) ?? (readTypedWhole(text) === null ? null : Number(readTypedWhole(text)))
-  if (number === null) return false
+  const read = readTypedNumber(text) ?? (readTypedWhole(text) === null ? null : Number(readTypedWhole(text)))
+  if (read === null) return false
+  const number = isAmounts(table) && column.decimal_places !== null ? roundedAmount(read, column.decimal_places) : read
   return (column.min === null || number >= column.min) && (column.max === null || number <= column.max)
 }
 
@@ -169,8 +176,9 @@ export function quoteChecks(form: FormSpec, values: RowsByTable, tables: Readonl
         checks.push(kind === "period" ? { ...check, passed: inPeriod(day, period), period } : { ...check, passed: day !== null })
       }
       const off = !output && (hidden.has(columnKey(table.name, column.name)) || isLockedInput(table, column, type))
-      for (const kind of kinds(column, off)) {
-        const failing = held.filter((row) => !(output ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, column, row.typed[column.name], row.filled)))
+      const charged = output && column.charge !== null && isChargedOn(column.charge, type)
+      for (const kind of kinds(column, off, charged)) {
+        const failing = held.filter((row) => !(output ? pricedPasses(kind, row.priced?.[column.name]) : typedPasses(kind, table, column, row.typed[column.name], row.filled)))
         checks.push({ kind, table: table.name, column: column.name, passed: failing.length === 0, rows: table.rows === "many" ? failing.map((row) => row.name) : [] })
       }
     }

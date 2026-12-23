@@ -151,8 +151,9 @@ export function restingBlock(quote: Pick<WorkbenchAppQuote, "option" | "term">, 
 
 /**
  * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of
- * its term is bound, the term before it has none bound or ends after it begins, or its policy
- * dates are missing or the wrong way round, each named as `form` labels it.
+ * its term is bound, the term before it has none bound or ends after it begins, its policy
+ * dates are missing or the wrong way round, each named as `form` labels it, or it holds no
+ * amounts, as one marked final before it held any.
  */
 export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): string | null {
   if (quote.bound_option !== null) return `${quote.reference}/${quote.bound_option} is bound already`
@@ -167,5 +168,5 @@ export function bindBlock(form: FormSpec | null, quote: WorkbenchAppQuote): stri
   if (quote.previous_ends !== null && String(quote.details[inception]) < quote.previous_ends) {
     return `The quote's ${detailLabel(form, inception)} is before the term before it ends, on ${dayText(quote.previous_ends)}: amend it first`
   }
-  return null
+  return quote.amounts_held ? null : "The quote holds no amounts: amend it, then save it and mark it final again"
 }

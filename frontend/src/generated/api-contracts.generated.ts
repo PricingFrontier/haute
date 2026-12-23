@@ -5878,6 +5878,7 @@ export interface WorkbenchTable {
  * A column of a table: its name in the frame and its type.
  */
 export interface WorkbenchColumn {
+  decimal_places: number | null;
   name: string;
   type: 'int' | 'float' | 'str' | 'bool' | 'date';
 }
@@ -6881,6 +6882,7 @@ export interface WorkbenchAppPolicyResponse {
  * An entry of a policy, as the policy's page shows it.
  */
 export interface WorkbenchAppPolicyQuote {
+  amounts_held: boolean;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;
@@ -6964,6 +6966,7 @@ export interface WorkbenchAppQuoteResponse {
  * ISO 8601, in UTC.
  */
 export interface WorkbenchAppQuote {
+  amounts_held: boolean;
   archived: boolean;
   archived_at: string | null;
   archived_by: string | null;

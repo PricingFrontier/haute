@@ -37,9 +37,11 @@ from haute._quote_store import (
     open_book,
 )
 from haute._quote_store._store import writing
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_document, priced_tables
 from tests._store_servers import Target, backends, configured, database
+from tests._workbench_helpers import AMOUNTS
 
 PROJECT = "motor"
 ANA = "ana@example.com"
@@ -191,7 +193,10 @@ def save(book: QuoteBook, quote: Any, *, priced: bool = True, by: str = ANA, **k
         operation=kwargs.pop("operation", op()),
         version=kwargs.pop("version", quote.version),
         actor=by,
-        priced=PricedOutputs(RELEASE, kwargs.pop("document", document())) if priced else None,
+        # What the pipeline answers of its amounts, unless the document says.
+        priced=PricedOutputs(RELEASE, {AMOUNTS_NAME: AMOUNTS, **kwargs.pop("document", document())})
+        if priced
+        else None,
         at=book.now(),
         **kwargs,
     ).quote
@@ -1501,7 +1506,7 @@ def test_a_quotes_outputs_open_as_the_pricing_rendered_them(book: QuoteBook) -> 
     identity = {"quote_reference": "A-1", "quote_option": 1}
     answered = finite_document(
         {
-            "transaction_amounts": identity,
+            "transaction_amounts": {**identity, **AMOUNTS},
             "premium": {**identity, **priced["premium"]},
             "vehicle_premium": [{**identity, **row} for row in priced["vehicle_premium"]],
         }

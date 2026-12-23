@@ -35,7 +35,7 @@ from haute._workbench_tables import previewed_quote, sample_quote
 from haute.routes._error_handlers import install_failure_answers
 from haute.routes.workbench import router
 from tests._project import use_project
-from tests._workbench_helpers import enable, write_form
+from tests._workbench_helpers import AMOUNTS, enable, write_form
 
 EXPORT_ID = "w_out"
 
@@ -1601,6 +1601,7 @@ def checked_price(
     """What pricing :func:`checked_form`'s sample gives, the second item's row first."""
     second, first = ITEMS_PRICED["items"]
     return {
+        "transaction_amounts": [AMOUNTS],
         "pricing": [{**PRICED["pricing"][0], "premium_ok": premium_ok}],
         "items": [{**second, "item_ok": second_item_ok}, {**first, "item_ok": True}],
     }
@@ -1681,7 +1682,7 @@ def test_preview_checks_a_default_as_its_sheets_hold_it_though_it_is_no_typing()
     form["sample"] = {"policy": [{"vehicles": "3"}]}
     assert priced_sample(form) == {}
 
-    _, data = export(form)
+    _, data = export(form, {**PRICED, "transaction_amounts": [AMOUNTS]})
 
     assert load_workbook(io.BytesIO(data))["Slip"]["B1"].value is True
 

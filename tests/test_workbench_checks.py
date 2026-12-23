@@ -17,11 +17,13 @@ from openpyxl import load_workbook
 
 from haute._json_safe import to_json_safe
 from haute._quote_store._rows import input_rows, output_rows, with_outputs
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_checks import Check, check_text, quote_checks
 from haute._workbench_export import preview_export
 from haute._workbench_form import FormSpec, with_own_tables
 from haute._workbench_tables import finite_tables, previewed_quote
 from haute._workbench_visibility import visibility
+from tests._workbench_helpers import AMOUNTS
 
 FIXTURE = (
     Path(__file__).resolve().parents[1] / "frontend/src/utils/__tests__/fixtures/quoteChecks.json"
@@ -127,8 +129,10 @@ def test_previews_export_says_of_each_shared_case_what_its_checks_come_to(
         document["previous"] = changed
     form = FormSpec.model_validate(document)
     priced = to_json_safe(previewed_quote(with_own_tables(form)))
+    # A form without Haute's transaction_amounts is given it, and so its pipeline's answer.
+    own = {} if on is CHANGE_FORM else {AMOUNTS_NAME: [AMOUNTS]}
 
-    _, data = preview_export(form, "w_slip", priced, case["tables"] or {})
+    _, data = preview_export(form, "w_slip", priced, {**own, **(case["tables"] or {})})
 
     said = load_workbook(io.BytesIO(data))["Slip"]["A1"].value
     assert said is all(check["passed"] for check in case["expected"])

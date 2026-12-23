@@ -196,6 +196,11 @@ STORE_COLUMNS: tuple[tuple[str, Callable[[], TypeEngine[Any]], bool], ...] = (
     ("handover_note", _text, True),
     ("note_by", lambda: _exact(PRINCIPAL_LENGTH), True),
     ("note_at", UtcDateTime, True),
+    # The content_version its amounts were worked out for: they count only while the two are
+    # equal, so those of a quote a Haute without them saved since do not. And the names of the
+    # fields its total was made of, separated by commas.
+    ("charge_version", BigInteger, True),
+    ("charge_fields", _text, True),
 )
 STORE_COLUMN_NAMES: frozenset[str] = frozenset(name for name, _, _ in STORE_COLUMNS)
 

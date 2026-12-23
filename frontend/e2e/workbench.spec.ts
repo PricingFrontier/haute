@@ -164,10 +164,11 @@ test.describe("workbench", () => {
     await expect(page.getByRole("toolbar", { name: "Workbench toolbar" })).toBeVisible()
     await page.getByRole("button", { name: "Schema" }).click()
     await expect(page.getByTestId("schema-pane")).toBeVisible()
-    // Haute's quote_details table first, as every form holds it, then the project's.
+    // Haute's quote_details and transaction_amounts first, as every form holds them, then the project's.
     await expect(page.getByLabel("Table name").nth(0)).toHaveValue("quote_details")
-    await expect(page.getByLabel("Table name").nth(1)).toHaveValue("policy")
-    await expect(page.getByLabel("Table name").nth(2)).toHaveValue("pricing")
+    await expect(page.getByLabel("Table name").nth(1)).toHaveValue("transaction_amounts")
+    await expect(page.getByLabel("Table name").nth(2)).toHaveValue("policy")
+    await expect(page.getByLabel("Table name").nth(3)).toHaveValue("pricing")
     await page.getByRole("button", { name: "Schema" }).click()
     await expect(page.getByTestId("schema-pane")).toHaveCount(0)
 
@@ -220,7 +221,7 @@ test.describe("workbench", () => {
     await page.getByRole("button", { name: "Save", exact: true }).click()
     await expect(page.getByTestId("toast-notification").filter({ hasText: "Saved → rating/workbench" })).toBeVisible()
     await expect(page.getByTestId("toast-notification").filter({ hasText: /Saved → rating[\\/]main\.py/ })).toBeVisible()
-    expect(readFormFile("form.json").schema).toEqual(["quote_details", "policy", "pricing"])
+    expect(readFormFile("form.json").schema).toEqual(["quote_details", "transaction_amounts", "policy", "pricing"])
     // The quote's reference and option lead the table without being written in its file.
     expect(readFormFile("schema/policy.json").inputs.map((column: { name: string }) => column.name)).toEqual(["limit", "region", "excess"])
     // The column is in the form folder alone: neither workbench node's config file holds a copy.
@@ -315,9 +316,9 @@ test.describe("workbench", () => {
     await text.fill("Where it is")
     await page.keyboard.press("Enter")
 
-    // The sheet's Add a cell searched the same way, the new cell under its last.
+    // The sheet's Add a cell searched the same way, by the field's table here, the new cell under its last.
     await page.getByRole("button", { name: "Add a cell to Slip" }).click()
-    await page.getByRole("combobox", { name: "Search Add a cell to Slip" }).fill("prem")
+    await page.getByRole("combobox", { name: "Search Add a cell to Slip" }).fill("pricing")
     await page.keyboard.press("Enter")
     await expect.poll(names).toEqual(["Cell 1 Limit", "Cell 2 Region", "Cell 3 Region", "Cell 4 Premium"])
     await expect(page.getByTestId("export-cell-4-summary")).toHaveText("B3 · label A3")

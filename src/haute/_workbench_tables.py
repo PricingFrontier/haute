@@ -37,6 +37,7 @@ from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
 from haute._workbench_amounts import AMOUNTS_NAME
+from haute._workbench_charge import rounded_amount
 from haute._workbench_form import (
     PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
@@ -138,6 +139,9 @@ class WorkbenchColumn(_Strict):
 
     name: str
     type: ColumnType
+    #: The decimal places an amount of ``transaction_amounts`` is rounded to as it enters the
+    #: table; None for every other column, whose values are as they are given.
+    decimal_places: int | None = None
 
     @property
     def dtype(self) -> pl.DataType:
@@ -467,8 +471,16 @@ def previous_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
     )
 
 
-def _column(column: SchemaColumn) -> WorkbenchColumn:
-    return WorkbenchColumn(name=column.name, type=column.type)
+def _column(table: SchemaTable, column: SchemaColumn) -> WorkbenchColumn:
+    return WorkbenchColumn(
+        name=column.name, type=column.type, decimal_places=_amount_places(table, column)
+    )
+
+
+def _amount_places(table: SchemaTable, column: SchemaColumn) -> int | None:
+    """The decimal places *column* of *table* is rounded to as it enters it: those of an amount
+    of ``transaction_amounts``, None for any other column."""
+    return column.decimal_places if table.name == AMOUNTS_NAME and column.type == "float" else None
 
 
 def _input_side(table: SchemaTable) -> WorkbenchTable:
@@ -479,7 +491,7 @@ def _input_side(table: SchemaTable) -> WorkbenchTable:
         previous=False,
         port=f"{table.name}_input",
         rows=table.rows,
-        columns=[_column(column) for column in request_inputs(table)],
+        columns=[_column(table, column) for column in request_inputs(table)],
         key=None if index is None else index.name,
         null_key=None if index is None else null_index(index),
         # What its inputs lead with, read where the columns hold all their settings.
@@ -501,14 +513,14 @@ def _output_side(table: SchemaTable) -> WorkbenchTable:
     # an input table's index stays with its inputs and is carried here, the key each output
     # row is put back on its input row by.
     alone = index is not None and table.outputs_alone
-    carried = [] if index is None or alone else [_column(index)]
+    carried = [] if index is None or alone else [_column(table, index)]
     return WorkbenchTable(
         name=table.name,
         side="output",
         previous=False,
         port=f"{table.name}_output",
         rows=table.rows,
-        columns=[*identity, *carried, *(_column(column) for column in table.own_outputs)],
+        columns=[*identity, *carried, *(_column(table, column) for column in table.own_outputs)],
         key=None if index is None else index.name,
         index_kind=index.index if alone and index is not None else None,
         index_values=index_values(index) if alone and index is not None else [],
@@ -915,7 +927,7 @@ def _quoted(
         numbered = [
             (number, record)
             for number, row in rows
-            if (record := _record(columns, row, number, held=held))
+            if (record := _record(table, columns, row, number, held=held))
             or (carried is not None and carried(row))
         ]
         if numbered:
@@ -970,6 +982,7 @@ def stored_quote(spec: FormSpec, values: Mapping[str, Any]) -> dict[str, Any]:
             continue
         sent = {column.name for column in request_inputs(table)}
         kept = _record(
+            table,
             [column for column in table.inputs if column.name not in sent],
             rows[0],
             1,
@@ -1193,14 +1206,16 @@ def typed_index_problems(
 
 
 def _record(
+    table: SchemaTable,
     columns: Sequence[SchemaColumn],
     row: Mapping[str, str | bool],
     number: int,
     *,
     held: bool = False,
 ) -> dict[str, Any]:
-    """Row *number*'s values in *columns* by column name, or nothing when nothing was typed
-    in them: a numbered index holds the row's number, and a typed one left blank nothing. In a
+    """Row *number*'s values in *columns* of *table* by column name, or nothing when nothing was
+    typed in them: a numbered index holds the row's number, a typed one left blank nothing, and
+    an amount of ``transaction_amounts`` is rounded to the table's decimal places. In a
     row *held* as a cancellation's is, its cells say which boxes are unticked, and one left out
     holds nothing."""
     typing = [row.get(column.name) for column in columns if column.index != "numbered"]
@@ -1213,7 +1228,11 @@ def _record(
             record[column.name] = numbered_value(column, number)
         elif isinstance(raw, str) and trim_typed(raw):
             # Typed text, even in a box: a column whose type changed keeps what was typed.
-            record[column.name] = _typed(column.type, trim_typed(raw))
+            value = _typed(column.type, trim_typed(raw))
+            places = _amount_places(table, column)
+            if places is not None and isinstance(value, float):
+                value = rounded_amount(value, places)
+            record[column.name] = value
         elif raw is True:
             # A ticked box, even in a column that is no longer True/false.
             record[column.name] = True

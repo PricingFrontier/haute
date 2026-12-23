@@ -223,7 +223,9 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
     quote = save(book, make(book, values=typed), values=typed)
     release = {"version": quote.version, "actor": ANA, "release": RELEASE}
     bound = bind(book, book.finalise("A-1", 1, **release))
-    assert _amounts(store, 1) == {}
+    # What it charges is worked out from its price, whatever the page sent.
+    new = {"premium_charged": 500.0, "total_charged": 500.0}
+    assert _amounts(store, 1) == new
 
     mta = change(book, bound)
     mta = save_change(book, mta, values={**change_values(), **sent})
@@ -246,7 +248,7 @@ def test_an_entry_keeps_of_what_it_charges_only_what_is_typed_on_it(
         "refund_fees": True,
     }
     # The entries before it charge what they did.
-    assert (_amounts(store, 1), _amounts(store, 2)) == ({}, amounts)
+    assert (_amounts(store, 1), _amounts(store, 2)) == (new, amounts)
 
 
 def _hiding() -> FormSpec:

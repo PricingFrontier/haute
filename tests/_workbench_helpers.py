@@ -4,15 +4,17 @@ writes them."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from haute._config_validation import FORM_GIVEN_KEYS
-from haute._types import NodeType, PipelineGraph
+from haute._types import GraphEdge, GraphNode, NodeData, NodeType, PipelineGraph
+from haute._workbench_amounts import AMOUNTS_NAME
 from haute._workbench_folder import folder_files
 from haute._workbench_form import FormSpec, with_own_tables
-from haute._workbench_tables import WorkbenchTables, parse_workbench_tables
+from haute._workbench_tables import WorkbenchTables, output_tables, parse_workbench_tables
 
 #: Where a test project's pipeline is, and so its form folder.
 PIPELINE = "rating/main.py"
@@ -85,6 +87,38 @@ def without_form_tables(graph: PipelineGraph) -> PipelineGraph:
         for name, definition in graph.submodels.items()
     }
     return graph.model_copy(update={"nodes": nodes, "submodels": submodels})
+
+
+#: What a pipeline answers of Haute's ``transaction_amounts`` where what a quote charges is not
+#: what a test is about: no quote is marked final without it.
+AMOUNTS: dict[str, float] = {"premium": 500.0, "policy_fee": 0.0}
+
+
+def with_amounts(graph: PipelineGraph, source: str, frame: str) -> PipelineGraph:
+    """*graph* with a node filling :data:`AMOUNTS`, read from the one row of *frame* of its
+    Workbench Input *source*, and its Workbench Output holding their table."""
+    table = next(table for table in output_tables(tables_form([])) if table.name == AMOUNTS_NAME)
+    [output] = [n for n in graph.nodes if n.data.nodeType is NodeType.WORKBENCH_OUTPUT]
+    config = output.data.config
+    if not any(held["name"] == AMOUNTS_NAME for held in config["tables"]):
+        config["tables"] = [table.model_dump(mode="json"), *config["tables"]]
+    filled = ", ".join(f"{name}=pl.lit({json.dumps(value)})" for name, value in AMOUNTS.items())
+    node = GraphNode(
+        id="amounts",
+        data=NodeData(
+            label="amounts",
+            nodeType=NodeType.POLARS,
+            config={"code": f"df = {frame}.select({filled})"},
+        ),
+    )
+    edges = [
+        GraphEdge(id="amounts_in", source=source, target="amounts", sourceHandle=frame),
+        GraphEdge(id="amounts_out", source="amounts", target=output.id, targetHandle=table.port),
+    ]
+    nodes = [each for each in graph.nodes if each is not output]
+    return graph.model_copy(
+        update={"nodes": [*nodes, node, output], "edges": [*graph.edges, *edges]}
+    )
 
 
 def held_tables(graph: PipelineGraph) -> WorkbenchTables:

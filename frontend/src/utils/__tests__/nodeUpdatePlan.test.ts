@@ -472,7 +472,7 @@ describe("prepareNodeUpdate on a workbench node", () => {
   // changes only the previous version's (specs/workbench): useWorkbenchConnections holds its
   // connections to the rest.
   const port = (name: string, previous: boolean): WorkbenchTable => ({
-    name, side: "input", port: `${previous ? "previous_" : ""}${name}_input`, rows: "one", columns: [{ name: "state", type: "str" }],
+    name, side: "input", port: `${previous ? "previous_" : ""}${name}_input`, rows: "one", columns: [{ name: "state", type: "str", decimal_places: null }],
     key: null, null_key: null, index_kind: null, index_values: [], reference: null, previous,
   })
 

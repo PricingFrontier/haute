@@ -1,0 +1,220 @@
+"""What a quote charges, as the store keeps it (specs/workbench): worked out from its price as it
+is saved, whatever a page sent, and counting only while it is what the quote holds, which binding
+it needs."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+
+from haute._quote_store import QuoteBook, QuoteNotReadyError, QuoteStoreError, Source
+from haute._workbench_form import FormSpec, with_own_tables
+from tests._store_servers import Target
+from tests.test_quote_book import ANA, RELEASE, bind, make, op, save, sql, store, undo
+from tests.test_quote_book_endorse import DOCUMENT, VALUES, endorse, form_of, opened_on, sheets
+
+__all__ = ["store"]
+
+
+def _charging() -> FormSpec:
+    """The endorsement tests' form, whose quotes also charge a levy over the term, an inspection
+    the underwriter types on them, and a commission inside the premium."""
+    spec = form_of().model_dump(mode="json", by_alias=True)
+    amounts = spec["schema"]["tables"][1]
+    amounts["inputs"].append(
+        {"name": "inspection", "type": "float", "charge": {"charged": "once", "on": ["new"]}}
+    )
+    amounts["outputs"] += [
+        {"name": "levy", "type": "float", "charge": {"charged": "term"}},
+        {
+            "name": "commission",
+            "type": "float",
+            "charge": {"charged": "term", "in_total": False},
+        },
+        {"name": "survey", "type": "float", "charge": {"charged": "once", "on": ["mta"]}},
+    ]
+    return with_own_tables(FormSpec.model_validate(spec))
+
+
+PRICED = {"premium": 1000.1, "policy_fee": 0.0, "levy": 50.2, "commission": 100.0, "survey": None}
+CHARGED = {
+    "premium": 1000.1,
+    "policy_fee": 0.0,
+    "mta_fee": 0.0,
+    "cancellation_fee": 0.0,
+    "inspection": 75.5,
+    "levy": 50.2,
+    "commission": 100.0,
+    "survey": 0.0,
+    "total": 1125.8,
+}
+NOTHING = dict.fromkeys(CHARGED)
+TYPED = {**VALUES, "transaction_amounts": [{"inspection": "75.499", "premium_charged": "1"}]}
+
+
+@pytest.fixture
+def book(store: Target) -> Iterator[QuoteBook]:
+    form = _charging()
+    store.make(form)
+    with opened_on(store, form) as opened:
+        yield opened
+
+
+def _saved(book: QuoteBook, quote: Any, **priced: Any) -> Any:
+    document = {**DOCUMENT, "transaction_amounts": {**PRICED, **priced}}
+    return save(book, quote, values=TYPED, document=document)
+
+
+def _final(book: QuoteBook, quote: Any) -> Any:
+    release = {"version": quote.version, "actor": ANA, "release": RELEASE}
+    return book.finalise(quote.reference, quote.option, **release)
+
+
+def _charges(store: Target) -> dict[str, float | None]:
+    """What the store's one quote charges, by its field's name."""
+    names = ", ".join(f"{name}_charged" for name in CHARGED)
+    [row] = sql(store, f"SELECT {names} FROM transaction_amounts")
+    return dict(zip(CHARGED, row, strict=True))
+
+
+def _counts(store: Target) -> tuple[Any, ...]:
+    """The version its amounts are of, the version of what it holds, and what its total is of."""
+    [row] = sql(store, "SELECT charge_version, content_version, charge_fields FROM quote_details")
+    return row
+
+
+def _saved_by_an_earlier_haute(store: Target) -> None:
+    """The one quote saved again by a Haute without its amounts, which leaves them as they are."""
+    store.script(
+        "UPDATE quote_details SET quote_version = quote_version + 1, "
+        "content_version = quote_version + 1;"
+    )
+
+
+def test_a_new_quote_charges_what_it_is_priced_at_and_what_is_typed_on_it(
+    book: QuoteBook, store: Target
+) -> None:
+    quote = _saved(book, make(book, values=TYPED))
+
+    assert _charges(store) == CHARGED
+    # The fee of nothing and the commission are no part of what its total is made of.
+    assert _counts(store) == (2, 2, "inspection,levy,premium")
+    assert quote.amounts_held
+    # Read back among the cells of the sheets, as any amount typed there is.
+    [cells] = book.read("A-1", 1).values["transaction_amounts"]
+    assert (cells["total_charged"], cells["inspection"]) == ("1125.8", "75.5")
+
+
+def test_an_amount_the_pipeline_leaves_empty_is_never_taken_for_none(
+    book: QuoteBook, store: Target
+) -> None:
+    quote = _saved(book, make(book, values=TYPED), levy=None, commission=None)
+
+    # What can be worked out is; the total, and whether the amounts count, wait for the rest.
+    assert _charges(store) == {**CHARGED, "levy": None, "commission": None, "total": None}
+    assert (_counts(store), quote.amounts_held) == ((None, 2, None), False)
+    with pytest.raises(QuoteNotReadyError) as refused:
+        _final(book, quote)
+    # An amount charged on MTAs alone is not asked of a new quote.
+    assert refused.value.failing == [
+        "transaction_amounts.levy needs a value",
+        "transaction_amounts.commission needs a value",
+    ]
+    assert _final(book, _saved(book, quote)).amounts_held
+
+
+def test_a_save_without_a_price_leaves_nothing_charged(book: QuoteBook, store: Target) -> None:
+    quote = _saved(book, make(book, values=TYPED))
+    assert quote.amounts_held
+
+    unpriced = save(book, quote, values=TYPED, priced=False)
+
+    assert (_charges(store), unpriced.amounts_held) == (NOTHING, False)
+    assert _counts(store) == (None, 3, None)
+
+
+def test_an_amendment_changes_no_amount_and_those_that_counted_do_still(
+    book: QuoteBook, store: Target
+) -> None:
+    quote = bind(book, _final(book, _saved(book, make(book, values=TYPED))))
+    sheet = sheets(book, quote)
+    sheet["policy"][0]["address"] = "2 Low Rd"
+    # What a page sends as worked out is not read.
+    sheet["transaction_amounts"][0]["premium_charged"] = "9"
+
+    after = endorse(book, quote, sheet).quote
+
+    assert (_charges(store), after.amounts_held) == (CHARGED, True)
+    version, contents, fields = _counts(store)
+    assert version == contents == after.version
+    assert fields == "inspection,levy,premium"
+
+
+def test_an_amendment_that_would_change_a_typed_amount_is_refused(
+    book: QuoteBook, store: Target
+) -> None:
+    quote = bind(book, _final(book, _saved(book, make(book, values=TYPED))))
+    sheet = sheets(book, quote)
+    sheet["policy"][0]["address"] = "2 Low Rd"
+    sheet["transaction_amounts"][0]["inspection"] = "9"
+
+    with pytest.raises(QuoteStoreError, match="changes nothing A-1/1 charges"):
+        endorse(book, quote, sheet)
+
+    assert (_charges(store), book.get("A-1", 1).amounts_held) == (CHARGED, True)
+
+
+def test_amounts_a_haute_without_them_left_behind_count_for_nothing(
+    book: QuoteBook, store: Target
+) -> None:
+    final = _final(book, _saved(book, make(book, values=TYPED)))
+    _saved_by_an_earlier_haute(store)
+    final = book.get("A-1", 1)
+    assert (final.stage, final.amounts_held) == ("final", False)
+
+    with pytest.raises(QuoteNotReadyError, match="A-1/1 holds no amounts: amend it, then save"):
+        bind(book, final)
+
+    # Bound by that Haute all the same, an amendment made by this one leaves them so.
+    store.script("UPDATE quote_details SET stage = 'bound';")
+    bound = book.get("A-1", 1)
+    sheet = sheets(book, bound)
+    sheet["policy"][0]["address"] = "2 Low Rd"
+    amended = endorse(book, bound, sheet).quote
+    assert not amended.amounts_held
+    assert _counts(store)[0] == 2
+    # Undone, amended, saved and marked final again, it is bound.
+    draft = book.amend(
+        "A-1",
+        1,
+        version=undo(book, amended).version,
+        actor=ANA,
+        reason="Amounts",
+    )
+    assert bind(book, _final(book, _saved(book, draft))).amounts_held
+
+
+def test_what_changes_no_contents_leaves_the_amounts_counting(book: QuoteBook) -> None:
+    quote = _saved(book, make(book, values=TYPED))
+
+    archived = book.archive("A-1", 1, version=quote.version, actor=ANA)
+    restored = book.restore("A-1", 1, version=archived.version, actor=ANA)
+
+    assert restored.version > quote.version
+    assert restored.amounts_held
+
+
+def test_a_copy_of_a_quote_holds_none_of_its_charges(book: QuoteBook, store: Target) -> None:
+    _saved(book, make(book, values=TYPED))
+    held = book.read("A-1", 1).values
+    source = Source("A-1", 1, "alternative")
+
+    made = book.create(
+        operation=op(), actor=ANA, at=book.now(), reference=None, source=source, values=held
+    ).quote
+
+    query = "SELECT inspection, premium_charged, total_charged FROM transaction_amounts"
+    assert sql(store, f"{query} WHERE quote_option = 2") == [(75.5, None, None)]
+    assert not made.amounts_held

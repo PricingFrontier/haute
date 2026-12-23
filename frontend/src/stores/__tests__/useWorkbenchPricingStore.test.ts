@@ -132,7 +132,7 @@ describe("useWorkbenchPricingStore", () => {
   it.each(["numbered", "typed", "values"] as const)("keeps output-only rows with empty outputs for a %s index", async (kind) => {
     const output: WorkbenchTable = {
       name: "products", side: "output", port: "products_output", rows: "many",
-      columns: [{ name: "product", type: "str" }, { name: "premium", type: "float" }],
+      columns: [{ name: "product", type: "str", decimal_places: null }, { name: "premium", type: "float", decimal_places: null }],
       key: "product", null_key: null, index_kind: kind, previous: false, index_values: kind === "values" ? ["1", "2", "3"] : [], reference: null,
     }
     vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), previous_tables: [], response_tables: [output] })
@@ -158,7 +158,7 @@ describe("useWorkbenchPricingStore", () => {
     const keys = ["9007199254740992", "9007199254740993"]
     const output: WorkbenchTable = {
       name: "products", side: "output", port: "products_output", rows: "many",
-      columns: [{ name: "product", type: "int" }, { name: "premium", type: "float" }],
+      columns: [{ name: "product", type: "int", decimal_places: null }, { name: "premium", type: "float", decimal_places: null }],
       key: "product", null_key: null, index_kind: "values", previous: false, index_values: keys, reference: null,
     }
     vi.mocked(fetchWorkbenchFormTables).mockResolvedValue({ ...workbenchOf(form), previous_tables: [], response_tables: [output] })
@@ -366,18 +366,18 @@ describe("useWorkbenchPricingStore", () => {
   })
   describe("an answer held to the rows it priced", () => {
     // The quote's identity under a form's own name for the reference, which the table says it leads with.
-    const identity: WorkbenchTable["columns"] = [{ name: "policy_number", type: "str" }, { name: "quote_option", type: "int" }]
+    const identity: WorkbenchTable["columns"] = [{ name: "policy_number", type: "str", decimal_places: null }, { name: "quote_option", type: "int", decimal_places: null }]
     // A schedule's output side, keyed by its index, which its answer carries.
     const equipment: WorkbenchTable = {
       name: "ce_equipment",
       side: "output",
       port: "ce_equipment_output",
       rows: "many",
-      columns: [...identity, { name: "item_number", type: "int" }, { name: "final_premium", type: "float" }, { name: "referral", type: "str" }],
+      columns: [...identity, { name: "item_number", type: "int", decimal_places: null }, { name: "final_premium", type: "float", decimal_places: null }, { name: "referral", type: "str", decimal_places: null }],
       key: "item_number",
       null_key: null, index_kind: null, previous: false, index_values: [], reference: "policy_number",
     }
-    const unkeyed: WorkbenchTable = { name: "pricing_output", side: "output", port: "pricing_output_output", rows: "one", columns: [{ name: "model_premium", type: "float" }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }
+    const unkeyed: WorkbenchTable = { name: "pricing_output", side: "output", port: "pricing_output_output", rows: "one", columns: [{ name: "model_premium", type: "float", decimal_places: null }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }
     /** What the server makes of the form: the schedule's typed rows, numbered by its index, and both output sides. */
     const keyedOf = (spec: FormSpec): WorkbenchTablesResponse => ({
       ...workbenchOf(spec),

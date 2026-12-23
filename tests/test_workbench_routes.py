@@ -70,6 +70,11 @@ PRICING = {
 }
 
 
+def table_column(name: str, type_: str, decimal_places: int | None = None) -> dict[str, Any]:
+    """A column as the tables route serves it."""
+    return {"name": name, "type": type_, "decimal_places": decimal_places}
+
+
 #: Haute's quote_details table as the tables route serves it, first in every form.
 #: quote_details as the Workbench Input takes it: without the columns the store keeps alone.
 DETAILS = {
@@ -79,7 +84,7 @@ DETAILS = {
     "port": "quote_details_input",
     "rows": "one",
     "columns": [
-        {"name": name, "type": type_}
+        table_column(name, type_)
         for name, type_ in details_columns()
         if name not in QUOTE_DETAILS_STORE_ONLY
     ],
@@ -95,16 +100,16 @@ AMOUNTS = {
     "name": "transaction_amounts",
     "port": "transaction_amounts_input",
     "columns": [
-        {"name": "quote_reference", "type": "str"},
-        {"name": "quote_option", "type": "int"},
-        {"name": "mta_fee", "type": "float"},
-        {"name": "cancellation_fee", "type": "float"},
-        {"name": "premium_override", "type": "float"},
-        {"name": "policy_fee_override", "type": "float"},
-        {"name": "mta_fee_override", "type": "float"},
-        {"name": "cancellation_fee_override", "type": "float"},
-        {"name": "refund_fees", "type": "bool"},
-        {"name": "override_reason", "type": "str"},
+        table_column("quote_reference", "str"),
+        table_column("quote_option", "int"),
+        table_column("mta_fee", "float", 2),
+        table_column("cancellation_fee", "float", 2),
+        table_column("premium_override", "float", 2),
+        table_column("policy_fee_override", "float", 2),
+        table_column("mta_fee_override", "float", 2),
+        table_column("cancellation_fee_override", "float", 2),
+        table_column("refund_fees", "bool"),
+        table_column("override_reason", "str"),
     ],
 }
 
@@ -223,10 +228,10 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
             "port": "policy_details_input",
             "rows": "one",
             "columns": [
-                {"name": "quote_reference", "type": "str"},
-                {"name": "quote_option", "type": "int"},
-                {"name": "state", "type": "str"},
-                {"name": "exposure", "type": "float"},
+                table_column("quote_reference", "str"),
+                table_column("quote_option", "int"),
+                table_column("state", "str"),
+                table_column("exposure", "float"),
             ],
             "key": None,
             "null_key": None,

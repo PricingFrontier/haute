@@ -110,6 +110,25 @@ export function fieldNameProblem(table: Table, name: string, reference: string, 
   return override.length > STORE_NAME_LENGTH ? `${name} is too long: Haute makes ${override} for it, and a name is at most ${STORE_NAME_LENGTH} characters` : null
 }
 
+/** Whether an entry of `type` charges an amount of its own for a field charged as `charge` says; a cancellation refunds one over the term, which is none (`Charge.on_entry`). */
+export const isChargedOn = (charge: Charge, type: TransactionType): boolean => (charge.charged === "term" ? type !== "cancellation" : charge.on.includes(type))
+
+/** The number `text` writes, moved `places` decimal places up, as exactly as a number holds it. */
+const moved = (text: string, places: number): number => {
+  const [digits, exponent = "0"] = text.split("e")
+  return Number(`${digits}e${Number(exponent) + places}`)
+}
+
+/**
+ * `value` rounded to `places` decimal places, half away from zero, by the number it is written
+ * as, not by the binary number that holds it: 1.005 to two is 1.01 (`rounded_amount`).
+ */
+export function roundedAmount(value: number, places: number): number {
+  const whole = Math.round(moved(String(Math.abs(value)), places))
+  // Never a negative nothing.
+  return whole === 0 ? 0 : Math.sign(value) * moved(String(whole), -places)
+}
+
 /** What a `once` field of a block can be charged on, in the order it is offered: an output never on a cancellation, which no pipeline runs on (`ONCE_ON`). */
 export const onceOn = (block: Block): readonly (readonly TransactionType[])[] => [["new"], ["mta"], ["new", "mta"], ...(block === "inputs" ? [["cancellation"] as const] : [])]
 

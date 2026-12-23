@@ -61,6 +61,7 @@ function quoteRows() {
     details: { ...quote, sql: `SELECT quote_reference, quote_option, stage, saved_by, priced_release FROM quote_details ${where}` },
     policy: { ...quote, sql: `SELECT quote_reference, quote_option, "limit", region FROM policy ${where}` },
     pricing: { ...quote, sql: `SELECT quote_reference, quote_option, premium FROM pricing ${where}` },
+    amounts: { ...quote, sql: `SELECT premium_charged, policy_fee_charged, total_charged FROM transaction_amounts ${where}` },
     activity: { ...quote, sql: `SELECT action, reason FROM haute_activity ${where} ORDER BY activity_id` },
   })
 }
@@ -149,6 +150,7 @@ test.describe("the underwriter app's quotes", () => {
       ])
       expect(saved.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 1000, region: "north" }])
       expect(saved.pricing).toEqual([{ quote_reference: REFERENCE, quote_option: 1, premium: 100 }])
+      expect(saved.amounts).toEqual([{ premium_charged: 100, policy_fee_charged: 0, total_charged: 100 }])
     })
 
     await test.step("marked final", async () => {
@@ -170,7 +172,7 @@ test.describe("the underwriter app's quotes", () => {
       await page.screenshot({ path: testInfo.outputPath("app-quote-bound.png") })
       const bound = quoteRows()
       expect(bound.details).toMatchObject([{ stage: "bound" }])
-      expect([bound.policy, bound.pricing]).toEqual([final.policy, final.pricing])
+      expect([bound.policy, bound.pricing, bound.amounts]).toEqual([final.policy, final.pricing, final.amounts])
 
       await page.getByRole("button", { name: "Undo bind" }).click()
       await question.getByLabel("Why it is being undone").fill(UNDONE_BECAUSE)
@@ -197,6 +199,7 @@ test.describe("the underwriter app's quotes", () => {
       ])
       expect(again.policy).toEqual([{ quote_reference: REFERENCE, quote_option: 1, limit: 2500, region: "north" }])
       expect(again.pricing).toEqual([{ quote_reference: REFERENCE, quote_option: 1, premium: 250 }])
+      expect(again.amounts).toEqual([{ premium_charged: 250, policy_fee_charged: 0, total_charged: 250 }])
       expect(again.activity).toEqual([
         { action: "created", reason: null },
         { action: "saved", reason: null },

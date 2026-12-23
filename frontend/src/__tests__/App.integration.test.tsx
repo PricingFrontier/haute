@@ -3415,7 +3415,7 @@ describe("App integration - the workbench view (specs/workbench)", () => {
     vi.mocked(workbenchApi.fetchWorkbenchTables).mockReset().mockImplementation(() => Promise.resolve({ tables: [], sample: {}, previous_tables: [], response_tables: [] }))
   })
 
-  const policyTables = [{ name: "policy", side: "input" as const, port: "policy_input", rows: "one" as const, columns: [{ name: "state", type: "str" as const }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }]
+  const policyTables = [{ name: "policy", side: "input" as const, port: "policy_input", rows: "one" as const, columns: [{ name: "state", type: "str" as const, decimal_places: null }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }]
   /**
    * A pipeline whose Workbench Input feeds `priced` from its policy table, which the
    * workbench's tables hold when the editor first fetches them.

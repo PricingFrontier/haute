@@ -10,7 +10,9 @@ are Required's to ask for. A range is a number column's rule; where a form writt
 gives one to a column of another type, text is read as the number it is, as the view reads
 a typed cell, and a value that is no number is within no range. The rules of an input the
 sheets hide for the quote's values are not checked: nobody could put it right. An output's
-are always checked, as the pipeline fills it whatever the sheets show.
+are always checked, as the pipeline fills it whatever the sheets show. An output of
+``transaction_amounts`` is Required on the entries it is charged on and no other, so an amount
+the pipeline failed to work out is never taken for none.
 
 An MTA and a cancellation have checks of their own on ``quote_details``, made whatever the
 sheets hide: Required on the effective date and on a cancellation's reason, and the period, that
@@ -79,14 +81,15 @@ def _blank(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
 
-def _kinds(column: SchemaColumn, *, hidden: bool) -> list[CheckKind]:
+def _kinds(column: SchemaColumn, *, hidden: bool = False, charged: bool = False) -> list[CheckKind]:
     """The checks *column* gives, in their order: none of an index, which is always filled,
-    and none of the rules of an input the sheets hide."""
+    and none of the rules of an input the sheets hide. One *charged* is an amount the pipeline
+    fills on an entry it is charged on, which is Required."""
     if column.index is not None:
         return []
     kinds: list[CheckKind] = []
     if not hidden:
-        if column.required:
+        if column.required or charged:
             kinds.append("required")
         if column.min is not None or column.max is not None:
             kinds.append("range")
@@ -99,7 +102,7 @@ def _kinds(column: SchemaColumn, *, hidden: bool) -> list[CheckKind]:
 
 def broken_rules(column: SchemaColumn, value: Any) -> list[CheckKind]:
     """The rules of its own an input *column* holds that *value* breaks, in their order."""
-    rules = (kind for kind in _kinds(column, hidden=False) if kind != "validation")
+    rules = (kind for kind in _kinds(column) if kind != "validation")
     return [kind for kind in rules if not _passes(kind, column, value)]
 
 
@@ -172,7 +175,9 @@ def quote_checks(
                 checks.append(Check(kind, table.name, column.name, passed, period=within))
             named = (table.name, column.name)
             off = is_input and (named in hidden or named in locked)
-            for kind in _kinds(column, hidden=off):
+            charge = None if is_input else column.charge
+            charged = charge is not None and charge.on_entry(entry)
+            for kind in _kinds(column, hidden=off, charged=charged):
                 failing = [row for row in tested if not _passes(kind, column, row.get(column.name))]
                 checks.append(
                     Check(

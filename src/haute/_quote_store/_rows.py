@@ -24,6 +24,8 @@ from haute._json_values import JsonValueError, json_value
 from haute._output_assembler import prune_document
 from haute._quote_store._store import MisfitCell, QuoteStoreError, QuoteValuesError
 from haute._temporal_text import read_datetime
+from haute._workbench_amounts import AMOUNTS_NAME, TOTAL_CHARGED, charged_of
+from haute._workbench_charge import Charges
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
@@ -379,6 +381,25 @@ def with_outputs(
             row.update({name: _finite(record.get(name)) for name in filled})
         given[table.name] = held
     return given
+
+
+def with_charges(rows: Mapping[str, Rows], charges: Charges | None) -> dict[str, Rows]:
+    """*rows*, the quote's with its outputs, its ``transaction_amounts`` row given what Haute
+    works out: what each field charges and their total, each null where it cannot be, and all of
+    them for a quote without *charges*, as one unpriced."""
+    worked = {} if charges is None else {line.name: line.charged for line in charges.lines}
+    total = None if charges is None else charges.total
+    return {
+        **rows,
+        AMOUNTS_NAME: [
+            {
+                **row,
+                **{charged_of(name): amount for name, amount in worked.items()},
+                TOTAL_CHARGED: total,
+            }
+            for row in rows[AMOUNTS_NAME]
+        ],
+    }
 
 
 def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:

@@ -32,7 +32,7 @@ from haute._workbench_rollout import Clock
 from haute._workbench_tables import input_tables, quote_request
 from tests._project import use_project
 from tests._store_servers import Target, configured, server_sign_in
-from tests._workbench_helpers import form_files, write_files
+from tests._workbench_helpers import form_files, with_amounts, write_files
 from tests.test_workbench_app import PROJECT_TABLES, PROJECT_VALUES, SETTINGS, STORE_DECLARED
 from tests.test_workbench_routes import form, section
 
@@ -50,7 +50,7 @@ def project(tmp_path: Path) -> Iterator[Path]:
     original = current_project().root
     use_project(tmp_path)
     (tmp_path / "haute.toml").write_text(SETTINGS + STORE_DECLARED, encoding="utf-8")
-    _write(_priced(), tmp_path, "main")
+    _write(with_amounts(_priced(), "workbench_input", "policy_input"), tmp_path, "main")
     yield tmp_path
     use_project(original)
 
@@ -150,7 +150,8 @@ def test_a_test_quote_that_changes_a_policy_is_priced_on_the_version_it_holds(
     """Priced and not saved: the app makes a change only of a policy it keeps."""
     from tests.test_workbench_output import _priced, _write
 
-    _write(_priced(previous_version=True), project, "main")
+    graph = _priced(previous_version=True)
+    _write(with_amounts(graph, "workbench_input", "policy_input"), project, "main")
     spec = _sheets(project)
 
     report = _run(project, spec, [("Mid-term", _changing(spec)), ("Fleet", _request(spec))])

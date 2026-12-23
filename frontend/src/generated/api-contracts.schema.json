@@ -29394,6 +29394,10 @@
     "WorkbenchAppPolicyQuote": {
       "description": "An entry of a policy, as the policy's page shows it.",
       "properties": {
+        "amounts_held": {
+          "title": "Amounts Held",
+          "type": "boolean"
+        },
         "archived": {
           "default": false,
           "title": "Archived",
@@ -29797,6 +29801,7 @@
         "archived",
         "version",
         "content_version",
+        "amounts_held",
         "saved_at",
         "saved_by",
         "priced",
@@ -30265,6 +30270,10 @@
     "WorkbenchAppQuote": {
       "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final, bound or actioned it, closed it or archived it and when. Times are\nISO 8601, in UTC.",
       "properties": {
+        "amounts_held": {
+          "title": "Amounts Held",
+          "type": "boolean"
+        },
         "archived": {
           "default": false,
           "title": "Archived",
@@ -30655,6 +30664,7 @@
         "archived",
         "version",
         "content_version",
+        "amounts_held",
         "saved_at",
         "saved_by",
         "priced",
@@ -32116,6 +32126,18 @@
       "additionalProperties": false,
       "description": "A column of a table: its name in the frame and its type.",
       "properties": {
+        "decimal_places": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decimal Places"
+        },
         "name": {
           "title": "Name",
           "type": "string"
@@ -32134,7 +32156,8 @@
       },
       "required": [
         "name",
-        "type"
+        "type",
+        "decimal_places"
       ],
       "title": "WorkbenchColumn",
       "type": "object"

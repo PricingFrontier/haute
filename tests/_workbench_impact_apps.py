@@ -25,6 +25,7 @@ from haute._workbench_tables import input_tables, output_tables, previous_tables
 from haute.deploy._utils import shipped_graph
 from tests._project import use_project
 from tests._store_servers import Target
+from tests._workbench_helpers import with_amounts
 
 #: The hosted environment each release declares, whose store its app opens.
 TEST = "test"
@@ -114,7 +115,7 @@ def _graph(spec: dict[str, Any], code: str, *, previous_version: bool) -> Pipeli
             sourceHandle="previous_pricing_output_output",
         )
     ]
-    return PipelineGraph(
+    graph = PipelineGraph(
         nodes=[
             _node(
                 "request",
@@ -143,6 +144,7 @@ def _graph(spec: dict[str, Any], code: str, *, previous_version: bool) -> Pipeli
             *(before if previous_version else []),
         ],
     )
+    return with_amounts(graph, "request", "policy_details_input")
 
 
 def written_release(

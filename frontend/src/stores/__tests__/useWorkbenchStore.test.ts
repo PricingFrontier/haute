@@ -194,7 +194,7 @@ describe("refreshTables", () => {
       held.answer(index, body)
       await vi.waitFor(() => expect(store().tables?.fetch).toBe(fetch))
     }
-    const columns = [{ name: "state", type: "str" }, { name: "exposure", type: "float" }]
+    const columns = [{ name: "state", type: "str", decimal_places: null }, { name: "exposure", type: "float", decimal_places: null }]
     await fetchedAs(0, { tables: [sideOf("policy", "input", "one", columns)], sample: {}, previous_tables: [], response_tables: [] })
     const first = epoch()
     const structural = structure()

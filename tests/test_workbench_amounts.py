@@ -18,6 +18,7 @@ from haute._workbench_amounts import (
     charge_problem,
     field_name_problem,
 )
+from haute._workbench_charge import rounded_amount
 from haute._workbench_config import WorkbenchConfig
 from haute._workbench_folder import folder_files, form_from_files
 from haute._workbench_form import (
@@ -43,6 +44,7 @@ from haute._workbench_tables import (
     starting_value,
     stored_quote,
 )
+from tests._workbench_helpers import tables_form
 
 FIXTURE = (
     Path(__file__).resolve().parents[1]
@@ -275,6 +277,26 @@ def test_a_request_holds_what_is_typed_and_none_of_what_haute_works_out() -> Non
     # An Export writes them all, as the quote's own.
     held = stored_quote(EXAMPLE, values)[AMOUNTS_NAME]
     assert held == {**asked, "premium_charged": 9999, "total_charged": 9999}
+
+
+@pytest.mark.parametrize("case", EXAMPLES["rounded"], ids=lambda case: str(case["value"]))
+def test_an_amount_is_rounded_by_the_number_it_is_written_as(case: dict[str, Any]) -> None:
+    assert rounded_amount(case["value"], case["places"]) == case["is"]
+
+
+def test_a_typed_amount_is_rounded_as_it_is_read_and_no_other_number() -> None:
+    details = {"transaction_type": "mta"}
+    typed = {"mta_fee": "£1,000.005", "premium_override": "-0.005", "override_reason": "0.005"}
+    values = {"quote_details": [details], "transaction_amounts": [typed]}
+
+    request = quote_request(tables_form([]), values)
+
+    # Under one place each way as binary floats, and text is what was typed.
+    assert request["transaction_amounts"] == {
+        "mta_fee": 1000.01,
+        "premium_override": -0.01,
+        "override_reason": "0.005",
+    }
 
 
 def test_a_request_holds_nothing_typed_on_another_entry() -> None:

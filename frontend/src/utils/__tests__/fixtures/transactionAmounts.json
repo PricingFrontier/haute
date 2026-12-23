@@ -363,5 +363,82 @@
       "output": false,
       "problem": "is charged once, so it says on what: new quotes and renewals, MTAs, both, or cancellations alone"
     }
+  ],
+  "rounded": [
+    {
+      "value": 0.005,
+      "places": 2,
+      "is": 0.01
+    },
+    {
+      "value": -0.005,
+      "places": 2,
+      "is": -0.01
+    },
+    {
+      "value": 1.005,
+      "places": 2,
+      "is": 1.01
+    },
+    {
+      "value": -1.005,
+      "places": 2,
+      "is": -1.01
+    },
+    {
+      "value": 2.675,
+      "places": 2,
+      "is": 2.68
+    },
+    {
+      "value": 0.5,
+      "places": 0,
+      "is": 1
+    },
+    {
+      "value": -0.5,
+      "places": 0,
+      "is": -1
+    },
+    {
+      "value": 1.4999,
+      "places": 0,
+      "is": 1
+    },
+    {
+      "value": 100.004,
+      "places": 2,
+      "is": 100
+    },
+    {
+      "value": 100.006,
+      "places": 2,
+      "is": 100.01
+    },
+    {
+      "value": -0.001,
+      "places": 2,
+      "is": 0
+    },
+    {
+      "value": 1e+22,
+      "places": 2,
+      "is": 1e+22
+    },
+    {
+      "value": 1e-07,
+      "places": 2,
+      "is": 0
+    },
+    {
+      "value": 1234567.891,
+      "places": 3,
+      "is": 1234567.891
+    },
+    {
+      "value": 0.12499999999999999,
+      "places": 2,
+      "is": 0.12
+    }
   ]
 }

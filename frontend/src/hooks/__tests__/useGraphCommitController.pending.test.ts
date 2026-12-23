@@ -396,7 +396,7 @@ describe("useGraphCommitController pending commits", () => {
 
   it("drops the previous version's connections with Previous version, and one undo brings both back", async () => {
     const port = (previous: boolean): WorkbenchTable => ({
-      name: "policy", side: "input", port: `${previous ? "previous_" : ""}policy_input`, rows: "one", columns: [{ name: "state", type: "str" }],
+      name: "policy", side: "input", port: `${previous ? "previous_" : ""}policy_input`, rows: "one", columns: [{ name: "state", type: "str", decimal_places: null }],
       key: null, null_key: null, index_kind: null, index_values: [], reference: null, previous,
     })
     useWorkbenchStore.setState({ tables: { tables: [port(false)], previousTables: [port(true)], sample: {}, responseTables: [], fetch: 1 } })

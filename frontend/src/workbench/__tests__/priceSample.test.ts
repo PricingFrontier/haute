@@ -33,9 +33,9 @@ const side = (name: string, which: WorkbenchTable["side"], rows: WorkbenchTable[
   previous: false, index_values: [],
   reference: null,
 })
-const policy = side("policy_details", "input", "one", [{ name: "exposure", type: "float" }])
-const pricing = side("pricing", "output", "one", [{ name: "premium", type: "float" }])
-const layers = side("layer_premiums", "output", "many", [{ name: "layer", type: "int" }])
+const policy = side("policy_details", "input", "one", [{ name: "exposure", type: "float", decimal_places: null }])
+const pricing = side("pricing", "output", "one", [{ name: "premium", type: "float", decimal_places: null }])
+const layers = side("layer_premiums", "output", "many", [{ name: "layer", type: "int", decimal_places: null }])
 const bare = side("notes", "output", "one", [])
 const typed = { policy_details: { exposure: 100000 } }
 const workbench = (responseTables: WorkbenchTable[]): WorkbenchTablesResponse => ({

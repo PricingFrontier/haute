@@ -11,7 +11,7 @@ import type { WorkbenchColumn, WorkbenchTable } from "../../api/types"
 
 const RESERVED = new Set(["class", "pl", "pipeline"])
 
-const column = (name: string, type: WorkbenchColumn["type"]) => ({ name, type })
+const column = (name: string, type: WorkbenchColumn["type"]) => ({ name, type, decimal_places: null })
 /** A table's input side, as a fetch gives it. */
 const inputSide = (name: string, rows: WorkbenchTable["rows"], columns: WorkbenchColumn[], key: string | null = null): WorkbenchTable => ({
   name,

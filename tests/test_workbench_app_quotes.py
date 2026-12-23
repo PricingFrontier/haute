@@ -51,6 +51,7 @@ from haute.deploy._utils import shipped_graph
 from tests._failure_assertions import incident_in
 from tests._project import use_project
 from tests._store_servers import Target
+from tests._workbench_helpers import AMOUNTS, with_amounts
 from tests.test_workbench_app import _graph
 from tests.test_workbench_routes import POLICY, PRICING, form
 from tests.test_workbench_routes import column as schema_column
@@ -64,18 +65,17 @@ JO = {EASY_AUTH_NAME: "jo@example.com"}
 DETAILS = {"quote_name": "Fleet", "insured": "Acme", "inception_date": "2026-11-01"}
 VALUES = {"policy_details": [{"state": "NY", "exposure": "1000"}], "quote_details": [DETAILS]}
 #: The pipeline's answer for VALUES, as the page shows it.
-PRICED = {"pricing_output": [{"premium": 500.0}]}
+PRICED = {"transaction_amounts": [AMOUNTS], "pricing_output": [{"premium": 500.0}]}
 FORM = with_own_tables(FormSpec.model_validate(form(POLICY, PRICING))).model_dump(
     mode="json", by_alias=True
 )
 
 
 def _kept(reference: str = "Q-000001", option: int = 1) -> dict[str, Any]:
-    """The pricing as the store keeps it for VALUES: the quote's identity on each row, all
-    there is of Haute's ``transaction_amounts``, which the pipeline fills none of."""
+    """The pricing as the store keeps it for VALUES: the quote's identity on each row."""
     identity = {"quote_reference": reference, "quote_option": option}
     return {
-        "transaction_amounts": [identity],
+        "transaction_amounts": [{**identity, **AMOUNTS}],
         "pricing_output": [{**identity, "premium": 500.0}],
     }
 
@@ -92,7 +92,7 @@ def _priced_graph(spec: dict[str, Any]) -> PipelineGraph:
     )
     request = graph.nodes[0].data.config
     request["tables"] = [details.model_dump(mode="json"), *request["tables"]]
-    return graph
+    return with_amounts(graph, "request", "policy_details_input")
 
 
 def _write_release(
@@ -1054,9 +1054,7 @@ def test_a_price_differing_only_in_the_quotes_identity_has_not_moved() -> None:
     kept = _kept("Q-000002", 1)
 
     # A page priced under another quote's identity.
-    shown = {
-        "pricing_output": [{"quote_reference": "Q-000001", "quote_option": 3, "premium": 500.0}]
-    }
+    shown = _kept("Q-000001", 3)
     assert _workbench_app_quotes._moved(spec, kept, shown) is False
     shown["pricing_output"][0]["premium"] = 400.0
     assert _workbench_app_quotes._moved(spec, kept, shown) is True

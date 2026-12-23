@@ -3844,9 +3844,11 @@ Out of scope:
   quote's version when what it holds last changed, by its creation, a save or an endorsement
   and by nothing else, and `source_version`, the `content_version` of the quote this one was made from as
   it was made, each null on a quote written before the column and then read as 0, which no
-  write gives, so two of them compare as the versions they are with nothing filled in; and
-  the note as it stands, `handover_note` with
-  `note_by` and `note_at`, so a quote's note is read whole. No other table holds a column
+  write gives, so two of them compare as the versions they are with nothing filled in; the
+  note as it stands, `handover_note` with `note_by` and `note_at`, so a quote's note is read
+  whole; and `charge_version`, the `content_version` the amounts it charges were worked out for,
+  with `charge_fields`, the fields its total was made of. Its amounts count only while the two
+  versions are equal, so those of a quote a Haute without them saved since do not. No other table holds a column
   of the store's own: a many-row table's rows are numbered by its index, the form's column.
 
   The details the app changes over a quote's life, `stage`, `assignee`, `archived`,
@@ -3886,7 +3888,9 @@ Out of scope:
   deleted and its new rows inserted: a table with inputs a row for each of the quote's
   rows, its outputs filled from the pricing's row of its index's value (Each output row on
   its input row, above), a table of outputs alone its rows from the pricing, each value that is
-  not finite empty, and no output when the quote is saved unpriced; then its activity row. Rows
+  not finite empty, and no output when the quote is saved unpriced; what a new quote charges,
+  worked out by the server from what it is priced at and never read from the page, none of it
+  when it is saved unpriced, and counting once every amount is known; then its activity row. Rows
   are written from typed values, never from the copies made for JSON, so an integer past
   2^53 is kept exactly, and the clock is read once, before the pricing, so the priced
   request and the rows hold one instant. A save is refused, with nothing written, when a
@@ -3928,7 +3932,8 @@ Out of scope:
   Mark final makes a draft final once it is priced on the
   running release and passes every check of its form (`quote_checks`), and is refused
   naming each it fails. The checks are one for each rule a column holds, in the schema's
-  order: Required, on an input or an output, that it holds a value; a range, that a value
+  order: Required, on an input or an output, that it holds a value, as every amount the
+  pipeline fills in Transaction amounts is on the entries it is charged on; a range, that a value
   held is within it; allowed values, that a value held is one of them, compared as the
   column's type reads them; and a validation, that it holds true, false and null both
   failing, so a validation the pipeline leaves unfilled stops the quote. A check holds
@@ -3967,8 +3972,9 @@ Out of scope:
   Bind makes a final quote `bound`: the policy as it was sold. It changes the stage and
   nothing the quote holds, pricing nothing and making no check again, whichever release is
   running, as the price and wording bound are the ones offered. It needs the quote's
-  inception and expiry dates, the first no later than the second, and is refused without
-  them, saying to amend the quote. A bound quote takes no save, amendment or archiving. It
+  inception and expiry dates, the first no later than the second, and amounts that count, which
+  one marked final by a Haute without them has not, and is refused without them, saying to
+  amend the quote. A bound quote takes no save, amendment or archiving. It
   is still assigned, noted, exported, duplicated and renewed, and says who marked it final
   as well as who bound it, and when. A term has one bound quote: once an option is
   bound, no other option of the term is bound, endorsed or renewed, and no alternative is made
@@ -4078,8 +4084,8 @@ Out of scope:
   Endorse changes what an entry holds and not what it costs: an address, a name, a clause. A
   final quote takes one while no other option of its term is bound, and so does the
   term's current version, unless it is a cancellation. The entry keeps its stage, its
-  outputs, the release that priced it and who saved it and when. Its version and its
-  `content_version` move on, so an MTA or a cancellation at quote made of it is out of date,
+  outputs, what it charges, the release that priced it and who saved it and when. Its version
+  and its `content_version` move on, and its amounts count if they did before, so an MTA or a cancellation at quote made of it is out of date,
   which the app says before the endorsement is made, naming them.
 
   *What it changes* is worked out once, by the server, from what the sheets send and the rows
