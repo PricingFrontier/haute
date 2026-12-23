@@ -178,9 +178,10 @@ function LeadingActions({ leading, policy }: { leading: WorkbenchAppPolicyQuote;
   )
 }
 
-const HEAD = "h-7 px-2 font-semibold"
+/** A column's title, wrapped in its fixed width: the form names the reference and the dates, at any length. */
+const HEAD = "h-7 px-2 py-1 font-semibold wrap-anywhere"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [210, 120, null, 120, 95, 140, 90, 235] as const
+const WIDTHS = [210, 170, null, 120, 95, 140, 90, 235] as const
 
 /** A term of the policy: its dates, the policies it was renewed from and to, and its entries in the order they were made. */
 function Term({ term, policy, entries, referenceHeading }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; referenceHeading: string }) {
@@ -210,7 +211,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
           ))}
         </colgroup>
         <thead style={{ background: "var(--bg-elevated)" }}>
-          <tr className="text-left text-[11px] tracking-wider whitespace-nowrap uppercase" style={MUTED}>
+          <tr className="text-left text-[11px] tracking-wider uppercase" style={MUTED}>
             <th className={HEAD}>Type</th>
             <th className={HEAD}>{referenceHeading}</th>
             <th className={HEAD}>Stage</th>
