@@ -75,7 +75,7 @@ app. One of its questions is still to be decided.
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
-| WB-83 | Decision | P2 | The pipeline prices every quote for its full term, and Haute works out what an MTA or a cancellation charges from the premium columns the analyst ticks. |
+| WB-83 | Decision | P2 | The pipeline prices every quote for its full term, and Haute works out what an MTA or a cancellation charges from the premium columns the analyst ticks, an MTA on inception or today's rates as the underwriter chooses. |
 
 ## Planned improvements
 
@@ -746,15 +746,21 @@ nothing else, the same for a new quote and an MTA.
 **Plan:** Nothing is built. The design:
 
 - **The pipeline.** **Previous version** goes, with its `previous_<table>` ports and the
-  refusal to build while nothing reads them. The pipeline still reads `transaction_type` and
-  `effective_date`, so it can choose its rates by date.
+  refusal to build while nothing reads them.
+- **Inception or today's rates.** Decided on 23 December 2026: the underwriter chooses, as they
+  make an MTA, whether it is priced on **Inception rates** or **Today's rates**, with neither
+  chosen for them. The pipeline is told by a date, `quote_details.rating_date`, which Haute
+  sets: the inception date for a new quote, a renewal and an MTA on inception rates, and the
+  effective date for an MTA on today's. The pipeline looks its rates up by that date, so
+  inception rates need the old rates, and any old model, kept in it.
 - **Premium columns.** The analyst ticks **Premium** on an output column of a one-row table,
   as a True/false output is marked a validation. Several can be ticked, and each takes the
   same arithmetic whatever it holds: Haute is for any country, so it keeps no tax or
   commission rules. It does not guess from a column's name or its currency format, as a sum
   insured is money too.
 - **An MTA.** Haute prices two versions on the running release, the one being changed and the
-  MTA, both with the MTA's type and effective date, as an endorsement is priced twice now.
+  MTA, both with the MTA's type, effective date and rating date, as an endorsement is priced
+  twice now.
   *Held* is the premium saved on the version being changed:
   - premium = held + price after - price before
   - charge = (premium - held) x days left / days in the policy, the first and last days both
@@ -766,11 +772,12 @@ nothing else, the same for a new quote and an MTA.
   charged: for a new quote or a renewal, the whole premium. A policy's cost is the charges of
   its bound and actioned transactions, and its cancellation fee. The two prices, the days and
   any reason are kept in the history.
-- **When the price before is not what is held.** Rates, a model or data have moved since, or
-  the premium was an agreed one. No formula is then right every time (the table below), so
-  Haute says so and shows its figure, and the underwriter agrees it or types the premium,
-  with a reason. The charge is worked out from the premium agreed. A pipeline that keeps its
-  old rates and chooses them by the inception date seldom meets this.
+- **When inception rates do not give what is held.** The pipeline has not kept the old rates,
+  the premium was an agreed one, or an earlier MTA was priced on its own day's rates. No
+  formula is then right every time, so Haute says so and shows its figure, and the underwriter
+  agrees it or types the premium, with a reason. The charge is worked out from the premium
+  agreed. When inception rates do give it, the charge is right for anything added, changed or
+  taken off, and nothing is asked.
 - **What differs.** The page lists every input that differs between the two versions, not
   only those the underwriter typed: a field added since the policy was bound is empty on the
   old version and holds its default on the MTA, which moves the price for something nobody
@@ -783,24 +790,27 @@ nothing else, the same for a new quote and an MTA.
 A policy held at 12,000, a ferry sold for 8,000 and a tug for 4,000, with 146 of its 365 days
 left:
 
-| Change | Price before | Price after | Premium | Charge | Right |
-|---|---:|---:|---:|---:|---|
-| A tug worth 150,000 added, rates as sold | 12,000 | 15,000 | 15,000 | 1,200 | Yes |
-| The same, all rates up 10% | 13,200 | 16,500 | 15,300 | 1,320 | Yes: only the new tug pays today's rates |
-| Nothing that is rated, all rates up 10% | 13,200 | 13,200 | 12,000 | 0 | Yes |
-| The tug taken off, all rates up 10% | 13,200 | 8,800 | 7,600 | -1,760 | No: the tug's own 4,000 returns 1,600 |
-| The tug taken off, tug rates up 50% | 14,000 | 8,000 | 6,000 | -2,400 | No: as above, 1,600 |
-| Cancelled, with a fee of 50 | | | 0 | -4,800 | Yes: -4,750 with the fee |
+| Change | Rates | Price before | Price after | Premium | Charge |
+|---|---|---:|---:|---:|---:|
+| A tug worth 150,000 added | Inception | 12,000 | 15,000 | 15,000 | 1,200 |
+| The same | Today's, all up 10% | 13,200 | 16,500 | 15,300 | 1,320 |
+| Nothing that is rated | Today's, all up 10% | 13,200 | 13,200 | 12,000 | 0 |
+| The first tug taken off | Inception | 12,000 | 8,000 | 8,000 | -1,600 |
+| The same | Today's, all up 10% | 13,200 | 8,800 | 7,600 | -1,760 |
+| The same | Today's, tugs up 50% | 14,000 | 8,000 | 6,000 | -2,400 |
+| Cancelled, with a fee of 50 | Not priced | | | 0 | -4,800, and the fee |
+
+On today's rates a vessel added pays them and the others keep the price they were sold at. One
+taken off is refunded at them too, which is not what was paid for it: 1,600 is.
 
 Set aside: the new price less the held one, which charges a rate rise on vessels nobody
-touched (1,800 in the second row); and held x price after / price before, which is right in
-the fourth row, wrong in the fifth, and wrong for a vessel added when only another type's
-rates moved.
+touched (1,800 in the second row); held x price after / price before, which is wrong for a
+vessel added, or taken off, when only one type's rates moved; and inception rates by running
+the release the policy was bound on, which needs every past release kept with the data it read.
 
-To decide first: when the underwriter must agree the premium. On every MTA whose price
-before is not what is held (recommended), or only on one that lowers the premium. The second
-asks less often, but an MTA that adds one vessel and takes off another could hide a wrong
-refund.
+To decide first: whether a refund on today's rates also needs the underwriter's agreement.
+Recommended: no. They chose the rates, and the page shows the price before, what is held and
+the refund.
 
 The specification then settles: what the app offers while no column is ticked; what Action
 needs of a cancellation, which would have no price of the running release, and what its other
@@ -818,9 +828,9 @@ place for the refund of a row taken off; short-period cancellation scales; a min
 premium; and a change that extends the policy.
 
 **Acceptance:** With one column ticked and nothing else built, the table's rows charge what it
-says in the app, in Preview and as test quotes, and the fourth and fifth rows cannot be
-actioned until the premium is agreed with a reason. A second MTA, and a cancellation after it,
-start from the premium the change before them left. The charges and the fee of a policy read
+says in the app, in Preview and as test quotes. An MTA on inception rates that do not give
+what is held cannot be actioned until its premium is agreed with a reason. A second MTA, and a
+cancellation after it, start from the premium the change before them left. The charges and the fee of a policy read
 from the database with SQL add up to its cost, worked out day by day. No pipeline node reads
 the version a change is made from.
 
