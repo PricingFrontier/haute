@@ -1,9 +1,9 @@
 # What an MTA or a cancellation charges
 
 The specification of [WB-83](workbench.md#wb-83--haute-works-out-what-an-mta-or-a-cancellation-charges),
-its rules settled with the product owner on 23 December 2026. Nothing here is built. When it is,
-these rules move into the [workbench specification](../workbench/high-level.md) in the same change
-and this file goes.
+the rules under In short settled with the product owner on 23 December 2026 and the rest worked out
+from them. Nothing here is built. When it is, these rules move into the
+[workbench specification](../workbench/high-level.md) in the same change and this file goes.
 
 ## In short
 
@@ -282,7 +282,7 @@ validations is checked. `validation_passed` says what they come to. The view's c
 |---|---|
 | Mark final | As now, with the premium held |
 | Bind | Refused while the form has a premium column and the quote holds no premium in force that counts, as one marked final before the tick: "ABC-1/1 holds no premium in force: amend it, then save it and mark it final again" |
-| MTA, Cancel policy | A premium column, and a version that holds a premium in force; to cancel from inception, every bound and actioned entry of the term holds what it charged |
+| MTA, Cancel policy | A premium column, and a version that holds a premium in force that counts; to cancel from inception, every bound and actioned entry of the term holds a premium charged that counts |
 | Action | In date and passing its checks; an MTA priced on the running release, as now; a cancellation needs no release's price |
 | Amend a bound quote or an MTA | Prices what is stored and what is typed on the entry's own rating date, with no `haute_previous`. None of the amounts or choices changes |
 | Undo | As now; the amounts are kept |
@@ -359,7 +359,7 @@ cut down to the days left twice. Haute cannot see that it does, so the docs lead
 One package on one branch, in this order, each step leaving its tests green:
 
 1. **The tick.** `SchemaColumn.premium`, its rules in the schema pane, its check.
-2. **The columns.** The seven of `quote_details` and `charge`, `rating_date` in the reader, and both
+2. **The columns.** The seven of the form, `charge_version` and `charge`, `rating_date` in the reader, and both
    amounts on new quotes, with Bind's rule.
 3. **The sums.** `_workbench_charge.py`, with every figure in this file as its tests.
 4. **The change over.** The app's routes, the store, Preview, the test quotes, the impact report and
