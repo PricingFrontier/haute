@@ -2914,9 +2914,9 @@ Out of scope:
   as its other dates are.
 
   *Its status* is the leading entry's: Draft, Final, Bound, Declined or Not taken up, a policy
-  an MTA has changed being Bound; and, once a cancellation is actioned, "Cancelled from 1 Nov 2026" until that
-  day, counted as Bound, and Cancelled from it. "Renewed from 1 Jan 2027" stands beside it
-  where the next term is bound.
+  an MTA has changed being Bound; and, once a cancellation is actioned, "Cancelled from 1 Nov
+  2026" until that day, counted as Bound, and Cancelled from it. "Renewed from 1 Jan 2027"
+  stands beside it where the next term is bound.
 
   *In progress* is each entry someone may still act on: an option at draft or final of a
   term with none bound, and an MTA or a cancellation at quote and in date, none of them
@@ -2942,36 +2942,34 @@ Out of scope:
 
   Beneath, for each term, newest first, are its number and dates, its current version's or,
   while none is bound, those of the option that would lead the reference, saved last of those
-  neither archived nor closed where there is one, a
-  link to the policy it
-  was renewed from or to under another reference, and a table of its entries in the order
-  they were made: each one's type and number and how many endorsements it has had, its
-  reference and its option, each in a column of its own, its transaction type (Quote, MTA or
-  Cancellation, under the form's label for the column), its stage, Archived when it is, and, for an MTA or a
+  neither archived nor closed where there is one, a link to the policy it was renewed from or
+  to under another reference, and a table of its entries in the order they were made: each
+  one's type and number and how many endorsements it has had, its reference and its option,
+  each in a column of its own, its transaction type (Quote, MTA or Cancellation, under the
+  form's label for the column), its stage, Archived when it is, and, for an MTA or a
   cancellation out of date, that it is and what was done since; its effective date (an
-  option's inception), under
-  Validation a green tick where its `validation_passed` is true and a red cross where it is
-  false (neither for one whose row holds none), who it is with, and when it was saved. Each
-  row shows, a little apart, Copy link and Archive, or Restore once archived, each an icon,
-  then Read, Edit, a filled button in the accent blue, and Actions, a button of that word
-  opening a menu of what else is done to an entry, the same list for each: Mark final, Bind,
-  Mark not taken up, Mark declined, Action, Amend, MTA, Cancel policy, Renew, Create alternative, Undo bind and Undo
-  action; Copy link and Read alone for one who may only read quotes. An action, Archive among
-  them, the entry does not take
-  as it stands (the store, below) is off, saying why: its stage or its type, as that a draft
-  is marked final before it is bound; that an option of its term is bound, or that something
-  on the page rests on an entry to undo, naming it; or, of MTA and Cancel policy, that the
-  release prices none. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a
-  final or closed quote and both Undos ask on
-  this page what the quote's own bar asks, and are made of the entry as it was last saved, the
-  page staying where it is: Mark final, Mark declined and Action say so while this browser keeps values typed
-  on it and never saved. Amend of a bound quote or an actioned MTA opens it to edit, as its new
-  wording is typed on its sheets.
-  What is made from an entry is the policy's page's alone: a quote open is for working on it. The
-  page is read again, once answered, after a change made or refused here, if it still shows that
-  policy; one that had no answer is sent again as it was, and so made once. Back to Quotes returns to the list as it was last shown. Loading shows placeholder
-  rows, a failure says why with Retry, a refusal of the quote store asked again as the
-  list's is, and a reference the app keeps nothing under says so.
+  option's inception), under Validation a green tick where its `validation_passed` is true and
+  a red cross where it is false (neither for one whose row holds none), who it is with, and
+  when it was saved. Each row shows, a little apart, Copy link and Archive, or Restore once
+  archived, each an icon, then Read, Edit, a filled button in the accent blue, and Actions, a
+  button of that word opening a menu of what else is done to an entry, the same list for each:
+  Mark final, Bind, Mark not taken up, Mark declined, Action, Amend, MTA, Cancel policy,
+  Renew, Create alternative, Undo bind and Undo action; Copy link and Read alone for one who
+  may only read quotes. An action, Archive among them, the entry does not take as it stands
+  (the store, below) is off, saying why: its stage or its type, as that a draft is marked
+  final before it is bound; that an option of its term is bound, or that something on the page
+  rests on an entry to undo, naming it; or, of MTA and Cancel policy, that the release prices
+  none. Mark final, Bind, Mark not taken up, Mark declined, Action, Amend of a final or closed
+  quote and both Undos ask on this page what the quote's own bar asks, and are made of the
+  entry as it was last saved, the page staying where it is: Mark final, Mark declined and
+  Action say so while this browser keeps values typed on it and never saved. Amend of a bound
+  quote or an actioned MTA opens it to edit, as its new wording is typed on its sheets. What
+  is made from an entry is the policy's page's alone: a quote open is for working on it. The
+  page is read again, once answered, after a change made or refused here, if it still shows
+  that policy; one that had no answer is sent again as it was, and so made once. Back to
+  Quotes returns to the list as it was last shown. Loading shows placeholder rows, a failure
+  says why with Retry, a refusal of the quote store asked again as the list's is, and a
+  reference the app keeps nothing under says so.
 - **A quote in the app.** A quote opens to read at `/quotes/{reference}/{option}`, the
   address Copy link copies, and to edit at `/quotes/{reference}/{option}/edit`, a new quote
   opening to edit once it is made. Read shows the quote as saved, its price as saved, taking
