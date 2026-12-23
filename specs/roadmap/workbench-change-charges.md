@@ -117,7 +117,8 @@ After `cancellation_fee`, in this order:
   both amounts were worked out for. **An amount counts only while the two are equal.** A release
   from before this saves a quote without knowing the amounts, moving `content_version` on and
   leaving them, so after going back to one and forward again such a quote holds no amount rather
-  than an old one. An amendment moves both on.
+  than an old one. An amendment moves both on together while they are equal, and leaves
+  `charge_version` alone when they are not.
 - A project's hosted tables gain these through the SQL the schema pane exports, as any column Haute
   adds. Until it is run the app opens no quote, naming them.
 
@@ -126,8 +127,10 @@ After `cancellation_fee`, in this order:
 its own. One function works it out, `rating_date(details)`, for the reader, the store and the
 sheets. A request can leave it out; one giving another day than Haute works out is refused, naming
 both. It is stored as every column of `quote_details` is, so SQL can group a book by the rates it was
-sold on, and every write of a quote's details sets it. The pipeline looks its rates up by it. A pipeline that takes no notice of it prices both
-choices alike, and rates from inception are there only as long as the pipeline keeps them.
+sold on, and every write of a quote's details sets it.
+
+The pipeline looks its rates up by it. One that takes no notice of it prices both choices alike, and
+rates from inception are there only as long as the pipeline keeps them.
 
 ## Pricing an MTA
 
@@ -167,7 +170,7 @@ time among them, that choice shows why and the answer stands. A pricing left run
 keeps its place until it ends, as now.
 
 A save prices the first two alone. The page keeps the other choice's charge from its last Refresh,
-as nothing it was priced on has changed.
+unless the save says the price moved: that charge is then cleared until the next Refresh.
 
 | What cannot be priced | What happens |
 |---|---|
@@ -270,7 +273,8 @@ so far is summed over the bound and actioned entries of the term up to that vers
 
 The rules of the columns a change is typed in stay: a cancellation's reason is one of its allowed
 values and its fee within its smallest and largest, as now. None of a cancellation's outputs or
-validations is checked. `validation_passed` says what they come to. The view's copy, `frontend/src/utils/quoteChecks.ts`, makes the same checks.
+validations is checked. `validation_passed` says what they come to. The view's copy,
+`frontend/src/utils/quoteChecks.ts`, makes the same checks.
 
 *What each step needs:*
 
@@ -296,8 +300,9 @@ The docs give the SQL that fills them in, for each bound and actioned entry its 
 its `premium_in_force`, and `charge_version` set to its `content_version`: one alone would leave the
 policy's cost wrong, or a change refused. They also give the query listing every bound and actioned
 entry whose amounts are missing or do not count, for the first release with this and for any return
-from an earlier one. A policy filled in at 1,000 with 1,000 charged, and cancelled
-halfway through, then costs 500.
+from an earlier one.
+
+A policy filled in at 1,000 with 1,000 charged, and cancelled halfway through, then costs 500.
 
 ## Where a change is priced
 
@@ -315,9 +320,9 @@ a change goes through it, so all of them charge alike:
 | The impact report | Compares the two amounts too. `GET .../previous` answers the new shape, so a change on an app from an earlier Haute is not compared, saying so |
 
 *Preview.* MTA asks the date and the rates, and Cancel policy the date or the tick; the rest is typed
-in the panel. The version it changes is what was priced: its inputs, and the two amounts its price
-came with, which for an MTA already hold the one before it. `previous.json` keeps it in the new
-shape. Close MTA and Close cancellation are as now.
+in the panel. The version it changes is what was priced: its inputs, the premium in force after it,
+and what was charged so far, its own charge added to that of the version before it when it is an MTA.
+`previous.json` keeps it in the new shape. Close MTA and Close cancellation are as now.
 
 *In the editor*, a Workbench Input on a sample that is a change gives the sample's own details with
 its `rating_date`, and nothing of the version before. A cancellation's sample previews at the full
@@ -336,17 +341,18 @@ cannot. Its schema no longer holds `haute_previous`.
 - A config file still holding `previous_version` has it removed as a retired field, as any setting
   Haute no longer has. A connection from a port that is gone is refused naming it, to be deleted in
   the editor.
-- The version before as an earlier Haute kept it, with `outputs` and no amounts. In `previous.json` it is
-  read as holding none, so the project opens, and Preview refuses to price the sample until it is
-  closed: "The sample is an MTA of a quote an earlier Haute kept: press Close MTA, then MTA again". A
-  test quote holding one fails, saying to open it in Preview and save it again as a new MTA. Nothing
-  is converted, as the two amounts are not in it.
+- The version before as an earlier Haute kept it, with `outputs` and no amounts. In `previous.json` it
+  is read as holding none, so the project opens, and Preview refuses to price the sample until it is
+  closed, naming the buttons of what it is: "The sample is an MTA of a quote an earlier Haute kept:
+  press Close MTA, then MTA again", or "a cancellation", **Close cancellation** and **Cancel policy**. A
+  test quote holding one fails, saying to open it in Preview, make it again the same way and save it.
+  Nothing is converted, as the two amounts are not in it.
 - `previous_version` in the app's release answer: the page reads the premium column from the form.
 - The example pipeline of `docs/building-the-workbench/mtas-and-cancellations.md`, and the tests of
   the ports.
 
 A pipeline built for Previous version has to stop working out part of a year itself, or a change is
-charged for part of it twice. Haute cannot see that it does, so the docs lead with it.
+cut down to the days left twice. Haute cannot see that it does, so the docs lead with it.
 
 ## Building it
 
@@ -370,11 +376,23 @@ One package on one branch, in this order, each step leaving its tests green:
   Previous version takes out.
 - `underwriter-app.md`: the panel, the override, Cancelled from inception.
 - `schema.md`: **Premium**, and the new columns. `preview.md`: the windows and the test quotes.
-- `reading-quotes.md`: the two amounts; a policy's cost as one sum over
-  `COALESCE(premium_charged, 0) + COALESCE(cancellation_fee, 0)`; the SQL for policies bound before
-  the tick; and that the premium column is what a policy would cost sold on its rating date, which
-  is not always its premium in force.
+- `reading-quotes.md`: the two amounts and when they count; what each term of a policy cost (below);
+  the SQL for policies bound before the tick; and that the premium column is what a policy would cost
+  sold on its rating date, which is not always its premium in force.
 - `docs/building-models/nodes/workbench-input.md`: the setting removed.
+
+A term's cost is a sum only while every entry in it holds a charge that counts, and `NULL` otherwise,
+so a missing or old amount is never read as 0:
+
+```sql
+SELECT quote_reference, COALESCE(term, 1) AS term,
+       CASE WHEN COUNT(*) = COUNT(CASE WHEN charge_version = content_version
+                                       THEN premium_charged END)
+            THEN SUM(premium_charged + COALESCE(cancellation_fee, 0)) END AS cost
+FROM quote_details
+WHERE stage IN ('bound', 'actioned')
+GROUP BY quote_reference, COALESCE(term, 1);
+```
 
 ## Set aside
 
@@ -421,12 +439,14 @@ policy; and an MTA or a cancellation through a deployed endpoint.
 10. A cancellation is made, saved, actioned, undone and exported with the pipeline failing on every
     quote.
 11. With the new outputs unchanged and only the old details' price moved since the page was priced, a
-    save says the price moved. A version amended, or changed by another's Action, while an MTA is priced: the save is refused
-    and nothing is written.
+    save says the price moved, and the page clears the other choice's charge. With the version amended, or changed by another's Action, while an MTA
+    is priced, the save is refused and nothing is written.
 12. A policy with neither amount takes no change until SQL fills both in. A final quote from before
     the tick is not bound until it is saved again. A quote saved by a release from before this, after
     one with it, holds no amount: it is not bound, and takes no change, until it is saved again or
-    filled in. The app opens no quote before its SQL is run, and an earlier release still saves after.
+    filled in, and stays so when it is bound by the earlier release and amended by this one. The query
+    of what a term cost answers `NULL` for it, and the sum once it is filled in. The app opens no quote
+    before its SQL is run, and an earlier release still saves after.
 13. A deployed endpoint refuses an MTA, a cancellation, and a new quote sent with `haute_previous`, on
     the container and on Databricks, and a `rating_date` that is not the inception date. With an MTA
     among the test quotes, `haute deploy`, `haute smoke` and `haute impact` pass on the rest, saying
@@ -436,4 +456,5 @@ policy; and an MTA or a cancellation through a deployed endpoint.
 15. The premium column renamed (WB-82) loses no amount.
 16. The view's checks and the server's agree on each case above, from one set of examples, a fee
     past its largest and a reason not among its allowed values with them.
-17. A project whose sample an earlier Haute made an MTA opens, says to close it, and prices once it is.
+17. A project whose sample an earlier Haute made an MTA, and one it made a cancellation, each opens,
+    names the buttons to press, and prices once it is closed and made again.
