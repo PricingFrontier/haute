@@ -12,7 +12,9 @@ cancellation changes the policy from the version it is made of, the reference's 
 current version itself, which takes none until that is undone. A save writes the quote's rows
 whole in one
 transaction: a compare-and-swap on its ``quote_details`` row by its version, every other table's
-rows deleted and inserted again, and its activity row. Each change names the version it was made
+rows deleted and inserted again, and its activity row. An endorsement changes what a final, bound
+or actioned quote holds at the price it was agreed at, writing the cells changed and no others
+(``_endorse``). Each change names the version it was made
 on and is refused, with nothing written, when the quote has moved on; each write carries an
 operation key, bound to who sent it, the quote and what it does, so one repeated after its answer
 was lost writes nothing more. What rests on a reference's other options or on a renewal of the quote
@@ -27,11 +29,11 @@ import json
 import re
 import unicodedata
 import uuid
-from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
-from typing import Any, Literal, get_args
+from typing import Any, Literal, NoReturn, get_args
 
 from sqlalchemy import (
     ColumnElement,
@@ -53,6 +55,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.exc import IntegrityError
 
+from haute._quote_store._endorse import Change, TableWrites, endorsed, write
 from haute._quote_store._rows import (
     PricedTables,
     Rows,
@@ -88,7 +91,14 @@ from haute._quote_store._store import (
     store_mismatch,
     writing,
 )
-from haute._workbench_checks import Check, check_text, quote_checks
+from haute._workbench_checks import (
+    Check,
+    check_text,
+    day_text,
+    in_period,
+    period_text,
+    quote_checks,
+)
 from haute._workbench_form import (
     CHANGE_DETAILS,
     CHANGE_NAMES,
@@ -116,8 +126,10 @@ Stage = Literal["draft", "final", "bound", "quote", "actioned"]
 STAGES: tuple[Stage, ...] = get_args(Stage)
 #: The stages that take saves.
 EDITED_STAGES: tuple[Stage, ...] = ("draft", "quote")
-#: The stages of the versions of a policy, nothing a quote holds changing at either.
+#: The stages of the versions of a policy, no price of a quote changing at either.
 LOCKED_STAGES: tuple[Stage, ...] = ("bound", "actioned")
+#: The stages that take an endorsement, which leaves the price as it was agreed.
+ENDORSED_STAGES: tuple[Stage, ...] = ("final", "bound", "actioned")
 #: How a quote was made from another.
 Relation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
 #: Those of a quote under its source's reference, as its next option.
@@ -141,6 +153,7 @@ Action = Literal[
     "bound",
     "actioned",
     "undone",
+    "endorsed",
     "noted",
     "exported",
 ]
@@ -173,6 +186,7 @@ _DONE: dict[str, str] = {
     "bound": "bound",
     "actioned": "actioned",
     "undone": "undid",
+    "endorsed": "endorsed",
 }
 #: What each keyed write but a creation is called, once the quote has moved on since it landed.
 _WRITES: dict[str, str] = {
@@ -180,6 +194,7 @@ _WRITES: dict[str, str] = {
     "bound": "bind",
     "actioned": "action",
     "undone": "undo",
+    "endorsed": "endorsement",
 }
 
 
@@ -241,6 +256,9 @@ class AppQuote:
     #: The earliest day, as ISO text, a change can take effect on: this one's own, at quote, and
     #: otherwise one made of it. None when it is not known.
     earliest: str | None
+    #: The effective date of its newest endorsement, as ISO text; None when it has none, or was
+    #: saved since.
+    endorsed_from: str | None
     #: What was done since an MTA or a cancellation at quote was made that it would undo; None
     #: while it can still be actioned, and for any other quote.
     out_of_date: str | None
@@ -288,9 +306,21 @@ class _Version:
     earliest: str | None
 
 
-#: The versions of each reference's policy, in the order they came to be, which is their options':
-#: each is made of the one before it, so the newest is the one no other was made of.
-_Versions = Mapping[str, Sequence[_Version]]
+@dataclass(frozen=True, slots=True)
+class _Policies:
+    """What a quote's own row does not say of it: by reference, the versions of its policy, in
+    the order they came to be, which is their options', each made of the one before it, so the
+    newest is the one no other was made of; and by reference and option the newest endorsement,
+    the version it left the quote at and its effective date."""
+
+    versions: Mapping[str, Sequence[_Version]]
+    endorsed: Mapping[tuple[str, int], tuple[int, str]]
+
+    def endorsed_from(self, reference: str, option: int, content_version: int) -> str | None:
+        """The effective date of a quote's newest endorsement, as ISO text, while what it holds
+        is as that left it: a save since writes it whole, on dates of its own."""
+        left_at, day = self.endorsed.get((reference, option), (None, None))
+        return day if left_at == content_version else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,6 +333,29 @@ class OpenQuote:
     values: Values
     outputs: PricedTables | None
     dropped: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Endorsing:
+    """A quote opened to endorse, each row of its many-row tables saying which stored row it is
+    (:data:`haute._quote_store._rows.ROW_KEY`), and the label of each MTA and cancellation at
+    quote that endorsing it leaves out of date."""
+
+    opened: OpenQuote
+    leaves: list[str]
+
+
+@dataclass(frozen=True, slots=True)
+class Endorsement:
+    """An endorsement worked out against the rows of *quote* and not yet written: its *changes*,
+    as the history keeps them, and the values the quote holds as it is *stored* and as it would
+    be *endorsed*, each to be priced."""
+
+    quote: AppQuote
+    changes: list[Change]
+    stored: Values
+    endorsed: Values
+    writes: Mapping[str, TableWrites]
 
 
 @dataclass(frozen=True, slots=True)
@@ -327,6 +380,10 @@ class ActivityEntry:
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
+    #: An endorsement's: the day it takes effect on, what it changed and what it was warned of.
+    effective_date: date | None = None
+    changes: list[Change] = field(default_factory=list)
+    warnings: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -453,6 +510,12 @@ def _out_of_date(source: Source, versions: Sequence[_Version]) -> str | None:
     if version.content_version != source.content_version:
         return f"{source.label} has changed since"
     return None
+
+
+def _earliest(details: Mapping[str, Any], endorsed_from: str | None) -> str | None:
+    """The earliest day a change of a quote holding *details* can take effect on: no change is
+    dated before the one before it, an endorsement among them."""
+    return max((day for day in (earliest_change(details), endorsed_from) if day), default=None)
 
 
 def _detail_cell(value: Any) -> Any:
@@ -619,12 +682,13 @@ class QuoteBook:
         with self._engine.connect() as connection:
             return self._get(connection, reference, option)
 
-    def read(self, reference: str, option: int) -> OpenQuote:
+    def read(self, reference: str, option: int, *, keyed: bool = False) -> OpenQuote:
         """The quote with what it holds, read together: read again when it moved on while it
-        was read, :data:`READS` times at most."""
+        was read, :data:`READS` times at most. With *keyed*, each row of a many-row table says
+        which stored row it is."""
         for _ in range(READS):
             with self._engine.begin() as connection:
-                opened = self._open(connection, reference, option)
+                opened = self._open(connection, reference, option, keyed=keyed)
                 version = connection.execute(
                     select(self._details.c.quote_version).where(*self._is(reference, option))
                 ).scalar_one_or_none()
@@ -663,7 +727,13 @@ class QuoteBook:
         )
 
     def _open(
-        self, connection: Connection, reference: str, option: int, *, checked: bool = False
+        self,
+        connection: Connection,
+        reference: str,
+        option: int,
+        *,
+        checked: bool = False,
+        keyed: bool = False,
     ) -> OpenQuote:
         """The quote with what it holds, as *connection* reads it, its tables checked first
         (:meth:`_check_tables`) unless the transaction has *checked* them already."""
@@ -671,7 +741,7 @@ class QuoteBook:
             self._check_tables(connection)
         quote = self._get(connection, reference, option)
         rows = self._rows(connection, reference, option)
-        held, dropped = cells(self._form, rows, self._schema.kept)
+        held, dropped = cells(self._form, rows, self._schema.kept, keyed=keyed)
         values = with_hidden_defaults(self._form, held, rows)
         outputs = rendered_outputs(self._form, rows) if quote.priced else None
         return OpenQuote(quote=quote, values=values, outputs=outputs, dropped=dropped)
@@ -706,7 +776,7 @@ class QuoteBook:
         ).one_or_none()
         if row is None:
             raise QuoteNotFoundError(f"The app keeps no quote {identity_label(reference, option)}.")
-        quote = self._quote(row, self._versions(connection, [reference]))
+        quote = self._quote(row, self._policies(connection, [reference]))
         extras: dict[str, Any] = {}
         if quote.stage in ("final", "bound"):
             last = self._last(connection, reference, option, "finalised")
@@ -722,11 +792,31 @@ class QuoteBook:
                 extras.update(archived_by=last.actor, archived_at=last.occurred_at)
         return _replaced(quote, extras)
 
-    def _versions(self, connection: Connection, references: Collection[str]) -> _Versions:
-        """The versions of the policy of each of *references* that has one bound. Read by a
-        statement of its own, never beside a quote's row: a SQL Server whose reads lock would hold
-        the row as it waited for its sibling, and a write of the reference wait the other way
-        round."""
+    def _policies(self, connection: Connection, references: Collection[str]) -> _Policies:
+        """The versions of the policy of each of *references* that has one bound, and the newest
+        endorsement of each of their quotes. Each read by a statement of its own, never beside a
+        quote's row: a SQL Server whose reads lock would hold the row as it waited for its
+        sibling, and a write of the reference wait the other way round."""
+        activity = self._activity
+        endorsed: dict[tuple[str, int], tuple[int, str]] = {}
+        for row in connection.execute(
+            select(
+                activity.c[self._reference],
+                activity.c.quote_option,
+                activity.c.quote_version,
+                activity.c.effective_date,
+            )
+            .where(
+                activity.c[self._reference].in_(sorted(references)),
+                activity.c.action == "endorsed",
+            )
+            .order_by(activity.c.activity_id)
+        ):
+            endorsed[(row[0], int(row.quote_option))] = (
+                int(row.quote_version),
+                row.effective_date.isoformat(),
+            )
+        policies = _Policies({}, endorsed)
         details = self._details
         reference = details.c[self._reference]
         held = connection.execute(
@@ -743,15 +833,17 @@ class QuoteBook:
         )
         versions: dict[str, list[_Version]] = {}
         for row in held:
+            contents = int(row.content_version or 0)
+            since = policies.endorsed_from(row[0], int(row.quote_option), contents)
             versions.setdefault(row[0], []).append(
                 _Version(
                     option=int(row.quote_option),
                     stage=row.stage,
-                    content_version=int(row.content_version or 0),
-                    earliest=earliest_change(dict(row._mapping)),
+                    content_version=contents,
+                    earliest=_earliest(dict(row._mapping), since),
                 )
             )
-        return versions
+        return replace(policies, versions=versions)
 
     def _last(
         self, connection: Connection, reference: str, option: int, action: str
@@ -768,10 +860,14 @@ class QuoteBook:
             .limit(1)
         ).one_or_none()
 
-    def _quote(self, row: Row[Any], versions: _Versions) -> AppQuote:
-        """*row* as the quote it is, with what the *versions* of its reference's policy say."""
+    def _quote(self, row: Row[Any], policies: _Policies) -> AppQuote:
+        """*row* as the quote it is, with what its reference's *policies* say of it."""
         mapping = row._mapping
-        held = versions.get(mapping[self._reference], ())
+        held = policies.versions.get(mapping[self._reference], ())
+        contents = int(mapping["content_version"] or 0)
+        endorsed_from = policies.endorsed_from(
+            mapping[self._reference], int(mapping["quote_option"]), contents
+        )
         details: dict[str, Any] = {}
         for name, _ in details_columns(self._reference):
             value = mapping[name]
@@ -800,7 +896,7 @@ class QuoteBook:
             assignee=mapping["assignee"],
             archived=bool(mapping["archived"]),
             version=int(mapping["quote_version"]),
-            content_version=int(mapping["content_version"] or 0),
+            content_version=contents,
             saved_at=mapping["saved_at"],
             saved_by=mapping["saved_by"],
             priced_release=mapping["priced_release"],
@@ -811,10 +907,11 @@ class QuoteBook:
             bound_option=next((v.option for v in held if v.stage == "bound"), None),
             current_option=held[-1].option if held else None,
             earliest=(
-                earliest_change(details)
+                _earliest(details, endorsed_from)
                 if changed is None
                 else next((v.earliest for v in held if v.option == changed.option), None)
             ),
+            endorsed_from=endorsed_from,
             out_of_date=None if changed is None else _out_of_date(changed, held),
         )
 
@@ -870,18 +967,18 @@ class QuoteBook:
             with self._engine.connect() as connection:
                 rows = connection.execute(query).all()
                 references = {row._mapping[self._reference] for row in rows}
-                versions = self._versions(connection, references)
+                policies = self._policies(connection, references)
                 counts: dict[str, int] = {
                     name: self._count(connection, self._view_filter(name, actor)) for name in views
                 }
                 for name in STAGES:
                     counts[name] = self._count(connection, *where, self._details.c.stage == name)
-            quotes = [self._quote(row, versions) for row in rows[:limit]]
+            quotes = [self._quote(row, policies) for row in rows[:limit]]
             # One bound, actioned or undone between the two reads is one thing in its row and
             # another among its policy's versions: the page is read again.
             if all(
                 (quote.stage in LOCKED_STAGES)
-                == any(v.option == quote.option for v in versions.get(quote.reference, ()))
+                == any(v.option == quote.option for v in policies.versions.get(quote.reference, ()))
                 for quote in quotes
             ):
                 more = len(rows) > limit
@@ -1001,6 +1098,8 @@ class QuoteBook:
                     note=row.note,
                     reason=row.reason,
                     priced_release=row.priced_release,
+                    effective_date=row.effective_date,
+                    **({} if row.changes is None else json.loads(row.changes)),
                 )
                 for row in connection.execute(
                     select(activity)
@@ -1595,11 +1694,14 @@ class QuoteBook:
     ) -> None:
         """Refuse a change of *version*, its new *rows*, whose date, reason or fee fails a check:
         what its window asks for, which nothing else would hold it to before it is actioned."""
-        failing = [
-            check_text(self._form, check)
+        checks = [
+            check
             for check in self._failed(rows, earliest)
             if check.table == QUOTE_DETAILS_NAME and check.column in CHANGE_DETAILS
         ]
+        failing = [check_text(self._form, check) for check in checks]
+        if any(check.kind == "period" for check in checks):
+            failing.extend(_endorsed_since(version))
         if failing:
             said = CHANGE_NAMES[kind]
             raise QuoteNotReadyError(
@@ -1675,7 +1777,7 @@ class QuoteBook:
             self._refuse_undone(connection, quote.reference)
             return
         source = quote.source
-        held = self._versions(connection, [quote.reference]).get(quote.reference, ())
+        held = self._policies(connection, [quote.reference]).versions.get(quote.reference, ())
         if source is not None and all(version.option != source.option for version in held):
             raise QuoteLockedError(
                 f"{quote.label} changes {source.label}, which was undone since: it can be restored "
@@ -1784,6 +1886,189 @@ class QuoteBook:
             carried={"reason": reason},
             operation=operation,
             refuse=self._refuse_undo,
+        )
+
+    def endorsing(self, reference: str, option: int) -> Endorsing:
+        """The quote opened to endorse (:class:`Endorsing`), refused when it takes no
+        endorsement (:meth:`_refuse_endorse`)."""
+        opened = self.read(reference, option, keyed=True)
+        quote = opened.quote
+        self._refuse_endorse(quote)
+        details = self._details
+        with self._engine.connect() as connection:
+            options: Iterable[Any] = connection.execute(
+                select(details.c.quote_option)
+                .where(
+                    details.c[self._reference] == reference,
+                    details.c.source_option == option,
+                    details.c.source_relation.in_(tuple(CHANGE_NAMES)),
+                    details.c.stage == "quote",
+                    details.c.archived == false(),
+                    # One out of date already is left as it is.
+                    func.coalesce(details.c.source_version, 0) == quote.content_version,
+                )
+                .order_by(details.c.quote_option)
+            ).scalars()
+            return Endorsing(opened, [identity_label(reference, int(at)) for at in options])
+
+    def endorsement(
+        self, reference: str, option: int, *, version: int, values: Values, effective_date: date
+    ) -> Endorsement:
+        """What the endorsement *values*, from the sheets the quote was opened to endorse on, makes
+        of it from *effective_date*, with nothing written. Refused as :meth:`endorse` refuses it,
+        so nothing it would refuse is priced."""
+        try:
+            with self._engine.begin() as connection:
+                work = self._endorsement(
+                    connection, reference, option, version, values, effective_date
+                )
+                now = connection.execute(
+                    select(self._details.c.quote_version).where(*self._is(reference, option))
+                ).scalar_one_or_none()
+            if now != version:
+                raise _NotMovedError
+        except _NotMovedError:
+            self._refuse_endorsement(reference, option, version)
+        return work
+
+    def endorse(
+        self,
+        reference: str,
+        option: int,
+        *,
+        operation: str,
+        version: int,
+        actor: str,
+        values: Values,
+        effective_date: date,
+        changes: Sequence[Change],
+        warnings: Sequence[Mapping[str, Any]] = (),
+        reason: str | None = None,
+    ) -> OpenQuote:
+        """The quote endorsed over *version* from *effective_date*, with what it holds after:
+        *values*' *changes*, which :meth:`endorsement` answered and were priced, and no other cell
+        of any table; its stage, its outputs, the release that priced it, who saved it and whether
+        it passes its checks as they were, whatever *warnings* of its price were confirmed with
+        *reason*. Refused with nothing written when the quote takes no endorsement, or not this one
+        (:meth:`_endorsement`), or its changes are not those that were priced. Repeated with
+        *operation*'s key, it writes nothing more."""
+        _check_operation(operation)
+        actor = _check_principal(actor, "Who endorses a quote")
+        at = self._clock()
+        details = self._details
+        try:
+            with self._changing(reference, option) as connection:
+                done = self._replayed(connection, operation, actor, "endorsed", reference, option)
+                if done is not None:
+                    return self._open(connection, reference, option)
+                work = self._endorsement(
+                    connection, reference, option, version, values, effective_date
+                )
+                if work.changes != list(changes):
+                    raise _NotMovedError
+                own = work.writes[QUOTE_DETAILS_NAME].cells
+                moved = connection.execute(
+                    update(details)
+                    .where(
+                        *self._is(reference, option),
+                        details.c.quote_version == version,
+                        details.c.archived == false(),
+                        details.c.stage.in_(ENDORSED_STAGES),
+                    )
+                    .values(
+                        **(own[0][1] if own else {}),
+                        modified_date=at.astimezone(UTC).date(),
+                        modified_by=actor,
+                        haute_version=self.haute_version,
+                        quote_version=details.c.quote_version + 1,
+                        content_version=details.c.quote_version + 1,
+                    )
+                )
+                if moved.rowcount != 1:
+                    raise _NotMovedError
+                for stored in self._schema.tables:
+                    writes = work.writes.get(stored.form.name)
+                    if writes is None or stored.form.name == QUOTE_DETAILS_NAME:
+                        continue
+                    of_quote = [
+                        stored.table.c[self._reference] == reference,
+                        stored.table.c.quote_option == option,
+                    ]
+                    write(connection, stored.table, stored.index, of_quote, writes)
+                self._record(
+                    connection,
+                    operation,
+                    reference,
+                    option,
+                    version + 1,
+                    at,
+                    actor,
+                    "endorsed",
+                    reason=reason,
+                    effective_date=effective_date,
+                    changes=json.dumps(
+                        {"changes": work.changes, "warnings": list(warnings)}, ensure_ascii=False
+                    ),
+                )
+                return self._open(connection, reference, option, checked=True)
+        except _NotMovedError:
+            self._refuse_endorsement(reference, option, version)
+
+    def _endorsement(
+        self,
+        connection: Connection,
+        reference: str,
+        option: int,
+        version: int,
+        values: Values,
+        effective_date: date,
+    ) -> Endorsement:
+        """The endorsement *values* makes of the quote as *connection* reads it: refused when it
+        has moved past *version*, when it takes none, when *effective_date* is outside the days a
+        change of it can take effect on, and as :func:`haute._quote_store._endorse.endorsed`
+        refuses one."""
+        self._check_tables(connection)
+        quote = self._get(connection, reference, option)
+        if quote.version != version:
+            raise _NotMovedError
+        self._refuse_endorse(quote)
+        period = (quote.earliest, quote.details.get("expiry_date"))
+        if not in_period(effective_date.isoformat(), period):
+            why = "".join(f": {since}" for since in _endorsed_since(quote))
+            raise QuoteNotReadyError(
+                f"The effective date of an endorsement of {quote.label} {period_text(period)}{why}."
+            )
+        rows = self._rows(connection, reference, option)
+        kept = self._schema.kept
+        done = endorsed(self._form, quote.label, rows, values, kept)
+        return Endorsement(
+            quote=quote,
+            changes=done.changes,
+            stored=cells(self._form, rows, kept)[0],
+            endorsed=cells(self._form, done.rows, kept)[0],
+            writes=done.writes,
+        )
+
+    def _refuse_endorse(self, quote: AppQuote) -> None:
+        """Refuse to endorse *quote* unless it is what its policy stands at, bound or an MTA
+        actioned, or a final option of a reference with none bound."""
+        if quote.archived:
+            raise QuoteLockedError(f"{quote.label} is archived: restore it to change it.")
+        if quote.stage not in ENDORSED_STAGES:
+            raise QuoteLockedError(f"{quote.label} still takes changes: save it instead.")
+        self._refuse_not_current(quote, f"endorse it rather than {quote.label}")
+        if quote.kind == "cancellation":
+            raise QuoteLockedError(
+                f"{quote.label} cancels the policy, which takes no other change until that is "
+                "undone."
+            )
+
+    def _refuse_endorsement(self, reference: str, option: int, version: int) -> NoReturn:
+        """Raise why the quote took no endorsement over *version*, once nothing was written."""
+        self._refuse_change(reference, option, version, "endorsed")
+        raise StaleQuoteError(
+            f"{identity_label(reference, option)} has changed since you opened it: open it again "
+            "to endorse it."
         )
 
     def _refuse_bind(self, connection: Connection, quote: AppQuote) -> None:
@@ -2122,6 +2407,14 @@ class _Made:
     source: Source | None
     version: AppQuote | None = None
     held: Values | None = None
+
+
+def _endorsed_since(quote: AppQuote) -> list[str]:
+    """Why no change of *quote* is dated before its earliest day, when an endorsement is why."""
+    day = quote.endorsed_from
+    if day is None or day != quote.earliest:
+        return []
+    return [f"{quote.label} was endorsed from {day_text(day)}"]
 
 
 def _refuse_out_of_date(quote: AppQuote) -> None:

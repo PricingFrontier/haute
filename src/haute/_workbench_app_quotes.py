@@ -41,6 +41,7 @@ from haute._json_safe import to_json_safe
 from haute._logging import get_logger
 from haute._quote_store import (
     AppQuote,
+    Endorsement,
     OpenQuote,
     PricedOutputs,
     QuoteBook,
@@ -62,6 +63,7 @@ from haute._quote_store import (
 from haute._quote_store._book import MAX_PAGE_SIZE, PAGE_SIZE, Action
 from haute._workbench_app import Pricing
 from haute._workbench_app_editing import EDIT_LEASE_SECONDS, EditHeldError, EditLeases
+from haute._workbench_app_endorse import Confirmations, price_warnings, unpriced
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate
 from haute._workbench_export import (
     XLSX_MEDIA_TYPE,
@@ -81,6 +83,7 @@ from haute._workbench_tables import (
     carries_identity,
     output_tables,
     quote_request,
+    sheet_cell,
 )
 from haute.deploy._request_limits import (
     RequestBodyHeaderError,
@@ -100,6 +103,8 @@ from haute.errors import (
 from haute.schemas import (
     WorkbenchAppEditing,
     WorkbenchAppEditingResponse,
+    WorkbenchAppEndorsementCheck,
+    WorkbenchAppEndorsementWarning,
     WorkbenchAppPeopleResponse,
     WorkbenchAppPreviousVersion,
     WorkbenchAppQuote,
@@ -109,8 +114,12 @@ from haute.schemas import (
     WorkbenchAppQuoteAssign,
     WorkbenchAppQuoteBind,
     WorkbenchAppQuoteChange,
+    WorkbenchAppQuoteChanged,
     WorkbenchAppQuoteChangeResponse,
     WorkbenchAppQuoteCreateRequest,
+    WorkbenchAppQuoteEndorseRequest,
+    WorkbenchAppQuoteEndorseResponse,
+    WorkbenchAppQuoteEndorsing,
     WorkbenchAppQuoteExport,
     WorkbenchAppQuoteNote,
     WorkbenchAppQuoteResponse,
@@ -162,6 +171,7 @@ class QuoteApp:
     #: Whether the release prices an MTA and a cancellation (``reads_previous_version``).
     previous_version: bool
     editing: EditLeases = field(default_factory=EditLeases)
+    confirmations: Confirmations = field(default_factory=Confirmations)
 
 
 def _iso(moment: Any) -> str | None:
@@ -189,6 +199,7 @@ def quote_model(quote: AppQuote) -> WorkbenchAppQuote:
         bound_option=quote.bound_option,
         current_option=quote.current_option,
         earliest=quote.earliest,
+        endorsed_from=quote.endorsed_from,
         out_of_date=quote.out_of_date,
         final_by=quote.final_by,
         final_at=_iso(quote.final_at),
@@ -377,7 +388,10 @@ async def app_body(
 
 
 def _drawn_for(
-    app: QuoteApp, body: WorkbenchAppQuoteCreateRequest | WorkbenchAppQuoteSaveRequest
+    app: QuoteApp,
+    body: WorkbenchAppQuoteCreateRequest
+    | WorkbenchAppQuoteSaveRequest
+    | WorkbenchAppQuoteEndorseRequest,
 ) -> None:
     """Refuse (409) a write from a page drawn for another release or other sheets."""
     if body.form_revision != app.form_revision or body.release != app.release_id:
@@ -436,6 +450,59 @@ async def change_priced(
         return book.written(quote, values, at=book.now(), actor=actor), previous
 
     return await _call(app, read, (reference, option))
+
+
+async def _endorsement_warnings(app: QuoteApp, work: Endorsement) -> list[dict[str, Any]]:
+    """What the endorsement *work* is to be warned of, its quote priced as it is stored and as it
+    would be endorsed, an MTA against the version it changed: where the two differ, or, when
+    either has no price, why. An app too busy to price is no warning but its refusal (503)."""
+    quote = work.quote
+    previous = None
+    if quote.kind != "new":
+        previous = await _call(app, lambda book: book.previous(quote.reference, quote.option))
+    documents: dict[str, Mapping[str, Any]] = {}
+    problems = []
+    # One after the other, so an endorsement takes one of the app's places to price.
+    for which, values in (("stored", work.stored), ("endorsed", work.endorsed)):
+        try:
+            documents[which] = (await app.price(values, previous)).document
+        except RequestRefusedError as refused:
+            if refused.status_code == 503:
+                raise
+            problems.append(unpriced(which, str(refused)))
+    if problems:
+        return problems
+    return price_warnings(app.form, documents["stored"], documents["endorsed"], PRICE_TOLERANCE)
+
+
+def _changed(form: FormSpec, change: Mapping[str, Any]) -> WorkbenchAppQuoteChanged:
+    """A *change* an endorsement made, as the history keeps it, with its values as the sheets
+    write them: as a column of *form* does, and one the form no longer holds as text."""
+    columns = {
+        column.name: column
+        for table in form.data_schema.tables
+        if table.name == change["table"]
+        for column in table.inputs
+    }
+
+    def cell(name: str, value: Any) -> str | bool | None:
+        if value is None or isinstance(value, bool):
+            return value
+        return sheet_cell(columns[name], value) if name in columns else str(value)
+
+    def row(held: Mapping[str, Any] | None) -> dict[str, Any] | None:
+        return None if held is None else {name: cell(name, held[name]) for name in held}
+
+    column = change.get("column")
+    return WorkbenchAppQuoteChanged(
+        table=change["table"],
+        row=change["row"],
+        column=column,
+        before=None if column is None else cell(column, change["before"]),
+        after=None if column is None else cell(column, change["after"]),
+        added=row(change.get("added")),
+        removed=row(change.get("removed")),
+    )
 
 
 def _related(quote: RelatedQuote) -> WorkbenchAppRelatedQuote:
@@ -590,6 +657,87 @@ def quote_router(app: QuoteApp) -> APIRouter:
                 identity,
             )
             return answer(saved, body.shown)
+
+    @router.get("/quotes/{reference}/{option}/endorse", response_model=WorkbenchAppQuoteEndorsing)
+    async def open_to_endorse(
+        reference: str, option: int, http: Request
+    ) -> WorkbenchAppQuoteEndorsing:
+        _editor(http)
+        endorsing = await _call(
+            app, lambda book: book.endorsing(reference, option), (reference, option)
+        )
+        return WorkbenchAppQuoteEndorsing(**dict(answer(endorsing.opened)), leaves=endorsing.leaves)
+
+    @router.post(
+        "/quotes/{reference}/{option}/endorse", response_model=WorkbenchAppQuoteEndorseResponse
+    )
+    async def endorse(
+        reference: str, option: int, http: Request
+    ) -> WorkbenchAppQuoteEndorseResponse:
+        """A quote endorsed, or what it is to be warned of first with nothing written, to be sent
+        again with that confirmed."""
+        actor = _editor(http)
+        body = await app_body(http, WorkbenchAppQuoteEndorseRequest)
+        identity = (reference, option)
+        replay = await _call(
+            app,
+            lambda book: book.replayed(body.operation, actor, "endorsed", reference, option),
+            identity,
+        )
+        if replay is not None:
+            return WorkbenchAppQuoteEndorseResponse(opened=answer(replay))
+        _drawn_for(app, body)
+        with _writing(app, reference, option, actor):
+            work = await _call(
+                app,
+                lambda book: book.endorsement(
+                    reference,
+                    option,
+                    version=body.version,
+                    values=body.values,
+                    effective_date=body.effective_date,
+                ),
+                identity,
+            )
+            asked = [*identity, body.version, body.effective_date.isoformat(), work.changes]
+            if body.confirmed is None:
+                warnings = await _endorsement_warnings(app, work)
+                if warnings:
+                    return WorkbenchAppQuoteEndorseResponse(
+                        check=WorkbenchAppEndorsementCheck(
+                            warnings=[WorkbenchAppEndorsementWarning(**each) for each in warnings],
+                            confirm=app.confirmations.of(asked, warnings),
+                        )
+                    )
+            else:
+                confirmed = app.confirmations.warnings(asked, body.confirmed)
+                if confirmed is None:
+                    raise RequestRefusedError(
+                        {
+                            "message": "The app has started again since this endorsement was "
+                            "checked: apply it again.",
+                            "error_code": "endorsement_unconfirmed",
+                        },
+                        status_code=409,
+                    )
+                warnings = confirmed
+            endorsed = await _call(
+                app,
+                lambda book: book.endorse(
+                    reference,
+                    option,
+                    operation=body.operation,
+                    version=body.version,
+                    actor=actor,
+                    values=body.values,
+                    effective_date=body.effective_date,
+                    changes=work.changes,
+                    warnings=warnings,
+                    reason=body.reason,
+                ),
+                identity,
+            )
+            return WorkbenchAppQuoteEndorseResponse(opened=answer(endorsed))
 
     def change(
         path: str,
@@ -746,6 +894,9 @@ def quote_router(app: QuoteApp) -> APIRouter:
                     note=entry.note,
                     reason=entry.reason,
                     priced_release=entry.priced_release,
+                    effective_date=_iso(entry.effective_date),
+                    changes=[_changed(app.form, change) for change in entry.changes],
+                    warnings=[WorkbenchAppEndorsementWarning(**each) for each in entry.warnings],
                 )
                 for entry in done.entries
             ],

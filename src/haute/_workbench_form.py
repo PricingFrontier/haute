@@ -1441,6 +1441,7 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "action",
         "note",
         "reason",
+        "changes",
     }
 )
 #: What an entry of the quotes is: an option of its own, or a mid-term adjustment or a

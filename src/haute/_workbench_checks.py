@@ -97,6 +97,12 @@ def _kinds(column: SchemaColumn, *, hidden: bool) -> list[CheckKind]:
     return kinds
 
 
+def broken_rules(column: SchemaColumn, value: Any) -> list[CheckKind]:
+    """The rules of its own an input *column* holds that *value* breaks, in their order."""
+    rules = (kind for kind in _kinds(column, hidden=False) if kind != "validation")
+    return [kind for kind in rules if not _passes(kind, column, value)]
+
+
 def _passes(kind: CheckKind, column: SchemaColumn, value: Any) -> bool:
     if kind == "required":
         return not _blank(value)
@@ -162,7 +168,7 @@ def quote_checks(
             for kind in own.get(column.name, ()):
                 value = details.get(column.name)
                 within = period if kind == "period" else None
-                passed = _in_period(_iso(value), period) if within else not _blank(value)
+                passed = in_period(_iso(value), period) if within else not _blank(value)
                 checks.append(Check(kind, table.name, column.name, passed, period=within))
             named = (table.name, column.name)
             off = is_input and (named in hidden or named in locked)
@@ -182,14 +188,21 @@ def quote_checks(
     return checks
 
 
-def _in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:
+def in_period(day: str | None, period: tuple[str | None, str | None]) -> bool:
     """Whether *day* is within *period*, an end that is None holding it to nothing; no day at
     all is, as Required asks for one."""
     first, last = period
     return day is None or ((first is None or first <= day) and (last is None or day <= last))
 
 
-def _day(day: str) -> str:
+def period_text(period: tuple[str | None, str | None]) -> str:
+    """What a day is held to by a *period* with an end: ``must be from 1 March 2027 to 31
+    December 2027``."""
+    first, last = period
+    return _between(day_text(first) if first else "", day_text(last) if last else "")
+
+
+def day_text(day: str) -> str:
     """An ISO date as a message says it: ``8 August 2026``."""
     read = date.fromisoformat(day)
     return f"{read.day} {read:%B %Y}"
@@ -229,8 +242,7 @@ def check_text(form: FormSpec, check: Check) -> str:
             else (f"{named} does not pass")
         )
     if check.period is not None:
-        first, last = check.period
-        return f"{named} " + _between(_day(first) if first else "", _day(last) if last else "")
+        return f"{named} {period_text(check.period)}"
     return f"{named} " + _between(
         "" if column.min is None else _number(column.min),
         "" if column.max is None else _number(column.max),

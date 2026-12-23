@@ -3041,14 +3041,36 @@ Out of scope:
   Undo, which restores the quote archived whichever is open by then. History, on the right,
   holds the handover note, edited there, the quotes it came from or that were made from it,
   and what was done to the quote, by whom and when, newest first, with the reasons given
-  for an Amend and an Undo, and an export saying so once a later save has changed what
-  was sent.
+  for an Amend and an Undo, and an export saying so once a later save or endorsement has
+  changed what was sent.
   Ctrl+S saves.
   While its store cannot be used the app still opens: the Quotes page says why its list
   cannot be read, asking again until it can, and a quote says why it cannot be opened, made,
   priced or saved, naming each table and column that does not fit. One who may only read quotes is offered nothing that changes them: no
   New quote, Duplicate, Archive or Restore on the Quotes page, and every quote read only,
   saying that changing it needs the app's edit role.
+- **Endorsing a quote in the app.** Endorse is on the bar of a quote opened to edit that is
+  final, bound or an actioned MTA, and off, saying why, while another option of its reference
+  is bound or a later version of the policy stands. Pressed, it reads the quote again and its
+  sheets take typing. The bar then says Endorsing, with a box for the effective date beside
+  it, Apply in Save's place, which Ctrl+S presses, and Cancel in place of Amend, Bind and
+  either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
+  the prices on the sheets are the agreed ones throughout. What no endorsement changes takes
+  no typing: what the app sets, the quote's name and its policy dates, and, in a many-row table
+  that holds outputs, the index, whose rows are neither added nor taken off. No Import runs, as
+  its rows would be none of the rows stored. A notice names each MTA and cancellation at quote
+  that the endorsement will leave out of date.
+  Apply is off, saying why, until something is changed and the effective date is one it can
+  take. Where the server warns, a question lists each warning, an output with its value as
+  stored and as endorsed, and asks for a reason: Apply writes it at the agreed price, and
+  Cancel goes back to the sheets as they were typed. Applied, the quote is read as it now
+  stands. Cancel on the bar asks first when anything was typed.
+  What is typed is kept in the browser as unsaved values are, marked as an endorsement, with
+  its date. Opened to edit again, the quote offers it back and is endorsed again; one typed over
+  contents the quote no longer has is only discarded, its rows being those of other contents.
+  An endorsement whose answer was lost is sent again as it was, as a save is. History shows an
+  endorsement's effective date, its reason, each cell changed with both values, each row added
+  or taken off, and what was warned of.
 - **Shown when.** A sheet, a section, a component, or a Table's column or a Collection's
   field, with conditions shows only while they
   hold on the values typed into the sheets: a new quote's defaults alone while building, and in
@@ -3687,18 +3709,19 @@ Out of scope:
   Beside them the app keeps `haute_activity`; a database holds no record of its tables'
   shape, so Haute keeps nothing there of what made them. `haute_activity` grows by a row for
   each thing done to a quote (made, saved, assigned, archived, restored, marked final,
-  amended, bound, actioned, undone, noted, exported), holding who did it and when, the quote's
+  amended, bound, actioned, undone, endorsed, noted, exported), holding who did it and when, the quote's
   version after it (for an export the version exported, and for a note none), its operation
-  key, and the reason, note, assignee or pricing release it carried; nothing changes or
-  removes a row. Haute writes no other table. `quote_details` also holds the store's own
+  key, and the reason, note, assignee or pricing release it carried, and for an endorsement
+  its `effective_date` and `changes` (Endorse, below), two columns a row before them holds
+  nothing in; nothing changes or removes a row. Haute writes no other table. `quote_details` also holds the store's own
   columns, which the schema editor shows locked beside the form's and no request or frame
   holds: `quote_version`, which every write but a note moves on; `saved_at` and `saved_by`,
   when the newest save was made, in UTC, and by whom; `priced_release`, the release whose
   pricing the outputs hold, null while the quote is unpriced; `source_reference`,
   `source_option` and `source_relation`, the quote this one was made from and how (a
   duplicate, a renewal, an alternative, an MTA or a cancellation); `content_version`, the
-  quote's version when what it holds last changed, by its creation or a save and by nothing
-  else, and `source_version`, the `content_version` of the quote this one was made from as
+  quote's version when what it holds last changed, by its creation, a save or an endorsement
+  and by nothing else, and `source_version`, the `content_version` of the quote this one was made from as
   it was made, each null on a quote written before the column and then read as 0, which no
   write gives, so two of them compare as the versions they are with nothing filled in; and
   the note as it stands, `handover_note` with
@@ -3712,7 +3735,8 @@ Out of scope:
   it: whether the quote as last saved passes every check marking it final, or actioning it,
   makes, set by the store as it writes the quote's rows (a new quote's and each save's), from
   those rows read back as marking final reads them, so a quote that can be marked final or
-  actioned says true and one that cannot for a check says false; nothing else changes it, so a quote saved
+  actioned says true and one that cannot for a check says false; nothing else changes it, an
+  endorsement neither, whose entry passed when it was agreed, so a quote saved
   before the column was added holds none until its next save, and one final since before
   then, which takes no save, holds none unless whoever adds the column sets it in SQL
   (true for each final quote, which passed the checks to become one). Preview and the app
@@ -3768,6 +3792,7 @@ Out of scope:
   | Bind | No | Yes | No | No | No |
   | Action | No | No | No | Yes | No |
   | Undo | No | No | Current | No | Current |
+  | Endorse | No | Unless another is bound | Current | No | Current MTA |
   | MTA, Cancel policy | No | No | Current | No | Current MTA |
   | Create alternative | Yes | Yes | No | MTA only | No |
   | Duplicate | Yes | Yes | Yes | MTA only | MTA only |
@@ -3801,8 +3826,11 @@ Out of scope:
   too; and the period, that the `effective_date` held is no earlier than the earliest day a
   change of its source can take effect on and no later than `expiry_date`. The rules of an
   input the entry takes from its source, which nobody can put right on it, are not checked.
-  The earliest day is the source's inception, or, when the source is an MTA, that MTA's
-  effective date, so changes are dated in the order they are made. A
+  The earliest day is the latest of the source's inception, its own effective date when it is
+  an MTA, and the effective date of its newest endorsement, so changes are dated in the order
+  they are made: wording endorsed from 1 September is in the source at once, and an MTA of it
+  from 15 August would carry that wording early. An endorsement counts while nothing has been
+  saved since it, as a save writes the quote whole on the dates it then has. A
   final quote takes no save; Amend takes it back to draft, giving a reason, and its next
   save overwrites what was offered. Assigning works in every stage, and archiving in draft,
   final and quote, and each changes the quote's details alone, its values and
@@ -3883,6 +3911,75 @@ Out of scope:
   restored, as that entry could not be renewed. A final option can be renewed too, so a
   renewal restored, or made, after the Undo of a Bind is one of a final quote.
 
+  Endorse changes what an entry holds and not what it costs: an address, a name, a clause. A
+  final quote takes one while no other option of its reference is bound, and so does the
+  policy's current version, unless it is a cancellation. The entry keeps its stage, its
+  outputs, the release that priced it and who saved it and when. Its version and its
+  `content_version` move on, so an MTA or a cancellation at quote made of it is out of date,
+  which the app says before the endorsement is made, naming them.
+
+  *What it changes* is worked out once, by the server, from what the sheets send and the rows
+  stored, and that one list is what is checked, priced, written and kept in the history:
+
+  - An entry opened to endorse is read again, each row of a many-row table carrying its stored
+    index as text in a field of its own, `$row`, which no sheet shows and no pricing reads and
+    which stays with its row as `$kept` does. The row that carries it is that stored row,
+    wherever it is on the sheet and whatever its index now is. A row that carries none is a
+    row added, unless a typed index, or one of values, gives it the value of a stored row that
+    no row carries. A stored row that opened on the sheets and is on none of them is a row taken
+    off, as is one left with nothing in it. A `$row` that names no stored row of the table, or
+    is on two, is refused.
+  - A cell is changed when its text is not what the stored value reads as, and the value it
+    types to is not the one stored. So a number typed again with its separators changes
+    nothing, and nor does a stored value the form reads otherwise than it is held.
+  - A cell the sheets hide, for the values as endorsed, is left as it is stored. That holds for
+    one the endorsement itself hides, which the agreed price was made with. One it shows is
+    written as a save would write it, its default or false for a box left unticked, and is
+    checked as a changed cell is.
+  - What the sheets cannot hold is left as it is: a row the form no longer allows, and the
+    columns of the store the form does not hold, which stay with their row. What the app sets
+    of the quote is taken as stored, whatever the page sends.
+
+  *What refuses one*, before anything is priced: an effective date that is empty, after the
+  entry's expiry, or before the earliest day a change of it can take effect on; a changed
+  cell, or a cell of an added row, whose value is not of its column's type or breaks a rule of
+  its column, each named; a change to the quote's name, its policy dates or what says what a
+  change is, its type, effective date, reason and fee; a typed index left blank or on two rows; in a table that holds outputs, a row added,
+  taken off or given another index, since the row's agreed price would go with it, and a priced
+  item added or taken off is an MTA; the entry having moved on since it was opened; and
+  nothing changed. A field left alone is not checked, so one made required since stops
+  nothing.
+
+  *What it warns of.* The entry is priced twice on the running release, as stored and as
+  endorsed, and neither price is kept. The two differ by the list of changes alone: both have
+  the entry's own dates, both have today's rates, and an MTA is priced against the version it
+  changed. The endorsement warns of an output, validations aside, that differs between them, as
+  a save says its price moved, in how many rows and with both values in the first of them; of
+  a validation that passes as stored and fails as endorsed; and of a price that cannot be made, with why, whether the sheets, the
+  pipeline or its time ran out, though not of an app too busy to price, which is an error to
+  try again. With no warning it is written at once. With any, nothing is written: the
+  underwriter goes back, or gives a reason and applies it at the agreed price. It is a warning
+  and no refusal as the comparison proves nothing on its own: a referral note that repeats the
+  wording differs though no premium moves, and a factor under a minimum premium moves nothing.
+
+  Confirming does not price again, as an output that holds the time would then differ for ever.
+  The answer that warned holds the warnings as text the server signs, under a secret of its own
+  process, for the entry, its version, the effective date and the changes. The confirmation
+  sends the same endorsement and that text back with the reason, and one whose signature is not
+  of that endorsement is refused, to be checked again. So the history never holds a warning
+  made of other changes, and an app restarted between the two, on this release or another,
+  asks again.
+
+  *What it writes*, in one transaction that finds the entry at the version opened and still one
+  that takes an endorsement: each changed cell, each row added or taken off, and the index of
+  each row that moved, and no other cell of any table. A row of a numbered index moves up as
+  one above it is taken off, which is no change and is not listed. With them go
+  `modified_date`, `modified_by` and `haute_version`, and an activity row, `endorsed`, holding
+  the effective date, the reason where one was given, and as JSON text in `changes` each cell
+  changed, by its table, its row's index as it was before, its column and its values before and
+  after, null for none; each row added or taken off, whole; and what was warned of. The tables
+  hold the newest wording alone, whatever its date, and `changes` the earlier.
+
   Two of these at once leave what one after the other would. Every write of a quote the
   store keeps, a save and a note among them, and making a quote from another are each one
   transaction that first holds the option 1 row of the reference it acts on or makes from,
@@ -3910,7 +4007,7 @@ Out of scope:
   release with Bind is rolling out, the few minutes until its run ends, nothing is to be
   bound; one bound then is lost to nobody, and shows again once a release with Bind runs.
 
-  Each creation, save, bind, action and undo carries an operation key, bound to who sent it, the quote
+  Each creation, save, endorsement, bind, action and undo carries an operation key, bound to who sent it, the quote
   and what
   it does, and the first write under a key is the one that counts. One repeated under its
   key, as the page repeats one whose answer was lost, answers what the first did, before

@@ -6833,6 +6833,7 @@ export interface WorkbenchAppQuote {
     [k: string]: string | number | boolean | null;
   };
   earliest: string | null;
+  endorsed_from: string | null;
   final_at: string | null;
   final_by: string | null;
   label: string;
@@ -6920,15 +6921,59 @@ export interface WorkbenchAppQuoteActivityEntry {
     | 'bound'
     | 'actioned'
     | 'undone'
+    | 'endorsed'
     | 'noted'
     | 'exported';
   actor: string;
   assignee: string | null;
   at: string;
+  changes: WorkbenchAppQuoteChanged[];
+  effective_date: string | null;
   note: string | null;
   priced_release: string | null;
   reason: string | null;
   version: number | null;
+  warnings: WorkbenchAppEndorsementWarning[];
+}
+/**
+ * What an endorsement changed: a cell, by its ``column`` and its values ``before`` and
+ * ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
+ * its index as it was before, null in a one-row table.
+ */
+export interface WorkbenchAppQuoteChanged {
+  added: {
+    [k: string]: string | boolean;
+  } | null;
+  after: string | boolean | null;
+  before: string | boolean | null;
+  column: string | null;
+  removed: {
+    [k: string]: string | boolean;
+  } | null;
+  row: string | null;
+  table: string;
+}
+/**
+ * Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an
+ * ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
+ * ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.
+ */
+export interface WorkbenchAppEndorsementWarning {
+  column: string | null;
+  kind: 'output' | 'validation' | 'unpriced';
+  more: number;
+  problem: string | null;
+  rows: WorkbenchAppWarnedRow[];
+  table: string | null;
+  which: 'stored' | 'endorsed' | null;
+}
+/**
+ * An output's value in a row as the quote is stored and as it would be endorsed.
+ */
+export interface WorkbenchAppWarnedRow {
+  endorsed: unknown;
+  row: string | null;
+  stored: unknown;
 }
 /**
  * Everyone a quote is with, or was made, saved or changed by: those a quote can be

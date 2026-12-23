@@ -418,6 +418,10 @@ def _activity_table(metadata: MetaData, reference: str) -> Table:
         Column("note", _text(), nullable=True),
         Column("reason", _text(), nullable=True),
         Column("priced_release", _exact(RELEASE_LENGTH), nullable=True),
+        # An endorsement's: the day it takes effect on, and what it changed and was warned of,
+        # as JSON text (``_endorse``).
+        Column("effective_date", _date(), nullable=True),
+        Column("changes", _text(), nullable=True),
         UniqueConstraint("operation_key", name="haute_uq_activity_operation"),
         ForeignKeyConstraint(
             [reference, QUOTE_OPTION],

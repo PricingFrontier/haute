@@ -10,7 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self, cast
 
 from pydantic import (
@@ -846,6 +846,8 @@ class WorkbenchAppQuote(BaseModel):
     #: The earliest day a change can take effect on: this one's own, at quote, and otherwise one
     #: made of it; null when it is not known.
     earliest: str | None = None
+    #: The effective date of its newest endorsement; null when it has none, or was saved since.
+    endorsed_from: str | None = None
     #: What was done since an MTA or a cancellation at quote was made that it would undo, said
     #: as a clause; null while it can still be priced, saved and actioned, and for any other.
     out_of_date: str | None = None
@@ -967,6 +969,87 @@ class WorkbenchAppQuoteUndo(WorkbenchAppQuoteBind):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+class WorkbenchAppQuoteEndorsing(WorkbenchAppQuoteResponse):
+    """A quote opened to endorse: each row of its many-row tables names the stored row it is, and
+    ``leaves`` is the label of each MTA and cancellation at quote that endorsing it leaves out of
+    date."""
+
+    leaves: list[str] = Field(default_factory=list)
+
+
+class WorkbenchAppQuoteEndorseRequest(BaseModel):
+    """An endorsement of ``version`` of a quote from ``effective_date``: ``values`` as they stand
+    on the sheets it was opened to endorse on. ``operation`` makes a repeated one write once.
+    ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
+    is applied all the same."""
+
+    operation: str = Field(min_length=8, max_length=64)
+    form_revision: BoundedName
+    release: BoundedName
+    version: int = Field(ge=1)
+    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    effective_date: date
+    confirmed: str | None = None
+    reason: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _confirmed_with_a_reason(self) -> Self:
+        if (self.confirmed is None) != (not (self.reason or "").strip()):
+            raise ValueError("an endorsement that was warned of is confirmed with a reason")
+        return self
+
+
+class WorkbenchAppQuoteChanged(BaseModel):
+    """What an endorsement changed: a cell, by its ``column`` and its values ``before`` and
+    ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
+    its index as it was before, null in a one-row table."""
+
+    table: str
+    row: str | None = None
+    column: str | None = None
+    before: str | bool | None = None
+    after: str | bool | None = None
+    added: dict[str, str | bool] | None = None
+    removed: dict[str, str | bool] | None = None
+
+
+class WorkbenchAppWarnedRow(BaseModel):
+    """An output's value in a row as the quote is stored and as it would be endorsed."""
+
+    row: str | None = None
+    stored: Any = None
+    endorsed: Any = None
+
+
+class WorkbenchAppEndorsementWarning(BaseModel):
+    """Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an
+    ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
+    ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``."""
+
+    kind: Literal["output", "validation", "unpriced"]
+    table: str | None = None
+    column: str | None = None
+    rows: list[WorkbenchAppWarnedRow] = Field(default_factory=list)
+    more: int = 0
+    which: Literal["stored", "endorsed"] | None = None
+    problem: str | None = None
+
+
+class WorkbenchAppEndorsementCheck(BaseModel):
+    """What an endorsement was warned of, and the text that confirms it sent back."""
+
+    warnings: list[WorkbenchAppEndorsementWarning]
+    confirm: str
+
+
+class WorkbenchAppQuoteEndorseResponse(BaseModel):
+    """The quote as an endorsement left it, or the ``check`` it is to be confirmed after, with
+    nothing written."""
+
+    opened: WorkbenchAppQuoteResponse | None = None
+    check: WorkbenchAppEndorsementCheck | None = None
+
+
 class WorkbenchAppQuoteExport(WorkbenchAppQuoteChange):
     """A quote exported, at ``version`` of it, by its Export to an Excel workbook of cells, by
     the Export's id (``component``)."""
@@ -1001,6 +1084,7 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "bound",
         "actioned",
         "undone",
+        "endorsed",
         "noted",
         "exported",
     ]
@@ -1011,6 +1095,10 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
+    #: An endorsement's: the day it takes effect on, what it changed and what it was warned of.
+    effective_date: str | None = None
+    changes: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
+    warnings: list[WorkbenchAppEndorsementWarning] = Field(default_factory=list)
 
 
 class WorkbenchAppRelatedQuote(BaseModel):

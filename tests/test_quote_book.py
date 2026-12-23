@@ -1038,7 +1038,7 @@ def test_the_list_narrows_to_and_counts_each_stage(book: QuoteBook) -> None:
 
 
 def _sent_as_the_first_was_checked(
-    store: Target, rule: str, first: Any, second: Any
+    store: Target, rule: str, first: Any, second: Any, form: FormSpec = FORM
 ) -> tuple[Any, Any]:
     """What *first* and *second* each did, its answer or its refusal, *second* sent by another
     app once *first*'s *rule* has let it go on and before it writes: finished then, unless it
@@ -1053,7 +1053,7 @@ def _sent_as_the_first_was_checked(
     def opened() -> QuoteBook:
         return open_book(
             store.url,
-            FORM,
+            form,
             environment=store.environment,
             haute_version=HAUTE,
             sign_in=store.sign_in,
@@ -1269,15 +1269,15 @@ def test_a_list_whose_rows_and_options_bound_disagree_is_read_again(
 ) -> None:
     """As an Undo landing between the two reads leaves them: the row bound, and no version."""
     bind(book, final_quote(book))
-    read, between = book._versions, [1]
+    read, between = book._policies, [1]
 
     def moved(*args: Any) -> Any:
         if between[0]:
             between[0] -= 1
-            return {}
+            return replace(read(*args), versions={})
         return read(*args)
 
-    monkeypatch.setattr(book, "_versions", moved)
+    monkeypatch.setattr(book, "_policies", moved)
 
     (seen,) = book.page(actor=ANA, view="team").quotes
     assert (seen.stage, seen.bound_option) == ("bound", 1)

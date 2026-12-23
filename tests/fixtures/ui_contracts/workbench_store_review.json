@@ -869,6 +869,38 @@
           "numbered": false,
           "collation": null,
           "quotes": 0
+        },
+        {
+          "name": "effective_date",
+          "kind": "date",
+          "type": "DATE",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "changes",
+          "kind": "string",
+          "type": "TEXT",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
         }
       ],
       "primary_key": [

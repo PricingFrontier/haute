@@ -29033,6 +29033,95 @@
       "title": "WorkbenchAppEditingResponse",
       "type": "object"
     },
+    "WorkbenchAppEndorsementWarning": {
+      "description": "Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an\n``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and\n``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.",
+      "properties": {
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "kind": {
+          "enum": [
+            "output",
+            "validation",
+            "unpriced"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "more": {
+          "default": 0,
+          "title": "More",
+          "type": "integer"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Problem"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppWarnedRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table"
+        },
+        "which": {
+          "anyOf": [
+            {
+              "enum": [
+                "stored",
+                "endorsed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Which"
+        }
+      },
+      "required": [
+        "kind",
+        "table",
+        "column",
+        "rows",
+        "more",
+        "which",
+        "problem"
+      ],
+      "title": "WorkbenchAppEndorsementWarning",
+      "type": "object"
+    },
     "WorkbenchAppFormResponse": {
       "description": "The release's form, without its sample, with the revision a price quotes.",
       "properties": {
@@ -29362,6 +29451,18 @@
           "default": null,
           "title": "Earliest"
         },
+        "endorsed_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endorsed From"
+        },
         "final_at": {
           "anyOf": [
             {
@@ -29581,6 +29682,7 @@
         "bound_option",
         "current_option",
         "earliest",
+        "endorsed_from",
         "out_of_date",
         "final_by",
         "final_at",
@@ -29614,6 +29716,7 @@
             "bound",
             "actioned",
             "undone",
+            "endorsed",
             "noted",
             "exported"
           ],
@@ -29639,6 +29742,25 @@
         "at": {
           "title": "At",
           "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppQuoteChanged"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "effective_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective Date"
         },
         "note": {
           "anyOf": [
@@ -29687,6 +29809,13 @@
           ],
           "default": null,
           "title": "Version"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppEndorsementWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -29697,7 +29826,10 @@
         "assignee",
         "note",
         "reason",
-        "priced_release"
+        "priced_release",
+        "effective_date",
+        "changes",
+        "warnings"
       ],
       "title": "WorkbenchAppQuoteActivityEntry",
       "type": "object"
@@ -29831,6 +29963,124 @@
         "quote"
       ],
       "title": "WorkbenchAppQuoteChangeResponse",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteChanged": {
+      "description": "What an endorsement changed: a cell, by its ``column`` and its values ``before`` and\n``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is\nits index as it was before, null in a one-row table.",
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Added"
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "removed": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Removed"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "row",
+        "column",
+        "before",
+        "after",
+        "added",
+        "removed"
+      ],
+      "title": "WorkbenchAppQuoteChanged",
       "type": "object"
     },
     "WorkbenchAppQuoteCreateRequest": {
@@ -30407,6 +30657,38 @@
         "previous_version"
       ],
       "title": "WorkbenchAppReleaseResponse",
+      "type": "object"
+    },
+    "WorkbenchAppWarnedRow": {
+      "description": "An output's value in a row as the quote is stored and as it would be endorsed.",
+      "properties": {
+        "endorsed": {
+          "default": null,
+          "title": "Endorsed"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "stored": {
+          "default": null,
+          "title": "Stored"
+        }
+      },
+      "required": [
+        "row",
+        "stored",
+        "endorsed"
+      ],
+      "title": "WorkbenchAppWarnedRow",
       "type": "object"
     },
     "WorkbenchCatalogueCapacity": {

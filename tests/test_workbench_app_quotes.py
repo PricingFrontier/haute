@@ -1788,11 +1788,18 @@ def test_with_an_edit_role_only_those_holding_it_change_quotes(tmp_path: Path) -
                 "restore": {"version": 1},
                 "final": {"version": 1},
                 "amend": {"version": 1, "reason": "Broker asked"},
+                "endorse": {
+                    **body,
+                    "operation": "operation-000003",
+                    "version": 1,
+                    "effective_date": "2027-01-01",
+                },
             }
             changes = [
                 client.post(f"{address(quote)}/{path}", json=json, headers=reader)
                 for path, json in writes.items()
             ]
+            changes.append(client.get(f"{address(quote)}/endorse", headers=reader))
             # A reader prices the quote as it is shown, under its reference and option.
             shown = {k: body[k] for k in ("form_revision", "release")}
             priced = client.post(

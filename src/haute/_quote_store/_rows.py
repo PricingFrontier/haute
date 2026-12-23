@@ -68,11 +68,19 @@ PricedTables = dict[str, list[Any]]
 #: row through inserts and deletes, and a save writes it back. ``$`` starts no column's id or
 #: name, so it is never a cell.
 KEPT_KEY = "$kept"
+#: The field of a many-row table's row naming the stored row it is, by :func:`row_key`, on the
+#: sheets of a quote opened to endorse, and like the kept field in every other way.
+ROW_KEY = "$row"
 #: Each input table's kept columns, by table name, each by its name and kind.
 KeptColumns = Mapping[str, Sequence[tuple[str, str]]]
 
 #: Bound empty-row expansion independently of the number of populated schedule rows.
 MAX_NUMBERED_GAPS = 10_000
+
+
+def row_key(value: Any) -> str:
+    """A many-row table's stored index *value* as the text that names its row."""
+    return value.isoformat() if isinstance(value, date) else str(value)
 
 
 def _check_numbered_gaps(table: SchemaTable, positions: Collection[int]) -> None:
@@ -277,6 +285,17 @@ def input_rows(
     return rows
 
 
+def sheet_places(form: FormSpec, values: Values) -> dict[str, list[int]]:
+    """The number on the sheet, from 1, of each of the rows :func:`input_rows` makes of
+    *values* with their kept fields, by many-row table."""
+    _, numbers = quote_request_rows(form, values, carried=_carries_kept)
+    return {
+        table.name: numbers.get(table.name, [])
+        for table in form.data_schema.tables
+        if table.has_inputs and table.rows == "many"
+    }
+
+
 def _finite(value: Any) -> Any:
     """*value*, a float that is not finite as null."""
     return None if isinstance(value, float) and not math.isfinite(value) else value
@@ -447,14 +466,14 @@ def cells(
     kept: KeptColumns | None = None,
     *,
     whole: bool = False,
+    keyed: bool = False,
 ) -> tuple[Values, list[str]]:
-    """The values *rows* (by table name) read back as on the sheets, and each row that no longer
-    fits them: a many-row table's rows in its index's order (:func:`index_order`), a numbered
-    index's in their places, a gap a blank row and a row whose index is no number after them;
-    a row of an index of values whose value is no longer allowed left out and named as
-    ``table row N (value)``. With *kept*, each row carries its values in the store's columns
-    outside the form in its kept field (:data:`KEPT_KEY`). A cancellation's say which boxes are
-    unticked, and with *whole* so do any other's, to make one of."""
+    """The values *rows* (by table name) read back as on the sheets, a many-row table's in their
+    places (:func:`sheet_rows`), and each row that no longer fits them, named as ``table row N
+    (value)``. With *kept*, each row carries its values in the store's columns outside the form
+    in its kept field (:data:`KEPT_KEY`), and with *keyed*, a many-row table's says which stored
+    row it is (:data:`ROW_KEY`). A cancellation's say which boxes are unticked, and with *whole*
+    so do any other's, to make one of."""
     kept = kept or {}
     whole = whole or cancels(rows)
     values: Values = {}
@@ -468,37 +487,52 @@ def cells(
             if row:
                 values[table.name] = [row]
             continue
-        index = table.index
-        if index is None:
-            raise ValueError(f"{table.name} has many rows and no index")
-        stored = [row.get(index.name) for row in held]
-        ordered = [held[place] for place in index_order(index, stored)]
+        placed, left = sheet_rows(table, held)
+        dropped.extend(left)
         columns = kept.get(table.name, ())
-        if index.index == "numbered":
-            placed: dict[int, dict[str, Cell]] = {}
-            after: list[dict[str, Cell]] = []
-            for row in ordered:
-                number = _row_number(row.get(index.name))
-                cells_of = _row_cells(table, row, columns, whole=whole)
-                if number is None or number in placed:
-                    after.append(cells_of)
-                else:
-                    placed[number] = cells_of
-            _check_numbered_gaps(table, placed.keys())
-            listed = [placed.get(number, {}) for number in range(1, max(placed, default=0) + 1)]
-            listed.extend(after)
-        else:
-            allowed = set(index_values(index)) if index.index == "values" else None
-            listed = []
-            for place, row in enumerate(ordered, 1):
-                value = row.get(index.name)
-                if allowed is not None and value not in allowed:
-                    dropped.append(f"{table.name} row {place} ({value})")
-                    continue
-                listed.append(_row_cells(table, row, columns, whole=whole))
+        listed: list[dict[str, Cell]] = []
+        for stored in placed:
+            listed.append({})
+            if stored is not None:
+                listed[-1] = _row_cells(table, stored, columns, whole=whole)
+                if keyed and table.index is not None:
+                    listed[-1][ROW_KEY] = row_key(stored[table.index.name])
         if listed:
             values[table.name] = listed
     return values, dropped
+
+
+def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | None], list[str]]:
+    """The rows a many-row *table* of the store *held* in their places on the sheet, None for a
+    gap, and each that has none, named: in the index's order (:func:`index_order`), a numbered
+    index's at their numbers and a row whose index is no number after them; and a row of an index
+    of values whose value is no longer allowed left out."""
+    index = table.index
+    if index is None:
+        raise ValueError(f"{table.name} has many rows and no index")
+    ordered = [held[place] for place in index_order(index, [row.get(index.name) for row in held])]
+    if index.index == "numbered":
+        placed: dict[int, dict[str, Any]] = {}
+        after: list[dict[str, Any]] = []
+        for row in ordered:
+            number = _row_number(row.get(index.name))
+            if number is None or number in placed:
+                after.append(row)
+            else:
+                placed[number] = row
+        _check_numbered_gaps(table, placed.keys())
+        numbers = range(1, max(placed, default=0) + 1)
+        return [*(placed.get(number) for number in numbers), *after], []
+    allowed = set(index_values(index)) if index.index == "values" else None
+    listed: list[dict[str, Any] | None] = []
+    dropped: list[str] = []
+    for place, row in enumerate(ordered, 1):
+        value = row.get(index.name)
+        if allowed is not None and value not in allowed:
+            dropped.append(f"{table.name} row {place} ({value})")
+        else:
+            listed.append(row)
+    return listed, dropped
 
 
 def _row_number(value: Any) -> int | None:
