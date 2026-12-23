@@ -770,6 +770,11 @@ nothing else, the same for a new quote and an MTA.
   in the policy, and its premium is 0. *Held* is the original premium with any MTA since added
   to it, so a vessel added by an MTA is refunded for its days left too. `cancellation_fee`
   stays a column of its own, added once, and may be left empty.
+- **A refund typed over.** Decided on 23 December 2026, beside the fee: the underwriter can type
+  another refund over the one worked out, giving a reason, where the policy's wording returns
+  less, as after a claim, on a short-period scale or with a minimum premium. It is from nothing
+  to all the policy has been charged. `<name>_charged` holds the refund typed, the history keeps
+  it with the one worked out and the reason, and the fee is still added.
 - **What is saved.** The ticked column holds the premium as the policy now stands, which the
   next change starts from. Beside it Haute keeps `<name>_charged`, what this transaction
   charged: for a new quote or a renewal, the whole premium. A policy's cost is the charges of
@@ -827,15 +832,16 @@ charged for part of it twice; and rates that move in opposite directions can lea
 before equal to what is held. A flat fee is an output left unticked.
 
 Not in the first version: premiums and refunds for each vessel or other row, which need a
-place for the refund of a row taken off; short-period cancellation scales; a minimum retained
-premium; and a change that extends the policy.
+place for the refund of a row taken off; short-period scales and minimum retained premiums
+that Haute works out itself; and a change that extends the policy.
 
 **Acceptance:** With one column ticked and nothing else built, the table's rows charge what it
 says in the app, in Preview and as test quotes. An MTA on inception rates that do not give
 what is held cannot be actioned until its premium is agreed with a reason. A second MTA, and a
 cancellation after it, start from the premium the change before them left. The charges and
 the fee of a policy read from the database with SQL add up to its cost, worked out day by day.
-No pipeline node reads the version a change is made from.
+A cancellation's refund typed over, with its reason, is the one saved and counted. No pipeline
+node reads the version a change is made from.
 
 **Dependencies:** The decision above. WB-82 matters more once this is in: a renamed
 premium column leaves the held premium in the old one.
