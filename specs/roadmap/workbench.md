@@ -792,8 +792,11 @@ Cancelled that day instead, it refunds 4,800, or 4,750 after a fee of 50.
 Ticked, the server sets the effective date to the inception date and the date takes no typing, so
 the two never disagree. It is the one change dated before those already made: no MTA or
 endorsement holds its date back. They stay in the history as they were, and undoing the
-cancellation leaves the policy as it stood before it. The policy reads **Cancelled from
-inception** as soon as it is actioned, even where its inception is still to come. The fee and the
+cancellation leaves the policy as it stood before it. Its term reads **Cancelled from inception**
+as soon as it is actioned, even where its inception is still to come, and so does the policy in
+the Quotes list where that term is the one it is listed by. No other term changes: with next
+year's renewal cancelled from inception, this year's cover still reads Bound. The next term can
+begin from the inception date, as from any cancellation's. The fee and the
 override work as on any cancellation, so one that keeps the premium is a refund of 0 typed over
 it. Preview's **Cancel policy** and the test quotes have the tick too, and hold what the policy was
 charged beside the version being cancelled.
@@ -875,7 +878,9 @@ MTA whose old version cannot be priced is actioned on a typed charge, and one wh
 cannot be is not. A policy bound before the column was ticked, filled in at 1,000 with 1,000
 charged and cancelled halfway through, reports a cost of 500. Cancelled from inception after an
 MTA and an endorsement, a policy reports a cost of 0, or of the fee, and the same date typed
-without the tick is refused. A cancellation is saved, actioned, undone and exported with no
+without the tick is refused. A bound renewal cancelled from inception before it begins leaves the
+term in force reading Bound, and a term cancelled from inception lets the next be bound from that
+same day. A cancellation is saved, actioned, undone and exported with no
 pricing. No pipeline node reads the version a change is made from.
 
 **Dependencies:** None. The premium in force is Haute's own column, so renaming the premium column
