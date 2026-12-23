@@ -239,12 +239,12 @@ def _capstone_root_graph(
             description="API " + description,
         ),
         # Its tables and sample are the form's, given where it runs, so its config holds
-        # neither; unconnected, since a round trip never runs it.
+        # neither, only its own setting; unconnected, since a round trip never runs it.
         _node(
             workbench,
             "workbench_input",
             NodeType.WORKBENCH_INPUT,
-            _opaque({}),
+            _opaque({"previous_version": True}),
             description="workbench " + description,
         ),
         # Filled from the frames on its tables' ports, the form's; unconnected, as a round

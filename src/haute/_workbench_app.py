@@ -52,7 +52,13 @@ from haute._project_settings import settings_path
 from haute._types import PipelineGraph
 from haute._workbench_app_store import QuoteStoreClosedError, StoreGate, no_environment
 from haute._workbench_config import ENVIRONMENT_ENV, StoreEnvironment, store_environments
-from haute._workbench_form import FormSpec, form_revision, render_form
+from haute._workbench_form import (
+    PREVIOUS_KEY,
+    FormSpec,
+    form_revision,
+    render_form,
+    without_sample,
+)
 from haute._workbench_import import (
     ImportRefusedError,
     ImportSourceError,
@@ -60,7 +66,15 @@ from haute._workbench_import import (
     hosted_source,
     run_import,
 )
-from haute._workbench_tables import finite_document, priced_tables, quote_request
+from haute._workbench_nodes import reads_previous_version
+from haute._workbench_tables import (
+    finite_document,
+    previous_tables,
+    priced_tables,
+    quote_request,
+    unplaced_problem,
+    version_as_held,
+)
 from haute.deploy._request_limits import (
     RequestBodyHeaderError,
     RequestBodyLimitError,
@@ -311,7 +325,7 @@ def write_release(
     """Beside the bundle already in *release_dir*: the form without its sample, what the
     release is, named for the *runtime* it prices on too, with the quote store's
     *environments*, and the entry point."""
-    shipped = render_form(form.model_copy(update={"sample": {}})).encode("utf-8")
+    shipped = render_form(without_sample(form)).encode("utf-8")
     # Written as rendered, so the file's revision is the one the release records.
     (release_dir / FORM_FILE).write_bytes(shipped)
     manifest = json.loads((release_dir / MANIFEST_FILE).read_text(encoding="utf-8"))
@@ -789,6 +803,7 @@ def create_app(
         if each.get("source_file"):
             each["source_file"] = str(release_dir.resolve() / Path(each["source_file"]).name)
     graph = PipelineGraph.model_validate(shipped_graph)
+    previous_version = reads_previous_version(graph)
     input_node_ids: list[str] = manifest["input_node_ids"]
     output_node_id: str = manifest["output_node_id"]
     output_fields: list[str] | None = manifest.get("output_fields")
@@ -924,6 +939,7 @@ def create_app(
             quotes=await run_in_threadpool(gate.state),
             can_edit=request.state.can_edit,
             environment=environment_name(),
+            previous_version=previous_version,
         )
 
     @app.get("/api/app/form", response_model=WorkbenchAppFormResponse)
@@ -934,11 +950,14 @@ def create_app(
     # parsed: an oversized body is refused before it is held in memory whole.
     body_limit = deploy_quote_request_body_limit_bytes()
 
-    async def price_values(values: WorkbenchValues) -> Pricing:
-        """*values* priced through the release's pipeline, or an HTTP error saying why not."""
+    async def price_values(values: WorkbenchValues, previous: Mapping[str, Any] | None) -> Pricing:
+        """*values* priced through the release's pipeline, on the *previous* version of the
+        policy they change as a request holds it, None for a new quote's; or an HTTP error saying
+        why not."""
         request = quote_request(form, values)
         if not request:
             raise UnprocessableError("Type the quote first")
+        sent = request if previous is None else {**request, PREVIOUS_KEY: previous}
 
         def score() -> Mapping[str, Any]:
             # The admission is held until the answer is the document sent back: rendering
@@ -949,7 +968,7 @@ def create_app(
             try:
                 result = score_graph(
                     graph=graph,
-                    input_df=QuoteRequest((request,)),
+                    input_df=QuoteRequest((sent,)),
                     input_node_ids=input_node_ids,
                     output_node_id=output_node_id,
                     artifact_paths=artifact_paths,
@@ -1000,6 +1019,17 @@ def create_app(
             tables=priced_tables(document), request=to_json_safe(request), document=document
         )
 
+    from haute._workbench_app_quotes import QuoteApp, change_priced, quote_router
+
+    quote_app = QuoteApp(
+        release_id=release.id,
+        form_revision=release.form_revision,
+        form=form,
+        gate=gate,
+        price=price_values,
+        previous_version=previous_version,
+    )
+
     @app.post("/api/app/price", response_model=WorkbenchAppPriceResponse)
     async def price(http: Request) -> Any:
         try:
@@ -1027,7 +1057,19 @@ def create_app(
             await run_in_threadpool(gate.book)
         except QuoteStoreClosedError as refusal:
             raise RequestRefusedError(refusal.detail, status_code=503) from None
-        pricing = await price_values(body.values)
+        values = body.values
+        previous: Mapping[str, Any] | None = None
+        if body.previous is not None:
+            previous = version_as_held(form, body.previous.model_dump())
+            unplaced = unplaced_problem(previous_tables(form), previous["inputs"])
+            if unplaced is not None:
+                raise UnprocessableError(f"The quote cannot be priced: {unplaced}.")
+        if body.entry is not None:
+            named = body.entry
+            values, previous = await change_priced(
+                quote_app, named.reference, named.option, values, http.state.principal
+            )
+        pricing = await price_values(values, previous)
         return WorkbenchAppPriceResponse(tables=pricing.tables, request=pricing.request)
 
     reach: Callable[[str], Source] = (
@@ -1078,19 +1120,7 @@ def create_app(
             ) from None
         return WorkbenchImportResponse(table=imported.table, mode=imported.mode, rows=imported.rows)
 
-    from haute._workbench_app_quotes import QuoteApp, quote_router
-
-    app.include_router(
-        quote_router(
-            QuoteApp(
-                release_id=release.id,
-                form_revision=release.form_revision,
-                form=form,
-                gate=gate,
-                price=price_values,
-            )
-        )
-    )
+    app.include_router(quote_router(quote_app))
 
     app.mount("/assets", StaticFiles(directory=static / "assets", check_dir=False), name="assets")
 

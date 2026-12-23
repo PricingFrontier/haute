@@ -120,6 +120,10 @@ class ApiInputConfig(NodeConfigBase, total=False):
 class WorkbenchInputConfig(NodeConfigBase, total=False):
     """A Workbench Input: given its tables and sample from the project's form wherever it runs."""
 
+    previous_version: bool
+    """Whether the node also gives the version of the policy an MTA or a cancellation is made
+    from, each of the form's tables again under `previous_<table>_input` and
+    `previous_<table>_output`. Off unless `true`."""
     tables: list[dict[str, Any]]
     """The form's input tables, given to the node where it runs; never stored in its config file."""
     sample: dict[str, Any]

@@ -10277,7 +10277,7 @@
     },
     "ExportWidget": {
       "additionalProperties": false,
-      "description": "An Export: a button an underwriter presses to take the quote's tables out to a file;\na saved quote is in the store's database already. It shows no schema columns and takes\nnothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final quote\nin the underwriter app; every other is drawn disabled where the sheets are used.",
+      "description": "An Export: a button an underwriter presses to take the quote's tables out to a file;\na saved quote is in the store's database already. It shows no schema columns and takes\nnothing typed. Only an Excel workbook of cells runs yet, in Preview and on a quote in the\nunderwriter app; every other is drawn disabled where the sheets are used.",
       "properties": {
         "h": {
           "exclusiveMinimum": 0,
@@ -10748,6 +10748,17 @@
           "title": "Pages",
           "type": "array"
         },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreviousVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "sample": {
           "additionalProperties": {
             "items": {
@@ -10787,7 +10798,8 @@
         "theme",
         "schema",
         "pages",
-        "sample"
+        "sample",
+        "previous"
       ],
       "title": "FormSpec",
       "type": "object"
@@ -13637,6 +13649,48 @@
         "align"
       ],
       "title": "HeadingWidget",
+      "type": "object"
+    },
+    "HeldSample": {
+      "additionalProperties": false,
+      "description": "The sample the workbench view holds, saved or not: its values by table, and the\nversion it changes when it is an MTA or a cancellation.",
+      "properties": {
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PreviousVersion"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "values": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": "Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "values",
+        "previous"
+      ],
+      "title": "HeldSample",
       "type": "object"
     },
     "HttpImport": {
@@ -22864,6 +22918,28 @@
       "title": "PreviewSeedPlanEntry",
       "type": "object"
     },
+    "PreviousVersion": {
+      "additionalProperties": false,
+      "description": "The version of the policy an MTA or a cancellation is made from, as a request's\n:data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,\nan object for a one-row table and a list for a many-row one. Read through the tables\n(``haute._workbench_input.read_quote``), which say what does not fit them. The editor\ncarries it, so a whole number past 2^53, which a browser would round, is its text, and\n:func:`haute._workbench_tables.previewed_quote` reads it back.",
+      "properties": {
+        "inputs": {
+          "additionalProperties": true,
+          "title": "Inputs",
+          "type": "object"
+        },
+        "outputs": {
+          "additionalProperties": true,
+          "title": "Outputs",
+          "type": "object"
+        }
+      },
+      "required": [
+        "inputs",
+        "outputs"
+      ],
+      "title": "PreviousVersion",
+      "type": "object"
+    },
     "ProjectFileDeleteResponse": {
       "description": "A deleted file, with the save-ledger capture of a pipeline-place delete.",
       "properties": {
@@ -28957,6 +29033,117 @@
       "title": "WorkbenchAppEditingResponse",
       "type": "object"
     },
+    "WorkbenchAppEndorsementCheck": {
+      "description": "What an endorsement was warned of, and the text that confirms it sent back.",
+      "properties": {
+        "confirm": {
+          "title": "Confirm",
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppEndorsementWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "warnings",
+        "confirm"
+      ],
+      "title": "WorkbenchAppEndorsementCheck",
+      "type": "object"
+    },
+    "WorkbenchAppEndorsementWarning": {
+      "description": "Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an\n``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and\n``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.",
+      "properties": {
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "kind": {
+          "enum": [
+            "output",
+            "validation",
+            "unpriced"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "more": {
+          "default": 0,
+          "title": "More",
+          "type": "integer"
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Problem"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppWarnedRow"
+          },
+          "title": "Rows",
+          "type": "array"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table"
+        },
+        "which": {
+          "anyOf": [
+            {
+              "enum": [
+                "stored",
+                "endorsed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Which"
+        }
+      },
+      "required": [
+        "kind",
+        "table",
+        "column",
+        "rows",
+        "more",
+        "which",
+        "problem"
+      ],
+      "title": "WorkbenchAppEndorsementWarning",
+      "type": "object"
+    },
     "WorkbenchAppFormResponse": {
       "description": "The release's form, without its sample, with the revision a price quotes.",
       "properties": {
@@ -29063,13 +29250,849 @@
       "title": "WorkbenchAppPeopleResponse",
       "type": "object"
     },
-    "WorkbenchAppPriceRequest": {
-      "description": "A quote typed into the app's sheets, with the form revision and the release the page\nwas drawn from.",
+    "WorkbenchAppPoliciesResponse": {
+      "description": "A page of a list of references, the cursor of the next, and each list's and status's count\nof them.",
       "properties": {
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "object"
+        },
+        "next_cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Cursor"
+        },
+        "policies": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppPolicyRow"
+          },
+          "title": "Policies",
+          "type": "array"
+        }
+      },
+      "required": [
+        "policies",
+        "next_cursor",
+        "counts"
+      ],
+      "title": "WorkbenchAppPoliciesResponse",
+      "type": "object"
+    },
+    "WorkbenchAppPolicyEntry": {
+      "description": "An entry in progress under a reference, as the Quotes page names it.",
+      "properties": {
+        "assignee": {
+          "title": "Assignee",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "new",
+            "mta",
+            "cancellation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "option": {
+          "title": "Option",
+          "type": "integer"
+        },
+        "stage": {
+          "enum": [
+            "draft",
+            "final",
+            "bound",
+            "quote",
+            "actioned"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "term": {
+          "title": "Term",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "option",
+        "term",
+        "kind",
+        "number",
+        "stage",
+        "assignee"
+      ],
+      "title": "WorkbenchAppPolicyEntry",
+      "type": "object"
+    },
+    "WorkbenchAppPolicyQuote": {
+      "description": "An entry of a policy, as the policy's page shows it.",
+      "properties": {
+        "archived": {
+          "default": false,
+          "title": "Archived",
+          "type": "boolean"
+        },
+        "archived_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Archived At"
+        },
+        "archived_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Archived By"
+        },
+        "assignee": {
+          "title": "Assignee",
+          "type": "string"
+        },
+        "bound_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bound Option"
+        },
+        "content_version": {
+          "title": "Content Version",
+          "type": "integer"
+        },
+        "current_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Option"
+        },
+        "details": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": "Details",
+          "type": "object"
+        },
+        "earliest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest"
+        },
+        "endorsed_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endorsed From"
+        },
+        "endorsements": {
+          "title": "Endorsements",
+          "type": "integer"
+        },
+        "final_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final At"
+        },
+        "final_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final By"
+        },
+        "kind": {
+          "enum": [
+            "new",
+            "mta",
+            "cancellation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "locked_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked At"
+        },
+        "locked_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked By"
+        },
+        "next_bound": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Bound"
+        },
+        "note": {
+          "default": "",
+          "title": "Note",
+          "type": "string"
+        },
+        "note_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note At"
+        },
+        "note_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note By"
+        },
+        "number": {
+          "title": "Number",
+          "type": "integer"
+        },
+        "option": {
+          "title": "Option",
+          "type": "integer"
+        },
+        "out_of_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Out Of Date"
+        },
+        "previous_ends": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Ends"
+        },
+        "priced": {
+          "default": false,
+          "title": "Priced",
+          "type": "boolean"
+        },
+        "priced_release": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Priced Release"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "relation": {
+          "anyOf": [
+            {
+              "enum": [
+                "duplicate",
+                "renewal",
+                "alternative",
+                "mta",
+                "cancellation"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Relation"
+        },
+        "saved_at": {
+          "title": "Saved At",
+          "type": "string"
+        },
+        "saved_by": {
+          "title": "Saved By",
+          "type": "string"
+        },
+        "source_label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Label"
+        },
+        "source_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Option"
+        },
+        "source_reference": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Reference"
+        },
+        "stage": {
+          "enum": [
+            "draft",
+            "final",
+            "bound",
+            "quote",
+            "actioned"
+          ],
+          "title": "Stage",
+          "type": "string"
+        },
+        "term": {
+          "title": "Term",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reference",
+        "option",
+        "label",
+        "title",
+        "details",
+        "stage",
+        "assignee",
+        "archived",
+        "version",
+        "content_version",
+        "saved_at",
+        "saved_by",
+        "priced",
+        "priced_release",
+        "term",
+        "bound_option",
+        "current_option",
+        "previous_ends",
+        "next_bound",
+        "earliest",
+        "endorsements",
+        "endorsed_from",
+        "out_of_date",
+        "final_by",
+        "final_at",
+        "locked_by",
+        "locked_at",
+        "archived_by",
+        "archived_at",
+        "note",
+        "note_by",
+        "note_at",
+        "source_reference",
+        "source_option",
+        "source_label",
+        "relation",
+        "kind",
+        "number"
+      ],
+      "title": "WorkbenchAppPolicyQuote",
+      "type": "object"
+    },
+    "WorkbenchAppPolicyRenewal": {
+      "description": "A reference a policy was renewed to, which of its entries was, by its option, and whether\nevery entry under it is archived.",
+      "properties": {
+        "archived": {
+          "title": "Archived",
+          "type": "boolean"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "source_option": {
+          "title": "Source Option",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reference",
+        "source_option",
+        "archived"
+      ],
+      "title": "WorkbenchAppPolicyRenewal",
+      "type": "object"
+    },
+    "WorkbenchAppPolicyResponse": {
+      "description": "Everything under one reference: its entries in the order they were made, the option that\nleads it, the one in force today (null while none is), and the references it was renewed\nto.",
+      "properties": {
+        "archived": {
+          "default": false,
+          "title": "Archived",
+          "type": "boolean"
+        },
+        "broker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Broker"
+        },
+        "cancelled_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cancelled From"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppPolicyQuote"
+          },
+          "title": "Entries",
+          "type": "array"
+        },
+        "in_force": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "In Force"
+        },
+        "in_progress": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppPolicyEntry"
+          },
+          "title": "In Progress",
+          "type": "array"
+        },
+        "inception_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inception Date"
+        },
+        "insured": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Insured"
+        },
+        "leads": {
+          "title": "Leads",
+          "type": "integer"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "renewed_to": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppPolicyRenewal"
+          },
+          "title": "Renewed To",
+          "type": "array"
+        },
+        "renews_on": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Renews On"
+        },
+        "saved_at": {
+          "title": "Saved At",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "final",
+            "bound",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "term": {
+          "title": "Term",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "title",
+        "insured",
+        "broker",
+        "inception_date",
+        "term",
+        "status",
+        "cancelled_from",
+        "renews_on",
+        "archived",
+        "in_progress",
+        "saved_at",
+        "entries",
+        "leads",
+        "in_force",
+        "renewed_to"
+      ],
+      "title": "WorkbenchAppPolicyResponse",
+      "type": "object"
+    },
+    "WorkbenchAppPolicyRow": {
+      "description": "A reference as the Quotes page lists it: what its leading entry holds, where it stands,\nwhat is in progress under it, and when any entry of it was last saved.",
+      "properties": {
+        "archived": {
+          "default": false,
+          "title": "Archived",
+          "type": "boolean"
+        },
+        "broker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Broker"
+        },
+        "cancelled_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cancelled From"
+        },
+        "in_progress": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppPolicyEntry"
+          },
+          "title": "In Progress",
+          "type": "array"
+        },
+        "inception_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inception Date"
+        },
+        "insured": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Insured"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        },
+        "renews_on": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Renews On"
+        },
+        "saved_at": {
+          "title": "Saved At",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "draft",
+            "final",
+            "bound",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "term": {
+          "title": "Term",
+          "type": "integer"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "title",
+        "insured",
+        "broker",
+        "inception_date",
+        "term",
+        "status",
+        "cancelled_from",
+        "renews_on",
+        "archived",
+        "in_progress",
+        "saved_at"
+      ],
+      "title": "WorkbenchAppPolicyRow",
+      "type": "object"
+    },
+    "WorkbenchAppPreviousVersion": {
+      "description": "The version of the policy an MTA or a cancellation changes, as a request holds it under\n``haute_previous``: its inputs and its outputs, each table's under its name.",
+      "properties": {
+        "inputs": {
+          "additionalProperties": true,
+          "maxProperties": 10000,
+          "propertyNames": {
+            "maxLength": 512
+          },
+          "title": "Inputs",
+          "type": "object"
+        },
+        "outputs": {
+          "additionalProperties": true,
+          "maxProperties": 10000,
+          "propertyNames": {
+            "maxLength": 512
+          },
+          "title": "Outputs",
+          "type": "object"
+        }
+      },
+      "required": [
+        "inputs",
+        "outputs"
+      ],
+      "title": "WorkbenchAppPreviousVersion",
+      "type": "object"
+    },
+    "WorkbenchAppPriceRequest": {
+      "description": "A quote typed into the app's sheets, with the form revision and the release the page\nwas drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store\nholds the version it changes; one the app does not keep gives that version (``previous``).",
+      "properties": {
+        "entry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppQuoteEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "form_revision": {
           "maxLength": 512,
           "title": "Form Revision",
           "type": "string"
+        },
+        "previous": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppPreviousVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "release": {
           "maxLength": 512,
@@ -29143,7 +30166,7 @@
       "type": "object"
     },
     "WorkbenchAppQuote": {
-      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final or archived it and when. Times are ISO 8601, in UTC.",
+      "description": "An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,\nwith who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,\nin UTC.",
       "properties": {
         "archived": {
           "default": false,
@@ -29178,6 +30201,34 @@
           "title": "Assignee",
           "type": "string"
         },
+        "bound_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bound Option"
+        },
+        "content_version": {
+          "title": "Content Version",
+          "type": "integer"
+        },
+        "current_option": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Current Option"
+        },
         "details": {
           "additionalProperties": {
             "anyOf": [
@@ -29200,6 +30251,34 @@
           },
           "title": "Details",
           "type": "object"
+        },
+        "earliest": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earliest"
+        },
+        "endorsed_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Endorsed From"
+        },
+        "endorsements": {
+          "title": "Endorsements",
+          "type": "integer"
         },
         "final_at": {
           "anyOf": [
@@ -29228,6 +30307,42 @@
         "label": {
           "title": "Label",
           "type": "string"
+        },
+        "locked_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked At"
+        },
+        "locked_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locked By"
+        },
+        "next_bound": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Bound"
         },
         "note": {
           "default": "",
@@ -29262,6 +30377,30 @@
           "title": "Option",
           "type": "integer"
         },
+        "out_of_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Out Of Date"
+        },
+        "previous_ends": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Previous Ends"
+        },
         "priced": {
           "default": false,
           "title": "Priced",
@@ -29289,7 +30428,9 @@
               "enum": [
                 "duplicate",
                 "renewal",
-                "alternative"
+                "alternative",
+                "mta",
+                "cancellation"
               ],
               "type": "string"
             },
@@ -29347,10 +30488,17 @@
         "stage": {
           "enum": [
             "draft",
-            "final"
+            "final",
+            "bound",
+            "quote",
+            "actioned"
           ],
           "title": "Stage",
           "type": "string"
+        },
+        "term": {
+          "title": "Term",
+          "type": "integer"
         },
         "title": {
           "title": "Title",
@@ -29371,12 +30519,24 @@
         "assignee",
         "archived",
         "version",
+        "content_version",
         "saved_at",
         "saved_by",
         "priced",
         "priced_release",
+        "term",
+        "bound_option",
+        "current_option",
+        "previous_ends",
+        "next_bound",
+        "earliest",
+        "endorsements",
+        "endorsed_from",
+        "out_of_date",
         "final_by",
         "final_at",
+        "locked_by",
+        "locked_at",
         "archived_by",
         "archived_at",
         "note",
@@ -29391,7 +30551,7 @@
       "type": "object"
     },
     "WorkbenchAppQuoteActivityEntry": {
-      "description": "One thing done to a quote: what, by whom and when, the version it left the quote at\n(none for a note or an export), and what it carried.",
+      "description": "One thing done to a quote: what, by whom and when, the version it left the quote at (the\nversion exported for an export, none for a note), and what it carried.",
       "properties": {
         "action": {
           "enum": [
@@ -29402,6 +30562,10 @@
             "restored",
             "finalised",
             "amended",
+            "bound",
+            "actioned",
+            "undone",
+            "endorsed",
             "noted",
             "exported"
           ],
@@ -29427,6 +30591,25 @@
         "at": {
           "title": "At",
           "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppQuoteChanged"
+          },
+          "title": "Changes",
+          "type": "array"
+        },
+        "effective_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Effective Date"
         },
         "note": {
           "anyOf": [
@@ -29475,6 +30658,13 @@
           ],
           "default": null,
           "title": "Version"
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchAppEndorsementWarning"
+          },
+          "title": "Warnings",
+          "type": "array"
         }
       },
       "required": [
@@ -29485,7 +30675,10 @@
         "assignee",
         "note",
         "reason",
-        "priced_release"
+        "priced_release",
+        "effective_date",
+        "changes",
+        "warnings"
       ],
       "title": "WorkbenchAppQuoteActivityEntry",
       "type": "object"
@@ -29571,6 +30764,28 @@
       "title": "WorkbenchAppQuoteAssign",
       "type": "object"
     },
+    "WorkbenchAppQuoteBind": {
+      "description": "A final quote bound, or an MTA or a cancellation actioned. ``operation`` makes a repeated\none write once.",
+      "properties": {
+        "operation": {
+          "maxLength": 64,
+          "minLength": 8,
+          "title": "Operation",
+          "type": "string"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "operation"
+      ],
+      "title": "WorkbenchAppQuoteBind",
+      "type": "object"
+    },
     "WorkbenchAppQuoteChange": {
       "description": "A change to a quote, made on ``version`` of it.",
       "properties": {
@@ -29599,8 +30814,126 @@
       "title": "WorkbenchAppQuoteChangeResponse",
       "type": "object"
     },
+    "WorkbenchAppQuoteChanged": {
+      "description": "What an endorsement changed: a cell, by its ``column`` and its values ``before`` and\n``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is\nits index as it was before, null in a one-row table.",
+      "properties": {
+        "added": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Added"
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "After"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Before"
+        },
+        "column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Column"
+        },
+        "removed": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Removed"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "table": {
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "row",
+        "column",
+        "before",
+        "after",
+        "added",
+        "removed"
+      ],
+      "title": "WorkbenchAppQuoteChanged",
+      "type": "object"
+    },
     "WorkbenchAppQuoteCreateRequest": {
-      "description": "A new quote, made unpriced from the values on the sheets and priced as it opens.\n``operation`` makes a repeated creation make one quote; ``reference`` is the reference the\nunderwriter keyed, which every creation but an alternative's names; an alternative takes\nits source's.",
+      "description": "A new quote, made unpriced from the values on the sheets and priced as it opens.\n``operation`` makes a repeated creation make one quote; ``reference`` is the reference the\nunderwriter keyed, which every creation names but an alternative's, an MTA's, a\ncancellation's and that of a renewal that continues, which take their source's.",
       "properties": {
         "form_revision": {
           "maxLength": 512,
@@ -29680,6 +31013,240 @@
         "values"
       ],
       "title": "WorkbenchAppQuoteCreateRequest",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteEndorseRequest": {
+      "description": "An endorsement of ``version`` of a quote from ``effective_date``: ``values`` as they stand\non the sheets it was opened to endorse on. ``operation`` makes a repeated one write once.\n``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it\nis applied all the same.",
+      "properties": {
+        "confirmed": {
+          "anyOf": [
+            {
+              "maxLength": 16777216,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Confirmed"
+        },
+        "effective_date": {
+          "maxLength": 10,
+          "title": "Effective Date",
+          "type": "string"
+        },
+        "form_revision": {
+          "maxLength": 512,
+          "title": "Form Revision",
+          "type": "string"
+        },
+        "operation": {
+          "maxLength": 64,
+          "minLength": 8,
+          "title": "Operation",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "release": {
+          "maxLength": 512,
+          "title": "Release",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "maxLength": 16777216,
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "maxProperties": 10000,
+              "propertyNames": {
+                "maxLength": 512
+              },
+              "type": "object"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "maxProperties": 10000,
+          "propertyNames": {
+            "maxLength": 512
+          },
+          "title": "Values",
+          "type": "object"
+        },
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "operation",
+        "form_revision",
+        "release",
+        "version",
+        "values",
+        "effective_date"
+      ],
+      "title": "WorkbenchAppQuoteEndorseRequest",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteEndorseResponse": {
+      "description": "The quote as an endorsement left it, or the ``check`` it is to be confirmed after, with\nnothing written.",
+      "properties": {
+        "check": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppEndorsementCheck"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "opened": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkbenchAppQuoteResponse"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "opened",
+        "check"
+      ],
+      "title": "WorkbenchAppQuoteEndorseResponse",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteEndorsing": {
+      "description": "A quote opened to endorse: each row of its many-row tables names the stored row it is, and\n``leaves`` is the label of each MTA and cancellation at quote that endorsing it leaves out of\ndate.",
+      "properties": {
+        "dropped": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Dropped",
+          "type": "array"
+        },
+        "leaves": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Leaves",
+          "type": "array"
+        },
+        "moved": {
+          "default": false,
+          "title": "Moved",
+          "type": "boolean"
+        },
+        "quote": {
+          "$ref": "#/$defs/WorkbenchAppQuote"
+        },
+        "request": {
+          "additionalProperties": true,
+          "title": "Request",
+          "type": "object"
+        },
+        "tables": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tables"
+        },
+        "values": {
+          "additionalProperties": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": "Values",
+          "type": "object"
+        }
+      },
+      "required": [
+        "quote",
+        "values",
+        "tables",
+        "request",
+        "dropped",
+        "moved",
+        "leaves"
+      ],
+      "title": "WorkbenchAppQuoteEndorsing",
+      "type": "object"
+    },
+    "WorkbenchAppQuoteEntry": {
+      "description": "A quote the app keeps, by its reference and option.",
+      "properties": {
+        "option": {
+          "minimum": 1,
+          "title": "Option",
+          "type": "integer"
+        },
+        "reference": {
+          "maxLength": 400,
+          "minLength": 1,
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "option"
+      ],
+      "title": "WorkbenchAppQuoteEntry",
       "type": "object"
     },
     "WorkbenchAppQuoteNote": {
@@ -29867,6 +31434,24 @@
     "WorkbenchAppQuoteSource": {
       "description": "The quote a new quote is made from, and how.",
       "properties": {
+        "content_version": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Version"
+        },
+        "continues": {
+          "default": false,
+          "title": "Continues",
+          "type": "boolean"
+        },
         "option": {
           "minimum": 1,
           "title": "Option",
@@ -29882,7 +31467,9 @@
           "enum": [
             "duplicate",
             "renewal",
-            "alternative"
+            "alternative",
+            "mta",
+            "cancellation"
           ],
           "title": "Relation",
           "type": "string"
@@ -29942,42 +31529,33 @@
       "title": "WorkbenchAppQuoteStore",
       "type": "object"
     },
-    "WorkbenchAppQuotesResponse": {
-      "description": "A page of a list of quotes, the cursor of the next, and each list's and stage's\ncount.",
+    "WorkbenchAppQuoteUndo": {
+      "description": "Why a bound quote is taken back to final, or an actioned change to quote.",
       "properties": {
-        "counts": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "title": "Counts",
-          "type": "object"
+        "operation": {
+          "maxLength": 64,
+          "minLength": 8,
+          "title": "Operation",
+          "type": "string"
         },
-        "next_cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Next Cursor"
+        "reason": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
         },
-        "quotes": {
-          "items": {
-            "$ref": "#/$defs/WorkbenchAppQuote"
-          },
-          "title": "Quotes",
-          "type": "array"
+        "version": {
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
         }
       },
       "required": [
-        "quotes",
-        "next_cursor",
-        "counts"
+        "version",
+        "operation",
+        "reason"
       ],
-      "title": "WorkbenchAppQuotesResponse",
+      "title": "WorkbenchAppQuoteUndo",
       "type": "object"
     },
     "WorkbenchAppRelatedQuote": {
@@ -29999,7 +31577,9 @@
           "enum": [
             "duplicate",
             "renewal",
-            "alternative"
+            "alternative",
+            "mta",
+            "cancellation"
           ],
           "title": "Relation",
           "type": "string"
@@ -30078,6 +31658,10 @@
           "title": "Pipeline Name",
           "type": "string"
         },
+        "previous_version": {
+          "title": "Previous Version",
+          "type": "boolean"
+        },
         "principal": {
           "title": "Principal",
           "type": "string"
@@ -30097,9 +31681,42 @@
         "quotes",
         "edit_role",
         "can_edit",
-        "environment"
+        "environment",
+        "previous_version"
       ],
       "title": "WorkbenchAppReleaseResponse",
+      "type": "object"
+    },
+    "WorkbenchAppWarnedRow": {
+      "description": "An output's value in a row as the quote is stored and as it would be endorsed.",
+      "properties": {
+        "endorsed": {
+          "default": null,
+          "title": "Endorsed"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Row"
+        },
+        "stored": {
+          "default": null,
+          "title": "Stored"
+        }
+      },
+      "required": [
+        "row",
+        "stored",
+        "endorsed"
+      ],
+      "title": "WorkbenchAppWarnedRow",
       "type": "object"
     },
     "WorkbenchCatalogueCapacity": {
@@ -30511,6 +32128,11 @@
           },
           "title": "Input Mapping",
           "type": "object"
+        },
+        "previous_version": {
+          "description": "Whether the node also gives the version of the policy an MTA or a cancellation is made\nfrom, each of the form's tables again under `previous_<table>_input` and\n`previous_<table>_output`. Off unless `true`.",
+          "title": "Previous Version",
+          "type": "boolean"
         },
         "sample": {
           "additionalProperties": true,
@@ -31148,6 +32770,10 @@
           "title": "Port",
           "type": "string"
         },
+        "previous": {
+          "title": "Previous",
+          "type": "boolean"
+        },
         "reference": {
           "anyOf": [
             {
@@ -31179,6 +32805,7 @@
       "required": [
         "name",
         "side",
+        "previous",
         "port",
         "rows",
         "columns",
@@ -31192,8 +32819,15 @@
       "type": "object"
     },
     "WorkbenchTablesResponse": {
-      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while\nbuilding, as a request holds it: ``{}`` for none; ``response_tables`` are the tables a\npriced quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.",
+      "description": "The workbench's tables, as the pipeline holds them, as its form defines them now.\n\n``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them\nwith Previous version on; ``sample`` is the sample quote typed while building, as a\nrequest holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote\nfills in, in the same shape, which a Workbench Output fills: ``[]`` for none.",
       "properties": {
+        "previous_tables": {
+          "items": {
+            "$ref": "#/$defs/WorkbenchTable"
+          },
+          "title": "Previous Tables",
+          "type": "array"
+        },
         "response_tables": {
           "items": {
             "$ref": "#/$defs/WorkbenchTable"
@@ -31216,6 +32850,7 @@
       },
       "required": [
         "tables",
+        "previous_tables",
         "sample",
         "response_tables"
       ],
@@ -31269,7 +32904,7 @@
       "type": "object"
     },
     "WorkbenchTestQuoteOpenResponse": {
-      "description": "A test quote's values as the sheets hold them, and each value it could not place.",
+      "description": "A test quote as the sheets hold one, the version it changes with it, and each value it\ncould not place.",
       "properties": {
         "not_opened": {
           "items": {
@@ -31278,29 +32913,12 @@
           "title": "Not Opened",
           "type": "array"
         },
-        "values": {
-          "additionalProperties": {
-            "items": {
-              "additionalProperties": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "boolean"
-                  }
-                ]
-              },
-              "type": "object"
-            },
-            "type": "array"
-          },
-          "title": "Values",
-          "type": "object"
+        "sample": {
+          "$ref": "#/$defs/HeldSample"
         }
       },
       "required": [
-        "values",
+        "sample",
         "not_opened"
       ],
       "title": "WorkbenchTestQuoteOpenResponse",
@@ -32155,6 +33773,12 @@
     "WorkbenchAppPeopleResponse": {
       "$ref": "#/$defs/WorkbenchAppPeopleResponse"
     },
+    "WorkbenchAppPoliciesResponse": {
+      "$ref": "#/$defs/WorkbenchAppPoliciesResponse"
+    },
+    "WorkbenchAppPolicyResponse": {
+      "$ref": "#/$defs/WorkbenchAppPolicyResponse"
+    },
     "WorkbenchAppPriceRequest": {
       "$ref": "#/$defs/WorkbenchAppPriceRequest"
     },
@@ -32170,6 +33794,9 @@
     "WorkbenchAppQuoteAssign": {
       "$ref": "#/$defs/WorkbenchAppQuoteAssign"
     },
+    "WorkbenchAppQuoteBind": {
+      "$ref": "#/$defs/WorkbenchAppQuoteBind"
+    },
     "WorkbenchAppQuoteChange": {
       "$ref": "#/$defs/WorkbenchAppQuoteChange"
     },
@@ -32178,6 +33805,15 @@
     },
     "WorkbenchAppQuoteCreateRequest": {
       "$ref": "#/$defs/WorkbenchAppQuoteCreateRequest"
+    },
+    "WorkbenchAppQuoteEndorseRequest": {
+      "$ref": "#/$defs/WorkbenchAppQuoteEndorseRequest"
+    },
+    "WorkbenchAppQuoteEndorseResponse": {
+      "$ref": "#/$defs/WorkbenchAppQuoteEndorseResponse"
+    },
+    "WorkbenchAppQuoteEndorsing": {
+      "$ref": "#/$defs/WorkbenchAppQuoteEndorsing"
     },
     "WorkbenchAppQuoteNote": {
       "$ref": "#/$defs/WorkbenchAppQuoteNote"
@@ -32188,8 +33824,8 @@
     "WorkbenchAppQuoteSaveRequest": {
       "$ref": "#/$defs/WorkbenchAppQuoteSaveRequest"
     },
-    "WorkbenchAppQuotesResponse": {
-      "$ref": "#/$defs/WorkbenchAppQuotesResponse"
+    "WorkbenchAppQuoteUndo": {
+      "$ref": "#/$defs/WorkbenchAppQuoteUndo"
     },
     "WorkbenchAppReleaseResponse": {
       "$ref": "#/$defs/WorkbenchAppReleaseResponse"
@@ -32277,6 +33913,9 @@
     "WorkbenchAppQuoteChange",
     "WorkbenchAppQuoteAssign",
     "WorkbenchAppQuoteAmend",
+    "WorkbenchAppQuoteBind",
+    "WorkbenchAppQuoteUndo",
+    "WorkbenchAppQuoteEndorseRequest",
     "WorkbenchAppQuoteNote",
     "WorkbenchAppEditing",
     "WorkbenchTestQuoteSaveRequest",
@@ -32397,9 +34036,12 @@
     "WorkbenchAppReleaseResponse",
     "WorkbenchAppFormResponse",
     "WorkbenchAppPriceResponse",
-    "WorkbenchAppQuotesResponse",
+    "WorkbenchAppPoliciesResponse",
+    "WorkbenchAppPolicyResponse",
     "WorkbenchAppQuoteResponse",
     "WorkbenchAppQuoteChangeResponse",
+    "WorkbenchAppQuoteEndorsing",
+    "WorkbenchAppQuoteEndorseResponse",
     "WorkbenchAppQuoteActivityResponse",
     "WorkbenchAppPeopleResponse",
     "WorkbenchAppEditingResponse",
@@ -32533,6 +34175,9 @@
       "WorkbenchAppQuoteChange",
       "WorkbenchAppQuoteAssign",
       "WorkbenchAppQuoteAmend",
+      "WorkbenchAppQuoteBind",
+      "WorkbenchAppQuoteUndo",
+      "WorkbenchAppQuoteEndorseRequest",
       "WorkbenchAppQuoteNote",
       "WorkbenchAppEditing"
     ],
@@ -32729,9 +34374,12 @@
       "WorkbenchAppReleaseResponse",
       "WorkbenchAppFormResponse",
       "WorkbenchAppPriceResponse",
-      "WorkbenchAppQuotesResponse",
+      "WorkbenchAppPoliciesResponse",
+      "WorkbenchAppPolicyResponse",
       "WorkbenchAppQuoteResponse",
       "WorkbenchAppQuoteChangeResponse",
+      "WorkbenchAppQuoteEndorsing",
+      "WorkbenchAppQuoteEndorseResponse",
       "WorkbenchAppQuoteActivityResponse",
       "WorkbenchAppPeopleResponse",
       "WorkbenchAppEditingResponse"

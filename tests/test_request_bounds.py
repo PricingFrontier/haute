@@ -15,6 +15,7 @@ from haute.schemas import (
     WorkbenchAppPriceRequest,
     WorkbenchAppQuoteChange,
     WorkbenchAppQuoteCreateRequest,
+    WorkbenchAppQuoteEndorseRequest,
     WorkbenchAppQuoteNote,
     WorkbenchAppQuoteSaveRequest,
 )
@@ -85,6 +86,7 @@ def test_every_request_body_bounds_its_strings_lists_and_mappings() -> None:
         WorkbenchAppPriceRequest,
         WorkbenchAppQuoteCreateRequest,
         WorkbenchAppQuoteSaveRequest,
+        WorkbenchAppQuoteEndorseRequest,
         WorkbenchAppQuoteNote,
         *_subclasses(WorkbenchAppQuoteChange),
     ]

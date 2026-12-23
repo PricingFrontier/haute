@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from haute._workbench_form import Condition, FormSpec, SingleCondition, with_quote_details
+from haute._workbench_form import (
+    Condition,
+    FieldRef,
+    FormSpec,
+    SingleCondition,
+    with_quote_details,
+)
 from haute._workbench_visibility import condition_fits, visibility
 
 FIXTURE = (
@@ -270,6 +276,28 @@ def test_a_condition_fits_while_its_table_has_the_rows_it_tests(
     single = TypeAdapter(SingleCondition).validate_python(condition)
 
     assert condition_fits(every_type_form(), single) is fits
+
+
+@pytest.mark.parametrize(
+    ("held", "shows"),
+    [({}, False), ({"transaction_type": "new"}, False), ({"transaction_type": "mta"}, True)],
+    ids=["none", "new", "mta"],
+)
+def test_a_condition_reads_an_entry_that_says_no_transaction_type_as_new(
+    held: dict[str, str], shows: bool
+) -> None:
+    adjusted = {
+        "table": "quote_details",
+        "column": "transaction_type",
+        "op": "not_equals",
+        "values": ["new"],
+    }
+    spec = with_quote_details(every_type_form(match="all", conditions=[adjusted]))
+    spec.pages[0].sections[0].widgets[0].fields.append(
+        FieldRef(table="quote_details", column="transaction_type")
+    )
+
+    assert ("p_target" in visibility(spec, {"quote_details": [held]}).pages) is shows
 
 
 @pytest.mark.parametrize(

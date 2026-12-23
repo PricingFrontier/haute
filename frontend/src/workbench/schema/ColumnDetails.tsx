@@ -2,7 +2,7 @@
 import { useId } from "react"
 import type { SchemaColumn, SchemaTable } from "../../api/types"
 import { COMPACT_FIELD_CLASS, CommittedTextField, ConfigCheckbox, INPUT_STYLE, NumberField } from "../../components/form"
-import { isOutputColumn, tableColumns } from "../../utils/quoteIdentity"
+import { isOutputColumn, tableColumns, takesRule } from "../../utils/quoteIdentity"
 import { PIVOT_DECIMAL_PLACES_MAX, PIVOT_NUMBER_FORMATS } from "../../panels/explore/pivotConfig"
 import { NUMBER_FORMAT_LABELS } from "../../panels/explore/pivotNumberFormat"
 import { isNumeric } from "../columnTypes"
@@ -20,6 +20,7 @@ const DECIMAL_PLACES = Array.from({ length: PIVOT_DECIMAL_PLACES_MAX + 1 }, (_, 
  * number, how the sheets show it. The index's kind is chosen here too. Always filled, it takes no Required, range or
  * default: a typed one among the inputs takes what an empty cell shows, an index of values
  * the allowed values that give its rows, and an Integer one other than numbered its format.
+ * A quote_details column shows the rules it takes alone (`takesRule`).
  * The boxes hold no hint text: the docs say what each is.
  */
 export function ColumnDetails({
@@ -42,12 +43,12 @@ export function ColumnDetails({
   // final needs true: it takes Validation in Required's place.
   const validatable = isOutputColumn(table, column) && column.type === "bool" && column.index === null && !managed
   // Required, which marking a quote final checks, an output takes too.
-  const requirable = column.index === null && !managed && !(validatable && column.validation)
+  const requirable = column.index === null && takesRule(table, column, "required") && !(validatable && column.validation)
   const takesText = column.type !== "bool" && column.type !== "date"
   // What an empty cell shows: an input's, a typed index's among them.
   const placeholder = takesText && (input || (column.index === "typed" && !isOutputColumn(table, column)))
   // Allowed values: an input's, and an index of values', which give its rows.
-  const allowed = takesText && (input || column.index === "values")
+  const allowed = takesText && ((input && takesRule(table, column, "options")) || column.index === "values")
   // The groups the table's columns are in, offered as one is typed.
   const groupsId = useId()
   const groups = [...new Set(tableColumns(table).map((other) => other.group).filter((group) => group !== ""))]
@@ -136,7 +137,7 @@ export function ColumnDetails({
           </div>
         </>
       )}
-      {input && table.rows === "one" && (
+      {input && table.rows === "one" && takesRule(table, column, "default_value") && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Default</span>
           <DefaultField column={column} set={set} />
@@ -184,7 +185,7 @@ export function ColumnDetails({
           />
         </>
       )}
-      {input && isNumeric(column.type) && (
+      {input && isNumeric(column.type) && takesRule(table, column, "min") && (
         <>
           <span style={{ color: "var(--text-muted)" }}>Range</span>
           <div className="flex items-center gap-1.5">

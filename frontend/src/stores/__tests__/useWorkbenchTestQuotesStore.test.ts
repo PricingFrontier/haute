@@ -42,6 +42,7 @@ const form: FormSpec = {
   schema: { tables: [] },
   pages: [sheet("p", "Sheet 1")],
   sample: {},
+  previous: null,
 }
 const summary = (file: string, problem: string | null = null): WorkbenchTestQuoteSummary => ({
   name: file.replace(/\.json$/, ""),
@@ -189,7 +190,7 @@ describe("useWorkbenchTestQuotesStore", () => {
   })
 
   it("puts an opened quote's values in the sample's place, one undo step", async () => {
-    vi.mocked(openTestQuote).mockResolvedValue({ values: { t1: [{ c1: "10" }] }, not_opened: ["policy.state"] })
+    vi.mocked(openTestQuote).mockResolvedValue({ sample: { values: { t1: [{ c1: "10" }] }, previous: null }, not_opened: ["policy.state"] })
 
     await store().openQuote("a.json")
 
@@ -200,12 +201,12 @@ describe("useWorkbenchTestQuotesStore", () => {
   })
 
   it("drops an Open answered after typing on the sheets", async () => {
-    const answer = deferred<{ values: Record<string, never[]>; not_opened: string[] }>()
+    const answer = deferred<{ sample: { values: Record<string, never[]>; previous: null }; not_opened: string[] }>()
     vi.mocked(openTestQuote).mockImplementationOnce(() => answer.promise)
 
     const opening = store().openQuote("a.json")
     useWorkbenchFormStore.setState({ form: { ...form, sample: { t1: [{ c1: "typed" }] } } })
-    answer.resolve({ values: {}, not_opened: [] })
+    answer.resolve({ sample: { values: {}, previous: null }, not_opened: [] })
     await opening
 
     expect(useWorkbenchFormStore.getState().form?.sample).toEqual({ t1: [{ c1: "typed" }] })
@@ -214,14 +215,14 @@ describe("useWorkbenchTestQuotesStore", () => {
 
   it("drops an Open answered while a field holds text typed and not committed", async () => {
     useWorkbenchFormStore.setState({ form: { ...form, sample: { t1: [{ notes: "kept in quote" }] } } })
-    const answer = deferred<{ values: Record<string, { notes: string }[]>; not_opened: string[] }>()
+    const answer = deferred<{ sample: { values: Record<string, { notes: string }[]>; previous: null }; not_opened: string[] }>()
     vi.mocked(openTestQuote).mockImplementationOnce(() => answer.promise)
     const committed = vi.fn()
     const field = renderHook(() => useCommittedDraft<string>("kept in quote", committed))
 
     const opening = store().openQuote("a.json")
     act(() => field.result.current.edit("typed during open"))
-    answer.resolve({ values: { t1: [{ notes: "kept in quote" }] }, not_opened: [] })
+    answer.resolve({ sample: { values: { t1: [{ notes: "kept in quote" }] }, previous: null }, not_opened: [] })
     await opening
 
     expect(field.result.current.shown).toBe("typed during open")
@@ -231,14 +232,14 @@ describe("useWorkbenchTestQuotesStore", () => {
   })
 
   it("drops an earlier Open answered after a later one", async () => {
-    const earlier = deferred<{ values: Record<string, { c1: string }[]>; not_opened: string[] }>()
+    const earlier = deferred<{ sample: { values: Record<string, { c1: string }[]>; previous: null }; not_opened: string[] }>()
     vi.mocked(openTestQuote)
       .mockImplementationOnce(() => earlier.promise)
-      .mockResolvedValueOnce({ values: { t1: [{ c1: "later" }] }, not_opened: [] })
+      .mockResolvedValueOnce({ sample: { values: { t1: [{ c1: "later" }] }, previous: null }, not_opened: [] })
 
     const first = store().openQuote("a.json")
     await store().openQuote("b.json")
-    earlier.resolve({ values: { t1: [{ c1: "earlier" }] }, not_opened: [] })
+    earlier.resolve({ sample: { values: { t1: [{ c1: "earlier" }] }, previous: null }, not_opened: [] })
     await first
 
     expect(useWorkbenchFormStore.getState().form?.sample).toEqual({ t1: [{ c1: "later" }] })
@@ -247,12 +248,12 @@ describe("useWorkbenchTestQuotesStore", () => {
 
   it("drops an Open and forgets results when the pipeline's document is adopted anew", async () => {
     await store().run()
-    const answer = deferred<{ values: Record<string, { c1: string }[]>; not_opened: string[] }>()
+    const answer = deferred<{ sample: { values: Record<string, { c1: string }[]>; previous: null }; not_opened: string[] }>()
     vi.mocked(openTestQuote).mockImplementationOnce(() => answer.promise)
 
     const opening = store().openQuote("a.json")
     useDocumentStatusStore.setState((s) => ({ executionGeneration: s.executionGeneration + 1 }))
-    answer.resolve({ values: { t1: [{ c1: "other branch" }] }, not_opened: [] })
+    answer.resolve({ sample: { values: { t1: [{ c1: "other branch" }] }, previous: null }, not_opened: [] })
     await opening
 
     expect(store().runs).toEqual({})
@@ -426,7 +427,7 @@ describe("useWorkbenchTestQuotesStore", () => {
     let failEarlier!: (error: Error) => void
     vi.mocked(openTestQuote)
       .mockImplementationOnce(() => new Promise((_, reject) => { failEarlier = reject }))
-      .mockResolvedValueOnce({ values: {}, not_opened: [] })
+      .mockResolvedValueOnce({ sample: { values: {}, previous: null }, not_opened: [] })
 
     const first = store().openQuote("a.json")
     await store().openQuote("b.json")

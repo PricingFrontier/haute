@@ -177,6 +177,7 @@ def _tables_response(spec: FormSpec) -> WorkbenchTablesResponse:
     # that read it, and never stops the tables updating.
     return WorkbenchTablesResponse(
         tables=[_browser_table(table) for table in tables.tables],
+        previous_tables=[_browser_table(table) for table in tables.previous_tables],
         sample=to_json_safe(tables.sample),
         response_tables=[_browser_table(table) for table in tables.response_tables],
     )
@@ -775,7 +776,10 @@ async def save_test_quote(body: WorkbenchTestQuoteSaveRequest) -> WorkbenchTestQ
                 "saved it: save the project "
                 "again to save this quote.",
             )
-        request = effective_request(release.form)
+        try:
+            request = effective_request(release.form)
+        except WorkbenchTablesError as exc:
+            raise _RefusedError(422, f"The quote cannot be kept: {exc}.") from None
         if not request:
             raise _RefusedError(422, "Type the quote first.")
         large = too_large(request)
@@ -861,8 +865,8 @@ async def open_test_quote(
             path = _named_file(config, _test_quote_folder(config), file)
             _, quote = _held(path)
         assert quote.input is not None
-        values, not_opened = opened_values(with_quote_details(body.form), quote.input)
-        return WorkbenchTestQuoteOpenResponse(values=values, not_opened=not_opened)
+        sample, not_opened = opened_values(with_quote_details(body.form), quote.input)
+        return WorkbenchTestQuoteOpenResponse(sample=sample, not_opened=not_opened)
 
     try:
         return await run_in_threadpool(read)

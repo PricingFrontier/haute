@@ -11,6 +11,11 @@ and previews and in generated code, :func:`workbench_table_frames` reads the sam
 request is read, so a sample prices as the quote it stands for would when deployed; while
 there is no sample, every table is one row of nulls. A deployed pipeline reads the request
 through :func:`workbench_request_frames`, from the records as they were sent.
+
+A node with Previous version on (``previous_version``) has the version of the policy an MTA or
+a cancellation is made from beside the quote's own tables, given under ``haute_previous``
+(:data:`haute._workbench_form.PREVIOUS_KEY`); one reader reads both, and holds what the quote
+says it is to what it holds (:func:`_previous_version`).
 """
 
 from __future__ import annotations
@@ -22,7 +27,17 @@ import polars as pl
 
 from haute._json_values import JsonValueError, json_value
 from haute._polars_utils import execution_collect
-from haute._workbench_form import QUOTE_DETAILS_NAME, QUOTE_OPTION
+from haute._workbench_form import (
+    CHANGE_NAMES,
+    POLICY_DATES,
+    PREVIOUS_KEY,
+    QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
+    TRANSACTION_TYPE,
+    TRANSACTION_TYPES,
+    TransactionType,
+    entry_type,
+)
 from haute._workbench_tables import (
     WorkbenchColumn,
     WorkbenchTable,
@@ -32,6 +47,7 @@ from haute._workbench_tables import (
     port_tables,
     request_columns,
     request_key_problem,
+    unplaced_problem,
 )
 
 #: The identity a quote that is not one of the app's is priced under: the sample in the
@@ -91,26 +107,100 @@ def read_quote(
 
     With ``quote_details`` among the tables, the quote names its reference and option there
     and nowhere else, and every row of every table leading with them takes them
-    (:func:`haute._workbench_tables.carries_identity`).
+    (:func:`haute._workbench_tables.carries_identity`). It says there what change it is too,
+    ``new`` when it says nothing, and an MTA or a cancellation gives the version it changes
+    (:func:`_previous_version`), whose tables a new quote leaves with one row of nulls or none.
+    A many-row table's rows are in the order the quote gives them, and that version's in its
+    index's order.
     """
     if not isinstance(quote, dict):
         raise WorkbenchInputError(f"{what} is {_kind(quote)}, not an object")
     identity = _identity(tables, quote, what)
+    previous = _previous_version(tables, quote)
     frames: dict[str, pl.DataFrame] = {}
     for table in tables:
-        rows = _rows(table, quote.get(table.name))
+        held = previous.get(table.block, {}) if table.previous else quote
+        rows = _rows(table, held.get(table.name))
         if carries_identity(table):
             if identity is None:
                 raise WorkbenchInputError(
-                    f"{table.name} leads with the quote's {table.reference} and "
+                    f"{table.spot} leads with the quote's {table.reference} and "
                     f"{QUOTE_OPTION}, which a quote gives in {QUOTE_DETAILS_NAME}, and the "
                     f"tables hold no {QUOTE_DETAILS_NAME}"
                 )
             rows = [_identified(table, row, index, identity) for index, row in enumerate(rows)]
+        if table.name == QUOTE_DETAILS_NAME and (previous or not table.previous):
+            rows = [_saying_its_type(table, row) for row in rows]
         frame = _frame(table, rows)
         check_request_keys(table, frame)
+        if table.previous and table.key is not None:
+            # In one order whoever sent them: the sheets, the quote store or a caller.
+            frame = frame.sort(table.key)
         frames[table.port] = frame
+    if previous:
+        _check_previous_version(tables, frames)
     return frames
+
+
+def _previous_version(
+    tables: Sequence[WorkbenchTable], quote: Mapping[str, Any]
+) -> Mapping[str, Mapping[str, Any]]:
+    """The version of the policy *quote* changes, its inputs and its outputs by table; empty
+    for a new quote. What a quote says it is and whether it gives the version go together:
+    an MTA or a cancellation priced with nothing to change from would charge for the whole
+    risk again, so one without the version, one whose *tables* read none and a new quote
+    with one are each refused."""
+    given = quote.get(PREVIOUS_KEY)
+    said = f"{QUOTE_DETAILS_NAME}.{TRANSACTION_TYPE}"
+    kind = _transaction_type(tables, quote)
+    if kind == "new":
+        if given is not None:
+            raise WorkbenchInputError(
+                f"{PREVIOUS_KEY} is given and {said} is 'new': a new quote has no previous version"
+            )
+        return {}
+    if not any(table.previous for table in tables):
+        raise WorkbenchInputError(
+            f"{said} is {kind!r} and this Workbench Input does not read the previous version: "
+            "turn on Previous version in its panel"
+        )
+    if given is None:
+        raise WorkbenchInputError(
+            f"{said} is {kind!r} and {PREVIOUS_KEY} is not given: {CHANGE_NAMES[kind]} is priced "
+            "from the version it changes"
+        )
+    if not isinstance(given, dict):
+        raise WorkbenchInputError(f"{PREVIOUS_KEY} is {_kind(given)}, not an object")
+    blocks: dict[str, Mapping[str, Any]] = {}
+    for block in ("inputs", "outputs"):
+        part = given.get(block)
+        if not isinstance(part, dict):
+            raise WorkbenchInputError(f"{PREVIOUS_KEY}.{block} is {_kind(part)}, not an object")
+        blocks[block] = part
+    return blocks
+
+
+def _check_previous_version(
+    tables: Sequence[WorkbenchTable], frames: Mapping[str, pl.DataFrame]
+) -> None:
+    """Refuse a previous version that says nothing a change can be priced from: one without
+    both policy dates, or with no value in its outputs, which would read as a policy that
+    had cost nothing."""
+    held = [table for table in tables if table.previous]
+    for table in held:
+        if table.name != QUOTE_DETAILS_NAME:
+            continue
+        for name in POLICY_DATES:
+            if frames[table.port].get_column(name).null_count():
+                raise WorkbenchInputError(f"{table.spot} holds no {name}")
+    if not any(
+        frames[table.port].get_column(column.name).count()
+        for table in held
+        if table.block == "outputs"
+        for column in request_columns(table)
+        if column.name != table.key
+    ):
+        raise WorkbenchInputError(f"{PREVIOUS_KEY}.outputs holds no value")
 
 
 def check_request_keys(table: WorkbenchTable, frame: pl.DataFrame | pl.LazyFrame) -> None:
@@ -179,11 +269,40 @@ def _identified(
     request gives them in ``quote_details`` alone."""
     for name in identity:
         if name in row:
-            spot = f"{table.name}{'' if table.one_row else f'[{index}]'}.{name}"
+            spot = f"{table.spot}{'' if table.one_row else f'[{index}]'}.{name}"
             raise WorkbenchInputError(
                 f"{spot} is given, and a quote gives its {name} in {QUOTE_DETAILS_NAME} alone"
             )
     return {**row, **identity}
+
+
+def _transaction_type(
+    tables: Sequence[WorkbenchTable], quote: Mapping[str, Any]
+) -> TransactionType:
+    """What change *quote* is, as its ``quote_details`` says it, ``new`` when they say nothing
+    or the *tables* read none."""
+    for table in tables:
+        if table.name == QUOTE_DETAILS_NAME and not table.previous:
+            part = quote.get(table.name)
+            if isinstance(part, dict):
+                return entry_type(_saying_its_type(table, part).get(TRANSACTION_TYPE)) or "new"
+    return "new"
+
+
+def _saying_its_type(table: WorkbenchTable, row: Mapping[str, Any]) -> Mapping[str, Any]:
+    """*row*, a quote's ``quote_details``, saying what change the quote is, ``new`` when it
+    does not; refused when it says anything but one of the three."""
+    if not any(column.name == TRANSACTION_TYPE for column in table.columns):
+        return row
+    given = row.get(TRANSACTION_TYPE)
+    kind = entry_type(given)
+    if kind is None:
+        *others, last = TRANSACTION_TYPES
+        raise WorkbenchInputError(
+            f"{table.spot}.{TRANSACTION_TYPE} is {_shown(given)}: it is {', '.join(others)} "
+            f"or {last}"
+        )
+    return {**row, TRANSACTION_TYPE: kind}
 
 
 def _rows(table: WorkbenchTable, part: object) -> list[Mapping[str, Any]]:
@@ -191,13 +310,13 @@ def _rows(table: WorkbenchTable, part: object) -> list[Mapping[str, Any]]:
         return [{}] if table.one_row else []
     if table.one_row:
         if not isinstance(part, dict):
-            raise WorkbenchInputError(f"{table.name} is {_kind(part)}, not an object")
+            raise WorkbenchInputError(f"{table.spot} is {_kind(part)}, not an object")
         return [part]
     if not isinstance(part, list):
-        raise WorkbenchInputError(f"{table.name} is {_kind(part)}, not a list")
+        raise WorkbenchInputError(f"{table.spot} is {_kind(part)}, not a list")
     for index, row in enumerate(part):
         if not isinstance(row, dict):
-            raise WorkbenchInputError(f"{table.name}[{index}] is {_kind(row)}, not a row")
+            raise WorkbenchInputError(f"{table.spot}[{index}] is {_kind(row)}, not a row")
     return part
 
 
@@ -216,7 +335,7 @@ def _frame(table: WorkbenchTable, rows: Sequence[Mapping[str, Any]]) -> pl.DataF
 def _spot(table: WorkbenchTable, column: WorkbenchColumn, index: int) -> str:
     """Where a value sits in a quote: ``policy.limit``, or ``items[2].value`` in a list."""
     row = "" if table.one_row else f"[{index}]"
-    return f"{table.name}{row}.{column.name}"
+    return f"{table.spot}{row}.{column.name}"
 
 
 def _value(column: WorkbenchColumn, dtype: pl.DataType, value: object, spot: str) -> Any:
@@ -253,10 +372,13 @@ def null_quote(tables: Sequence[WorkbenchTable]) -> dict[str, Any]:
     identity in ``quote_details``.
 
     What the previews run on while the workbench has supplied no sample, and what deploy's
-    dry run reads, so it checks the pipeline on those rows.
+    dry run reads, so it checks the pipeline on those rows. It is a new quote, so it changes
+    no previous version.
     """
     quote: dict[str, Any] = {}
     for table in tables:
+        if table.previous:
+            continue
         row: dict[str, Any] = {column.name: None for column in request_columns(table)}
         if table.key is not None:
             # A many-row table's key says which row is which, so its one row holds one.
@@ -292,7 +414,9 @@ def workbench_table_frames(
     :func:`null_quote`, so the pipeline previews before the workbench supplies values. The
     sample is read whole, every port and every column whatever *port_columns* asks for, and
     only then cut to it, so every reader finds the same misfit. The sample is priced under
-    the stand-in identity (:func:`with_stand_in`).
+    the stand-in identity (:func:`with_stand_in`). A sample's rows are those the sheets have a
+    place for, so one changing a version with a row they have none for is refused here
+    (:func:`unplaced_problem`); a request's are the caller's own.
     """
     tables = workbench_input_tables(config)
     sample = config.get("sample")
@@ -304,6 +428,10 @@ def workbench_table_frames(
         quote = sample
     try:
         read = read_quote(tables, quote, what="the sample")
+        version = quote.get(PREVIOUS_KEY) if isinstance(quote, dict) else None
+        unplaced = None if version is None else unplaced_problem(tables, version["inputs"])
+        if unplaced is not None:
+            raise WorkbenchInputError(unplaced)
     except WorkbenchInputError as exc:
         raise WorkbenchInputError(
             f"The workbench's sample does not fit this Workbench Input's tables: {exc}. "

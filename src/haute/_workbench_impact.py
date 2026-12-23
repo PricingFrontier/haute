@@ -3,8 +3,9 @@
 Before production is approved, the workbench's CI prices a sample of the quotes production
 keeps on both apps, the release staging runs and the release production runs, and compares
 the answers on the output fields the two releases share, for whoever approves production. It
-changes nothing: production's quotes are listed and opened, and each one's values are priced
-through the apps' own routes (a pricing saves nothing), signed in as the CI service principal
+changes nothing: production's quotes are listed and opened, and each one's values, with the
+version of the policy a change is made of, are priced through the apps' own routes (a pricing
+saves nothing), signed in as the CI service principal
 ``haute app rollout`` signs in as. A price that moves never fails the run; staging failing on
 a quote production prices does, once the report is written.
 
@@ -33,7 +34,12 @@ from haute._workbench_compare import (
     shared_fields,
 )
 from haute._workbench_config import WorkbenchError
-from haute._workbench_form import QUOTE_DETAILS_NAME, raw_reference
+from haute._workbench_form import (
+    QUOTE_DETAILS_NAME,
+    TRANSACTION_TYPE,
+    entry_type,
+    raw_reference,
+)
 from haute._workbench_rollout import (
     CLOCK,
     RECORD_TAGS,
@@ -359,20 +365,21 @@ def _named(value: Any) -> TypeGuard[str]:
 def _listed(
     side: Side, sample: int, get: Fetch, budget: _Budget, listed: list[tuple[str, int]]
 ) -> None:
-    """Production's final quotes, archived ones left out, newest saved first, *sample* at
-    most, by reference and option, added to *listed* page by page, so a run that stops keeps
-    those listed before it stopped."""
+    """Production's final, bound and actioned quotes, archived ones left out, newest saved first,
+    *sample* at most, by reference and option, added to *listed* page by page, so a run that
+    stops keeps those listed before it stopped."""
     cursor: str | None = None
     while len(listed) < sample:
         query = {
             "view": "team",
-            "stage": "final",
+            # Final last: an app from before Bind takes one stage, the last named.
+            "stage": ("actioned", "bound", "final"),
             "sort": "saved",
             "limit": str(min(_PAGE_LIMIT, sample - len(listed))),
         }
         if cursor is not None:
             query["cursor"] = cursor
-        url = side.url("/api/app/quotes?" + urllib.parse.urlencode(query))
+        url = side.url("/api/app/quotes?" + urllib.parse.urlencode(query, doseq=True))
         answer = budget.ask(lambda url=url: get(url, side.signed()))  # type: ignore[misc]
         if answer.status != 200:
             raise ImpactError(f"prod's app listed its quotes with {_reason(answer)}.")
@@ -400,9 +407,18 @@ def _checked(side: Side, answer: HttpAnswer) -> HttpAnswer:
     return answer
 
 
-def _priced(side: Side, values: Any, send: Post, budget: _Budget) -> HttpAnswer:
+def _priced(
+    side: Side, values: Any, previous: Mapping[str, Any] | None, send: Post, budget: _Budget
+) -> HttpAnswer:
+    """*values* priced on *side*'s app, with the *previous* version of the policy they change,
+    None for a new quote's."""
     body = json.dumps(
-        {"form_revision": side.form_revision, "release": side.release, "values": values}
+        {
+            "form_revision": side.form_revision,
+            "release": side.release,
+            "values": values,
+            **({} if previous is None else {"previous": previous}),
+        }
     ).encode("utf-8")
     return _checked(side, budget.ask(lambda: send(side.url("/api/app/price"), side.signed(), body)))
 
@@ -447,6 +463,13 @@ def _named_for(values: Mapping[str, Any], baseline: Side, candidate: Side) -> Ma
     return {**values, QUOTE_DETAILS_NAME: rows}
 
 
+def _changes(values: Mapping[str, Any]) -> bool:
+    """Whether a quote whose *values* these are is an MTA or a cancellation."""
+    rows = values.get(QUOTE_DETAILS_NAME)
+    details = rows[0] if isinstance(rows, list) and rows else None
+    return isinstance(details, Mapping) and entry_type(details.get(TRANSACTION_TYPE)) != "new"
+
+
 def _quote(
     reference: str,
     option: int,
@@ -469,7 +492,17 @@ def _quote(
     values = _body(opened).get("values")
     if not isinstance(values, Mapping):
         raise _StoppedError("prod's app answered a quote it opened without its values.")
-    before = _priced(baseline, values, send, budget)
+    previous = None
+    if _changes(values):
+        # Staging's store holds none of production's quotes: both are given what it changes.
+        url = baseline.url(f"{path}/previous")
+        version = _checked(baseline, budget.ask(lambda: get(url, baseline.signed())))
+        if version.status != 200:
+            return QuoteImpact(
+                reference, option, "baseline_failed", reason=_quote_reason(version, baseline)
+            )
+        previous = _body(version)
+    before = _priced(baseline, values, previous, send, budget)
     if before.status != 200:
         return QuoteImpact(
             reference, option, "baseline_failed", reason=_quote_reason(before, baseline)
@@ -477,7 +510,8 @@ def _quote(
     # Production's answer is held to its shape before staging is asked: whatever staging
     # answers, a malformed baseline stops the run.
     baseline_tables = _tables(baseline, before)
-    after = _priced(candidate, _named_for(values, baseline, candidate), send, budget)
+    named = _named_for(values, baseline, candidate)
+    after = _priced(candidate, named, previous, send, budget)
     if after.status == 422:
         return QuoteImpact(reference, option, "refused", reason=_quote_reason(after, candidate))
     if after.status != 200:
@@ -548,8 +582,9 @@ def impact(
     clock: Clock = CLOCK,
 ) -> ImpactReport:
     """Production's app (*baseline*) and staging's (*candidate*) compared on up to *sample*
-    of production's final quotes (specs/workbench, Control flow 36). Never raises for an app:
-    one that cannot be reached or used stops the run, which the report's ``verdict`` says."""
+    of production's final, bound and actioned quotes (specs/workbench, Control flow 36). Never
+    raises for an app: one that cannot be reached or used stops the run, which the report's
+    ``verdict`` says."""
     run = _Run(sample)
     budget = _Budget(clock, clock.now() + IMPACT_TIMEOUT_SECONDS)
     # The transport is looked up when the run starts, the rollout's own unless given.
@@ -610,9 +645,10 @@ def _measure(
     _listed(production, run.sample, get, budget, run.listed)
     run.listed_all = True
     if not run.listed:
-        run.verdict, run.why = "no_baseline", "production holds no final quote"
+        run.verdict = "no_baseline"
+        run.why = "production holds no final, bound or actioned quote"
         return
-    say(f"  ✓ {len(run.listed)} of prod's final quotes listed")
+    say(f"  ✓ {len(run.listed)} of prod's final, bound and actioned quotes listed")
     for reference, option in run.listed:
         run.quotes.append(_quote(reference, option, production, staging, fields, get, send, budget))
     priced = sum(1 for quote in run.quotes if quote.outcome in _PRICED_ON_BOTH)
@@ -694,8 +730,8 @@ def render_report(report: ImpactReport) -> str:
         lines += ["**The run fails:** staging failed on a quote production prices.", ""]
     priced = sum(1 for quote in report.quotes if quote.outcome in _PRICED_ON_BOTH)
     lines.append(
-        f"Sample: up to {report.sample:,} of production's final quotes, newest saved first; "
-        f"{report.listed:,} listed, {priced:,} priced on both apps."
+        f"Sample: up to {report.sample:,} of production's final, bound and actioned quotes, "
+        f"newest saved first; {report.listed:,} listed, {priced:,} priced on both apps."
     )
     if report.timed_out:
         lines.append(

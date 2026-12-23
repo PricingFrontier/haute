@@ -152,6 +152,7 @@ nav:
     - Components: building-the-workbench/components.md
     - Preview: building-the-workbench/preview.md
     - Show When: building-the-workbench/show-when.md
+    - MTAs and Cancellations: building-the-workbench/mtas-and-cancellations.md
     - Imports and Exports: building-the-workbench/imports-and-exports.md
     - The Underwriter App: building-the-workbench/underwriter-app.md
     - Workbench Files: building-the-workbench/files.md

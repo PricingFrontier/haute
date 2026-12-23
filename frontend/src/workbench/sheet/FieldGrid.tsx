@@ -7,8 +7,8 @@ import useToastStore from "../../stores/useToastStore"
 import { answer as whenAnswered } from "../../utils/answers"
 import { isOutputColumn } from "../../utils/quoteIdentity"
 import { inputRowLayout } from "../../utils/sheetRowAlignment"
-import { cellKey, formattedNumber, valuesIndex } from "../../utils/sheetValues"
-import { columnKey } from "../../utils/sheetVisibility"
+import { cellKey, formattedNumber, isStoredRow, valuesIndex } from "../../utils/sheetValues"
+import { columnKey, rowsLocked } from "../../utils/sheetVisibility"
 import {
   answeredOutputs,
   gridInputTables,
@@ -150,7 +150,7 @@ export function FieldGrid({
   options: TableOptions
   colours: SheetColours
 }) {
-  const { rows: held, setCell, setRows, price, basis, problems, quoted, readOnly, locked } = useSheetValues()
+  const { rows: held, setCell, setRows, price, basis, problems, quoted, readOnly, locked, fixedRows } = useSheetValues()
   const oneRow = (found: Fillable) => found.table.rows === "one"
   const inputs = gridInputTables(rowFields)
   const inputTables = inputs.map((table) => table.name)
@@ -176,8 +176,10 @@ export function FieldGrid({
   const answer = outputs.length === 0 ? undefined : answered?.get(outputs[0].name)
   const count =
     answer !== undefined ? answer.length : given ? holding : holding === 0 ? rows : options.fixed_rows ? Math.max(rows, holding) : holding
-  // A table a column gives its rows has no cells past them, beside a table whose rows differ.
-  const past = (found: NonNullable<Found>, row: number): boolean => givenRows.has(found.table.name) && sourceAt(found.table.name, row) === undefined
+  // A table a column gives its rows, or whose rows are fixed, has no cells past them, beside a table whose rows differ.
+  const past = (found: NonNullable<Found>, row: number): boolean => (givenRows.has(found.table.name) || fixedRows.has(found.table.name)) && sourceAt(found.table.name, row) === undefined
+  // Nor any in a row that is not one of its own, where its rows are fixed: a gap in its numbers, or a value of its index allowed since.
+  const closed = (found: NonNullable<Found>, row: number): boolean => past(found, row) || (fixedRows.has(found.table.name) && !isStoredRow(held[found.table.name]?.[sourceAt(found.table.name, row) ?? -1]))
   // Each input table's rows as the grid shows them.
   const shownRows = (id: string) => padRows(held[id] ?? [], count)
   // Its rows as shown are written whole until its tables hold rows, and always while a column gives them.
@@ -205,8 +207,8 @@ export function FieldGrid({
     found.table.rows === "one" ? price?.tables[found.table.name]?.[0]?.[found.column.name] : matched.get(found.table.name)?.[row]?.[found.column.name]
 
   const { row_numbers: numbered, gridlines, striped, transposed } = options
-  // Rows are not inserted or deleted in a grid of fixed rows, of rows a column gives or of no input table, or while the values are read only.
-  const fixed = options.fixed_rows || given || readOnly || inputTables.length === 0
+  // Rows are not inserted or deleted in a grid of fixed rows, of rows a column gives, of no input table or of one whose rows are fixed or no input of which takes typing, or while the values are read only.
+  const fixed = options.fixed_rows || given || readOnly || inputs.length === 0 || inputs.some((table) => fixedRows.has(table.name) || rowsLocked(table, locked))
   // The fields in the order they are drawn, transposed the indexes heading the columns first.
   const drawn = transposed ? [...fields.filter(headsColumns), ...fields.filter((field) => !headsColumns(field))] : fields
   /**
@@ -273,7 +275,7 @@ export function FieldGrid({
       for (let across = 0; across < fieldsIn - fieldsLeft; across += 1) {
         const { found } = drawn[fieldAt + across]
         const pasted = transposed ? range[across][down] : range[down][across]
-        if (pasted === undefined || found === null || !fillable(found) || past(found, row + down) || locked.has(columnKey(found.table.name, found.column.name))) continue
+        if (pasted === undefined || found === null || !fillable(found) || closed(found, row + down) || locked.has(columnKey(found.table.name, found.column.name))) continue
         const kept = stored === null || stored === "unread" ? null : transposed ? stored[across][down] : stored[down][across]
         const asPasted = pastedValue(found.column, pasted, order)
         const exact = pastedValue(found.column, pasted, order, kept)
@@ -429,7 +431,7 @@ export function FieldGrid({
         </Tag>
       )
     }
-    if (found !== null && fillable(found) && !past(found, row)) {
+    if (found !== null && fillable(found) && !closed(found, row)) {
       const at = oneRow(found) ? 0 : sourceAt(found.table.name, row)
       return (
         <Tag

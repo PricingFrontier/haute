@@ -127,6 +127,7 @@ def side(
     return {
         "name": name,
         "side": of,
+        "previous": False,
         "port": f"{name}_{of}",
         "rows": rows,
         "columns": list(columns),
@@ -207,6 +208,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "equipment",
             "side": "input",
+            "previous": False,
             "port": "equipment_input",
             "rows": "many",
             "columns": [
@@ -223,6 +225,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "perils",
             "side": "input",
+            "previous": False,
             "port": "perils_input",
             "rows": "many",
             "columns": [
@@ -239,6 +242,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "policy_details",
             "side": "input",
+            "previous": False,
             "port": "policy_details_input",
             "rows": "one",
             "columns": [
@@ -255,6 +259,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "pricing",
             "side": "input",
+            "previous": False,
             "port": "pricing_input",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "discount", "type": "float"}],
@@ -272,6 +277,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "equipment",
             "side": "output",
+            "previous": False,
             "port": "equipment_output",
             "rows": "many",
             "columns": [
@@ -288,6 +294,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "perils",
             "side": "output",
+            "previous": False,
             "port": "perils_output",
             "rows": "many",
             "columns": [
@@ -304,6 +311,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "layers",
             "side": "output",
+            "previous": False,
             "port": "layers_output",
             "rows": "many",
             "columns": [
@@ -321,6 +329,7 @@ def test_each_input_table_gives_an_input_side_and_each_output_table_an_output_si
         {
             "name": "pricing",
             "side": "output",
+            "previous": False,
             "port": "pricing_output",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "charged", "type": "float"}],
@@ -429,7 +438,7 @@ def test_output_only_table_leads_with_identity_and_keys_its_rows_by_its_index(
         ),
         pytest.param(
             {"key": "line", "null_key": 1},
-            "holds a null key, which only an input side does",
+            "holds a null key, which only a quote's inputs do",
             id="a null key on an output side",
         ),
     ],
@@ -442,6 +451,16 @@ def test_a_many_row_side_that_does_not_name_its_index_as_its_kind_takes_is_refus
         parse_workbench_tables(
             [side("t", "many", *columns, of="output", **given)], owner="Workbench Output"
         )
+
+
+def test_only_the_inputs_of_the_version_a_quote_changes_hold_an_input_indexs_values() -> None:
+    columns = [{"name": "line", "type": "int"}, {"name": "value", "type": "float"}]
+    given = {"key": "line", "index_values": [1]}
+    held = {"previous": True, "port": "previous_t_input", **given}
+    [table] = parse_workbench_tables([side("t", "many", *columns, **held)], owner="Workbench Input")
+    assert table.index_values == [1]
+    with pytest.raises(WorkbenchTablesError, match="holds its index's values exactly when"):
+        parse_workbench_tables([side("t", "many", *columns, **given)], owner="Workbench Input")
 
 
 def test_an_input_side_says_nothing_of_how_its_index_gets_its_values() -> None:
@@ -918,7 +937,7 @@ _REFUSED = {
         "(tables[0].path: Extra inputs are not permitted)",
     ),
     "a key missing": (
-        [{"name": "a", "side": "input", "port": "a_input", "reference": None}],
+        [{"name": "a", "side": "input", "previous": False, "port": "a_input", "reference": None}],
         "(tables[0].rows: Field required)",
     ),
     "a side missing": (
@@ -950,7 +969,7 @@ _REFUSED = {
     ),
     "a null key on an output side": (
         [side("a", "many", {"name": "x", "type": "int"}, of="output", key="x", null_key=1)],
-        "(tables[0]: Value error, a_output holds a null key, which only an input side does)",
+        "(tables[0]: Value error, a_output holds a null key, which only a quote's inputs do)",
     ),
     # How the index gets its values is said on a table of outputs alone's output side alone.
     "an index kind on an input side": (
@@ -1482,6 +1501,10 @@ def test_quote_details_reaches_the_pipeline_without_the_details_the_app_changes(
         "inception_date",
         "expiry_date",
         "is_renewal",
+        "transaction_type",
+        "effective_date",
+        "cancellation_reason",
+        "cancellation_fee",
         "created_date",
         "created_by",
     ]
@@ -1691,6 +1714,31 @@ def test_a_request_without_the_quotes_identity_or_giving_it_twice_is_refused(
         workbench_request_frames({"tables": _identity_tables()}, [request])
 
 
+@pytest.mark.parametrize(
+    ("given", "read"),
+    [({}, "new"), ({"transaction_type": None}, "new"), ({"transaction_type": "new"}, "new")],
+    ids=["left-out", "null", "new"],
+)
+def test_a_quote_that_says_no_transaction_type_is_a_new_one(
+    given: dict[str, Any], read: str
+) -> None:
+    tables = input_tables(with_quote_details(form()))
+    details = {"quote_reference": "Q-1", "quote_option": 1, **given}
+
+    frame = read_quote(tables, {"quote_details": details})["quote_details_input"]
+
+    assert frame["transaction_type"].to_list() == [read]
+
+
+@pytest.mark.parametrize("given", ["", "MTA", "endorsement", 3])
+def test_a_transaction_type_that_is_none_of_the_three_is_refused_naming_them(given: Any) -> None:
+    tables = input_tables(with_quote_details(form()))
+    details = {"quote_reference": "Q-1", "quote_option": 1, "transaction_type": given}
+
+    with pytest.raises(WorkbenchInputError, match="it is new, mta or cancellation$"):
+        read_quote(tables, {"quote_details": details})
+
+
 def test_the_quote_of_nulls_is_a_request_priced_under_the_stand_in_identity() -> None:
     tables = _identity_tables()
 
@@ -1818,6 +1866,7 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
         {
             "name": "layer_premiums",
             "side": "output",
+            "previous": False,
             "port": "layer_premiums_output",
             "rows": "many",
             "columns": [
@@ -1835,6 +1884,7 @@ def test_output_tables_become_the_workbench_outputs_tables_in_schema_order() -> 
         {
             "name": "pricing_output",
             "side": "output",
+            "previous": False,
             "port": "pricing_output_output",
             "rows": "one",
             "columns": [*IDENTITY, {"name": "charged_premium", "type": "float"}],

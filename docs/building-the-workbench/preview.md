@@ -100,6 +100,28 @@ A typed index is outlined too when it is left blank on a row holding anything, i
 
 When pricing fails, the toolbar says why: no Workbench Output on the pipeline, a value that doesn't fit its column, or output rows that don't fit their table's rows (an index value missing, repeated or on no row).
 
+## An MTA or a cancellation
+
+Make the sample a change to the policy it holds, to see the pipeline price a mid-term adjustment (MTA) or a cancellation ([MTAs and Cancellations](mtas-and-cancellations.md) builds a pipeline that does):
+
+1. Turn on **Previous version** in the [Workbench Input](../building-models/nodes/workbench-input.md#previous-version)'s panel.
+2. In Preview, type a quote with its inception and expiry dates, and wait for its price.
+3. Press **MTA** or **Cancel policy**, enter the **Effective date**, and press **Apply**. It can be any day from the inception date to the expiry date.
+4. Type the change. The price is now the change's.
+
+The quote as it was priced becomes the previous version, and **Undo** takes the change back.
+
+| | What you can type |
+|---|---|
+| **MTA** | Everything but the inception date, the expiry date and the quote's name |
+| **Cancel policy** | The effective date, the cancellation reason and the cancellation fee, where a sheet shows them |
+
+- Press **MTA** again on a priced MTA to change it in turn, from its own effective date onwards. A cancellation can't be changed.
+- **Reset** goes back to a new quote with no previous version.
+- Renaming, moving or removing a table or a column does the same to the previous version. After another change to the schema, such as a column's type, the previous version may no longer fit it, and pricing says where. Press **Reset** and make the change again.
+
+**MTA** and **Cancel policy** are greyed out until **Previous version** is on and the sample is priced with both its dates.
+
 ## Validation
 
 A quote can be saved while it fails its checks. It can be marked final only once it passes every check the schema sets:
@@ -137,11 +159,13 @@ Test quotes are priced on the project as saved, exactly as the app's build price
 | Action | What it does |
 |---|---|
 | **Save as test quote** | Keeps the quote typed on the sheets under the name you give it: letters, digits, spaces, hyphens and underscores. Its answer as the pipeline prices it now is what it is compared with from then on |
-| **Open** (the folder button) | Puts the test quote's values on the sheets in place of what you typed; **Undo** brings back what you had. Anything the sheets can no longer take, such as a column you removed, is listed |
+| **Open** (the folder button) | Puts the test quote's values on the sheets, with the version it changes if it is an MTA or a cancellation, in place of what you typed; **Undo** brings back what you had. Anything the sheets can no longer take, such as a column you removed, is listed |
 | **Replace** | Saves what is on the sheets over the test quote you opened last |
 | **Run all**, or **Run** with quotes ticked | Prices each one again, one at a time, and marks it **Unchanged**, **Moved**, **No longer compares** or **Failed**. Click a quote to see what moved: each field, with the value it was accepted at beside the new one. A schedule's rows are matched by its index's value. **Stop** ends a run after the quote being priced |
 | **Accept** (the tick), or **Accept all** | Prices it again and keeps the new answer as the one it is compared with. A quote changed since the run, or a pipeline changed since, isn't accepted until you run again |
 | **Delete** (the bin) | Removes the test quote's file |
+
+A test quote saved from an MTA or a cancellation keeps the version it changes, so it is always priced from that same version.
 
 A run marks each test quote with one of four results:
 

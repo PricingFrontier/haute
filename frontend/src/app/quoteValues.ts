@@ -3,23 +3,26 @@
  * of values are the same quote, the details the app sets on a quote's sheets, the price a
  * saved quote shows on them, what the quote store's refusals name, the quote_details columns
  * the Quotes page lists and how each value shows in them, a moment in full, what was done to a
- * quote, and the values kept in the browser until they are saved or discarded.
+ * quote, and the values kept in the browser until they are saved or discarded. What a quote
+ * takes as it stands is `quoteActions`'.
  */
 import type { QuoteSave, QuoteSource } from "../api/app"
 import { apiErrorCode, apiErrorMessage, apiErrorRawDetail, apiErrorStatus } from "../api/errors"
-import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppRelatedQuote } from "../api/types"
+import type { FormSpec, SchemaColumn, SchemaTable, WorkbenchAppPolicyRow, WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry, WorkbenchAppRelatedQuote } from "../api/types"
 import type { SamplePrice } from "../stores/useWorkbenchPricingStore"
 import { canonicalJson } from "../utils/canonicalJson"
 import { formatValue } from "../utils/formatValue"
+import { dayText } from "../utils/isoDate"
 import { operationKey } from "../utils/operationKey"
-import { hasInputs, tableIndex } from "../utils/quoteIdentity"
-import { formattedNumber, indexKey, KEPT_KEY, withPresetRows } from "../utils/sheetValues"
+import { hasInputs, tableIndex, TRANSACTION_TYPES, type TransactionType } from "../utils/quoteIdentity"
+import { formattedNumber, indexKey, KEPT_KEY, ROW_KEY, withPresetRows } from "../utils/sheetValues"
 import { basisOf, columnKey, sheetVisibility } from "../utils/sheetVisibility"
 import { QUOTE_DETAILS, QUOTE_DETAILS_NAME, detailsColumns, managedDetails, readableName, referenceName, type QuoteDetailName, type SampleRow } from "../utils/workbenchForm"
 
 export type Values = Record<string, SampleRow[]>
 
 export { KEPT_KEY }
+
 
 /** `values` without what is not a value: blank cells, rows left empty at the end, tables with none. */
 export function normalisedValues(values: Readonly<Record<string, readonly SampleRow[]>>): Values {
@@ -37,7 +40,7 @@ export const valuesKey = (values: Readonly<Record<string, readonly SampleRow[]>>
 
 /**
  * `values` on `form`'s sheets: the cells of its tables' inputs alone, by name, and each
- * row's kept field, as values typed into other sheets, a draft kept before a release, are put back.
+ * row's kept field and the stored row it says it is, as values typed into other sheets, a draft kept before a release, are put back.
  */
 export function onSheets(form: FormSpec, values: Values): Values {
   const kept: Values = {}
@@ -45,7 +48,7 @@ export function onSheets(form: FormSpec, values: Values): Values {
     const rows = values[table.name]
     if (!hasInputs(table) || rows === undefined) continue
     const columns = new Set(table.inputs.map((column) => column.name))
-    kept[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id === KEPT_KEY || columns.has(id))))
+    kept[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id === KEPT_KEY || id === ROW_KEY || columns.has(id))))
   }
   return kept
 }
@@ -333,16 +336,16 @@ export function refusalOf(error: unknown): Refusal | null {
 
 // ── The Quotes page's columns ────────────────────────────────────────────
 
+/** The quote_details columns the Quotes page lists after the quote's reference and title. */
+const LISTED = ["insured", "broker", "inception_date"] as const satisfies readonly QuoteDetailName[]
+
 export interface ListColumn {
-  /** The quote_details column's name, which the quote's details are keyed by. */
-  key: string
+  /** The quote_details column's name, which a listed policy's own values are keyed by. */
+  key: (typeof LISTED)[number]
   label: string
   /** The schema column, which says how a value shows; null when the sheets have none. */
   column: SchemaColumn | null
 }
-
-/** The quote_details columns the Quotes page lists after the quote's reference and title. */
-const LISTED = ["insured", "broker", "inception_date"] as const satisfies readonly QuoteDetailName[]
 
 /** The quote_details column `key` of `form`'s schema, or null when it has none. */
 function detailColumn(form: FormSpec | null, key: string): SchemaColumn | null {
@@ -377,12 +380,10 @@ export function listColumns(form: FormSpec | null): ListColumn[] {
 }
 
 /** A value as the list shows it: a date as a day, a number as its column formats it, a dash when blank. */
-export function listValue(column: ListColumn, value: unknown): string {
+export function listValue(column: Pick<ListColumn, "column">, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—"
   if (typeof value === "boolean") return value ? "Yes" : "No"
-  if (column.column?.type === "date" && typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-  }
+  if (column.column?.type === "date" && typeof value === "string") return dayText(value)
   if (column.column !== null) {
     const formatted = formattedNumber(column.column, value)
     if (formatted !== null) return formatted
@@ -391,7 +392,10 @@ export function listValue(column: ListColumn, value: unknown): string {
 }
 
 /** The stage as the app names it. */
-export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final" }
+export const STAGE_LABEL: Record<WorkbenchAppQuote["stage"], string> = { draft: "Draft", final: "Final", bound: "Bound", quote: "Quote", actioned: "Actioned" }
+
+/** A policy's status as the app names it. */
+export const STATUS_LABEL: Record<WorkbenchAppPolicyRow["status"], string> = { draft: "Draft", final: "Final", bound: "Bound", cancelled: "Cancelled" }
 
 // ── Time ─────────────────────────────────────────────────────────────────
 
@@ -442,29 +446,38 @@ const DRAFT_PREFIX = "haute-app-draft"
 /** Where a quote's draft is kept: one per app, person and quote (its label, `ABC-1/2`), or per new quote. */
 export const draftKey = (app: string, principal: string, quote: string): string => `${DRAFT_PREFIX}:${app}:${principal}:${quote}`
 
-/** The draft kept under `key`, or null: none, or the browser keeps none. */
-export function readDraft(key: string): Draft | null {
+/** The values kept in this browser under `key`, a draft's or an endorsement's, or null: none, or the browser keeps none. */
+export function readKept<T extends Pick<Draft, "values" | "places">>(key: string): T | null {
   try {
     const text = window.localStorage.getItem(key)
     if (text === null) return null
-    const draft = JSON.parse(text) as Draft
-    if (typeof draft !== "object" || draft === null || typeof draft.values !== "object" || typeof draft.places !== "object") return null
-    // A held write that is not one is none: the values are still offered back.
-    return { ...draft, pending: isPendingWrite(draft.pending) ? draft.pending : null }
+    const kept = JSON.parse(text) as T
+    if (typeof kept !== "object" || kept === null || typeof kept.values !== "object" || typeof kept.places !== "object") return null
+    return kept
   } catch {
     return null
   }
 }
 
-/** Keep `draft` under `key`; false when the browser could not. */
-export function writeDraft(key: string, draft: Draft): boolean {
+/** Keep `kept` under `key`; false when the browser could not. */
+export function writeKept<T extends Pick<Draft, "values" | "places">>(key: string, kept: T): boolean {
   try {
-    window.localStorage.setItem(key, JSON.stringify(draft))
+    window.localStorage.setItem(key, JSON.stringify(kept))
     return true
   } catch {
     return false
   }
 }
+
+/** The draft kept under `key`, or null: none, or the browser keeps none. */
+export function readDraft(key: string): Draft | null {
+  const draft = readKept<Draft>(key)
+  // A held write that is not one is none: the values are still offered back.
+  return draft === null ? null : { ...draft, pending: isPendingWrite(draft.pending) ? draft.pending : null }
+}
+
+/** Keep `draft` under `key`; false when the browser could not. */
+export const writeDraft = (key: string, draft: Draft): boolean => writeKept(key, draft)
 
 export function clearDraft(key: string): void {
   try {
@@ -510,6 +523,10 @@ export interface KeptCreation {
   reference: string
   values: Values
   source: QuoteSource | null
+  /** What it makes: a quote of its own, or an MTA or a cancellation. */
+  kind: TransactionType
+  /** The earliest day an MTA or a cancellation can take effect on; null for a quote of its own. */
+  earliest: string | null
   /** The window's title, which it is offered back under. */
   title: string
 }
@@ -530,6 +547,8 @@ const isKeptCreation = (value: unknown): value is KeptCreation => {
     && typeof kept.values === "object"
     && kept.values !== null
     && typeof kept.title === "string"
+    && TRANSACTION_TYPES.some((kind) => kind === kept.kind)
+    && (kept.earliest === null || typeof kept.earliest === "string")
     && (kept.source === null || typeof kept.source === "object")
   )
 }
@@ -574,13 +593,15 @@ export function asRenewal(values: Values): Values {
 // ── Activity ─────────────────────────────────────────────────────────────
 
 /** How a quote was made from another, in a sentence. */
-export const RELATION_TEXT = { duplicate: "a duplicate", renewal: "a renewal", alternative: "an alternative" } as const
+export const RELATION_TEXT = { duplicate: "a duplicate", renewal: "a renewal", alternative: "an alternative", mta: "an MTA", cancellation: "a cancellation" } as const satisfies Record<QuoteSource["relation"], string>
 
 /**
- * What an activity entry says was done, in a sentence after who did it: its making as what
- * it was made from, `source`, when it was.
+ * What an entry of `quote`'s activity says was done, in a sentence after who did it: its making
+ * as what it was made from, `source`, when it was, and an export whether what was sent has
+ * changed since.
  */
-export function activityText(entry: WorkbenchAppQuoteActivityEntry, source: WorkbenchAppRelatedQuote | null = null): string {
+export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<WorkbenchAppQuote, "content_version" | "stage">, source: WorkbenchAppRelatedQuote | null = null): string {
+  const change = quote.stage === "quote" || quote.stage === "actioned"
   switch (entry.action) {
     case "created":
       return source === null ? "made it" : `made it as ${RELATION_TEXT[source.relation]} of ${source.label}`
@@ -598,7 +619,19 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, source: Work
       return "marked it final"
     case "amended":
       return entry.reason ? `amended it: ${entry.reason}` : "amended it"
+    case "bound":
+      return "bound it"
+    case "actioned":
+      return "actioned it"
+    case "undone": {
+      const undid = `undid the ${change ? "action" : "bind"}`
+      return entry.reason ? `${undid}: ${entry.reason}` : undid
+    }
+    case "endorsed": {
+      const from = entry.effective_date === null ? "endorsed it" : `endorsed it from ${dayText(entry.effective_date)}`
+      return entry.reason ? `${from}: ${entry.reason}` : from
+    }
     case "exported":
-      return "exported it"
+      return entry.version !== null && quote.content_version > entry.version ? "exported it, changed since" : "exported it"
   }
 }

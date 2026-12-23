@@ -429,7 +429,7 @@ def rollout_command(environment: str, image: str | None, source: str | None) -> 
     default=100,
     show_default=True,
     type=click.IntRange(1, 1_000),
-    help="How many of production's final quotes to price on both apps.",
+    help="How many of production's final, bound and actioned quotes to price on both apps.",
 )
 def impact_command(sample: int) -> None:
     """Compare staging's release with production's on production's saved quotes."""

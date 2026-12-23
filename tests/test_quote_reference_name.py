@@ -573,14 +573,16 @@ def test_a_quote_is_made_saved_listed_and_found_under_the_forms_name(tmp_path: P
             reference="P-1",
         )
         managed = book.managed(made.quote, at=book.now(), actor="ana")
-        listed = book.page(actor="ana", search="p-1", sort="reference")
+        listed = book.policies(actor="ana", search="p-1", sort="reference")
+        policy = book.policy("P-1")
         opened = book.read("P-1", 1)
 
     assert made.quote.reference == "P-1"
     assert made.quote.details[REFERENCE] == "P-1"
     assert DEFAULT_REFERENCE not in made.quote.details
     assert managed[REFERENCE] == "P-1"
-    assert [quote.reference for quote in listed.quotes] == ["P-1"]
+    assert [row.reference for row in listed.policies] == ["P-1"]
+    assert [entry.reference for entry in policy.entries] == ["P-1"]
     assert opened.values[QUOTE_DETAILS_NAME][0][REFERENCE] == "P-1"
     assert target.read("SELECT policy_number, quote_option, reg FROM vehicles") == [
         ("P-1", 1, "AB12")

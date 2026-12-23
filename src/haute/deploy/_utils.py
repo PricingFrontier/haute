@@ -75,9 +75,10 @@ def model_source_line(node_id: str, source: dict[str, Any]) -> str:
 def shipped_graph(graph: PipelineGraph) -> dict[str, Any]:
     """*graph* as a bundle carries it: every Workbench Input without its ``sample``.
 
-    The sample is the quote an analyst typed while building. A deployed pipeline reads
-    each request instead, and the schema dry run its tables' null quote, so nothing in a
-    bundle reads the sample and it stays in the project. Submodels' graphs are walked too.
+    The sample is the quote an analyst typed while building, with the version it changes. A
+    deployed pipeline reads each request instead, and the schema dry run its tables' null
+    quote, so nothing in a bundle reads the sample and it stays in the project. Submodels'
+    graphs are walked too.
     """
     shipped = graph.model_dump()
     _drop_samples(shipped)

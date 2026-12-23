@@ -43,7 +43,7 @@ import {
   type KeptCreation,
   type Values,
 } from "../quoteValues"
-import { MISFIT, storeRefusal, UNREACHED } from "./fixtures"
+import { appQuote, changeQuote, MISFIT, storeRefusal, UNREACHED } from "./fixtures"
 
 describe("values", () => {
   it("are the same quote however blank cells and trailing empty rows were left", () => {
@@ -318,6 +318,9 @@ describe("activityText", () => {
     note: null,
     reason: null,
     priced_release: null,
+    effective_date: null,
+    changes: [],
+    warnings: [],
     ...carried,
   })
 
@@ -332,12 +335,27 @@ describe("activityText", () => {
     [entry("restored"), "restored it"],
     [entry("finalised"), "marked it final"],
     [entry("amended", { reason: "Broker asked" }), "amended it: Broker asked"],
+    [entry("bound"), "bound it"],
+    [entry("undone", { reason: "A slip" }), "undid the bind: A slip"],
+    [entry("exported"), "exported it"],
   ])("says what was done", (happened, said) => {
-    expect(activityText(happened)).toBe(said)
+    expect(activityText(happened, appQuote())).toBe(said)
+  })
+
+  it("says an MTA was actioned, and its action undone", () => {
+    expect(activityText(entry("actioned"), changeQuote({ stage: "actioned" }))).toBe("actioned it")
+    expect(activityText(entry("undone", { reason: "A slip" }), changeQuote())).toBe("undid the action: A slip")
+  })
+
+  it("says an export's values were changed since, and not of what a later change left alone", () => {
+    const exported = entry("exported", { version: 4 })
+    expect(activityText(exported, changeQuote({ content_version: 4, version: 6 }))).toBe("exported it")
+    expect(activityText(exported, changeQuote({ content_version: 5, version: 5 }))).toBe("exported it, changed since")
   })
 
   it("says what a quote was made from", () => {
-    expect(activityText(entry("created"), { reference: "Q-000001", option: 1, label: "Q-000001/1", relation: "renewal" })).toBe("made it as a renewal of Q-000001/1")
+    expect(activityText(entry("created"), changeQuote(), { reference: "ABC-1", option: 1, label: "ABC-1/1", relation: "mta" })).toBe("made it as an MTA of ABC-1/1")
+    expect(activityText(entry("created"), appQuote(), { reference: "Q-000001", option: 1, label: "Q-000001/1", relation: "renewal" })).toBe("made it as a renewal of Q-000001/1")
   })
 })
 
@@ -455,6 +473,8 @@ describe("a kept creation", () => {
     reference: "ABC-1",
     values: { quote_details: [{ insured: "Acme" }] },
     source: null,
+    kind: "new",
+    earliest: null,
     title: "New quote",
   }
 

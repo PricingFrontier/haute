@@ -9,6 +9,7 @@ import {
   type PreparedNodeUpdate,
 } from "../nodeUpdatePlan"
 import useGraphStore from "../../stores/useGraphStore"
+import type { WorkbenchTable } from "../../api/types"
 
 const RESERVED = new Set(["class", "for"])
 
@@ -23,7 +24,7 @@ describe("occurrence output identities", () => {
     const input = {
       nodeId: source.id, data: renamedData(source, "new"), refreshSourceIdentity: true, readOnly: false,
       graph: { nodes: [source, response], edges: [makeEdge("e", source.id, response.id, null, "old")] },
-      submodels: {}, reservedApiInputFrameLabels: RESERVED,
+      submodels: {}, workbench: null, reservedApiInputFrameLabels: RESERVED,
     }
     const before = structuredClone(input)
     const result = prepareNodeUpdate(input)
@@ -50,7 +51,7 @@ describe("occurrence output identities", () => {
     const next: typeof previous = { ...previous, nodes: previous.nodes.map((n) => n.id === "copy" ? { ...n, data } : n), edges: previous.edges.map((e) => ({ ...e, data: { _inputName: to } })) }
     const result = edit === "rename" ? prepareNodeUpdate({
       nodeId: "copy", data, refreshSourceIdentity: true, readOnly: false,
-      graph: previous, submodels: {}, reservedApiInputFrameLabels: RESERVED,
+      graph: previous, submodels: {}, workbench: null, reservedApiInputFrameLabels: RESERVED,
     }) : reconcileGraphInputBindings(previous, next)
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.error)
@@ -96,7 +97,7 @@ describe("occurrence output identities", () => {
       : renamedData(source, "new")
     const input = { nodeId: source.id, data: nextData, refreshSourceIdentity: true, readOnly: false,
       graph: { nodes: [source, response], edges: [makeEdge("e", source.id, response.id, type === NODE_TYPES.API_INPUT ? "old" : null, "old")] },
-      submodels: {}, reservedApiInputFrameLabels: RESERVED }
+      submodels: {}, workbench: null, reservedApiInputFrameLabels: RESERVED }
     const result = prepareNodeUpdate(input)
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.error)
@@ -191,7 +192,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [src, consumer], edges: [edge] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -221,7 +222,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [src, uncodedEmpty, uncodedAbsent], edges: [edge1, edge2] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -247,7 +248,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [src, consumer], edges: [edge] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -274,7 +275,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [src, consumer], edges: [edge] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -306,7 +307,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [src, consumer1, consumer2, consumer3], edges: [edge1, edge2, edge3] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -339,7 +340,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes, edges },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(false)
@@ -367,7 +368,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [third, src, consumer], edges: [edgeThird, edgeSrc] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(false)
@@ -401,7 +402,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [api, consumer], edges: [edge] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -427,7 +428,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [src, consumer], edges: [edge] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -454,7 +455,7 @@ describe("prepareNodeUpdate rename stable bindings", () => {
       readOnly: false,
       graph: { nodes: [src, consumer], edges: [edge] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -467,8 +468,36 @@ describe("prepareNodeUpdate rename stable bindings", () => {
 })
 
 describe("prepareNodeUpdate on a workbench node", () => {
-  // Its ports are the tables the workbench store fetched, which no update of the node
-  // changes (specs/workbench): useWorkbenchConnections holds its connections to them.
+  // Its ports are the tables the workbench store fetched, of which an update of the node
+  // changes only the previous version's (specs/workbench): useWorkbenchConnections holds its
+  // connections to the rest.
+  const port = (name: string, previous: boolean): WorkbenchTable => ({
+    name, side: "input", port: `${previous ? "previous_" : ""}${name}_input`, rows: "one", columns: [{ name: "state", type: "str" }],
+    key: null, null_key: null, index_kind: null, index_values: [], reference: null, previous,
+  })
+
+  it("drops the connections to the previous version's ports with Previous version, and leaves the rest, a gone table's included", () => {
+    const input = makeNode("workbench", "workbench", NODE_TYPES.WORKBENCH_INPUT, { previous_version: true })
+    const priced = makeNode("priced", "priced", NODE_TYPES.POLARS)
+    const kept = makeEdge("e_now", "workbench", "priced", "policy_input", "policy_input")
+    const gone = makeEdge("e_gone", "workbench", "priced", "claims_input", "claims_input")
+    const before = makeEdge("e_before", "workbench", "priced", "previous_policy_input", "previous_policy_input")
+    const update = (previousVersion: boolean) => prepareNodeUpdate({
+      nodeId: "workbench",
+      data: { ...input.data, config: { previous_version: previousVersion } },
+      refreshSourceIdentity: false,
+      readOnly: false,
+      graph: { nodes: [input, priced], edges: [kept, before, gone] },
+      submodels: {},
+      reservedApiInputFrameLabels: RESERVED,
+      workbench: { tables: [port("policy", false)], previousTables: [port("policy", true)], sample: {}, responseTables: [], fetch: 1 },
+    }) as PreparedNodeUpdate
+
+    expect(update(false).edges.map((edge) => edge.id)).toEqual(["e_now", "e_gone"])
+    expect(update(false).removed).toEqual([{ edge: before, sourceHandle: "previous_policy_input" }])
+    expect(update(true).removed).toEqual([])
+  })
+
   it.each([
     [NODE_TYPES.WORKBENCH_INPUT, { id: "e_out", source: "workbench", target: "priced", sourceHandle: "policy", targetHandle: null }],
     [NODE_TYPES.WORKBENCH_OUTPUT, { id: "e_in", source: "priced", target: "workbench", sourceHandle: null, targetHandle: "pricing_output" }],
@@ -483,7 +512,7 @@ describe("prepareNodeUpdate on a workbench node", () => {
       readOnly: false,
       graph: { nodes: [workbench, priced], edges: [connection] },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)

@@ -15,7 +15,7 @@ import { makeNode } from "../../test-utils/factories"
 
 /** A table's side as a fetch gives it: its port is the table's name and its side. */
 const side = (which: "input" | "output") => (name: string) =>
-  ({ name, side: which, port: `${name}_${which}`, rows: "one" as const, columns: [{ name: "c", type: "int" as const }], key: null, null_key: null, index_kind: null, index_values: [], reference: null })
+  ({ name, side: which, port: `${name}_${which}`, rows: "one" as const, columns: [{ name: "c", type: "int" as const }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null })
 const inputSide = side("input")
 const outputSide = side("output")
 const edge = (id: string, source: string, sourceHandle: string | null, target: string, targetHandle: string | null = null): Edge =>
@@ -38,7 +38,7 @@ describe("useWorkbenchConnections", () => {
   const publish = (fetch: number, inputs: string[], outputs: string[] = ["pricing"]) =>
     act(() =>
       useWorkbenchStore.setState({
-        tables: { tables: inputs.map(inputSide), sample: {}, responseTables: outputs.map(outputSide), fetch },
+        tables: { tables: inputs.map(inputSide), sample: {}, previousTables: [], responseTables: outputs.map(outputSide), fetch },
       }))
   const adopt = (generation: number) => act(() => useDocumentStatusStore.setState({ executionGeneration: generation }))
   const show = (nodes: Node[], edges: Edge[]) =>
@@ -155,7 +155,7 @@ describe("useWorkbenchConnections", () => {
     act(() => {
       const fetch = useWorkbenchStore.getState().refreshTables()!
       useWorkbenchStore.setState({
-        tables: { tables: [inputSide("account")], sample: {}, responseTables: [outputSide("pricing")], fetch },
+        tables: { tables: [inputSide("account")], sample: {}, previousTables: [], responseTables: [outputSide("pricing")], fetch },
       })
       expect(hook.result.current.holdConnections()).toBe(true)
       expect(edgeIds()).toEqual(["e_account", "e_filled"])

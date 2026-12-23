@@ -107,10 +107,13 @@ def test_the_sample_the_view_holds_runs_over_the_saved_form(project: Path) -> No
     previewed = _preview_policy(
         TestClient(app),
         workbench_sample={
-            # A column and a table the saved schema does not have, as a rename the view has not
-            # saved leaves them, read as nothing typed.
-            "policy": [{"state": "TX", "limit": "7", "county": "Kings"}],
-            "renamed": [{"state": "CA"}],
+            "values": {
+                # A column and a table the saved schema does not have, as a rename the view has
+                # not saved leaves them, read as nothing typed.
+                "policy": [{"state": "TX", "limit": "7", "county": "Kings"}],
+                "renamed": [{"state": "CA"}],
+            },
+            "previous": None,
         },
     )
 
@@ -123,7 +126,8 @@ def test_the_sample_the_view_holds_runs_over_the_saved_form(project: Path) -> No
 
 def test_a_sample_under_names_the_saved_schema_lacks_is_nothing_typed(project: Path) -> None:
     previewed = _preview_policy(
-        TestClient(project_app()), workbench_sample={"renamed": [{"state": "CA"}]}
+        TestClient(project_app()),
+        workbench_sample={"values": {"renamed": [{"state": "CA"}]}, "previous": None},
     )
 
     # A sample with nothing typed: one row of nulls, as a blank quote's is.
@@ -139,7 +143,7 @@ def test_a_preview_takes_a_form_or_a_sample_not_both(project: Path) -> None:
             "workbench_form": tables_form(FORM_TABLES, FORM_SAMPLE).model_dump(
                 mode="json", by_alias=True
             ),
-            "workbench_sample": {"policy": [{"state": "TX"}]},
+            "workbench_sample": {"values": {"policy": [{"state": "TX"}]}, "previous": None},
         },
     )
 
@@ -165,7 +169,8 @@ def test_a_trace_takes_the_sample_the_view_holds(project: Path) -> None:
 
     # The saved sample's limit is 1,000; the view's is 70, and the premium is a tenth of it.
     assert traced() == 100.0
-    assert traced(workbench_sample={"policy": [{"state": "NY", "limit": "70"}]}) == 7.0
+    held = {"values": {"policy": [{"state": "NY", "limit": "70"}]}, "previous": None}
+    assert traced(workbench_sample=held) == 7.0
 
 
 def test_a_workbench_node_inside_a_submodel_takes_the_form_too(project: Path) -> None:

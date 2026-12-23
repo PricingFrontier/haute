@@ -15,7 +15,9 @@ import { renameReference } from "../../utils/workbenchForm"
 import { useQuoteValues, useSampleValues } from "../useSheetValues"
 import { detailsTable } from "./fixtures"
 
-const form = fixture.form as unknown as FormSpec
+const checked = fixture.form as unknown as FormSpec
+// Haute's quote_details first, as every form holds it.
+const form: FormSpec = { ...checked, schema: { tables: [detailsTable(), ...checked.schema.tables] } }
 const TYPED = { region: "south", agreed: true }
 const price = (premiumOk: boolean) => ({ basis: "", sample: {}, tables: { policy: [{ premium: 250, premium_ok: premiumOk }] } }) as unknown as SamplePrice
 /** The values typed, with the cell saying `said`, the opposite of what the checks come to. */
@@ -42,7 +44,7 @@ describe("validation_passed on the sheets", () => {
 
     const { result } = renderHook(() => useSampleValues())
 
-    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1" })
+    expect(result.current.rows.quote_details[0]).toEqual({ quote_name: "Fleet", validation_passed: passed, quote_reference: "PREVIEW", quote_option: "1", transaction_type: "new" })
     expect(result.current.locked.has(KEY)).toBe(true)
   })
 
@@ -52,9 +54,9 @@ describe("validation_passed on the sheets", () => {
 
     const { result } = renderHook(() => useSampleValues())
 
-    const locked = appSetColumns(form)
+    const locked = appSetColumns(form, "new")
     expect(result.current.locked).toBe(locked)
-    for (const name of ["quote_reference", "quote_option", "quote_name", "stage", "assignee", "archived", "created_date", "created_by", "modified_date", "modified_by", "haute_version", "validation_passed"]) {
+    for (const name of ["quote_reference", "quote_option", "quote_name", "stage", "assignee", "archived", "created_date", "created_by", "modified_date", "modified_by", "haute_version", "validation_passed", "transaction_type", "effective_date", "cancellation_reason", "cancellation_fee"]) {
       expect(locked.has(columnKey("quote_details", name))).toBe(true)
       act(() => result.current.setCell("quote_details", 0, name, "typed"))
     }
@@ -78,7 +80,7 @@ describe("validation_passed on the sheets", () => {
     const { result } = renderHook(() => useSampleValues())
 
     // One set while the form names the reference so, and another form's name is no column of this one's.
-    expect(result.current.locked).toBe(appSetColumns(named))
+    expect(result.current.locked).toBe(appSetColumns(named, "new"))
     expect(result.current.locked.has(columnKey("quote_details", "policy_number"))).toBe(true)
     expect(result.current.locked.has(columnKey("quote_details", "quote_reference"))).toBe(false)
     act(() => result.current.setCell("quote_details", 0, "policy_number", "typed"))
@@ -101,6 +103,43 @@ describe("validation_passed on the sheets", () => {
       policy: [{ ...TYPED, age: "41" }],
       quote_details: [{ quote_name: "Fleet", stage: "draft", insured: "After" }],
     })
+  })
+
+  it("takes from the version an MTA changes its dates, the rest of it typed as on any quote", () => {
+    const sample = { ...values("40", true), quote_details: [{ transaction_type: "mta", effective_date: "2026-08-08", inception_date: "2026-01-01", expiry_date: "2026-12-31", insured: "Acme" }] }
+    useWorkbenchFormStore.setState({ form: { ...form, sample }, status: "ready" })
+    const { result } = renderHook(() => useSampleValues())
+
+    act(() => result.current.setCell("quote_details", 0, "expiry_date", "2027-12-31"))
+    act(() => result.current.setCell("quote_details", 0, "cancellation_fee", "50"))
+    expect(useWorkbenchFormStore.getState().form?.sample).toEqual(sample)
+    act(() => result.current.setCell("quote_details", 0, "effective_date", "2026-09-01"))
+    act(() => result.current.setCell("policy", 0, "age", "41"))
+    expect(useWorkbenchFormStore.getState().form?.sample).toEqual({
+      quote_details: [{ ...sample.quote_details[0], effective_date: "2026-09-01" }],
+      policy: [{ ...TYPED, age: "41" }],
+    })
+    expect(result.current.importRows).not.toBeNull()
+  })
+
+  it("takes from the version a cancellation cancels everything but its date, reason and fee, rows set whole included", () => {
+    const sample = { ...values("40", true), quote_details: [{ transaction_type: "cancellation", effective_date: "2026-08-08", insured: "Acme" }] }
+    const schema = { tables: [detailsTable(), ...form.schema.tables] }
+    useWorkbenchFormStore.setState({ form: { ...form, schema, sample }, status: "ready" })
+    const { result } = renderHook(() => useSampleValues())
+
+    act(() => result.current.setCell("policy", 0, "age", "41"))
+    act(() => result.current.setCell("quote_details", 0, "insured", "Other"))
+    act(() => result.current.setRows({ policy: [{ age: "41" }, {}], quote_details: [{ effective_date: "2026-08-08", insured: "Other", cancellation_fee: "50" }] }))
+    act(() => result.current.setCell("quote_details", 0, "cancellation_reason", "Sold"))
+
+    expect(useWorkbenchFormStore.getState().form?.sample).toEqual({
+      policy: sample.policy,
+      quote_details: [{ transaction_type: "cancellation", effective_date: "2026-08-08", insured: "Acme", cancellation_fee: "50", cancellation_reason: "Sold" }],
+    })
+    expect(result.current.importRows).toBeNull()
+    // Its values still count as typed: a section holding them starts open.
+    expect(result.current.appSet.has(columnKey("policy", "age"))).toBe(false)
   })
 
   it("is unticked in Preview until the sample is priced, a validation the pipeline fills being unfilled", () => {

@@ -5,13 +5,15 @@
  */
 import { History } from "lucide-react"
 import { useState } from "react"
-import type { WorkbenchAppQuote } from "../api/types"
+import type { WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry } from "../api/types"
 import { halfWindowWidth, SidePanel } from "../haute-ui"
 import useWorkbenchViewStore from "../stores/useWorkbenchViewStore"
 import { relativeTime } from "../utils/relativeTime"
+import { changeText, warningTexts } from "./endorsing"
 import { RELATION_TEXT as RELATION, activityText, fullTime } from "./quoteValues"
 import { followLink, quotePath } from "./route"
 import { BUTTON, Collapsible } from "./ui"
+import useAppStore from "./useAppStore"
 import useOpenQuoteStore, { busy, readOnlyReason, takesChanges } from "./useOpenQuoteStore"
 
 const MIN_WIDTH = 300
@@ -49,6 +51,26 @@ function NoteEditor({ quote }: { quote: WorkbenchAppQuote }) {
         </button>
       </div>
     </div>
+  )
+}
+
+/** What an endorsement changed, and what it was warned of before it was applied. */
+function Endorsed({ entry }: { entry: WorkbenchAppQuoteActivityEntry }) {
+  const form = useAppStore((s) => s.form)
+  if (form === null) return null
+  const lists = [
+    { of: "changes", lines: entry.changes.map((changed) => changeText(form, changed)), color: "var(--text-secondary)" },
+    { of: "warnings", lines: entry.warnings.flatMap((warning) => warningTexts(form, warning)), color: "var(--warning)" },
+  ]
+  return lists.map(
+    ({ of, lines, color }) =>
+      lines.length > 0 && (
+        <ul key={of} className="flex flex-col pl-2 text-[11px] break-words" style={{ color }} data-testid={`endorsed-${of}`}>
+          {lines.map((line, at) => (
+            <li key={at}>{line}</li>
+          ))}
+        </ul>
+      ),
   )
 }
 
@@ -117,8 +139,9 @@ export default function HistoryPanel() {
                   .map(({ entry, at }) => (
                     <li key={at} className="flex flex-col" data-testid={`activity-${entry.action}`}>
                       <span style={{ color: "var(--text-primary)" }}>
-                        {entry.actor} {activityText(entry, source)}
+                        {entry.actor} {activityText(entry, quote, source)}
                       </span>
+                      <Endorsed entry={entry} />
                       <span className="text-[11px]" style={{ color: "var(--text-muted)" }} title={fullTime(entry.at)}>
                         {relativeTime(new Date(entry.at))}
                       </span>

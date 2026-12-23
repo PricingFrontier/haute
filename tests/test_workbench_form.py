@@ -19,6 +19,7 @@ from haute._workbench_folder import read_form_document
 from haute._workbench_form import (
     BLANK_SECTION_HEIGHT,
     BLANK_SHEET_WIDTH,
+    CHANGE_DETAILS,
     COLLECTION_COLUMNS_MAX,
     DAYS_MAX,
     DEFAULT_REFERENCE,
@@ -27,6 +28,7 @@ from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
     TABLE_ROWS_MAX,
+    TRANSACTION_TYPES,
     FormDocument,
     FormSpec,
     HeadingWidget,
@@ -359,6 +361,7 @@ FORM: dict[str, Any] = {
         }
     ],
     "sample": {"policy_details": [{"state": "NY", "exposure": "$100,000"}]},
+    "previous": None,
 }
 
 
@@ -440,6 +443,20 @@ def test_the_editor_names_the_quote_details_columns_the_server_does() -> None:
     assert "new Set([reference, ...MANAGED_AFTER_REFERENCE])" in identity
     assert {DEFAULT_REFERENCE, *named} == managed_details(DEFAULT_REFERENCE)
     assert len(named) + 1 == len(managed_details(DEFAULT_REFERENCE))
+    # The columns that say what a change is: who types each, and the rules it takes.
+    types = re.search(r"export const TRANSACTION_TYPES = \[([^\]]*)\]", identity)
+    changes = re.search(r"export const CHANGE_DETAILS\b.*?= \{\n(.*?)\n\}", identity, re.DOTALL)
+    assert types is not None and changes is not None
+    assert tuple(re.findall(r'"(\w+)"', types.group(1))) == TRANSACTION_TYPES
+    held = {
+        name: (set(re.findall(r'"(\w+)"', typed_on)), set(re.findall(r'"(\w+)"', rules)))
+        for name, typed_on, rules in re.findall(
+            r"(\w+): \{ typedOn: \[([^\]]*)\], rules: \[([^\]]*)\] \}", changes.group(1)
+        )
+    }
+    assert held == {
+        name: (set(detail.typed_on), set(detail.rules)) for name, detail in CHANGE_DETAILS.items()
+    }
 
 
 @pytest.mark.meta
@@ -504,6 +521,7 @@ def test_the_blank_form_is_one_empty_sheet_named_after_the_project() -> None:
             }
         ],
         "sample": {},
+        "previous": None,
     }
     assert text.endswith("}\n")
 
@@ -1203,6 +1221,10 @@ def _without(fields: dict[str, Any], key: str) -> dict[str, Any]:
 # ── Haute's quote_details table ───────────────────────────────────────────
 
 
+#: Each column of quote_details' place in it, by name.
+DETAIL = {name: place for place, (name, _) in enumerate(details_columns())}
+
+
 def _with_details_table(change: Any = None) -> dict[str, Any]:
     form = json.loads(json.dumps(FORM))
     table = quote_details_table().model_dump(mode="json")
@@ -1223,7 +1245,7 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
         default_value="Marsh",
     )
     held["schema"]["tables"][0]["inputs"][0]["group"] = "Quote"
-    held["schema"]["tables"][0]["inputs"][10]["default_value"] = False
+    held["schema"]["tables"][0]["inputs"][DETAIL["archived"]]["default_value"] = False
 
     spec = read_document(held)
 
@@ -1232,6 +1254,21 @@ def test_a_form_holding_hautes_quote_details_reads_and_writes_as_it_is() -> None
         name for name, _ in details_columns()
     ]
     assert with_quote_details(spec) is spec
+
+
+def test_a_cancellations_reason_takes_allowed_values_and_its_fee_a_range() -> None:
+    def ruled(table: dict[str, Any]) -> None:
+        table["inputs"][DETAIL["cancellation_reason"]].update(
+            options=["Sold", "Not taken up"],
+            options_source={"file": "reasons.csv", "column": "reason"},
+        )
+        table["inputs"][DETAIL["cancellation_fee"]].update(min=0, max=50)
+
+    spec = read_document(_with_details_table(ruled))
+
+    held = {column.name: column for column in spec.data_schema.tables[0].columns}
+    assert held["cancellation_reason"].options == ["Sold", "Not taken up"]
+    assert (held["cancellation_fee"].min, held["cancellation_fee"].max) == (0, 50)
 
 
 #: quote_details as an earlier Haute made it: its reference under the name it had then,
@@ -1278,7 +1315,9 @@ def test_a_form_saved_by_an_earlier_haute_takes_todays_quote_details_by_name(cou
     details = spec.data_schema.tables[0]
     assert [(c.name, c.type) for c in details.columns] == list(details_columns("reference"))
     assert details.columns[3].label == "Insured name"
-    assert details.columns[15] == SchemaColumn(name="haute_version", type="str")
+    assert details.columns[DETAIL["haute_version"]] == SchemaColumn(
+        name="haute_version", type="str"
+    )
     written = json.loads(render_form(spec))["schema"]["tables"][0]["inputs"]
     assert not {"valid_until", "currency"} & {column["name"] for column in written}
     # The data it was read from is left as it was.
@@ -1860,42 +1899,67 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
             lambda t: t["inputs"].append({"name": "extra", "type": "str"}),
             "is Haute's: a one-row input table",
         ),
-        (lambda t: t["inputs"][7].update(type="str"), "is Haute's: a one-row input table"),
-        (lambda t: t["inputs"][2].update(name="title"), "is Haute's: a one-row input table"),
-        (lambda t: t["inputs"][5].update(type="str"), "is Haute's: a one-row input table"),
         (
-            lambda t: t["inputs"][2].update(index="typed"),
+            lambda t: t["inputs"][DETAIL["is_renewal"]].update(type="str"),
+            "is Haute's: a one-row input table",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["quote_name"]].update(name="title"),
+            "is Haute's: a one-row input table",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["inception_date"]].update(type="str"),
+            "is Haute's: a one-row input table",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["quote_name"]].update(index="typed"),
             "quote_details.quote_name is an index, which only a many-row table has",
         ),
         (
-            lambda t: t["inputs"][0].update(required=True),
+            lambda t: t["inputs"][DETAIL["quote_reference"]].update(required=True),
             "quote_details.quote_reference is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][12].update(default_value="ana@example.com"),
+            lambda t: t["inputs"][DETAIL["created_by"]].update(default_value="ana@example.com"),
             "created_by is set by the underwriter app and takes no rules or default",
         ),
         (
-            lambda t: t["inputs"][15].update(options=["1.0.0"]),
+            lambda t: t["inputs"][DETAIL["haute_version"]].update(options=["1.0.0"]),
             "haute_version is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][8].update(options=["draft"]),
+            lambda t: t["inputs"][DETAIL["stage"]].update(options=["draft"]),
             "stage is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][8].update(
+            lambda t: t["inputs"][DETAIL["stage"]].update(
                 options_source={"file": "stages.csv", "column": "stage"}
             ),
             "stage is set by the underwriter app",
         ),
         (
-            lambda t: t["inputs"][9].update(default_value="Underwriting"),
+            lambda t: t["inputs"][DETAIL["assignee"]].update(default_value="Underwriting"),
             "assignee is set by the underwriter app and takes no rules or default",
         ),
         (
-            lambda t: t["inputs"][10].update(default_value=True),
+            lambda t: t["inputs"][DETAIL["archived"]].update(default_value=True),
             "archived is set by the underwriter app and takes no rules or default",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["transaction_type"]].update(options=["new"]),
+            "transaction_type is set by the underwriter app and takes no rules or default",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["effective_date"]].update(required=True),
+            "quote_details.effective_date takes no required",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["cancellation_reason"]].update(default_value="Sold"),
+            "quote_details.cancellation_reason takes no default_value",
+        ),
+        (
+            lambda t: t["inputs"][DETAIL["cancellation_fee"]].update(required=True, min=0),
+            r"quote_details.cancellation_fee takes no required \[",
         ),
     ],
     ids=[
@@ -1913,6 +1977,10 @@ def test_a_form_saved_by_any_earlier_haute_takes_on_the_columns_added_since(
         "options-source",
         "default",
         "ticked-default",
+        "transaction-type-options",
+        "effective-date-required",
+        "reason-default",
+        "fee-required",
     ],
 )
 def test_a_quote_details_table_that_is_not_hautes_is_refused(change: Any, message: str) -> None:

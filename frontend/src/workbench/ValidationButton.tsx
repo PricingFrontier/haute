@@ -1,6 +1,6 @@
 /**
  * Validation in a toolbar (specs/workbench): outlined green while the quote on the sheets
- * passes every check marking it final makes, red while it fails any, saying how many fail,
+ * passes every check marking it final, or actioning it, makes, red while it fails any, saying how many fail,
  * and the box it opens under it, as Display opens one: the checks failing, each by its table
  * and its column's label with what it asks for, or that nothing is failing. The checks
  * are `quoteChecks`' on the `values` typed and the `tables` their price gave as last made
@@ -14,6 +14,7 @@ import { EditorLabel } from "../components/form"
 import { ToolbarButton } from "../haute-ui"
 import useClickOutside from "../hooks/useClickOutside"
 import { checkLine, quoteChecks, type QuoteCheck } from "../utils/quoteChecks"
+import { transactionType } from "../utils/quoteIdentity"
 import type { PricedRows, RowsByTable } from "../utils/sheetValues"
 
 interface ValidationButtonProps {
@@ -21,13 +22,15 @@ interface ValidationButtonProps {
   form: FormSpec | null
   values: RowsByTable
   tables: Readonly<Record<string, PricedRows>> | null
+  /** The earliest day the quote, an MTA or a cancellation, can take effect on; null for any other. */
+  earliest: string | null
   disabled?: boolean
 }
 
 const NO_CHECKS: QuoteCheck[] = []
 
-export default function ValidationButton({ form, values, tables, disabled = false }: ValidationButtonProps) {
-  const checks = useMemo(() => (form === null ? NO_CHECKS : quoteChecks(form, values, tables)), [form, values, tables])
+export default function ValidationButton({ form, values, tables, earliest, disabled = false }: ValidationButtonProps) {
+  const checks = useMemo(() => (form === null ? NO_CHECKS : quoteChecks(form, values, tables, earliest)), [form, values, tables, earliest])
   const failing = checks.filter((check) => !check.passed)
   const [open, setOpen] = useState(false)
   if (disabled && open) setOpen(false)
@@ -49,6 +52,8 @@ export default function ValidationButton({ form, values, tables, disabled = fals
   const passes = failing.length === 0
   // Disabled, it says nothing of the quote: the same button in Build as before the form is read.
   const off = disabled || form === null
+  // What passing lets the quote be: an MTA or a cancellation is actioned, never marked final.
+  const next = transactionType(values) === "new" ? "marked final" : "actioned"
   const colour = passes ? "var(--success)" : "var(--danger)"
 
   return (
@@ -60,7 +65,7 @@ export default function ValidationButton({ form, values, tables, disabled = fals
         aria-pressed={open}
         onClick={() => setOpen(!open)}
         disabled={off}
-        title={passes ? "The quote passes every check marking it final makes" : `${failing.length} ${failing.length === 1 ? "check fails" : "checks fail"}: the quote cannot be marked final yet`}
+        title={passes ? "The quote passes every check" : `${failing.length} ${failing.length === 1 ? "check fails" : "checks fail"}: the quote cannot be ${next} yet`}
         data-testid="validation-button"
         data-state={passes ? "passing" : "failing"}
         // Inside the button's edge, leaving its focus ring its own.

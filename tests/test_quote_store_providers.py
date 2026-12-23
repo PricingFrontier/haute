@@ -15,7 +15,7 @@ import struct
 import threading
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import partial
@@ -50,6 +50,7 @@ from haute._quote_store._providers import (
     PROVIDERS,
     SQL_ATTR_LOGIN_TIMEOUT,
     SQL_COPT_SS_ACCESS_TOKEN,
+    _privileges,
     connect_hook,
     deadline_hook,
     make_server_engine,
@@ -65,6 +66,9 @@ from haute._workbench_config import StoreEnvironment
 from haute._workbench_form import FormSpec, with_quote_details
 from tests._project import use_project
 from tests._store_servers import Target, backends, configured, database
+from tests.test_quote_book import ANA, HAUTE, RELEASE, Clock, bind, save, undo
+from tests.test_quote_book_changes import MIDYEAR, action, change
+from tests.test_quote_book_endorse import DOCUMENT, FORM, VALUES, endorse, final, sheets
 from tests.test_workbench_app_quotes import Page, _write_release
 
 PROJECT = "motor"
@@ -531,6 +535,8 @@ def test_a_started_app_names_each_privilege_its_sign_in_lacks(
     asked_at_once = asked[0]
     kinds = set(asked_at_once)
     assert ("[pri]]cing].[quote_details]", "UPDATE") in kinds
+    # An endorsement changes the rows of any other table where they are.
+    assert ("[pri]]cing].[policy]", "UPDATE") in kinds
     assert ("[pri]]cing].[haute_activity]", "INSERT") in kinds
     # More than a statement may bind are asked a few to a statement, answering the same.
     monkeypatch.setattr(providers_module, "_ASKED_AT_ONCE", 2)
@@ -978,46 +984,20 @@ def test_a_request_waiting_on_every_connection_taken_is_the_store_not_answering(
         engine.dispose()
 
 
-def test_a_sign_in_lacking_a_privilege_closes_the_quotes_naming_it(server: Target) -> None:
-    server.script(server.sql(form(POLICY)))
-    # A login of the test's own: a login outlives the test's database on SQL Server.
+@contextmanager
+def signed_in_with(server: Target, privileges: Iterable[tuple[str, str]]) -> Iterator[SignIn]:
+    """The sign-in of a login of the test's own, which outlives the test's database on SQL
+    Server, holding *privileges*, each a table and what it may do to it, and no other."""
     reader = f"haute_reader_{uuid.uuid4().hex[:8]}"
     secret = "Reader-p4ss-only!"
     if server.backend == "sqlserver":
-        server.run(
-            f"CREATE LOGIN {reader} WITH PASSWORD = '{secret}', CHECK_POLICY = OFF",
-        )
-        server.run(f"CREATE USER {reader} FOR LOGIN {reader}", f"GRANT SELECT TO {reader}")
+        server.run(f"CREATE LOGIN {reader} WITH PASSWORD = '{secret}', CHECK_POLICY = OFF")
+        server.run(f"CREATE USER {reader} FOR LOGIN {reader}")
     else:
-        server.run(
-            f"CREATE ROLE {reader} LOGIN PASSWORD '{secret}'",
-            f"GRANT SELECT ON ALL TABLES IN SCHEMA public TO {reader}",
-        )
-
-    def opened() -> Any:
-        return open_book(
-            server.url,
-            form(POLICY),
-            environment=TEST,
-            haute_version="1",
-            sign_in=SignIn("password", username=reader, secret=secret),
-        )
-
+        server.run(f"CREATE ROLE {reader} LOGIN PASSWORD '{secret}'")
     try:
-        # The book opens, naming the privileges it lacks: the list, which SELECT reads,
-        # fits; a quote, which writes, is refused.
-        with opened() as book:
-            assert book.mismatch("list") is None
-            refused = book.mismatch("quote")
-            assert refused is not None and "INSERT on policy" in refused.differences
-            assert not any(each.startswith("SELECT on") for each in refused.differences)
-        gate = StoreGate(opened)
-        try:
-            state = gate.state()
-            assert (state.open, state.error_code) == (False, "quote_store_mismatch")
-            assert "INSERT on policy" in state.differences
-        finally:
-            gate.close()
+        server.run(*(f"GRANT {kind} ON {named} TO {reader}" for named, kind in privileges))
+        yield SignIn("password", username=reader, secret=secret)
     finally:
         if server.backend == "sqlserver":
             server.run(f"DROP USER {reader}")
@@ -1037,6 +1017,78 @@ def test_a_sign_in_lacking_a_privilege_closes_the_quotes_naming_it(server: Targe
                 engine.dispose()
         else:
             server.run(f"DROP OWNED BY {reader}", f"DROP ROLE {reader}")
+
+
+def test_a_sign_in_lacking_a_privilege_closes_the_quotes_naming_it(server: Target) -> None:
+    server.script(server.sql(form(POLICY)))
+    tables = {named for named, _ in _privileges(store_schema(form(POLICY)))}
+
+    with signed_in_with(server, [(named, "SELECT") for named in tables]) as sign_in:
+
+        def opened() -> Any:
+            return open_book(
+                server.url, form(POLICY), environment=TEST, haute_version="1", sign_in=sign_in
+            )
+
+        # The book opens, naming the privileges it lacks: the list, which SELECT reads,
+        # fits; a quote, which writes, is refused.
+        with opened() as book:
+            assert book.mismatch("list") is None
+            refused = book.mismatch("quote")
+            assert refused is not None and "INSERT on policy" in refused.differences
+            assert not any(each.startswith("SELECT on") for each in refused.differences)
+        gate = StoreGate(opened)
+        try:
+            state = gate.state()
+            assert (state.open, state.error_code) == (False, "quote_store_mismatch")
+            assert "INSERT on policy" in state.differences
+        finally:
+            gate.close()
+
+
+def test_a_sign_in_holding_just_what_is_asked_makes_every_write_of_a_quote(server: Target) -> None:
+    """What the app is asked to be given is what it uses: a write that came to need more would be
+    refused by the database once an underwriter made it, the app having said it was ready."""
+    server.make(FORM)
+    asked = _privileges(store_schema(FORM))
+
+    with (
+        signed_in_with(server, asked) as sign_in,
+        open_book(
+            server.url,
+            FORM,
+            environment=TEST,
+            haute_version=HAUTE,
+            clock=Clock(),
+            sign_in=sign_in,
+        ) as book,
+    ):
+        assert book.mismatch("quote") is None
+        quote = final(book)
+        quote = book.amend("A-1", 1, version=quote.version, actor=ANA, reason="Lower limit")
+        quote = book.assign("A-1", 1, version=quote.version, actor=ANA, assignee="jo@example.com")
+        quote = book.archive("A-1", 1, version=quote.version, actor=ANA)
+        quote = book.restore("A-1", 1, version=quote.version, actor=ANA)
+        quote = save(book, quote, values=VALUES, document=DOCUMENT)
+        quote = book.finalise("A-1", 1, version=quote.version, actor=ANA, release=RELEASE)
+        quote = bind(book, undo(book, bind(book, quote)))
+        typed = {**VALUES, "quote_details": [{"effective_date": MIDYEAR, "insured": "Acme"}]}
+        mta = save(book, change(book, quote), values=typed, document=DOCUMENT)
+        mta = action(book, undo(book, action(book, mta)))
+
+        # A cell changed, a row moved to another's key, one taken off and one added.
+        changed = sheets(book, mta)
+        changed["policy"][0]["address"] = "2 Low Rd"
+        first, second, _ = changed["clauses"]
+        changed["clauses"] = [
+            {**first, "clause": "B"},
+            {**second, "clause": "A"},
+            {"clause": "D", "wording": "New"},
+        ]
+        endorse(book, mta, changed)
+
+        assert book.read("A-1", 2).values["policy"][0]["address"] == "2 Low Rd"
+        assert [row["clause"] for row in book.read("A-1", 2).values["clauses"]] == ["A", "B", "D"]
 
 
 def test_a_table_the_database_does_not_hold_is_named_and_no_privilege_is_asked_of_it(

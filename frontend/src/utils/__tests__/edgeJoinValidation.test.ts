@@ -311,9 +311,9 @@ describe("edgeJoinValidation", () => {
         edge("e-lookup", "lookup", "join", "join"),
       ]
       const workbench = {
-        tables: [{ name: "policy", side: "input" as const, port: "policy_input", rows: "one" as const, columns: [{ name: "state", type: "str" as const }], key: null, null_key: null, index_kind: null, index_values: [], reference: null }],
+        tables: [{ name: "policy", side: "input" as const, port: "policy_input", rows: "one" as const, columns: [{ name: "state", type: "str" as const }], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }],
         sample: {},
-        responseTables: [],
+        previousTables: [], responseTables: [],
         fetch: 1,
       }
 

@@ -94,6 +94,7 @@ def _table(
     table: dict[str, Any] = {
         "name": name,
         "side": side,
+        "previous": False,
         "port": f"{name}_{side}",
         "rows": "many" if many else "one",
         "columns": [_column(column, kind) for column, kind in columns],
@@ -178,17 +179,28 @@ def _edge(
     )
 
 
-def _priced(response_tables: list[dict[str, Any]] | None = None) -> PipelineGraph:
-    """The sample quote priced: a premium per policy and per item, filling the response."""
+def _priced(
+    response_tables: list[dict[str, Any]] | None = None, *, previous_version: bool = False
+) -> PipelineGraph:
+    """The sample quote priced: a premium per policy and per item, filling the response, its
+    Workbench Input's Previous version on when asked."""
     tables = copy.deepcopy(_RESPONSE_TABLES if response_tables is None else response_tables)
+    setting = {"previous_version": True} if previous_version else {}
+    # Read beside the limit, so the version a change is made of is one it is priced from.
+    priced = _PRICED + "\n_ = previous_pricing_output" if previous_version else _PRICED
+    before = [_edge("workbench_input", "priced", frame="previous_pricing_output")]
     return PipelineGraph(
         nodes=[
             _node(
                 "workbench_input",
                 NodeType.WORKBENCH_INPUT,
-                {"tables": copy.deepcopy(_REQUEST_TABLES), "sample": copy.deepcopy(_SAMPLE)},
+                {
+                    "tables": copy.deepcopy(_REQUEST_TABLES),
+                    "sample": copy.deepcopy(_SAMPLE),
+                    **setting,
+                },
             ),
-            _node("priced", NodeType.POLARS, {"code": _PRICED}),
+            _node("priced", NodeType.POLARS, {"code": priced}),
             _node("item_premiums", NodeType.POLARS, {"code": _ITEM_PREMIUMS}),
             _node("workbench_output", NodeType.WORKBENCH_OUTPUT, {"tables": tables}),
         ],
@@ -197,6 +209,7 @@ def _priced(response_tables: list[dict[str, Any]] | None = None) -> PipelineGrap
             _edge("workbench_input", "item_premiums", frame="items_input"),
             _edge("priced", "workbench_output", table="pricing_output"),
             _edge("item_premiums", "workbench_output", table="item_prices_output"),
+            *(before if previous_version else []),
         ],
     )
 

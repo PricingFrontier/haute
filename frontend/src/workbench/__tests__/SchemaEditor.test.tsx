@@ -92,6 +92,7 @@ const form = (...tables: SchemaTable[]): FormSpec => ({
     },
   ],
   sample: {},
+  previous: null,
 })
 
 const POLICY = table("policy_details", {
@@ -821,6 +822,22 @@ describe("SchemaEditor", () => {
     expect(screen.queryByTestId("schema-column-exposure-min")).toBeNull()
   })
 
+  it("offers the columns saying what a change is the rules each takes alone, and no default", () => {
+    load(form(detailsTable()))
+    render(<SchemaEditor />)
+    const rulesOf = (name: string): string[] => {
+      const row = within(screen.getByTestId(`schema-column-${name}`))
+      fireEvent.click(row.getByRole("button", { name: `Label and rules of ${name}` }))
+      return ["Default", "Placeholder", "Required", "Range", "Allowed"].filter((rule) => row.queryByText(rule) !== null)
+    }
+
+    expect(rulesOf("transaction_type")).toEqual([])
+    expect(rulesOf("effective_date")).toEqual([])
+    expect(rulesOf("cancellation_reason")).toEqual(["Placeholder", "Allowed"])
+    expect(rulesOf("cancellation_fee")).toEqual(["Placeholder", "Range"])
+    expect(rulesOf("insured")).toEqual(["Default", "Placeholder", "Required", "Allowed"])
+  })
+
   it.each([false, true])("shows only form fields and fixed keys in quote_details without changing the form (readOnly=%s)", (readOnly) => {
     const details = detailsTable()
     details.inputs.find((each) => each.name === "modified_date")!.label = "Last changed"
@@ -830,11 +847,12 @@ describe("SchemaEditor", () => {
     const shown = within(tableNamed("quote_details"))
     expect(nameFields(tableNamed("quote_details"))).toEqual([
       "quote_reference", "quote_option", "quote_name", "insured", "broker",
-      "inception_date", "expiry_date", "is_renewal", "validation_passed",
+      "inception_date", "expiry_date", "is_renewal", "transaction_type", "effective_date",
+      "cancellation_reason", "cancellation_fee", "validation_passed",
     ])
-    expect(shown.getByText("9 cols")).toBeInTheDocument()
-    expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(7)
-    // The one column the app sets that is shown: its name fixed, as every column's here is.
+    expect(shown.getByText("13 cols")).toBeInTheDocument()
+    expect(shown.getAllByRole("button", { name: /^Label and rules of / })).toHaveLength(11)
+    // A column the app sets that is shown: its name fixed, as every column's here is.
     expect(within(shown.getByTestId("schema-column-validation_passed")).getByRole("textbox", { name: "Column name" })).toHaveAttribute("readonly")
     for (const name of ["quote_reference", "quote_option"]) {
       const key = within(shown.getByTestId(`schema-column-${name}`))
@@ -857,7 +875,7 @@ describe("SchemaEditor", () => {
     fireEvent.change(search, { target: { value: "insured" } })
     expect(nameFields(tableNamed("quote_details"))).toEqual(["insured"])
     expect(current()).toEqual(original)
-    expect(current().schema.tables[0].inputs).toHaveLength(17)
+    expect(current().schema.tables[0].inputs).toHaveLength(21)
     expect(useWorkbenchFormStore.getState().undoStack).toEqual([])
   })
 
@@ -884,7 +902,7 @@ describe("SchemaEditor", () => {
       const groups = within(tableNamed(each.name)).getAllByRole("group")
       expect(groups[0]).toBe(keys)
       // Every column has exactly one row, including keys shared by the two sides.
-      expect(within(tableNamed(each.name)).getAllByTestId(/^schema-column-[a-z_]+$/)).toHaveLength(each.name === "quote_details" ? 9 : each.inputs.length + each.outputs.length)
+      expect(within(tableNamed(each.name)).getAllByTestId(/^schema-column-[a-z_]+$/)).toHaveLength(each.name === "quote_details" ? 13 : each.inputs.length + each.outputs.length)
     }
     expect(everyName("items", "Inputs")).toEqual(["value"])
     expect(everyName("items", "Outputs")).toEqual(["premium"])
@@ -892,7 +910,7 @@ describe("SchemaEditor", () => {
     expect(everyName("policy_details", "Outputs")).toEqual(["rate"])
     expect(everyName("cover", "Inputs")).toEqual(["state"])
     expect(everyName("layers", "Outputs")).toEqual(["limit"])
-    expect(everyName("quote_details", "Inputs")).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "validation_passed"])
+    expect(everyName("quote_details", "Inputs")).toEqual(["quote_name", "insured", "broker", "inception_date", "expiry_date", "is_renewal", "transaction_type", "effective_date", "cancellation_reason", "cancellation_fee", "validation_passed"])
     expect(screen.queryByTestId(/^schema-output-carried-/)).toBeNull()
 
     const search = screen.getByRole("textbox", { name: "Search fields" })
@@ -1623,7 +1641,7 @@ describe("SchemaEditor", () => {
       fireEvent.keyDown(field, { key: "Enter" })
 
       expect(heads()).toEqual([["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"], ["Quote_Reference", "quote_option"]])
-      expect(current().schema.tables[0].inputs).toHaveLength(17)
+      expect(current().schema.tables[0].inputs).toHaveLength(21)
       expect(toasts()).toEqual([])
       expect(useWorkbenchFormStore.getState().undoStack).toHaveLength(1)
     })

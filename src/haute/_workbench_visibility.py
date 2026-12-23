@@ -41,6 +41,7 @@ from haute._typed_numbers import trim_typed
 from haute._workbench_form import (
     QUOTE_DETAILS_CHECKED,
     QUOTE_DETAILS_NAME,
+    TRANSACTION_TYPE,
     CollectionWidget,
     ColumnType,
     Condition,
@@ -62,6 +63,8 @@ from haute._workbench_form import (
     TableInputWidget,
     TextBoxWidget,
     Widget,
+    cancels,
+    entry_type,
 )
 from haute._workbench_tables import _filled, _typed, preset_rows
 
@@ -129,7 +132,8 @@ class Visibility:
     fields: frozenset[tuple[str, str, str]]
     #: The input columns left out of the quote, each a table name and a column name: columns
     #: other than the index on at least one Table or Collection, none of which shows them
-    #: as a field that shows.
+    #: as a field that shows. None on a cancellation, which holds every input as the version it
+    #: cancels does, whatever its own sheets show.
     hidden: frozenset[tuple[str, str]]
 
 
@@ -196,7 +200,7 @@ def visibility(spec: FormSpec, rows: Rows) -> Visibility:
         for column in table.inputs
         if not column.index
     }
-    hidden = (on_widgets - shown) & inputs
+    hidden = set() if cancels(rows) else (on_widgets - shown) & inputs
     return Visibility(
         frozenset(pages),
         frozenset(sections),
@@ -313,7 +317,11 @@ def _holds(
 def _first_cell(rows: Rows, table_name: str, column_name: str) -> str | bool | None:
     """The value typed into a one-row table's column: its first row's."""
     first = next(iter(rows.get(table_name, ())), None)
-    return None if first is None else first.get(column_name)
+    value = None if first is None else first.get(column_name)
+    if (table_name, column_name) == (QUOTE_DETAILS_NAME, TRANSACTION_TYPE):
+        # Empty, it reads as new, as the pipeline is sent it.
+        return entry_type(value) or value
+    return value
 
 
 def _list_holds(

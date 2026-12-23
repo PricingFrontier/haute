@@ -105,8 +105,8 @@ describe("NodePalette", () => {
   })
 
   describe("while the project's workbench is enabled", () => {
-    const tables = [{ name: "policy_details", side: "input" as const, port: "policy_details_input", rows: "one" as const, columns: [], key: null, null_key: null, index_kind: null, index_values: [], reference: null }]
-    const responseTables = [{ name: "pricing", side: "output" as const, port: "pricing_output", rows: "one" as const, columns: [], key: null, null_key: null, index_kind: null, index_values: [], reference: null }]
+    const tables = [{ name: "policy_details", side: "input" as const, port: "policy_details_input", rows: "one" as const, columns: [], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }]
+    const responseTables = [{ name: "pricing", side: "output" as const, port: "pricing_output", rows: "one" as const, columns: [], key: null, null_key: null, index_kind: null, previous: false, index_values: [], reference: null }]
     const dragConfig = (name: string, type: string) => {
       const setData = vi.fn()
       fireEvent.dragStart(screen.getByText(name).closest("[draggable]")!, {
@@ -139,7 +139,7 @@ describe("NodePalette", () => {
       // Their ports are the tables the workbench store fetched, not anything in the node.
       useWorkbenchStore.setState({
         enabled: true,
-        tables: { tables, sample: { policy_details: { state: "NY" } }, responseTables, fetch: 1 },
+        tables: { tables, sample: { policy_details: { state: "NY" } }, previousTables: [], responseTables, fetch: 1 },
       })
       render(<NodePalette />)
 

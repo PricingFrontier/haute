@@ -843,7 +843,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "tests": {
       "version": 1,
@@ -1448,7 +1449,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "sections": {
       "version": 1,
@@ -2169,7 +2171,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "lists": {
       "version": 1,
@@ -3028,7 +3031,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "fields": {
       "version": 1,
@@ -3542,7 +3546,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "compare": {
       "version": 1,
@@ -4073,7 +4078,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     },
     "blocks": {
       "version": 1,
@@ -4431,7 +4437,8 @@
           ]
         }
       ],
-      "sample": {}
+      "sample": {},
+      "previous": null
     }
   },
   "cases": [
@@ -4449,6 +4456,15 @@
         ["items", "item"],
         ["items", "value"]
       ]
+    },
+    {
+      "name": "a cancellation hides the same and leaves nothing out, as every input is its version's",
+      "form": "quote",
+      "values": {"quote_details": [{"transaction_type": "cancellation"}]},
+      "hidden_pages": ["p_bi", "p_ext"],
+      "hidden_sections": ["s_bi", "s_ext"],
+      "hidden_widgets": ["w_bi", "w_ext", "w_fleet", "w_items"],
+      "hidden_columns": []
     },
     {
       "name": "a ticked box shows the sheet waiting on it",

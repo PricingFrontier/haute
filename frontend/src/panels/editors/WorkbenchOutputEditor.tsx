@@ -40,7 +40,7 @@ export default function WorkbenchOutputEditor({
   reservedFrameLabels: ReadonlySet<string>
 }) {
   const workbench = useWorkbenchStore((state) => state.tables)
-  const tables = workbenchNodeTables(NODE_TYPES.WORKBENCH_OUTPUT, workbench)
+  const tables = workbenchNodeTables({ nodeType: NODE_TYPES.WORKBENCH_OUTPUT }, workbench)
   const ports = tables.map((table) => table.port)
 
   return (

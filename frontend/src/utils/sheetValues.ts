@@ -206,8 +206,9 @@ export function cellProblem(column: SchemaColumn, value: SampleValue | undefined
  * over its rows, a one-row table's one row always (a quote has one) and a many-row
  * table's filled rows only, as the server leaves its empty rows out. Outputs have no rules
  * a value typed breaks, and a value typed for a column no longer in the schema is nobody's.
+ * Only the cells `held` says are held to their columns' rules, every one unless given.
  */
-export function quoteProblems(schema: FormSchema, rows: RowsByTable): Record<string, string> {
+export function quoteProblems(schema: FormSchema, rows: RowsByTable, held: (table: string, row: SampleRow, column: string) => boolean = () => true): Record<string, string> {
   const problems: Record<string, string> = {}
   for (const table of schema.tables) {
     if (!hasInputs(table)) continue
@@ -217,7 +218,7 @@ export function quoteProblems(schema: FormSchema, rows: RowsByTable): Record<str
       if (table.rows === "many" && !rowFilled(table, row)) return
       for (const column of table.inputs) {
         const problem = cellProblem(column, row[column.name])
-        if (problem !== null) problems[cellKey(table.name, index, column.name)] = problem
+        if (problem !== null && held(table.name, row, column.name)) problems[cellKey(table.name, index, column.name)] = problem
       }
     })
   }
@@ -416,6 +417,12 @@ export function pricedRows(
  * inserts, deletes and edits, and the save writes it back.
  */
 export const KEPT_KEY = "$kept"
+
+/** The field of a many-row table's row saying which stored row it is, on the sheets of a quote opened to endorse: it stays with its row as `KEPT_KEY` does. */
+export const ROW_KEY = "$row"
+
+/** Whether `row` is one the quote being endorsed is stored with, not one added, nor a gap in a numbered table's numbers. */
+export const isStoredRow = (row: SampleRow | undefined): boolean => typeof row?.[ROW_KEY] === "string"
 
 /** Whether a row holds anything a save keeps: a value typed (`rowFilled`), or values in its kept field. */
 export const rowHolds = (table: SchemaTable, row: SampleRow | undefined): boolean => rowFilled(table, row) || (row !== undefined && KEPT_KEY in row)

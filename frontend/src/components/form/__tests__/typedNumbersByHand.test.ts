@@ -32,6 +32,8 @@ const READERS = new Set(["frontend/src/utils/typedNumbers.ts", "frontend/src/uti
 
 /** `path::scope::rule` -> why the text it reads is not typed by anyone. */
 const NOT_TYPED: Record<string, string> = {
+  "frontend/src/app/openRelease.ts::changeEntry::parse::Number(details[QUOTE_DETAILS.quote_option])":
+    "a quote's option number the app put on its sheets, where the cell takes no typing",
   "frontend/src/app/route.ts::routeOf::parse::Number(params.get(\"option\"))":
     "the app's address: a quote's option number Haute wrote into it",
   "frontend/src/app/route.ts::routeOf::parse::Number(quote[2])":

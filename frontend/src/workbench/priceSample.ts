@@ -18,6 +18,11 @@ import { childAddress, nodeFrame, rootAddress, type NodeAddress } from "../utils
 import { frameTargetPayload } from "../utils/requestGateway"
 import { workbenchTablePorts, type PricedSample } from "../utils/workbenchTables"
 
+/** A node as these rules read it: what it is and its settings. */
+interface PipelineNode {
+  data: { nodeType?: unknown; config?: unknown }
+}
+
 /** The preview route's most rows: a quote's many-row tables fit. */
 const ROW_LIMIT = 10_000
 
@@ -39,6 +44,12 @@ function workbenchOutput(graph: PreparedGraph): NodeAddress | null {
   return null
 }
 
+/** Every node of a pipeline, those of its submodels' definitions included. */
+export const pipelineNodes = ({ nodes, submodels }: { nodes: readonly PipelineNode[]; submodels?: Readonly<Record<string, unknown>> | null }): PipelineNode[] => [
+  ...nodes,
+  ...Object.values(submodels ?? {}).flatMap((definition) => submodelGraphFromMetadata(definition)?.nodes ?? []),
+]
+
 export async function priceSample(
   graph: PreparedGraph,
   form: FormSpec,
@@ -53,10 +64,7 @@ export async function priceSample(
   }
   // Only a Workbench Input is given the sheets' values: without one every value typed
   // would price alike, so nothing is priced.
-  const nodes = [
-    ...graph.nodes,
-    ...Object.values(graph.submodels ?? {}).flatMap((definition) => submodelGraphFromMetadata(definition)?.nodes ?? []),
-  ]
+  const nodes = pipelineNodes(graph)
   if (!nodes.some((node) => node.data.nodeType === NODE_TYPES.WORKBENCH_INPUT)) {
     throw new Error(
       nodes.some((node) => node.data.nodeType === NODE_TYPES.API_INPUT)

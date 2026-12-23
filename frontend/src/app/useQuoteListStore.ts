@@ -1,22 +1,22 @@
 /**
  * The Quotes page's list (specs/workbench): a page of the list the address names, the next
- * pages as they are asked for, and each list's and stage's count; a list the quote store
+ * pages as they are asked for, and each list's and status's count; a list the quote store
  * refused says why, naming each table and column that does not fit, until a load is answered
  * (`appErrorMessage`). The newest load wins: an
  * answer to a list since left is dropped, and a further page belongs to the list loaded, so
  * loading another list ends its loading at once (specs/frontend-shared, "Late answers").
  */
 import { create } from "zustand"
-import { fetchAppQuotes, type QuotesQuery } from "../api/app"
-import type { WorkbenchAppQuote } from "../api/types"
+import { fetchAppPolicies, type PoliciesQuery } from "../api/app"
+import type { WorkbenchAppPolicyRow } from "../api/types"
 import { answer, newest, requestKind, under } from "../utils/answers"
 import { canonicalJson } from "../utils/canonicalJson"
 import { appErrorMessage, storeRefused } from "./quoteValues"
 
 interface QuoteListState {
   /** The list loaded, as its query. */
-  query: QuotesQuery | null
-  quotes: WorkbenchAppQuote[]
+  query: PoliciesQuery | null
+  policies: WorkbenchAppPolicyRow[]
   counts: Record<string, number>
   next: string | null
   status: "idle" | "loading" | "ready" | "error"
@@ -30,7 +30,7 @@ interface QuoteListState {
   refusals: number
   loadingMore: boolean
   /** Load `query`'s first page, unless it is the list already loaded and `again` is not asked. */
-  load: (query: QuotesQuery, again?: boolean) => Promise<void>
+  load: (query: PoliciesQuery, again?: boolean) => Promise<void>
   /** Load the list shown again, whichever it is now. */
   reload: () => Promise<void>
   more: () => Promise<void>
@@ -40,7 +40,7 @@ const listAsked = requestKind()
 
 const useQuoteListStore = create<QuoteListState>()((set, get) => ({
   query: null,
-  quotes: [],
+  policies: [],
   counts: {},
   next: null,
   status: "idle",
@@ -56,9 +56,9 @@ const useQuoteListStore = create<QuoteListState>()((set, get) => ({
     // A reload keeps the rows showing, and a list the store refused keeps saying why until it
     // is answered; another list shows placeholders while it loads.
     if (same && status === "ready") set({ error: null })
-    else if (!(same && status === "error" && refused)) set({ query, status: "loading", error: null, storeRefused: false, quotes: [], next: null })
-    await answer(belongsTo, fetchAppQuotes(query), {
-      ok: (page) => set({ query, quotes: page.quotes, counts: page.counts, next: page.next_cursor ?? null, status: "ready", storeRefused: false, refusals: 0 }),
+    else if (!(same && status === "error" && refused)) set({ query, status: "loading", error: null, storeRefused: false, policies: [], next: null })
+    await answer(belongsTo, fetchAppPolicies(query), {
+      ok: (page) => set({ query, policies: page.policies, counts: page.counts, next: page.next_cursor ?? null, status: "ready", storeRefused: false, refusals: 0 }),
       failed: (error) => {
         const refused = storeRefused(error)
         set((s) => ({ status: "error", error: appErrorMessage(error), storeRefused: refused, refusals: refused ? s.refusals + 1 : 0 }))
@@ -72,8 +72,8 @@ const useQuoteListStore = create<QuoteListState>()((set, get) => ({
   more: async () => {
     const { query, next, loadingMore } = get()
     if (query === null || next === null || loadingMore) return
-    await answer([under(listAsked)], fetchAppQuotes(query, next), {
-      ok: (page) => set((s) => ({ quotes: [...s.quotes, ...page.quotes], counts: page.counts, next: page.next_cursor ?? null })),
+    await answer([under(listAsked)], fetchAppPolicies(query, next), {
+      ok: (page) => set((s) => ({ policies: [...s.policies, ...page.policies], counts: page.counts, next: page.next_cursor ?? null })),
       failed: (error) => set({ error: appErrorMessage(error, { oneLine: true }) }),
     }, { pending: (waiting) => set({ loadingMore: waiting }) })
   },

@@ -1,32 +1,44 @@
 import type { ReactNode } from "react"
 import type { WorkbenchTable } from "../../api/types"
+import ConfigCheckbox from "../../components/form/ConfigCheckbox"
 import useWorkbenchStore from "../../stores/useWorkbenchStore"
 import { apiInputLabelIssue, apiInputLabelIssueMessage } from "../../utils/apiInputPorts"
 import { NODE_TYPES } from "../../utils/nodeTypes"
-import { workbenchNodeTables } from "../../utils/workbenchTables"
+import { readsPreviousVersion, workbenchNodeTables } from "../../utils/workbenchTables"
+import type { OnUpdateConfig } from "./_shared"
 
 const SECTION_LABEL = "text-[11px] font-bold uppercase tracking-[0.08em]"
 
 /**
- * The Workbench Input's panel (specs/workbench): the tables the newest fetch of the
- * project's workbench gave, each table's inputs by its port's name, read-only, with
- * whatever stops that name being a port.
+ * The Workbench Input's panel (specs/workbench): its one setting, Previous version, and the
+ * tables the newest fetch of the project's workbench gave, each table's inputs by its port's
+ * name, then with the setting on the previous version's, read-only, with whatever stops that
+ * name being a port.
  * It reads no file: previews run on the workbench's sample quote, a table it gives no
  * rows being one row of nulls. Nothing of the tables is in the node, and nothing here
  * edits them.
  */
 export default function WorkbenchInputEditor({
+  config,
+  onUpdate,
   reservedFrameLabels,
 }: {
+  config: Record<string, unknown>
+  onUpdate: OnUpdateConfig
   reservedFrameLabels: ReadonlySet<string>
 }) {
   const workbench = useWorkbenchStore((state) => state.tables)
-  const tables = workbenchNodeTables(NODE_TYPES.WORKBENCH_INPUT, workbench)
+  const data = { nodeType: NODE_TYPES.WORKBENCH_INPUT, config }
+  const tables = workbenchNodeTables(data, workbench)
   const ports = tables.map((table) => table.port)
 
   return (
     <div className="px-4 py-3 space-y-3" data-testid="workbench-input-editor">
-
+      <ConfigCheckbox
+        checked={readsPreviousVersion(data)}
+        onChange={(on) => onUpdate("previous_version", on)}
+        label="Previous version"
+      />
       <section data-testid="workbench-input-tables" className="space-y-1.5">
         <WorkbenchTablesHeader empty={tables.length === 0} />
         {tables.map((table, index) => (

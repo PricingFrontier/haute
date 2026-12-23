@@ -144,6 +144,7 @@ export const sheetForm = (): FormSpec => ({
     sheet("p2", "Sheet 2"),
   ],
   sample: {},
+  previous: null,
 })
 
 /**

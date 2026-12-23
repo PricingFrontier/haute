@@ -1,7 +1,7 @@
 /**
  * A quote in the underwriter app (specs/workbench): its bar and line, an alternative made as
  * it is asked for and taken to its own address, Duplicate, Renew and Save as new opening the
- * New quote window over the quote, marking final and amending, what a save or Mark final was
+ * New quote window over the quote, marking final and amending, binding and undoing it, what a save or Mark final was
  * refused for, the notices of what stands in the way and what each offers, leaving with
  * unsaved values, the keyboard, History, and assigning.
  */
@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 
 vi.mock("../../api/app", () => ({
   changeAppQuote: vi.fn(),
+  changeAppQuoteOnce: vi.fn(),
   createAppQuote: vi.fn(),
   fetchAppPeople: vi.fn(),
   fetchAppQuoteActivity: vi.fn(),
@@ -19,25 +20,25 @@ vi.mock("../../api/app", () => ({
   saveAppQuote: vi.fn(),
 }))
 
-import { changeAppQuote, createAppQuote, editAppQuote, fetchAppPeople, fetchAppQuoteActivity, openAppQuote, releaseAppQuote, saveAppQuote } from "../../api/app"
+import { changeAppQuote, changeAppQuoteOnce, createAppQuote, editAppQuote, fetchAppPeople, fetchAppQuoteActivity, openAppQuote, releaseAppQuote, saveAppQuote } from "../../api/app"
 import { ApiError } from "../../api/client"
-import type { WorkbenchAppQuoteActivityEntry } from "../../api/types"
+import type { WorkbenchAppQuote, WorkbenchAppQuoteActivityEntry } from "../../api/types"
 import ToastContainer from "../../components/Toast"
 import useToastStore from "../../stores/useToastStore"
 import useWorkbenchFormStore from "../../stores/useWorkbenchFormStore"
 import useWorkbenchPreviewStore from "../../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore from "../../stores/useWorkbenchViewStore"
 import { detailsTable, sheetForm, stubLayout } from "../../workbench/__tests__/fixtures"
-import { appSetColumns } from "../openRelease"
 import NewQuoteWindow from "../NewQuoteWindow"
 import { draftKey, EDIT_RENEW_MS, writeDraft } from "../quoteValues"
 import QuoteView from "../QuoteView"
+import { dayText } from "../../utils/isoDate"
 import { navigate, setLeaveGuard, type AppRoute } from "../route"
 import QuestionDialog from "../../components/QuestionDialog"
 import useQuestionStore from "../../stores/useQuestionStore"
 import useAppStore from "../useAppStore"
-import useOpenQuoteStore from "../useOpenQuoteStore"
-import { answer, appQuote, changed, release, VALUES } from "./fixtures"
+import useOpenQuoteStore, { editQuote } from "../useOpenQuoteStore"
+import { answer, appQuote, changed, changeQuote, release, VALUES } from "./fixtures"
 import { ServerUnreachableError } from "../../api/transportErrors"
 
 type QuoteRoute = Extract<AppRoute, { page: "quote" }>
@@ -80,6 +81,9 @@ const entry = (action: WorkbenchAppQuoteActivityEntry["action"], actor: string, 
   note: null,
   reason: null,
   priced_release: null,
+  effective_date: null,
+  changes: [],
+  warnings: [],
   ...carried,
 })
 
@@ -93,7 +97,7 @@ describe("QuoteView", () => {
     useQuestionStore.setState({ question: null })
     useWorkbenchFormStore.setState({ form, status: "ready" })
     useWorkbenchViewStore.setState({ mode: "preview", underwriterApp: true, pageId: null, zoom: 1, fitted: false, viewport: null, sheet: null })
-    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, locked: appSetColumns(form) })
+    useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false, readOnly: false, earliest: null, exporter: null })
     useOpenQuoteStore.setState({ status: "idle", quote: null, base: null, pending: null, conflict: null, refusal: null, error: null, historyOpen: false, activity: null })
     useToastStore.setState({ toasts: [] })
     vi.mocked(fetchAppPeople).mockResolvedValue({ people: ["jo@example.com"] })
@@ -192,6 +196,163 @@ describe("QuoteView", () => {
     await vi.waitFor(() => expect(screen.queryByTestId("notice-final")).toBeNull())
     expect(screen.getByTestId("stage-draft")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Mark final" })).toBeInTheDocument()
+  })
+
+  it("binds a final quote once asked, and undoes it giving a reason", async () => {
+    const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
+    const final = { stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", details } as const
+    vi.mocked(openAppQuote).mockResolvedValue(answer(final))
+    vi.mocked(changeAppQuoteOnce)
+      .mockResolvedValueOnce(changed({ ...final, stage: "bound", locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00", version: 2 }))
+      .mockResolvedValueOnce(changed({ ...final, version: 3 }))
+    await opened()
+
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }))
+    expect(screen.getByTestId("question")).toHaveTextContent("Bind Q-000001/1?")
+    confirmQuestion("Bind")
+    expect(await screen.findByTestId("notice-bound")).toHaveTextContent("Bound by ana@example.com")
+    expect(await screen.findByText("Q-000001/1 is bound")).toBeInTheDocument()
+    expect(vi.mocked(changeAppQuoteOnce).mock.calls[0].slice(0, 5)).toEqual(["Q-000001", 1, "bind", 1, {}])
+    expect(screen.getByTestId("stage-bound")).toHaveTextContent("Bound")
+    // A bound quote is neither amended, saved nor bound again: only its bind is undone.
+    for (const name of ["Bind", "Amend", "Mark final"]) expect(screen.queryByRole("button", { name })).toBeNull()
+    expect(screen.queryByTestId("notice-final")).toBeNull()
+    expect(screen.getByTestId("save-quote")).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo bind" }))
+    const undo = within(screen.getByTestId("question")).getByRole("button", { name: "Undo bind" })
+    expect(undo).toBeDisabled()
+    fireEvent.change(screen.getByLabelText("Why it is being undone"), { target: { value: "A slip" } })
+    fireEvent.click(undo)
+
+    await vi.waitFor(() => expect(vi.mocked(changeAppQuoteOnce).mock.calls[1]?.slice(0, 5)).toEqual(["Q-000001", 1, "undo", 2, { reason: "A slip" }]))
+    expect(await screen.findByTestId("notice-final")).toBeInTheDocument()
+    expect(await screen.findByText("Q-000001/1 is final again")).toBeInTheDocument()
+    expect(screen.queryByTestId("notice-bound")).toBeNull()
+  })
+
+  it("asks why a bound quote is undone as it opens from its policy's page to be, and no more once answered", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "bound", locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }))
+    await navigate("/policies/Q-000001", { force: true })
+    await editQuote({ reference: "Q-000001", option: 1, label: "Q-000001/1" }, "undo")
+    const first = await opened()
+
+    expect(await screen.findByTestId("question")).toHaveTextContent("Undo the bind of Q-000001/1?")
+    fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: "Cancel" }))
+    await vi.waitFor(() => expect(screen.queryByTestId("question")).toBeNull())
+    expect(changeAppQuoteOnce).not.toHaveBeenCalled()
+    first.unmount()
+
+    // Opened again, not from there, it asks nothing.
+    await opened()
+    expect(screen.queryByTestId("question")).toBeNull()
+  })
+
+  describe("on an MTA or a cancellation", () => {
+    const MTA: QuoteRoute = { page: "quote", reference: "ABC-1", option: 2, mode: "edit" }
+    const held = (quote: WorkbenchAppQuote) => {
+      const { inception_date, expiry_date, transaction_type, effective_date } = quote.details as Record<string, string>
+      const reason: Record<string, string> = transaction_type === "cancellation" ? { cancellation_reason: "Sold" } : {}
+      return answer(quote, { values: { ...VALUES, quote_details: [{ quote_reference: "ABC-1", quote_option: String(quote.option), inception_date, expiry_date, transaction_type, effective_date, ...reason }] } })
+    }
+
+    it("actions it once asked, in place of marking it final, and undoes it giving a reason", async () => {
+      vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote()))
+      const actioned = { stage: "actioned", current_option: 2, locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00", version: 2 } as const
+      vi.mocked(changeAppQuoteOnce).mockResolvedValueOnce({ quote: changeQuote(actioned) }).mockResolvedValueOnce({ quote: changeQuote({ version: 3 }) })
+      await opened(MTA)
+
+      expect(screen.getByTestId("change-mta")).toHaveTextContent("MTA")
+      expect(screen.getByTestId("stage-quote")).toHaveTextContent("Quote")
+      for (const name of ["Mark final", "Bind", "Amend"]) expect(screen.queryByRole("button", { name })).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Action" }))
+      expect(screen.getByTestId("question")).toHaveTextContent(`Action ABC-1/2?It changes the policy from ${dayText("2026-08-08")}`)
+      confirmQuestion("Action")
+
+      expect(await screen.findByTestId("notice-actioned")).toHaveTextContent("Actioned by ana@example.com")
+      expect(await screen.findByText("ABC-1/2 is actioned")).toBeInTheDocument()
+      expect(vi.mocked(changeAppQuoteOnce).mock.calls[0].slice(0, 5)).toEqual(["ABC-1", 2, "action", 1, {}])
+      expect(screen.getByTestId("save-quote")).toBeDisabled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Undo action" }))
+      fireEvent.change(screen.getByLabelText("Why it is being undone"), { target: { value: "A slip" } })
+      confirmQuestion("Undo action")
+      expect(await screen.findByText("ABC-1/2 is at quote again")).toBeInTheDocument()
+      expect(vi.mocked(changeAppQuoteOnce).mock.calls[1].slice(0, 5)).toEqual(["ABC-1", 2, "undo", 2, { reason: "A slip" }])
+      expect(screen.getByRole("button", { name: "Action" })).toBeEnabled()
+    })
+
+    it("asks to action a cancellation by the day it cancels from, off while its changes are unsaved, and saves nothing of it as new", async () => {
+      vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote({}, "cancellation")))
+      vi.mocked(saveAppQuote).mockRejectedValue(new ApiError("HTTP 409", 409, "moved", {}, { message: "ABC-1/2 has changed since you opened it.", error_code: "stale_quote", quote: changeQuote({ version: 2 }, "cancellation") }))
+      await opened(MTA)
+
+      expect(screen.getByTestId("change-cancellation")).toHaveTextContent("Cancellation")
+      fireEvent.click(screen.getByRole("button", { name: "Action" }))
+      expect(screen.getByTestId("question")).toHaveTextContent(`It cancels the policy from ${dayText("2026-08-08")}`)
+      fireEvent.click(within(screen.getByTestId("question")).getByRole("button", { name: "Cancel" }))
+
+      act(() => useWorkbenchPreviewStore.getState().setCell("quote_details", 0, "cancellation_reason", ""))
+      expect(screen.getByRole("button", { name: "Validation (1)" })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Action" })).toHaveAttribute("title", "Save your changes first")
+      // Its values are the policy's, so no quote of its own is made of them.
+      fireEvent.click(screen.getByTestId("save-quote"))
+      await screen.findByTestId("notice-conflict")
+      expect(screen.getByRole("button", { name: "Save mine as a new quote" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Save mine as a new quote" })).toHaveAttribute("title", "ABC-1/2 is a cancellation")
+    })
+
+    it("holds one out of date to reading, saying what was done since, its details still changed", async () => {
+      vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote({ current_option: 3, out_of_date: "ABC-1/3 was actioned since" })))
+      await opened(MTA)
+
+      expect(screen.getByTestId("notice-out-of-date")).toHaveTextContent("Out of date: ABC-1/3 was actioned since.")
+      expect(screen.getByRole("button", { name: "Action" })).toBeDisabled()
+      expect(screen.getByTestId("save-quote")).toBeDisabled()
+      expect(useWorkbenchPreviewStore.getState().readOnly).toBe(true)
+    })
+
+    it("undoes no version a later one stands on, naming it", async () => {
+      vi.mocked(openAppQuote).mockResolvedValue(held(changeQuote({ stage: "actioned", current_option: 3, locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" })))
+      const later = await opened(MTA)
+      expect(screen.getByRole("button", { name: "Undo action" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Undo action" })).toHaveAttribute("title", "ABC-1/3 is actioned")
+      later.unmount()
+
+      vi.mocked(openAppQuote).mockResolvedValue(answer({ reference: "ABC-1", stage: "bound", current_option: 2, locked_by: "ana@example.com", locked_at: "2026-10-12T11:00:00+00:00" }))
+      await opened({ ...MTA, option: 1 })
+      expect(screen.getByRole("button", { name: "Undo bind" })).toHaveAttribute("title", "ABC-1/2 is actioned")
+    })
+  })
+
+  it("offers no Bind on a draft, and says why a final quote cannot be bound", async () => {
+    vi.mocked(openAppQuote).mockResolvedValue(answer())
+    const view = await opened()
+    expect(screen.queryByRole("button", { name: "Bind" })).toBeNull()
+    view.unmount()
+
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", bound_option: 2 }))
+    const beside = await opened()
+    expect(screen.getByRole("button", { name: "Bind" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Bind" })).toHaveAttribute("title", "Q-000001/2 is bound already")
+    beside.unmount()
+
+    await opened({ ...QUOTE, mode: "read" })
+    expect(screen.getByRole("button", { name: "Bind" })).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
+  })
+
+  it("says what the server refused a bind for, the quote still final", async () => {
+    const details = { ...appQuote().details, inception_date: "2026-11-01", expiry_date: "2027-10-31" }
+    vi.mocked(openAppQuote).mockResolvedValue(answer({ stage: "final", final_by: "ana@example.com", final_at: "2026-10-12T10:00:00+00:00", details }))
+    vi.mocked(changeAppQuoteOnce).mockRejectedValue(new ApiError("HTTP 409", 409, "locked", {}, { message: "Q-000001/2 is bound.", error_code: "quote_locked" }))
+    await opened()
+
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }))
+    confirmQuestion("Bind")
+
+    expect(await screen.findByText(/Q-000001\/2 is bound\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Not marked final/)).toBeNull()
+    expect(screen.getByTestId("stage-final")).toBeInTheDocument()
   })
 
   it("does not mark final a quote failing Validation, saying why", async () => {
@@ -389,16 +550,16 @@ describe("QuoteView", () => {
     expect(screen.queryByTestId("notice-dropped")).toBeNull()
   })
 
-  it("says an archived quote is archived, its Restore the Quotes page's alone", async () => {
+  it("says an archived quote is archived, its Restore the policy's page's alone", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer({ archived: true, archived_at: "2026-10-12T10:00:00+00:00", archived_by: "jo@example.com" }))
     await opened()
 
     expect(screen.getByTestId("notice-archived")).toHaveTextContent("Archived by jo@example.com")
-    expect(screen.getByTestId("notice-archived")).toHaveTextContent("Restore it from the Quotes page to change it.")
+    expect(screen.getByTestId("notice-archived")).toHaveTextContent("Restore it from its policy's page to change it.")
     expect(screen.queryByRole("button", { name: "Restore" })).toBeNull()
   })
 
-  it("keeps what is done to the quote as a whole off its bar, for the Quotes page", async () => {
+  it("keeps what is done to the quote as a whole off its bar, for the policy's page", async () => {
     vi.mocked(openAppQuote).mockResolvedValue(answer())
     await opened()
 
@@ -533,8 +694,8 @@ describe("QuoteView", () => {
 
     expect(screen.getByTestId("quote-read-only")).toHaveTextContent("Read only")
     expect(screen.getByTestId("notice-final")).toHaveTextContent("Marked final by jo@example.com")
-    expect(screen.getByTestId("save-quote")).toHaveAttribute("title", "Open this quote with Edit on the Quotes page to change it")
-    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Open this quote with Edit on the Quotes page to change it")
+    expect(screen.getByTestId("save-quote")).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
+    expect(screen.getByRole("button", { name: "Amend" })).toHaveAttribute("title", "Open this quote with Edit on its policy's page to change it")
   })
 
   it("holds a quote open to edit, renewing it while it is open and letting it go as it is left", async () => {

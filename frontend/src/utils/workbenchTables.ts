@@ -2,7 +2,9 @@
  * A Workbench Input takes its tables, and the sample quote its previews run on, from the
  * project's workbench (specs/workbench), and a Workbench Output takes the response's
  * tables from it: each schema table's inputs are an input side, port `<table>_input`, and
- * its outputs an output side, port `<table>_output`. Neither node holds them: the editor
+ * its outputs an output side, port `<table>_output`. A Workbench Input with Previous version
+ * on holds both sides of each table again, of the version of the policy the quote changes,
+ * ports `previous_<table>_input` and `previous_<table>_output`. Neither node holds them: the editor
  * fetches them (`useWorkbenchStore`), and these rules say which of them are a node's ports
  * and which connections a fetch leaves without a table. A Workbench Output's panel also
  * judges, by the same rule as a run, how a frame fills its columns. Whether a pricing's answer
@@ -22,6 +24,8 @@ import { readTypedNumber, readTypedWhole, trimTyped } from "./typedNumbers"
 /** The workbench's tables and sample quote from one fetch, numbered so that only the newest counts. */
 export interface WorkbenchTables {
   tables: readonly WorkbenchTable[]
+  /** The tables a Workbench Input with Previous version on holds beside `tables`. */
+  previousTables: readonly WorkbenchTable[]
   /** One quote as a request holds it: `{}` for none. */
   sample: Readonly<Record<string, unknown>>
   /** The tables a priced quote fills in, which a Workbench Output fills: `[]` for none. */
@@ -41,24 +45,37 @@ export function workbenchTablePorts(tables: readonly WorkbenchTable[]): string[]
   return ports
 }
 
+/** A node's type and config, which say which of the workbench's tables it takes. */
+export interface WorkbenchNodeData {
+  nodeType?: unknown
+  config?: unknown
+}
+
+/** Whether a node is a Workbench Input with Previous version on. */
+export function readsPreviousVersion(data: WorkbenchNodeData): boolean {
+  return data.nodeType === NODE_TYPES.WORKBENCH_INPUT
+    && (data.config as { previous_version?: unknown } | null | undefined)?.previous_version === true
+}
+
 /**
- * The tables a node of *nodeType* takes from *workbench*, the newest fetch: a Workbench
- * Input's input tables and a Workbench Output's response tables; none before the first
- * fetch lands, and none for any other node.
+ * The tables a node takes from *workbench*, the newest fetch: a Workbench Input's input
+ * tables, then with Previous version on the previous version's, and a Workbench Output's
+ * response tables; none before the first fetch lands, and none for any other node.
  */
 export function workbenchNodeTables(
-  nodeType: unknown,
+  data: WorkbenchNodeData,
   workbench: WorkbenchTables | null,
 ): readonly WorkbenchTable[] {
   if (workbench === null) return []
-  if (nodeType === NODE_TYPES.WORKBENCH_INPUT) return workbench.tables
-  if (nodeType === NODE_TYPES.WORKBENCH_OUTPUT) return workbench.responseTables
+  if (readsPreviousVersion(data)) return [...workbench.tables, ...workbench.previousTables]
+  if (data.nodeType === NODE_TYPES.WORKBENCH_INPUT) return workbench.tables
+  if (data.nodeType === NODE_TYPES.WORKBENCH_OUTPUT) return workbench.responseTables
   return []
 }
 
 /** A node's ports from *workbench*: those of the tables it takes from it (`workbenchNodeTables`). */
-export function workbenchNodePorts(nodeType: unknown, workbench: WorkbenchTables | null): string[] {
-  return workbenchTablePorts(workbenchNodeTables(nodeType, workbench))
+export function workbenchNodePorts(data: WorkbenchNodeData, workbench: WorkbenchTables | null): string[] {
+  return workbenchTablePorts(workbenchNodeTables(data, workbench))
 }
 
 /** A workbench node's connections to tables a fetch no longer has. */
@@ -79,16 +96,21 @@ export function workbenchDisconnections<N extends { id: string; data: Record<str
   graph: { nodes: readonly N[]; edges: readonly Edge[] },
   workbench: WorkbenchTables,
 ): { edges: Edge[]; removed: WorkbenchDisconnection<N>[] } | null {
-  const inputPorts = new Set(workbenchTablePorts(workbench.tables))
-  const outputPorts = new Set(workbenchTablePorts(workbench.responseTables))
-  const typeOf = new Map(graph.nodes.map((node) => [node.id, node.data.nodeType]))
+  // The ports of each workbench node, by its own settings; none for any other node.
+  const portsOf = new Map(
+    graph.nodes
+      .filter(({ data }) => data.nodeType === NODE_TYPES.WORKBENCH_INPUT || data.nodeType === NODE_TYPES.WORKBENCH_OUTPUT)
+      .map(({ id, data }) => [id, { nodeType: data.nodeType, ports: new Set(workbenchNodePorts(data, workbench)) }]),
+  )
   const lost = new Map<string, Edge[]>()
   for (const edge of graph.edges) {
     if ((edge.data as SubmodelBoundaryEdgeData | undefined)?.submodelBoundary !== undefined) continue
+    const source = portsOf.get(edge.source)
+    const target = portsOf.get(edge.target)
     const owner =
-      typeOf.get(edge.source) === NODE_TYPES.WORKBENCH_INPUT && !inputPorts.has(edge.sourceHandle ?? "")
+      source?.nodeType === NODE_TYPES.WORKBENCH_INPUT && !source.ports.has(edge.sourceHandle ?? "")
         ? edge.source
-        : typeOf.get(edge.target) === NODE_TYPES.WORKBENCH_OUTPUT && !outputPorts.has(edge.targetHandle ?? "")
+        : target?.nodeType === NODE_TYPES.WORKBENCH_OUTPUT && !target.ports.has(edge.targetHandle ?? "")
           ? edge.target
           : null
     if (owner !== null) lost.set(owner, [...(lost.get(owner) ?? []), edge])
@@ -257,14 +279,14 @@ export function dtypeFits(declared: WorkbenchColumn["type"], dtype: string): boo
 export type ColumnFill = { kind: "filled" | "missing" | "unknown" | "haute" } | { kind: "mistyped"; dtype: string }
 
 /**
- * Whether a table leads with the quote's reference and option: every table but
- * quote_details that the form gives the identity (`carries_identity` in
+ * Whether a table leads with the quote's reference and option: every table but the quote's
+ * own quote_details that the form gives the identity (`carries_identity` in
  * `src/haute/_workbench_tables.py`). A node's table holds names and types alone, so a
  * labelled Text column of its own before a column of its own named `quote_option` would read
  * as the identity by place: the table says it outright (`reference`), and nothing reads it
  * by place.
  */
-export const carriesIdentity = (table: WorkbenchTable): boolean => table.name !== QUOTE_DETAILS_NAME && table.reference !== null
+export const carriesIdentity = (table: WorkbenchTable): boolean => (table.previous || table.name !== QUOTE_DETAILS_NAME) && table.reference !== null
 
 /** A table's columns after the quote's identity it leads with (`carriesIdentity`): all of them for one that leads with none. */
 export const ownColumns = (table: WorkbenchTable): WorkbenchColumn[] => table.columns.slice(carriesIdentity(table) ? IDENTITY_LENGTH : 0)

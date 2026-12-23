@@ -2,7 +2,8 @@
  * The toolbar while the workbench's view shows (specs/workbench), the same controls in
  * both modes, those a mode has no use for disabled: the brand, the pipeline toolbar's Source
  * over Pipeline, the form's Undo and Redo and the sheet's zoom where the pipeline toolbar has
- * its own, Build over Preview, Schema over Display, Reset, the project's controls,
+ * its own, Build over Preview, Schema over Display, Reset, MTA over Cancel policy
+ * (PolicyChangeButtons.test.tsx), the project's controls,
  * Save and Commit, both the host's as the pipeline toolbar's are, and in Preview why pricing
  * the sample failed, with no Price or Clear: the sample is priced as it is typed, and Reset
  * starts it again as a new quote.
@@ -39,6 +40,7 @@ const blank: FormSpec = {
     },
   ],
   sample: {},
+  previous: null,
 }
 
 /** The blank form with one input table, `policy`, holding one column, `limit`: what a quote can be typed into. */
@@ -221,7 +223,7 @@ describe("WorkbenchToolbar", () => {
     const controls = () => within(screen.getByTestId("workbench-toolbar-actions")).getAllByRole("button").map((button) => button.textContent)
     renderToolbar()
     const building = controls()
-    expect(building).toEqual(["Undo", "Redo", "Zoom In", "Zoom Out", "Build", "Preview", "Schema", "Display", "Reset", "Test quotes", "Validation"])
+    expect(building).toEqual(["Undo", "Redo", "Zoom In", "Zoom Out", "Build", "Preview", "Schema", "Display", "Reset", "Test quotes", "MTA", "Cancel policy", "Validation"])
 
     fireEvent.click(screen.getByRole("button", { name: "Preview" }))
     expect(controls()).toEqual(building)

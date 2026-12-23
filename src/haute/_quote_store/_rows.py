@@ -27,10 +27,13 @@ from haute._temporal_text import read_datetime
 from haute._workbench_form import (
     QUOTE_DETAILS_NAME,
     QUOTE_OPTION,
+    TRANSACTION_TYPE,
     Cell,
     FormSpec,
     SchemaColumn,
     SchemaTable,
+    cancels,
+    entry_type,
     identity_names,
 )
 from haute._workbench_tables import (
@@ -43,6 +46,7 @@ from haute._workbench_tables import (
     numbered_value,
     output_tables,
     preset_rows,
+    previous_tables,
     priced_tables,
     quote_request_rows,
     request_columns,
@@ -64,11 +68,19 @@ PricedTables = dict[str, list[Any]]
 #: row through inserts and deletes, and a save writes it back. ``$`` starts no column's id or
 #: name, so it is never a cell.
 KEPT_KEY = "$kept"
+#: The field of a many-row table's row naming the stored row it is, by :func:`row_key`, on the
+#: sheets of a quote opened to endorse, and like the kept field in every other way.
+ROW_KEY = "$row"
 #: Each input table's kept columns, by table name, each by its name and kind.
 KeptColumns = Mapping[str, Sequence[tuple[str, str]]]
 
 #: Bound empty-row expansion independently of the number of populated schedule rows.
 MAX_NUMBERED_GAPS = 10_000
+
+
+def row_key(value: Any) -> str:
+    """A many-row table's stored index *value* as the text that names its row."""
+    return value.isoformat() if isinstance(value, date) else str(value)
 
 
 def _check_numbered_gaps(table: SchemaTable, positions: Collection[int]) -> None:
@@ -273,6 +285,17 @@ def input_rows(
     return rows
 
 
+def sheet_places(form: FormSpec, values: Values) -> dict[str, list[int]]:
+    """The number on the sheet, from 1, of each of the rows :func:`input_rows` makes of
+    *values* with their kept fields, by many-row table."""
+    _, numbers = quote_request_rows(form, values, carried=_carries_kept)
+    return {
+        table.name: numbers.get(table.name, [])
+        for table in form.data_schema.tables
+        if table.has_inputs and table.rows == "many"
+    }
+
+
 def _finite(value: Any) -> Any:
     """*value*, a float that is not finite as null."""
     return None if isinstance(value, float) and not math.isfinite(value) else value
@@ -388,9 +411,35 @@ def rendered_outputs(form: FormSpec, rows: Mapping[str, Rows]) -> PricedTables:
     return priced_tables(prune_document(document))
 
 
+def version_section(form: FormSpec, rows: Mapping[str, Rows]) -> dict[str, dict[str, Any]]:
+    """The version of a policy *rows* hold, by table name, as a request holds the version a
+    change is made from (``PREVIOUS_KEY``): its inputs and its outputs, each table's under its
+    name, of the columns a request gives it, so none of the quote's identity and none the app
+    changes over an entry's life. Every row is there as it was stored, one the form no longer
+    allows and one without an output among them, with no default filled in and nothing hidden
+    left out; a date is its ISO text and a whole number itself, however large."""
+    section: dict[str, dict[str, Any]] = {"inputs": {}, "outputs": {}}
+    for table in previous_tables(form):
+        names = [column.name for column in request_columns(table)]
+        held = [{name: _sent(row.get(name)) for name in names} for row in rows.get(table.name, [])]
+        section[table.block][table.name] = (held[0] if held else {}) if table.one_row else held
+    return section
+
+
+def _sent(value: Any) -> Any:
+    """A stored *value* as a request's JSON holds it."""
+    return value.isoformat() if isinstance(value, date) else value
+
+
 def _row_cells(
-    table: SchemaTable, row: Mapping[str, Any], kept: Sequence[tuple[str, str]] = ()
+    table: SchemaTable,
+    row: Mapping[str, Any],
+    kept: Sequence[tuple[str, str]] = (),
+    *,
+    whole: bool = False,
 ) -> dict[str, Cell]:
+    """*row*'s cells, its *kept* values in its kept field; with *whole*, as a cancellation's
+    say, an unticked box is a cell of its own, told from one holding nothing."""
     details = table.name == QUOTE_DETAILS_NAME
     # The identity a table of the form's leads with is no cell of its sheet.
     identity = {column.name for column in table.inputs[: len(table.inputs) - len(table.own_inputs)]}
@@ -398,7 +447,11 @@ def _row_cells(
     for column in table.inputs:
         if column.index == "numbered" or (not details and column.name in identity):
             continue
-        cell = sheet_cell(column, row.get(column.name))
+        value = row.get(column.name)
+        if details and column.name == TRANSACTION_TYPE:
+            # Saved before the column, a quote is a new one.
+            value = entry_type(value) or value
+        cell = False if whole and value is False else sheet_cell(column, value)
         if cell is not None:
             cells[column.name] = cell
     carried = _kept_json(row, kept)
@@ -408,16 +461,21 @@ def _row_cells(
 
 
 def cells(
-    form: FormSpec, rows: Mapping[str, Rows], kept: KeptColumns | None = None
+    form: FormSpec,
+    rows: Mapping[str, Rows],
+    kept: KeptColumns | None = None,
+    *,
+    whole: bool = False,
+    keyed: bool = False,
 ) -> tuple[Values, list[str]]:
-    """The values *rows* (by table name) read back as on the sheets, and each row that no longer
-    fits them: a many-row table's rows in its index's order (:func:`index_order`), a numbered
-    index's in their places, a gap a blank row and a row whose index is no number after them;
-    a row of an index of values whose value is no longer allowed left out and named as
-    ``table row N (value)``; each empty cell the sheets hide in a one-row table starting at its
-    default (:func:`_hidden_defaults`). With *kept*, each row carries its values in the store's
-    columns outside the form in its kept field (:data:`KEPT_KEY`)."""
+    """The values *rows* (by table name) read back as on the sheets, a many-row table's in their
+    places (:func:`sheet_rows`), and each row that no longer fits them, named as ``table row N
+    (value)``. With *kept*, each row carries its values in the store's columns outside the form
+    in its kept field (:data:`KEPT_KEY`), and with *keyed*, a many-row table's says which stored
+    row it is (:data:`ROW_KEY`). A cancellation's say which boxes are unticked, and with *whole*
+    so do any other's, to make one of."""
     kept = kept or {}
+    whole = whole or cancels(rows)
     values: Values = {}
     dropped: list[str] = []
     for table in form.data_schema.tables:
@@ -425,41 +483,56 @@ def cells(
             continue
         held = rows.get(table.name, [])
         if table.rows == "one":
-            row = _row_cells(table, held[0], kept.get(table.name, ())) if held else {}
+            row = _row_cells(table, held[0], kept.get(table.name, ()), whole=whole) if held else {}
             if row:
                 values[table.name] = [row]
             continue
-        index = table.index
-        if index is None:
-            raise ValueError(f"{table.name} has many rows and no index")
-        stored = [row.get(index.name) for row in held]
-        ordered = [held[place] for place in index_order(index, stored)]
+        placed, left = sheet_rows(table, held)
+        dropped.extend(left)
         columns = kept.get(table.name, ())
-        if index.index == "numbered":
-            placed: dict[int, dict[str, Cell]] = {}
-            after: list[dict[str, Cell]] = []
-            for row in ordered:
-                number = _row_number(row.get(index.name))
-                cells_of = _row_cells(table, row, columns)
-                if number is None or number in placed:
-                    after.append(cells_of)
-                else:
-                    placed[number] = cells_of
-            _check_numbered_gaps(table, placed.keys())
-            listed = [placed.get(number, {}) for number in range(1, max(placed, default=0) + 1)]
-            listed.extend(after)
-        else:
-            allowed = set(index_values(index)) if index.index == "values" else None
-            listed = []
-            for place, row in enumerate(ordered, 1):
-                value = row.get(index.name)
-                if allowed is not None and value not in allowed:
-                    dropped.append(f"{table.name} row {place} ({value})")
-                    continue
-                listed.append(_row_cells(table, row, columns))
+        listed: list[dict[str, Cell]] = []
+        for stored in placed:
+            listed.append({})
+            if stored is not None:
+                listed[-1] = _row_cells(table, stored, columns, whole=whole)
+                if keyed and table.index is not None:
+                    listed[-1][ROW_KEY] = row_key(stored[table.index.name])
         if listed:
             values[table.name] = listed
-    return _hidden_defaults(form, values, rows), dropped
+    return values, dropped
+
+
+def sheet_rows(table: SchemaTable, held: Rows) -> tuple[list[dict[str, Any] | None], list[str]]:
+    """The rows a many-row *table* of the store *held* in their places on the sheet, None for a
+    gap, and each that has none, named: in the index's order (:func:`index_order`), a numbered
+    index's at their numbers and a row whose index is no number after them; and a row of an index
+    of values whose value is no longer allowed left out."""
+    index = table.index
+    if index is None:
+        raise ValueError(f"{table.name} has many rows and no index")
+    ordered = [held[place] for place in index_order(index, [row.get(index.name) for row in held])]
+    if index.index == "numbered":
+        placed: dict[int, dict[str, Any]] = {}
+        after: list[dict[str, Any]] = []
+        for row in ordered:
+            number = _row_number(row.get(index.name))
+            if number is None or number in placed:
+                after.append(row)
+            else:
+                placed[number] = row
+        _check_numbered_gaps(table, placed.keys())
+        numbers = range(1, max(placed, default=0) + 1)
+        return [*(placed.get(number) for number in numbers), *after], []
+    allowed = set(index_values(index)) if index.index == "values" else None
+    listed: list[dict[str, Any] | None] = []
+    dropped: list[str] = []
+    for place, row in enumerate(ordered, 1):
+        value = row.get(index.name)
+        if allowed is not None and value not in allowed:
+            dropped.append(f"{table.name} row {place} ({value})")
+        else:
+            listed.append(row)
+    return listed, dropped
 
 
 def _row_number(value: Any) -> int | None:
@@ -471,16 +544,16 @@ def _row_number(value: Any) -> int | None:
     return number if number is not None and number >= 1 else None
 
 
-def _hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows]) -> Values:
-    """*values* with each cell of a one-row input table that the sheets hide for them, and
-    that the store holds null, holding the default a new quote starts its column with: the
-    store keeps nothing of a hidden cell, so a sheet hidden when the quote was saved shows its
-    defaults once it shows. A box held unticked is false, not null, and stays unticked, and
-    ``quote_details`` is stored whole, its cells read as saved. A default can show what holds
-    it, as a box ticked by default showing the sheet it is on, which would show and price what
-    the quote was not saved with: the defaults are filled together when together they change
-    nothing that shows, else one at a time in the schema's order, each that would change it
-    left out."""
+def with_hidden_defaults(form: FormSpec, values: Values, rows: Mapping[str, Rows]) -> Values:
+    """*values*, which *rows* read back as (:func:`cells`), with each cell of a one-row input
+    table that the sheets hide for them, and that the store holds null, holding the default a
+    new quote starts its column with: the store keeps nothing of a hidden cell, so a sheet
+    hidden when the quote was saved shows its defaults once it shows. A box held unticked is
+    false, not null, and stays unticked, and ``quote_details`` is stored whole, its cells read
+    as saved. A default can show what holds it, as a box ticked by default showing the sheet it
+    is on, which would show and price what the quote was not saved with: the defaults are filled
+    together when together they change nothing that shows, else one at a time in the schema's
+    order, each that would change it left out."""
     shown = visibility(form, values)
     starts = [
         (table.name, column.name, start)

@@ -10,6 +10,7 @@ Who looks after the databases differs from company to company. This page assumes
 | Renamed a field | Adds a new, empty column. The old column and its values stay | As for a new field. Moving the values across is manual work in SQL |
 | Changed a field's type | Converts the column, each value as it stands | The script first, then the release straight away: quotes are closed in between ([Changing a field's type](#changing-a-fields-type)) |
 | Renamed a many-row table's index | Renames the key column, keeping its values and the key | The release first, then the script, as for the quote's reference: quotes are closed in between ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
+| Upgraded Haute to a version with new columns of its own, in `quote_details` or `haute_activity` | Adds them, allowing blanks | As for a new field, with the script **Export SQL** writes for each environment |
 | Renamed the quote's reference | Renames it in every table and in `haute_activity` | The release first, then the script ([Renaming the quote's reference](#renaming-the-quotes-reference)) |
 
 ---
@@ -143,6 +144,6 @@ The app starts whatever its database holds. Until the tables fit its release, it
 
 These are fine: a column holding more than the schema's SQL makes, a key or index named otherwise, and a missing index that isn't unique.
 
-Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
+Each part of the app checks only the tables it uses: the Quotes page's list needs `quote_details`, and a policy's page or a quote needs every table. It checks again at most every 10 seconds, so once the tables are put right, quotes open with no restart.
 
-The app's identity needs to read, insert and change `quote_details`, to read, insert and delete in the form's other tables, and to read and insert in `haute_activity`.
+The app's identity needs to read, insert and change `quote_details`, to read, insert, change and delete in the form's other tables, and to read and insert in `haute_activity`.

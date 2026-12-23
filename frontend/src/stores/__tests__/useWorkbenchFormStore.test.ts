@@ -33,6 +33,7 @@ const blank: FormSpec = {
     },
   ],
   sample: {},
+  previous: null,
 }
 
 const named = (name: string): FormSpec => ({ ...blank, name })
@@ -416,16 +417,21 @@ describe("useWorkbenchFormStore", () => {
       server({ form: blank, revision: "rev-0" })
       const store = useWorkbenchFormStore.getState
       await store().load()
-      expect(noteSample).toHaveBeenLastCalledWith({})
+      expect(noteSample).toHaveBeenLastCalledWith({ values: {}, previous: null })
 
       store().change((form) => withSampleCell(form, "t1", 1, "c1", "100"))
-      expect(noteSample).toHaveBeenLastCalledWith({ t1: [{}, { c1: "100" }] })
+      expect(noteSample).toHaveBeenLastCalledWith({ values: { t1: [{}, { c1: "100" }] }, previous: null })
       expect(store().dirty).toBe(true)
 
       // An edit that leaves the sample as it was gives nothing.
       const calls = noteSample.mock.calls.length
       store().change((form) => ({ ...form, name: "home" }))
       expect(noteSample).toHaveBeenCalledTimes(calls)
+
+      // The version it changes is part of it.
+      const previous = { inputs: {}, outputs: { t1: { c1: 1 } } }
+      store().change((form) => ({ ...form, previous }))
+      expect(noteSample).toHaveBeenLastCalledWith({ values: { t1: [{}, { c1: "100" }] }, previous })
     } finally {
       useWorkbenchStore.setState({ noteSample: real })
     }

@@ -7,7 +7,7 @@
  * are held to the cases in __tests__/fixtures/sheetVisibility.json.
  */
 import type { Condition, ConditionGroup, FieldRef, FormSchema, FormSpec, Page, RowCount, RowsCondition, RowTest, RowTotal, SchemaColumn, SchemaTable, Section, ShowWhen } from "../api/types"
-import { hasInputs, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, typedInputs } from "./quoteIdentity"
+import { entryType, hasInputs, isLockedInput, isOutputColumn, managedDetails, ownInputs, QUOTE_DETAILS, QUOTE_DETAILS_NAME, QUOTE_DETAILS_STORE_ONLY, referenceName, sheetColumns, tableColumns, tableIndex, transactionType, typedInputs, untypedDetails, type TransactionType } from "./quoteIdentity"
 import { isDay } from "./isoDate"
 import {
   filled,
@@ -539,6 +539,12 @@ function totalOf(table: SchemaTable, condition: RowTotal, rows: readonly Row[]):
   return Number(found.toPrecision(15))
 }
 
+/** The value of a one-row table's column, its first row's; an entry's transaction type left empty is `new`, as the pipeline is sent it. */
+function firstCell(rows: RowsByTable, tableId: string, columnId: string) {
+  const value = rows[tableId]?.[0]?.[columnId]
+  return tableId === QUOTE_DETAILS_NAME && columnId === QUOTE_DETAILS.transaction_type ? (entryType(value) ?? value) : value
+}
+
 /** The keys of a counted table's inputs other than the index, any of which on a component that shows lets a count without tests hold. */
 const countedKeys = (table: SchemaTable): string[] => table.inputs.filter((column) => column.index !== "numbered").map((column) => columnKey(table.name, column.name))
 
@@ -594,8 +600,8 @@ function conditionTester(spec: FormSpec, rows: RowsByTable, priced = false) {
     if (shown !== null && !shown.has(columnKey(condition.table, condition.column))) return false
     if (shown !== null && field !== null && !shown.has(columnKey(field.table, field.column))) return false
     const column = columnOf(spec.schema, condition.table, condition.column) as SchemaColumn
-    const other = field === null ? undefined : rows[field.table]?.[0]?.[field.column]
-    return passes(column.type, condition, rows[condition.table]?.[0]?.[condition.column], other)
+    const other = field === null ? undefined : firstCell(rows, field.table, field.column)
+    return passes(column.type, condition, firstCell(rows, condition.table, condition.column), other)
   }
   return { fits, holds }
 }
@@ -665,7 +671,8 @@ function decide(spec: FormSpec, rows: RowsByTable): SheetVisibility {
   const shown = shownColumns()
   const onWidgets = new Set(entered.map(({ column }) => column))
   const hidden = new Set<string>()
-  for (const table of spec.schema.tables) {
+  // A cancellation leaves nothing out: it holds every input as the version it cancels does.
+  for (const table of transactionType(rows) === "cancellation" ? [] : spec.schema.tables) {
     if (!hasInputs(table)) continue
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)
@@ -845,14 +852,16 @@ export function quotedSchema(schema: FormSchema, hidden: ReadonlySet<string>): F
 const NO_COLUMNS: ReadonlySet<string> = new Set()
 
 /**
- * `rowsByTable` with each locked column's cells as `held` holds them, row for row: rows set
- * whole, as an Import or a grid's insert sets them, change no cell that takes no typing, in
- * Preview as in the app.
+ * `rowsByTable` with each locked column's cells as `held` holds them, row for row, and
+ * without a table of `schema`'s whose rows are locked (`rowsLocked`): rows set whole, as an
+ * Import or a grid's insert sets them, change no cell that takes no typing, in Preview as in
+ * the app.
  */
-export function withLocked<R extends Record<string, unknown>>(held: Readonly<Record<string, readonly R[]>>, rowsByTable: Record<string, R[]>, locked: ReadonlySet<string>): Record<string, R[]> {
+export function withLocked<R extends Record<string, unknown>>(schema: FormSchema, held: Readonly<Record<string, readonly R[]>>, rowsByTable: Record<string, R[]>, locked: ReadonlySet<string>): Record<string, R[]> {
   if (locked.size === 0) return rowsByTable
+  const fixed = new Set(schema.tables.filter((table) => rowsLocked(table, locked)).map((table) => table.name))
   return Object.fromEntries(
-    Object.entries(rowsByTable).map(([tableId, rows]) => [
+    Object.entries(rowsByTable).filter(([tableId]) => !fixed.has(tableId)).map(([tableId, rows]) => [
       tableId,
       rows.map((row, at) => {
         const before: Record<string, unknown> = held[tableId]?.[at] ?? {}
@@ -871,20 +880,45 @@ export function withLocked<R extends Record<string, unknown>>(held: Readonly<Rec
 const appSetByReference = new Map<string, ReadonlySet<string>>()
 
 /**
- * The quote_details columns the app sets itself in `form`, by `columnKey`, which take no
- * typing on a sheet, in Preview as in the app: its managed columns (`managedDetails`), the
- * quote's reference under the form's name for it among them, and the quote's name, given in
- * the New quote window as the quote is made and never changed after. The same set for the
- * same reference, so what is locked stays one object while the form names it so.
+ * The quote_details columns the app sets itself in `form` on an entry of `type`, by
+ * `columnKey`, which take no typing on a sheet, in Preview as in the app: its managed columns
+ * (`managedDetails`), the quote's reference under the form's name for it among them, those
+ * saying what a change is that are empty on it (`untypedDetails`), and the quote's name, given
+ * in the New quote window as the quote is made and never changed after. The same set for the
+ * same reference and type, so what is locked stays one object while the form names it so.
  */
-export function appSetColumns(form: Pick<FormSpec, "schema"> | null): ReadonlySet<string> {
+export function appSetColumns(form: Pick<FormSpec, "schema"> | null, type: TransactionType): ReadonlySet<string> {
   const reference = referenceName(form)
-  const held = appSetByReference.get(reference)
+  const held = appSetByReference.get(`${type}:${reference}`)
   if (held !== undefined) return held
-  const made: ReadonlySet<string> = new Set([...managedDetails(reference), QUOTE_DETAILS.quote_name].map((id) => columnKey(QUOTE_DETAILS_NAME, id)))
-  appSetByReference.set(reference, made)
+  const names = [...managedDetails(reference), ...untypedDetails(type), QUOTE_DETAILS.quote_name]
+  const made: ReadonlySet<string> = new Set(names.map((id) => columnKey(QUOTE_DETAILS_NAME, id)))
+  appSetByReference.set(`${type}:${reference}`, made)
   return made
 }
+
+const lockedBySchema = new WeakMap<FormSchema, Partial<Record<TransactionType, ReadonlySet<string>>>>()
+
+/**
+ * The columns, by `columnKey`, whose cells take no typing on an entry of `type`: those the
+ * app sets (`appSetColumns`) and those an MTA or a cancellation takes from the version it
+ * changes (`isLockedInput`). The same set for the same schema and type.
+ */
+export function lockedColumns(form: Pick<FormSpec, "schema"> | null, type: TransactionType): ReadonlySet<string> {
+  const appSet = appSetColumns(form, type)
+  if (form === null || type === "new") return appSet
+  const held = lockedBySchema.get(form.schema) ?? {}
+  const made = held[type] ?? new Set([
+    ...appSet,
+    ...form.schema.tables.flatMap((table) => table.inputs.filter((column) => isLockedInput(table, column, type)).map((column) => columnKey(table.name, column.name))),
+  ])
+  lockedBySchema.set(form.schema, { ...held, [type]: made })
+  return made
+}
+
+/** Whether `table`'s rows are what they are, none added, deleted or replaced: no input of it takes typing. */
+export const rowsLocked = (table: Pick<SchemaTable, "name" | "inputs">, locked: ReadonlySet<string>): boolean =>
+  table.inputs.length > 0 && table.inputs.every((column) => locked.has(columnKey(table.name, column.name)))
 
 /**
  * Whether a quote has anything typed to price or save, as the server counts it: a value in
@@ -904,7 +938,7 @@ export function quoteEligible(form: FormSpec, values: RowsByTable, locked: Reado
 }
 
 /** A value as entered, to compare with another: text without the spaces around it, a tick, or null for a box unticked, blank text or nothing. */
-const enteredValue = (value: string | boolean | null | undefined): string | true | null =>
+export const enteredValue = (value: string | boolean | null | undefined): string | true | null =>
   value === true ? true : typeof value === "string" && trimTyped(value) !== "" ? trimTyped(value) : null
 
 /**
@@ -912,16 +946,16 @@ const enteredValue = (value: string | boolean | null | undefined): string | true
  * quote starts them with (`startingValue`), in any row: a tick taken off a column ticked to
  * start, or text cleared from a default, counts, as does a value where none starts; a box
  * left unticked or text left blank where nothing starts does not, nor does a table holding
- * no row, a column the app sets (`locked`) or the store keeps, a numbered index or an index
+ * no row, a column the app sets (`appSet`) or the store keeps, a numbered index or an index
  * of values. What a closed section's bar counts, and what opens one that starts closed.
  */
-export function changedColumns(schema: FormSchema, values: RowsByTable, keys: Iterable<string>, locked: ReadonlySet<string>): Set<string> {
+export function changedColumns(schema: FormSchema, values: RowsByTable, keys: Iterable<string>, appSet: ReadonlySet<string>): Set<string> {
   const wanted = new Set(keys)
   const changed = new Set<string>()
   for (const table of schema.tables) {
     for (const column of table.inputs) {
       const key = columnKey(table.name, column.name)
-      if (!wanted.has(key) || locked.has(key) || STORE_ONLY_KEYS.has(key) || !isTyping(column)) continue
+      if (!wanted.has(key) || appSet.has(key) || STORE_ONLY_KEYS.has(key) || !isTyping(column)) continue
       const held = values[table.name] ?? []
       const rows = table.rows === "one" ? held.slice(0, 1) : presetRows(table, held)
       const start = enteredValue(startingValue(table, column))

@@ -3,7 +3,9 @@ import type { Edge, Node } from "@xyflow/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import useGraphCommitController from "../useGraphCommitController"
+import type { WorkbenchTable } from "../../api/types"
 import useGraphStore, { resetGraphStoreForTests } from "../../stores/useGraphStore"
+import useWorkbenchStore from "../../stores/useWorkbenchStore"
 import { useNodeRenameSession } from "../../panels/useNodePanelSession"
 import { makeNode } from "../../test-utils/factories"
 
@@ -390,6 +392,39 @@ describe("useGraphCommitController pending commits", () => {
       "warning",
       "Disconnected 1 edge from quotes: the source frame no longer exists after your edit.",
     )
+  })
+
+  it("drops the previous version's connections with Previous version, and one undo brings both back", async () => {
+    const port = (previous: boolean): WorkbenchTable => ({
+      name: "policy", side: "input", port: `${previous ? "previous_" : ""}policy_input`, rows: "one", columns: [{ name: "state", type: "str" }],
+      key: null, null_key: null, index_kind: null, index_values: [], reference: null, previous,
+    })
+    useWorkbenchStore.setState({ tables: { tables: [port(false)], previousTables: [port(true)], sample: {}, responseTables: [], fetch: 1 } })
+    const node = makeNode("quote", "workbenchInput", { data: { label: "quote", nodeType: "workbenchInput", config: { previous_version: true } } })
+    const options = controllerOptions(node, async (nodes) => [...nodes])
+    const edge = (id: string, sourceHandle: string, target: string): Edge => ({ id, source: "quote", target, sourceHandle, targetHandle: null })
+    loadCanvas(
+      [node, makeNode("now"), makeNode("before")],
+      [edge("e_now", "policy_input", "now"), edge("e_before", "previous_policy_input", "before")],
+    )
+    const { result } = renderHook(() => useGraphCommitController(options))
+    const held = () => ({
+      on: (canvasNodes()[0].data.config as { previous_version?: boolean }).previous_version,
+      edges: useGraphStore.getState().edges.map(({ id }) => id),
+    })
+
+    act(() => {
+      expect(result.current.onUpdateNode("quote", { ...node.data, config: { previous_version: false } })).toEqual({ ok: true })
+    })
+    await act(async () => {
+      await expect(result.current.waitForPendingCommits()).resolves.toEqual({ ok: true })
+    })
+    expect(held()).toEqual({ on: false, edges: ["e_now"] })
+    expect(options.addToast).toHaveBeenCalledWith("warning", expect.stringContaining("Disconnected 1 edge from quote"))
+
+    await act(async () => { await useGraphStore.getState().undo() })
+    expect(held()).toEqual({ on: true, edges: ["e_now", "e_before"] })
+    useWorkbenchStore.setState({ tables: null })
   })
 
   it("registers rename failures synchronously and returns the failure to savers", async () => {

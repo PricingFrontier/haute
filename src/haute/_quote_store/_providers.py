@@ -302,9 +302,17 @@ def make_server_engine(
     """An engine on the server database at *url*, each connection signed in as *sign_in* says,
     made, signed in and running each statement within its deadlines (:func:`deadline_hook`),
     and checked before it is handed out, since a hosted database closes idle ones; a request
-    waits :data:`POOL_TIMEOUT_SECONDS` at most for a connection while every one is taken."""
+    waits :data:`POOL_TIMEOUT_SECONDS` at most for a connection while every one is taken.
+    Each statement reads what is committed as it runs, whatever the database's own default: a
+    write that waited for a quote another held reads what that one wrote (``QuoteBook._hold``),
+    never a snapshot from before it waited."""
     provider = provider_of(url)
-    engine = create_engine(url, pool_pre_ping=True, pool_timeout=POOL_TIMEOUT_SECONDS)
+    engine = create_engine(
+        url,
+        pool_pre_ping=True,
+        pool_timeout=POOL_TIMEOUT_SECONDS,
+        isolation_level="READ COMMITTED",
+    )
     event.listen(engine, "do_connect", deadline_hook(provider))
     if provider.name == "sqlserver":
         event.listen(engine, "connect", _statement_deadline)
@@ -331,18 +339,14 @@ def name_problems(provider: Provider, names: Iterable[str]) -> list[str]:
 
 def _privileges(schema: StoreSchema) -> list[tuple[str, str]]:
     """Each table of *schema* with each privilege a started app needs on it: quote_details read,
-    written and changed, every other table of the form's read, written and emptied, and the
-    activity read and written."""
+    written and changed, every other table of the form's read, written, emptied and, by an
+    endorsement, changed, and the activity read and written."""
     needed: list[tuple[str, str]] = []
     for stored in schema.tables:
         kinds = (
             ("SELECT", "INSERT", "UPDATE")
             if stored is schema.details
-            else (
-                "SELECT",
-                "INSERT",
-                "DELETE",
-            )
+            else ("SELECT", "INSERT", "UPDATE", "DELETE")
         )
         needed.extend((stored.table.name, kind) for kind in kinds)
     needed.extend((schema.activity.name, kind) for kind in ("SELECT", "INSERT"))

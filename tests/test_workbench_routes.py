@@ -75,6 +75,7 @@ PRICING = {
 DETAILS = {
     "name": "quote_details",
     "side": "input",
+    "previous": False,
     "port": "quote_details_input",
     "rows": "one",
     "columns": [
@@ -199,6 +200,7 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
         {
             "name": "policy_details",
             "side": "input",
+            "previous": False,
             "port": "policy_details_input",
             "rows": "one",
             "columns": [
@@ -217,7 +219,13 @@ def test_the_tables_are_served_from_the_form_as_it_is_now(project: Path) -> None
     assert body["sample"] == {"policy_details": {"state": "NY", "exposure": 1000.0}}
     assert [t["name"] for t in body["response_tables"]] == ["pricing_output"]
     # Nothing of the quote store's own columns, which no view of the editor lists.
-    assert set(body) == {"tables", "sample", "response_tables"}
+    assert set(body) == {"tables", "previous_tables", "sample", "response_tables"}
+    # Each side again, as a Workbench Input with Previous version on holds them.
+    assert [table["port"] for table in body["previous_tables"]] == [
+        "previous_quote_details_input",
+        "previous_policy_details_input",
+        "previous_pricing_output_output",
+    ]
 
     # Nothing is cached: a form changed on disk is served on the next request.
     folder = project / FORM
@@ -1313,10 +1321,16 @@ def test_the_tables_sql_starts_from_none_when_asked_or_when_the_branch_holds_no_
     fresh = _store_sql(form(POLICY), start="none").json()
     assert fresh["branch"] is None
     assert "CREATE TABLE policy_details" in fresh["environments"][0]["sql"]
-    # From the branch, a form it already holds has nothing to change.
+    # From the branch, a form it already holds has nothing to change but what neither form
+    # can say: the columns a new version of Haute gave its own table.
     same = _store_sql(form(POLICY)).json()
     assert same["branch"] == "main"
-    assert same["environments"][0]["sql"] == "-- No missing tables or columns.\n"
+    assert same["environments"][0]["sql"] == (
+        "-- Not changed here: columns of Haute's own, which a new version of Haute can add to "
+        "quote_details: the schema pane's Compare against the database finds those it is missing "
+        "and writes them.\n"
+    )
+    assert "Haute's own" not in fresh["environments"][0]["sql"]
 
 
 def test_the_tables_sql_with_no_environment_declared_is_none(project: Path) -> None:

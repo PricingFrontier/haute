@@ -613,7 +613,7 @@ describe("client runtime contracts", () => {
   })
 
   describe("the sample the workbench view holds", () => {
-    const sample = { policy: [{ state: "TX", limit: "7" }] }
+    const sample = { values: { policy: [{ state: "TX", limit: "7" }] }, previous: null }
     afterEach(() => setWorkbenchSample(null))
 
     it("goes with a preview while one is held, and never beside the form Preview prices", async () => {

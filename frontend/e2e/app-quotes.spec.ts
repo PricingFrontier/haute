@@ -4,8 +4,9 @@
  * serves it; a quote made in the New quote window, typed, priced and saved in the browser, and
  * read from dev's SQLite file with plain SQL, the values typed in the form's own input table
  * and the price beside them in its output table, each row under the quote's reference and
- * option; marked final, amended giving a reason and saved again, read again as a draft with
- * the new value and the activity of each step; and a column added to the form, in its table
+ * option; marked final, bound, the bind undone giving a reason, amended giving a reason and saved again, read again as a draft with
+ * the new value and the activity of each step; bound again and renewed under its own reference,
+ * its policy one row of the Quotes page and both terms on its own page; and a column added to the form, in its table
  * once the app starts again, the quote opening at its address.
  */
 import { writeFileSync } from "node:fs"
@@ -50,6 +51,7 @@ function writeTestQuotes(): void {
 const REFERENCE = "E2E-1"
 const LABEL = `${REFERENCE}/1`
 const AMENDED_BECAUSE = "The broker asked for a higher limit"
+const UNDONE_BECAUSE = "Bound before the broker agreed"
 
 /** The quote's rows in each of the form's tables and in its activity, as SQLite holds them. */
 function quoteRows() {
@@ -88,7 +90,7 @@ test.describe("the underwriter app's quotes", () => {
     }
   })
 
-  test("a quote saved in haute app serve is read from dev's database, marked final, amended and saved again, and a form change refuses dev's quote, naming the column, until the SQL the schema pane writes from dev's tables runs there", async ({ page }, testInfo) => {
+  test("a quote saved in haute app serve is read from dev's database, marked final, bound, its bind undone, amended and saved again, and a form change refuses dev's quote, naming the column, until the SQL the schema pane writes from dev's tables runs there", async ({ page }, testInfo) => {
     // The app's page is built, and the app builds the project's release twice.
     test.setTimeout(5 * 60_000)
     const staticDir = testInfo.outputPath("app-page")
@@ -122,6 +124,8 @@ test.describe("the underwriter app's quotes", () => {
       const newQuote = page.getByRole("dialog", { name: "New quote" })
       await newQuote.getByRole("textbox", { name: "Quote reference" }).fill(REFERENCE)
       await newQuote.getByRole("textbox", { name: "Quote name" }).fill("Fleet")
+      await newQuote.getByLabel("Inception date").fill("2026-11-01")
+      await newQuote.getByLabel("Expiry date").fill("2027-10-31")
       await newQuote.getByRole("button", { name: "Create" }).click()
       await expect(page).toHaveURL(`${app.url}/quotes/${REFERENCE}/1/edit`)
       await expect(page.getByTestId("quote-reference")).toHaveText(LABEL)
@@ -155,6 +159,25 @@ test.describe("the underwriter app's quotes", () => {
       expect(quoteRows().details).toMatchObject([{ stage: "final" }])
     })
 
+    await test.step("bound, holding what it held, and the bind undone giving a reason", async () => {
+      const final = quoteRows()
+      await page.getByRole("button", { name: "Bind", exact: true }).click()
+      await expect(question).toContainText(`Bind ${LABEL}?`)
+      await question.getByRole("button", { name: "Bind" }).click()
+      await expect(page.getByTestId("stage-bound")).toBeVisible()
+      await expect(page.getByTestId("notice-bound")).toContainText(`Bound by ${principal}`)
+      await expect(limit).toBeDisabled()
+      await page.screenshot({ path: testInfo.outputPath("app-quote-bound.png") })
+      const bound = quoteRows()
+      expect(bound.details).toMatchObject([{ stage: "bound" }])
+      expect([bound.policy, bound.pricing]).toEqual([final.policy, final.pricing])
+
+      await page.getByRole("button", { name: "Undo bind" }).click()
+      await question.getByLabel("Why it is being undone").fill(UNDONE_BECAUSE)
+      await question.getByRole("button", { name: "Undo bind" }).click()
+      await expect(page.getByTestId("stage-final")).toBeVisible()
+    })
+
     await test.step("amended giving a reason, changed and saved again", async () => {
       await page.getByRole("button", { name: "Amend" }).click()
       await question.getByLabel("Why it is being amended").fill(AMENDED_BECAUSE)
@@ -178,9 +201,50 @@ test.describe("the underwriter app's quotes", () => {
         { action: "created", reason: null },
         { action: "saved", reason: null },
         { action: "finalised", reason: null },
+        { action: "bound", reason: null },
+        { action: "undone", reason: UNDONE_BECAUSE },
         { action: "amended", reason: AMENDED_BECAUSE },
         { action: "saved", reason: null },
       ])
+    })
+
+    await test.step("bound again and renewed under its own reference, one row of the Quotes page and two terms of its policy's page", async () => {
+      await page.getByRole("button", { name: "Mark final" }).click()
+      await question.getByRole("button", { name: "Mark final" }).click()
+      await page.getByRole("button", { name: "Bind", exact: true }).click()
+      await question.getByRole("button", { name: "Bind" }).click()
+      await expect(page.getByTestId("stage-bound")).toBeVisible()
+
+      await page.getByTestId("back-to-policy").click()
+      await expect(page).toHaveURL(`${app.url}/policies/${REFERENCE}`)
+      await expect(page.getByTestId("status-bound")).toBeVisible()
+      await page.getByRole("group", { name: `Actions for ${REFERENCE}` }).getByRole("button", { name: "Renew" }).click()
+      const renew = page.getByRole("dialog", { name: `Renew ${LABEL}` })
+      await expect(renew.getByRole("button", { name: "Create" })).toBeDisabled()
+      await renew.getByRole("radio", { name: `Continue ${REFERENCE}` }).check()
+      await renew.getByLabel("Inception date").fill("2027-10-31")
+      await renew.getByLabel("Expiry date").fill("2028-10-30")
+      await renew.getByRole("button", { name: "Create" }).click()
+      await expect(page).toHaveURL(`${app.url}/quotes/${REFERENCE}/2/edit`)
+      await expect(page.getByTestId("quote-reference")).toHaveText(`${REFERENCE}/2`)
+      const terms = readStore({ terms: { sql: "SELECT quote_option, term, stage, source_option, source_relation FROM quote_details WHERE quote_reference = ? ORDER BY quote_option", params: [REFERENCE] } }).terms
+      expect(terms).toEqual([
+        { quote_option: 1, term: 1, stage: "bound", source_option: null, source_relation: null },
+        { quote_option: 2, term: 2, stage: "draft", source_option: 1, source_relation: "renewal" },
+      ])
+
+      await page.getByTestId("back-to-policy").click()
+      await expect(page.getByTestId("term-1").getByTestId(`entry-${LABEL}`)).toContainText("Bound")
+      await expect(page.getByTestId("term-2").getByTestId(`entry-${REFERENCE}/2`)).toContainText("Draft")
+      await page.screenshot({ path: testInfo.outputPath("app-policy.png") })
+      await page.getByRole("link", { name: "Quotes" }).click()
+      const row = page.getByTestId(`policy-row-${REFERENCE}`)
+      await expect(row).toContainText("Bound")
+      await expect(row).toContainText("Term 2, Option 1 · You")
+      await expect(page.getByText("1 reference", { exact: true })).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath("app-policies.png") })
+      await row.getByRole("button", { name: `Open ${REFERENCE}` }).click()
+      await expect(page.getByTestId("policy-head")).toBeVisible()
     })
 
     const restarted = await test.step("a column added to the form refuses dev's quote, naming it, as the app starts again, its list still read and its table left as it was", async () => {

@@ -41,7 +41,7 @@ function QuestionForm({ question, answer }: { question: Question; answer: (answe
         {question.list !== undefined && question.list.length > 0 && (
           <ul className="max-h-40 overflow-y-auto px-4 pt-2 text-[12px]" data-testid="question-list">
             {question.list.map((name) => (
-              <li key={name} className="truncate">
+              <li key={name} className="break-words">
                 {name}
               </li>
             ))}

@@ -43,6 +43,10 @@ export const QUOTE_DETAILS_AFTER_REFERENCE = [
   ["inception_date", "date"],
   ["expiry_date", "date"],
   ["is_renewal", "bool"],
+  ["transaction_type", "str"],
+  ["effective_date", "date"],
+  ["cancellation_reason", "str"],
+  ["cancellation_fee", "float"],
   ["stage", "str"],
   ["assignee", "str"],
   ["archived", "bool"],
@@ -77,6 +81,7 @@ export const detailsColumns = (reference: string = DEFAULT_REFERENCE): ReadonlyA
 /** The columns after the reference that the underwriter app sets itself (`_MANAGED_AFTER_REFERENCE`). */
 const MANAGED_AFTER_REFERENCE: readonly QuoteDetailName[] = [
   QUOTE_DETAILS.quote_option,
+  QUOTE_DETAILS.transaction_type,
   QUOTE_DETAILS.stage,
   QUOTE_DETAILS.assignee,
   QUOTE_DETAILS.archived,
@@ -102,6 +107,72 @@ export function managedDetails(reference: string): ReadonlySet<string> {
   const made: ReadonlySet<string> = new Set([reference, ...MANAGED_AFTER_REFERENCE])
   managedByReference.set(reference, made)
   return made
+}
+
+/** What an entry of the quotes is: an option of its own, or a mid-term adjustment or a cancellation of one (`TransactionType`). */
+export const TRANSACTION_TYPES = ["new", "mta", "cancellation"] as const
+export type TransactionType = (typeof TRANSACTION_TYPES)[number]
+
+/** A rule a column of quote_details may take in the schema (`DETAILS_TYPED`). */
+export type DetailRule = "required" | "min" | "max" | "options" | "options_source" | "default_value"
+
+/**
+ * The columns that say what a change is, by name: the entries an underwriter types each on,
+ * empty and taking no typing on any other, and the rules it takes (`CHANGE_DETAILS`).
+ */
+export const CHANGE_DETAILS: Readonly<Partial<Record<QuoteDetailName, { typedOn: readonly TransactionType[]; rules: readonly DetailRule[] }>>> = {
+  effective_date: { typedOn: ["mta", "cancellation"], rules: [] },
+  cancellation_reason: { typedOn: ["cancellation"], rules: ["options", "options_source"] },
+  cancellation_fee: { typedOn: ["cancellation"], rules: ["min", "max"] },
+}
+
+/** The columns of quote_details an MTA and a cancellation take from the version of the policy each changes (`VERSION_DETAILS`). */
+export const VERSION_DETAILS: ReadonlySet<string> = new Set([QUOTE_DETAILS.quote_name, QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
+
+/** The columns that say what a change is that are empty on an entry of `type` and take no typing there (`untyped_details`). */
+export const untypedDetails = (type: TransactionType): string[] =>
+  Object.entries(CHANGE_DETAILS).filter(([, detail]) => !detail.typedOn.includes(type)).map(([name]) => name)
+
+/**
+ * Whether an entry of `type` takes the input `column` of `table` from the version of the policy
+ * it changes, so that it takes no typing there: its name and policy dates on an MTA, and on a
+ * cancellation every input but the ones that say what it is (`locked_inputs`).
+ */
+export function isLockedInput(table: Pick<SchemaTable, "name">, column: Pick<SchemaColumn, "name">, type: TransactionType): boolean {
+  const details = table.name === QUOTE_DETAILS_NAME
+  if (type === "new") return false
+  if (type === "mta") return details && VERSION_DETAILS.has(column.name)
+  return !(details && CHANGE_DETAILS[column.name as QuoteDetailName]?.typedOn.includes(type))
+}
+
+/**
+ * The earliest day, as ISO text, a change of the version of a policy whose quote_details are
+ * `details` can take effect on: its inception, or its own effective date when it is a change
+ * itself, so changes are dated in the order they are made; null for one holding neither
+ * (`earliest_change`).
+ */
+export function earliestChange(details: Readonly<Record<string, unknown>>): string | null {
+  const days = [details[QUOTE_DETAILS.inception_date], details[QUOTE_DETAILS.effective_date]].filter((day): day is string => typeof day === "string" && day !== "")
+  // ISO dates sort as the days they are.
+  return days.length === 0 ? null : days.reduce((latest, day) => (day > latest ? day : latest))
+}
+
+/**
+ * What `value`, a transaction_type cell, says an entry is: `new` when there is none, as on a
+ * quote from before the column, and null for anything that is none of the three (`entry_type`).
+ */
+export const entryType = (value: unknown): TransactionType | null =>
+  value === undefined || value === null ? "new" : (TRANSACTION_TYPES.find((type) => type === value) ?? null)
+
+/** What change `values`, a quote's rows by table, say it is; `new` where the cell says none of the three. */
+export const transactionType = (values: Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>>): TransactionType =>
+  entryType(values[QUOTE_DETAILS_NAME]?.[0]?.[QUOTE_DETAILS.transaction_type]) ?? "new"
+
+/** Whether `column` of `table` takes `rule`: of quote_details' columns, none the app sets does, and those saying what a change is take their own (`details_rules`). */
+export function takesRule(table: Blocks, column: Pick<SchemaColumn, "name">, rule: DetailRule): boolean {
+  if (table.name !== QUOTE_DETAILS_NAME) return true
+  if (isManagedDetail(table, column)) return false
+  return CHANGE_DETAILS[column.name as QuoteDetailName]?.rules.includes(rule) ?? true
 }
 
 /**
@@ -291,6 +362,9 @@ export const isQuoteKey = (table: Blocks, column: Pick<SchemaColumn, "name">): b
  */
 export const isManagedDetail = (table: Blocks, column: Pick<SchemaColumn, "name">): boolean =>
   table.name === QUOTE_DETAILS_NAME && managedDetails(tableReference(table) ?? DEFAULT_REFERENCE).has(column.name)
+
+/** Whether `column` of `table` is one of quote_details' that say what a change is (`CHANGE_DETAILS`). */
+export const isChangeDetail = (table: Blocks, column: Pick<SchemaColumn, "name">): boolean => table.name === QUOTE_DETAILS_NAME && column.name in CHANGE_DETAILS
 
 /** A table's columns the sheets can show and test: its own inputs then its own outputs, the quote's identity left out. */
 export const sheetColumns = (table: Blocks): SchemaColumn[] => [...ownInputs(table), ...ownOutputs(table)]

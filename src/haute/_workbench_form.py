@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from datetime import date
+from typing import Annotated, Any, Literal, get_args
 
 from pydantic import (
     BaseModel,
@@ -35,11 +36,13 @@ from pydantic import (
     Field,
     Strict,
     Tag,
+    field_validator,
     model_validator,
 )
 
 from haute._explore_pivots import PIVOT_DECIMAL_PLACES_MAX
 from haute._hashing import content_hash_bytes
+from haute._json_safe import to_json_safe
 from haute._workbench_config import WorkbenchError
 
 #: The column types of the Quote Input's tables (``haute._api_input_schema.ColumnType``).
@@ -820,8 +823,8 @@ ExportTarget = Annotated[CsvExport | ExcelExport | ExcelCellsExport, Field(discr
 class ExportWidget(_Placed):
     """An Export: a button an underwriter presses to take the quote's tables out to a file;
     a saved quote is in the store's database already. It shows no schema columns and takes
-    nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a final quote
-    in the underwriter app; every other is drawn disabled where the sheets are used."""
+    nothing typed. Only an Excel workbook of cells runs yet, in Preview and on a quote in the
+    underwriter app; every other is drawn disabled where the sheets are used."""
 
     type: Literal["export"]
     #: The text on the button.
@@ -1145,6 +1148,36 @@ class Theme(_Strict):
     output_cell_color: Colour | None = None
 
 
+#: The key a request holds the version of the policy it changes under, beside its tables:
+#: a name no table can take, as the quote store keeps those starting ``haute_``.
+PREVIOUS_KEY = "haute_previous"
+
+
+class PreviousVersion(_Strict):
+    """The version of the policy an MTA or a cancellation is made from, as a request's
+    :data:`PREVIOUS_KEY` holds it: its inputs and its outputs, each table's under its name,
+    an object for a one-row table and a list for a many-row one. Read through the tables
+    (``haute._workbench_input.read_quote``), which say what does not fit them. The editor
+    carries it, so a whole number past 2^53, which a browser would round, is its text, and
+    :func:`haute._workbench_tables.previewed_quote` reads it back."""
+
+    inputs: dict[str, Any]
+    outputs: dict[str, Any]
+
+    @field_validator("inputs", "outputs")
+    @classmethod
+    def _holds_what_a_browser_keeps(cls, value: dict[str, Any]) -> Any:
+        return to_json_safe(value)
+
+
+class HeldSample(_Strict):
+    """The sample the workbench view holds, saved or not: its values by table, and the
+    version it changes when it is an MTA or a cancellation."""
+
+    values: dict[str, list[dict[str, Cell]]]
+    previous: PreviousVersion | None
+
+
 class FormSpec(_Strict):
     """The form: what the workbench edits and its ``workbench/`` folder stores."""
 
@@ -1160,6 +1193,8 @@ class FormSpec(_Strict):
     #: column name, each value as typed (text, or a tick). The Workbench Input's previews run on it.
     #: Held as typed, strictly: a number or a null for a cell is not a form the view writes.
     sample: dict[str, list[dict[str, Cell]]] = Field(default_factory=dict)
+    #: The version of the policy the sample changes, while it is an MTA or a cancellation.
+    previous: PreviousVersion | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -1361,6 +1396,10 @@ QUOTE_DETAILS_AFTER_REFERENCE: tuple[tuple[str, ColumnType], ...] = (
     ("inception_date", "date"),
     ("expiry_date", "date"),
     ("is_renewal", "bool"),
+    ("transaction_type", "str"),
+    ("effective_date", "date"),
+    ("cancellation_reason", "str"),
+    ("cancellation_fee", "float"),
     ("stage", "str"),
     ("assignee", "str"),
     ("archived", "bool"),
@@ -1390,6 +1429,9 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "source_reference",
         "source_option",
         "source_relation",
+        "content_version",
+        "source_version",
+        "term",
         "handover_note",
         "note_by",
         "note_at",
@@ -1400,13 +1442,47 @@ STORE_OWN_NAMES: frozenset[str] = frozenset(
         "action",
         "note",
         "reason",
+        "changes",
     }
 )
+#: What an entry of the quotes is: an option of its own, or a mid-term adjustment or a
+#: cancellation of one.
+TransactionType = Literal["new", "mta", "cancellation"]
+TRANSACTION_TYPES: tuple[TransactionType, ...] = get_args(TransactionType)
+#: The column of quote_details that says which.
+TRANSACTION_TYPE = "transaction_type"
+#: What an entry that changes a policy is called in a message.
+CHANGE_NAMES: Mapping[TransactionType, str] = {"mta": "an MTA", "cancellation": "a cancellation"}
+
+
+@dataclass(frozen=True, slots=True)
+class ChangeDetail:
+    """A column of ``quote_details`` that says what a change is."""
+
+    #: The entries an underwriter types it on; on any other it is empty and takes no typing.
+    typed_on: frozenset[TransactionType]
+    #: Which of ``DETAILS_TYPED`` it takes in the schema.
+    rules: frozenset[str]
+
+
+#: The columns that say what a change is, by name: who sets each, which ``managed_details``
+#: cannot say as its columns take no typing on any entry, and the rules each takes. The view
+#: holds the same (``CHANGE_DETAILS`` in ``frontend/src/utils/quoteIdentity.ts``).
+CHANGE_DETAILS: Mapping[str, ChangeDetail] = {
+    "effective_date": ChangeDetail(frozenset({"mta", "cancellation"}), frozenset()),
+    "cancellation_reason": ChangeDetail(
+        frozenset({"cancellation"}), frozenset({"options", "options_source"})
+    ),
+    "cancellation_fee": ChangeDetail(frozenset({"cancellation"}), frozenset({"min", "max"})),
+}
+#: The rules a column of quote_details the underwriter types on any quote takes.
+DETAILS_TYPED = ("required", "min", "max", "options", "options_source", "default_value")
 #: The columns after the reference that the underwriter app sets itself
 #: (:func:`managed_details`).
 _MANAGED_AFTER_REFERENCE: frozenset[str] = frozenset(
     {
         QUOTE_OPTION,
+        TRANSACTION_TYPE,
         "stage",
         "assignee",
         "archived",
@@ -1439,6 +1515,17 @@ QUOTE_DETAILS_STORE_ONLY: frozenset[str] = frozenset(
 QUOTE_DETAILS_CHECKED = "validation_passed"
 
 
+def column_label(column: SchemaColumn) -> str:
+    """*column*'s label as the sheets label it, which heads it in a block headed by labels:
+    its own, else its name made readable as ``readableName`` in the view makes it, each run
+    of underscores a space, the ends trimmed and the first character in capitals
+    (``sum_insured`` as ``Sum insured``)."""
+    if column.label:
+        return column.label
+    readable = re.sub(r"_+", " ", column.name).strip()
+    return readable[:1].upper() + readable[1:]
+
+
 def details_columns(reference: str = DEFAULT_REFERENCE) -> tuple[tuple[str, ColumnType], ...]:
     """``quote_details``' columns, in order, each one's name and type: the quote's reference,
     a Text under *reference*, the name the form gives it, then Haute's own."""
@@ -1450,6 +1537,77 @@ def managed_details(reference: str) -> frozenset[str]:
     sends: read only on its sheets, taking no rules, and in every request whatever the
     sheets hide. The quote's reference, under *reference*, is one of them."""
     return _MANAGED_AFTER_REFERENCE | {reference}
+
+
+#: The two days of ``quote_details`` a policy runs from and to, by name.
+POLICY_DATES = ("inception_date", "expiry_date")
+#: The columns of ``quote_details`` every change of a policy takes from the version it changes.
+VERSION_DETAILS = ("quote_name", *POLICY_DATES)
+
+
+def untyped_details(transaction_type: TransactionType) -> frozenset[str]:
+    """The columns that say what a change is that are empty on an entry of
+    *transaction_type* and take no typing there (:data:`CHANGE_DETAILS`)."""
+    return frozenset(
+        name for name, detail in CHANGE_DETAILS.items() if transaction_type not in detail.typed_on
+    )
+
+
+def locked_inputs(
+    schema: FormSchema, transaction_type: TransactionType
+) -> frozenset[tuple[str, str]]:
+    """The inputs, each a table's name and a column's, an entry of *transaction_type* takes from
+    the version of the policy it changes, and takes no typing in: :data:`VERSION_DETAILS` on an
+    MTA, and on a cancellation every input but the ones that say what it is. None on a new
+    quote. The view holds the same: ``isLockedInput`` in ``frontend/src/utils/quoteIdentity.ts``."""
+    if transaction_type == "new":
+        return frozenset()
+    if transaction_type == "mta":
+        return frozenset((QUOTE_DETAILS_NAME, name) for name in VERSION_DETAILS)
+    typed = CHANGE_DETAILS.keys() - untyped_details(transaction_type)
+    return frozenset(
+        (table.name, column.name)
+        for table in schema.tables
+        for column in table.inputs
+        if not (table.name == QUOTE_DETAILS_NAME and column.name in typed)
+    )
+
+
+def earliest_change(details: Mapping[str, Any]) -> str | None:
+    """The earliest day, as ISO text, a change of the version of a policy whose
+    ``quote_details`` are *details* can take effect on: its inception, or its own effective date
+    when it is a change itself, so changes are dated in the order they are made. None for one
+    holding neither."""
+    days = [details.get("inception_date"), details.get("effective_date")]
+    held = [day.isoformat() if isinstance(day, date) else day for day in days if day]
+    return max(held, default=None)
+
+
+def entry_type(value: object) -> TransactionType | None:
+    """What *value*, a ``transaction_type`` as a request, a sheet or the store holds it, says
+    an entry is: ``new`` when there is none, as on a quote from before the column, and None for
+    anything that is none of the three."""
+    if value is None:
+        return "new"
+    return next((kind for kind in TRANSACTION_TYPES if kind == value), None)
+
+
+def cancels(rows: Mapping[str, Sequence[Mapping[str, Any]]]) -> bool:
+    """Whether a quote's *rows*, by table name, as its sheets or the store hold them, are a
+    cancellation's, whose every input is as the version it cancels holds it: one its sheets hide
+    too, and a box unticked or holding nothing as that one is."""
+    details = next(iter(rows.get(QUOTE_DETAILS_NAME) or ()), None) or {}
+    return entry_type(details.get(TRANSACTION_TYPE)) == "cancellation"
+
+
+def details_rules(name: str, reference: str) -> frozenset[str]:
+    """Which of ``DETAILS_TYPED`` the column *name* of ``quote_details`` takes: none for one
+    the app sets, those :data:`CHANGE_DETAILS` names for one saying what a change is, and
+    every one for any other."""
+    if name in managed_details(reference):
+        return frozenset()
+    change = CHANGE_DETAILS.get(name)
+    return frozenset(DETAILS_TYPED) if change is None else change.rules
 
 
 def identity_columns(reference: str) -> tuple[tuple[str, ColumnType], ...]:
@@ -1548,17 +1706,25 @@ def _check_quote_details(table: SchemaTable) -> None:
         raise ValueError(problem)
     managed = managed_details(reference)
     for column in table.columns:
-        if column.name in managed and (
-            column.required
-            or column.options
-            or column.options_source is not None
-            or column.min is not None
-            or column.max is not None
-            or column.default_value not in ("", False)
-        ):
+        given = {
+            "required": column.required,
+            "min": column.min is not None,
+            "max": column.max is not None,
+            "options": bool(column.options),
+            "options_source": column.options_source is not None,
+            "default_value": column.default_value not in ("", False),
+        }
+        refused = [
+            name
+            for name in DETAILS_TYPED
+            if given[name] and name not in details_rules(column.name, reference)
+        ]
+        if refused:
             raise ValueError(
                 f"{QUOTE_DETAILS_NAME}.{column.name} is set by the underwriter app and takes no "
                 "rules or default"
+                if column.name in managed
+                else f"{QUOTE_DETAILS_NAME}.{column.name} takes no {', '.join(refused)}"
             )
 
 
@@ -1692,6 +1858,12 @@ def render_form(spec: FormSpec) -> str:
         },
     )
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+
+def without_sample(spec: FormSpec) -> FormSpec:
+    """*spec* without the quote typed while building, nor the version it changes: what a
+    release ships, and what a test quote prices on."""
+    return spec.model_copy(update={"sample": {}, "previous": None})
 
 
 def form_revision(data: bytes) -> str:

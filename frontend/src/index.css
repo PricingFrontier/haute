@@ -206,6 +206,11 @@
   --quote-final-bg: var(--success-soft);
   --quote-final-border: var(--success-border-strong);
 
+  /* A bound quote's stage chip there. */
+  --quote-bound-text: var(--text-accent);
+  --quote-bound-bg: var(--accent-soft);
+  --quote-bound-border: var(--accent-ring);
+
   /* Column-confirm affordances in ApiInputEditor: the per-column
      confirm check and the "Confirm all" pill.  Column-scoped name so a
      future unrelated confirm surface (e.g. a destructive confirm

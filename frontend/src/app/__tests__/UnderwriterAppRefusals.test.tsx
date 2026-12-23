@@ -41,7 +41,7 @@ function serve(path: string): unknown {
     return { form: { ...sheets, schema: { tables: [detailsTable(), ...sheets.schema.tables] } }, revision: "rev-9" }
   }
   if (path.startsWith("/api/app/") && refused !== null) throw refused
-  if (path.startsWith("/api/app/quotes?")) return { quotes: [], next_cursor: null, counts: {} }
+  if (path.startsWith("/api/app/policies?")) return { policies: [], next_cursor: null, counts: {} }
   if (path === "/api/app/people") return { people: [] }
   if (path === "/api/app/quotes/Q-000001/1") return answer()
   if (path.endsWith("/activity")) return { entries: [], source: null, derived: [] }
@@ -62,7 +62,7 @@ describe("UnderwriterApp's quote store refusals", () => {
     useWorkbenchPreviewStore.setState({ quote: {}, price: null, error: null, pricing: false })
     useWorkbenchPricingStore.setState({ pricer: null, quotePricer: null })
     useOpenQuoteStore.setState({ status: "idle", quote: null, base: null, pending: null, conflict: null, refusal: null, error: null, historyOpen: false, activity: null, recovered: null })
-    useQuoteListStore.setState({ query: null, quotes: [], counts: {}, next: null, status: "idle", error: null, storeRefused: false, refusals: 0, loadingMore: false })
+    useQuoteListStore.setState({ query: null, policies: [], counts: {}, next: null, status: "idle", error: null, storeRefused: false, refusals: 0, loadingMore: false })
   })
 
   afterEach(async () => {
@@ -121,7 +121,7 @@ describe("UnderwriterApp's quote store refusals", () => {
       await navigate("/", { force: true })
       render(<UnderwriterApp />)
       expect(await screen.findByTestId("quotes-error")).toBeInTheDocument()
-      const listed = () => vi.mocked(request).mock.calls.filter(([path]) => String(path).startsWith("/api/app/quotes?")).length
+      const listed = () => vi.mocked(request).mock.calls.filter(([path]) => String(path).startsWith("/api/app/policies?")).length
       const first = listed()
 
       // Refused alike each time, saying why, every answer asks again on the store's bound.

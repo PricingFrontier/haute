@@ -19,6 +19,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from pydantic import ValidationError
+
 from haute._input_files import without_bom
 from haute._json_files import render_json_bytes
 from haute._output_assembler import render_output_document
@@ -31,21 +33,27 @@ from haute._workbench_compare import (
 )
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
+    PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     FormSpec,
+    HeldSample,
+    PreviousVersion,
     SchemaColumn,
     SchemaTable,
+    cancels,
     identity_names,
 )
-from haute._workbench_input import with_stand_in
+from haute._workbench_input import WorkbenchInputError, with_stand_in
 from haute._workbench_tables import (
     allowed_values,
     finite_document,
     input_tables,
-    preset_rows,
+    numbered_rows,
+    previewed_quote,
+    previous_tables,
     priced_tables,
-    quote_request,
     sheet_cell,
+    unplaced_problem,
 )
 
 if TYPE_CHECKING:
@@ -283,11 +291,17 @@ def too_large(request: Mapping[str, Any]) -> str | None:
 
 
 def effective_request(form: FormSpec) -> dict[str, Any]:
-    """The request Preview prices for the form's sample: the request its values build, under
-    the stand-in identity; empty when nothing is typed."""
-    request = quote_request(form, form.sample)
+    """The request Preview prices for the form's sample: the request its values build, with
+    the version it changes when it is an MTA or a cancellation, under the stand-in identity;
+    empty when nothing is typed. Refused as Preview refuses it when that version holds a row
+    the form no longer allows (:func:`haute._workbench_tables.unplaced_problem`)."""
+    request = previewed_quote(form)
     if not request:
         return {}
+    if PREVIOUS_KEY in request:
+        unplaced = unplaced_problem(previous_tables(form), request[PREVIOUS_KEY]["inputs"])
+        if unplaced is not None:
+            raise WorkbenchInputError(unplaced)
     return with_stand_in(input_tables(form), request)
 
 
@@ -324,16 +338,14 @@ def basis(release: ResolvedRelease) -> str:
     the allowed values its params files give, ``[deploy] output_fields``, each artifact's
     content digest as resolution recorded it, and the bundled ``utility`` code. A run's basis
     that differs from the project's now means the pricing may have changed."""
-    from haute._workbench_form import form_revision, render_form
+    from haute._workbench_form import form_revision, render_form, without_sample
     from haute.deploy._utils import shipped_graph
 
     resolved = release.resolved
     held = {
         "graph": shipped_graph(resolved.pruned_graph),
         # The sample is left out: typing in Preview changes no pricing a test quote replays.
-        "form": form_revision(
-            render_form(release.form.model_copy(update={"sample": {}})).encode("utf-8")
-        ),
+        "form": form_revision(render_form(without_sample(release.form)).encode("utf-8")),
         "output_fields": resolved.config.output_fields,
         "artifacts": dict(sorted(resolved.artifact_digests.items())),
         "utility": _utility_digest(resolved.project_modules.utility),
@@ -464,11 +476,12 @@ def _fits(column: SchemaColumn, value: Any) -> bool:
 
 
 def _row_values(
-    table: SchemaTable, row: Any, where: str, not_opened: list[str]
+    table: SchemaTable, row: Any, where: str, not_opened: list[str], *, cancelled: bool
 ) -> dict[str, str | bool] | None:
     """*row* as the sheets hold its values, each it cannot place named in *not_opened*, none
     when it is no row; None, the row named whole, when its index of values' value is no
-    longer allowed, since its other values would land on another value's row."""
+    longer allowed, since its other values would land on another value's row. A quote
+    *cancelled* says which of its boxes are unticked."""
     columns = {column.name: column for column in table.inputs}
     cells: dict[str, str | bool] = {}
     if not isinstance(row, Mapping):
@@ -491,21 +504,29 @@ def _row_values(
         if value is not None and not _fits(column, value):
             not_opened.append(f"{where}.{name}")
             continue
-        cell = sheet_cell(column, value)
+        cell = False if cancelled and value is False else sheet_cell(column, value)
         if cell is not None:
             cells[column.name] = cell
     return cells
 
 
-def opened_values(
-    form: FormSpec, request: Mapping[str, Any]
-) -> tuple[dict[str, list[dict[str, str | bool]]], list[str]]:
+def opened_values(form: FormSpec, request: Mapping[str, Any]) -> tuple[HeldSample, list[str]]:
     """*request* put back on *form*'s sheets: each input table's rows by table and column
-    name as the sheets hold values, and each value it cannot place, named."""
+    name as the sheets hold values, the version it changes as it is held, and each value it
+    cannot place, named."""
     tables = {table.name: table for table in form.data_schema.tables if table.has_inputs}
     values: dict[str, list[dict[str, str | bool]]] = {}
     not_opened: list[str] = []
+    previous: PreviousVersion | None = None
+    details = request.get(QUOTE_DETAILS_NAME)
+    cancelled = isinstance(details, Mapping) and cancels({QUOTE_DETAILS_NAME: [details]})
     for name, held in request.items():
+        if name == PREVIOUS_KEY:
+            try:
+                previous = PreviousVersion.model_validate(held)
+            except ValidationError:
+                not_opened.append(name)
+            continue
         table = tables.get(name)
         if table is None:
             not_opened.append(name)
@@ -517,13 +538,15 @@ def opened_values(
         else:
             not_opened.append(name)
             continue
-        read = (
-            _row_values(table, row, name if table.rows == "one" else f"{name}[{place}]", not_opened)
-            for place, row in enumerate(rows, 1)
-        )
-        cells = [row for row in read if row is not None]
-        values[table.name] = [dict(row) for row in preset_rows(table, cells)]
-    return values, not_opened
+        cells = []
+        for place, row in enumerate(rows, 1):
+            where = name if table.rows == "one" else f"{name}[{place}]"
+            read = _row_values(table, row, where, not_opened, cancelled=cancelled)
+            if read is not None:
+                cells.append(read)
+        placed = numbered_rows(table, cells, cancelled=cancelled)
+        values[table.name] = [dict(row) for _, row in placed]
+    return HeldSample(values=values, previous=previous), not_opened
 
 
 # ---------------------------------------------------------------------------

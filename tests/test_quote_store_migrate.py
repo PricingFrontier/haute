@@ -489,7 +489,7 @@ def test_the_sql_is_one_transaction_with_every_value_written_in(url: str) -> Non
     renamed = form(table("policy", column("area"), column("value", "float")))
     written = script(form(POLICY), renamed)
 
-    assert written.startswith("-- Run with sqlite3 -bail")
+    assert "-- Run with sqlite3 -bail" in written.split("BEGIN;")[0]
     assert "BEGIN;" in written and written.rstrip().endswith("COMMIT;")
     assert "?" not in written and "%(" not in written
 
@@ -509,10 +509,14 @@ def test_the_sql_is_one_transaction_with_every_value_written_in(url: str) -> Non
         assert json.loads(row[KEPT_KEY]) == {"region": "north"}
 
 
-def test_a_form_the_tables_already_fit_has_nothing_to_change() -> None:
-    assert script(form(POLICY), form(POLICY)) == (
-        "-- The tables already fit the form: nothing to change.\n"
+def test_a_form_the_tables_already_fit_says_only_what_two_forms_cannot_show() -> None:
+    # Both forms hold quote_details as this Haute makes it, so neither shows a column a new
+    # version added: a database made from an older one is compared for it.
+    assert (
+        script(form(POLICY), form(POLICY))
+        == f"-- Not changed here: {_migrate.HAUTE_COLUMNS_NOTE}.\n"
     )
+    assert _migrate.HAUTE_COLUMNS_NOTE not in script(None, form(POLICY))
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql", "mssql"])

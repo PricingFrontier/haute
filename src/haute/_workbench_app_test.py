@@ -30,7 +30,16 @@ from haute._quote_store import SignIn, StoreLocation, offline_plan, render_sql, 
 from haute._quote_store._migrate import PROVIDER_DIALECTS
 from haute._quote_store._providers import provider_of
 from haute._workbench_config import WorkbenchError
-from haute._workbench_form import ExcelCellsExport, ExportWidget, FormSpec
+from haute._workbench_form import (
+    PREVIOUS_KEY,
+    QUOTE_DETAILS_NAME,
+    QUOTE_OPTION,
+    TRANSACTION_TYPE,
+    ExcelCellsExport,
+    ExportWidget,
+    FormSpec,
+    entry_type,
+)
 from haute._workbench_rollout import CLOCK, Clock, HttpAnswer, fetch, post
 
 if TYPE_CHECKING:
@@ -276,6 +285,43 @@ def cells_exports(form: FormSpec) -> list[ExportWidget]:
     ]
 
 
+def _is_a_change(request: Mapping[str, Any]) -> bool:
+    """Whether *request* says it is anything but a new quote: the app sets the type of a quote
+    it makes, so one run as a new quote would be priced as what it does not say it is."""
+    details = request.get(QUOTE_DETAILS_NAME)
+    return isinstance(details, dict) and entry_type(details.get(TRANSACTION_TYPE)) != "new"
+
+
+def _change_run(
+    app: _App,
+    form: FormSpec,
+    name: str,
+    values: Mapping[str, Any],
+    previous: Any,
+    reference: str,
+    report: AppTestReport,
+) -> None:
+    """One test quote that changes a policy priced by the app as *reference*'s second option, on
+    the *previous* version it holds, said in *report*. Nothing of it is saved: the app makes a
+    change only of a policy it keeps."""
+    typed: Sequence[Mapping[str, Any]] = values.get(QUOTE_DETAILS_NAME) or [{}]
+    details = {**typed[0], form.reference: reference, QUOTE_OPTION: "2"}
+    values = {**values, QUOTE_DETAILS_NAME: [details]}
+    priced = app.post(
+        "/api/app/price",
+        {
+            "form_revision": app.revision,
+            "release": app.release,
+            "values": values,
+            "previous": previous,
+        },
+    )
+    if priced.status != 200:
+        report.failed.append(f"{name}: priced in the app, {_why(priced)}")
+        return
+    report.passed.append(f"{name}: priced on the version it changes")
+
+
 def _quote_run(
     app: _App,
     form: FormSpec,
@@ -380,11 +426,15 @@ def run_app_test(
         report.passed.append("the app opened its store")
         app = _App(address, state["id"], state["form_revision"])
         for place, (name, request) in enumerate(quotes, 1):
-            values, not_opened = opened_values(form, request)
+            sample, not_opened = opened_values(form, request)
             if not_opened:
                 report.failed.append(f"{name}: put on the sheets, but not " + ", ".join(not_opened))
                 continue
-            _quote_run(app, form, name, values, f"APP-TEST-{place}", report)
+            if PREVIOUS_KEY in request or _is_a_change(request):
+                given = request.get(PREVIOUS_KEY)
+                _change_run(app, form, name, sample.values, given, f"APP-TEST-{place}", report)
+                continue
+            _quote_run(app, form, name, sample.values, f"APP-TEST-{place}", report)
     if not quotes:
         report.notes.append("no test quotes: the app opened its store and saved no quote")
     for line in report.passed:

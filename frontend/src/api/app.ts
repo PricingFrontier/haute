@@ -15,6 +15,9 @@ import { exportedFile, type ExportedFile } from "./workbench"
 import { fileText, importedRows, IMPORT_TIMEOUT_MS } from "./workbenchImport"
 import type { KeyedTicket } from "./keyedWrites"
 import type {
+  WorkbenchAppPoliciesResponse,
+  WorkbenchAppPolicyResponse,
+  WorkbenchAppPolicyRow,
   WorkbenchAppEditing,
   WorkbenchAppEditingResponse,
   WorkbenchAppFormResponse,
@@ -22,17 +25,22 @@ import type {
   WorkbenchAppPeopleResponse,
   WorkbenchAppPriceRequest,
   WorkbenchAppPriceResponse,
+  WorkbenchAppQuoteEntry,
   WorkbenchAppQuoteActivityResponse,
   WorkbenchAppQuoteAmend,
   WorkbenchAppQuoteAssign,
+  WorkbenchAppQuoteBind,
   WorkbenchAppQuoteChange,
   WorkbenchAppQuoteChangeResponse,
   WorkbenchAppQuoteCreateRequest,
+  WorkbenchAppQuoteEndorseRequest,
+  WorkbenchAppQuoteEndorseResponse,
+  WorkbenchAppQuoteEndorsing,
   WorkbenchAppQuoteNote,
   WorkbenchAppQuoteResponse,
   WorkbenchAppQuoteSaveRequest,
   WorkbenchAppQuoteSource,
-  WorkbenchAppQuotesResponse,
+  WorkbenchAppQuoteUndo,
   WorkbenchAppReleaseResponse,
   WorkbenchImportResponse,
 } from "./types"
@@ -60,7 +68,6 @@ export async function fetchAppForm(): Promise<WorkbenchAppFormResponse> {
   )
 }
 
-/** The quote typed into the sheets drawn from form revision `revision` of release `release`, priced. */
 /** The rows the Import `componentId` gives its table, run on the quote typed, `values`, drawn for that revision of release `release`. */
 export async function importAppRows(
   revision: string,
@@ -73,12 +80,18 @@ export async function importAppRows(
   return importedRows(await post<unknown>("/api/app/import", body, { timeout: IMPORT_TIMEOUT_MS }))
 }
 
+/**
+ * The quote typed into the sheets drawn from form revision `revision` of release `release`,
+ * priced; `entry` names the MTA or the cancellation it is, null for any other, which the
+ * server prices with the version of the policy it changes.
+ */
 export async function priceAppQuote(
   revision: string,
   release: string,
   values: Record<string, SampleRow[]>,
+  entry: WorkbenchAppQuoteEntry | null,
 ): Promise<WorkbenchAppPriceResponse> {
-  const body: WorkbenchAppPriceRequest = { form_revision: revision, release, values }
+  const body: WorkbenchAppPriceRequest = { form_revision: revision, release, values, entry }
   const data = await post<unknown>("/api/app/price", body, { timeout: PRICE_TIMEOUT_MS })
   return expectGeneratedContract(
     "WorkbenchAppPriceResponse",
@@ -88,9 +101,9 @@ export async function priceAppQuote(
 }
 
 /** A list of the Quotes page as the address holds it. */
-export interface QuotesQuery {
-  view: "mine" | "team" | "archived"
-  stage: "draft" | "final" | null
+export interface PoliciesQuery {
+  view: "all" | "mine" | "archived"
+  status: WorkbenchAppPolicyRow["status"] | null
   search: string
   assignee: string | null
   sort: "saved" | "reference" | "insured"
@@ -113,26 +126,41 @@ interface QuoteChangeBodies {
   final: WorkbenchAppQuoteChange
   amend: WorkbenchAppQuoteAmend
   note: WorkbenchAppQuoteNote
+  bind: WorkbenchAppQuoteBind
+  action: WorkbenchAppQuoteBind
+  undo: WorkbenchAppQuoteUndo
 }
 
 /** A change a quote takes besides a save, by its route's name. */
 export type QuoteChange = keyof QuoteChangeBodies
 
-/** What change `C` sends besides the version it is made on. */
-export type QuoteChangeFields<C extends QuoteChange> = Omit<QuoteChangeBodies[C], "version">
+/** A change made once under an operation key, sent through `sendHeld` (`changeAppQuoteOnce`). */
+export type KeyedQuoteChange = "bind" | "action" | "undo"
+
+/** Any other change, sent as it is asked for (`changeAppQuote`). */
+export type PlainQuoteChange = Exclude<QuoteChange, KeyedQuoteChange>
+
+/** What change `C` sends besides the version it is made on, and its operation key when it has one. */
+export type QuoteChangeFields<C extends QuoteChange> = Omit<QuoteChangeBodies[C], "version" | "operation">
 
 /** The quote `reference`/`option`'s route. */
 const quoteRoute = (reference: string, option: number): string => `/api/app/quotes/${encodeURIComponent(reference)}/${option}`
 
 /** A page of `query`'s list, after `cursor` when given. */
-export async function fetchAppQuotes(query: QuotesQuery, cursor: string | null = null): Promise<WorkbenchAppQuotesResponse> {
+export async function fetchAppPolicies(query: PoliciesQuery, cursor: string | null = null): Promise<WorkbenchAppPoliciesResponse> {
   const params = new URLSearchParams({ view: query.view, sort: query.sort })
-  if (query.stage !== null) params.set("stage", query.stage)
+  if (query.status !== null) params.set("status", query.status)
   if (query.search.trim() !== "") params.set("search", query.search.trim())
   if (query.assignee !== null) params.set("assignee", query.assignee)
   if (cursor !== null) params.set("cursor", cursor)
-  const data = await request<unknown>(`/api/app/quotes?${params.toString()}`)
-  return expectGeneratedContract("WorkbenchAppQuotesResponse", (await workbenchValidators()).validateWorkbenchAppQuotesResponse, data)
+  const data = await request<unknown>(`/api/app/policies?${params.toString()}`)
+  return expectGeneratedContract("WorkbenchAppPoliciesResponse", (await workbenchValidators()).validateWorkbenchAppPoliciesResponse, data)
+}
+
+/** Everything under `reference`, for the policy's page. */
+export async function fetchAppPolicy(reference: string): Promise<WorkbenchAppPolicyResponse> {
+  const data = await request<unknown>(`/api/app/policies/${encodeURIComponent(reference)}`)
+  return expectGeneratedContract("WorkbenchAppPolicyResponse", (await workbenchValidators()).validateWorkbenchAppPolicyResponse, data)
 }
 
 async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> {
@@ -141,7 +169,8 @@ async function quoteResponse(data: unknown): Promise<WorkbenchAppQuoteResponse> 
 
 /**
  * A new quote, made unpriced, under `reference`, the reference the underwriter keyed, made
- * from `source` when given; an alternative names none, taking its source's.
+ * from `source` when given; one under its source's reference, an alternative, an MTA, a
+ * cancellation or a renewal that continues it, names none.
  */
 export async function createAppQuote(creation: QuoteCreation, source: QuoteSource | null, reference: string | null, ticket: KeyedTicket): Promise<WorkbenchAppQuoteResponse> {
   const body: WorkbenchAppQuoteCreateRequest = { ...creation, source, reference }
@@ -149,7 +178,7 @@ export async function createAppQuote(creation: QuoteCreation, source: QuoteSourc
 }
 
 /**
- * The workbook the Export `componentId` writes of the final quote `reference`/`option` at
+ * The workbook the Export `componentId` writes of the quote `reference`/`option` at
  * `version`, from its values and prices as the store keeps them, recorded in its activity
  * (POST /api/app/quotes/{reference}/{option}/export): a refusal throws with its reason.
  */
@@ -168,11 +197,15 @@ export async function saveAppQuote(reference: string, option: number, save: Quot
   return quoteResponse(await sendKeyed<unknown>(`${quoteRoute(reference, option)}/save`, body, ticket, { timeout: PRICE_TIMEOUT_MS }))
 }
 
+async function changeResponse(data: unknown): Promise<WorkbenchAppQuoteChangeResponse> {
+  return expectGeneratedContract("WorkbenchAppQuoteChangeResponse", (await workbenchValidators()).validateWorkbenchAppQuoteChangeResponse, data)
+}
+
 /**
  * A change to the quote at `version`, with what it changes, answered with the quote as it
  * left it. A note moves no version: it is written over whichever the quote is at.
  */
-export async function changeAppQuote<C extends QuoteChange>(
+export async function changeAppQuote<C extends PlainQuoteChange>(
   reference: string,
   option: number,
   change: C,
@@ -181,8 +214,35 @@ export async function changeAppQuote<C extends QuoteChange>(
 ): Promise<WorkbenchAppQuoteChangeResponse> {
   // A note names no version; every other change's fields are its body's but the version.
   const body = (change === "note" ? fields : { ...fields, version }) as QuoteChangeBodies[C]
-  const data = await post<unknown>(`${quoteRoute(reference, option)}/${change}`, body)
-  return expectGeneratedContract("WorkbenchAppQuoteChangeResponse", (await workbenchValidators()).validateWorkbenchAppQuoteChangeResponse, data)
+  return changeResponse(await post<unknown>(`${quoteRoute(reference, option)}/${change}`, body))
+}
+
+/**
+ * A change to the quote at `version` made once, however often it is sent under `operation`,
+ * answered with the quote as it left it.
+ */
+export async function changeAppQuoteOnce<C extends KeyedQuoteChange>(
+  reference: string,
+  option: number,
+  change: C,
+  version: number,
+  fields: QuoteChangeFields<C>,
+  operation: string,
+  ticket: KeyedTicket,
+): Promise<WorkbenchAppQuoteChangeResponse> {
+  return changeResponse(await sendKeyed<unknown>(`${quoteRoute(reference, option)}/${change}`, { ...fields, version, operation }, ticket))
+}
+
+/** The quote opened to endorse, each row of a many-row table naming the stored row it is, with the changes at quote it would leave out of date. */
+export async function openToEndorse(reference: string, option: number): Promise<WorkbenchAppQuoteEndorsing> {
+  const data = await request<unknown>(`${quoteRoute(reference, option)}/endorse`)
+  return expectGeneratedContract("WorkbenchAppQuoteEndorsing", (await workbenchValidators()).validateWorkbenchAppQuoteEndorsing, data)
+}
+
+/** The quote endorsed as `body` says, or what it is warned of first, with nothing written: priced twice, so the browser waits as for two pricings. */
+export async function endorseAppQuote(reference: string, option: number, body: WorkbenchAppQuoteEndorseRequest, ticket: KeyedTicket): Promise<WorkbenchAppQuoteEndorseResponse> {
+  const data = await sendKeyed<unknown>(`${quoteRoute(reference, option)}/endorse`, body, ticket, { timeout: 2 * PRICE_TIMEOUT_MS })
+  return expectGeneratedContract("WorkbenchAppQuoteEndorseResponse", (await workbenchValidators()).validateWorkbenchAppQuoteEndorseResponse, data)
 }
 
 /** What was done to the quote, and the quotes it came from and that were made from it. */

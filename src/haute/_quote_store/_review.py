@@ -22,7 +22,7 @@ from haute._quote_store._migrate import (
     retype_superseded,
 )
 from haute._quote_store._providers import Provider
-from haute._quote_store._schema import ACTIVITY_TABLE
+from haute._quote_store._schema import ACTIVITY_TABLE, is_store_column
 from haute._workbench_form import QUOTE_DETAILS_NAME, FormSpec
 
 _TYPES = {"str": "Text", "int": "Integer", "float": "Decimal", "bool": "True/false", "date": "Date"}
@@ -69,6 +69,10 @@ def _describe(
             if held is not None:
                 disposition = "manual"
                 description = held
+        case "add column" if is_store_column(step.table, step.column):
+            description = (
+                "Add a column Haute keeps for itself; existing database rows are initially empty."
+            )
         case "add column":
             column = _structure_column(plan.recorded, step)
             description = (

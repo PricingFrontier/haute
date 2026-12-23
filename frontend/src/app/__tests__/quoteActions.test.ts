@@ -1,0 +1,92 @@
+/**
+ * What a quote takes as it stands (specs/workbench, the store's table of actions by stage), as
+ * the page offers it: what may be made of it at each stage, a bind, an undo and an archive, and
+ * why not when it takes none.
+ */
+import { describe, expect, it } from "vitest"
+import type { WorkbenchAppQuote } from "../../api/types"
+import { dayText } from "../../utils/isoDate"
+import { detailsTable, sheetForm } from "../../workbench/__tests__/fixtures"
+import { archiveBlock, bindBlock, madeBlock, quoteKind, undoBlock, underSource, type Relation } from "../quoteActions"
+import { appQuote, changeQuote } from "./fixtures"
+
+const RELATIONS: readonly Relation[] = ["duplicate", "renewal", "alternative", "mta", "cancellation"]
+/** Why each relation is ruled out of `quote`, those it takes left out. */
+const ruledOut = (quote: WorkbenchAppQuote) => Object.fromEntries(RELATIONS.map((relation) => [relation, madeBlock(quote, relation)]).filter(([, why]) => why !== null))
+const policy = (overrides: Partial<WorkbenchAppQuote> = {}) => appQuote({ reference: "ABC-1", ...overrides })
+
+describe("madeBlock", () => {
+  it.each([
+    ["a draft", policy(), { mta: "Bind it first", cancellation: "Bind it first" }],
+    ["a final quote", policy({ stage: "final" }), { mta: "Bind it first", cancellation: "Bind it first" }],
+    ["the bound option", policy({ stage: "bound" }), { alternative: "ABC-1/1 is bound" }],
+    [
+      "another option than the bound one",
+      policy({ option: 2, bound_option: 1, current_option: 1 }),
+      { renewal: "ABC-1/1 is bound", alternative: "ABC-1/1 is bound", mta: "ABC-1/1 is bound", cancellation: "ABC-1/1 is bound" },
+    ],
+    [
+      "the bound option once an MTA is actioned",
+      policy({ stage: "bound", current_option: 3 }),
+      { renewal: "ABC-1/3 is actioned", alternative: "ABC-1/1 is bound", mta: "ABC-1/3 is actioned", cancellation: "ABC-1/3 is actioned" },
+    ],
+    ["an MTA at quote", changeQuote(), { renewal: "Action it first", mta: "ABC-1/1 is bound", cancellation: "ABC-1/1 is bound" }],
+    [
+      "an MTA out of date",
+      changeQuote({ current_option: 3, out_of_date: "ABC-1/3 was actioned since" }),
+      { renewal: "Action it first", alternative: "Out of date: ABC-1/3 was actioned since", mta: "ABC-1/3 is actioned", cancellation: "ABC-1/3 is actioned" },
+    ],
+    ["the current MTA", changeQuote({ stage: "actioned", current_option: 2 }), { alternative: "ABC-1/1 is bound" }],
+    [
+      "a cancellation at quote",
+      changeQuote({}, "cancellation"),
+      { duplicate: "ABC-1/2 is a cancellation", renewal: "Action it first", alternative: "ABC-1/2 is a cancellation", mta: "ABC-1/1 is bound", cancellation: "ABC-1/1 is bound" },
+    ],
+    [
+      "a cancellation actioned",
+      changeQuote({ stage: "actioned", current_option: 2 }, "cancellation"),
+      { duplicate: "ABC-1/2 is a cancellation", alternative: "ABC-1/2 is a cancellation", mta: "The policy is cancelled", cancellation: "The policy is cancelled" },
+    ],
+  ])("says what %s rules out", (_what, quote, why) => {
+    expect(ruledOut(quote)).toEqual(why)
+  })
+})
+
+it("undoes the current version alone, and archives none that a policy stands by", () => {
+  const bound = policy({ stage: "bound" })
+  expect([undoBlock(bound), undoBlock({ ...bound, current_option: 2 }), undoBlock({ ...bound, next_bound: 3 })]).toEqual([null, "ABC-1/2 is actioned", "ABC-1/3 is bound for the next term"])
+  expect([policy(), changeQuote(), bound, changeQuote({ stage: "actioned" })].map(archiveBlock)).toEqual([null, null, "ABC-1/1 is bound", "ABC-1/2 is actioned"])
+})
+
+it("reads what a quote is, one from before changes a quote of its own, and which are made under their source's reference", () => {
+  expect([quoteKind(appQuote()), quoteKind(changeQuote()), quoteKind(changeQuote({}, "cancellation"))]).toEqual(["new", "mta", "cancellation"])
+  expect(RELATIONS.filter((relation) => underSource({ relation }))).toEqual(["alternative", "mta", "cancellation"])
+  expect(underSource({ relation: "renewal", continues: true })).toBe(true)
+  expect(underSource(null)).toBe(false)
+})
+
+describe("bindBlock", () => {
+  const dated = (inception_date: string | null, expiry_date: string | null, overrides: Partial<WorkbenchAppQuote> = {}) =>
+    appQuote({ stage: "final", details: { ...appQuote().details, inception_date, expiry_date }, ...overrides })
+
+  it.each([
+    ["both dates in order", dated("2026-11-01", "2027-10-31"), null],
+    ["a policy of one day", dated("2026-11-01", "2026-11-01"), null],
+    ["no expiry", dated("2026-11-01", null), "The quote has no Expiry date: amend it first"],
+    ["neither date", dated(null, null), "The quote has no Inception date or Expiry date: amend it first"],
+    ["an expiry before the inception", dated("2026-11-01", "2026-10-31"), "The quote's Inception date is after its Expiry date: amend it first"],
+    ["another option bound", dated("2026-11-01", "2027-10-31", { bound_option: 2 }), "Q-000001/2 is bound already"],
+    ["the term before with none bound", dated("2026-11-01", "2027-10-31", { term: 2 }), "Bind an option of term 1 first"],
+    ["the term before ending that day", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-01" }), null],
+    ["the term before ending after it", dated("2026-11-01", "2027-10-31", { term: 2, previous_ends: "2026-11-02" }), `The quote's Inception date is before the term before it ends, on ${dayText("2026-11-02")}: amend it first`],
+  ])("reads whether a final quote can be bound: %s", (_case, quote, why) => {
+    expect(bindBlock(null, quote)).toBe(why)
+  })
+
+  it("names each date as the form labels it", () => {
+    const details = detailsTable()
+    const form = { ...sheetForm(), schema: { tables: [{ ...details, inputs: details.inputs.map((column) => (column.name === "expiry_date" ? { ...column, label: "Ends" } : column)) }] } }
+
+    expect(bindBlock(form, dated("2026-11-01", null))).toBe("The quote has no Ends: amend it first")
+  })
+})

@@ -12,7 +12,10 @@ objects, ``{"policy_details": {...}, "equipment": [{...}, ...]}``: a request hol
 inputs and a response the outputs. A block with no column of its own is not a port: there
 is nothing to read into or to fill. Every table but ``quote_details`` leads with the quote's
 identity, its ``reference`` and ``option``: a request gives them in ``quote_details`` alone
-(:func:`request_columns`), and the frames and the response carry them on every row.
+(:func:`request_columns`), and the frames and the response carry them on every row. A
+Workbench Input with Previous version on holds each side a second time, of the version of
+the policy the quote changes (:func:`previous_tables`), which a request holds under
+``haute_previous``.
 """
 
 from __future__ import annotations
@@ -28,15 +31,17 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from haute._graph_utils import is_frame_label
-from haute._json_safe import non_finite_float_token, to_json_safe
+from haute._json_safe import carried_whole, non_finite_float_token, to_json_safe
 from haute._output_assembler import prune_document
 from haute._typed_numbers import read_typed_number, read_typed_whole, trim_typed
 from haute._workbench_form import (
+    PREVIOUS_KEY,
     QUOTE_DETAILS_NAME,
     QUOTE_DETAILS_STORE_ONLY,
     QUOTE_OPTION,
     ColumnType,
     IndexKind,
+    cancels,
     identity_columns,
     index_text_limit,
     led_by,
@@ -45,7 +50,7 @@ from haute._workbench_form import (
 from haute.errors import HauteError
 
 if TYPE_CHECKING:
-    from haute._workbench_form import FormSpec, SchemaColumn, SchemaTable
+    from haute._workbench_form import FormSpec, PreviousVersion, SchemaColumn, SchemaTable
 
 #: Each column type's dtype in a frame. ``tests/test_workbench_tables.py`` holds it equal to
 #: the Quote Input's, so a step reads either input's columns alike.
@@ -149,7 +154,11 @@ class WorkbenchTable(_Strict):
     #: The schema table's name, under which a quote holds it.
     name: str
     side: Side
-    #: The port it is read into or filled through, ``<name>_<side>``.
+    #: Whether its rows are those of the version of the policy the quote changes, not the
+    #: quote's own: only a Workbench Input holds one (:func:`previous_tables`). Always given.
+    previous: bool
+    #: The port it is read into or filled through, ``<name>_<side>``, or
+    #: ``previous_<name>_<side>`` for the version the quote changes.
     port: str
     rows: Literal["one", "many"]
     columns: list[WorkbenchColumn] = Field(default_factory=list)
@@ -159,13 +168,16 @@ class WorkbenchTable(_Strict):
     #: On the input side of a many-row table, the value the null quote's row holds in its
     #: index (:func:`null_index`).
     null_key: KeyValue | None = None
-    #: On the output side of a many-row table of outputs alone, how its index gets its
-    #: values: ``numbered``, the Workbench Output numbering the rows 1, 2, 3 in the order
-    #: pricing gives them whatever the frame holds under its name; ``typed``, the pipeline's,
-    #: each row its own; ``values``, the pipeline's, each one of :attr:`index_values`. None on
-    #: every other side, whose rows the quote's input rows key.
+    #: On the output side a Workbench Output fills of a many-row table of outputs alone, how
+    #: its index gets its values: ``numbered``, the Workbench Output numbering the rows 1, 2,
+    #: 3 in the order pricing gives them whatever the frame holds under its name; ``typed``,
+    #: the pipeline's, each row its own; ``values``, the pipeline's, each one of
+    #: :attr:`index_values`. None on every other side, whose rows the quote's input rows key,
+    #: and on the version the quote changes, which was priced already.
     index_kind: IndexKind | None = None
-    #: With ``index_kind`` ``values``, the index's values in their order, typed as it.
+    #: With ``index_kind`` ``values``, the index's values in their order, typed as it; and the
+    #: same on the input side of the version the quote changes, for a table whose index gives a
+    #: row for each value, so a row the form no longer allows is known (:func:`unplaced_problem`).
     index_values: list[KeyValue] = Field(default_factory=list)
     #: The name of the quote's reference it holds: ``quote_details``' own, and the head of
     #: every other table the form leads with the quote's identity; None for a table that
@@ -177,8 +189,9 @@ class WorkbenchTable(_Strict):
 
     @model_validator(mode="after")
     def _holds_its_port_and_key(self) -> WorkbenchTable:
-        if self.port != f"{self.name}_{self.side}":
-            raise ValueError(f"{self.name}'s {self.side} side is the port {self.name}_{self.side}")
+        port = f"{'previous_' if self.previous else ''}{self.name}_{self.side}"
+        if self.port != port:
+            raise ValueError(f"{self.name}'s {self.side} side is the port {port}")
         if self.one_row:
             if self.key is not None or self.null_key is not None or self.index_kind is not None:
                 raise ValueError(f"{self.port} has one row, so it has no index")
@@ -189,14 +202,17 @@ class WorkbenchTable(_Strict):
                 f"{self.port} has many rows, so its key names its index, an Integer or Text "
                 "column it holds"
             )
-        if self.null_key is not None and self.side != "input":
-            raise ValueError(f"{self.port} holds a null key, which only an input side does")
-        if self.index_kind is not None and self.side != "output":
+        if self.null_key is not None and (self.side != "input" or self.previous):
+            raise ValueError(f"{self.port} holds a null key, which only a quote's inputs do")
+        if self.index_kind is not None and (self.side != "output" or self.previous):
             raise ValueError(
                 f"{self.port} says how its index gets its values, which only the output side "
                 "of a table of outputs alone does"
             )
-        if bool(self.index_values) != (self.index_kind == "values"):
+        versions = self.previous and self.side == "input" and not self.one_row
+        if (self.index_kind == "values" and not self.index_values) or (
+            self.index_values and self.index_kind != "values" and not versions
+        ):
             raise ValueError(
                 f"{self.port} holds its index's values exactly when its index gives a row for "
                 "each value"
@@ -213,6 +229,17 @@ class WorkbenchTable(_Strict):
     @property
     def one_row(self) -> bool:
         return self.rows == "one"
+
+    @property
+    def block(self) -> Literal["inputs", "outputs"]:
+        """What its side is called under :data:`PREVIOUS_KEY`."""
+        return "inputs" if self.side == "input" else "outputs"
+
+    @property
+    def spot(self) -> str:
+        """Where a request holds it, as a refusal names it: its name, or for the version the
+        quote changes ``haute_previous.inputs.<name>``."""
+        return f"{PREVIOUS_KEY}.{self.block}.{self.name}" if self.previous else self.name
 
     @property
     def frame_schema(self) -> pl.Schema:
@@ -260,8 +287,10 @@ def check_tables(tables: Sequence[WorkbenchTable], *, owner: str) -> None:
     store cannot keep as it is (:func:`store_name_problems`), each schema table being its own
     table there.
     """
-    by_folded_port: dict[str, str] = {}
-    names_seen: set[str] = set()
+    by_folded_port: dict[str, WorkbenchTable] = {}
+    #: Each table by its name, and by its block too in the version the quote changes, whose
+    #: two sides one node holds.
+    seen: set[tuple[str, str | None]] = set()
     for table in tables:
         if not table.name.isidentifier():
             raise WorkbenchTablesError(
@@ -273,16 +302,23 @@ def check_tables(tables: Sequence[WorkbenchTable], *, owner: str) -> None:
                 f"The {owner}'s table {table.name!r} cannot be the port {table.port!r}: a "
                 f"port's name is {_NAME_RULE}."
             )
-        earlier = by_folded_port.get(table.port.casefold())
-        if earlier == table.port or table.name in names_seen:
+        once = (table.name, table.block if table.previous else None)
+        if once in seen:
             raise WorkbenchTablesError(f"The {owner}'s tables name {table.name!r} twice.")
+        earlier = by_folded_port.get(table.port.casefold())
+        if earlier is not None and earlier.previous != table.previous:
+            own, held = (earlier, table) if table.previous else (table, earlier)
+            raise WorkbenchTablesError(
+                f"The {owner}'s port {held.port!r} is table {own.name!r}'s own and the previous "
+                f"version of {held.name!r}'s: rename the table, or turn Previous version off."
+            )
         if earlier is not None:
             raise WorkbenchTablesError(
-                f"The {owner}'s ports {earlier!r} and {table.port!r} differ only in case, so "
-                "they cannot both be ports."
+                f"The {owner}'s ports {earlier.port!r} and {table.port!r} differ only in case, "
+                "so they cannot both be ports."
             )
-        by_folded_port[table.port.casefold()] = table.port
-        names_seen.add(table.name)
+        by_folded_port[table.port.casefold()] = table
+        seen.add(once)
         names: set[str] = set()
         for column in table.columns:
             if not is_frame_label(column.name):
@@ -306,10 +342,11 @@ def port_tables(tables: Iterable[WorkbenchTable]) -> tuple[WorkbenchTable, ...]:
 
 
 def carries_identity(table: WorkbenchTable) -> bool:
-    """Whether *table* leads with the quote's identity, its reference and option: every
-    table the form gives it but ``quote_details``, which holds the identity itself. The
-    table says so (:attr:`WorkbenchTable.reference`); nothing reads it by place."""
-    return table.name != QUOTE_DETAILS_NAME and table.reference is not None
+    """Whether *table* leads with the quote's identity, its reference and option, which the
+    quote's ``quote_details`` gives it: every table the form gives it but that one, the
+    version the quote changes' ``quote_details`` among them. The table says so
+    (:attr:`WorkbenchTable.reference`); nothing reads it by place."""
+    return table.reference is not None and (table.previous or table.name != QUOTE_DETAILS_NAME)
 
 
 def identity_of(tables: Iterable[WorkbenchTable]) -> tuple[str, str] | None:
@@ -335,11 +372,18 @@ def request_columns(table: WorkbenchTable) -> list[WorkbenchColumn]:
 
 def request_schema(tables: Iterable[WorkbenchTable]) -> pl.Schema:
     """The schema of one request holding *tables*: each under its name, of the columns a
-    request gives it (:func:`request_columns`), as a quote holds it."""
+    request gives it (:func:`request_columns`), as a quote holds it, and those of the version
+    the quote changes under :data:`PREVIOUS_KEY`, by block."""
     schema: dict[str, pl.DataType] = {}
+    previous: dict[str, dict[str, pl.DataType]] = {}
     for table in tables:
         struct = pl.Struct({column.name: column.dtype for column in request_columns(table)})
-        schema[table.name] = struct if table.one_row else pl.List(struct)
+        held = previous.setdefault(table.block, {}) if table.previous else schema
+        held[table.name] = struct if table.one_row else pl.List(struct)
+    if previous:
+        schema[PREVIOUS_KEY] = pl.Struct(
+            {block: pl.Struct(tables) for block, tables in previous.items()}
+        )
     return pl.Schema(schema)
 
 
@@ -352,15 +396,18 @@ def quote_schema(tables: Iterable[WorkbenchTable]) -> pl.Schema:
 
 @dataclass(frozen=True, slots=True)
 class WorkbenchTables:
-    """The three things ``GET /api/workbench/tables`` serves, as the form defines them now."""
+    """What ``GET /api/workbench/tables`` serves, as the form defines it now."""
 
     tables: tuple[WorkbenchTable, ...]
+    #: What a Workbench Input with Previous version on holds beside ``tables``.
+    previous_tables: tuple[WorkbenchTable, ...]
     sample: dict[str, Any]
     response_tables: tuple[WorkbenchTable, ...]
 
 
 def workbench_tables(spec: FormSpec) -> WorkbenchTables:
-    return WorkbenchTables(input_tables(spec), sample_quote(spec), output_tables(spec))
+    tables, response_tables = input_tables(spec), output_tables(spec)
+    return WorkbenchTables(tables, previous_tables(spec), previewed_quote(spec), response_tables)
 
 
 def input_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
@@ -379,6 +426,33 @@ def output_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
     return tables
 
 
+def previous_tables(spec: FormSpec) -> tuple[WorkbenchTable, ...]:
+    """The version of the policy a quote changes, as a Workbench Input with Previous version
+    on holds it: each of the form's :func:`input_tables` and then each of its
+    :func:`output_tables`, with the same columns, read from the request alike, an index of
+    values' inputs with the values it allows. Their ports are checked beside the node's own,
+    where the setting is on (:func:`parse_workbench_tables`)."""
+    allowed = {
+        table.name: index_values(table.index)
+        for table in spec.data_schema.tables
+        if table.index is not None
+    }
+    return tuple(
+        WorkbenchTable(
+            name=table.name,
+            side=table.side,
+            previous=True,
+            port=f"previous_{table.port}",
+            rows=table.rows,
+            columns=table.columns,
+            key=table.key,
+            index_values=allowed.get(table.name, []) if table.side == "input" else [],
+            reference=table.reference,
+        )
+        for table in (*input_tables(spec), *output_tables(spec))
+    )
+
+
 def _column(column: SchemaColumn) -> WorkbenchColumn:
     return WorkbenchColumn(name=column.name, type=column.type)
 
@@ -390,6 +464,7 @@ def _input_side(table: SchemaTable) -> WorkbenchTable:
     return WorkbenchTable(
         name=table.name,
         side="input",
+        previous=False,
         port=f"{table.name}_input",
         rows=table.rows,
         columns=[_column(column) for column in table.inputs if column.name not in store_only],
@@ -418,6 +493,7 @@ def _output_side(table: SchemaTable) -> WorkbenchTable:
     return WorkbenchTable(
         name=table.name,
         side="output",
+        previous=False,
         port=f"{table.name}_output",
         rows=table.rows,
         columns=[*identity, *carried, *(_column(column) for column in table.own_outputs)],
@@ -538,7 +614,7 @@ def _missing_index(value: Any) -> bool:
 
 
 def request_key_problem(table: WorkbenchTable, keys: Sequence[Any]) -> str | None:
-    """Why the request's rows of a many-row input side cannot be priced, given each row's
+    """Why the request's rows of a many-row side cannot be priced, given each row's
     index value in order: a row holding none, two holding one, or a Text index's value
     longer than the store keys a row by; None when each holds its own."""
     if table.key is None:
@@ -547,19 +623,19 @@ def request_key_problem(table: WorkbenchTable, keys: Sequence[Any]) -> str | Non
     if missing:
         rows = "row" if len(missing) == 1 else "rows"
         verb = "holds" if len(missing) == 1 else "hold"
-        return f"{table.name}'s {rows} {_listed(missing)} {verb} no {table.key}"
+        return f"{table.spot}'s {rows} {_listed(missing)} {verb} no {table.key}"
     places: dict[Any, list[int]] = {}
     for place, value in enumerate(keys, 1):
         places.setdefault(value, []).append(place)
     for value, held in places.items():
         if len(held) > 1:
             return (
-                f"{table.name}'s rows {_listed(held)} hold {table.key} {key_text(value)}; each "
+                f"{table.spot}'s rows {_listed(held)} hold {table.key} {key_text(value)}; each "
                 f"row's {table.key} is its own"
             )
     for place, value in enumerate(keys, 1):
         if isinstance(value, str) and (limit := index_text_limit(value)):
-            return f"{table.name}'s row {place} holds a {table.key} longer than {limit}"
+            return f"{table.spot}'s row {place} holds a {table.key} longer than {limit}"
     return None
 
 
@@ -691,6 +767,96 @@ def sample_quote(
     return sample if typed else {}
 
 
+def previewed_quote(spec: FormSpec) -> dict[str, Any]:
+    """The quote the editor's previews and runs read: :func:`sample_quote` and, under
+    :data:`PREVIOUS_KEY`, the version of the policy it changes while it is an MTA or a
+    cancellation. A whole number past 2^53, which the browser that wrote it holds as text, is
+    read back as that number, as the same digits typed as text into a column made a number
+    since are; anything else that does not fit its column, as other text in such a column, is
+    left for the Workbench Input to refuse."""
+    quote = sample_quote(spec)
+    if not quote or spec.previous is None:
+        return quote
+    return {**quote, PREVIOUS_KEY: _whole_again(spec, spec.previous)}
+
+
+def _whole_again(spec: FormSpec, previous: PreviousVersion) -> dict[str, Any]:
+    """*previous* as a request holds it, each whole number its number columns carry as text
+    (:func:`haute._json_safe.carried_whole`) that number again."""
+    whole = {
+        table.name: {
+            column.name
+            for column in (*table.inputs, *table.outputs)
+            if column.type in ("int", "float")
+        }
+        for table in spec.data_schema.tables
+    }
+
+    def read(row: Any, columns: Collection[str]) -> Any:
+        if not isinstance(row, dict):
+            return row
+        return {
+            name: number
+            if name in columns and (number := carried_whole(value)) is not None
+            else value
+            for name, value in row.items()
+        }
+
+    return {
+        block: {
+            name: [read(row, whole.get(name, ())) for row in part]
+            if isinstance(part, list)
+            else read(part, whole.get(name, ()))
+            for name, part in held.items()
+        }
+        for block, held in (("inputs", previous.inputs), ("outputs", previous.outputs))
+    }
+
+
+def version_as_held(spec: FormSpec, previous: Mapping[str, Any]) -> dict[str, Any]:
+    """*previous*, the version of a policy another app keeps, as a request of *spec* holds it:
+    each value in a column that is another type in this form read as a cell holding it is
+    (:func:`sheet_cell`, :func:`_typed`), so the text ``3`` in one made a number since is 3. What
+    does not read as its column's type is left for the Workbench Input to refuse."""
+    columns = {
+        block: {table.name: {column.name: column for column in held} for table, held in tables}
+        for block, tables in (
+            ("inputs", [(table, table.inputs) for table in spec.data_schema.tables]),
+            ("outputs", [(table, table.outputs) for table in spec.data_schema.tables]),
+        )
+    }
+
+    def read(row: Any, held: Mapping[str, SchemaColumn]) -> Any:
+        if not isinstance(row, dict):
+            return row
+        return {
+            name: _as_column(held[name], value) if name in held else value
+            for name, value in row.items()
+        }
+
+    return {
+        block: {
+            name: [read(row, columns[block].get(name, {})) for row in part]
+            if isinstance(part, list)
+            else read(part, columns[block].get(name, {}))
+            for name, part in previous[block].items()
+        }
+        for block in columns
+    }
+
+
+def _as_column(column: SchemaColumn, value: Any) -> Any:
+    """*value* as *column* holds it when a cell of another type held it; one that fits the
+    column already, exactly as it is."""
+    if value is None or isinstance(value, bool):
+        return value
+    if column.type == "str":
+        return value if isinstance(value, str) else sheet_cell(column, value)
+    if isinstance(value, float) and column.type == "int" and value.is_integer():
+        return int(value)
+    return _typed(column.type, value) if isinstance(value, str) else value
+
+
 def _quoted(
     spec: FormSpec,
     hidden: Collection[tuple[str, str]],
@@ -700,13 +866,15 @@ def _quoted(
     """:func:`sample_quote`'s quote whatever is typed, each many-row table's rows' numbers on
     the sheet, by its name, and whether anything is typed. A row nothing is typed in is left
     out, unless *carried* says it holds something the sheets do not show."""
+    held = cancels(spec.sample)
     sample: dict[str, Any] = {}
     numbers: dict[str, list[int]] = {}
     typed = False
     for table in spec.data_schema.tables:
         if not table.has_inputs:
             continue
-        rows = preset_rows(table, spec.sample.get(table.name, []))
+        # Numbered as the rows stand, from 1, so deleting a row renumbers those after it.
+        rows = numbered_rows(table, spec.sample.get(table.name, []), cancelled=held)
         if table.rows == "one":
             rows = rows[:1]
         if table.name == QUOTE_DETAILS_NAME:
@@ -722,15 +890,15 @@ def _quoted(
             ]
         typed = typed or any(
             _filled(row.get(column.name)) and not _starting(table, column, row.get(column.name))
-            for row in rows
+            for _, row in rows
             for column in columns
             if _is_typing(column) and (table.name, column.name) not in untyped
         )
-        # Numbered as the rows stand, from 1, so deleting a row renumbers those after it.
         numbered = [
             (number, record)
-            for number, row in enumerate(rows, 1)
-            if (record := _record(columns, row, number)) or (carried is not None and carried(row))
+            for number, row in rows
+            if (record := _record(columns, row, number, held=held))
+            or (carried is not None and carried(row))
         ]
         if numbered:
             records = [record for _, record in numbered]
@@ -876,6 +1044,53 @@ def preset_rows(
     ]
 
 
+def numbered_rows(
+    table: SchemaTable, rows: Sequence[Mapping[str, str | bool]], *, cancelled: bool
+) -> list[tuple[int, Mapping[str, str | bool]]]:
+    """*rows* as *table* holds them (:func:`preset_rows`), each under its number on the sheet. A
+    quote *cancelled* holds what the version it cancels does, so a value allowed since, which none
+    of *rows* holds, gives it no row."""
+    numbered = list(enumerate(preset_rows(table, rows), 1))
+    column = _values_index(table)
+    if column is None or not cancelled:
+        return numbered
+    held = {
+        _typed(column.type, trim_typed(raw))
+        for row in rows
+        if isinstance(raw := row.get(column.name), str)
+    }
+    return [
+        (number, row)
+        for number, row in numbered
+        if _typed(column.type, str(row[column.name])) in held
+    ]
+
+
+def unplaced_problem(tables: Iterable[WorkbenchTable], inputs: Mapping[str, Any]) -> str | None:
+    """Why a change typed on the sheets cannot be priced from a version holding *inputs*, by
+    *tables*, those a Workbench Input reads it through (:func:`previous_tables`): a row whose
+    index of values holds one the form no longer allows, named ``table row N (value)``. No sheet
+    has a place for it, so the change is without it and would read as taking it off the policy.
+    None when every row has its place; what is no row, or holds no index, is left for the
+    Workbench Input to refuse."""
+    unplaced: list[str] = []
+    for table in tables:
+        rows = inputs.get(table.name)
+        if not (table.previous and table.index_values) or not isinstance(rows, list):
+            continue
+        allowed = set(table.index_values)
+        for number, row in enumerate(rows, 1):
+            value = row.get(table.key) if isinstance(row, Mapping) else None
+            if isinstance(value, str | int) and value not in allowed:
+                unplaced.append(f"{table.name} row {number} ({value})")
+    if not unplaced:
+        return None
+    return (
+        f"the version it changes holds {', '.join(unplaced)}, which the form no longer allows, "
+        "so the change would take that off the policy"
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class IndexProblem:
     """A typed index's problem on a quote's rows: its table, the column, the rows as the
@@ -961,11 +1176,18 @@ def typed_index_problems(
 
 
 def _record(
-    columns: Sequence[SchemaColumn], row: Mapping[str, str | bool], number: int
+    columns: Sequence[SchemaColumn],
+    row: Mapping[str, str | bool],
+    number: int,
+    *,
+    held: bool = False,
 ) -> dict[str, Any]:
     """Row *number*'s values in *columns* by column name, or nothing when nothing was typed
-    in them: a numbered index holds the row's number, and a typed one left blank nothing."""
-    if not any(_filled(row.get(column.name)) for column in columns if column.index != "numbered"):
+    in them: a numbered index holds the row's number, and a typed one left blank nothing. In a
+    row *held* as a cancellation's is, its cells say which boxes are unticked, and one left out
+    holds nothing."""
+    typing = [row.get(column.name) for column in columns if column.index != "numbered"]
+    if not any(_filled(raw) or (held and raw is False) for raw in typing):
         return {}
     record: dict[str, Any] = {}
     for column in columns:
@@ -978,7 +1200,7 @@ def _record(
         elif raw is True:
             # A ticked box, even in a column that is no longer True/false.
             record[column.name] = True
-        elif column.type == "bool":
+        elif column.type == "bool" and (raw is False or not held):
             record[column.name] = False
     return record
 

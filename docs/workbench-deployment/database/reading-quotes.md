@@ -39,8 +39,53 @@ SELECT d.broker, SUM(p.total_premium) AS premium
 FROM quote_details AS d
 JOIN premium AS p ON p.quote_reference = d.quote_reference
                  AND p.quote_option = d.quote_option
-WHERE d.stage = 'final'
+WHERE d.stage IN ('final', 'bound')
 GROUP BY d.broker;
+```
+
+## Policies and their changes
+
+A bound quote is a policy. Each [MTA and cancellation](../../building-the-workbench/underwriter-app.md#mtas-and-cancellations) of it is a quote of its own under the policy's reference, with the next **quote_option**. It holds the whole policy as the change leaves it, not only what changed.
+
+| Column of `quote_details` | Holds |
+|---|---|
+| **transaction_type** | `new`, `mta` or `cancellation`. It can be empty on a quote saved before Haute had the column, which is a `new` one |
+| **stage** | `draft`, `final` or `bound` for a quote, and `quote` or `actioned` for an MTA or a cancellation |
+| **effective_date** | The day the change takes effect. Empty on a quote |
+| **term** | Which of the reference's terms it is in, from 1. A [renewal](../../building-the-workbench/underwriter-app.md#renewing-a-policy) that keeps the policy's reference is in the next. It can be empty on a quote saved before Haute had the column, which is in term 1 |
+
+The option of each policy in force on a day, here 8 August 2026:
+
+```sql
+SELECT d.quote_reference, d.quote_option
+FROM quote_details AS d
+WHERE d.stage IN ('bound', 'actioned')
+  AND COALESCE(d.transaction_type, 'new') <> 'cancellation'
+  AND '2026-08-08' BETWEEN d.inception_date AND d.expiry_date
+  AND COALESCE(d.effective_date, d.inception_date) <= '2026-08-08'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM quote_details AS v
+    WHERE v.quote_reference = d.quote_reference
+      AND v.stage IN ('bound', 'actioned')
+      AND COALESCE(v.effective_date, v.inception_date) <= '2026-08-08'
+      AND (COALESCE(v.term, 1) > COALESCE(d.term, 1)
+           OR (COALESCE(v.term, 1) = COALESCE(d.term, 1)
+               AND v.quote_option > d.quote_option))
+  );
+```
+
+A term's changes are made in the order of their dates, so the one in force is the highest option to have started in the newest term to have begun. A policy is not in force on the day its cancellation takes effect. Join your other tables on the reference and **quote_option** to read what the policy covered that day.
+
+What each term of a policy has cost in all is the sum of what its bound quote and its actioned changes each charged. With `amount` in a `pricing` table, as in [the example pipeline](../../building-the-workbench/mtas-and-cancellations.md#the-example):
+
+```sql
+SELECT d.quote_reference, COALESCE(d.term, 1) AS term, SUM(p.amount) AS premium
+FROM quote_details AS d
+JOIN pricing AS p ON p.quote_reference = d.quote_reference
+                 AND p.quote_option = d.quote_option
+WHERE d.stage IN ('bound', 'actioned')
+GROUP BY d.quote_reference, COALESCE(d.term, 1);
 ```
 
 ## What the tables hold
@@ -60,9 +105,27 @@ A table holds each quote as it was last saved:
 | **saved_at**, **saved_by** | The last save |
 | **priced_release** | The release that priced it |
 | **source_reference**, **source_option**, **source_relation** | The quote it was made from, and how |
+| **content_version**, **source_version** | **quote_version** when its values last changed, and the same for the quote it was made from, as it was then |
 | **handover_note**, **note_by**, **note_at** | The handover note, who wrote it and when |
 
-Beside your tables sits `haute_activity`, a row for each thing done to a quote, who did it and when.
+Beside your tables sits `haute_activity`, a row for each thing done to a quote:
+
+| Column | Holds |
+|---|---|
+| **action** | What was done, such as `saved`, `finalised`, `bound`, `actioned`, `undone` or `endorsed` |
+| **occurred_at**, **actor** | When, and by whom |
+| **quote_version** | The quote's **quote_version** after it, or the one exported |
+| **reason** | Why, where the app asked |
+| **effective_date**, **changes** | On an [endorsement](../../building-the-workbench/underwriter-app.md#endorsing-a-quote): the day it takes effect, and what it changed and was warned of, as JSON text |
+
+Your tables hold a quote's newest wording from the moment it is endorsed. What it said before is in **changes**:
+
+```sql
+SELECT quote_reference, quote_option, effective_date, actor, reason, changes
+FROM haute_activity
+WHERE action = 'endorsed'
+ORDER BY quote_reference, quote_option, activity_id;
+```
 
 !!! note "Gaps in a numbered grid"
     A numbered input grid can have up to 10,000 empty gaps between its stored rows,

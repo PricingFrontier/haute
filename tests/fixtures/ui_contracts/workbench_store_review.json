@@ -177,6 +177,86 @@
               "use_grouping": true
             },
             {
+              "name": "transaction_type",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "effective_date",
+              "type": "date",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "cancellation_reason",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
+              "name": "cancellation_fee",
+              "type": "float",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": [],
+              "options_source": null,
+              "validation": false,
+              "validation_message": "",
+              "index": null,
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {
               "name": "stage",
               "type": "str",
               "label": "",
@@ -607,7 +687,8 @@
         ]
       }
     ],
-    "sample": {}
+    "sample": {},
+    "previous": null
   },
   "tables": [
     {
@@ -777,6 +858,38 @@
           "name": "priced_release",
           "kind": "string",
           "type": "VARCHAR(200)",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "effective_date",
+          "kind": "date",
+          "type": "DATE",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "changes",
+          "kind": "string",
+          "type": "TEXT",
           "nullable": true,
           "capacity": {
             "bits": null,
@@ -1230,6 +1343,70 @@
           "quotes": 0
         },
         {
+          "name": "transaction_type",
+          "kind": "string",
+          "type": "TEXT",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "effective_date",
+          "kind": "date",
+          "type": "DATE",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "cancellation_reason",
+          "kind": "string",
+          "type": "TEXT",
+          "nullable": true,
+          "capacity": {
+            "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "cancellation_fee",
+          "kind": "float",
+          "type": "DOUBLE",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
           "name": "stage",
           "kind": "string",
           "type": "VARCHAR(20)",
@@ -1476,6 +1653,54 @@
           "nullable": true,
           "capacity": {
             "bits": null,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "content_version",
+          "kind": "integer",
+          "type": "BIGINT",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "source_version",
+          "kind": "integer",
+          "type": "BIGINT",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
+            "length": null,
+            "every_character": true,
+            "unpadded": true,
+            "zoneless": true
+          },
+          "numbered": false,
+          "collation": null,
+          "quotes": 0
+        },
+        {
+          "name": "term",
+          "kind": "integer",
+          "type": "BIGINT",
+          "nullable": true,
+          "capacity": {
+            "bits": 64,
             "length": null,
             "every_character": true,
             "unpadded": true,

@@ -339,8 +339,11 @@ const indexHtmlPath = path.join(staticDir, "index.html")
 // restores about 2.7 KiB headroom. A range pasted from Excel into a Table, with the values
 // Excel stores read from its clipboard workbook (all in the lazy workbench chunk), brings it
 // to 1,869.2 KiB (initial 310.2 KiB, unchanged); 1,872 KiB (approved, 22 December 2026,
-// PR #529) restores about 2.8 KiB headroom.
-const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1872
+// PR #529) restores about 2.8 KiB headroom. Binding, endorsing, changing and cancelling a
+// policy in the underwriter app, the policy's page and Preview's MTA and Cancel policy bring
+// it to 1,873.4 KiB (initial 311.2 KiB); 1,876 KiB (approved, 23 December 2026) restores
+// about 2.6 KiB headroom.
+const DEFAULT_MAX_TOTAL_JS_GZIP_KIB = 1876
 const DEFAULT_MAX_SINGLE_JS_GZIP_KIB = 650
 const DEFAULT_MAX_CHART_VENDOR_JS_GZIP_KIB = 205
 // Initial JS is ~240 KiB gzip after the version-control feature merged in. All

@@ -161,7 +161,8 @@ ASSISTANT_NODE_DESCRIPTIONS = node_type_table(
                 "Read-only to you: the live quote request, split into the tables the installed "
                 "workbench defines, which the editor copies and keeps current. Wire downstream "
                 "nodes to its frames as to a Quote Input's; never add, change, rename or "
-                "delete it."
+                "delete it. While its previous_version is on, frames named previous_ hold the "
+                "version of the policy an MTA or a cancellation changes, null on a new quote."
             ),
             schema_effect="emits the request-table schemas the workbench defines",
             # The assistant authors no Workbench Input or Output, so no example shows one.

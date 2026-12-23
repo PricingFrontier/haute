@@ -9,12 +9,14 @@ import {
   validateWorkbenchAppPriceRequest,
   validateWorkbenchAppQuoteAmend,
   validateWorkbenchAppQuoteAssign,
+  validateWorkbenchAppQuoteBind,
   validateWorkbenchAppQuoteChange,
   validateWorkbenchAppQuoteCreateRequest,
   validateWorkbenchAppQuoteNote,
   validateWorkbenchAppQuoteSaveRequest,
+  validateWorkbenchAppQuoteUndo,
 } from "../../generated/api-contracts.workbench-app-requests.validators.mjs"
-import { changeAppQuote, createAppQuote, fetchAppQuoteActivity, openAppQuote, priceAppQuote, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
+import { changeAppQuote, changeAppQuoteOnce, createAppQuote, fetchAppQuoteActivity, openAppQuote, priceAppQuote, saveAppQuote, type QuoteCreation, type QuoteSave } from "../app"
 import { sentHeld } from "../../testSupport/keyedWrites"
 
 const CREATION: QuoteCreation = {
@@ -48,12 +50,22 @@ describe("the app's quote routes on the wire", () => {
   it("prices the values typed on the sheets of a revision and a release", async () => {
     answering({ tables: {}, request: {} })
 
-    await priceAppQuote("rev-9", "rel-1", SAVE.values)
+    await priceAppQuote("rev-9", "rel-1", SAVE.values, null)
 
     const { method, url, body } = sent()
     expect([method, url]).toEqual(["POST", "/api/app/price"])
     expect(validateWorkbenchAppPriceRequest(body)).toBe(true)
-    expect(body).toEqual({ form_revision: "rev-9", release: "rel-1", values: SAVE.values })
+    expect(body).toEqual({ form_revision: "rev-9", release: "rel-1", values: SAVE.values, entry: null })
+
+  })
+
+  it("names the MTA or the cancellation it prices, for the version of the policy it changes", async () => {
+    answering({ tables: {}, request: {} })
+
+    await priceAppQuote("rev-9", "rel-1", SAVE.values, { reference: "ABC 1", option: 2 })
+    const { body } = sent()
+    expect(validateWorkbenchAppPriceRequest(body)).toBe(true)
+    expect(body).toMatchObject({ entry: { reference: "ABC 1", option: 2 } })
   })
 
   it("creates a quote, unpriced, with its operation key, values, source and the reference keyed", async () => {
@@ -101,6 +113,20 @@ describe("the app's quote routes on the wire", () => {
     answering(changed({ version: 5 }))
 
     await changeAppQuote("ABC-1", 2, change, 4, fields)
+
+    const { method, url, body } = sent()
+    expect([method, url]).toEqual(["POST", `/api/app/quotes/ABC-1/2/${change}`])
+    expect(validate(body)).toBe(true)
+    expect(body).toEqual(expected)
+  })
+
+  it.each([
+    ["bind", {}, validateWorkbenchAppQuoteBind, { version: 4, operation: "bind-0123456789" }],
+    ["undo", { reason: "A slip" }, validateWorkbenchAppQuoteUndo, { version: 4, operation: "bind-0123456789", reason: "A slip" }],
+  ] as const)("sends the %s change its route reads, under its operation key", async (change, fields, validate, expected) => {
+    answering(changed({ version: 5 }))
+
+    await sentHeld((ticket) => changeAppQuoteOnce("ABC-1", 2, change, 4, fields, "bind-0123456789", ticket))
 
     const { method, url, body } = sent()
     expect([method, url]).toEqual(["POST", `/api/app/quotes/ABC-1/2/${change}`])

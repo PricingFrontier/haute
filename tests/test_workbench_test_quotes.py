@@ -129,6 +129,28 @@ def _run(http: TestClient, name: str = "Fleet") -> Any:
 # ── Saving ────────────────────────────────────────────────────────────────
 
 
+def test_a_sample_that_makes_no_request_is_not_kept_and_says_why(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As one changing a version with a row the form no longer allows is
+    (tests/test_workbench_previous.py)."""
+
+    from haute._workbench_tables import WorkbenchTablesError
+    from haute.routes import workbench as routes
+
+    def refused(form: FormSpec) -> dict[str, Any]:
+        raise WorkbenchTablesError("the version it changes holds covers row 1 (Fire)")
+
+    monkeypatch.setattr(routes, "effective_request", refused)
+    saved = _save(client())
+
+    assert saved.status_code == 422
+    assert saved.json()["detail"] == (
+        "The quote cannot be kept: the version it changes holds covers row 1 (Fire)."
+    )
+    assert not _file(project).exists()
+
+
 def test_a_saved_quote_is_one_file_in_deploys_shape_captured_on_the_ledger(
     project: Path,
 ) -> None:
@@ -282,8 +304,9 @@ def test_opening_puts_values_back_by_name_onto_the_form_the_view_holds(
 
     opened = http.post("/api/workbench/test-quotes/Fleet.json/open", json={"form": held}).json()
 
-    assert opened["values"]["policy"] == [{"state": "NY", "limit": "1000"}]
-    assert opened["values"]["items"] == [
+    assert opened["sample"]["values"]["policy"] == [{"state": "NY", "limit": "1000"}]
+    assert opened["sample"]["previous"] is None
+    assert opened["sample"]["values"]["items"] == [
         {"item_id": "A", "value": "10"},
         {"item_id": "B", "value": "30"},
     ]
@@ -298,7 +321,7 @@ def test_opening_puts_values_back_by_name_onto_the_form_the_view_holds(
     reopened = http.post("/api/workbench/test-quotes/Fleet.json/open", json={"form": edited}).json()
 
     assert sorted(reopened["not_opened"]) == ["policy.limit", "policy.state"]
-    assert reopened["values"]["policy"] == [{}]
+    assert reopened["sample"]["values"]["policy"] == [{}]
 
 
 @pytest.mark.parametrize(
@@ -995,26 +1018,32 @@ def test_an_opened_test_quotes_rows_are_placed_by_their_values_compared_as_their
         "cover": [{"code": 1, "amount": 100.0}, {"code": 2, "amount": 200.0}],
     }
 
-    values, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
+    sample, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
 
     assert not_opened == []
     # The limit as the sheets' choices write it, which the sheet then shows chosen.
-    assert values["policy"] == [{"limit": "1000.00"}]
-    assert values["cover"] == [{"code": "01", "amount": "100"}, {"code": "02", "amount": "200"}]
+    assert sample.values["policy"] == [{"limit": "1000.00"}]
+    assert sample.values["cover"] == [
+        {"code": "01", "amount": "100"},
+        {"code": "02", "amount": "200"},
+    ]
 
     reordered, not_opened = test_quotes.opened_values(_coded(["02", "01"]), request)
 
     assert not_opened == []
-    assert reordered["cover"] == [{"code": "02", "amount": "200"}, {"code": "01", "amount": "100"}]
+    assert reordered.values["cover"] == [
+        {"code": "02", "amount": "200"},
+        {"code": "01", "amount": "100"},
+    ]
 
 
 def test_an_opened_test_quotes_row_whose_value_is_no_longer_allowed_is_left_out_whole() -> None:
     request = {"cover": [{"code": 3, "amount": 300.0}, {"code": 2, "amount": 200.0}]}
 
-    values, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
+    sample, not_opened = test_quotes.opened_values(_coded(["01", "02"]), request)
 
     assert not_opened == ["cover[1]"]
-    assert values["cover"] == [{"code": "01"}, {"code": "02", "amount": "200"}]
+    assert sample.values["cover"] == [{"code": "01"}, {"code": "02", "amount": "200"}]
 
 
 def test_deploy_and_the_workbench_read_one_test_quote_file_alike(tmp_path: Path) -> None:

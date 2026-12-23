@@ -1,14 +1,16 @@
 /**
  * The underwriter app's small pieces (specs/workbench), at Haute's density: a quote's stage
- * as a chip, a one-line notice with its actions, the notice of a page drawn for an earlier
+ * and a policy's status as a chip, and what change it is, a one-line notice with its actions, the notice of a page drawn for an earlier
  * release, a titled part that folds, and a menu behind an icon button.
  */
 import { AlertTriangle, ChevronDown, ChevronRight, Info, X, type LucideIcon } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import type { WorkbenchAppQuote } from "../api/types"
+import type { WorkbenchAppPolicyRow, WorkbenchAppQuote } from "../api/types"
 import { useMenuKeyboard } from "../hooks/useMenuKeyboard"
-import { STAGE_LABEL } from "./quoteValues"
+import { dayText } from "../utils/isoDate"
+import { CHANGE_LABEL, quoteKind } from "./quoteActions"
+import { STAGE_LABEL, STATUS_LABEL } from "./quoteValues"
 
 export const BUTTON = "toolbar-btn inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50"
 /** A text button in a list's row, and the filled one beside it, of one size. */
@@ -19,22 +21,61 @@ export const FILL_BUTTON = "toolbar-fill toolbar-fill-save inline-flex items-cen
 /** The toolbar's fill shares its row equally; a fill button outside the toolbar is as wide as its label. */
 export const FILL_STYLE = { flex: "none" } as const
 
-const STAGE_STYLE: Record<WorkbenchAppQuote["stage"] | "archived", { color: string; background: string; border: string }> = {
+const STAGE_STYLE: Record<WorkbenchAppQuote["stage"] | "cancelled" | "archived", { color: string; background: string; border: string }> = {
   draft: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
   final: { color: "var(--quote-final-text)", background: "var(--quote-final-bg)", border: "var(--quote-final-border)" },
+  bound: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
+  quote: { color: "var(--text-secondary)", background: "transparent", border: "var(--border-bright)" },
+  actioned: { color: "var(--quote-bound-text)", background: "var(--quote-bound-bg)", border: "var(--quote-bound-border)" },
+  cancelled: { color: "var(--danger-text)", background: "transparent", border: "var(--danger-border-strong)" },
   archived: { color: "var(--warning)", background: "var(--warning-soft)", border: "var(--warning-border-strong)" },
 }
 
-/** A quote's stage, or Archived, as a small chip. */
-export function StageChip({ stage }: { stage: WorkbenchAppQuote["stage"] | "archived" }) {
-  const style = STAGE_STYLE[stage]
+function Chip({ look, testId, children }: { look: keyof typeof STAGE_STYLE; testId: string; children: ReactNode }) {
+  const style = STAGE_STYLE[look]
   return (
     <span
-      data-testid={`stage-${stage}`}
-      className="inline-flex h-[18px] shrink-0 items-center rounded px-1.5 text-[10px] font-semibold tracking-wide uppercase"
+      data-testid={testId}
+      className="inline-flex h-[18px] shrink-0 items-center rounded px-1.5 text-[10px] font-semibold tracking-wide whitespace-nowrap uppercase"
       style={{ color: style.color, background: style.background, border: `1px solid ${style.border}` }}
     >
-      {stage === "archived" ? "Archived" : STAGE_LABEL[stage]}
+      {children}
+    </span>
+  )
+}
+
+/** A quote's stage, or Archived, as a small chip. */
+export const StageChip = ({ stage }: { stage: WorkbenchAppQuote["stage"] | "archived" }) => (
+  <Chip look={stage} testId={`stage-${stage}`}>
+    {stage === "archived" ? "Archived" : STAGE_LABEL[stage]}
+  </Chip>
+)
+
+/** Where a policy stands: its status, the day its cancellation takes effect on until it has, and the day its next term, bound, begins. */
+export function PolicyStatusChip({ policy }: { policy: Pick<WorkbenchAppPolicyRow, "status" | "cancelled_from" | "renews_on" | "archived"> }) {
+  const { status, cancelled_from: cancels, renews_on: renews } = policy
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <Chip look={cancels === null ? status : "cancelled"} testId={`status-${status}`}>
+        {status !== "cancelled" && cancels !== null ? `Cancelled from ${dayText(cancels)}` : STATUS_LABEL[status]}
+      </Chip>
+      {policy.archived && <StageChip stage="archived" />}
+      {renews !== null && (
+        <span className="text-[11px] whitespace-nowrap" style={{ color: "var(--text-secondary)" }}>
+          Renewed from {dayText(renews)}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** That `quote` is an MTA or a cancellation, as a small label beside its stage; nothing for any other. */
+export function ChangeLabel({ quote }: { quote: WorkbenchAppQuote }) {
+  const kind = quoteKind(quote)
+  if (kind === "new") return null
+  return (
+    <span data-testid={`change-${kind}`} className="shrink-0 text-[10px] font-semibold tracking-wide uppercase" style={{ color: "var(--text-secondary)" }}>
+      {CHANGE_LABEL[kind]}
     </span>
   )
 }

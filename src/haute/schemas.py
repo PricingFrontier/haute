@@ -10,7 +10,7 @@ from __future__ import annotations
 import itertools
 import math
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self, cast
 
 from pydantic import (
@@ -25,6 +25,7 @@ from pydantic import (
     StrictBool,
     StrictFloat,
     StrictInt,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
@@ -70,7 +71,7 @@ from haute._types import GraphNode as GraphNode
 from haute._types import NodeData as GraphNodeData  # noqa: F401
 from haute._types import NodeEditorState, NodeType
 from haute._types import PipelineGraph as Graph
-from haute._workbench_form import Cell, FormSpec
+from haute._workbench_form import Cell, FormSpec, HeldSample, PreviousVersion
 from haute._workbench_tables import WorkbenchTable
 
 
@@ -284,12 +285,14 @@ class WorkbenchStatusResponse(BaseModel):
 class WorkbenchTablesResponse(BaseModel):
     """The workbench's tables, as the pipeline holds them, as its form defines them now.
 
-    ``tables`` are the Workbench Input's; ``sample`` is the sample quote typed while
-    building, as a request holds it: ``{}`` for none; ``response_tables`` are the tables a
-    priced quote fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
+    ``tables`` are the Workbench Input's, and ``previous_tables`` those it holds beside them
+    with Previous version on; ``sample`` is the sample quote typed while building, as a
+    request holds it: ``{}`` for none; ``response_tables`` are the tables a priced quote
+    fills in, in the same shape, which a Workbench Output fills: ``[]`` for none.
     """
 
     tables: list[WorkbenchTable]
+    previous_tables: list[WorkbenchTable] = Field(default_factory=list)
     sample: dict[str, Any] = Field(default_factory=dict)
     response_tables: list[WorkbenchTable] = Field(default_factory=list)
 
@@ -577,16 +580,28 @@ RequestWorkbenchPricedTables = dict[
 ]
 
 
+class WorkbenchHeldPreviousVersion(PreviousVersion):
+    """The version a sample changes as a request carries it, its tables bounded."""
+
+    inputs: RequestEntry
+    outputs: RequestEntry
+
+
+class WorkbenchHeldSample(HeldSample):
+    """The sample the view holds as a request carries it, every table, row and cell bounded."""
+
+    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    previous: WorkbenchHeldPreviousVersion | None
+
+
 class EditorSampleRequest(BaseModel):
     """A pipeline editor's read of the pipeline's data, which carries the sample the workbench
     view holds (specs/workbench, Live sample)."""
 
-    #: The sample the view holds, saved or not: the Workbench Input takes it in place of the
-    #: saved sample, over the saved form. None reads the form folder's. In the cache identity
-    #: through the node's config.
-    workbench_sample: RequestWorkbenchValues | None = Field(
-        default=None, max_length=MAX_REQUEST_ITEMS
-    )
+    #: The sample the view holds, saved or not, with the version it changes: the Workbench
+    #: Input takes it in place of the saved sample, over the saved form. None reads the form
+    #: folder's. In the cache identity through the node's config.
+    workbench_sample: WorkbenchHeldSample | None = None
 
 
 class WorkbenchTestQuoteSummary(BaseModel):
@@ -637,9 +652,10 @@ class WorkbenchTestQuoteOpenRequest(BaseModel):
 
 
 class WorkbenchTestQuoteOpenResponse(BaseModel):
-    """A test quote's values as the sheets hold them, and each value it could not place."""
+    """A test quote as the sheets hold one, the version it changes with it, and each value it
+    could not place."""
 
-    values: WorkbenchValues
+    sample: HeldSample
     not_opened: list[str]
 
 
@@ -726,6 +742,9 @@ class WorkbenchAppReleaseResponse(BaseModel):
     #: The environment whose quote store the app keeps quotes in (dev, test, prod), when one
     #: is named.
     environment: str | None = None
+    #: Whether the release's pipeline reads the version of a policy an MTA or a cancellation
+    #: changes: without it the app makes neither.
+    previous_version: bool
 
 
 class WorkbenchAppFormResponse(BaseModel):
@@ -757,13 +776,37 @@ class WorkbenchAppImportRequest(BaseModel):
     file: str | None = Field(default=None, max_length=MAX_IMPORT_FILE_TEXT)
 
 
+class WorkbenchAppPreviousVersion(BaseModel):
+    """The version of the policy an MTA or a cancellation changes, as a request holds it under
+    ``haute_previous``: its inputs and its outputs, each table's under its name."""
+
+    inputs: RequestEntry
+    outputs: RequestEntry
+
+
+class WorkbenchAppQuoteEntry(BaseModel):
+    """A quote the app keeps, by its reference and option."""
+
+    reference: str = Field(min_length=1, max_length=400)
+    option: int = Field(ge=1)
+
+
 class WorkbenchAppPriceRequest(BaseModel):
     """A quote typed into the app's sheets, with the form revision and the release the page
-    was drawn from."""
+    was drawn from. An MTA's or a cancellation's names the quote it is (``entry``), whose store
+    holds the version it changes; one the app does not keep gives that version (``previous``)."""
 
     form_revision: BoundedName
     release: BoundedName
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    entry: WorkbenchAppQuoteEntry | None = None
+    previous: WorkbenchAppPreviousVersion | None = None
+
+    @model_validator(mode="after")
+    def _names_one_version(self) -> Self:
+        if self.entry is not None and self.previous is not None:
+            raise ValueError("a price names the quote it is of or gives the version it changes")
+        return self
 
 
 class WorkbenchAppPriceResponse(BaseModel):
@@ -773,13 +816,16 @@ class WorkbenchAppPriceResponse(BaseModel):
     request: dict[str, Any]
 
 
-WorkbenchAppQuoteStage = Literal["draft", "final"]
-WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative"]
+WorkbenchAppQuoteStage = Literal["draft", "final", "bound", "quote", "actioned"]
+WorkbenchAppQuoteRelation = Literal["duplicate", "renewal", "alternative", "mta", "cancellation"]
+WorkbenchAppTransactionType = Literal["new", "mta", "cancellation"]
+WorkbenchAppPolicyStatus = Literal["draft", "final", "bound", "cancelled"]
 
 
 class WorkbenchAppQuote(BaseModel):
     """An app quote as the Quotes page and the quote's bar show it: its ``quote_details`` row,
-    with who marked it final or archived it and when. Times are ISO 8601, in UTC."""
+    with who marked it final, bound or actioned it or archived it and when. Times are ISO 8601,
+    in UTC."""
 
     reference: str
     #: Which of the quotes offered under its reference it is, from 1.
@@ -795,13 +841,41 @@ class WorkbenchAppQuote(BaseModel):
     archived: bool = False
     #: The version a change names: every write that changes the quote moves it on.
     version: int
+    #: Its version when what it holds last changed, which an MTA or a cancellation made of it
+    #: names.
+    content_version: int
     saved_at: str
     saved_by: str
     #: Whether the output tables hold a pricing, and the release that priced it.
     priced: bool = False
     priced_release: str | None = None
+    #: Which of its reference's terms it is of, from 1.
+    term: int
+    #: The option of its term that is bound, itself among them; null while none is.
+    bound_option: int | None = None
+    #: The option its term stands at, bound or the newest actioned, itself among them; null
+    #: while none is bound.
+    current_option: int | None = None
+    #: The day the term before its own ends; null in the first term, and while that one has none
+    #: bound.
+    previous_ends: str | None = None
+    #: The option bound in the term after its own; null while none is.
+    next_bound: int | None = None
+    #: The earliest day a change can take effect on: this one's own, at quote, and otherwise one
+    #: made of it; null when it is not known.
+    earliest: str | None = None
+    #: How many endorsements it has had, whatever was saved since.
+    endorsements: int
+    #: The effective date of its newest endorsement; null when it has none, or was saved since.
+    endorsed_from: str | None = None
+    #: What was done since an MTA or a cancellation at quote was made that it would undo, said
+    #: as a clause; null while it can still be priced, saved and actioned, and for any other.
+    out_of_date: str | None = None
     final_by: str | None = None
     final_at: str | None = None
+    #: Who bound or actioned it, and when.
+    locked_by: str | None = None
+    locked_at: str | None = None
     archived_by: str | None = None
     archived_at: str | None = None
     note: str = ""
@@ -815,12 +889,82 @@ class WorkbenchAppQuote(BaseModel):
 
 
 class WorkbenchAppQuotesResponse(BaseModel):
-    """A page of a list of quotes, the cursor of the next, and each list's and stage's
-    count."""
+    """A page of a list of quotes, and the cursor of the next."""
 
     quotes: list[WorkbenchAppQuote]
     next_cursor: str | None = None
+
+
+class WorkbenchAppPolicyEntry(BaseModel):
+    """An entry in progress under a reference, as the Quotes page names it."""
+
+    option: int
+    #: Which of its reference's terms it is of, from 1.
+    term: int
+    kind: WorkbenchAppTransactionType
+    #: Which of its term's entries of its kind it is, from 1.
+    number: int
+    stage: WorkbenchAppQuoteStage
+    assignee: str
+
+
+class WorkbenchAppPolicyRow(BaseModel):
+    """A reference as the Quotes page lists it: what its leading entry holds, where it stands,
+    what is in progress under it, and when any entry of it was last saved."""
+
+    reference: str
+    title: str
+    insured: str | None = None
+    broker: str | None = None
+    inception_date: str | None = None
+    #: The term it stands in, its leading entry's.
+    term: int
+    status: WorkbenchAppPolicyStatus
+    #: The day its cancellation takes effect on, come or to come; null while none is actioned.
+    cancelled_from: str | None = None
+    #: The day its next term, bound, begins; null while that is not bound.
+    renews_on: str | None = None
+    #: Every entry of it is archived.
+    archived: bool = False
+    in_progress: list[WorkbenchAppPolicyEntry]
+    saved_at: str
+
+
+class WorkbenchAppPoliciesResponse(BaseModel):
+    """A page of a list of references, the cursor of the next, and each list's and status's count
+    of them."""
+
+    policies: list[WorkbenchAppPolicyRow]
+    next_cursor: str | None = None
     counts: dict[str, int]
+
+
+class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
+    """An entry of a policy, as the policy's page shows it."""
+
+    kind: WorkbenchAppTransactionType
+    #: Which of its term's entries of its kind it is, from 1.
+    number: int
+
+
+class WorkbenchAppPolicyRenewal(BaseModel):
+    """A reference a policy was renewed to, which of its entries was, by its option, and whether
+    every entry under it is archived."""
+
+    reference: str
+    source_option: int
+    archived: bool
+
+
+class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):
+    """Everything under one reference: its entries in the order they were made, the option that
+    leads it, the one in force today (null while none is), and the references it was renewed
+    to."""
+
+    entries: list[WorkbenchAppPolicyQuote]
+    leads: int
+    in_force: int | None = None
+    renewed_to: list[WorkbenchAppPolicyRenewal]
 
 
 class WorkbenchAppQuoteResponse(BaseModel):
@@ -843,13 +987,33 @@ class WorkbenchAppQuoteSource(BaseModel):
     reference: str = Field(min_length=1, max_length=400)
     option: int = Field(ge=1)
     relation: WorkbenchAppQuoteRelation
+    #: The ``content_version`` of the source the window of an MTA or a cancellation was filled
+    #: from; none for any other.
+    content_version: int | None = Field(default=None, ge=0)
+    #: Asked of a renewal: under its source's reference, in the term after its source's.
+    continues: bool = False
+
+    @model_validator(mode="after")
+    def _continues_a_policy_it_renews(self) -> Self:
+        if self.continues and self.relation != "renewal":
+            raise ValueError("nothing but a renewal continues its source's reference")
+        return self
+
+    @model_validator(mode="after")
+    def _names_the_contents_it_changes(self) -> Self:
+        if (self.relation in ("mta", "cancellation")) != (self.content_version is not None):
+            raise ValueError(
+                "an MTA and a cancellation name the content_version of the quote they change, "
+                "and nothing else does"
+            )
+        return self
 
 
 class WorkbenchAppQuoteCreateRequest(BaseModel):
     """A new quote, made unpriced from the values on the sheets and priced as it opens.
     ``operation`` makes a repeated creation make one quote; ``reference`` is the reference the
-    underwriter keyed, which every creation but an alternative's names; an alternative takes
-    its source's."""
+    underwriter keyed, which every creation names but an alternative's, an MTA's, a
+    cancellation's and that of a renewal that continues, which take their source's."""
 
     operation: str = Field(min_length=8, max_length=64)
     form_revision: BoundedName
@@ -890,9 +1054,104 @@ class WorkbenchAppQuoteAmend(WorkbenchAppQuoteChange):
     reason: str = Field(min_length=1, max_length=1000)
 
 
+class WorkbenchAppQuoteBind(WorkbenchAppQuoteChange):
+    """A final quote bound, or an MTA or a cancellation actioned. ``operation`` makes a repeated
+    one write once."""
+
+    operation: str = Field(min_length=8, max_length=64)
+
+
+class WorkbenchAppQuoteUndo(WorkbenchAppQuoteBind):
+    """Why a bound quote is taken back to final, or an actioned change to quote."""
+
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class WorkbenchAppQuoteEndorsing(WorkbenchAppQuoteResponse):
+    """A quote opened to endorse: each row of its many-row tables names the stored row it is, and
+    ``leaves`` is the label of each MTA and cancellation at quote that endorsing it leaves out of
+    date."""
+
+    leaves: list[str] = Field(default_factory=list)
+
+
+class WorkbenchAppQuoteEndorseRequest(BaseModel):
+    """An endorsement of ``version`` of a quote from ``effective_date``: ``values`` as they stand
+    on the sheets it was opened to endorse on. ``operation`` makes a repeated one write once.
+    ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
+    is applied all the same."""
+
+    operation: str = Field(min_length=8, max_length=64)
+    form_revision: BoundedName
+    release: BoundedName
+    version: int = Field(ge=1)
+    values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    #: A day as ISO text.
+    effective_date: Annotated[date, WithJsonSchema({"type": "string", "maxLength": 10})]
+    confirmed: BoundedText | None = None
+    reason: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def _confirmed_with_a_reason(self) -> Self:
+        if (self.confirmed is None) != (not (self.reason or "").strip()):
+            raise ValueError("an endorsement that was warned of is confirmed with a reason")
+        return self
+
+
+class WorkbenchAppQuoteChanged(BaseModel):
+    """What an endorsement changed: a cell, by its ``column`` and its values ``before`` and
+    ``after``; or a row, all it held when it was ``removed`` or when it was ``added``. ``row`` is
+    its index as it was before, null in a one-row table."""
+
+    table: str
+    row: str | None = None
+    column: str | None = None
+    before: str | bool | None = None
+    after: str | bool | None = None
+    added: dict[str, str | bool] | None = None
+    removed: dict[str, str | bool] | None = None
+
+
+class WorkbenchAppWarnedRow(BaseModel):
+    """An output's value in a row as the quote is stored and as it would be endorsed."""
+
+    row: str | None = None
+    stored: Any = None
+    endorsed: Any = None
+
+
+class WorkbenchAppEndorsementWarning(BaseModel):
+    """Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an
+    ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
+    ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``."""
+
+    kind: Literal["output", "validation", "unpriced"]
+    table: str | None = None
+    column: str | None = None
+    rows: list[WorkbenchAppWarnedRow] = Field(default_factory=list)
+    more: int = 0
+    which: Literal["stored", "endorsed"] | None = None
+    problem: str | None = None
+
+
+class WorkbenchAppEndorsementCheck(BaseModel):
+    """What an endorsement was warned of, and the text that confirms it sent back."""
+
+    warnings: list[WorkbenchAppEndorsementWarning]
+    confirm: str
+
+
+class WorkbenchAppQuoteEndorseResponse(BaseModel):
+    """The quote as an endorsement left it, or the ``check`` it is to be confirmed after, with
+    nothing written."""
+
+    opened: WorkbenchAppQuoteResponse | None = None
+    check: WorkbenchAppEndorsementCheck | None = None
+
+
 class WorkbenchAppQuoteExport(WorkbenchAppQuoteChange):
-    """A final quote exported, at ``version`` of it, by its Export to an Excel workbook of
-    cells, by the Export's id (``component``)."""
+    """A quote exported, at ``version`` of it, by its Export to an Excel workbook of cells, by
+    the Export's id (``component``)."""
 
     component: BoundedName
 
@@ -910,8 +1169,8 @@ class WorkbenchAppQuoteChangeResponse(BaseModel):
 
 
 class WorkbenchAppQuoteActivityEntry(BaseModel):
-    """One thing done to a quote: what, by whom and when, the version it left the quote at
-    (none for a note or an export), and what it carried."""
+    """One thing done to a quote: what, by whom and when, the version it left the quote at (the
+    version exported for an export, none for a note), and what it carried."""
 
     action: Literal[
         "created",
@@ -921,6 +1180,10 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
         "restored",
         "finalised",
         "amended",
+        "bound",
+        "actioned",
+        "undone",
+        "endorsed",
         "noted",
         "exported",
     ]
@@ -931,6 +1194,10 @@ class WorkbenchAppQuoteActivityEntry(BaseModel):
     note: str | None = None
     reason: str | None = None
     priced_release: str | None = None
+    #: An endorsement's: the day it takes effect on, what it changed and what it was warned of.
+    effective_date: str | None = None
+    changes: list[WorkbenchAppQuoteChanged] = Field(default_factory=list)
+    warnings: list[WorkbenchAppEndorsementWarning] = Field(default_factory=list)
 
 
 class WorkbenchAppRelatedQuote(BaseModel):

@@ -33,6 +33,8 @@ from haute._workbench_form import (
     SchemaColumn,
     SchemaTable,
     TrueFalseText,
+    column_label,
+    earliest_change,
     with_quote_details,
 )
 from haute._workbench_input import with_stand_in
@@ -40,8 +42,8 @@ from haute._workbench_tables import (
     COLUMN_DTYPES,
     finite_tables,
     input_tables,
+    previewed_quote,
     quote_request_rows,
-    sample_quote,
     stored_quote,
 )
 from haute._workbench_visibility import visibility
@@ -114,17 +116,6 @@ def sheet_name_problem(name: str) -> str | None:
     if name.lower() == "history":
         return "is a name Excel keeps for itself"
     return None
-
-
-def column_label(column: SchemaColumn) -> str:
-    """*column*'s label as the sheets label it, which heads it in a block headed by labels:
-    its own, else its name made readable as ``readableName`` in the view makes it, each run
-    of underscores a space, the ends trimmed and the first character in capitals
-    (``sum_insured`` as ``Sum insured``)."""
-    if column.label:
-        return column.label
-    readable = re.sub(r"_+", " ", column.name).strip()
-    return readable[:1].upper() + readable[1:]
 
 
 def _own_column(spec: FormSpec, cell: ExportCell) -> tuple[SchemaTable, SchemaColumn] | None:
@@ -680,10 +671,10 @@ def preview_export(
     tables: Mapping[str, list[Any]],
 ) -> tuple[str, bytes]:
     """The file name and the bytes of the Export of id *component* of *form*, run on what
-    Preview's last pricing gave: *sample*, the server's typing of the sample it priced
-    (``sample_quote``), and *tables*, the priced rows by table, read as the quote store would
-    keep them (:func:`~haute._workbench_tables.finite_tables`: an output that is no finite
-    number is empty, as on a saved quote).
+    Preview's last pricing gave: *sample*, the server's typing of the sample it priced and
+    of the version it changes (``previewed_quote``), and *tables*, the priced rows by table,
+    read as the quote store would keep them (:func:`~haute._workbench_tables.finite_tables`:
+    an output that is no finite number is empty, as on a saved quote).
 
     The sample is no saved quote, so of the details only the app sets its ``quote_details``
     holds the stand-in identity and ``validation_passed``, what the checks come to on the
@@ -696,7 +687,7 @@ def preview_export(
     """
     spec = with_quote_details(form)
     tables = finite_tables(tables)
-    typed = sample_quote(spec)
+    typed = previewed_quote(spec)
     if to_json_safe(typed) != to_json_safe(dict(sample)):
         raise StaleExportError(
             "The sample changed after it was priced: export once it is priced again."
@@ -723,7 +714,7 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
     hold them and a save stores them, beside its outputs as priced, lined up and typed as the
     workbook's are (:func:`_table_rows`, :func:`_typed_value`, which refuses a value not of
     its column's type); the rules of an input the sheets hide for the sample are not
-    checked."""
+    checked. A change's date is held to the version it changes, as the sample holds it."""
     request, _ = quote_request_rows(spec, spec.sample)
     rows = {
         table.name: [
@@ -733,7 +724,9 @@ def _sample_passes(spec: FormSpec, tables: Mapping[str, list[Any]]) -> bool:
         for table in spec.data_schema.tables
     }
     hidden = visibility(spec, spec.sample).hidden
-    return all(check.passed for check in quote_checks(spec, rows, hidden))
+    changed = None if spec.previous is None else spec.previous.inputs.get(QUOTE_DETAILS_NAME)
+    earliest = earliest_change(changed) if isinstance(changed, Mapping) else None
+    return all(check.passed for check in quote_checks(spec, rows, hidden, earliest))
 
 
 def quote_export(

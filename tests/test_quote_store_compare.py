@@ -42,6 +42,7 @@ from haute._quote_store._compare import (
 from haute._quote_store._migrate import PROVIDER_DIALECTS
 from haute._quote_store._providers import PROVIDERS
 from haute._quote_store._review import review_plan
+from haute._quote_store._schema import is_store_column, store_schema
 from haute._quote_store._store import make_engine
 from haute._workbench_form import FormSpec, with_quote_details
 from tests._store_servers import Target, backends, configured, database
@@ -949,27 +950,76 @@ def test_what_no_statement_changes_is_marked_and_noted(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("replacement", [None, "TEXT NOT NULL DEFAULT ''"])
+@pytest.mark.parametrize(
+    "column, replacement", [("note_at", "TEXT NOT NULL DEFAULT ''"), ("quote_version", None)]
+)
 def test_internal_column_repairs_identify_the_field_and_keep_manual_sql_notes(
-    tmp_path: Path, replacement: str | None
+    tmp_path: Path, column: str, replacement: str | None
 ) -> None:
+    """One that is otherwise than the store's, or missing and never null, which no ALTER adds
+    to a table holding quotes."""
     target = Target("sqlite", f"sqlite:///{(tmp_path / 'store.sqlite').as_posix()}")
     made_from_sql(target, RELEASED)
     assert compared(target, RELEASED).matches
-    target.run("ALTER TABLE quote_details DROP COLUMN note_at")
+    target.run(f"ALTER TABLE quote_details DROP COLUMN {column}")
     if replacement is not None:
-        target.run(f"ALTER TABLE quote_details ADD COLUMN note_at {replacement}")
+        target.run(f"ALTER TABLE quote_details ADD COLUMN {column} {replacement}")
 
     comparison = compared(target, RELEASED)
 
     assert not comparison.matches
     assert len(comparison.differences) == (1 if replacement is None else 2)
-    assert kinds(comparison) == {("quote_details", "note_at", "store")}
+    assert kinds(comparison) == {("quote_details", column, "store")}
     assert not comparison.plan.steps
     written = sql(target, RELEASED, comparison)
     for difference in comparison.differences:
         assert difference.message in comparison.plan.notes
         assert f"-- Not changed here: {difference.message}" in written
+
+
+def test_the_export_adds_the_columns_a_later_haute_keeps_for_itself(target: Target) -> None:
+    """A database made before them, quotes in it, takes them from the SQL exported against it,
+    and the app opens it. Every one that takes a null is added, so a later one needs no more."""
+    made_from_sql(target, RELEASED)
+    quote(target, RELEASED, "ABC-1", region="north")
+    schema = store_schema(RELEASED)
+    # The index of sources holds two of them, and cannot be left without its columns.
+    indexed = {column.name for index in schema.details.table.indexes for column in index.columns}
+    lost = [
+        (table.name, column.name)
+        for table in (schema.details.table, schema.activity)
+        for column in table.columns
+        if column.nullable
+        and is_store_column(table.name, column.name)
+        and column.name not in indexed
+    ]
+    own = ("term", "content_version", "source_version")
+    assert {("quote_details", name) for name in own} <= set(lost)
+    assert ("haute_activity", "reason") in lost
+    target.run(*(f"ALTER TABLE {table} DROP COLUMN {column}" for table, column in lost))
+    before = compared(target, RELEASED)
+    assert {each.kind for each in before.differences} == {"store"}
+    assert len(before.differences) == len(lost)
+    assert not before.plan.notes
+
+    read = catalogue(target)
+    changes = review_plan(
+        additions_plan(RELEASED, read, before),
+        RELEASED,
+        PROVIDERS[target.backend],
+        additions_only=True,
+    )
+    assert [(each.table, each.column) for each in changes] == lost
+    assert {(each.kind, each.disposition) for each in changes} == {("add column", "sql")}
+    target.script(exported(target, RELEASED))
+
+    after = compared(target, RELEASED)
+    assert after.matches, [each.message for each in after.differences]
+    opens(target, RELEASED)
+    with open_book(
+        target.url, RELEASED, environment=ENVIRONMENT, haute_version="1", sign_in=target.sign_in
+    ) as book:
+        assert book.read("ABC-1", 1).values["policy"] == [{"region": "north"}]
 
 
 def test_a_database_whose_tables_cannot_be_read_is_said_naming_the_connection(

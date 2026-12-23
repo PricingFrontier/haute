@@ -24,6 +24,7 @@ from pydantic import (
 
 from haute._workbench_form import (
     DEFAULT_REFERENCE,
+    DETAILS_TYPED,
     PARAMETER_NAME,
     QUOTE_DETAILS_AFTER_REFERENCE,
     Cell,
@@ -53,6 +54,7 @@ from haute._workbench_form import (
     TotalKind,
     TrueFalseText,
     _condition_kind,
+    details_rules,
     managed_details,
     reference_problem,
 )
@@ -76,7 +78,8 @@ INPUT_ONLY = (
 #: What of ``INPUT_ONLY`` an output takes while it is a table of outputs alone's index of
 #: values: the allowed values that give its rows.
 INDEX_VALUES_SETTINGS = ("options", "options_source")
-#: The settings ``quote_details`` takes on any column, and on those the underwriter types.
+#: The settings ``quote_details`` takes on any column; ``DETAILS_TYPED`` are those it takes
+#: on some alone (``haute._workbench_form.details_rules``).
 DETAILS_ANY = (
     "label",
     "group",
@@ -86,7 +89,6 @@ DETAILS_ANY = (
     "decimal_places",
     "use_grouping",
 )
-DETAILS_TYPED = ("required", "min", "max", "options", "options_source", "default_value")
 #: quote_details' columns after the quote's reference, in Haute's order, by name.
 DETAILS_FIXED = tuple(name for name, _ in QUOTE_DETAILS_AFTER_REFERENCE)
 
@@ -515,13 +517,13 @@ class QuoteDetailsFile(_File):
             raise ValueError("the columns must be in Haute's order")
         managed = managed_details(self.reference)
         for column in self.columns:
-            if column.name in managed:
-                given = [key for key in DETAILS_TYPED if key in column.model_fields_set]
-                if given:
-                    raise ValueError(
-                        f"{column.name} is set by the underwriter app and takes no "
-                        f"{', '.join(given)}"
-                    )
+            takes = details_rules(column.name, self.reference)
+            given = [
+                key for key in DETAILS_TYPED if key in column.model_fields_set and key not in takes
+            ]
+            if given:
+                set_by = "is set by the underwriter app and " if column.name in managed else ""
+                raise ValueError(f"{column.name} {set_by}takes no {', '.join(given)}")
         return self
 
 

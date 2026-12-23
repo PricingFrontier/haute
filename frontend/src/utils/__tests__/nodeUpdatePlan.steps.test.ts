@@ -62,7 +62,7 @@ describe("prepareNodeUpdate on stepped transforms", () => {
       readOnly: false,
       graph,
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)
@@ -93,7 +93,7 @@ describe("prepareNodeUpdate on stepped transforms", () => {
       readOnly: false,
       graph,
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(false)
@@ -114,7 +114,7 @@ describe("prepareNodeUpdate on stepped transforms", () => {
         edges: [makeEdge("e1", "quotes", "consumer", "quotes"), makeEdge("e2", "rates", "consumer", "rates")],
       },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
     const source = { id: "s", kind: "source", input: "quotes" }
 
@@ -149,7 +149,7 @@ describe("prepareNodeUpdate on stepped transforms", () => {
         edges: [makeEdge("e1", "quotes", "consumer", "quotes"), makeEdge("e2", "rates", "consumer", "rates")],
       },
       submodels: {},
-      reservedApiInputFrameLabels: RESERVED,
+      workbench: null, reservedApiInputFrameLabels: RESERVED,
     })
 
     expect(result.ok).toBe(true)

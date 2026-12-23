@@ -369,6 +369,7 @@ def test_a_frame_label_follows_one_rule_everywhere(label: str, allowed: bool) ->
     workbench_table = {
         "name": label,
         "side": "input",
+        "previous": False,
         "port": port,
         "rows": "one",
         "columns": [{"name": "x", "type": "int"}],
@@ -424,6 +425,7 @@ _TABLES: list[dict[str, Any]] = [
     {
         "name": "policy",
         "side": "input",
+        "previous": False,
         "port": "policy_input",
         "rows": "one",
         "columns": [_column("state", "str"), _column("limit", "int")],
@@ -432,6 +434,7 @@ _TABLES: list[dict[str, Any]] = [
     {
         "name": "items",
         "side": "input",
+        "previous": False,
         "port": "items_input",
         "rows": "many",
         "columns": [_column("item_id", "str"), _column("value", "float")],
@@ -667,6 +670,7 @@ def test_deploy_scoring_seeds_the_request_input(project: Path, node_type: NodeTy
         table = {
             "name": "quote",
             "side": "input",
+            "previous": False,
             "port": port,
             "rows": "one",
             "columns": [_column("state", "str"), _column("limit", "int")],
@@ -844,6 +848,7 @@ def test_deploy_resolves_a_workbench_input_without_a_sample_file(project: Path) 
     table = {
         "name": "quote",
         "side": "input",
+        "previous": False,
         "port": "quote_input",
         "rows": "one",
         "columns": [_column("state", "str"), _column("limit", "int")],
@@ -1076,6 +1081,7 @@ def test_a_value_is_read_as_its_columns_type(kind: str, value: Any, read: Any) -
             {
                 "name": "t",
                 "side": "input",
+                "previous": False,
                 "port": "t_input",
                 "rows": "one",
                 "columns": [_column("v", kind)],
@@ -1111,6 +1117,7 @@ def test_a_value_that_is_not_of_its_columns_type_is_refused_naming_it(
             {
                 "name": "t",
                 "side": "input",
+                "previous": False,
                 "port": "t_input",
                 "rows": "many",
                 "columns": [_column("k", "int"), _column("v", kind)],
@@ -1134,6 +1141,7 @@ def test_a_frames_keys_are_checked_with_a_query_only_when_it_is_lazy(lazy: bool)
             {
                 "name": "t",
                 "side": "input",
+                "previous": False,
                 "port": "t_input",
                 "rows": "many",
                 "columns": [_column("k", "int"), _column("v", "float")],

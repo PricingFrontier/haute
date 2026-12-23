@@ -180,6 +180,7 @@ const formOf = (pages: Page[], tables: SchemaTable[] = [policy, items, premium])
   schema: { tables },
   pages,
   sample: {},
+  previous: null,
 })
 
 describe("withPrice", () => {
@@ -329,6 +330,16 @@ describe("sheetVisibility", () => {
     // The sheet's section and the component in it are hidden with it.
     expect([unticked.pages.has("p_bi"), unticked.sections.has("s_p_bi"), unticked.widgets.has("w_bi")]).toEqual([false, false, false])
     expect([...unticked.hidden]).toEqual([columnKey("policy", "class")])
+  })
+
+  it("reads an entry that says no transaction type as new, as the server does", () => {
+    const details: SchemaTable = { name: "quote_details", rows: "one", outputs: [], inputs: [column("transaction_type")] }
+    const adjusted: Condition = { table: "quote_details", column: "transaction_type", op: "not_equals", values: ["new"], field: null, days: 0 }
+    const pages = [page("p_type", [collection("w_type", [["quote_details", "transaction_type"]])]), page("p_change", [], { match: "all", conditions: [adjusted] })]
+    const detailed = formOf(pages, [details])
+    const shows = (row: Record<string, string>): boolean => sheetVisibility(detailed, { quote_details: [row] }).pages.has("p_change")
+
+    expect([shows({}), shows({ transaction_type: "new" }), shows({ transaction_type: "mta" })]).toEqual([false, false, true])
   })
 
   it("keeps a Text Box's column in the quote while the box shows, and leaves it out while it is hidden", () => {

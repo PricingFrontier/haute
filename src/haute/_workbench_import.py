@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 
 from haute._workbench_config import WorkbenchError
 from haute._workbench_form import (
+    CHANGE_DETAILS,
     QUOTE_DETAILS_NAME,
     CsvImport,
     ExcelImport,
@@ -829,14 +830,17 @@ def _http_rows(
 
 def read_columns(table: SchemaTable, widget: ImportWidget) -> list[SchemaColumn]:
     """The columns of *table* an Import reads: each input an underwriter types (the details
-    the app sets aside), and the index, which an update by key matches rows by."""
-    managed = (
-        managed_details(table.columns[0].name) if table.name == QUOTE_DETAILS_NAME else frozenset()
+    the app sets aside, and those saying what a change is, keyed as it is made), and the
+    index, which an update by key matches rows by."""
+    aside = (
+        managed_details(table.columns[0].name) | CHANGE_DETAILS.keys()
+        if table.name == QUOTE_DETAILS_NAME
+        else frozenset()
     )
     return [
         column
         for column in table.inputs
-        if column.name not in managed
+        if column.name not in aside
         and (column.index in (None, "typed") or (widget.mode == "update" and column.index))
     ]
 

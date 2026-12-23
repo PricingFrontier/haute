@@ -1,4 +1,4 @@
-/** The one check of each ISO 8601 calendar form the browser validates. */
+/** The one check of each ISO 8601 calendar form the browser validates, and how a day reads in words. */
 
 const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/
 /** Up to nine fraction digits: a nanosecond datetime or time keeps its whole value. */
@@ -16,6 +16,10 @@ export function isDay(text: string): boolean {
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
   return day <= days
 }
+
+/** A day as the browser's language writes one, `8 Aug 2026`; any other text as it is. */
+export const dayText = (text: string): string =>
+  isDay(text) ? new Date(`${text}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : text
 
 /** A real time of day HH:MM:SS, with optional fraction and a Z or ±HH:MM offset. */
 export function isTime(text: string): boolean {

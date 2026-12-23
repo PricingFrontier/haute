@@ -118,7 +118,7 @@ A CSV saved from Excel reads as it is.
 
 Every workbench has Haute's own table, `quote_details`. It is first in the schema and stays there.
 
-It is one row of the quote's administration, the same for every company and line of business. The underwriter app keeps it with each saved quote and lists it on its Quotes page.
+It is one row of the quote's administration, the same for every company and line of business. The underwriter app keeps it with each saved quote and lists quotes by it.
 
 Its columns are fixed, in this order:
 
@@ -129,19 +129,22 @@ Its columns are fixed, in this order:
 | **quote_name** | The quote's name, keyed in the New quote window and never changed after |
 | **insured**, **broker**, **inception_date**, **expiry_date** | Typed by the underwriter |
 | **is_renewal** | A tick box: ticked for a quote made with the app's **Renew**, and ticked by the underwriter for a renewal started any other way |
+| **transaction_type** | Set by the app: `new` for a quote, `mta` for a mid-term adjustment (MTA) of a policy, `cancellation` for a cancellation of one |
+| **effective_date** | The day an MTA or a cancellation takes effect. Empty on a quote |
+| **cancellation_reason**, **cancellation_fee** | Why a policy is cancelled, and the fee for it. Empty on a quote and on an MTA |
 | **stage**, **assignee**, **archived** | Set by the app |
 | **created_date**, **created_by** | Set by the app: when the quote was made, and by whom |
 | **modified_date**, **modified_by** | Set by the app: when the quote was last saved or changed, and by whom |
 | **haute_version** | Set by the app: the version of Haute it ran then |
 | **validation_passed** | Set by the app: ticked when the quote as last saved passes every check **Mark final** makes |
 
-The schema pane lists nine of them: the reference and option under **Keys**, then **quote_name**, **insured**, **broker**, **inception_date**, **expiry_date**, **is_renewal** and **validation_passed**. It doesn't list the other columns the app sets.
+The schema pane lists thirteen of them: the reference and option under **Keys**, then **quote_name**, **insured**, **broker**, **inception_date**, **expiry_date**, **is_renewal**, **transaction_type**, **effective_date**, **cancellation_reason**, **cancellation_fee** and **validation_passed**. It doesn't list the other columns the app sets.
 
-Put the table's columns on the sheets as any other columns, with labels, groups, help and placeholders. The ones your underwriters type can have defaults and rules too. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
+Put the table's columns on the sheets as any other columns, with labels, groups, help and placeholders. The ones your underwriters type can have defaults and rules too. Of the three that say what a change is, **cancellation_reason** can have allowed values and **cancellation_fee** a smallest and a largest value; they take no other rule and no default. Anything else about a quote, such as its currency or how long the offer stands, goes in a table of your own.
 
-The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. Preview acts as the app does: none of these takes typing there, and the reference and option show `PREVIEW` and 1.
+The reference and the columns the app sets take no typing on the sheets, and no rules or default. **quote_name** takes no typing on the sheets either. On a quote, nor do **effective_date**, **cancellation_reason** and **cancellation_fee**. Preview acts as the app does: none of these takes typing there, the reference and option show `PREVIEW` and 1, and **transaction_type** shows `new`.
 
-The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal.
+The pipeline receives `quote_details` as any other input, whatever the sheets hide, so a rule can read a quote's inception date or whether it is a renewal. **transaction_type** is never empty there: a quote saved before the column was added reads as `new`.
 
 The exceptions are not sent to the pipeline. They stay with the quote, so assigning or archiving a quote never changes what it was priced on:
 

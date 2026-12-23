@@ -1,0 +1,285 @@
+{
+  "note": "Preview's sample as priced, and made a cancellation from 2026-09-01: the browser makes `changed` (policyChange.test.ts) and the server prices on it every input the version holds (tests/test_workbench_previous.py).",
+  "form": {
+    "version": 1,
+    "name": "x",
+    "theme": {"sheet_color": null, "background_color": null, "border_color": null, "font_color": null, "input_cell_color": null, "output_cell_color": null},
+    "schema": {
+      "tables": [
+        {
+          "name": "quote_details",
+          "rows": "one",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_name", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "insured", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "broker", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "inception_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "expiry_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "is_renewal", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "transaction_type", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "effective_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "cancellation_reason", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "cancellation_fee", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "stage", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "assignee", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "archived", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "created_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "created_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "modified_date", "type": "date", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "modified_by", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "haute_version", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "validation_passed", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "policy",
+          "rows": "one",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "state", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "alarm", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "flood", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "excess", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "covers",
+          "rows": "many",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {
+              "name": "peril",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": ["Fire", "Flood", "Theft"],
+              "options_source": {"file": "lists.csv", "column": "peril"},
+              "validation": false,
+              "validation_message": "",
+              "index": "values",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {"name": "included", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "limit", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "extensions",
+          "rows": "many",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {
+              "name": "extension",
+              "type": "str",
+              "label": "",
+              "group": "",
+              "required": false,
+              "min": null,
+              "max": null,
+              "options": ["Glass", "Keys"],
+              "options_source": {"file": "lists.csv", "column": "extension"},
+              "validation": false,
+              "validation_message": "",
+              "index": "values",
+              "help": "",
+              "placeholder": "",
+              "default_value": "",
+              "number_format": "general",
+              "decimal_places": null,
+              "use_grouping": true
+            },
+            {"name": "chosen", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "items",
+          "rows": "many",
+          "inputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "row_number", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": "numbered", "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "value", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "alarmed", "type": "bool", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ],
+          "outputs": []
+        },
+        {
+          "name": "pricing",
+          "rows": "one",
+          "inputs": [],
+          "outputs": [
+            {"name": "quote_reference", "type": "str", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "quote_option", "type": "int", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true},
+            {"name": "premium", "type": "float", "label": "", "group": "", "required": false, "min": null, "max": null, "options": [], "options_source": null, "validation": false, "validation_message": "", "index": null, "help": "", "placeholder": "", "default_value": "", "number_format": "general", "decimal_places": null, "use_grouping": true}
+          ]
+        }
+      ]
+    },
+    "pages": [
+      {
+        "id": "p",
+        "title": "Sheet 1",
+        "width": 1280,
+        "show_when": {"match": "all", "conditions": []},
+        "sections": [
+          {
+            "id": "s",
+            "title": "s",
+            "height": 260,
+            "show_when": {"match": "all", "conditions": []},
+            "collapse": "never",
+            "description": "",
+            "widgets": [
+              {
+                "id": "w0",
+                "name": "w0",
+                "x": 0,
+                "y": 0,
+                "w": 400,
+                "h": 100,
+                "type": "collection",
+                "title": "",
+                "fields": [{"table": "policy", "column": "state"}, {"table": "policy", "column": "alarm"}],
+                "show_when": {"match": "all", "conditions": []},
+                "collapse": "never",
+                "columns": 3,
+                "labels": "above",
+                "density": "comfortable",
+                "frame": true,
+                "font_size": 12,
+                "header": "plain",
+                "header_font_size": null,
+                "header_bold": false,
+                "header_wrap": false,
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "label_width": null,
+                "box_style": "solid",
+                "box_weight": "thin",
+                "box_color": null,
+                "box_align": "auto",
+                "box_width": null,
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": [],
+                "spacers": []
+              },
+              {
+                "id": "w1",
+                "name": "w1",
+                "x": 0,
+                "y": 120,
+                "w": 400,
+                "h": 100,
+                "type": "collection",
+                "title": "",
+                "fields": [{"table": "policy", "column": "flood"}, {"table": "policy", "column": "excess"}],
+                "show_when": {
+                  "match": "all",
+                  "conditions": [{"table": "policy", "column": "state", "op": "equals", "values": ["CA"], "field": null, "days": 0}]
+                },
+                "collapse": "never",
+                "columns": 3,
+                "labels": "above",
+                "density": "comfortable",
+                "frame": true,
+                "font_size": 12,
+                "header": "plain",
+                "header_font_size": null,
+                "header_bold": false,
+                "header_wrap": false,
+                "header_color": null,
+                "header_font_color": null,
+                "header_align": "auto",
+                "label_width": null,
+                "box_style": "solid",
+                "box_weight": "thin",
+                "box_color": null,
+                "box_align": "auto",
+                "box_width": null,
+                "frame_color": null,
+                "frame_weight": "thin",
+                "column_looks": [],
+                "spacers": []
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "sample": {
+      "quote_details": [{"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31"}],
+      "policy": [{"state": "NY", "excess": "500"}],
+      "extensions": [{"extension": "Keys", "chosen": true}],
+      "items": [{"value": "10"}, {}, {"value": "30", "alarmed": true}]
+    },
+    "previous": null
+  },
+  "price": {
+    "sample": {
+      "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+      "policy": {"state": "NY", "alarm": false},
+      "covers": [
+        {"peril": "Fire", "included": false},
+        {"peril": "Flood", "included": false},
+        {"peril": "Theft", "included": false}
+      ],
+      "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
+      "items": [
+        {"row_number": 1, "value": 10.0, "alarmed": false},
+        {"row_number": 3, "value": 30.0, "alarmed": true}
+      ]
+    },
+    "tables": {"pricing": [{"quote_reference": "PREVIEW", "quote_option": 1, "premium": 100}]}
+  },
+  "changed": {
+    "sample": {
+      "quote_details": [
+        {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false, "transaction_type": "cancellation", "effective_date": "2026-09-01"}
+      ],
+      "policy": [{"state": "NY", "alarm": false}],
+      "covers": [
+        {"peril": "Fire", "included": false},
+        {"peril": "Flood", "included": false},
+        {"peril": "Theft", "included": false}
+      ],
+      "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
+      "items": [{"value": "10", "alarmed": false}, {}, {"value": "30", "alarmed": true}]
+    },
+    "previous": {
+      "inputs": {
+        "quote_details": {"quote_name": "Fleet", "inception_date": "2026-01-01", "expiry_date": "2026-12-31", "is_renewal": false},
+        "policy": {"state": "NY", "alarm": false},
+        "covers": [
+          {"peril": "Fire", "included": false},
+          {"peril": "Flood", "included": false},
+          {"peril": "Theft", "included": false}
+        ],
+        "extensions": [{"extension": "Glass", "chosen": false}, {"extension": "Keys", "chosen": true}],
+        "items": [
+          {"row_number": 1, "value": 10.0, "alarmed": false},
+          {"row_number": 3, "value": 30.0, "alarmed": true}
+        ]
+      },
+      "outputs": {"pricing": {"premium": 100}}
+    }
+  }
+}

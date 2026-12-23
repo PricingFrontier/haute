@@ -1071,8 +1071,17 @@ def _removed_note(
 
 def _column(schema: StoreSchema, step: Step) -> Column[Any]:
     """A fresh copy of the store's column *step* adds, nullable as every column a table gains."""
-    found = schema.by_name(step.table_key).table.c[str(step.column)]
+    activity = step.table_key == ACTIVITY_TABLE
+    table = schema.activity if activity else schema.by_name(step.table_key).table
+    found = table.c[str(step.column)]
     return Column(found.name, found.type, nullable=True)
+
+
+#: What a script made from an earlier form cannot see, as a note heads it.
+HAUTE_COLUMNS_NOTE = (
+    "columns of Haute's own, which a new version of Haute can add to quote_details: the schema "
+    "pane's Compare against the database finds those it is missing and writes them"
+)
 
 
 def offline_plan(
@@ -1082,6 +1091,9 @@ def offline_plan(
     *provider*'s engine. It sees no catalogue, so a rename of the quote's reference reaches
     the tables *base* holds and Haute's activity, and its script says what it cannot see."""
     made = plan(structure(form), None if base is None else structure(base), provider=provider)
+    if base is not None:
+        # Both forms hold quote_details as this Haute makes it, so neither says what it added.
+        made = replace(made, notes=(*made.notes, HAUTE_COLUMNS_NOTE))
     if not any(step.kind == "rename reference" for step in made.steps):
         return made
     return replace(
