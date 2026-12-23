@@ -766,8 +766,9 @@ override over the refund.
   after it, and 0 once cancelled. Under an override the difference is the charge typed, put
   back to a full term: charge x days in the policy / days left. A cancellation so refunds the
   unused part of everything charged, and nothing for a charge that was waived.
-- **Rounding.** A charge is rounded once, half away from zero, to the premium column's decimal
-  places. The premium in force is not rounded.
+- **Rounding.** A charge, worked out or typed, is rounded once, half away from zero, to the
+  premium column's decimal places, and an override is put back to a full term as rounded. The
+  premium in force is not rounded.
 
 A policy at 12,000, a ferry sold for 8,000 and a tug for 4,000, with 146 of its 365 days left.
 The effective date's rates are all 10% higher:
@@ -793,15 +794,27 @@ never a refusal, where the figure may not be what was paid:
   are not in the pipeline any more, a charge was typed over, or an earlier MTA was priced on
   its effective date's rates;
 - on the effective date's rates, when a row is taken off or the premium falls (the fourth and
-  sixth rows above): what is taken off is refunded at that day's price.
+  sixth rows above): what is taken off is refunded at that day's price;
+- on either, when the premium in force falls below 0, as a large refund typed near the end of the
+  policy makes it, and on a cancellation that then charges the customer. The sum still adds up,
+  so nothing is changed for them; the underwriter can type over it.
 
-When either version cannot be priced, or its premium is empty, Haute works out no charge and
-says why, and the underwriter types one. An empty premium is never read as 0.
+*What a change needs.* An empty premium is never read as 0:
+
+- The MTA's own details have to price, with a premium, and pass every check, as any quote does to
+  be marked final. An override does not stand in for that.
+- When only the version being changed cannot be priced, Haute works out no charge and says why,
+  and the underwriter types one. The MTA is then saved, actioned and exported as any other.
+- No quote is marked final or actioned with its premium empty, so every policy starts with a
+  premium in force. One bound before the column was ticked takes no change until its premium in
+  force is filled in with SQL, and says so.
 
 *The premium column.* The analyst ticks **Premium** on one numeric output of a one-row table, as
 a True/false output is marked a validation. Haute does not guess it from a name or a currency
-format, and keeps no tax or commission rules. With none ticked, an MTA or a cancellation is
-still made, and its charge is typed.
+format, and keeps no tax or commission rules. Ticking it gives the column 2 decimal places where
+it has none set, and the analyst can choose another number, none included. With no column
+ticked, **MTA** and **Cancel policy** are greyed out, in the app and in Preview, saying that no
+output is marked as the premium.
 
 *The rates.* Haute tells the pipeline which rates by a date, `quote_details.rating_date`: the
 inception date, or an MTA's effective date when that was chosen. The pipeline looks its rates up
@@ -842,11 +855,14 @@ and a change that extends the policy.
 one column ticked and nothing else built, and the notices show on the rows named. A second MTA,
 and a cancellation after it, start from the premium in force the change before them left. The
 amounts charged, read with SQL, add up to the policy's cost worked out day by day, to within the
-rounding of each. A cancellation is saved, actioned, undone and exported with no pricing. No
+rounding of each. On a 365-day policy at 365, 10 typed with two days left makes the premium in
+force 2,190; an MTA adding 365 on the last day charges 1; and cancelling that day refunds 7. An
+MTA whose old version cannot be priced is actioned on a typed charge, and one whose own details
+cannot be is not. A cancellation is saved, actioned, undone and exported with no pricing. No
 pipeline node reads the version a change is made from.
 
-**Dependencies:** None. A premium column renamed without its values (WB-82) leaves the old version
-with no premium, which Haute says and does not price.
+**Dependencies:** None. The premium in force is Haute's own column, so renaming the premium column
+(WB-82) loses none.
 
 **Evidence:** `src/haute/_workbench_input.py` (the `previous_<table>` ports and the reading of
 `haute_previous`); `src/haute/_workbench_form.py::SchemaColumn` (`validation`, which the tick
