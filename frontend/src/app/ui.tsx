@@ -13,9 +13,11 @@ import { CHANGE_LABEL, quoteKind } from "./quoteActions"
 import { STAGE_LABEL, STATUS_LABEL } from "./quoteValues"
 
 export const BUTTON = "toolbar-btn inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium disabled:opacity-50"
+/** A row of the quotes' list or of a policy's entries, the two of one height. */
+export const ROW = "h-11 transition-colors hover:bg-[var(--bg-hover)]"
 /** A text button in a list's row, and the filled one beside it, of one size. */
-export const ROW_BUTTON = "toolbar-btn inline-flex items-center rounded-md px-2 py-px text-[11px] font-medium"
-export const ROW_FILL_BUTTON = "toolbar-fill toolbar-fill-save toolbar-fill-compact inline-flex items-center"
+export const ROW_BUTTON = "toolbar-btn inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium"
+export const ROW_FILL_BUTTON = "toolbar-fill toolbar-fill-save toolbar-fill-row inline-flex items-center"
 export const ICON_BUTTON = "toolbar-btn inline-flex items-center rounded-md p-1 disabled:opacity-50"
 export const FILL_BUTTON = "toolbar-fill toolbar-fill-save inline-flex items-center gap-1 px-2.5"
 /** The toolbar's fill shares its row equally; a fill button outside the toolbar is as wide as its label. */
@@ -36,7 +38,7 @@ function Chip({ look, testId, children }: { look: keyof typeof STAGE_STYLE; test
   return (
     <span
       data-testid={testId}
-      className="inline-flex h-[18px] shrink-0 items-center rounded px-1.5 text-[10px] font-semibold tracking-wide whitespace-nowrap uppercase"
+      className="inline-flex h-5 shrink-0 items-center rounded px-1.5 text-[11px] font-semibold tracking-wide whitespace-nowrap uppercase"
       style={{ color: style.color, background: style.background, border: `1px solid ${style.border}` }}
     >
       {children}

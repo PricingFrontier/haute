@@ -17,7 +17,7 @@ import { relativeTime } from "../utils/relativeTime"
 import { entryName } from "./quoteActions"
 import { detailLabel, fullTime, listColumns, listValue, QUOTES_RECHECK_MS, referenceLabel, referenceWords, STATUS_LABEL } from "./quoteValues"
 import { navigate, newQuotePath, policyPath, quotesPath, quotesQueryOf } from "./route"
-import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW_FILL_BUTTON } from "./ui"
+import { BUTTON, Collapsible, FILL_BUTTON, FILL_STYLE, ICON_BUTTON, PolicyStatusChip, ROW, ROW_FILL_BUTTON } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import useQuoteListStore from "./useQuoteListStore"
@@ -230,7 +230,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto">
-          <table className="w-full border-collapse text-xs" aria-label={view.label}>
+          <table className="w-full border-collapse text-[13px]" aria-label={view.label}>
             <thead className="sticky top-0 z-10" style={{ background: "var(--bg-elevated)" }}>
               <tr className="text-left text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase" style={{ color: "var(--text-secondary)" }}>
                 <th className="h-7 px-3 font-semibold">{referenceLabel(form)}</th>
@@ -249,7 +249,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
             <tbody>
               {status === "loading" &&
                 Array.from({ length: 6 }, (_, row) => (
-                  <tr key={`placeholder-${row}`} aria-hidden="true" className="h-7" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+                  <tr key={`placeholder-${row}`} aria-hidden="true" className="h-11" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
                     <td colSpan={span} className="px-3">
                       <div className="h-2.5 animate-pulse rounded" style={{ background: "var(--bg-hover)", width: `${60 + ((row * 13) % 35)}%` }} />
                     </td>
@@ -297,10 +297,10 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                   <tr
                     key={policy.reference}
                     data-testid={`policy-row-${policy.reference}`}
-                    className="h-7 transition-colors hover:bg-[var(--bg-hover)]"
+                    className={ROW}
                     style={{ borderBottom: "1px solid var(--border-subtle)" }}
                   >
-                    <td className="px-3 font-mono text-[11px] whitespace-nowrap" style={{ color: "var(--text-accent)" }}>
+                    <td className="px-3 font-mono whitespace-nowrap" style={{ color: "var(--text-accent)" }}>
                       {policy.reference}
                     </td>
                     <td className="max-w-[280px] truncate px-2 font-medium" style={{ color: "var(--text-primary)" }} title={policy.title}>

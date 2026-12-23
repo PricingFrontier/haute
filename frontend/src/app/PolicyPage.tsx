@@ -19,7 +19,7 @@ import AppHeader from "./AppHeader"
 import { archiveBlock, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
-import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
+import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
 import useAppStore from "./useAppStore"
 import useNewQuoteStore from "./useNewQuoteStore"
 import { editQuote } from "./useOpenQuoteStore"
@@ -180,7 +180,7 @@ function LeadingActions({ leading, policy }: { leading: WorkbenchAppPolicyQuote;
 
 const HEAD = "h-7 px-2 font-semibold"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [190, 120, null, 120, 90, 150, 90, 190] as const
+const WIDTHS = [210, 120, null, 120, 95, 140, 90, 235] as const
 
 /** A term of the policy: its dates, the policies it was renewed from and to, and its entries in the order they were made. */
 function Term({ term, policy, entries, referenceHeading }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; referenceHeading: string }) {
@@ -203,7 +203,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
         {from !== null && <span style={MUTED}>Renewed from {link(from)}</span>}
         {to.length > 0 && <span className="flex flex-wrap gap-x-1.5" style={MUTED}>Renewed to {to.map(({ reference }) => link(reference))}</span>}
       </div>
-      <table className="w-full min-w-[1140px] table-fixed border-collapse" aria-label={`Term ${term}`}>
+      <table className="w-full min-w-[1240px] table-fixed border-collapse text-[13px]" aria-label={`Term ${term}`}>
         <colgroup>
           {WIDTHS.map((width, column) => (
             <col key={column} style={width === null ? undefined : { width }} />
@@ -286,7 +286,7 @@ function Entry({ entry }: { entry: WorkbenchAppPolicyQuote }) {
   ]
   const mark = (Icon: LucideIcon, said: string, color: string) => <Icon size={14} role="img" aria-label={said} style={{ color }} />
   return (
-    <tr data-testid={`entry-${label}`} className="h-7 transition-colors hover:bg-[var(--bg-hover)]" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+    <tr data-testid={`entry-${label}`} className={ROW} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
       <td className="px-2 font-medium whitespace-nowrap" style={{ color: "var(--text-primary)" }}>
         {entryName(entry)}
         {entry.endorsements > 0 && (
@@ -296,7 +296,7 @@ function Entry({ entry }: { entry: WorkbenchAppPolicyQuote }) {
           </span>
         )}
       </td>
-      <td className="truncate px-2 font-mono text-[11px]" style={{ color: "var(--text-accent)" }} title={label}>
+      <td className="truncate px-2 font-mono" style={{ color: "var(--text-accent)" }} title={label}>
         {label}
       </td>
       <td className="px-2">
