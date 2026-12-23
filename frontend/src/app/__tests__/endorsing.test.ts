@@ -114,8 +114,9 @@ describe("applyBlock", () => {
 
 describe("an endorsement kept in this browser", () => {
   const form = endorsedForm()
-  const kept = (values: Values, extra: Partial<EndorsementDraft> = {}): EndorsementDraft => ({
-    ...keptSheets(form, OPENED, values), values, opened: OPENED, contents: 1, effective: "2026-04-01", places: {}, keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
+  /** `values` as this browser keeps them, typed on the sheets of `on`, opened with `opened`. */
+  const kept = (values: Values, { on = form, opened = OPENED, ...extra }: Partial<EndorsementDraft> & { on?: FormSpec } = {}): EndorsementDraft => ({
+    ...keptSheets(on, opened, values), contents: 1, effective: "2026-04-01", keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
   })
 
   it("is kept apart from a draft of the same quote, and only read whole", () => {
@@ -145,63 +146,57 @@ describe("an endorsement kept in this browser", () => {
     expect(back.dropped).toEqual([])
   })
 
-  it("leaves as it is stored a row the sheets have gained, one taken off staying off", () => {
+  it("leaves as it is stored a row the sheets have gained", () => {
     const flood = { $row: "FLOOD", peril: "FLOOD", clause: "As agreed" }
     const [eq, aop] = OPENED.perils
-    const typed: Values = { ...OPENED, perils: [{ ...eq, clause: "y" }] }
+    const typed: Values = { ...OPENED, perils: [{ ...eq, clause: "y" }, aop] }
 
     const back = restored(form, { ...OPENED, perils: [aop, flood, eq] }, kept(typed))
 
-    expect(back.values.perils).toEqual([{ ...eq, clause: "y" }, flood])
+    expect(back.values.perils).toEqual([aop, flood, { ...eq, clause: "y" }])
     expect(back.dropped).toEqual([])
   })
 
-  /** The sheets with a crew, a table without outputs, its rows by their numbers or by a berth typed. */
-  const crewed = (index: "typed" | "numbered") => {
+  /** The sheets with a crew, a table without outputs, its rows told apart by a berth: typed, numbered or of `options`. */
+  const crewed = (index: "typed" | "numbered" | "values", options: string[] = []) => {
     const sheets = endorsedForm()
-    sheets.schema.tables.push(table("crew", { rows: "many", inputs: [column("berth", { type: "int", index }), column("name")] }))
+    const berth = index === "values" ? column("berth", { type: "int", index, options, options_source: { file: "berths.csv", column: "berth" } }) : column("berth", { type: "int", index })
+    sheets.schema.tables.push(table("crew", { rows: "many", inputs: [berth, column("name")] }))
     return sheets
   }
   const [two, one] = [{ $row: "2", berth: "2", name: "Bo" }, { $row: "1", berth: "1", name: "Al" }]
   const since = crewed("numbered")
-  const were: Values = { ...OPENED, crew: [two, one] }
   const are: Values = { ...OPENED, crew: [one, two] }
 
   it("leaves the rows of a table nobody rearranged where the quote has them now", () => {
     // The index lost its allowed values, whose order its rows were in, so a row's place is now its number.
-    const elsewhere = restored(since, are, kept({ ...were, policy: [{ state: "CA", year: "2020" }] }, { opened: were }))
+    const [on, were] = [crewed("values", ["2", "1"]), { ...OPENED, crew: [two, one] }]
+    const elsewhere = restored(since, are, kept({ ...were, policy: [{ state: "CA", year: "2020" }] }, { on, opened: were }))
     expect(elsewhere).toEqual({ values: { ...are, policy: [{ state: "CA", year: "2020" }] }, dropped: [] })
 
-    const cell = restored(since, are, kept({ ...were, crew: [{ ...two, name: "Cy" }, one] }, { opened: were }))
+    const cell = restored(since, are, kept({ ...were, crew: [{ ...two, name: "Cy" }, one] }, { on, opened: were }))
     expect(cell).toEqual({ values: { ...are, crew: [one, { ...two, name: "Cy" }] }, dropped: [] })
   })
 
-  it("names the rows added and taken off that no longer have the places they were typed in", () => {
-    const back = restored(since, are, kept({ ...were, crew: [{ name: "Di" }, { ...one, name: "Ed" }] }, { opened: were }))
-    expect(back.values.crew).toEqual([{ ...one, name: "Ed" }, two])
-    expect(back.dropped).toEqual(["crew.name", "crew"])
-  })
-
   it("takes no row the sheets filled in for an allowed value as one added", () => {
-    const allowed = endorsedForm()
-    const berth = column("berth", { type: "int", index: "values", options: ["1", "99", "2"], options_source: { file: "berths.csv", column: "berth" } })
-    const crew = table("crew", { rows: "many", inputs: [berth, column("name")] })
-    allowed.schema.tables.push(crew)
+    const on = crewed("values", ["1", "99", "2"])
+    const crew = on.schema.tables.filter(({ name }) => name === "crew")
     // Typed as the grid types it: every allowed value then has its row.
-    const held = withPresetRows(allowed.schema, are)
-    const grid = { inputs: [crew], held, layout: inputRowLayout([crew], held), start: 3 }
+    const held = withPresetRows(on.schema, are)
+    const grid = { inputs: crew, held, layout: inputRowLayout(crew, held), start: 3 }
     const typed: Values = { ...are, ...withGridCells(grid, [{ table: "crew", row: 0, column: "name", value: "Ed" }]) }
     expect(typed.crew).toHaveLength(3)
-    const draft = kept(typed, keptSheets(allowed, are, typed))
+    const draft = kept(typed, { on, opened: are })
 
     expect(restored(since, are, draft)).toEqual({ values: { ...are, crew: [{ ...one, name: "Ed" }, two] }, dropped: [] })
     expect(restored(endorsedForm(), OPENED, draft).dropped).toEqual(["crew.name"])
   })
 
   it("puts a row added back among the others only while its place says what it did", () => {
-    const sheets = crewed("typed")
-    const added = kept({ ...are, crew: [one, { berth: "9", name: "Di" }, { ...two, berth: "3" }] }, keptSheets(sheets, are, { ...are, crew: [one, { berth: "9", name: "Di" }, { ...two, berth: "3" }] }))
-    expect(restored(sheets, are, added)).toEqual({ values: { ...are, crew: added.values.crew }, dropped: [] })
+    const on = crewed("typed")
+    const crew = [one, { berth: "9", name: "Di" }, { ...two, berth: "3" }]
+    const added = kept({ ...are, crew }, { on, opened: are })
+    expect(restored(on, are, added)).toEqual({ values: { ...are, crew }, dropped: [] })
 
     // The index numbers its rows now: put between them, the row would take the second one's number.
     const back = restored(since, are, added)
@@ -209,10 +204,72 @@ describe("an endorsement kept in this browser", () => {
     expect(back.dropped).toEqual(["crew.berth", "crew.name"])
   })
 
+  it("puts nothing under a value the sheets give no row, a stored row keeping its own", () => {
+    const rekeyed = kept({ ...are, crew: [{ ...one, berth: "9" }, two] }, { on: crewed("typed"), opened: are })
+    expect(restored(crewed("values", ["1", "2"]), are, rekeyed)).toEqual({ values: are, dropped: ["crew.berth"] })
+
+    const filled = kept({ ...are, crew: [one, { berth: "99", name: "Di" }, two] }, { on: crewed("values", ["1", "99", "2"]), opened: are })
+    expect(restored(crewed("values", ["99", "2", "1"]), are, filled)).toEqual({ values: { ...are, crew: [one, two, { berth: "99", name: "Di" }] }, dropped: [] })
+    expect(restored(crewed("values", ["1", "2"]), are, filled)).toEqual({ values: are, dropped: ["crew.name"] })
+  })
+
+  it("shows on any sheets everything typed on any others, or names it, and nothing nobody typed", () => {
+    const single = endorsedForm()
+    single.schema.tables.push(table("crew", { inputs: [column("berth"), column("name")] }))
+    const kinds = { typed: crewed("typed"), numbered: since, values: crewed("values", ["1", "99", "2"]), other: crewed("values", ["2", "7", "99"]), single, none: endorsedForm() }
+    type Kind = keyof typeof kinds
+    /** The crew as the sheets of `kind` open them: of a table of values, those allowed, and of one of one row, that row. */
+    const opens = (kind: Kind): Values => {
+      if (kind === "none") return OPENED
+      if (kind === "single") return { ...OPENED, crew: [{ berth: "1", name: "Al" }] }
+      return kind === "other" ? { ...OPENED, crew: [two] } : are
+    }
+    const edits: Record<Exclude<Kind, "none">, Values["crew"][]> = {
+      typed: [[one, two], [{ ...one, name: "Ed" }, two], [{ ...one, name: "" }, two], [one, { ...two, berth: "3" }], [two], [two, one], [{ berth: "99", name: "Di" }, one, two], [{ ...two, name: "Ed" }, { berth: "7", name: "Di" }]],
+      numbered: [[one, two], [{ ...one, name: "Ed" }, two], [two], [two, one], [one, { name: "Di" }, two], [one, two, { name: "Di" }]],
+      values: [[one, two], [{ ...one, name: "Ed" }, two], [one, { berth: "99", name: "Di" }, { ...two, name: "" }]],
+      other: [[two], [{ ...two, name: "Ed" }, { berth: "7", name: "Di" }], [{ berth: "99", name: "Di" }, two]],
+      single: [[{ berth: "1", name: "Al" }], [{ berth: "5", name: "" }]],
+    }
+    const cells = (row: Record<string, unknown> | undefined) => ["berth", "name"].map((name) => row?.[name] || "")
+    for (const [told, typings] of Object.entries(edits) as [Exclude<Kind, "none">, Values["crew"][]][]) {
+      for (const crew of typings) {
+        for (const by of Object.keys(kinds) as Kind[]) {
+          const said = `${JSON.stringify(crew)} typed on ${told}, put back on ${by}`
+          const [was, now] = [opens(told).crew, opens(by).crew ?? []]
+          const { values, dropped } = restored(kinds[by], opens(by), kept({ ...opens(told), crew }, { on: kinds[told], opened: opens(told) }))
+          const shown = by === "none" ? [] : (withPresetRows(kinds[by].schema, values) as Values).crew
+          for (const row of crew) {
+            const stood = told === "single" ? was[0] : was.find((held) => held.$row === row.$row && "$row" in row)
+            const typed = (["berth", "name"] as const).filter((cell) => (row[cell] || "") !== (stood?.[cell] || "") && !(cell === "berth" && (told === "values" || told === "other")))
+            const at = by === "single" ? shown[0] : row.$row === undefined ? shown.find((held) => held.$row === undefined && typed.every((cell) => held[cell] === row[cell])) : shown.find((held) => held.$row === row.$row)
+            for (const cell of typed) expect((at !== undefined && (at[cell] || "") === (row[cell] || "")) || dropped.includes(`crew.${cell}`), `${said}: ${cell}`).toBe(true)
+          }
+          // A stored row is there as it stands but for what was typed on it, unless it was taken off.
+          for (const stands of now.filter((row) => row.$row !== undefined)) {
+            const left = crew.find((row) => row.$row === stands.$row)
+            const off = left === undefined && was.some((row) => row.$row === stands.$row)
+            const at = shown.find((row) => row.$row === stands.$row)
+            expect(at !== undefined || off, `${said}: row ${stands.$row}`).toBe(true)
+            if (off && at !== undefined) expect(dropped, said).toContain("crew")
+            for (const [place, value] of cells(at ?? stands).entries()) expect([cells(stands)[place], cells(left)[place]], said).toContain(value)
+          }
+          // A row moved where its place is its number is where it was put.
+          const moved = told === "numbered" && was.some((row, at) => crew[at]?.$row !== row.$row)
+          if (moved && crew.some((row, at) => row.$row !== shown[at]?.$row)) expect(dropped, said).toContain("crew")
+          // Kept as it now is and put back on the same sheets, it is the same.
+          expect(shown.length === 0 ? values : restored(kinds[by], opens(by), kept({ ...values, crew: shown }, { on: kinds[by], opened: opens(by) })), said).toEqual(
+            shown.length === 0 ? values : { values, dropped: [] },
+          )
+        }
+      }
+    }
+  })
+
   it("names of a table the sheets no longer have what was changed alone", () => {
     const without = endorsedForm()
     const places = { [columnKey("crew", "name")]: "crew.name", [columnKey("crew", "berth")]: "crew.berth" }
-    const lost = (rows: Values[string]) => restored(without, OPENED, kept({ ...were, crew: rows }, { opened: were, places })).dropped
+    const lost = (crew: Values[string]) => restored(without, OPENED, kept({ ...are, crew }, { on: crewed("typed"), opened: are, places })).dropped
 
     expect(lost([two, one])).toEqual([])
     expect(lost([two, { ...one, name: "Ed" }])).toEqual(["crew.name"])

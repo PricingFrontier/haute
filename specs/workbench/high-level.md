@@ -3075,8 +3075,10 @@ Out of scope:
   as they open. So one kept across a release changes nothing nobody typed: a row the form allows
   again, a new column, what the store keeps outside the form and the order of rows nobody moved are
   as the quote has them. What was typed into a column or a row the sheets no longer show is named
-  and left out, as are the rows added to and taken off a table whose rows are known by their
-  places, their numbers, before the release or after it, where it changed them. One typed over
+  and left out. Rows go back as rows, added, taken off or moved, only on a table that tells its
+  rows apart as it did, by an index typed, by an index's allowed values, each with a row of its own,
+  or by their numbers, which are their places, where those are the same; on any other they are named
+  and left out, the cells typed on the rows it still has going back. One typed over
   contents the quote no longer has is only discarded, its rows being those of other contents.
   An endorsement whose answer was lost may have been made, so it is sent again as it was, as a
   save is: until it is answered its sheets take no typing, Cancel is off and Apply sends that
