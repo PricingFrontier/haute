@@ -47,7 +47,7 @@ without stopping Mark final.
 designed, and is separate from them.
 
 `WB-83` was asked for on 23 December 2026, once MTAs and cancellations had been tried in the
-app. One of its questions is still to be decided.
+app, and its rules were settled that day.
 
 ## Priorities
 
@@ -75,7 +75,7 @@ app. One of its questions is still to be decided.
 | WB-78 | Planned | P3 | A validation can be a warning: shown failing, without stopping Mark final. |
 | WB-80 | Planned | P3 | In the editor, an Import from a database waits out the analyst's first sign-in, as the Schema pane's read does. |
 | WB-82 | Planned | P3 | The SQL exported for a renamed field carries its saved values into the new column. |
-| WB-83 | Decision | P2 | The pipeline prices every quote for its full term, and Haute works out what an MTA or a cancellation charges from the premium columns the analyst ticks, an MTA on inception or today's rates as the underwriter chooses. |
+| WB-83 | Planned | P2 | The pipeline prices every quote for its full term, and Haute works out what an MTA or a cancellation charges from the premium columns the analyst ticks, an MTA on inception or today's rates as the underwriter chooses. |
 
 ## Planned improvements
 
@@ -780,6 +780,10 @@ nothing else, the same for a new quote and an MTA.
   charged: for a new quote or a renewal, the whole premium. A policy's cost is the charges of
   its bound and actioned transactions, and its cancellation fee. The two prices, the days and
   any reason are kept in the history.
+- **Refunds.** Decided on 23 December 2026: what is taken off a policy is refunded at what was
+  charged for it, never at a later price. So today's rates are for an MTA that adds premium.
+  One on today's rates that lowers the premium, or takes a row off, is refused, saying to make
+  the reduction as an MTA of its own on inception rates, and the addition after it.
 - **When inception rates do not give what is held.** The pipeline has not kept the old rates,
   the premium was an agreed one, or an earlier MTA was priced on its own day's rates. No
   formula is then right every time, so Haute says so and shows its figure, and the underwriter
@@ -804,21 +808,18 @@ left:
 | The same | Today's, all up 10% | 13,200 | 16,500 | 15,300 | 1,320 |
 | Nothing that is rated | Today's, all up 10% | 13,200 | 13,200 | 12,000 | 0 |
 | The first tug taken off | Inception | 12,000 | 8,000 | 8,000 | -1,600 |
-| The same | Today's, all up 10% | 13,200 | 8,800 | 7,600 | -1,760 |
-| The same | Today's, tugs up 50% | 14,000 | 8,000 | 6,000 | -2,400 |
+| The same | Today's, all up 10% | 13,200 | 8,800 | Refused | |
 | Cancelled, with a fee of 50 | Not priced | | | 0 | -4,800, and the fee |
 
-On today's rates a vessel added pays them and the others keep the price they were sold at. One
-taken off is refunded at them too, which is not what was paid for it: 1,600 is.
+On today's rates a vessel added pays them and the others keep the price they were sold at. The
+fifth row would refund 1,760 for a tug that 1,600 was paid for. A tug swapped for one worth the
+same shows why the two are kept apart: one MTA on today's rates would charge nothing, where
+taking the first off returns 1,600 and adding the second charges 1,760.
 
 Set aside: the new price less the held one, which charges a rate rise on vessels nobody
 touched (1,800 in the second row); held x price after / price before, which is wrong for a
 vessel added, or taken off, when only one type's rates moved; and inception rates by running
 the release the policy was bound on, which needs every past release kept with the data it read.
-
-To decide first: whether a refund on today's rates also needs the underwriter's agreement.
-Recommended: no. They chose the rates, and the page shows the price before, what is held and
-the refund.
 
 The specification then settles: what the app offers while no column is ticked; what Action
 needs of a cancellation, which would have no price of the running release, and what its other
@@ -827,9 +828,10 @@ has its premium typed; how a save and an endorsement compare prices, once a tick
 differ from what the pipeline answered; and a table that already has a `<name>_charged`
 column.
 
-Two things Haute cannot see, for the docs: a pipeline that works out part of a year itself is
-charged for part of it twice; and rates that move in opposite directions can leave the price
-before equal to what is held. A flat fee is an output left unticked.
+Three things Haute cannot see, for the docs: a pipeline that works out part of a year itself is
+charged for part of it twice; rates that move in opposite directions can leave the price
+before equal to what is held; and an MTA on today's rates that raises one value and lowers
+another, taking no row off, nets the two. A flat fee is an output left unticked.
 
 Not in the first version: premiums and refunds for each vessel or other row, which need a
 place for the refund of a row taken off; short-period scales and minimum retained premiums
@@ -837,13 +839,14 @@ that Haute works out itself; and a change that extends the policy.
 
 **Acceptance:** With one column ticked and nothing else built, the table's rows charge what it
 says in the app, in Preview and as test quotes. An MTA on inception rates that do not give
-what is held cannot be actioned until its premium is agreed with a reason. A second MTA, and a
+what is held cannot be actioned until its premium is agreed with a reason, and one on today's
+rates that lowers the premium or takes a row off is refused. A second MTA, and a
 cancellation after it, start from the premium the change before them left. The charges and
 the fee of a policy read from the database with SQL add up to its cost, worked out day by day.
 A cancellation's refund typed over, with its reason, is the one saved and counted. No pipeline
 node reads the version a change is made from.
 
-**Dependencies:** The decision above. WB-82 matters more once this is in: a renamed
+**Dependencies:** None. WB-82 matters more once this is in: a renamed
 premium column leaves the held premium in the old one.
 
 **Evidence:** `src/haute/_workbench_input.py` (the `previous_<table>` ports and the reading of
