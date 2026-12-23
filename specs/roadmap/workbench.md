@@ -729,7 +729,7 @@ quote shows the field blank and can be priced so.
 **Plan:** With **Renamed from** chosen for a field, the exported script copies the old
 column's values into the new one, converted as a change of type converts them, in the
 script's one transaction, and keeps the old column. A field of `transaction_amounts` (WB-83) moves
-with the columns Haute makes from it. The analyst exports, checks and runs it
+with the columns Haute makes from it, and its name in `charge_fields`. The analyst exports, checks and runs it
 as now. To settle first: a quote saved after the script runs and before the new release is
 live still writes the old column, so either quotes are closed in between, as they are for a
 rename of the quote's reference, or the copy is run again once the release is live.
