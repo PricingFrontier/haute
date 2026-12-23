@@ -158,6 +158,8 @@ _ROADMAP_SUPPORTING_REPORTS: tuple[str, ...] = (
     "databricks-workbench-facts.md",
     "databricks-workbench.md",
     "price-contour-polars-2.md",
+    "workbench-change-charges.md",
+    "workbench-quote-outcomes.md",
 )
 # One shared cause each, taken before the packages it lists: one package, no priorities table.
 _ROADMAP_ROOT_CAUSE = "root-cause-*.md"

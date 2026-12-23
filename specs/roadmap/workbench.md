@@ -16,7 +16,7 @@ manage their quotes in the app, and endorse, adjust and cancel those bound;
 exports from the app; and test quotes analysts keep and price again.
 
 `WB-13`'s two outcomes, Declined and Not taken up, were chosen by the product owner on
-23 December 2026.
+23 December 2026. They go first, then `WB-83`.
 
 `WB-25` is the app's sign-in, which waits on the Azure work.
 
@@ -54,7 +54,7 @@ app, and its rules were settled that day.
 
 ## Priorities
 
-**Start with:** `WB-50`
+**Start with:** `WB-13`
 
 | Package | State | Priority | Outcome |
 |---|---|---:|---|
@@ -312,43 +312,17 @@ package.
 reassigning a selection of quotes at once, each checked against its version, a quote moved on
 since named without undoing the rest. Exports stay WB-11's.
 
-*The outcomes.* Two, the same in every project, each a stage of a quote beside draft, final and
-bound:
-
-| | Declined | Not taken up |
-|---|---|---|
-| What it says | The insurer will not offer the risk | The client did not take what was offered |
-| Marked from | Draft or final | Final, as a draft was never offered |
-
-- **Marking one.** **Mark declined** and **Mark not taken up** join the menu of the quote's row on
-  the policy's page, off with the reason where it takes neither. Each asks for a reason and makes
-  no check and prices nothing. The history keeps who marked it, when and why.
-- **Changing it back.** **Amend** takes either back to draft, giving a reason, as it does a final
-  quote, so one the client comes back for is saved and marked final again before it is bound.
-- **Beside a bound option.** The options of a policy that were not the one bound can still be marked
-  either, so what else was offered does not read as open. A bound quote takes neither: a policy the
-  client never took up is cancelled from inception (WB-83).
-- **What else it takes.** What a final quote does, but being bound or endorsed. One declined is not
-  exported, as it may never have been final.
-- **In the lists.** It is no longer in progress, so it leaves My work. The Quotes page has both
-  among its statuses, each with its count. A reference with no option bound is listed by its
-  option saved last that is still open, and by one declined or not taken up once none is. So a
-  renewal not taken up leaves its policy reading Bound.
-- **An MTA or a cancellation** takes neither: at quote it is archived, as now.
-
-Each option is marked on its own. Set aside until asked for: marking every option of a quote at
-once, a list of reasons to pick from, and marking a quote by itself once it is some days old.
+The outcomes are specified in [Declined and Not taken up](workbench-quote-outcomes.md), and go
+first. An underwriter marks a quote either, with a reason, as a stage of the quote beside draft,
+final and bound: Declined from draft or final, Not taken up from final. **Amend** takes either back
+to draft. A closed quote leaves My work and is listed under its own status.
 
 A quote's validity left with `quote_details.valid_until`, taken out on 2026-10-24 as no
 project used it; a project that needs it keeps a date of its own.
 
-**Acceptance:** A draft is marked declined and a final quote declined or not taken up, each only
-with a reason, and its history says who, when and why. It then leaves My work, is counted under
-its own status, and takes no save or bind until it is amended. A draft is not marked not taken up.
-With one of two options declined, the quote is listed by the other; with both, as Declined. A
-renewal not taken up under its policy's reference leaves the policy reading Bound. A selection of
-quotes is archived or reassigned at once, a quote moved on since refused by name and the rest
-changed.
+**Acceptance:** The tests of [the outcomes' specification](workbench-quote-outcomes.md#tests) pass,
+on SQLite, SQL Server and PostgreSQL. A selection of quotes is archived or reassigned at once, a
+quote moved on since refused by name and the rest changed.
 
 **Dependencies:** None. The stage is held as text, so the quote store's tables do not change.
 
@@ -778,145 +752,22 @@ they do, the app offers neither. Most projects need the same arithmetic, and a s
 mis-prices without saying so. The pipeline should price a policy for its full term and
 nothing else, the same for a new quote and an MTA.
 
-**Plan:** Nothing is built. Settled with the product owner on 23 December 2026.
+**Plan:** Specified in [What an MTA or a cancellation charges](workbench-change-charges.md), its
+rules settled with the product owner on 23 December 2026. In short:
 
-*What the underwriter chooses.* On an MTA, three things:
+- The analyst ticks **Premium** on one output column, and the pipeline prices every quote for its
+  full term.
+- On an MTA the underwriter chooses the effective date and the rates, inception or the effective
+  date's. Haute prices the old and new details on them and charges the difference for the days left.
+- A cancellation refunds the unused part of the premium in force, or, cancelled from inception,
+  everything the policy was charged, less an optional fee.
+- Either amount can be typed over, with a reason.
+- **Previous version** and its ports go.
 
-- its **effective date**;
-- its **rates**: **Inception**, chosen unless they change it, or **Effective date**;
-- an **override**: another charge typed over the one Haute works out, with a reason.
-
-On a cancellation, its effective date, or a tick for **Cancelled from inception** in its place;
-its reason, as now; an optional fee; and the same override over the refund.
-
-*What Haute works out.* The pipeline prices a policy for its full term, whatever the quote is.
-
-- **An MTA.** Haute prices the version being changed and the MTA, both on the rates chosen. What
-  did not change costs the same in both and cancels out, so only the change is charged for:
-  charge = (new details - old details) x days left / days in the policy. The first and last
-  days both count.
-- **A cancellation.** Not priced. Refund = premium in force x days left / days in the policy.
-- **A cancellation from inception.** Not priced. Refund = everything the policy was charged in its
-  term, the quote's premium and each MTA's charge. The premium in force would refund an MTA for a
-  full term: with the tug in the first row below added, 15,000 where 13,200 was charged.
-- **The premium in force** is the full-term premium a policy stands at, which the next change
-  starts from: the pipeline's price for a new quote or a renewal, plus each MTA's difference
-  after it, and 0 once cancelled. Under an override the difference is the charge typed, put
-  back to a full term: charge x days in the policy / days left. A cancellation so refunds the
-  unused part of everything charged, and nothing for a charge that was waived.
-- **Rounding.** A charge, worked out or typed, is rounded once, half away from zero, to the
-  premium column's decimal places, and an override is put back to a full term as rounded. The
-  premium in force is not rounded.
-
-A policy at 12,000, a ferry sold for 8,000 and a tug for 4,000, with 146 of its 365 days left.
-The effective date's rates are all 10% higher:
-
-| MTA | Rates | Old details | New details | Charge | Premium in force |
-|---|---|---:|---:|---:|---:|
-| A tug worth 150,000 added | Inception | 12,000 | 15,000 | 1,200 | 15,000 |
-| The same | Effective date | 13,200 | 16,500 | 1,320 | 15,300 |
-| The first tug taken off | Inception | 12,000 | 8,000 | -1,600 | 8,000 |
-| The same | Effective date | 13,200 | 8,800 | -1,760 | 7,600 |
-| The first tug swapped for one worth the same | Inception | 12,000 | 12,000 | 0 | 12,000 |
-| The same | Effective date | 13,200 | 13,200 | 0 | 12,000 |
-| The same, 160 typed over it | Effective date | 13,200 | 13,200 | 160 | 12,400 |
-
-Cancelled that day instead, it refunds 4,800, or 4,750 after a fee of 50.
-
-*Cancelled from inception.* A True/false column of `quote_details`, typed on a cancellation alone.
-Ticked, the server sets the effective date to the inception date and the date takes no typing, so
-the two never disagree. It is the one change dated before those already made: no MTA or
-endorsement holds its date back. They stay in the history as they were, and undoing the
-cancellation leaves the policy as it stood before it. Its term reads **Cancelled from inception**
-as soon as it is actioned, even where its inception is still to come, and so does the policy in
-the Quotes list where that term is the one it is listed by. No other term changes: with next
-year's renewal cancelled from inception, this year's cover still reads Bound. The next term can
-begin from the inception date, as from any cancellation's. The fee and the
-override work as on any cancellation, so one that keeps the premium is a refund of 0 typed over
-it. Preview's **Cancel policy** and the test quotes have the tick too, and hold what the policy was
-charged beside the version being cancelled.
-
-*What the page shows.* The charge on both rates, as the underwriter chooses, so a pipeline that
-takes no notice of the choice shows the same figure twice. Every input that differs between the
-two versions, as a field added since the policy was bound is empty on the old one. And a notice,
-never a refusal, where the figure may not be what was paid:
-
-- on inception rates, when the old details do not come to the premium in force: the old rates
-  are not in the pipeline any more, a charge was typed over, or an earlier MTA was priced on
-  its effective date's rates;
-- on the effective date's rates, when a row is taken off or the premium falls (the fourth and
-  sixth rows above): what is taken off is refunded at that day's price;
-- on either, when the premium in force falls below 0, as a large refund typed near the end of the
-  policy makes it, and on a cancellation that then charges the customer. The sum still adds up,
-  so nothing is changed for them; the underwriter can type over it.
-
-*What a change needs.* An empty premium is never read as 0:
-
-- The MTA's own details have to price, with a premium, and pass every check, as any quote does to
-  be marked final. An override does not stand in for that.
-- When only the version being changed cannot be priced, Haute works out no charge and says why,
-  and the underwriter types one. The MTA is then saved, actioned and exported as any other.
-- No quote is marked final or actioned with its premium empty, so every policy starts with a
-  premium in force. One bound before the column was ticked takes no change until SQL has filled in
-  its premium in force and what each of its bound and actioned transactions charged, and says so.
-
-*The premium column.* The analyst ticks **Premium** on one numeric output of a one-row table, as
-a True/false output is marked a validation. Haute does not guess it from a name or a currency
-format, and keeps no tax or commission rules. Ticking it gives the column 2 decimal places where
-it has none set, and the analyst can choose another number, none included. With no column
-ticked, **MTA** and **Cancel policy** are greyed out, in the app and in Preview, saying that no
-output is marked as the premium.
-
-*The rates.* Haute tells the pipeline which rates by a date, `quote_details.rating_date`: the
-inception date, or an MTA's effective date when that was chosen. The pipeline looks its rates up
-by it, so inception rates need the old rates kept there. The server sets it from the choice,
-which is kept beside it, whenever a quote is priced or saved. Each MTA is chosen for afresh; an
-alternative of one keeps its choice; a duplicate and a renewal have none.
-
-*What is kept.* The pipeline's outputs stay as it answered them. `quote_details` gains Haute's own
-columns: the rates chosen, `rating_date`, the premium in force and the premium charged; and
-`cancelled_from_inception`, which the underwriter ticks. A new
-quote charges its whole premium, so a policy's cost is the sum of what its bound and actioned
-transactions charged, and its cancellation fee. The history holds Haute's figure, both prices,
-the days, and an override with its reason. An endorsement changes none of them.
-
-*What goes.* **Previous version**, its `previous_<table>` ports, and the refusal to build while
-nothing reads them. `haute_previous` stays in a request, read by Haute and by no node, so that
-Preview's **MTA** and **Cancel policy** and the test quotes use the app's one calculation. A
-deployed endpoint refuses an MTA or a cancellation until a project needs one, and never prices
-it as a new quote.
-
-*A cancellation's own checks.* Action needs its date, its reason and its refund, and no price of
-the running release or validation of the pipeline's, as it has neither. Its sheets show the
-details of the version it cancels with their outputs empty, and an Export of it prints them so.
-
-*Set aside.* Re-rating the whole policy on the effective date's rates and charging the difference
-from the premium in force, which charges the customer a rate rise on what they had already
-bought (1,800 in the second row). Pricing what is taken off and what is added apart, or a rating
-date for each row, which put a few cases right and make every product harder; the override
-covers those.
-
-*For the docs.* A pipeline that works out part of a year itself is charged for part of it twice. A
-flat fee belongs in an output of its own.
-
-*Not in the first version.* A premium and a refund for each vessel or other row; short-period
-scales and minimum retained premiums that Haute works out itself; more than one premium column;
-and a change that extends the policy.
-
-**Acceptance:** The table's rows charge what it says in the app, in Preview and as test quotes, with
-one column ticked and nothing else built, and the notices show on the rows named. A second MTA,
-and a cancellation after it, start from the premium in force the change before them left. The
-amounts charged, read with SQL, add up to the policy's cost worked out day by day, to within the
-rounding of each. On a 365-day policy at 365, 10 typed with two days left makes the premium in
-force 2,190; an MTA adding 365 on the last day charges 1; and cancelling that day refunds 7. An
-MTA whose old version cannot be priced is actioned on a typed charge, and one whose own details
-cannot be is not. A policy bound before the column was ticked, filled in at 1,000 with 1,000
-charged and cancelled halfway through, reports a cost of 500. Cancelled from inception after an
-MTA and an endorsement, a policy reports a cost of 0, or of the fee, and the same date typed
-without the tick is refused. A bound renewal cancelled from inception before it begins leaves the
-term in force reading Bound, and a term cancelled from inception lets the next be bound from that
-same day. A cancellation is saved, actioned, undone and exported with no
-pricing. No pipeline node reads the version a change is made from.
+**Acceptance:** The tests of [the specification](workbench-change-charges.md#tests) pass: its worked
+examples charge what they say in the app, in Preview and as test quotes, with one column ticked and
+nothing else built; what a policy's entries charged, read with SQL, adds up to its cost worked out
+day by day; and no pipeline node reads the version a change is made from.
 
 **Dependencies:** None. The premium in force is Haute's own column, so renaming the premium column
 (WB-82) loses none.
