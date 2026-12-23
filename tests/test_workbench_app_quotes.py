@@ -901,10 +901,10 @@ def test_the_lists_page_search_and_count_through_the_route(page: Page) -> None:
     assert own["policies"][0] == {
         **{"reference": "Q-000001", "title": "Fleet", "insured": "Acme", "broker": None},
         **{"inception_date": "2026-11-01", "status": "draft", "archived": False},
-        **{"cancelled_from": None, "renews_on": None, "saved_at": mine["saved_at"]},
+        **{"cancelled_from": None, "renews_on": None, "saved_at": mine["saved_at"], "term": 1},
         "in_progress": [
             {
-                **{"option": 1, "kind": "new", "number": 1, "stage": "draft"},
+                **{"option": 1, "term": 1, "kind": "new", "number": 1, "stage": "draft"},
                 "assignee": "ana@example.com",
             }
         ],
@@ -962,9 +962,8 @@ def test_a_policys_page_holds_its_entries_whatever_its_reference(page: Page) -> 
             **bound,
             **{"final_by": None, "final_at": None, "locked_by": None, "locked_at": None},
         }
-        assert policy["renewed_to"] == [
-            {"reference": elsewhere.json()["quote"]["reference"], "source_option": 1}
-        ]
+        other = elsewhere.json()["quote"]["reference"]
+        assert policy["renewed_to"] == [{"reference": other, "source_option": 1, "archived": False}]
 
 
 def test_a_reference_the_app_keeps_nothing_under_is_not_found(page: Page) -> None:

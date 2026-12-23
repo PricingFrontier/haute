@@ -239,6 +239,7 @@ def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
         insured=row.insured,
         broker=row.broker,
         inception_date=_iso(row.inception_date),
+        term=row.term,
         status=row.status,
         cancelled_from=_iso(row.cancelled_from),
         renews_on=_iso(row.renews_on),
@@ -246,6 +247,7 @@ def policy_model(row: PolicyRow) -> WorkbenchAppPolicyRow:
         in_progress=[
             WorkbenchAppPolicyEntry(
                 option=entry.option,
+                term=entry.term,
                 kind=entry.kind,
                 number=entry.number,
                 stage=entry.stage,
@@ -618,7 +620,9 @@ def quote_router(app: QuoteApp) -> APIRouter:
             in_force=policy.in_force,
             renewed_to=[
                 WorkbenchAppPolicyRenewal(
-                    reference=renewal.reference, source_option=renewal.source_option
+                    reference=renewal.reference,
+                    source_option=renewal.source_option,
+                    archived=renewal.archived,
                 )
                 for renewal in policy.renewed_to
             ],

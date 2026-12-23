@@ -398,10 +398,12 @@ class QuotePage:
 
 @dataclass(frozen=True, slots=True)
 class RenewedTo:
-    """A reference a policy was renewed to, and which of its entries, by its option."""
+    """A reference a policy was renewed to, which of its entries, by its option, and whether every
+    entry under it is archived."""
 
     reference: str
     source_option: int
+    archived: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -1098,6 +1100,17 @@ class QuoteBook:
                     )
                     .order_by(details.c[self._reference])
                 ).all()
+                # Asked of the references found, as an Undo asks (:meth:`_refuse_undo`).
+                in_use: set[str] = set(
+                    connection.execute(
+                        select(details.c[self._reference]).where(
+                            details.c[self._reference].in_([made[0] for made in renewed]),
+                            details.c.archived == false(),
+                        )
+                    ).scalars()
+                    if renewed
+                    else ()
+                )
             if found is None:
                 raise QuoteNotFoundError(f"The app keeps nothing under the reference {reference}.")
             row, standings = found
@@ -1110,7 +1123,9 @@ class QuoteBook:
                     numbers={option: stands.number for option, stands in standings.items()},
                     leads=next(option for option, stands in standings.items() if stands.leads),
                     in_force=_in_force(entries, today),
-                    renewed_to=[RenewedTo(made[0], int(made[1])) for made in renewed],
+                    renewed_to=[
+                        RenewedTo(made[0], int(made[1]), made[0] not in in_use) for made in renewed
+                    ],
                 )
         raise QuoteStoreError("The policy kept changing while it was read: open it again.")
 

@@ -29322,10 +29322,15 @@
           ],
           "title": "Stage",
           "type": "string"
+        },
+        "term": {
+          "title": "Term",
+          "type": "integer"
         }
       },
       "required": [
         "option",
+        "term",
         "kind",
         "number",
         "stage",
@@ -29735,8 +29740,12 @@
       "type": "object"
     },
     "WorkbenchAppPolicyRenewal": {
-      "description": "A reference a policy was renewed to, and which of its entries was, by its option.",
+      "description": "A reference a policy was renewed to, which of its entries was, by its option, and whether\nevery entry under it is archived.",
       "properties": {
+        "archived": {
+          "title": "Archived",
+          "type": "boolean"
+        },
         "reference": {
           "title": "Reference",
           "type": "string"
@@ -29748,7 +29757,8 @@
       },
       "required": [
         "reference",
-        "source_option"
+        "source_option",
+        "archived"
       ],
       "title": "WorkbenchAppPolicyRenewal",
       "type": "object"
@@ -29876,6 +29886,10 @@
           "title": "Status",
           "type": "string"
         },
+        "term": {
+          "title": "Term",
+          "type": "integer"
+        },
         "title": {
           "title": "Title",
           "type": "string"
@@ -29887,6 +29901,7 @@
         "insured",
         "broker",
         "inception_date",
+        "term",
         "status",
         "cancelled_from",
         "renews_on",
@@ -29994,6 +30009,10 @@
           "title": "Status",
           "type": "string"
         },
+        "term": {
+          "title": "Term",
+          "type": "integer"
+        },
         "title": {
           "title": "Title",
           "type": "string"
@@ -30005,6 +30024,7 @@
         "insured",
         "broker",
         "inception_date",
+        "term",
         "status",
         "cancelled_from",
         "renews_on",

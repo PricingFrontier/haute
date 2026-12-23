@@ -899,6 +899,8 @@ class WorkbenchAppPolicyEntry(BaseModel):
     """An entry in progress under a reference, as the Quotes page names it."""
 
     option: int
+    #: Which of its reference's terms it is of, from 1.
+    term: int
     kind: WorkbenchAppTransactionType
     #: Which of its term's entries of its kind it is, from 1.
     number: int
@@ -915,6 +917,8 @@ class WorkbenchAppPolicyRow(BaseModel):
     insured: str | None = None
     broker: str | None = None
     inception_date: str | None = None
+    #: The term it stands in, its leading entry's.
+    term: int
     status: WorkbenchAppPolicyStatus
     #: The day its cancellation takes effect on, come or to come; null while none is actioned.
     cancelled_from: str | None = None
@@ -944,10 +948,12 @@ class WorkbenchAppPolicyQuote(WorkbenchAppQuote):
 
 
 class WorkbenchAppPolicyRenewal(BaseModel):
-    """A reference a policy was renewed to, and which of its entries was, by its option."""
+    """A reference a policy was renewed to, which of its entries was, by its option, and whether
+    every entry under it is archived."""
 
     reference: str
     source_option: int
+    archived: bool
 
 
 class WorkbenchAppPolicyResponse(WorkbenchAppPolicyRow):

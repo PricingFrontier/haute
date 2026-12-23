@@ -317,6 +317,7 @@ export default function QuotesPage({ query }: { query: PoliciesQuery }) {
                     <td className="px-2" style={{ color: "var(--text-secondary)" }}>
                       {policy.in_progress.map((entry) => (
                         <span key={entry.option} className="mr-3 inline-block whitespace-nowrap" title={entry.assignee}>
+                          {entry.term !== policy.term && `Term ${entry.term}, `}
                           {entryName(entry)} · {entry.assignee === principal ? "You" : entry.assignee}
                         </span>
                       ))}

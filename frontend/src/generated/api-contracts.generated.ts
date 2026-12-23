@@ -6831,6 +6831,7 @@ export interface WorkbenchAppPolicyRow {
   renews_on: string | null;
   saved_at: string;
   status: 'draft' | 'final' | 'bound' | 'cancelled';
+  term: number;
   title: string;
 }
 /**
@@ -6842,6 +6843,7 @@ export interface WorkbenchAppPolicyEntry {
   number: number;
   option: number;
   stage: 'draft' | 'final' | 'bound' | 'quote' | 'actioned';
+  term: number;
 }
 /**
  * Everything under one reference: its entries in the order they were made, the option that
@@ -6863,6 +6865,7 @@ export interface WorkbenchAppPolicyResponse {
   renews_on: string | null;
   saved_at: string;
   status: 'draft' | 'final' | 'bound' | 'cancelled';
+  term: number;
   title: string;
 }
 /**
@@ -6911,9 +6914,11 @@ export interface WorkbenchAppPolicyQuote {
   version: number;
 }
 /**
- * A reference a policy was renewed to, and which of its entries was, by its option.
+ * A reference a policy was renewed to, which of its entries was, by its option, and whether
+ * every entry under it is archived.
  */
 export interface WorkbenchAppPolicyRenewal {
+  archived: boolean;
   reference: string;
   source_option: number;
 }

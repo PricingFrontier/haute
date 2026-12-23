@@ -56,6 +56,7 @@ class PolicyEntry:
     """An entry in progress, as the list names it."""
 
     option: int
+    term: int
     kind: TransactionType
     #: Which of its term's entries of its kind it is, from 1.
     number: int
@@ -72,6 +73,8 @@ class PolicyRow:
     insured: str | None
     broker: str | None
     inception_date: date | None
+    #: The term it stands in, its leading entry's.
+    term: int
     status: PolicyStatus
     #: The day its cancellation takes effect on, come or to come; None while none is actioned.
     cancelled_from: date | None
@@ -310,6 +313,7 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
         insured=leading.insured,
         broker=leading.broker,
         inception_date=leading.inception_date,
+        term=int(leading.term),
         status=leading.status,
         cancelled_from=leading.effective_date if cancels else None,
         renews_on=next(
@@ -322,7 +326,7 @@ def _policy_row(entries: Sequence[Row[Any]]) -> PolicyRow:
         ),
         archived=bool(leading.archived),
         in_progress=[
-            PolicyEntry(int(e.option), e.kind, int(e.number), e.stage, e.assignee)
+            PolicyEntry(int(e.option), int(e.term), e.kind, int(e.number), e.stage, e.assignee)
             for e in entries
             if e.open == 1
         ],

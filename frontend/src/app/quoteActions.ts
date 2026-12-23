@@ -4,7 +4,7 @@
  * the words its control says it in. The server's answer is the one that counts.
  */
 import type { QuoteSource } from "../api/app"
-import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppQuote } from "../api/types"
+import type { FormSpec, WorkbenchAppPolicyEntry, WorkbenchAppPolicyResponse, WorkbenchAppQuote } from "../api/types"
 import { earliestChange, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
 import { dayText } from "../utils/isoDate"
 import type { PolicyChange } from "../utils/policyChange"
@@ -75,6 +75,18 @@ export const nextBound = (quote: Pick<WorkbenchAppQuote, "reference" | "next_bou
 
 /** Why the bound or actioned `quote` is not undone: a later version of its term stands, or the next term is bound. */
 export const undoBlock = (quote: Versions & Pick<WorkbenchAppQuote, "next_bound">): string | null => supersededBy(quote) ?? nextBound(quote)
+
+/**
+ * What on `policy`'s page rests on its entry `quote`, not archived, and is undone or archived before
+ * that is undone (`QuoteBook._refuse_undo`): an MTA or a cancellation made of it, an entry of the
+ * next term, or a reference it was renewed to; null while nothing does.
+ */
+export function restingBlock(quote: Pick<WorkbenchAppQuote, "option" | "term">, policy: Pick<WorkbenchAppPolicyResponse, "entries" | "renewed_to">): string | null {
+  const resting =
+    policy.entries.find((entry) => !entry.archived && (entry.term === quote.term + 1 || (entry.kind !== "new" && entry.source_option === quote.option)))?.label ??
+    policy.renewed_to.find((renewal) => !renewal.archived && renewal.source_option === quote.option)?.reference
+  return resting === undefined ? null : `Archive ${resting} first`
+}
 
 /**
  * Why the final quote `quote` cannot be bound, as the server would refuse it: another option of

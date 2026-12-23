@@ -2899,7 +2899,8 @@ Out of scope:
   *In progress* is each entry someone may still act on: an option at draft or final of a
   term with none bound, and an MTA or a cancellation at quote and in date, none of them
   archived. Each is named by its type and its number among those of its type in its term,
-  `Option 2` or `MTA 1`, with who has it, "You" for the underwriter's own. So a bound policy
+  `Option 2` or `MTA 1`, and its term before that where it is not the leading entry's, `Term 2,
+  Option 1`, with who has it, "You" for the underwriter's own. So a bound policy
   with nothing in progress is in All policies and not in My work, and is in it again with an
   MTA at quote of theirs, whoever has the bound entry.
 
@@ -2914,9 +2915,11 @@ Out of scope:
   which version is in force today: of the newest term begun by today, the newest entry,
   bound or actioned, whose effective date has come, an option's being its inception; none
   before the first term begins, once that entry is a cancellation, or after the term's
-  expiry. New option (Create alternative), MTA, Cancel policy, Endorse, Renew and Undo are
+  expiry; named by its type and number and its reference and option, as each term numbers its
+  own. New option (Create alternative), MTA, Cancel policy, Endorse, Renew and Undo are
   beside it for one who may change quotes, each of the leading entry, which for a policy is
-  its current version, and off, saying why, while that does not take it; MTA and Cancel
+  its current version, and off, saying why, while that does not take it, Undo while anything on
+  the page rests on it (the store, below), naming it; MTA and Cancel
   policy are there in a release that prices them alone. Endorse and Undo open the entry to
   edit and ask there what they ask on its own bar, so what is changed is on the sheets as it
   is asked.

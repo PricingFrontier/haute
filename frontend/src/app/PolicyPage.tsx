@@ -16,7 +16,7 @@ import { dayText } from "../utils/isoDate"
 import { relativeTime } from "../utils/relativeTime"
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import AppHeader from "./AppHeader"
-import { archiveBlock, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
+import { archiveBlock, endorseBlock, entryName, madeBlock, outOfDate, quoteKind, restingBlock, takesEndorsement, undoBlock, type Relation } from "./quoteActions"
 import { appErrorMessage, detailLabel, fullTime, QUOTES_RECHECK_MS, referenceLabel, referenceWords } from "./quoteValues"
 import { followLink, listPath, navigate, policyPath, quotePath } from "./route"
 import { BUTTON, FILL_STYLE, Menu, PolicyStatusChip, ROW_BUTTON, ROW_FILL_BUTTON, StageChip, type MenuItem } from "./ui"
@@ -117,11 +117,11 @@ function PolicyShown({ policy }: { policy: WorkbenchAppPolicyResponse }) {
           <span style={MUTED}>{termDates(entries.filter((entry) => entry.term === leading.term))}</span>
           {leading.current_option !== null && (
             <span style={MUTED} data-testid="policy-in-force">
-              {inForce === undefined ? "Nothing in force today" : `In force today: ${entryName(inForce)}`}
+              {inForce === undefined ? "Nothing in force today" : `In force today: ${entryName(inForce)} (${inForce.label})`}
             </span>
           )}
         </div>
-        <LeadingActions leading={leading} />
+        <LeadingActions leading={leading} policy={policy} />
       </header>
       {terms.map((term) => (
         <Term key={term} term={term} policy={policy} entries={entries.filter((entry) => entry.term === term)} referenceHeading={referenceLabel(form)} />
@@ -143,7 +143,7 @@ function useDerive(quote: WorkbenchAppPolicyQuote) {
 }
 
 /** What is done to the entry `leading` its policy, in the head: made from it over the page, and endorsed and undone on its own sheets. */
-function LeadingActions({ leading }: { leading: WorkbenchAppPolicyQuote }) {
+function LeadingActions({ leading, policy }: { leading: WorkbenchAppPolicyQuote; policy: WorkbenchAppPolicyResponse }) {
   const form = useAppStore((s) => s.form)
   const editor = useAppStore((s) => s.release?.can_edit ?? true)
   const changesPolicies = useAppStore((s) => s.release?.previous_version ?? false)
@@ -152,7 +152,7 @@ function LeadingActions({ leading }: { leading: WorkbenchAppPolicyQuote }) {
   const stands = leading.stage === "bound" || leading.stage === "actioned"
   const archived = leading.archived ? "Restore it first" : null
   const endorseWhy = archived ?? (takesEndorsement(leading) ? endorseBlock(leading) : quoteKind(leading) === "cancellation" ? "The policy is cancelled" : "Mark it final first")
-  const undoWhy = archived ?? (stands ? undoBlock(leading) : "Nothing is bound")
+  const undoWhy = archived ?? (stands ? (undoBlock(leading) ?? restingBlock(leading, policy)) : "Nothing is bound")
   const actions: (MenuItem & { shown?: boolean })[] = [
     { label: "New option", icon: GitBranchPlus, ...derive("alternative", `A new option under this ${referenceWords(form)}, from ${leading.label}'s values`) },
     { label: "MTA", icon: FilePenLine, shown: changesPolicies, ...derive("mta", "A mid-term adjustment of this policy") },
@@ -176,7 +176,7 @@ function LeadingActions({ leading }: { leading: WorkbenchAppPolicyQuote }) {
 
 const HEAD = "h-7 px-2 font-semibold"
 /** The columns' widths, the same for every term, so that one term reads beneath another; the stage's takes what is left. */
-const WIDTHS = [200, 130, null, 130, 100, 190, 100, 210] as const
+const WIDTHS = [190, 120, null, 120, 90, 150, 90, 190] as const
 
 /** A term of the policy: its dates, the policies it was renewed from and to, and its entries in the order they were made. */
 function Term({ term, policy, entries, referenceHeading }: { term: number; policy: WorkbenchAppPolicyResponse; entries: WorkbenchAppPolicyQuote[]; referenceHeading: string }) {
@@ -199,7 +199,7 @@ function Term({ term, policy, entries, referenceHeading }: { term: number; polic
         {from !== null && <span style={MUTED}>Renewed from {link(from)}</span>}
         {to.length > 0 && <span className="flex flex-wrap gap-x-1.5" style={MUTED}>Renewed to {to.map(({ reference }) => link(reference))}</span>}
       </div>
-      <table className="w-full min-w-[1220px] table-fixed border-collapse" aria-label={`Term ${term}`}>
+      <table className="w-full min-w-[1140px] table-fixed border-collapse" aria-label={`Term ${term}`}>
         <colgroup>
           {WIDTHS.map((width, column) => (
             <col key={column} style={width === null ? undefined : { width }} />

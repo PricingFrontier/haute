@@ -240,7 +240,7 @@ test.describe("the underwriter app's quotes", () => {
       await page.getByRole("link", { name: "Quotes" }).click()
       const row = page.getByTestId(`policy-row-${REFERENCE}`)
       await expect(row).toContainText("Bound")
-      await expect(row).toContainText("Option 1 · You")
+      await expect(row).toContainText("Term 2, Option 1 · You")
       await expect(page.getByText("1 reference", { exact: true })).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath("app-policies.png") })
       await row.getByRole("button", { name: `Open ${REFERENCE}` }).click()

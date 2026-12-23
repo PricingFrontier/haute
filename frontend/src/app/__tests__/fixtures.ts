@@ -132,11 +132,12 @@ export function policyRow(overrides: Partial<WorkbenchAppPolicyRow> = {}): Workb
     insured: "Acme",
     broker: null,
     inception_date: null,
+    term: 1,
     status: "draft",
     cancelled_from: null,
     renews_on: null,
     archived: false,
-    in_progress: [{ option: 1, kind: "new", number: 1, stage: "draft", assignee: "ana@example.com" }],
+    in_progress: [{ option: 1, term: 1, kind: "new", number: 1, stage: "draft", assignee: "ana@example.com" }],
     saved_at: "2026-10-12T09:00:00+00:00",
     ...overrides,
   }
@@ -151,7 +152,7 @@ export function policyOf(quotes: WorkbenchAppQuote[], overrides: Partial<Workben
     seen.set(`${quote.term} ${kind}`, number)
     return { ...quote, kind, number }
   })
-  return { ...policyRow({ reference: quotes[0].reference }), entries, leads: quotes[0].option, in_force: null, renewed_to: [], ...overrides }
+  return { ...policyRow({ reference: quotes[0].reference, term: quotes[0].term }), entries, leads: quotes[0].option, in_force: null, renewed_to: [], ...overrides }
 }
 
 /**

@@ -63,8 +63,9 @@ describe("QuotesPage", () => {
 
   it("lists each reference under its details' columns, with the lists' and statuses' counts", async () => {
     const work = [
-      { option: 2, kind: "new", number: 2, stage: "final", assignee: "ana@example.com" },
-      { option: 3, kind: "mta", number: 1, stage: "quote", assignee: "jo@example.com" },
+      { option: 2, term: 1, kind: "new", number: 2, stage: "final", assignee: "ana@example.com" },
+      { option: 3, term: 1, kind: "mta", number: 1, stage: "quote", assignee: "jo@example.com" },
+      { option: 4, term: 2, kind: "new", number: 1, stage: "draft", assignee: "jo@example.com" },
     ] as const
     vi.mocked(fetchAppPolicies).mockResolvedValue(
       page([policyRow({ broker: "Marsh", inception_date: "2026-11-01", status: "final", in_progress: [...work] }), policyRow({ reference: "Q-000002", title: "CA", status: "bound", in_progress: [] })]),
@@ -72,7 +73,7 @@ describe("QuotesPage", () => {
     show()
 
     const row = await screen.findByTestId("policy-row-Q-000001")
-    for (const said of ["Q-000001", "Fleet", "Acme", "Marsh", dayText("2026-11-01"), "Option 2 · You", "MTA 1 · jo@example.com"]) expect(within(row).getByText(said)).toBeInTheDocument()
+    for (const said of ["Q-000001", "Fleet", "Acme", "Marsh", dayText("2026-11-01"), "Option 2 · You", "MTA 1 · jo@example.com", "Term 2, Option 1 · jo@example.com"]) expect(within(row).getByText(said)).toBeInTheDocument()
     expect(within(row).getByTestId("status-final")).toHaveTextContent("Final")
     expect(within(screen.getByTestId("policy-row-Q-000002")).queryByText(/You|Option/)).toBeNull()
     for (const header of ["Quote reference", "Quote name", "Insured", "Placing broker", "Inception date", "Status", "In progress", "Saved"]) {

@@ -102,7 +102,7 @@ describe("PolicyPage", () => {
     expect(within(header).getByTestId("status-bound")).toHaveTextContent("Bound")
     expect(header).toHaveTextContent("Acme · Marsh")
     expect(header).toHaveTextContent(`${dayText("2026-01-01")} to ${dayText("2026-12-31")}`)
-    expect(screen.getByTestId("policy-in-force")).toHaveTextContent("In force today: Option 1")
+    expect(screen.getByTestId("policy-in-force")).toHaveTextContent("In force today: Option 1 (ABC-1/1)")
 
     // Each term's entries in the order they were made, the newest term first.
     expect(screen.getAllByRole("table").map((table) => [table.getAttribute("aria-label"), within(table).getAllByTestId(/^entry-/).length])).toEqual([["Term 2", 1], ["Term 1", 4]])
@@ -126,7 +126,7 @@ describe("PolicyPage", () => {
 
   it("links the policies a term was renewed from and to, each to its own page", async () => {
     const first = option({ stage: "bound", relation: "renewal", source_reference: "OLD 7", source_option: 1 })
-    await show(policyOf([first], { renewed_to: [{ reference: "ABC-9", source_option: 1 }, { reference: "ABC-10", source_option: 1 }] }))
+    await show(policyOf([first], { renewed_to: [{ reference: "ABC-9", source_option: 1, archived: false }, { reference: "ABC-10", source_option: 1, archived: true }] }))
 
     expect(screen.getAllByRole("link").map((link) => [link.textContent?.trim(), link.getAttribute("href")])).toEqual(
       expect.arrayContaining([["OLD 7", "/policies/OLD%207"], ["ABC-9", "/policies/ABC-9"], ["ABC-10", "/policies/ABC-10"]]),
@@ -178,6 +178,22 @@ describe("PolicyPage", () => {
     const renewed = await show(policyOf([{ ...BOUND, next_bound: 2 }]))
     expect(titles().Undo).toBe("ABC-1/2 is bound for the next term")
     renewed.unmount()
+
+    // What rests on it, once each is archived, no more keeps it from being undone.
+    const mta = changeQuote({ option: 2, current_option: 1, source_option: 1 }, "mta")
+    const next = option({ option: 2, term: 2, relation: "renewal", source_reference: "ABC-1", source_option: 1 })
+    for (const [resting, archived, renewed_to] of [
+      ["ABC-1/2", mta, []],
+      ["ABC-1/2", next, []],
+      ["R-1", null, [{ reference: "R-1", source_option: 1, archived: false }]],
+    ] as const) {
+      for (const put of [false, true]) {
+        const beside = archived === null ? [] : [{ ...archived, archived: put }]
+        const shown = await show(policyOf([BOUND, ...beside], { renewed_to: renewed_to.map((renewal) => ({ ...renewal, archived: put })) }))
+        expect(titles().Undo).toBe(put ? null : `Archive ${resting} first`)
+        shown.unmount()
+      }
+    }
 
     const put = await show(policyOf([option({ stage: "final", archived: true })]))
     expect([titles().Endorse, titles().Undo]).toEqual(["Restore it first", "Restore it first"])

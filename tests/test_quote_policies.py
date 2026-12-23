@@ -267,7 +267,12 @@ def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_ter
     beside = make(
         book, None, source=Source("A-1", 3, "alternative"), values=policy_values(**NEXT_YEAR)
     )
-    make(book, "R-1", source=Source("A-1", 2, "renewal"))
+    # Each option of one archived, and only the first of the other.
+    for reference, archived in (("R-0", (1, 2)), ("R-1", (1,))):
+        make(book, reference, source=Source("A-1", 2, "renewal"))
+        make(book, None, source=Source(reference, 1, "alternative"))
+        for option in archived:
+            book.archive(reference, option, version=1, actor=ANA)
     make(book, "R-2", source=Source("A-1", 2, "duplicate"))
     on(book, monkeypatch, "2027-07-01")
 
@@ -279,12 +284,16 @@ def test_a_policy_is_every_entry_under_its_reference_numbered_by_type_in_its_ter
         assert entry == replace(opened, **dict.fromkeys(BY_ACTIVITY))
     assert policy.numbers == {1: 1, 2: 1, 3: 1, 4: 2, 5: 2}
     assert (policy.leads, policy.in_force, policy.row.status) == (2, 2, "bound")
-    assert [(made.reference, made.source_option) for made in policy.renewed_to] == [("R-1", 2)]
-    assert policy.row.in_progress == [
-        PolicyEntry(3, "new", 1, "draft", ANA),
-        PolicyEntry(4, "mta", 2, "quote", ANA),
-        PolicyEntry(5, "new", 2, "draft", ANA),
+    assert [(made.reference, made.source_option, made.archived) for made in policy.renewed_to] == [
+        ("R-0", 2, True),
+        ("R-1", 2, False),
     ]
+    assert policy.row.in_progress == [
+        PolicyEntry(3, 2, "new", 1, "draft", ANA),
+        PolicyEntry(4, 1, "mta", 2, "quote", ANA),
+        PolicyEntry(5, 2, "new", 2, "draft", ANA),
+    ]
+    assert policy.row.term == 1
     assert (renewal.term, second.term, beside.term) == (2, 1, 2)
     assert policy.row == next(
         row for row in book.policies(actor=ANA).policies if row.reference == "A-1"
@@ -507,12 +516,13 @@ def _expected(name: str, entries: list[dict[str, Any]]) -> PolicyRow:
         insured=leads["insured"],
         broker=leads["broker"],
         inception_date=leads["inception_date"],
+        term=term(leads),
         status="cancelled" if cancels is not None and cancels <= TODAY else stage,
         cancelled_from=cancels,
         renews_on=following[0]["inception_date"] if following else None,
         archived=leads["archived"],
         in_progress=[
-            PolicyEntry(e["quote_option"], kind(e), number(e), e["stage"], e["assignee"])
+            PolicyEntry(e["quote_option"], term(e), kind(e), number(e), e["stage"], e["assignee"])
             for e in entries
             if in_progress(e)
         ],
