@@ -206,8 +206,9 @@ export function cellProblem(column: SchemaColumn, value: SampleValue | undefined
  * over its rows, a one-row table's one row always (a quote has one) and a many-row
  * table's filled rows only, as the server leaves its empty rows out. Outputs have no rules
  * a value typed breaks, and a value typed for a column no longer in the schema is nobody's.
+ * Only the cells `held` says are held to their columns' rules, every one unless given.
  */
-export function quoteProblems(schema: FormSchema, rows: RowsByTable): Record<string, string> {
+export function quoteProblems(schema: FormSchema, rows: RowsByTable, held: (table: string, row: SampleRow, column: string) => boolean = () => true): Record<string, string> {
   const problems: Record<string, string> = {}
   for (const table of schema.tables) {
     if (!hasInputs(table)) continue
@@ -217,7 +218,7 @@ export function quoteProblems(schema: FormSchema, rows: RowsByTable): Record<str
       if (table.rows === "many" && !rowFilled(table, row)) return
       for (const column of table.inputs) {
         const problem = cellProblem(column, row[column.name])
-        if (problem !== null) problems[cellKey(table.name, index, column.name)] = problem
+        if (problem !== null && held(table.name, row, column.name)) problems[cellKey(table.name, index, column.name)] = problem
       }
     })
   }

@@ -79,6 +79,7 @@ export function appQuote(overrides: Partial<WorkbenchAppQuote> = {}): WorkbenchA
     bound_option: overrides.stage === "bound" ? (overrides.option ?? 1) : null,
     current_option: stands ? (overrides.option ?? 1) : null,
     earliest: null,
+    endorsed_from: null,
     out_of_date: null,
     final_by: null,
     final_at: null,

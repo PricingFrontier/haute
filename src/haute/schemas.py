@@ -25,6 +25,7 @@ from pydantic import (
     StrictBool,
     StrictFloat,
     StrictInt,
+    WithJsonSchema,
     field_validator,
     model_validator,
 )
@@ -70,7 +71,7 @@ from haute._types import GraphNode as GraphNode
 from haute._types import NodeData as GraphNodeData  # noqa: F401
 from haute._types import NodeEditorState, NodeType
 from haute._types import PipelineGraph as Graph
-from haute._workbench_form import Cell, FormSpec, HeldSample
+from haute._workbench_form import Cell, FormSpec, HeldSample, PreviousVersion
 from haute._workbench_tables import WorkbenchTable
 
 
@@ -579,10 +580,18 @@ RequestWorkbenchPricedTables = dict[
 ]
 
 
+class WorkbenchHeldPreviousVersion(PreviousVersion):
+    """The version a sample changes as a request carries it, its tables bounded."""
+
+    inputs: RequestEntry
+    outputs: RequestEntry
+
+
 class WorkbenchHeldSample(HeldSample):
     """The sample the view holds as a request carries it, every table, row and cell bounded."""
 
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
+    previous: WorkbenchHeldPreviousVersion | None
 
 
 class EditorSampleRequest(BaseModel):
@@ -771,8 +780,8 @@ class WorkbenchAppPreviousVersion(BaseModel):
     """The version of the policy an MTA or a cancellation changes, as a request holds it under
     ``haute_previous``: its inputs and its outputs, each table's under its name."""
 
-    inputs: dict[str, Any] = Field(max_length=MAX_REQUEST_ITEMS)
-    outputs: dict[str, Any] = Field(max_length=MAX_REQUEST_ITEMS)
+    inputs: RequestEntry
+    outputs: RequestEntry
 
 
 class WorkbenchAppQuoteEntry(BaseModel):
@@ -988,8 +997,9 @@ class WorkbenchAppQuoteEndorseRequest(BaseModel):
     release: BoundedName
     version: int = Field(ge=1)
     values: RequestWorkbenchValues = Field(max_length=MAX_REQUEST_ITEMS)
-    effective_date: date
-    confirmed: str | None = None
+    #: A day as ISO text.
+    effective_date: Annotated[date, WithJsonSchema({"type": "string", "maxLength": 10})]
+    confirmed: BoundedText | None = None
     reason: str | None = Field(default=None, max_length=1000)
 
     @model_validator(mode="after")

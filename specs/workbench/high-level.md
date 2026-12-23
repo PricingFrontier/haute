@@ -3057,9 +3057,11 @@ Out of scope:
   either Undo, and every other change of the quote is off. Nothing is priced as it is typed:
   the prices on the sheets are the agreed ones throughout. What no endorsement changes takes
   no typing: what the app sets, the quote's name and its policy dates, and, in a many-row table
-  that holds outputs, the index, whose rows are neither added nor taken off. No Import runs, as
-  its rows would be none of the rows stored. A notice names each MTA and cancellation at quote
-  that the endorsement will leave out of date.
+  that holds outputs, the index, whose rows are neither added nor taken off. Only a cell the
+  endorsement changes is marked for breaking a rule of its column, and `validation_passed` stays
+  as it was stored. No Import runs, as its rows would be none of the rows stored, and no Export,
+  as the sheets hold wording the store does not. A notice names each MTA and cancellation at
+  quote that the endorsement will leave out of date.
   Apply is off, saying why, until something is changed and the effective date is one it can
   take. Where the server warns, a question lists each warning, an output with its value as
   stored and as endorsed, and asks for a reason: Apply writes it at the agreed price, and
@@ -3068,9 +3070,12 @@ Out of scope:
   What is typed is kept in the browser as unsaved values are, marked as an endorsement, with
   its date. Opened to edit again, the quote offers it back and is endorsed again; one typed over
   contents the quote no longer has is only discarded, its rows being those of other contents.
-  An endorsement whose answer was lost is sent again as it was, as a save is. History shows an
-  endorsement's effective date, its reason, each cell changed with both values, each row added
-  or taken off, and what was warned of.
+  An endorsement whose answer was lost may have been made, so it is sent again as it was, as a
+  save is: until it is answered its sheets take no typing, Cancel is off and Apply sends that
+  one, and after a reload the quote offers it back to send again or discard. One the quote moved
+  on from is refused with the newest offered and, unlike a save, no new quote made of it.
+  History shows an endorsement's effective date, its reason, each cell changed with both values,
+  each row added or taken off, and what was warned of.
 - **Shown when.** A sheet, a section, a component, or a Table's column or a Collection's
   field, with conditions shows only while they
   hold on the values typed into the sheets: a new quote's defaults alone while building, and in

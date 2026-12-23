@@ -749,7 +749,7 @@ Built in this order, each step working in the app as it stands:
 3. **MTAs and cancellations.** Built. `content_version` and `source_version`, and with them the SQL
    that adds the store's own columns to a database in use. Until step 5 the new entries are
    rows of today's list, their type shown.
-4. **Endorse.** On final, bound and actioned entries, with `haute_activity`'s two columns.
+4. **Endorse.** Built. On final, bound and actioned entries, with `haute_activity`'s two columns.
 5. **The policy page.** `term` and the rules between terms, the list by policy, and renewals
    under the same reference.
 
@@ -962,7 +962,8 @@ opened; and nothing changed. A field left alone is not checked, so one made Requ
 stops no endorsement.
 
 *The earliest date a change can take* is the latest of the entry's inception, its own
-effective date if it is an MTA, and the effective date of its newest endorsement. It holds
+effective date if it is an MTA, and the effective date of its newest endorsement since it was
+last saved, as a save makes what it holds anew. It holds
 for an endorsement, an MTA and a cancellation alike, and the server answers it with the
 entry. So changes are dated in the order they are made: wording endorsed from 1 September is
 in the entry at once, and an MTA made from it cannot start on 15 August and carry that

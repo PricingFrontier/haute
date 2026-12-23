@@ -54,7 +54,7 @@ const superseded = () =>
     changed_at: "2026-10-12T10:05:00+00:00",
   })
 const activity = (actions: WorkbenchAppQuoteActivityResponse["entries"][number]["action"][]): WorkbenchAppQuoteActivityResponse => ({
-  entries: actions.map((action) => ({ action, actor: "ana@example.com", at: "2026-10-12T09:00:00+00:00", version: 1, assignee: null, note: null, reason: null, priced_release: null })),
+  entries: actions.map((action) => ({ action, actor: "ana@example.com", at: "2026-10-12T09:00:00+00:00", version: 1, assignee: null, note: null, reason: null, priced_release: null, effective_date: null, changes: [], warnings: [] })),
   source: null,
   derived: [],
 })

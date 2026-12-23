@@ -6888,6 +6888,67 @@ export interface WorkbenchAppQuoteChangeResponse {
   quote: WorkbenchAppQuote;
 }
 /**
+ * A quote opened to endorse: each row of its many-row tables names the stored row it is, and
+ * ``leaves`` is the label of each MTA and cancellation at quote that endorsing it leaves out of
+ * date.
+ */
+export interface WorkbenchAppQuoteEndorsing {
+  dropped: string[];
+  leaves: string[];
+  moved: boolean;
+  quote: WorkbenchAppQuote;
+  request: {
+    [k: string]: unknown;
+  };
+  tables: {
+    [k: string]: {
+      [k: string]: unknown;
+    }[];
+  } | null;
+  values: {
+    [k: string]: {
+      [k: string]: string | boolean;
+    }[];
+  };
+}
+/**
+ * The quote as an endorsement left it, or the ``check`` it is to be confirmed after, with
+ * nothing written.
+ */
+export interface WorkbenchAppQuoteEndorseResponse {
+  check: WorkbenchAppEndorsementCheck | null;
+  opened: WorkbenchAppQuoteResponse | null;
+}
+/**
+ * What an endorsement was warned of, and the text that confirms it sent back.
+ */
+export interface WorkbenchAppEndorsementCheck {
+  confirm: string;
+  warnings: WorkbenchAppEndorsementWarning[];
+}
+/**
+ * Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an
+ * ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
+ * ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.
+ */
+export interface WorkbenchAppEndorsementWarning {
+  column: string | null;
+  kind: 'output' | 'validation' | 'unpriced';
+  more: number;
+  problem: string | null;
+  rows: WorkbenchAppWarnedRow[];
+  table: string | null;
+  which: 'stored' | 'endorsed' | null;
+}
+/**
+ * An output's value in a row as the quote is stored and as it would be endorsed.
+ */
+export interface WorkbenchAppWarnedRow {
+  endorsed: unknown;
+  row: string | null;
+  stored: unknown;
+}
+/**
  * What was done to a quote in order, the quote it was made from and those made from
  * it.
  */
@@ -6952,28 +7013,6 @@ export interface WorkbenchAppQuoteChanged {
   } | null;
   row: string | null;
   table: string;
-}
-/**
- * Where pricing a quote as it would be endorsed differs from pricing it as it is stored: an
- * ``output``, or a ``validation`` that fails, of ``table`` and ``column``, in ``rows`` and
- * ``more`` beside them; or ``which`` of the two is ``unpriced``, and its ``problem``.
- */
-export interface WorkbenchAppEndorsementWarning {
-  column: string | null;
-  kind: 'output' | 'validation' | 'unpriced';
-  more: number;
-  problem: string | null;
-  rows: WorkbenchAppWarnedRow[];
-  table: string | null;
-  which: 'stored' | 'endorsed' | null;
-}
-/**
- * An output's value in a row as the quote is stored and as it would be endorsed.
- */
-export interface WorkbenchAppWarnedRow {
-  endorsed: unknown;
-  row: string | null;
-  stored: unknown;
 }
 /**
  * Everyone a quote is with, or was made, saved or changed by: those a quote can be
@@ -7296,6 +7335,29 @@ export interface WorkbenchAppQuoteBind {
 export interface WorkbenchAppQuoteUndo {
   operation: string;
   reason: string;
+  version: number;
+}
+/**
+ * An endorsement of ``version`` of a quote from ``effective_date``: ``values`` as they stand
+ * on the sheets it was opened to endorse on. ``operation`` makes a repeated one write once.
+ * ``confirmed`` is what the answer that warned of it gave to send back, with the ``reason`` it
+ * is applied all the same.
+ */
+export interface WorkbenchAppQuoteEndorseRequest {
+  confirmed?: string | null;
+  effective_date: string;
+  form_revision: string;
+  operation: string;
+  reason?: string | null;
+  release: string;
+  values: {
+    /**
+     * @maxItems 10000
+     */
+    [k: string]: {
+      [k: string]: string | boolean;
+    }[];
+  };
   version: number;
 }
 /**

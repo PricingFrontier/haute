@@ -5,7 +5,7 @@
  */
 import type { QuoteSource } from "../api/app"
 import type { FormSpec, WorkbenchAppQuote } from "../api/types"
-import { entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
+import { earliestChange, entryType, QUOTE_DETAILS, type TransactionType } from "../utils/quoteIdentity"
 import type { PolicyChange } from "../utils/policyChange"
 import { detailLabel } from "./quoteValues"
 
@@ -54,6 +54,15 @@ export const outOfDate = (quote: Pick<WorkbenchAppQuote, "out_of_date">): string
 
 /** Why `quote` is not archived: a version of a policy stands. */
 export const archiveBlock = (quote: WorkbenchAppQuote): string | null => (quote.stage === "bound" || quote.stage === "actioned" ? `${quote.label} is ${quote.stage}` : null)
+
+/** The earliest day the MTA or cancellation `quote` could itself be dated: actioned, its `earliest` is the next change's, which an endorsement since moves past its own date. */
+export const ownEarliest = (quote: Pick<WorkbenchAppQuote, "stage" | "earliest" | "details">): string | null => (quote.stage === "actioned" ? earliestChange(quote.details) : quote.earliest)
+
+/** Whether `quote` is one an endorsement changes the wording of: final, bound or an actioned MTA. */
+export const takesEndorsement = (quote: WorkbenchAppQuote): boolean => (quote.stage === "final" || quote.stage === "bound" || quote.stage === "actioned") && quoteKind(quote) !== "cancellation"
+
+/** Why such a `quote` is not endorsed: another option of its reference is bound, or a later version of its policy stands. */
+export const endorseBlock = (quote: Versions): string | null => supersededBy(quote)
 
 /** Why the bound or actioned `quote` is not undone: a later version of its policy stands. */
 export const undoBlock = (quote: Versions): string | null => supersededBy(quote)

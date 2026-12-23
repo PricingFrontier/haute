@@ -31,6 +31,9 @@ import type {
   WorkbenchAppQuoteChange,
   WorkbenchAppQuoteChangeResponse,
   WorkbenchAppQuoteCreateRequest,
+  WorkbenchAppQuoteEndorseRequest,
+  WorkbenchAppQuoteEndorseResponse,
+  WorkbenchAppQuoteEndorsing,
   WorkbenchAppQuoteNote,
   WorkbenchAppQuoteResponse,
   WorkbenchAppQuoteSaveRequest,
@@ -221,6 +224,18 @@ export async function changeAppQuoteOnce<C extends KeyedQuoteChange>(
   ticket: KeyedTicket,
 ): Promise<WorkbenchAppQuoteChangeResponse> {
   return changeResponse(await sendKeyed<unknown>(`${quoteRoute(reference, option)}/${change}`, { ...fields, version, operation }, ticket))
+}
+
+/** The quote opened to endorse, each row of a many-row table naming the stored row it is, with the changes at quote it would leave out of date. */
+export async function openToEndorse(reference: string, option: number): Promise<WorkbenchAppQuoteEndorsing> {
+  const data = await request<unknown>(`${quoteRoute(reference, option)}/endorse`)
+  return expectGeneratedContract("WorkbenchAppQuoteEndorsing", (await workbenchValidators()).validateWorkbenchAppQuoteEndorsing, data)
+}
+
+/** The quote endorsed as `body` says, or what it is warned of first, with nothing written: priced twice, so the browser waits as for two pricings. */
+export async function endorseAppQuote(reference: string, option: number, body: WorkbenchAppQuoteEndorseRequest, ticket: KeyedTicket): Promise<WorkbenchAppQuoteEndorseResponse> {
+  const data = await sendKeyed<unknown>(`${quoteRoute(reference, option)}/endorse`, body, ticket, { timeout: 2 * PRICE_TIMEOUT_MS })
+  return expectGeneratedContract("WorkbenchAppQuoteEndorseResponse", (await workbenchValidators()).validateWorkbenchAppQuoteEndorseResponse, data)
 }
 
 /** What was done to the quote, and the quotes it came from and that were made from it. */

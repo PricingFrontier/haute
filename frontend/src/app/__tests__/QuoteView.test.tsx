@@ -81,6 +81,9 @@ const entry = (action: WorkbenchAppQuoteActivityEntry["action"], actor: string, 
   note: null,
   reason: null,
   priced_release: null,
+  effective_date: null,
+  changes: [],
+  warnings: [],
   ...carried,
 })
 

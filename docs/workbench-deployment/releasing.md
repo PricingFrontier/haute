@@ -98,9 +98,9 @@ Before you start, check whether the release came with a type or key change in th
 - A bound quote keeps its price. If it was bound at a wrong one, **Undo bind** and **Amend** take it back to a draft.
 - An actioned MTA or cancellation keeps its price. If it was actioned at a wrong one, **Undo action** takes it back, and it is priced again when it is next opened to edit.
 
-**Keep the version of Haute once a quote is bound.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a bound quote, nor the history of one that was bound. The same goes for a version without **MTA** and **Cancel policy**, once either has been made.
+**Keep the version of Haute once a quote is bound or endorsed.** If the change you undo also upgraded Haute from a version without **Bind**, put back the pipeline and leave the upgrade in: a version without **Bind** can't open a bound quote, nor the history of one that was bound or endorsed. The same goes for a version without **MTA** and **Cancel policy**, once either has been made.
 
-The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs.
+The same goes for the rollout that first brings **Bind** in: if it fails, the version before it is put back. Ask underwriters not to bind or endorse until that run has finished. If one did, nothing is lost: the quote opens again once a version with **Bind** runs.
 
 ## Trying a branch on the dev app
 

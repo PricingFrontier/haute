@@ -127,7 +127,7 @@ export const CHANGE_DETAILS: Readonly<Partial<Record<QuoteDetailName, { typedOn:
 }
 
 /** The columns of quote_details an MTA and a cancellation take from the version of the policy each changes (`VERSION_DETAILS`). */
-const VERSION_DETAILS: ReadonlySet<string> = new Set([QUOTE_DETAILS.quote_name, QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
+export const VERSION_DETAILS: ReadonlySet<string> = new Set([QUOTE_DETAILS.quote_name, QUOTE_DETAILS.inception_date, QUOTE_DETAILS.expiry_date])
 
 /** The columns that say what a change is that are empty on an entry of `type` and take no typing there (`untyped_details`). */
 export const untypedDetails = (type: TransactionType): string[] =>

@@ -80,6 +80,7 @@ function WindowBody({ shown, form }: { shown: Shown; form: FormSpec }) {
     readOnly: !editing,
     // The reference takes typing here, as it does nowhere else, unless it is its source's.
     locked: underSource(shown.source?.relation) ? referenceLocked : NOTHING_LOCKED,
+    fixedRows: NOTHING_LOCKED,
     appSet: NOTHING_LOCKED,
     // A quote not made yet is exported nowhere.
     exportCells: null,

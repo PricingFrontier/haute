@@ -23,7 +23,7 @@ In Preview and the underwriter app, press the Import. An Import of a file asks f
 - A value the source leaves empty clears the cell it lands on. A column the source doesn't have leaves its cells as they are.
 - In Preview the Import is one step of Undo. In the app it fills the open quote, which you then save.
 - An Import reads at most 10,000 rows.
-- It is greyed out while it has a problem, and while a quote in the app may not change.
+- It is greyed out while it has a problem, and while a quote in the app may not change or is being [endorsed](underwriter-app.md#endorsing-a-quote).
 
 An Import runs on the server and signs in as the server does:
 
@@ -75,7 +75,7 @@ On an Import from SQL or an API, **Lookup** offers the Import a second time, as 
 Most Exports don't run yet: in Preview and the underwriter app they are greyed out, and pressing one does nothing. The exception is an Export to Excel laid out as **Cells**:
 
 - In Preview, press it and your browser downloads the workbook of the sample as it was last priced. It is greyed out from the moment you change the sample until its new price arrives.
-- In the underwriter app, it runs on a final or bound quote. The workbook holds the quote as it was saved and records the release that priced it as the workbook's **Haute release** property, and the quote's history shows who exported it. It is greyed out while the quote is a draft.
+- In the underwriter app, it runs on a final or bound quote. The workbook holds the quote as it was saved and records the release that priced it as the workbook's **Haute release** property, and the quote's history shows who exported it. It is greyed out while the quote is a draft or is being endorsed.
 - An [MTA or a cancellation](underwriter-app.md#mtas-and-cancellations) exports once it is actioned, and before that whenever **Action** could be pressed, so you can send the insured its price.
 
 It is greyed out anywhere while the Export has a problem.

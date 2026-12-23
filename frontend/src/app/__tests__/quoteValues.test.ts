@@ -318,6 +318,9 @@ describe("activityText", () => {
     note: null,
     reason: null,
     priced_release: null,
+    effective_date: null,
+    changes: [],
+    warnings: [],
     ...carried,
   })
 
@@ -344,10 +347,10 @@ describe("activityText", () => {
     expect(activityText(entry("undone", { reason: "A slip" }), changeQuote())).toBe("undid the action: A slip")
   })
 
-  it("says an export's values were changed by a save since, and not of what a later change left alone", () => {
+  it("says an export's values were changed since, and not of what a later change left alone", () => {
     const exported = entry("exported", { version: 4 })
     expect(activityText(exported, changeQuote({ content_version: 4, version: 6 }))).toBe("exported it")
-    expect(activityText(exported, changeQuote({ content_version: 5, version: 5 }))).toBe("exported it, changed since by a save")
+    expect(activityText(exported, changeQuote({ content_version: 5, version: 5 }))).toBe("exported it, changed since")
   })
 
   it("says what a quote was made from", () => {

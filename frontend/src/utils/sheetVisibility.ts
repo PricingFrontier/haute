@@ -938,7 +938,7 @@ export function quoteEligible(form: FormSpec, values: RowsByTable, locked: Reado
 }
 
 /** A value as entered, to compare with another: text without the spaces around it, a tick, or null for a box unticked, blank text or nothing. */
-const enteredValue = (value: string | boolean | null | undefined): string | true | null =>
+export const enteredValue = (value: string | boolean | null | undefined): string | true | null =>
   value === true ? true : typeof value === "string" && trimTyped(value) !== "" ? trimTyped(value) : null
 
 /**

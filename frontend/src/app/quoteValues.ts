@@ -23,6 +23,9 @@ export type Values = Record<string, SampleRow[]>
 
 export { KEPT_KEY }
 
+/** The field of a many-row table's row saying which stored row it is, on the sheets of a quote opened to endorse: it stays with its row as `KEPT_KEY` does. */
+export const ROW_KEY = "$row"
+
 /** `values` without what is not a value: blank cells, rows left empty at the end, tables with none. */
 export function normalisedValues(values: Readonly<Record<string, readonly SampleRow[]>>): Values {
   const kept: Values = {}
@@ -39,7 +42,7 @@ export const valuesKey = (values: Readonly<Record<string, readonly SampleRow[]>>
 
 /**
  * `values` on `form`'s sheets: the cells of its tables' inputs alone, by name, and each
- * row's kept field, as values typed into other sheets, a draft kept before a release, are put back.
+ * row's kept field and the stored row it says it is, as values typed into other sheets, a draft kept before a release, are put back.
  */
 export function onSheets(form: FormSpec, values: Values): Values {
   const kept: Values = {}
@@ -47,7 +50,7 @@ export function onSheets(form: FormSpec, values: Values): Values {
     const rows = values[table.name]
     if (!hasInputs(table) || rows === undefined) continue
     const columns = new Set(table.inputs.map((column) => column.name))
-    kept[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id === KEPT_KEY || columns.has(id))))
+    kept[table.name] = rows.map((row) => Object.fromEntries(Object.entries(row).filter(([id]) => id === KEPT_KEY || id === ROW_KEY || columns.has(id))))
   }
   return kept
 }
@@ -442,29 +445,38 @@ const DRAFT_PREFIX = "haute-app-draft"
 /** Where a quote's draft is kept: one per app, person and quote (its label, `ABC-1/2`), or per new quote. */
 export const draftKey = (app: string, principal: string, quote: string): string => `${DRAFT_PREFIX}:${app}:${principal}:${quote}`
 
-/** The draft kept under `key`, or null: none, or the browser keeps none. */
-export function readDraft(key: string): Draft | null {
+/** The values kept in this browser under `key`, a draft's or an endorsement's, or null: none, or the browser keeps none. */
+export function readKept<T extends Pick<Draft, "values" | "places">>(key: string): T | null {
   try {
     const text = window.localStorage.getItem(key)
     if (text === null) return null
-    const draft = JSON.parse(text) as Draft
-    if (typeof draft !== "object" || draft === null || typeof draft.values !== "object" || typeof draft.places !== "object") return null
-    // A held write that is not one is none: the values are still offered back.
-    return { ...draft, pending: isPendingWrite(draft.pending) ? draft.pending : null }
+    const kept = JSON.parse(text) as T
+    if (typeof kept !== "object" || kept === null || typeof kept.values !== "object" || typeof kept.places !== "object") return null
+    return kept
   } catch {
     return null
   }
 }
 
-/** Keep `draft` under `key`; false when the browser could not. */
-export function writeDraft(key: string, draft: Draft): boolean {
+/** Keep `kept` under `key`; false when the browser could not. */
+export function writeKept<T extends Pick<Draft, "values" | "places">>(key: string, kept: T): boolean {
   try {
-    window.localStorage.setItem(key, JSON.stringify(draft))
+    window.localStorage.setItem(key, JSON.stringify(kept))
     return true
   } catch {
     return false
   }
 }
+
+/** The draft kept under `key`, or null: none, or the browser keeps none. */
+export function readDraft(key: string): Draft | null {
+  const draft = readKept<Draft>(key)
+  // A held write that is not one is none: the values are still offered back.
+  return draft === null ? null : { ...draft, pending: isPendingWrite(draft.pending) ? draft.pending : null }
+}
+
+/** Keep `draft` under `key`; false when the browser could not. */
+export const writeDraft = (key: string, draft: Draft): boolean => writeKept(key, draft)
 
 export function clearDraft(key: string): void {
   try {
@@ -614,7 +626,11 @@ export function activityText(entry: WorkbenchAppQuoteActivityEntry, quote: Pick<
       const undid = `undid the ${change ? "action" : "bind"}`
       return entry.reason ? `${undid}: ${entry.reason}` : undid
     }
+    case "endorsed": {
+      const from = entry.effective_date === null ? "endorsed it" : `endorsed it from ${dayText(entry.effective_date)}`
+      return entry.reason ? `${from}: ${entry.reason}` : from
+    }
     case "exported":
-      return entry.version !== null && quote.content_version > entry.version ? "exported it, changed since by a save" : "exported it"
+      return entry.version !== null && quote.content_version > entry.version ? "exported it, changed since" : "exported it"
   }
 }

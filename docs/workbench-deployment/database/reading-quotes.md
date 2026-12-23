@@ -104,7 +104,24 @@ A table holds each quote as it was last saved:
 | **content_version**, **source_version** | **quote_version** when its values last changed, and the same for the quote it was made from, as it was then |
 | **handover_note**, **note_by**, **note_at** | The handover note, who wrote it and when |
 
-Beside your tables sits `haute_activity`, a row for each thing done to a quote, who did it and when.
+Beside your tables sits `haute_activity`, a row for each thing done to a quote:
+
+| Column | Holds |
+|---|---|
+| **action** | What was done, such as `saved`, `finalised`, `bound`, `actioned`, `undone` or `endorsed` |
+| **occurred_at**, **actor** | When, and by whom |
+| **quote_version** | The quote's **quote_version** after it, or the one exported |
+| **reason** | Why, where the app asked |
+| **effective_date**, **changes** | On an [endorsement](../../building-the-workbench/underwriter-app.md#endorsing-a-quote): the day it takes effect, and what it changed and was warned of, as JSON text |
+
+Your tables hold a quote's newest wording from the moment it is endorsed. What it said before is in **changes**:
+
+```sql
+SELECT quote_reference, quote_option, effective_date, actor, reason, changes
+FROM haute_activity
+WHERE action = 'endorsed'
+ORDER BY quote_reference, quote_option, activity_id;
+```
 
 !!! note "Gaps in a numbered grid"
     A numbered input grid can have up to 10,000 empty gaps between its stored rows,

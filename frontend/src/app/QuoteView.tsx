@@ -2,18 +2,19 @@
  * A quote in the underwriter app (specs/workbench): the sheets under the quote's bar (back
  * to Quotes, its reference and option, name, the change it is and its stage, Save over
  * History, Validation over Mark final, Amend, Undo bind, Action or Undo action, a final quote's
- * Bind, the zoom, and why it has no
- * price), a line of who saved it,
+ * Bind, Endorse, the zoom, and why it has no
+ * price; while it is endorsed, Apply, Cancel and the effective date), a line of who saved it,
  * where it came from and who it is with, and the notices of
  * anything that stands in the way. The quote is priced as it is typed. Values not saved are
  * kept in the browser and leaving with them asks first.
  */
-import { ArrowLeft, BadgeCheck, CheckCheck, History, Lock, LockOpen, Undo2 } from "lucide-react"
+import { ArrowLeft, BadgeCheck, CheckCheck, History, Lock, LockOpen, PenLine, Undo2, X } from "lucide-react"
 import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { ToolbarButton, ToolbarColumn, ZoomInOut } from "../haute-ui"
 import { hasModifier, inModalDialog, saveCommittingField } from "../hooks/keyboardTargets"
 import useQuestionStore, { confirmed } from "../stores/useQuestionStore"
 import useToastStore from "../stores/useToastStore"
+import type { WorkbenchAppQuote } from "../api/types"
 import useWorkbenchPreviewStore from "../stores/useWorkbenchPreviewStore"
 import useWorkbenchViewStore, { ZOOM_STEP } from "../stores/useWorkbenchViewStore"
 import { answer } from "../utils/answers"
@@ -25,11 +26,12 @@ import { appSetColumns, basisOf, quoteEligible, quoteIndexProblems } from "../ut
 import { QUOTE_DETAILS } from "../utils/workbenchForm"
 import PageTabs from "../workbench/PageTabs"
 import SheetCanvas from "../workbench/SheetCanvas"
-import { quoteChecks } from "../utils/quoteChecks"
+import { quoteChecks, type Period } from "../utils/quoteChecks"
 import ValidationButton from "../workbench/ValidationButton"
 import AppHeader from "./AppHeader"
+import { applyBlock, endorsedPeriod, warningTexts, type ConfirmedEndorsement, type EndorsementDraft } from "./endorsing"
 import HistoryPanel from "./HistoryPanel"
-import { bindBlock, CHANGE_LABEL, madeBlock, quoteKind, undoBlock } from "./quoteActions"
+import { bindBlock, CHANGE_LABEL, endorseBlock, madeBlock, ownEarliest, quoteKind, takesEndorsement, undoBlock } from "./quoteActions"
 import { EDIT_RENEW_MS, fullTime, QUOTES_RECHECK_MS, valuesKey } from "./quoteValues"
 import { editPath, followLink, listPath, navigate, quotePath, setLeaveGuard, type AppRoute } from "./route"
 import { BUTTON, ChangeLabel, Notice, ReleaseNotice, StageChip } from "./ui"
@@ -53,6 +55,36 @@ async function saveOpen(): Promise<void> {
   })
 }
 
+/**
+ * Apply the endorsement on the open quote's sheets, or the one `confirmed`: what it is warned of
+ * is asked about, and confirmed with a reason, sent again as it was.
+ */
+async function applyOpen(confirmed?: ConfirmedEndorsement): Promise<void> {
+  await answer([openQuotePart()], useOpenQuoteStore.getState().applyEndorsement(confirmed), {
+    ok: async (answered) => {
+      if (answered === null) return
+      if ("endorsed" in answered) {
+        useToastStore.getState().addToast("success", `Endorsed ${answered.endorsed.label}`)
+        return
+      }
+      const { form } = useAppStore.getState()
+      const { quote } = useOpenQuoteStore.getState()
+      if (form === null || quote === null) return
+      const given = await useQuestionStore.getState().ask({
+        title: `Endorse ${quote.label} at its agreed price?`,
+        text: "Priced again with these changes, it differs.",
+        list: answered.check.warnings.flatMap((warning) => warningTexts(form, warning)),
+        confirm: "Apply",
+        reason: { label: "Why the agreed price stands" },
+      })
+      if (given !== null) await applyOpen({ sent: answered.sent, confirm: answered.check.confirm, reason: given.reason })
+    },
+  })
+}
+
+/** Save the open quote, or apply its endorsement: what Ctrl+S does. */
+const sendOpen = (): Promise<void> => (readOnlyReason(useOpenQuoteStore.getState()) === "endorsing" ? applyOpen() : saveOpen())
+
 export default function QuoteView({ route }: { route: QuoteRoute }) {
   const status = useOpenQuoteStore((s) => s.status)
   const loadError = useOpenQuoteStore((s) => s.loadError)
@@ -63,7 +95,8 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
   const values = useWorkbenchPreviewStore((s) => s.quote)
   const reason = useOpenQuoteStore(readOnlyReason)
   // Only a quote open, and as it may change, has values of its own not yet saved.
-  const dirty = status === "ready" && reason === null && valuesKey(values) !== baseline
+  const endorsing = reason === "endorsing"
+  const dirty = status === "ready" && (reason === null || endorsing) && valuesKey(values) !== baseline
   const [unkept, setUnkept] = useState(false)
 
   const routeKey = JSON.stringify(route)
@@ -126,7 +159,9 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
     setLeaveGuard(() =>
       confirmed({
         title: "Leave without saving?",
-        text: "Your changes to this quote are not saved. This browser keeps them, offered back when you open the quote again, until you save or discard them.",
+        text: endorsing
+          ? "Your endorsement of this quote is not applied. This browser keeps it, offered back when you open the quote again, until you apply or discard it."
+          : "Your changes to this quote are not saved. This browser keeps them, offered back when you open the quote again, until you save or discard them.",
         confirm: "Leave",
       }),
     )
@@ -136,7 +171,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
       setLeaveGuard(null)
       window.removeEventListener("beforeunload", warn)
     }
-  }, [dirty])
+  }, [dirty, endorsing])
 
   // Values not saved are kept in the browser as they are typed, and at once as the quote is
   // left or the page goes, so the last keys typed are kept too.
@@ -173,13 +208,13 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
     useOpenQuoteStore.getState().close()
   }, [])
 
-  // Ctrl+S saves, a field being typed in committed first.
+  // Ctrl+S saves, or applies, a field being typed in committed first.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || inModalDialog(event.target) || !hasModifier(event)) return
       if (event.key.toLowerCase() === "s") {
         event.preventDefault()
-        saveCommittingField(event.target, () => void saveOpen())
+        saveCommittingField(event.target, () => void sendOpen())
       }
     }
     window.addEventListener("keydown", onKey)
@@ -209,7 +244,7 @@ export default function QuoteView({ route }: { route: QuoteRoute }) {
         <div className="flex min-h-0 flex-1">
           <main className="relative flex min-h-0 min-w-0 flex-1 flex-col" aria-label="Sheets">
             <QuoteLine />
-            <QuoteNotices unkept={unkept} />
+            <QuoteNotices unkept={unkept} dirty={dirty} />
             <div className="px-4 pt-2">
               <PageTabs />
             </div>
@@ -234,12 +269,17 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
   const historyOpen = useOpenQuoteStore((s) => s.historyOpen)
   const change = useOpenQuoteStore((s) => s.change)
   const setHistoryOpen = useOpenQuoteStore((s) => s.setHistoryOpen)
+  const baseline = useOpenQuoteStore((s) => s.baseline)
+  const offered = useOpenQuoteStore((s) => s.offered)
+  const unanswered = useOpenQuoteStore((s) => s.unanswered)
   const values = useWorkbenchPreviewStore((s) => s.quote)
   const price = useWorkbenchPreviewStore((s) => s.price)
   const error = useWorkbenchPreviewStore((s) => s.error)
   const zoomBy = useWorkbenchViewStore((s) => s.zoomBy)
   const addToast = useToastStore((s) => s.addToast)
   const reason = useOpenQuoteStore(readOnlyReason)
+  // The endorsement its sheets take, none while someone else holds the quote.
+  const endorsing = useOpenQuoteStore((s) => (readOnlyReason(s) === "endorsing" ? s.endorsing : null))
   const editor = release?.can_edit ?? true
   const ready = status === "ready" && form !== null
   // As the server counts typing: what the sheets show, the details the app sets and the defaults aside.
@@ -265,13 +305,15 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
         ? "Someone else is editing this quote"
         : reason === "out_of_date"
           ? "This quote is out of date"
-          : "This quote does not take changes as it is"
+          : reason === "endorsing"
+            ? "This quote is being endorsed"
+            : "This quote does not take changes as it is"
   const saveTitle = closed ? closedWhy : !typed ? "Type the quote first" : (unkeyed ?? "Save the quote (Ctrl+S)")
 
   // Whether the quote passes its checks is the server's to say as it is marked final, or
   // actioned; Validation says what it would say, of what the sheets hold, and Mark final and
   // Action are off while it says the quote fails one.
-  const earliest = quote?.earliest ?? null
+  const earliest = quote === null ? null : ownEarliest(quote)
   const failing = useMemo(() => form !== null && quoteChecks(form, values, price?.tables ?? null, earliest).some((check) => !check.passed), [form, values, price, earliest])
   const finalBlock = !editor
     ? "Changing quotes needs the app's edit role"
@@ -376,6 +418,15 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
   }
   const undoTitle = quote === null || (reason !== "bound" && reason !== "actioned") ? closedWhy : undoBlock(quote)
 
+  // Only a quote read only for its stage alone is endorsed, and one sent before is answered first.
+  const endorseTitle = quote === null || reason !== quote.stage ? closedWhy : (endorseBlock(quote) ?? (offered !== null && offered.pending !== null ? "An endorsement sent before has no answer yet" : null))
+  const applyTitle = endorsing === null || form === null || quote === null || unanswered !== null ? null : applyBlock(form, quote, values, baseline, endorsing.effective)
+
+  const stopEndorsing = async () => {
+    if (dirty && !(await confirmed({ title: "Discard this endorsement?", text: "What you typed is lost.", confirm: "Discard", danger: true }))) return
+    useOpenQuoteStore.getState().stopEndorsing()
+  }
+
   return (
     <AppHeader label="Quote toolbar">
       <a
@@ -401,6 +452,11 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
               Read only
             </span>
           )}
+          {endorsing !== null && (
+            <span className="text-[10px]" style={{ color: "var(--text-secondary)" }} data-testid="quote-endorsing">
+              Endorsing
+            </span>
+          )}
           {dirty && (
             <span className="text-[10px]" style={{ color: "var(--warning)" }} data-testid="quote-unsaved">
               Unsaved
@@ -414,16 +470,26 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
         )}
       </div>
       <ToolbarColumn role="group" aria-label="Save">
-        <button type="button" className="toolbar-fill toolbar-fill-save" onClick={() => void saveOpen()} disabled={!ready || working || closed || !typed || unkeyed !== null || nothingNew} title={!closed && nothingNew ? "Nothing has changed since the quote was saved" : saveTitle} data-testid="save-quote">
-          {saving ? "Saving…" : "Save"}
-        </button>
+        {endorsing !== null ? (
+          <button type="button" className="toolbar-fill toolbar-fill-save" onClick={() => void applyOpen()} disabled={!ready || working || applyTitle !== null} title={applyTitle ?? "Change the quote at its agreed price (Ctrl+S)"} data-testid="apply-endorsement">
+            {saving ? "Applying…" : "Apply"}
+          </button>
+        ) : (
+          <button type="button" className="toolbar-fill toolbar-fill-save" onClick={() => void saveOpen()} disabled={!ready || working || closed || !typed || unkeyed !== null || nothingNew} title={!closed && nothingNew ? "Nothing has changed since the quote was saved" : saveTitle} data-testid="save-quote">
+            {saving ? "Saving…" : "Save"}
+          </button>
+        )}
         <ToolbarButton icon={History} onClick={() => setHistoryOpen(!historyOpen)} aria-pressed={historyOpen} disabled={quote === null} title="The quote's note, activity and related quotes">
           History
         </ToolbarButton>
       </ToolbarColumn>
       <ToolbarColumn role="group" aria-label="Validation">
         <ValidationButton form={form} values={values} tables={price?.tables ?? null} earliest={earliest} disabled={!ready} />
-        {quote?.stage === "final" ? (
+        {endorsing !== null ? (
+          <ToolbarButton icon={X} onClick={() => void stopEndorsing()} disabled={working || unanswered !== null} title={unanswered === null ? "Leave the quote as it is" : "The endorsement has no answer yet: apply it again"}>
+            Cancel
+          </ToolbarButton>
+        ) : quote?.stage === "final" ? (
           <ToolbarButton icon={LockOpen} onClick={() => void amend()} disabled={working || reason !== "final"} title={reason === "final" ? "Take the quote back to draft to amend it, giving a reason" : closedWhy}>
             Amend
           </ToolbarButton>
@@ -445,10 +511,16 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
           </ToolbarButton>
         )}
       </ToolbarColumn>
-      {quote?.stage === "final" && (
-        <ToolbarColumn role="group" aria-label="Bind">
-          <ToolbarButton icon={Lock} onClick={() => void bind()} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its reference"}>
-            Bind
+      {endorsing !== null && quote !== null && <EffectiveDate effective={endorsing.effective} period={endorsedPeriod(quote)} disabled={working || unanswered !== null} />}
+      {endorsing === null && quote !== null && takesEndorsement(quote) && (
+        <ToolbarColumn role="group" aria-label={quote.stage === "final" ? "Bind and endorse" : "Endorse"}>
+          {quote.stage === "final" && (
+            <ToolbarButton icon={Lock} onClick={() => void bind()} disabled={working || bindTitle !== null} title={bindTitle ?? "Make this the bound quote of its reference"}>
+              Bind
+            </ToolbarButton>
+          )}
+          <ToolbarButton icon={PenLine} onClick={() => void useOpenQuoteStore.getState().startEndorsing()} disabled={working || endorseTitle !== null} title={endorseTitle ?? "Change the quote's wording at its agreed price"}>
+            Endorse
           </ToolbarButton>
         </ToolbarColumn>
       )}
@@ -459,6 +531,25 @@ function QuoteBar({ dirty }: { dirty: boolean }) {
         </span>
       )}
     </AppHeader>
+  )
+}
+
+/** The day an endorsement takes effect on, in the bar. */
+function EffectiveDate({ effective, period: [first, last], disabled }: { effective: string; period: Period; disabled: boolean }) {
+  return (
+    <label className="flex flex-col gap-1 text-[10px]" style={{ color: "var(--text-secondary)" }}>
+      Effective date
+      <input
+        type="date"
+        value={effective}
+        min={first ?? undefined}
+        max={last ?? undefined}
+        disabled={disabled}
+        onChange={(event) => useOpenQuoteStore.getState().setEffective(event.target.value)}
+        className="focus-ring rounded px-1 py-0.5 text-[12px]"
+        style={{ background: "var(--bg-input)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+      />
+    </label>
   )
 }
 
@@ -534,6 +625,43 @@ function QuoteLine() {
   )
 }
 
+/** An endorsement of `quote` kept in this browser, offered back: to send again, to go on with, or, typed over contents the quote no longer has, to discard. */
+function EndorsementOffer({ quote, offered }: { quote: WorkbenchAppQuote; offered: EndorsementDraft }) {
+  const working = useOpenQuoteStore(busy)
+  const startEndorsing = useOpenQuoteStore((s) => s.startEndorsing)
+  const discard = useOpenQuoteStore((s) => s.discardEndorsement)
+  const sent = offered.pending !== null
+  const moved = offered.contents !== quote.content_version
+  const blocked = endorseBlock(quote)
+  return (
+    <Notice
+      tone="info"
+      testId="notice-offered"
+      actions={
+        <>
+          {sent ? (
+            <button type="button" className={BUTTON} onClick={() => void applyOpen()} disabled={working}>
+              Try again
+            </button>
+          ) : (
+            !moved && (
+              <button type="button" className={BUTTON} onClick={() => void startEndorsing(offered)} disabled={working || blocked !== null} title={blocked ?? undefined}>
+                Restore it
+              </button>
+            )
+          )}
+          <button type="button" className={BUTTON} onClick={discard} disabled={working}>
+            Discard
+          </button>
+        </>
+      }
+    >
+      You have an endorsement of this quote from {relativeTime(new Date(offered.keptAt))} that {sent ? "had no answer, so it may have been made." : "was not applied."}
+      {!sent && moved && " The quote has changed since then, so it cannot be restored."}
+    </Notice>
+  )
+}
+
 /** The places a refusal names, each set apart, one after another. */
 function Places({ places }: { places: readonly string[] }) {
   return (
@@ -550,7 +678,7 @@ function Places({ places }: { places: readonly string[] }) {
 }
 
 /** What stands in the way, and what can be done about it, one notice each. */
-function QuoteNotices({ unkept }: { unkept: boolean }) {
+function QuoteNotices({ unkept, dirty }: { unkept: boolean; dirty: boolean }) {
   const quote = useOpenQuoteStore((s) => s.quote)
   const conflict = useOpenQuoteStore((s) => s.conflict)
   const refusal = useOpenQuoteStore((s) => s.refusal)
@@ -563,6 +691,9 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
   const dismiss = useOpenQuoteStore((s) => s.dismiss)
   const restoreDraft = useOpenQuoteStore((s) => s.restoreDraft)
   const discardDraft = useOpenQuoteStore((s) => s.discardDraft)
+  const offered = useOpenQuoteStore((s) => s.offered)
+  const unanswered = useOpenQuoteStore((s) => s.unanswered)
+  const endorsing = useOpenQuoteStore((s) => (readOnlyReason(s) === "endorsing" ? s.endorsing : null))
   const reason = useOpenQuoteStore(readOnlyReason)
   const editedBy = useOpenQuoteStore((s) => s.editedBy)
   const heldTyping = useOpenQuoteStore((s) => s.heldTyping)
@@ -593,19 +724,28 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
               <button type="button" className={BUTTON} onClick={() => void openNewest()}>
                 Open the newest
               </button>
-              <button type="button" className={BUTTON} onClick={() => useNewQuoteStore.getState().openSaveAsNew()} disabled={working || unsaveable !== null} title={unsaveable ?? undefined}>
-                Save mine as a new quote
-              </button>
+              {endorsing === null && (
+                <button type="button" className={BUTTON} onClick={() => useNewQuoteStore.getState().openSaveAsNew()} disabled={working || unsaveable !== null} title={unsaveable ?? undefined}>
+                  Save mine as a new quote
+                </button>
+              )}
             </>
           }
           onDismiss={() => dismiss("conflict")}
         >
-          {conflict.message} Your changes are still on the sheets.
+          {conflict.message}
+          {dirty && " Your changes are still on the sheets."}
         </Notice>
       )}
       {refusal !== null && (
         <Notice tone="danger" testId={refusal.of === "save" ? "notice-invalid" : "notice-not-ready"} onDismiss={() => dismiss("refusal")}>
-          {refusal.of === "save" ? "Not saved, as these values are not of their columns' types: " : quote?.stage === "quote" ? "Not actioned: " : "Not marked final: "}
+          {refusal.of === "save"
+            ? `Not ${endorsing === null ? "saved" : "endorsed"}, as these values are not of their columns' types: `
+            : endorsing !== null
+              ? "Not endorsed: "
+              : quote?.stage === "quote"
+                ? "Not actioned: "
+                : "Not marked final: "}
           <Places places={refusal.places} />
         </Notice>
       )}
@@ -616,7 +756,7 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
       )}
       {unkept && (
         <Notice tone="warning" testId="notice-unkept">
-          This browser could not keep your changes: save them before you leave.
+          This browser could not keep your changes: {endorsing === null ? "save" : "apply"} them before you leave.
         </Notice>
       )}
       {recovered !== null && (
@@ -638,6 +778,25 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
           {quote !== null && recovered.version !== null && recovered.version !== quote.version && " The quote has changed since then."}
         </Notice>
       )}
+      {endorsing !== null && unanswered !== null && !working && (
+        <Notice
+          tone="warning"
+          testId="notice-unanswered"
+          actions={
+            <button type="button" className={BUTTON} onClick={() => void applyOpen()}>
+              Try again
+            </button>
+          }
+        >
+          The endorsement had no answer, so it may have been made.
+        </Notice>
+      )}
+      {endorsing !== null && endorsing.leaves.length > 0 && (
+        <Notice tone="warning" testId="notice-leaves">
+          Applying this puts {endorsing.leaves.join(", ")} out of date.
+        </Notice>
+      )}
+      {endorsing === null && offered !== null && quote !== null && <EndorsementOffer quote={quote} offered={offered} />}
       {quote !== null && quote.archived && (
         <Notice tone="info" testId="notice-archived">
           Archived{quote.archived_by !== null && ` by ${quote.archived_by}`}{quote.archived_at !== null && ` ${relativeTime(new Date(quote.archived_at))}`}, read only. Restore it from the Quotes page to change it.
@@ -663,12 +822,12 @@ function QuoteNotices({ unkept }: { unkept: boolean }) {
           You can read quotes in this app; changing them needs the {useAppStore.getState().release?.edit_role ?? "edit"} role.
         </Notice>
       )}
-      {quote !== null && !quote.archived && quote.stage === "final" && quote.final_at !== null && (
+      {quote !== null && !quote.archived && endorsing === null && quote.stage === "final" && quote.final_at !== null && (
         <Notice tone="info" testId="notice-final">
           Marked final by {quote.final_by} {relativeTime(new Date(quote.final_at))}. Amend it, giving a reason, to change it.
         </Notice>
       )}
-      {quote !== null && (quote.stage === "bound" || quote.stage === "actioned") && quote.locked_at !== null && (
+      {quote !== null && endorsing === null && (quote.stage === "bound" || quote.stage === "actioned") && quote.locked_at !== null && (
         <Notice tone="info" testId={`notice-${quote.stage}`}>
           {quote.stage === "bound" ? "Bound" : "Actioned"} by {quote.locked_by} {relativeTime(new Date(quote.locked_at))}.
         </Notice>

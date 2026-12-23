@@ -1,0 +1,172 @@
+/**
+ * What the underwriter app works out of an endorsement (specs/workbench, Endorse): the cells
+ * its sheets lock and the tables whose rows stand; the cells held to their columns' rules; why
+ * Apply is off; what this browser keeps of one, apart from a draft, and puts back; and what one
+ * changed and was warned of, in words.
+ */
+import { afterEach, describe, expect, it } from "vitest"
+import type { FormSpec, WorkbenchAppEndorsementWarning, WorkbenchAppQuoteChanged } from "../../api/types"
+import { columnKey } from "../../utils/sheetVisibility"
+import { column, detailsTable, indexColumn, sheetForm, table } from "../../workbench/__tests__/fixtures"
+import { applyBlock, changeText, endorsementKey, endorsingSheets, readEndorsement, restored, sheetColumnKeys, warningTexts, withoutRowKeys, type EndorsementDraft } from "../endorsing"
+import { draftKey, readDraft, valuesKey, writeDraft, writeKept, type Values } from "../quoteValues"
+import { appQuote } from "./fixtures"
+
+/** Sheets with quote_details, the policy, the equipment, whose rows hold no output, items priced by an index typed, and perils priced a row to each value. */
+function endorsedForm(): FormSpec {
+  const form = sheetForm()
+  form.schema.tables.unshift(detailsTable())
+  form.schema.tables.push(
+    table("items", { rows: "many", inputs: [indexColumn("item_id", "typed"), column("note")], outputs: [column("premium", { type: "float", label: "Premium", number_format: "currency_gbp", decimal_places: 0 })] }),
+    table("perils", { rows: "many", inputs: [column("peril", { index: "values", options: ["AOP", "FLOOD", "EQ"], options_source: { file: "perils.csv", column: "peril" } }), column("clause")], outputs: [column("rate", { type: "float" })] }),
+  )
+  return form
+}
+
+const OPENED: Values = {
+  quote_details: [{ quote_name: "Fleet", inception_date: "2026-01-01", expiry_date: "2026-12-31" }],
+  policy: [{ state: "NY", year: "2020" }],
+  equipment: [{ $row: "1", item: "Crane", value: "100" }, { $row: "2", item: "Lift" }],
+  items: [{ $row: "7", item_id: "7", note: "a" }, { $row: "9", item_id: "9", note: "b" }],
+  perils: [{ $row: "EQ", peril: "EQ", clause: "x" }, { $row: "AOP", peril: "AOP" }],
+}
+const QUOTE = appQuote({ stage: "bound", earliest: "2026-03-01", details: { expiry_date: "2026-12-31" } })
+
+afterEach(() => window.localStorage.clear())
+
+describe("endorsingSheets", () => {
+  it("locks what the app sets, the quote's name and dates, what a change is and a priced table's typed index, and nothing else", () => {
+    const { locked, fixedRows } = endorsingSheets(endorsedForm(), OPENED)
+    for (const name of ["quote_reference", "quote_name", "inception_date", "expiry_date", "transaction_type", "effective_date", "cancellation_reason"]) {
+      expect(locked.has(columnKey("quote_details", name)), name).toBe(true)
+    }
+    expect(locked.has(columnKey("items", "item_id"))).toBe(true)
+    expect([columnKey("items", "note"), columnKey("policy", "state"), columnKey("equipment", "row_number"), columnKey("perils", "peril"), columnKey("quote_details", "insured")].filter((key) => locked.has(key))).toEqual([])
+    expect([...fixedRows]).toEqual(["items", "perils"])
+  })
+
+  it("takes any rows of a table without outputs, and a priced one's own rows alone", () => {
+    const { takesRows } = endorsingSheets(endorsedForm(), OPENED)
+    const [seven, nine] = OPENED.items
+
+    expect(takesRows("equipment", [{ item: "New" }])).toBe(true)
+    expect(takesRows("items", [{ ...seven, note: "changed" }, nine])).toBe(true)
+    expect(takesRows("items", [seven])).toBe(false)
+    expect(takesRows("items", [nine, seven])).toBe(false)
+    expect(takesRows("items", [seven, nine, {}])).toBe(false)
+    expect(takesRows("items", [seven, { item_id: "9", note: "b" }])).toBe(false)
+  })
+
+  it("takes the rows an index of values places, in its order, a value allowed since among them only while blank", () => {
+    const { takesRows } = endorsingSheets(endorsedForm(), OPENED)
+    const [eq, aop] = OPENED.perils
+
+    expect(takesRows("perils", [aop, { peril: "FLOOD" }, { ...eq, clause: "y" }])).toBe(true)
+    expect(takesRows("perils", [aop, { peril: "FLOOD", clause: "new" }, eq])).toBe(false)
+    expect(takesRows("perils", [aop, { peril: "FLOOD" }])).toBe(false)
+  })
+
+  it("holds to its rules a cell that is changed, one of a row added, and one the sheets hid as they were opened", () => {
+    const { held } = endorsingSheets(endorsedForm(), OPENED)
+    expect(held("policy", { state: "NY", year: "20" }, "year")).toBe(true)
+    expect(held("policy", { state: "NY", year: "20" }, "state")).toBe(false)
+    // Told by the row it is stored as, wherever it now is.
+    expect(held("equipment", { $row: "2", item: "Lift" }, "item")).toBe(false)
+    expect(held("equipment", { item: "Lift" }, "item")).toBe(true)
+
+    const form = endorsedForm()
+    form.pages[0].sections[0].widgets[0].show_when = { match: "all", conditions: [{ table: "policy", column: "year", op: "equals", values: ["1900"], field: null, days: 0 }] }
+    expect(endorsingSheets(form, OPENED).held("policy", { state: "NY", year: "1900" }, "state")).toBe(true)
+  })
+})
+
+describe("applyBlock", () => {
+  const form = endorsedForm()
+  const changed: Values = { ...OPENED, policy: [{ state: "CA", year: "2020" }] }
+  const block = (values: Values, effective: string) => applyBlock(form, QUOTE, values, valuesKey(OPENED), effective)
+
+  it("asks for a change, then a date the endorsement can take, and then nothing", () => {
+    expect(block(OPENED, "2026-04-01")).toBe("Nothing is changed yet")
+    expect(block(changed, "")).toBe("Give the effective date")
+    expect(block(changed, "2026-02-28")).toBe("Effective date: 1 Mar 2026 to 31 Dec 2026")
+    expect(block(changed, "2027-01-01")).toBe("Effective date: 1 Mar 2026 to 31 Dec 2026")
+    expect(block(changed, "2026-03-01")).toBeNull()
+    expect(block(changed, "2026-12-31")).toBeNull()
+  })
+
+  it("names a typed index with a problem first", () => {
+    expect(block({ ...OPENED, items: [{ $row: "7", item_id: "9" }, { $row: "9", item_id: "9" }] }, "2026-04-01")).toMatch(/item/i)
+  })
+})
+
+describe("an endorsement kept in this browser", () => {
+  const form = endorsedForm()
+  const kept = (values: Values, extra: Partial<EndorsementDraft> = {}): EndorsementDraft => ({
+    values, contents: 1, effective: "2026-04-01", columns: sheetColumnKeys(form), places: {}, keptAt: "2026-10-12T09:00:00Z", pending: null, ...extra,
+  })
+
+  it("is kept apart from a draft of the same quote, and only read whole", () => {
+    const [endorsement, draft] = [endorsementKey("motor", "ana", "Q-1/1"), draftKey("motor", "ana", "Q-1/1")]
+    writeKept(endorsement, kept(OPENED))
+    expect(readDraft(draft)).toBeNull()
+    expect(readEndorsement(endorsement)).toEqual(kept(OPENED))
+
+    writeDraft(draft, { values: {}, version: 1, places: {}, keptAt: "", pending: null })
+    expect(readEndorsement(draft)).toBeNull()
+  })
+
+  it("puts back what was typed on the rows it was typed on, what the app sets as the quote has it now", () => {
+    const typed: Values = { ...OPENED, quote_details: [{ quote_name: "Old", insured: "Acme" }], equipment: [{ $row: "2", item: "Hoist" }] }
+    const back = restored(form, OPENED, kept(typed))
+    expect(back.values.equipment).toEqual([{ $row: "2", item: "Hoist" }])
+    expect(back.values.items).toEqual(OPENED.items)
+    expect(back.dropped).toEqual([])
+  })
+
+  it("clears nothing in a column the sheets have gained, and names what has no place on them", () => {
+    const since = endorsedForm()
+    since.schema.tables[1].inputs = [column("state"), column("territory")]
+    const opened: Values = { ...OPENED, policy: [{ state: "NY", territory: "North" }] }
+    const typed: Values = { ...OPENED, policy: [{ state: "CA", year: "2020" }] }
+
+    const back = restored(since, opened, kept(typed, { places: { [columnKey("policy", "year")]: "policy.year" } }))
+
+    expect(back.values.policy).toEqual([{ state: "CA", territory: "North" }])
+    expect(back.dropped).toEqual(["policy.year"])
+  })
+
+  it("leaves no row saying which stored row it is once the sheets are the quote's again", () => {
+    expect(JSON.stringify(withoutRowKeys(OPENED))).not.toContain("$row")
+    expect(withoutRowKeys(OPENED).equipment).toEqual([{ item: "Crane", value: "100" }, { item: "Lift" }])
+  })
+})
+
+describe("in words", () => {
+  const form = endorsedForm()
+  const change = (made: Partial<WorkbenchAppQuoteChanged>): WorkbenchAppQuoteChanged => ({ table: "policy", row: null, column: null, before: null, after: null, added: null, removed: null, ...made })
+  const warning = (made: Partial<WorkbenchAppEndorsementWarning>): WorkbenchAppEndorsementWarning => ({ kind: "output", table: "items", column: "premium", rows: [], more: 0, which: null, problem: null, ...made })
+
+  it.each([
+    [change({ column: "state", before: "NY", after: "CA" }), "policy · State: NY → CA"],
+    [change({ table: "equipment", row: "2", column: "item", before: null, after: "Hoist" }), "equipment row 2 · Item: blank → Hoist"],
+    [change({ table: "equipment", row: "3", added: { item: "Hoist", value: "5" } }), "equipment row 3 added: Item Hoist, Value 5"],
+    [change({ table: "equipment", row: "1", removed: {} }), "equipment row 1 taken off: blank"],
+    // Alike as its format shows them, so each is shown whole.
+    [change({ table: "items", row: "7", column: "premium", before: "100.1", after: "100.2" }), "items row 7 · Premium: 100.1 → 100.2"],
+    // A column the form has lost since.
+    [change({ column: "old_name", before: true, after: false }), "policy · Old name: Yes → No"],
+  ])("says what was changed", (made, said) => {
+    expect(changeText(form, made).toLowerCase()).toBe(said.toLowerCase())
+  })
+
+  it("says each output that differs, each validation that fails and why there is no price", () => {
+    expect(warningTexts(form, warning({ rows: [{ row: "7", stored: 1200, endorsed: 1350 }], more: 2 }))).toEqual([
+      "items row 7 · Premium: £1,200 as stored, £1,350 as endorsed",
+      "items · Premium: 2 more rows",
+    ])
+    const checked = endorsedForm()
+    checked.schema.tables[4].outputs.push(column("ok", { type: "bool", validation: true, validation_message: "Refer to a senior" }))
+    expect(warningTexts(checked, warning({ kind: "validation", column: "ok", rows: [{ row: "7", stored: true, endorsed: false }] }))[0]).toMatch(/^items row 7 · Ok: Refer to a senior$/i)
+    expect(warningTexts(form, warning({ kind: "unpriced", table: null, column: null, which: "endorsed", problem: "The pipeline failed." }))).toEqual(["No price as endorsed: The pipeline failed."])
+  })
+})
