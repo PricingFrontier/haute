@@ -806,8 +806,8 @@ never a refusal, where the figure may not be what was paid:
 - When only the version being changed cannot be priced, Haute works out no charge and says why,
   and the underwriter types one. The MTA is then saved, actioned and exported as any other.
 - No quote is marked final or actioned with its premium empty, so every policy starts with a
-  premium in force. One bound before the column was ticked takes no change until its premium in
-  force is filled in with SQL, and says so.
+  premium in force. One bound before the column was ticked takes no change until SQL has filled in
+  its premium in force and what each of its bound and actioned transactions charged, and says so.
 
 *The premium column.* The analyst ticks **Premium** on one numeric output of a one-row table, as
 a True/false output is marked a validation. Haute does not guess it from a name or a currency
@@ -858,7 +858,8 @@ amounts charged, read with SQL, add up to the policy's cost worked out day by da
 rounding of each. On a 365-day policy at 365, 10 typed with two days left makes the premium in
 force 2,190; an MTA adding 365 on the last day charges 1; and cancelling that day refunds 7. An
 MTA whose old version cannot be priced is actioned on a typed charge, and one whose own details
-cannot be is not. A cancellation is saved, actioned, undone and exported with no pricing. No
+cannot be is not. A policy bound before the column was ticked, filled in at 1,000 with 1,000
+charged and cancelled halfway through, reports a cost of 500. A cancellation is saved, actioned, undone and exported with no pricing. No
 pipeline node reads the version a change is made from.
 
 **Dependencies:** None. The premium in force is Haute's own column, so renaming the premium column
